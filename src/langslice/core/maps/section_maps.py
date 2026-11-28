@@ -29,6 +29,8 @@ FILE as stored (no rotation or flip applied: those are part of the mapping).
   linear or through an applied deformation; :func:`file_points` the way
   back (through the record's inverse field); :func:`file_to_fit` the file's
   pixels onto a record's fit grid.
+- :func:`atlas_points`: file points (cells) as atlas micrometres and atlas
+  ids, the way the maps place a pixel (:func:`native_to_atlas`).
 - :func:`section_maps`: the per-pixel maps on a grid (the working copy by
   default, or the file's own pixels): coordinates (NaN outside the atlas
   volume), atlas ids (nearest neighbour on the native plane, as the
@@ -411,6 +413,49 @@ def native_points(
     return apply(np.linalg.inv(warp.placement.atlas_to_section), px, py)
 
 
+def native_to_atlas(
+    frame: SectionFrame, nx: np.ndarray, ny: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Native atlas-plane points ``(x, y)`` as atlas micrometres ``(..., 3)`` (NaN outside the
+    atlas volume) and atlas ids (nearest neighbour on the native plane, 0 outside), as the
+    maps and the pictures' labels layer give them."""
+    from langslice.core.fits.deformable.geometry import sample_native
+
+    shape = np.asarray(frame.atlas["shape"], dtype=np.float64)
+    index = (
+        frame.native_to_index[:, 0:1, None] * ny[None]
+        + frame.native_to_index[:, 1:2, None] * nx[None]
+        + frame.native_to_index[:, 2:3, None]
+    )
+    inside = np.all((index >= -0.5) & (index < shape[:, None, None] - 0.5), axis=0)
+    um = (
+        frame.native_to_um[:, 0:1, None] * ny[None]
+        + frame.native_to_um[:, 1:2, None] * nx[None]
+        + frame.native_to_um[:, 2:3, None]
+    )
+    block = np.moveaxis(um, 0, -1).astype(np.float32)
+    block[~inside] = np.nan
+    ids = sample_native(frame.annotation, np.stack([nx, ny], axis=-1)).astype(np.uint32)
+    ids[~inside] = 0
+    return block, ids
+
+
+def atlas_points(
+    frame: SectionFrame, warp: DeformableRecord | None, x: np.ndarray, y: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """File points ``(x, y)`` (1-D, pixel centres at integers) as atlas micrometres ``(N, 3)``
+    (NaN outside the atlas volume) and atlas ids ``(N,)`` (0 outside), through the
+    section's placement and its applied deformation, exactly as the maps place a pixel."""
+    count = int(np.size(x))
+    if count == 0:
+        return np.zeros((0, 3), np.float32), np.zeros(0, np.uint32)
+    rows_x = point_rows(np.asarray(x, np.float64))
+    rows_y = point_rows(np.asarray(y, np.float64))
+    nx, ny = native_points(frame, warp, rows_x, rows_y)
+    um, ids = native_to_atlas(frame, nx, ny)
+    return um.reshape(-1, 3)[:count], ids.ravel()[:count]
+
+
 POINT_ROW = 1024
 
 
@@ -500,14 +545,11 @@ def section_maps(
     """The section's coordinate, label and residual maps (see
     :class:`SectionMaps`) on its working copy's grid (what every picture is
     drawn from), or with *full_resolution* on the file's own pixels."""
-    from langslice.core.fits.deformable.geometry import sample_native
-
     size = frame.file_size if full_resolution else frame.working_size
     width, height = int(size[0]), int(size[1])
     to_file = frame.grid_to_file((width, height))
     grid_to_native = frame.grid_to_native((width, height))
     native_to_grid = np.linalg.inv(grid_to_native)
-    shape = np.asarray(frame.atlas["shape"], dtype=np.float64)
     coords = np.full((height, width, 3), np.nan, dtype=np.float32)
     labels = np.zeros((height, width), dtype=np.uint32)
     residual = np.zeros((height, width, 2), dtype=np.float32) if warp is not None else None
@@ -517,24 +559,7 @@ def section_maps(
         gy, gx = np.meshgrid(np.arange(r0, r1, dtype=np.float64), cols, indexing="ij")
         fx, fy = apply(to_file, gx, gy)
         nx, ny = native_points(frame, warp, fx, fy)
-        index = (
-            frame.native_to_index[:, 0:1, None] * ny[None]
-            + frame.native_to_index[:, 1:2, None] * nx[None]
-            + frame.native_to_index[:, 2:3, None]
-        )
-        inside = np.all((index >= -0.5) & (index < shape[:, None, None] - 0.5), axis=0)
-        keep = inside
-        um = (
-            frame.native_to_um[:, 0:1, None] * ny[None]
-            + frame.native_to_um[:, 1:2, None] * nx[None]
-            + frame.native_to_um[:, 2:3, None]
-        )
-        block = np.moveaxis(um, 0, -1).astype(np.float32)
-        block[~keep] = np.nan
-        coords[r0:r1] = block
-        ids = sample_native(frame.annotation, np.stack([nx, ny], axis=-1)).astype(np.uint32)
-        ids[~keep] = 0
-        labels[r0:r1] = ids
+        coords[r0:r1], labels[r0:r1] = native_to_atlas(frame, nx, ny)
         if residual is not None:
             lx, ly = apply(native_to_grid, nx, ny)
             residual[r0:r1, :, 0] = (ly - gy).astype(np.float32)

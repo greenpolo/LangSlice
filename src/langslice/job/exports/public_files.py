@@ -18,6 +18,10 @@ input:
   section maps into the atlas volume), ``residual.tif`` (only with a deformation)
   and ``maps.json`` (what the maps were written from: grid, matrix, the
   parameters' digest).
+- ``cells_ccf.csv`` per section, with the maps, when the job has cell maps
+  (``inputs.cells``; :func:`write_cells`): every cell of every channel with
+  its atlas micrometres and region, and whether a fit of the section's
+  current registration read that channel's image (``fitted_on``).
 - ``exports/traces/<name>.npz``, with the maps, for a section holding a
   completed ``trace_borders`` reply (:func:`write_trace_reply`): the
   model's lines and its reply, before any fit, on the maps' grid.
@@ -34,7 +38,8 @@ import hashlib
 import json
 import logging
 import subprocess
-from collections.abc import Iterable
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -53,6 +58,7 @@ from langslice.job.folder.layout import (
 
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionFrame, SectionMaps
+    from langslice.core.sections.cells import SectionCells
     from langslice.core.stack.deformation import DeformationRef
     from langslice.core.stack.section import Section
     from langslice.core.stack.stack import Stack
@@ -68,6 +74,21 @@ LABELS_FIJI_FILE = "labels_fiji.tif"
 LABELS_CSV_FILE = "labels.csv"
 RESIDUAL_FILE = "residual.tif"
 MAPS_FILE = "maps.json"
+CELLS_FILE = "cells_ccf.csv"
+LINE_END = "\n"
+CELLS_COLUMNS = (
+    "channel",
+    "marker",
+    "cell",
+    "x_px",
+    "y_px",
+    "axis0_um",
+    "axis1_um",
+    "axis2_um",
+    "region_id",
+    "acronym",
+    "fitted_on",
+)
 TRACES_DIR = "traces"
 SECTION_FILES: dict[str, str] = {
     "coords": COORDS_FILE,
@@ -75,6 +96,7 @@ SECTION_FILES: dict[str, str] = {
     "labels_fiji": LABELS_FIJI_FILE,
     "labels_csv": LABELS_CSV_FILE,
     "residual": RESIDUAL_FILE,
+    "cells": CELLS_FILE,
     "maps": MAPS_FILE,
 }
 CONVENTION = (
@@ -466,6 +488,69 @@ def write_labels(
         (folder / LABELS_FIJI_FILE, "labels_fiji"),
         (folder / LABELS_CSV_FILE, "labels_csv"),
     ]
+
+
+@dataclass(frozen=True)
+class PlacedCells:
+    """One channel's cells of one section, placed in the atlas.
+
+    Parameters
+    ----------
+    cells
+        The cells, in the section file's pixels.
+    atlas_um
+        ``(N, 3)`` atlas micrometres, the atlas's axis order; NaN outside the atlas.
+    region_ids
+        ``(N,)`` atlas ids; 0 outside the atlas.
+    fitted_on
+        Whether a fit of the section's current registration read this channel's image.
+    """
+
+    cells: SectionCells
+    atlas_um: np.ndarray
+    region_ids: np.ndarray
+    fitted_on: bool
+
+
+def write_cells(
+    layout: JobLayout, section_id: str, placed: Sequence[PlacedCells], atlas: Any
+) -> list[tuple[Path, str]]:
+    """Write ``cells_ccf.csv`` of one section (:data:`CELLS_COLUMNS`, one row per cell: the
+    channel, its marker, the cell's row in its table or label in its mask, its file pixel,
+    atlas micrometres, atlas id and acronym, and ``fitted_on``); remove one left by an
+    earlier export when the section has no cells now."""
+    from langslice.core.atlas.tree import structure_table
+
+    folder = layout.section_dir(section_id)
+    path = folder / CELLS_FILE
+    if not placed:
+        if path.exists():
+            path.unlink()
+        return []
+    folder.mkdir(parents=True, exist_ok=True)
+    table = structure_table(atlas)
+    with atomic_file(path, "w") as text:
+        writer = csv.writer(text, lineterminator=LINE_END)
+        writer.writerow(CELLS_COLUMNS)
+        for held in placed:
+            channel = held.cells.channel
+            for index in range(held.cells.count):
+                uid = int(held.region_ids[index])
+                um = held.atlas_um[index]
+                writer.writerow(
+                    [
+                        channel.name,
+                        channel.marker or "",
+                        int(held.cells.rows[index]),
+                        round(float(held.cells.xy_px[index, 0]), 3),
+                        round(float(held.cells.xy_px[index, 1]), 3),
+                        *("" if not np.isfinite(v) else round(float(v), 2) for v in um),
+                        uid,
+                        str(table.get(uid, {}).get("acronym", "")) if uid else "",
+                        str(held.fitted_on).lower(),
+                    ]
+                )
+    return [(path, "cells")]
 
 
 def write_section_maps(

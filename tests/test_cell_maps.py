@@ -239,3 +239,21 @@ def test_emlddmm_fits_a_cell_density_as_a_further_channel(images: Path) -> None:
             section = job.job.state.by_id(name)
             assert section is not None
             assert fitting_channels(section, channels) == ["nuclei"], name
+
+
+def test_export_places_each_cell_and_marks_channels_a_fit_read(images: Path) -> None:
+    with open_with_cells(images, tasks=["transform"]) as job:
+        assert job.elastix_affine(sections=["s0.png"])["status"] == "ok"
+        fitted = job.elastix_affine(sections=["s1.png"], section_image="cells_nuclei")
+        assert fitted["status"] == "ok", fitted
+        exported = job.export_maps(sections=["s0.png", "s1.png"])
+        assert exported["status"] == "ok", exported
+        folder = Path(job.folder)
+    assert exported["circular"] == [{"id": "s1.png", "channels": ["nuclei"]}]
+    assert "not independent" in exported["circular_note"]
+    for name, fitted_on in (("s0", "false"), ("s1", "true")):
+        rows = list(csv.DictReader((folder / "sections" / name / "cells_ccf.csv").open()))
+        assert len(rows) == CELLS_PER_SECTION
+        assert {row["fitted_on"] for row in rows} == {fitted_on}
+        assert all(row["channel"] == "nuclei" for row in rows)
+        assert sum(1 for row in rows if row["region_id"] != "0") > CELLS_PER_SECTION // 2

@@ -9,7 +9,7 @@ facts, the hemisphere cue) are never changed.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from typing import cast
 
 from langslice.core.atlas.details import atlas_description
@@ -22,6 +22,7 @@ from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.fits.deformation import engine_available
 from langslice.core.pictures.options import BORDERS
 from langslice.core.pictures.sizes import MIN_RESOLUTION
+from langslice.core.sections.cells import DENSITY, CellChannel
 from langslice.core.sections.images import opening_source, opening_words
 from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack
@@ -138,6 +139,52 @@ def section_images(on: ToolsOn, opening: str) -> str:
         f"fit{read} a section image "
         "by name, and a picture of it is exactly what they read."
     )
+
+
+CELL_FITS = ("stalign_lddmm", "emlddmm_stack")
+
+
+def cell_facts(channels: Sequence[CellChannel], on: ToolsOn) -> list[str]:
+    """Return the facts on the user's cell maps: each channel's section image and marker,
+    how a fit reads them and why counting a channel a fit read is circular.
+
+    Parameters
+    ----------
+    channels
+        The job's cell channels (``inputs.cells``).
+    on
+        What the job switches off and the run lacks.
+
+    Returns
+    -------
+    list of str
+        One bullet; none without cell maps.
+    """
+    if not channels:
+        return []
+    named = "; ".join(
+        f"`{channel.image_name}`" + (f" ({channel.marker})" if channel.marker else "")
+        for channel in channels
+    )
+    fits = on.listed([(name, name) for name in CELL_FITS])
+    fitted = (
+        f" {fits} take them as further channels beside the section image (extra_images)."
+        if on.has_any(CELL_FITS)
+        else ""
+    )
+    counted = on.say(
+        "export_maps",
+        " export_maps writes each channel's cells with their atlas region (cells_ccf.csv) "
+        "and marks a channel a fit of that section read: counting the cells that pulled "
+        "the borders onto themselves is circular.",
+        " Counting the cells a fit read is circular: the fit pulled the borders onto them.",
+    )
+    return [
+        "- Cell maps from the user, each a section image of that channel's cell density "
+        f"(about {DENSITY.blur_um:g} um around each cell): {named}. A density shows where "
+        "cells are dense whatever the stain; a marker's density outlines the region its "
+        f"cells fill, and only that region.{fitted}{counted}"
+    ]
 
 
 SPARSE_SIGNAL = (
@@ -308,8 +355,8 @@ def channel_facts(
     Returns
     -------
     list of str
-        The raw channels, the section images, the atlas images and the
-        picture size, one bullet each.
+        The raw channels, the section images, the user's cell maps, the atlas
+        images and the picture size, one bullet each.
     """
     facts: list[str] = []
     if isinstance(channels, list) and channels:
@@ -319,10 +366,12 @@ def channel_facts(
         names = "; ".join(f"{name}: {', '.join(listed)}" for name, listed in channels.items())
         facts.append(CHANNELS_PER_SECTION.format(raw=RAW_CHANNELS, names=names))
 
-    opening = opening_words(opening_source(spec.image_settings()))
+    settings = spec.image_settings()
+    opening = opening_words(opening_source(settings))
     if opening:
         facts.append(section_images(on, opening))
         facts.append(SPARSE_SIGNAL)
+    facts += cell_facts(settings.cell_channels, on)
     images = [name for name in atlas_channels or () if name not in (BORDERS, NISSL)]
     if images:
         line = ATLAS_IMAGES.format(images=", ".join(images))
