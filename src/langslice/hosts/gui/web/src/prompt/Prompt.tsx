@@ -6,7 +6,7 @@
 // numbered steps, the message on the right, sticky, with Copy.
 import { motion } from 'motion/react';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import Generator, { type Data, type Form, type Tool } from '../../../static/generator-logic.js';
+import Generator, { type CellRow, type Data, type Form, type Tool } from '../../../static/generator-logic.js';
 import { Check, Disclosure, Field, Select, Switch, Tick } from '../controls';
 import { DUR, EASE_IN_OUT } from '../motion';
 import { Message } from './Message';
@@ -96,7 +96,11 @@ function PromptForm({ data, form, setForm }: { data: Data; form: Form; setForm: 
           </div>
         </Step>
 
-        <Step n={4} title="What to do">
+        <Step n={4} title="Cell maps (optional)">
+          <CellMaps form={form} up={up} />
+        </Step>
+
+        <Step n={5} title="What to do">
           <div className="tasks">
             {data.tasks.map(task => {
               const on = form.tasks.includes(task.name);
@@ -113,7 +117,7 @@ function PromptForm({ data, form, setForm }: { data: Data; form: Form; setForm: 
           </div>
         </Step>
 
-        <Step n={5} title="What you already know">
+        <Step n={6} title="What you already know">
           <div className="checks">
             <Check checked={form.ordered} onChange={on => up({ ordered: on })}>The file names sort in the order the sections were cut</Check>
             <Check checked={!!form.keep.angles} disabled={!form.tasks.includes(data.keep.angles)} help="Applies when placing along the atlas."
@@ -128,7 +132,7 @@ function PromptForm({ data, form, setForm }: { data: Data; form: Form; setForm: 
           </Field>
         </Step>
 
-        <Step n={6} title="Notes for the agent">
+        <Step n={7} title="Notes for the agent">
           <div className="field">
             <textarea className="input" rows={3} spellCheck={false} autoComplete="off" aria-label="Notes for the agent"
               placeholder="e.g. Injection in the right hemisphere; the olfactory bulbs were removed."
@@ -138,7 +142,7 @@ function PromptForm({ data, form, setForm }: { data: Data; form: Form; setForm: 
         </Step>
 
         {!abba && (
-          <Step n={7} title="Where you’ll use the results">
+          <Step n={8} title="Where you’ll use the results">
             <div className="checks">
               {data.integrations.map(program => (
                 <Check key={program.name} checked={form.integrations.includes(program.name)} onChange={on => up({
@@ -155,6 +159,74 @@ function PromptForm({ data, form, setForm }: { data: Data; form: Form; setForm: 
         </Disclosure>
       </div>
       <Message made={made} />
+    </div>
+  );
+}
+
+// Cell maps: the cells a segmentation found, one channel per row (a folder of files matched
+// to the section images by name, or one table for the stack), with what the channel marks
+// and the units of its coordinates. Each becomes the job's section image cells_<channel>.
+function CellMaps({ form, up }: { form: Form; up: (patch: Partial<Form>) => void }) {
+  const ids = useId();
+  const rows = form.cells;
+  const set = (index: number, patch: Partial<CellRow>) =>
+    up({ cells: rows.map((row, i) => (i === index ? { ...row, ...patch } : row)) });
+  return (
+    <div className="cell-maps">
+      <p className="help">
+        Cells you segmented on the sections (centroid tables such as Xenium’s cells.parquet or MERSCOPE’s
+        cell_metadata.csv, or label masks), one channel each. The agent sees each channel’s cell density
+        as an image and can fit with it; it is told what each channel marks.
+      </p>
+      {rows.map((row, index) => {
+        const id = (name: string) => `${ids}-${index}-${name}`;
+        const table = Generator.isTable(row);
+        return (
+          <fieldset key={index} className="cell-map">
+            <legend className="label">Channel {index + 1}</legend>
+            <div className="units">
+              <Field label="Name" id={id('channel')}>
+                <input id={id('channel')} className="input" type="text" spellCheck={false} autoComplete="off"
+                  placeholder="e.g. TH" value={row.channel} onChange={e => set(index, { channel: e.target.value })} />
+              </Field>
+              <Field label="What it marks" id={id('marker')}>
+                <input id={id('marker')} className="input" type="text" spellCheck={false} autoComplete="off"
+                  placeholder="e.g. TH: dopamine neurons" value={row.marker} onChange={e => set(index, { marker: e.target.value })} />
+              </Field>
+              <Field label="Coordinates" id={id('units')}>
+                <Select id={id('units')} value={row.units} onChange={e => set(index, { units: e.target.value as CellRow['units'] })}>
+                  <option value="px">Pixels of the section images</option>
+                  <option value="um">Micrometres</option>
+                  <option value="other">Pixels of another size</option>
+                </Select>
+              </Field>
+            </div>
+            <Field label="Folder of its files, or its one table" id={id('place')}
+              help={table ? 'One table for every section: name the column that says which section each cell is on.' : 'Each file is matched to the section image whose name it starts with (s01.tif and s01_cells.csv).'}>
+              <input id={id('place')} className="input path" type="text" spellCheck={false} autoComplete="off"
+                value={row.place} onChange={e => set(index, { place: e.target.value })} />
+            </Field>
+            <div className="units">
+              {table && (
+                <Field label="Section column" id={id('column')}>
+                  <input id={id('column')} className="input" type="text" spellCheck={false} autoComplete="off"
+                    placeholder="e.g. fov or slice" value={row.sectionColumn} onChange={e => set(index, { sectionColumn: e.target.value })} />
+                </Field>
+              )}
+              {row.units === 'other' && (
+                <Field label="Their pixel size" id={id('pixel')}>
+                  <Unit id={id('pixel')} unit="µm per pixel" placeholder="e.g. 0.108" mode="decimal" value={row.pixelSize}
+                    onChange={v => set(index, { pixelSize: v })} />
+                </Field>
+              )}
+            </div>
+            <button type="button" className="link" onClick={() => up({ cells: rows.filter((_row, i) => i !== index) })}>Remove this channel</button>
+          </fieldset>
+        );
+      })}
+      <button type="button" className="link" onClick={() => up({ cells: [...rows, Generator.cellRow()] })}>
+        {rows.length ? 'Add another channel' : 'Add a channel of cells'}
+      </button>
     </div>
   );
 }

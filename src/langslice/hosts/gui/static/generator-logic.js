@@ -10,13 +10,44 @@ const Generator = (() => {
   const SEP = ':';
   const SAFE = /^[A-Za-z0-9_@%+=:,./-]+$/;
   const ORDERED = 'The file names sort in the order the sections were cut.';
+  const CHANNEL = /^[A-Za-z0-9][A-Za-z0-9_-]{0,25}$/;
+  const TABLE = /\.(csv|tsv|csv\.gz|tsv\.gz|parquet)$/i;
 
   // The form as the page starts it: the default atlas and tasks, nothing else.
   function startForm(data) {
     return { folder: '', atlas: data.default_atlas, plane: '', thickness: '', interval: '', pixelSize: '',
              tasks: data.tasks.filter(t => t.default).map(t => t.name), off: [], on: [], ordered: false,
              damaged: '', keep: {}, notes: '', imageProvider: '', imageModel: '',
-             abba: null, keepRegistrations: true, frozen: {}, integrations: [] };
+             abba: null, keepRegistrations: true, frozen: {}, integrations: [], cells: [] };
+  }
+
+  // One cell-map channel as the form starts it.
+  function cellRow() {
+    return { channel: '', marker: '', place: '', sectionColumn: '', units: 'px', pixelSize: '' };
+  }
+
+  // Whether a channel's place is one table for the whole stack (else a folder of files,
+  // matched to the section images by name).
+  function isTable(row) {
+    return TABLE.test(cleanPath(row.place));
+  }
+
+  // The job's `inputs.cells`: one entry per channel the form names.
+  function cellEntries(form) {
+    return (form.cells || []).filter(row => !blank(row.channel) || !blank(row.place)).map(row => {
+      const place = cleanPath(row.place);
+      const entry = { channel: String(row.channel).trim() };
+      if (!blank(row.marker)) entry.marker = String(row.marker).trim();
+      if (isTable(row)) {
+        entry.table = place;
+        if (!blank(row.sectionColumn)) entry.section_column = String(row.sectionColumn).trim();
+      } else {
+        entry.folder = place;
+      }
+      if (row.units === 'um') entry.units = 'um';
+      if (row.units === 'other') entry.pixel_size_um = Number(row.pixelSize);
+      return entry;
+    });
   }
 
   // The form started from a job's own settings (`prefill`, GET generator?job=n):
@@ -30,7 +61,8 @@ const Generator = (() => {
              thickness: prefill.thickness || '', interval: prefill.interval || '', pixelSize: prefill.pixel_size || '',
              tasks, off: [...(prefill.off || [])], on: [...(prefill.on || [])], ordered: (prefill.facts || []).includes(ORDERED),
              damaged: prefill.damaged || '', keep: { ...(prefill.keep || {}) }, notes: prefill.notes || '',
-             frozen: { ...(prefill.frozen || {}) }, abba: prefill.abba || null };
+             frozen: { ...(prefill.frozen || {}) }, abba: prefill.abba || null,
+             cells: (prefill.cells || []).map(row => ({ ...cellRow(), ...row })) };
   }
 
   // A word for a POSIX shell: as it is when it needs no quoting, else in
@@ -150,6 +182,16 @@ const Generator = (() => {
     if (!blank(form.thickness) && !wholeNumber(form.thickness)) out.push('Section thickness is a whole number of micrometres (µm).');
     if (!blank(form.interval) && !wholeNumber(form.interval)) out.push('Section interval is a whole number of micrometres (µm).');
     if (!form.abba && !blank(form.pixelSize) && !positiveNumber(form.pixelSize)) out.push('Pixel size is a number of micrometres per pixel, above 0.');
+    const names = cellEntries(form).map(entry => entry.channel);
+    for (const [index, row] of (form.cells || []).entries()) {
+      if (blank(row.channel) && blank(row.place)) continue;
+      const which = `Cell map ${index + 1}`;
+      if (!CHANNEL.test(String(row.channel).trim())) out.push(`${which}: name the channel with letters, digits, _ or - (up to 26), e.g. TH or nuclei.`);
+      if (blank(cleanPath(row.place))) out.push(`${which}: enter the folder of its files, or its one table.`);
+      if (row.units === 'other' && !positiveNumber(row.pixelSize)) out.push(`${which}: the pixel size is a number of micrometres per pixel, above 0.`);
+    }
+    const doubled = names.filter((name, i) => name && names.indexOf(name) !== i);
+    if (doubled.length) out.push(`Two cell maps share the channel name ${joinWords([...new Set(doubled)])}.`);
     const off = new Set([...offNames(data, form), ...startsOff(data, form)]), here = present(data, form);
     for (const task of runTasks(data, form)) {
       const writers = data.task_writers[task] || [];
@@ -240,6 +282,8 @@ const Generator = (() => {
     if (frozen !== null) flag('frozen', frozen);
     const damaged = damagedMap(form.damaged);
     if (Object.keys(damaged).length) flag('inputs.damaged', JSON.stringify(damaged));
+    const cells = cellEntries(form);
+    if (cells.length) flag('inputs.cells', JSON.stringify(cells));
     if (form.ordered) flag('facts', ORDERED);
     if (!blank(form.notes)) flag('notes', String(form.notes).trim());
     return { text: 'langslice job ' + args.map(words => words.join(' ')).join(' \\\n  '),
@@ -284,7 +328,7 @@ const Generator = (() => {
       : `Keep the ${n} sections’ existing ABBA registrations (their positions may still move)`;
   }
 
-  return { shellQuote, cleanPath, startForm, prefilled, offNames, onNames, toolOff, present, keptOff, imageModelApplies,
+  return { shellQuote, cleanPath, startForm, prefilled, cellRow, isTable, cellEntries, offNames, onNames, toolOff, present, keptOff, imageModelApplies,
            problems, warnings, leftOut, integrationWords, command, message, keepLabel };
 })();
 

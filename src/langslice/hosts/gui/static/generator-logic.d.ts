@@ -22,7 +22,11 @@ export type Prefill = {
   folder?: string; atlas?: string; plane?: string; thickness?: string; interval?: string;
   pixel_size?: string; tasks?: string[]; off?: string[]; on?: string[]; facts?: string[];
   damaged?: string; keep?: Record<string, boolean>; notes?: string;
-  frozen?: Record<string, unknown>; abba?: Abba | null;
+  frozen?: Record<string, unknown>; abba?: Abba | null; cells?: Partial<CellRow>[];
+};
+export type CellRow = {
+  channel: string; marker: string; place: string; sectionColumn: string;
+  units: 'px' | 'um' | 'other'; pixelSize: string;
 };
 export type Data = {
   tasks: Task[]; groups: Group[]; tools: Tool[]; task_writers: Record<string, string[]>;
@@ -35,7 +39,7 @@ export type Form = {
   pixelSize: string; tasks: string[]; off: string[]; on: string[]; ordered: boolean;
   damaged: string; keep: Record<string, boolean>; notes: string; imageProvider: string;
   imageModel: string; abba: Abba | null; keepRegistrations: boolean;
-  frozen: Record<string, unknown>; integrations: string[];
+  frozen: Record<string, unknown>; integrations: string[]; cells: CellRow[];
 };
 export type Message = { text: string; problems: string[]; warnings: string[] };
 
@@ -44,6 +48,9 @@ declare const Generator: {
   cleanPath(raw: string): string;
   startForm(data: Data): Form;
   prefilled(data: Data, prefill: Prefill | null): Form;
+  cellRow(): CellRow;
+  isTable(row: CellRow): boolean;
+  cellEntries(form: Form): Record<string, unknown>[];
   offNames(data: Data, form: Form): string[];
   onNames(data: Data, form: Form): string[];
   toolOff(form: Form, tool: Tool): boolean;

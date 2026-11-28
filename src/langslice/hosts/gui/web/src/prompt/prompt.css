@@ -68,6 +68,11 @@
 .segments:has(.segment:disabled) { border-style: dashed; }
 @media (hover: hover) and (pointer: fine) { .segment:hover:not(:disabled):not(.on) { color: var(--text); } }
 
+/* Cell maps: one framed group per channel. */
+.cell-maps { display: grid; gap: var(--space-4); justify-items: start; }
+.cell-map { display: grid; gap: var(--space-3); justify-items: stretch; width: 100%; margin: 0; padding: var(--space-3) var(--space-4) var(--space-4); border: 1px solid var(--tract); border-radius: 4px; }
+.cell-map .link { justify-self: start; }
+
 /* Thickness, interval, pixel size. */
 .units { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); align-items: start; }
 
