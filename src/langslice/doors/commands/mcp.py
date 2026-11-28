@@ -38,13 +38,7 @@ def add_mcp_parser(
 
 
 def run_mcp(args: argparse.Namespace) -> None:
-    try:
-        from langslice.doors.mcp.server import serve
-    except ImportError as exc:
-        raise SystemExit(
-            'The MCP SDK is not installed. Install it with\n  pip install "langslice[mcp]"'
-            f"\n({exc})"
-        ) from exc
+    from langslice.doors.mcp.server import serve
 
     try:
         spec_from_args(args, args.image_folder or ".")

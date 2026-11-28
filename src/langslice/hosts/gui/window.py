@@ -1,6 +1,6 @@
 """Opening the GUI: LangSlice's own window, a browser's, or a tab.
 
-With pywebview installed (the ``window`` extra) the page is shown by
+With pywebview importable (a dependency of LangSlice) the page is shown by
 :mod:`.app`, a desktop window of LangSlice's own with its icon and its own
 taskbar entry, started as a process (closing it ends that process, which is
 how the server knows the window is gone). Without it, a browser's app
@@ -132,7 +132,7 @@ def own_window_command(url: str) -> list[str] | None:
     -------
     list of str or None
         The command starting :mod:`.app` at :data:`WINDOW_SIZE`, or None
-        when pywebview (the ``window`` extra) is not installed.
+        when pywebview cannot be found.
     """
     if importlib.util.find_spec("webview") is None:
         return None

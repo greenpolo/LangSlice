@@ -2,10 +2,8 @@
 
 RoMa (Edstedt et al. 2024; its package ``romatch``, MIT) is the dense feature
 matcher SPOmiAlign (Wang et al. 2026, Brief Bioinform) builds on; LangSlice
-runs the release SPOmiAlign vendors (0.1.2), which comes with the
-``engines`` extra and is imported, with torch, only when a call runs
-(without it no job has the tool: ``packages`` of its row of the tool
-table). SPOmiAlign's repository carries
+runs the release SPOmiAlign vendors (0.1.2), a dependency of LangSlice
+imported, with torch, only when a call runs. SPOmiAlign's repository carries
 no licence, so none of its code is copied: each step is written from what
 its ``align_and_process_images`` does. Both images are resized to its
 1152 x 864 grid; RoMa outdoor matches every pixel (coarse resolution 560,

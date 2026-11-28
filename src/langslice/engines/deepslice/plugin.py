@@ -11,9 +11,8 @@ goes in with its delivered pixels, and DeepSlice shrinks it to 299 itself)
 and ``cache_folder`` (where its weights are kept; empty is
 ``~/.cache/langslice/deepslice``). DeepSlice 1.2.8 is vendored beside this
 module and runs in this process (``engine.py``) on TensorFlow, imported
-only when the tool runs; without the ``langslice[engines]`` extra no job
-has the tool (``packages`` of its row), and when its weights cannot be
-fetched a call is refused ``ENGINE_UNAVAILABLE``.
+only when the tool runs; when its weights cannot be fetched a call is
+refused ``ENGINE_UNAVAILABLE``.
 
 Offered on the Allen mouse atlases and ``ccfv3augmented_mouse_25um``,
 coronal jobs only; absent (and unnamed in any other tool's text) elsewhere.

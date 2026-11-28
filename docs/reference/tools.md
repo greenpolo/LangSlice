@@ -71,7 +71,7 @@ their tools after these.
 
 ## Which tools a run has
 
-Five things decide which tools the agent gets.
+Four things decide which tools the agent gets.
 
 1. **Tasks.** A task that is off brings none of its tools, and its
    properties are frozen on every section: Positioning writes position and
@@ -88,10 +88,7 @@ Five things decide which tools the agent gets.
 3. **The `disabled` list.** It switches off single tools on top
    of what the tasks give. See [`disabled`](settings.md#disabled) and the
    rules [below](#switching-tools-off).
-4. **What is installed.** `spomialign` and `deepslice_place` exist only
-   where the `engines` extra is installed (`pip install "langslice[engines]"`);
-   without it no job has them, whatever the other settings say.
-5. **The image model and the door.** `trace_borders` needs the Nonlinear
+4. **The image model and the door.** `trace_borders` needs the Nonlinear
    task, an image model in the job (`nonlinear.provider` not `none`) and,
    on MCP and the agent CLI, that model's key or login on this computer.
    `export_maps` exists only on the agent CLI and in the library, and

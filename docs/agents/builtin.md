@@ -27,9 +27,7 @@ For model access, `langslice login` signs in with ChatGPT; API providers use
 An optional image model has its own provider setting and credentials.
 
 Claude models run in `langslice linear run` through the Anthropic API:
-`--model anthropic-api/<model id>` (install the extra into LangSlice's
-environment: `PY -m pip install "langslice[anthropic]"`, or `"FOLDER[anthropic]"`
-from the source, as in [Install](install.md)). The key is `ANTHROPIC_API_KEY` (a key
+`--model anthropic-api/<model id>`. The key is `ANTHROPIC_API_KEY` (a key
 saved in the LangSlice window's Settings is loaded as it), else the file
 `~/.langslice/anthropic_api_key`. `--reasoning` sets Claude's
 effort (`low`, `medium`, `high`, `xhigh`, `max`) with adaptive thinking whose

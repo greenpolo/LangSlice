@@ -19,7 +19,7 @@ weights in the image's precision and divided by its standard deviation,
 one image a batch; with the ensemble the two networks' answers are
 averaged.
 
-TensorFlow, ``tf_keras`` and ``h5py`` (``langslice[engines]``) are imported
+TensorFlow, ``tf_keras`` and ``h5py`` (dependencies of LangSlice) are imported
 when a model is built, never when this module loads.
 """
 

@@ -15,7 +15,7 @@ plugin.
 A plugin has two parts. The **adapter** is a small Python module that runs in
 LangSlice's process and imports `langslice.plugin_api` (the in-tree engines also use `langslice.plugins.declared`). The **engine** is
 the method itself, imported into LangSlice's process when a tool runs: a
-package from LangSlice's dependencies or an extra, or code vendored beside its
+package from LangSlice's dependencies, or code vendored beside its
 adapter or in `langslice._vendor`, as the five in-tree engines are (below). An
 engine whose dependencies cannot install beside LangSlice's can instead run in
 its own environment as a subprocess that exchanges files or JSON with the
@@ -388,11 +388,7 @@ above `langslice.plugins`. `stalign_lddmm`, `stalign_plane_search`,
 `spomialign`, `emlddmm_stack` and `emlddmm_plane` are on;
 `deepslice_place` and `brainways_ap` start off, as `trace_borders` does,
 and are switched on by the job's
-[`enabled`](../reference/settings.md#enabled) (`--enabled deepslice_place`).
-A row's `packages` names the modules its tool imports (`romatch` for
-`spomialign`; `tensorflow`, `tf_keras` and `h5py` for `deepslice_place`, all
-from the `engines` extra): where one cannot be imported, the tool is in no
-job (`ToolDef.present`), so no door builds it and no text names it. An engine's options are its entry of `plugin_config`, by
+[`enabled`](../reference/settings.md#enabled) (`--enabled deepslice_place`). An engine's options are its entry of `plugin_config`, by
 its reference (`{"langslice.engines.stalign.plugin:tools": {"device":
 "cpu"}}`; `--plugin-config REF=JSON` on `linear run`). A job made when the
 engines were named in `plugins` opens with the same tools: the references
@@ -409,17 +405,16 @@ step (`positions`, `angles`, and `transform` where the transform task and
 `elastix_affine` are on), an empty `write` proposes. It runs in LangSlice's
 process: DeepSlice 1.2.8's inference (its network, its angle vote and its
 spacing) is vendored in `langslice/engines/deepslice/` under the MIT licence,
-and runs on CPU TensorFlow from the `engines` extra
-(`pip install "langslice[engines]"`: `tensorflow` and `tf-keras`), imported
-only when the tool runs. Its weights are fetched once from the EBRAINS bucket
+and runs on CPU TensorFlow (`tensorflow` and `tf-keras`, dependencies of
+LangSlice), imported only when the tool runs. Its weights are fetched once from the EBRAINS bucket
 DeepSlice names, checked by SHA-256, into `~/.cache/langslice/deepslice`
 (`plugin_config` `cache_folder`); a call whose weights cannot be fetched is
-refused `ENGINE_UNAVAILABLE`. Without the extra no job has the tool. Options (`plugin_config`):
+refused `ENGINE_UNAVAILABLE`. Options (`plugin_config`):
 `ensemble` (true), `long_edge` (3072), `cache_folder`; any other is refused
 when the plugin loads. Its README (`src/langslice/engines/deepslice/README.md`)
 gives the reply, the files of each call and its parity with DeepSlice.
 
-STalign, SPOmiAlign and emlddmm are `langslice.engines.stalign.plugin:tools`, `langslice.engines.spomialign.plugin:tools` and `langslice.engines.emlddmm.plugin:tools`. All three run in LangSlice's process, their method imported when a tool runs, never when the plugin loads. SPOmiAlign runs on RoMa (`romatch`), which the `engines` extra installs (`pip install "langslice[engines]"`); its one option is `device`, and a call without the extra is refused `ENGINE_UNAVAILABLE` naming it. STalign and emlddmm need nothing beyond LangSlice's own dependencies: both are vendored, STalign (GPL-3.0) as `langslice._vendor.stalign` (its pure-torch engine, without its optional C++ engine) and emlddmm (Apache-2.0) as `langslice._vendor.emlddmm`. Their 3-D fits read the atlas image from BrainGlobe at 50 um (`langslice/engines/_atlas_average.py`, kept in the core's atlas cache). Each engine's README lists its `plugin_config` options. Each takes `section_image`, `atlas_image` (`"nissl"`), and STalign's and emlddmm's fits `extra_images` (further section images, such as an image `make_image` made from cell maps, each one more channel of the target their contrast map matches to the atlas image; 0 where it holds nothing, 1 at its 99th percentile in the tissue; recorded in the reply's `inputs.extra_images`; an extra image with nothing in the tissue is refused), a section `mask` by name where it can use one (STalign refuses one with `BAD_ARGUMENT`, naming the engines that take one), and answers with the `settings`, `inputs` and `estimated` blocks of the native fits
+STalign, SPOmiAlign and emlddmm are `langslice.engines.stalign.plugin:tools`, `langslice.engines.spomialign.plugin:tools` and `langslice.engines.emlddmm.plugin:tools`. All three run in LangSlice's process, their method imported when a tool runs, never when the plugin loads. SPOmiAlign runs on RoMa (`romatch`, a dependency of LangSlice); its one option is `device`. STalign and emlddmm need nothing beyond LangSlice's own dependencies either: both are vendored, STalign (GPL-3.0) as `langslice._vendor.stalign` (its pure-torch engine, without its optional C++ engine) and emlddmm (Apache-2.0) as `langslice._vendor.emlddmm`. Their 3-D fits read the atlas image from BrainGlobe at 50 um (`langslice/engines/_atlas_average.py`, kept in the core's atlas cache). Each engine's README lists its `plugin_config` options. Each takes `section_image`, `atlas_image` (`"nissl"`), and STalign's and emlddmm's fits `extra_images` (further section images, such as an image `make_image` made from cell maps, each one more channel of the target their contrast map matches to the atlas image; 0 where it holds nothing, 1 at its 99th percentile in the tissue; recorded in the reply's `inputs.extra_images`; an extra image with nothing in the tissue is refused), a section `mask` by name where it can use one (STalign refuses one with `BAD_ARGUMENT`, naming the engines that take one), and answers with the `settings`, `inputs` and `estimated` blocks of the native fits
 (the same shapes: `inputs.mask` an object, `inputs.damage.margin_mm` the margin the engine leaves
 around marked damage, no `restrict_to` where the engine takes none). `ctx.pictures.caption` also
 sets the caption its picture's entry in the reply's `pictures` carries.
@@ -582,7 +577,7 @@ A refusal's code is one of twelve (`RefusalCode`, in `langslice.plugin_api`); it
 | `STALE_INPUT` | The section changed under a fit, or a mask is stale (a row of a write, as for native tools) |
 | `PRECONDITION` | A section whose transform is missing or cannot be used (marked stale, made on another orientation), or that holds a deformation a new transform would leave misplaced; regions with no sides on this plane |
 | `TOOL_OFF` | `work_dir` or `start_work` from a script's `job.context` |
-| `ENGINE_UNAVAILABLE` | The engine does not import, or its weights are missing |
+| `ENGINE_UNAVAILABLE` | The engine does not import, or its weights cannot be fetched |
 | `FIT_FAILED` | An engine ran and failed or gave an unusable result |
 | `IO_ERROR` | A section's deformation whose record cannot be read (a format this version no longer reads, its files gone), or whose inverse a point conversion cannot read |
 | `INTERNAL` | A write by a read tool, or of a property not in `writes`; the handler raised something other than `ToolError` (or a refusal of the context's) |

@@ -131,11 +131,8 @@ has them, on the atlases and planes each works on, when the agent does the
 task they serve; switch one off with
 `--disabled`. `deepslice_place` and `brainways_ap` start off, as
 `trace_borders` does: switch them on with `--enabled deepslice_place` or
-`--enabled brainways_ap`. `deepslice_place`
-and `spomialign` exist only with the `engines` extra installed
-(`pip install "langslice[engines]"`: TensorFlow for DeepSlice, RoMa for
-SPOmiAlign); without it no job has them. `brainways_ap`, STalign and emlddmm
-need nothing more.
+`--enabled brainways_ap`. Every engine
+comes with LangSlice; none needs a further install.
 
 ### `deepslice_place`
 

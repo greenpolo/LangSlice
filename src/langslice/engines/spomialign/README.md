@@ -15,15 +15,8 @@ A LangSlice engine (`docs/developers/plugins.md` in LangSlice) that offers SPOmi
 It runs in LangSlice's process. SPOmiAlign's method (wangyiyuyang/SPOmiAlign, commit
 c7f8b7a) is written here from what its `align_and_process_images` does; none of its code is
 copied. Its matcher, RoMa, is its own package `romatch` (MIT), at the release SPOmiAlign
-vendors (0.1.2, its model code unchanged), installed with LangSlice's `engines` extra:
-
-```bash
-pip install "langslice[engines]"
-```
-
-torch and OpenCV are LangSlice's own dependencies. RoMa and torch are imported
-only when a call runs. Without RoMa installed no job has `spomialign`: its row of the tool
-table names `romatch` in `packages`, so no door builds the tool and no text names it.
+vendors (0.1.2, its model code unchanged), a dependency of LangSlice, as torch and OpenCV
+are. RoMa and torch are imported only when a call runs.
 
 ## Use
 

@@ -5,8 +5,8 @@ It is a tool of every job (its row of the tool table names
 ``device`` (the torch device: ``auto``, the first GPU when torch sees one,
 else the CPU; ``cpu``, ``cuda`` or a numbered GPU); any other key is refused.
 The method itself runs in this process, in ``engine.py`` and ``matching.py``,
-on RoMa (``romatch``, LangSlice's ``engines`` extra), imported only when a call
-runs; without it no job has the tool (``packages`` of its row). Its declaration is
+on RoMa (``romatch``, a dependency of LangSlice), imported only when a call
+runs. Its declaration is
 its row of the tool table (``langslice.plugins.declared``).
 
 Each call puts the section on SPOmiAlign's canvas, runs the engine on (atlas

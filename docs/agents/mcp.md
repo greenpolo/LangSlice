@@ -24,8 +24,7 @@ restart Desktop:
 }
 ```
 
-Use the environment's `Scripts/langslice.exe` on Windows. The source
-environment includes MCP; a minimal pip installation needs the `mcp` extra.
+Use the environment's `Scripts/langslice.exe` on Windows.
 
 ## Start a job
 

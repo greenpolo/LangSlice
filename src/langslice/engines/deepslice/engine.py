@@ -1,10 +1,9 @@
 """One DeepSlice run in LangSlice's process, on the images the plugin wrote.
 
 DeepSlice 1.2.8's inference is vendored beside this module (``network.py``,
-``alignment.py``; MIT, ``LICENSE``). TensorFlow and ``tf_keras`` come with
-the ``langslice[engines]`` extra and are imported when a run starts, never
-when LangSlice loads; without the extra no job has the tool (``packages`` of
-its row of the tool table).
+``alignment.py``; MIT, ``LICENSE``). TensorFlow and ``tf_keras`` are
+dependencies of LangSlice, imported when a run starts, never when LangSlice
+loads.
 TensorFlow runs on the CPU (``hidden_gpus``), with
 ``TF_USE_LEGACY_KERAS=1`` and ``TF_CPP_MIN_LOG_LEVEL=2``, each set unless
 the environment sets it. One run at a time in a process (``RUN_LOCK``), in

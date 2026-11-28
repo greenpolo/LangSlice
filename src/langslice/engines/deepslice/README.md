@@ -24,16 +24,10 @@ vote and the spacing along an order. The `deepslice` package is not a dependency
 
 ## Install and use
 
-```bash
-pip install "langslice[engines]"     # tensorflow 2.21, tf-keras 2.21
-```
-
-It starts off: switch it on with `--enabled deepslice_place` (`enabled=["deepslice_place"]` in Python). Its options are the entry of the job's `plugin_config`
+TensorFlow 2.21 and tf-keras 2.21 are dependencies of LangSlice. It starts off: switch it on with `--enabled deepslice_place` (`enabled=["deepslice_place"]` in Python). Its options are the entry of the job's `plugin_config`
 under `langslice.engines.deepslice.plugin:tools`.
-TensorFlow 2.21 has no wheels for Intel Macs. TensorFlow caps `h5py` below 3.15; the uv lock
-overrides that cap (`[tool.uv]` in `pyproject.toml`) so that it moves no version of the
-other installs, and the network reads its weights alike on h5py 3.16 (below); pip honours
-the cap where the extra is installed. Options (`--plugin-config
+TensorFlow 2.21 has no wheels for Intel Macs. TensorFlow caps `h5py` below 3.15, so
+LangSlice installs h5py 3.14. Options (`--plugin-config
 'langslice.engines.deepslice.plugin:tools=JSON'`): `ensemble` (true: the paper's
 two-network model, DeepSlice's own default for mouse), `long_edge` (3072: the long edge in
 pixels of the image written for DeepSlice; a file of that size or smaller goes in with its
@@ -41,10 +35,9 @@ delivered pixels, DeepSlice shrinks to 299 itself), `cache_folder` (where the we
 kept; empty is `~/.cache/langslice/deepslice`). Any other option is refused when the plugin
 loads. The tool's pictures come back only when the call sets `view` true.
 
-**In the process.** Nothing of TensorFlow is imported until the tool runs. Without the extra
-no job has the tool: its row of the tool table names `tensorflow`, `tf_keras` and `h5py` in
-`packages`, so no door builds it and no text names it. A call is refused
-`ENGINE_UNAVAILABLE` when the weights cannot be fetched (nothing written, no call folder). TensorFlow runs on the CPU: every GPU is hidden from it before it sets up
+**In the process.** Nothing of TensorFlow is imported until the tool runs. A call is refused
+`ENGINE_UNAVAILABLE` when the weights cannot be fetched (nothing written, no call folder);
+a TensorFlow that fails to import is `FIT_FAILED`. TensorFlow runs on the CPU: every GPU is hidden from it before it sets up
 its devices, so it never takes the GPU memory the fits on torch use. `TF_USE_LEGACY_KERAS=1`
 and `TF_CPP_MIN_LOG_LEVEL=2` are set unless the environment sets them. One DeepSlice run at
 a time per process, each in a fresh Keras session: without the reset, a second model in the

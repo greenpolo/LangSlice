@@ -865,11 +865,8 @@ class JobSpec(Strict):
     def tools_on(self) -> ToolsOn:
         """The tools that are off for this run, to word texts by: those
         switched off (:attr:`switched_off`) and those not in the run at all
-        (:meth:`~langslice.job.settings.tool_table.ToolDef.present`: a task
-        that is off, packages not installed)."""
-        absent = (
-            name for name, tool in tool_table.tools_for(self).items() if not tool.present(self)
-        )
+        (a task that is off; :attr:`~langslice.job.settings.tool_table.ToolDef.when`)."""
+        absent = (name for name, tool in tool_table.tools_for(self).items() if not tool.when(self))
         return ToolsOn(frozenset(self.switched_off).union(absent))
 
     @property

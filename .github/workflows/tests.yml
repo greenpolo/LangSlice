@@ -27,7 +27,7 @@ jobs:
       - name: Install LangSlice + dev extras (locked)
         run: |
           python -m pip install --upgrade pip uv
-          uv sync --locked --python "$(command -v python)" --extra dev --extra registration
+          uv sync --locked --python "$(command -v python)" --extra dev
           echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
 
       - name: ruff check
@@ -61,10 +61,10 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
 
-      - name: Install LangSlice + dev and registration extras
+      - name: Install LangSlice + dev extras
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,registration]"
+          python -m pip install -e ".[dev]"
 
       - name: Run pytest
         run: python -m pytest

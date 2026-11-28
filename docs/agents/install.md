@@ -108,17 +108,16 @@ yet). Put it in a folder the user keeps, such as `~/LangSlice`:
 <https://github.com/greenpolo/LangSlice/archive/refs/heads/main.zip>. Then:
 
 ```bash
-PY -m pip install "FOLDER[registration,mcp]"
+PY -m pip install "FOLDER"
 ```
 
 It downloads several gigabytes, PyTorch among them, and can take half an
 hour: run it in the background or with your longest time limit, and check
-that it finished. SPOmiAlign and DeepSlice need the `engines` extra
-(`FOLDER[registration,mcp,engines]`); without it no job has `spomialign` or
-`deepslice_place`, and no tool description names them.
+that it finished. It installs everything LangSlice has, the engines and
+the MCP server among them.
 
-Once a release is on PyPI, `PY -m pip install "langslice[registration,mcp]"`
-installs the same without the folder.
+Once a release is on PyPI, `PY -m pip install langslice` installs the same
+without the folder.
 
 ## 5. Check
 

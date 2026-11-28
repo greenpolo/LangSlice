@@ -37,7 +37,7 @@ In a terminal with conda ([Miniforge](https://conda-forge.org/download/)):
 ```bash
 conda create -n langslice python=3.11 -y
 conda activate langslice
-pip install "langslice[registration,mcp]"
+pip install langslice
 langslice login        # ChatGPT sign-in; or set OPENAI_API_KEY / GEMINI_API_KEY (see .env.example)
 ```
 
