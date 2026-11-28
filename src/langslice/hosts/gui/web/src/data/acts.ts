@@ -84,9 +84,10 @@ function actOf(call: Call, hold = false): Act {
   };
 }
 
-// An agent often asks for several looks or zooms in one turn; the door runs them one after
-// another, each starting as the one before ends, and the agent reads their pictures
-// together. Such a batch stays on the stage as one: each read lingers until the last one
+// An agent often asks for several looks or zooms in one turn; the door runs them side by
+// side (reads run together), and the agent reads their pictures together. A read joins the
+// batch while one of its reads still runs, or when it starts within BATCH_GAP_MS of the
+// batch's last end. Such a batch stays on the stage as one: each read lingers until the last one
 // has ended, and its zoom stays pushed in meanwhile (`hold`) and for HOLD_AFTER_MS after:
 // long enough for the next read of the batch to come, and for the last zoom, whose window
 // is known only when it ends, to push in beside the others before they all let go.
@@ -103,7 +104,9 @@ function batches(calls: Call[]): Map<string, { running: boolean; endedAt: number
   };
   for (const call of calls) {
     const before = members.at(-1);
-    const joins = before && isRead(call) && Date.parse(call.at ?? '') - Date.parse(before.doneAt ?? '') <= BATCH_GAP_MS;
+    const open = members.some(c => c.running || !c.doneAt);
+    const lastEnd = Math.max(...members.map(c => Date.parse(c.doneAt ?? '') || -Infinity));
+    const joins = before && isRead(call) && (open || Date.parse(call.at ?? '') - lastEnd <= BATCH_GAP_MS);
     if (!joins && members.length) close();
     if (isRead(call)) members.push(call);
   }

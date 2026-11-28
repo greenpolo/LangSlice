@@ -34,6 +34,9 @@ def _mark_damage_text(on: ToolsOn) -> str:
         [
             ("elastix_affine", "elastix_affine"),
             ("fireants_syn", "fireants_syn"),
+            ("stalign_lddmm", "stalign_lddmm"),
+            ("spomialign", "spomialign"),
+            ("emlddmm_stack", "emlddmm_stack"),
             ("trace_borders", "the image model's\ntrace"),
         ]
     )

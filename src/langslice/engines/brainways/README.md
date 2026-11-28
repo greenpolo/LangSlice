@@ -4,10 +4,8 @@ A LangSlice engine (`docs/developers/plugins.md`) that offers the agent one tool
 `brainways_ap`: the automatic search of Brainways 0.1.16.3 (Kantor et al. 2025,
 Neuropsychopharmacology; https://github.com/bkntr/brainways, GPL-3.0) over the atlas's coronal
 planes, which gives each section's position along the slicing axis and nothing else (no cutting
-angles, no in-plane fit, no hemisphere). Design: Fable's proposal with Nash's decisions of
-2026-10-19 (SliceBench `notes/2026-10-19_deepslice_brainways_plugin_design/fable_proposal.md`:
-Brainways for rat, `whs_sd_rat_39um` only, coronal only, position only,
-`position_mm = ap * 0.039`).
+angles, no in-plane fit, no hemisphere), for `whs_sd_rat_39um`, coronal, position only,
+`position_mm = ap * 0.039`.
 
 The network runs in LangSlice's own process. Only the part of Brainways that finds the position
 is here, vendored from commit `1c43b0b708564974ce057167b6f83ed967dd3b04` (version 0.1.16.3)
@@ -28,9 +26,6 @@ huggingface_hub. A call where torch does not import is refused with `ENGINE_UNAV
 
 ## Use
 
-```bash
-```
-
 It starts off: switch it on with `--enabled brainways_ap` (`enabled=["brainways_ap"]` in Python). Its options are the entry of the job's `plugin_config`
 under `langslice.engines.brainways.plugin:tools`.
 Options
@@ -44,8 +39,7 @@ plugin's load.
 
 `brainways_ap(sections, channel, write, view)`, kind write, group Positioning, task `position`,
 writes `position`. Offered only on `whs_sd_rat_39um`, coronal jobs; on any other atlas or plane
-it is absent and no other tool's text names it. Its description, arguments and replies are those
-of the SliceBench plugin it was moved from (`comparators/plugins/brainways/`).
+it is absent and no other tool's text names it.
 
 | Argument | Meaning | Default |
 |---|---|---|

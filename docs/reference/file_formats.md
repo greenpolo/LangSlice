@@ -16,7 +16,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
 
 ```text
 <images>/langslice/
-  job.json              settings (the job spec, with its `disabled` tools and options, its `frozen` properties and its tool `plugins` when it has any), the format version, the user's `notes`, the agent CLI's `viewer`, the provenance of the plugins it ran with (`plugins`), and for a job prepared in ABBA its `host` block (below, "A job prepared in ABBA")
+  job.json              settings (the job spec, with its `disabled` and `enabled` tools, the engines' options, its `frozen` properties and its tool `plugins` when it has any), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`, the agent CLI's `viewer`, the image model a script handed `create_job` (`image_model`), the provenance of the plugins it ran with (`plugins`), and for a job prepared in ABBA its `host` block ([ABBA](../abba.md))
   job.lock              the write lock, held while a writer saves
   state.json            the checkpoint: the truth
   registration.json     its public rendering
@@ -31,7 +31,8 @@ The files most readers use are the exports (`exports/quicknii.json`,
                         (border_trace/), its pictures (views/)
   views/                pictures of several sections
   views.jsonl           the picture index: number, tool, history step, sections, caption
-  views.seq             the picture and call numbers handed out
+  views.seq             the picture and call numbers handed out (and `views.seq.lock`)
+  review.json           the review comments drawn in the LangSlice window
   exports/              linear_results.json, spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), traces/ (image-model replies), plugins/<tool>/ (copies of plugin layers), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request)
   plugins/<tool>/       a tool plugin's own files and the layers it left (layers.json, layers/);
                         plugins/script/: the layers a script left through job.context
@@ -53,7 +54,10 @@ The files most readers use are the exports (`exports/quicknii.json`,
 The job folder is `<images>/langslice/` unless [`--job-dir`](settings.md#folders) says otherwise (a
 read-only image folder falls back to `~/.langslice/jobs/<id>/`). Output artifact
 paths are relative to the job folder. The default image folder reference is
-`..`; a separately located job records an absolute image path.
+`..`; a separately located job records an absolute image path. Relative paths
+use `/` on every system; an absolute path is written as the system spells it
+(`C:\...` on Windows). `~/.langslice` is `C:\Users\<name>\.langslice` on
+Windows.
 
 ### Old job folders
 
@@ -127,8 +131,8 @@ Each section:
 |---|---|
 | `atlas` | `name`, `version` |
 | `plane` | `name`, `position_mm`, `position_um`, `position_source` (`initial`: the job's start and spacing; `input`: the host; `written`: a tool or a script), `pitch_deg`, `yaw_deg` |
-| `orientation` | Counter-clockwise quarter turn `rotation_deg`, followed by left-right `flip` |
-| `affine` | Null without a transform; otherwise `kind`, `params`, `physical` and `mirrored` |
+| `orientation` | `rotation_deg` (counter-clockwise quarter turn), `flip` (left-right, after the turn), `order` (that rule in words) |
+| `affine` | Null without a transform; otherwise `kind`, `params`, `params_convention`, `physical` and `mirrored` |
 | `deformation` | Null, or a residual record with `kind`, `record`, `key`, `steps`, `inverse_source` |
 | `damaged_regions` | Atlas regions excluded from fits, optionally with a side (`"CTX:left"`) |
 | `damaged` | True exactly when `damaged_regions` is nonempty |
@@ -185,7 +189,7 @@ The maps cover every pixel that maps into the atlas volume.
 | `labels_fiji.tif` | uint16, ImageJ, `(rows, cols)`: a dense index of the section's regions (1..n in the order of their atlas ids, 0 none), with an ImageJ lookup table giving each index its atlas colour (display range 0-255; a section with more than 255 regions shows the rest without their colour). Opens in Fiji as is. |
 | `labels.csv` | `index,id,acronym,name,r,g,b`: the dense index -> atlas id, acronym, name and RGB colour (the atlas structure tree's). |
 | `residual.tif` | only with an applied deformation. float32, ImageJ, axes CYX, `(2, rows, cols)`: `(d_row, d_col)` in grid pixels, defined on the whole grid, such that `atlas_um = pixel_to_atlas_um @ [row + d_row, col + d_col, 1]` (`maps.json`'s matrix). Its source is the deformation record named in `registration.json`. |
-| `cells_ccf.csv` | only for a job with cell maps (`inputs.cells`). One row per cell of every channel: `channel`, `marker`, `cell` (its row in its table, or its label in its mask), `x_px`, `y_px` (the image file's pixels, column and row, centres at integers), `axis0_um`..`axis2_um` (atlas micrometres, empty outside the atlas volume), `region_id` (0 outside), `acronym`, `fitted_on` (`true` when a fit of the section's current registration, its transform or a step of its deformation, read an image made from that channel, directly or through an image blended from one). Cells are placed exactly as the maps place a pixel. `export_maps`'s reply lists the sections and channels with `fitted_on` under `circular`. |
+| `cells_ccf.csv` | only for a job with cell maps (`inputs.cells`). One row per cell of every channel: `channel`, `marker`, `cell` (its 0-based row in its table, or its label in its mask), `x_px`, `y_px` (to 0.001 px; the image file's pixels, column and row, centres at integers), `axis0_um`..`axis2_um` (atlas micrometres, empty outside the atlas volume), `region_id` (0 outside), `acronym`, `fitted_on` (`true` when a fit of the section's current registration, its transform or a step of its deformation, read an image made from that channel, directly or through an image blended from one). Cells are placed exactly as the maps place a pixel. `export_maps`'s reply lists the sections and channels with `fitted_on` under `circular`. |
 | `maps.json` | `format_version` 1, `section`, `grid_size` (`[width, height]`), `full_resolution`, `um_per_px`, `pixel_to_atlas_um` (the grid's), `parameters_digest` (what they were written from; `registration.json` compares it), `deformation_record`, `files`. |
 
 Float maps are deflate-compressed without TIFF's floating-point predictor,
@@ -219,7 +223,8 @@ and never applied, is deleted after the section's next write. It holds:
   OpenCV, SciPy or CPU can round a few values the other way); the record
   is still read.
 - `warp.ome.zarr`: the arrays, a Zarr v3 store in the OME-Zarr 0.6 layout,
-  every array one chunk compressed with Blosc zstd and byte shuffle:
+  every array one chunk compressed with Blosc zstd and byte shuffle (bit
+  shuffle for one-byte arrays):
 
 | Path | Content |
 |---|---|
@@ -229,7 +234,7 @@ and never applied, is deleted after the section's next write. It holds:
 | `warped_labels/s0` | uint32 `(rows, cols)`: the leaf atlas ids under the composed warp |
 | `footprint/s0` | bool `(rows, cols)`: the placed atlas footprint |
 | `left_out/s0` | bool `(rows, cols)`: the section pixels an engine's own sorting left out; absent otherwise |
-| `weights` | float16 `(rows, cols)` in [0, 1]: the engine's own tissue sorting (P(match)) on the fit grid, `make_mask(source="fit")` copies it; absent when the engine estimated none |
+| `weights/s0` | float16 `(rows, cols)` in [0, 1]: the engine's own tissue sorting (P(match)) on the fit grid, `make_mask(source="fit")` copies it; absent when the engine estimated none |
 
 The record's fields (forward and inverse, `(rows, cols)` on the fit grid)
 are what `fields` says:
@@ -238,10 +243,10 @@ are what `fields` says:
 |---|---|---|
 | `engine_grid` | the engine's step on its working grid, float32 | that step resized bilinearly onto the fit grid (OpenCV `INTER_LINEAR`, pixel centres on pixel centres) and, with a `parent`, composed with the parent's fields (forward: `u(p) = w(p) + u_parent(p + w(p))`; inverse: `v(q) = v_parent(q) + v_w(q + v_parent(q))`, both sampled bilinearly), then rounded to float16 precision |
 | `landmark_mesh` | nothing: the mesh is `engine.native_parameters` (`source_xy`, `target_xy` in fit-grid pixels, the four fixed corners first, and `simplices`) | the mesh's piecewise-affine map and its inverse on the same triangles at every fit-grid pixel, composed with the parent's as above, then rounded to float16 precision |
-| `section_grid` | the fields themselves, float16 on the fit grid | read as stored: a map made elsewhere (a tool plugin's or a script's, whose fields are the whole map even with a `parent`), a restricted fit (`settings.structures`: its tapered step's inverse takes seconds to compute), a fit whose working grid is the fit grid, and every record of format 2 |
+| `section_grid` | the fields themselves, float16 on the fit grid | read as stored: a map made elsewhere (a tool plugin's or a script's, whose fields are the whole map even with a `parent`), a restricted fit (`settings.structures`: its tapered step's inverse takes seconds to compute), and a fit whose working grid is the fit grid |
 
-LangSlice reads formats 2 and 3; a format-2 record (written before
-`fields`) holds its fields whole, as `section_grid` does.
+LangSlice reads format 3 only; a record of another format is refused,
+naming its `record.json`.
 
 Each group is an OME-Zarr multiscale image of one level whose `s0` scale is
 the grid's millimetres per pixel (1 on the displacement axis, `type`
@@ -384,10 +389,10 @@ one.
 
 | Field | Meaning |
 |---|---|
-| `id` | the comment's number in the job, as text; never reused |
+| `id` | the comment's number, as text: one more than the highest number the file holds |
 | `section` | the section's filename |
-| `box` | `[x0, y0, x1, y1]`, fractions of the section's overlay picture without its caption band (`look` mode `overlay`), left to right and top to bottom |
-| `text` | the person's words, at most 500 characters |
+| `box` | `[x0, y0, x1, y1]`, fractions of the section's overlay picture without its caption band (`look` mode `overlay`; mode `section` for a section with no position), left to right and top to bottom |
+| `text` | the person's words, runs of whitespace made single spaces, cut at 500 characters |
 | `at` | when it was written, UTC |
 | `key` | 16 hex digits of the section's look snapshot when it was written; a comment is revised once the section's key differs |
 
@@ -422,13 +427,15 @@ Outside the job folder: what the LangSlice window's Settings tab saves
 nothing reads it yet. `agent` keeps a model per connection, spelled as
 `langslice linear run --model` takes it, and a `reasoning` effort (`low`,
 `medium`, `high`, `xhigh`, `max`, or null for the provider's own).
-`langslice linear run` started with neither `--model` nor `--reasoning` runs
-on the chosen connection's entry. A value LangSlice does not know reads as
+`langslice linear run` started without `--model` runs on the chosen
+connection's saved model, with its saved effort unless `--reasoning` is
+given. A value LangSlice does not know reads as
 unset. `LANGSLICE_SETTINGS` names another file, or `off` for none.
 
 ## Exports (`exports/`)
 
-Written at `submit` and by `export_maps`. Both are QuickNII-format JSON (`name`, `target`,
+Written at `submit`, by `export_maps`, and by the window's **Export ‣
+QuickNII** or **VisuAlign**. Both are QuickNII-format JSON (`name`, `target`,
 `aligner`, `slices`: `filename`, `anchoring`, `width`, `height`, `nr`,
 `markers`), one slice per placed section in the stack's order, `width`/`height`
 the image file's pixels.
@@ -472,8 +479,10 @@ the image file's pixels.
   augmented atlas with the same offset, so one QuickNII or DeepSlice file
   placed on `allen_mouse_25um` and on the augmented atlas differs by 0.350 mm
   in position and in nothing else. The rat target is DeepSlice's name
-  (`WHS_Rat_v4_39um.cutlas`); for other atlases the QuickNII target is
-  assumed to share the BrainGlobe voxel grid (untested). `target` is the
+  (`WHS_Rat_v4_39um.cutlas`) and `kim_unified_25um` exports to
+  `Kim_UnifiedMouse_v1_25um.cutlas`; any other atlas exports to
+  `<atlas name>.cutlas`, assumed to share the BrainGlobe voxel grid
+  (untested). `target` is the
   `.cutlas` name for known atlases. PyNutil ignores `target` and reads the
   anchoring as voxels of the atlas it is given: `allen_mouse_25um` for every
   Allen and augmented job.
@@ -522,8 +531,8 @@ put it on the tissue.
 
 ### `<image folder>.abba` and `abba_export.json`
 
-Written only on request, by the window's **Export ‣ ABBA project** or the
-library's `job.export_abba(warps=, landmarks=)` (`tools/bookkeeping/abba_export.py`): an ABBA 0.25
+Written only on request, by the window's **Export ‣ ABBA project** (or
+**ABBA project, linear only**, without warps) or the library's `job.export_abba(warps=, landmarks=)` (`tools/bookkeeping/abba_export.py`): an ABBA 0.25
 state file, which ABBA's File ‣ Load State opens on its Allen Brain Adult
 Mouse Brain CCF 2017 (v3p1) atlas, started coronal (x RL, y SI, z AP). It is
 a zip of the three files ABBA's own save writes (`core/exports/abba_project.py`):
@@ -557,8 +566,9 @@ than coronal is refused (`BAD_ARGUMENT`).
 
 ### `dmc_brainmap/<animal>/`
 
-Written only on request, by the library's `job.export_dmc_brainmap(channel=,
-section_image=)`; neither `submit` nor `export_maps` writes it. A
+Written only on request, by the window's **Export ‣ DMC-BrainMap (folder)**
+or the library's `job.export_dmc_brainmap(channel="dapi",
+section_image="preprocessed")`; neither `submit` nor `export_maps` writes it. A
 DMC-BrainMap animal folder (written against napari-dmc-brainmap 0.2.0b2),
 `<animal>` the image folder's name, which DMC-BrainMap reads as the animal id:
 
@@ -704,7 +714,7 @@ section shows now are its `layers` in `state.json` (the same fields, without
 `section`; the key is absent while a section has none), so undoing the call that
 made a layer hides it and the files stay.
 
-The files are `plugins/<tool>/layers/<section>_<number>_<name>.<ext>`:
+The files are `plugins/<tool>/layers/<stem>_<NNNN>_<name>.<ext>` (NNNN the layer number, four digits):
 
 | Kind | File | Content |
 |---|---|---|
@@ -744,9 +754,9 @@ the state reference, and a name made again with other pixels gets a new file
 `invert`; `{"script": note}`; or `{"opening": "adaptive" | "host" | "plain"}`,
 with the host's `settings` for `host`), `file`, `digest` (8 hex digits of the
 pixels and their shape), `made` (ISO time) and, for a recipe with automatic
-weights, `weights_used` (the weights it resolved to, by raw channel). An
-image made from cell maps has `cells` (`{channel: weight}`) and
-`cell_kernel_um` in its recipe, and `weights` `"auto"`. A section's stored transform records the section
+weights and no `cells`, `weights_used` (the weights it resolved to, by raw
+channel). An image made from cell maps has `cells` (`{channel: weight}`) and
+`cell_kernel_um` in its recipe, `weights` `"auto"`, and no `weights_used`. A section's stored transform records the section
 images its fit read under `fit_images` when they were other than
 `preprocessed` alone (an Elastix fit's `section_image`, an engine's
 `section_image` and `extra_images`). The

@@ -27,8 +27,8 @@ and optionally fits SyN deformations. It chooses regions and settings and
 can use an image model to trace borders where useful.
 
 Source images stay unchanged. Work is checkpointed and undoable, with
-coordinate and label maps, `registration.json`, and QuickNII / VisuAlign
-exports. Coronal sections of the Allen mouse atlas are the most tested case.
+coordinate and label maps, cell tables placed in the atlas, `registration.json`,
+and QuickNII, VisuAlign, ABBA and DMC-BrainMap exports. Coronal sections of the Allen mouse atlas are the most tested case.
 
 ## Install
 
@@ -46,7 +46,10 @@ folder with `environment.yml`, and run `conda env create -f environment.yml`.
 On Windows, run the commands in Miniforge Prompt. Python 3.11 is required.
 Atlases are downloaded by BrainGlobe on first use into the user's
 `.brainglobe` folder. The environment includes the deformable engine
-(FireANTs on torch) and the MCP server.
+(FireANTs on torch) and the MCP server. On Windows with an NVIDIA GPU, install
+PyTorch's CUDA build as the
+[installation guide](https://langslice.readthedocs.io/en/latest/getting-started/install.html)
+shows.
 
 ## Use LangSlice
 

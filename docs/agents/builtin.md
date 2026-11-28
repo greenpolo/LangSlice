@@ -12,8 +12,9 @@ langslice linear run sections/ --registration quicknii.json
 ```
 
 One session handles the whole stack and ends at `submit`. Its system prompt
-is one short text, the same for every job (the coding-agent connectors use the
-same text); the job statement, the user's notes, the opening pictures and the
+is one short text, the same for every job (the coding-agent connectors'
+`register` subagent uses the same text, and `register-scripting` the same with
+its scripts added); the job statement, the user's notes, the opening pictures and the
 status table are its first message.
 All three tasks are on by default, except those the supplied inputs settle
 (`--positions`, `--transforms`); `--registration` imports a linear
@@ -26,8 +27,9 @@ For model access, `langslice login` signs in with ChatGPT; API providers use
 An optional image model has its own provider setting and credentials.
 
 Claude models run in `langslice linear run` through the Anthropic API:
-`--model anthropic-api/<model id>` (install the extra with
-`pip install -e ".[anthropic]"`). The key is `ANTHROPIC_API_KEY` (a key
+`--model anthropic-api/<model id>` (install the extra into LangSlice's
+environment: `PY -m pip install "langslice[anthropic]"`, or `"FOLDER[anthropic]"`
+from the source, as in [Install](install.md)). The key is `ANTHROPIC_API_KEY` (a key
 saved in the LangSlice window's Settings is loaded as it), else the file
 `~/.langslice/anthropic_api_key`. `--reasoning` sets Claude's
 effort (`low`, `medium`, `high`, `xhigh`, `max`) with adaptive thinking whose
@@ -39,19 +41,22 @@ message are marked for prompt caching.
 Every job setting, with its flag, default and when to change it, is in
 [Job settings](../reference/settings.md); `langslice linear run --help` and
 `langslice job FOLDER schema init` are the complete flag reference.
-`langslice linear run` takes the same flags as `langslice job FOLDER init`,
-and these of its own:
+`langslice linear run` takes the flags of `langslice job FOLDER init`, and
+these of its own:
 
 | Flag | What it does |
 |---|---|
 | `--model` | The model that drives the run (default `openai-oauth/gpt-6.1-sol`). Without `--model`, the model chosen in the LangSlice window's Settings (`~/.langslice/settings.json`) is used, with its reasoning effort unless `--reasoning` is given; the run prints the model it took from there. |
 | `--reasoning` | Reasoning effort (OAuth default `medium`). |
 | `--no-debrief` | No closing call asking what tools the agent missed. |
-| `--out`, `--no-resume` | Where the results JSON goes; start the job over. |
 | `--trace-dir` | A second folder for the run's trace (also `langslice mcp`). |
-| `--enabled` | The tools that start off and this run gets: `trace_borders` (with the saved OpenAI sign-in or key), `deepslice_place`, `brainways_ap` ([settings](../reference/settings.md#enabled)). |
 | `--plugins`, `--plugin-config` | Tools of your own, and the engines' options ([tool plugins](../developers/plugins.md)). |
 | `--gui` | Opens the [LangSlice window](../developers/gui.md) on the job. |
+
+`--enabled` (also on `init`) switches on the tools that start off:
+`trace_borders` (with the image model saved in the LangSlice window's
+Settings), `deepslice_place`, `brainways_ap`
+([settings](../reference/settings.md#enabled)).
 
 `--nonlinear-image-prompt FILE` replaces the base prompt `trace_borders` sends the
 image model for this job; start from
@@ -63,10 +68,15 @@ An interrupted job resumes from its checkpoint. Resuming with different
 supplied inputs is refused with `STALE_INPUT`, and `init` with other job
 settings than the saved job's with `STALE_INPUT`; `--no-resume` starts the job
 over. Every write is checkpointed and undoable. Calls through different
-interfaces pick up each other's saved changes. A write waits for the job
-folder's lock while another holds it (up to 300 s, then `BUSY`); a read
-(`look`, `zoom`, `status`, the atlas and job-folder tools) never waits: it
-reads the job as it was last saved.
+interfaces pick up each other's saved changes. A write runs alone under the
+job folder's lock, waiting while another writer holds it (up to 300 s, then
+`BUSY`). Reads (`look`, `zoom`, `status`, the atlas and job-folder tools) run
+side by side and never wait for another process's writer; they read the job
+as it was last saved. A long tool (the fits, the plane searches, `make_image`,
+`export_maps`, `deepslice_place`, `brainways_ap`) computes beside the other
+calls and takes the lock only to save; a section whose inputs changed
+meanwhile is refused with `STALE_INPUT`. The calls an agent makes together in
+one turn run together, on MCP and in the built-in agent.
 
 The built-in agent prints token usage per model call. LangSlice sets no limit
 on model turns, tool calls, tokens or time, and nothing stops a run for what it
@@ -121,7 +131,8 @@ image edits are not covered by these request retries.
 `langslice login` stores OAuth credentials in
 `~/.langslice/openai_auth.json`; `LANGSLICE_OPENAI_AUTH` overrides that path.
 LangSlice uses its own login. The LangSlice window's Settings can also save
-API keys in `~/.langslice/provider_credentials.json` (the
-window also the Claude key, loaded as `ANTHROPIC_API_KEY`); explicit
+API keys, the Claude key among them, in
+`~/.langslice/provider_credentials.json` (`%USERPROFILE%\.langslice\` on
+Windows); a saved Claude key is loaded as `ANTHROPIC_API_KEY`. Explicit
 environment variables take precedence. Credential presence is checked offline when deciding
 whether to offer `trace_borders`.

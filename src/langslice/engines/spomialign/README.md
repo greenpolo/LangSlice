@@ -12,7 +12,7 @@ A LangSlice engine (`docs/developers/plugins.md` in LangSlice) that offers SPOmi
   suppression, the ranking).
 - `engine.py`: the fits on the matched pairs, and one call's run in the machine's GPU queue.
 
-All three run in LangSlice's process. SPOmiAlign's method (wangyiyuyang/SPOmiAlign, commit
+It runs in LangSlice's process. SPOmiAlign's method (wangyiyuyang/SPOmiAlign, commit
 c7f8b7a) is written here from what its `align_and_process_images` does; none of its code is
 copied. Its matcher, RoMa, is its own package `romatch` (MIT), at the release SPOmiAlign
 vendors (0.1.2, its model code unchanged), installed with LangSlice's `engines` extra:
@@ -26,9 +26,6 @@ only when a call runs; a call without RoMa installed is refused `ENGINE_UNAVAILA
 extra.
 
 ## Use
-
-```bash
-```
 
 Its tool is on in every job; `--disabled spomialign` switches it off. Its options are the entry of the job's `plugin_config`
 under `langslice.engines.spomialign.plugin:tools`.
@@ -53,17 +50,17 @@ another `fit` is refused `BAD_ARGUMENT`.
    `PRECONDITION` for rigid, affine or affine_warp on a section that holds a
    deformation (a new transform would clear it; a landmark warp is a deformation).
 2. **Canvas.** Rigid, affine and affine_warp: the atlas plane at the section's position and
-   cutting angles, upsampled to about 1536 px on its long edge, with the section's
-   preprocessed channel resampled onto it through its current transform (this stands in for
+   cutting angles, upsampled to about 1536 px on its long edge, with the section image
+   named by `section_image` (default `preprocessed`) resampled onto it through its current transform (this stands in for
    the published user's hand-picked plate and hand rotation). Warp on a section that holds a
    deformation: the fit grid, with the atlas resampled onto it through that deformation
    (`FitFrame.applied_map`), so the warp lands on top of a landmark warp, as `stalign_lddmm`
    does.
 3. **Atlas image.** The atlas image the agent names (default `nissl`: LangSlice's borrowed
    Nissl `ccfv3augmented_nissl` where the job offers it, on an Allen CCFv3 atlas, else
-   `template`, which on `ccfv3augmented_mouse` is already the averaged Nissl; Nash
-   2026-10-19) is rendered as SPOmiAlign's published reference looks, a brightfield Nissl plate: white background, dense tissue dark. This is
-   that is the rendering SPOmiAlign's published reference uses.
+   `template`, which on `ccfv3augmented_mouse` is already the averaged Nissl) is rendered
+   as SPOmiAlign's published reference looks, a brightfield Nissl plate: white background,
+   dense tissue dark.
 4. **Matching.** SPOmiAlign's own steps: both images resized to 1152 x 864, RoMa outdoor
    matches (coarse resolution 560, upsampled to the grid), edge weighting (constants as the
    authors fixed them), 3 x 3 grid NMS. RoMa's optional fused local-correlation CUDA kernel
@@ -135,11 +132,6 @@ Apache-2.0.
   the 300 most confident pairs sit in dorsal cortex and striatum, almost none ventrally, so
   the ventral warp is filled in from far away and stretched the ventrolateral edge
   (flags FOLDS 0.5 %, visceral cortex expanded 2.4x).
-
-2026-11-15, the move into LangSlice's process: on this machine the in-process engine gives
-bit-identical results to the subprocess engine it replaced (the same `in.npz` of five saved
-calls, rigid and warp, and four calls of the tool on the three golden sections: replies,
-section maps and `matches.csv` identical), and the same results run after run.
 
 ## Limits (the engine's own)
 

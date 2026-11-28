@@ -20,8 +20,9 @@ it leaves out, and which subagent to use.
 
 - The folder of section images.
 - Tasks: Positioning (order and position along the atlas), Linear (in-plane
-  alignment), Nonlinear (a deformation per section). Default is positioning
-  plus linear.
+  alignment), Nonlinear (a deformation per section). When the user does not
+  say, use positioning plus linear (`--tasks position,transform`); `init`
+  without `--tasks` switches all three on.
 - Atlas (default `allen_mouse_25um`) and cutting plane (coronal, sagittal,
   horizontal).
 - Nonlinear only: an image model (`openai-oauth`, `openai-api`, `gemini-api`)
@@ -32,6 +33,9 @@ it leaves out, and which subagent to use.
   DeepSlice CSV/JSON/XML, or a LangSlice `registration.json`): `--registration
   FILE`. With it and no `--tasks`, the placement is kept and only the
   nonlinear step runs.
+- Cell maps, if the user has segmented cells per section: `--cells` (each
+  channel's name, what it marks, and its tables or label masks; `langslice job
+  FOLDER schema init` gives the form).
 - Notes about the brain (a tear, a damaged section).
 - Which subagent the user allows (step 3).
 
@@ -136,7 +140,10 @@ job folder is `langslice/` inside the image folder unless `init --job-dir`
 put it elsewhere.
 
 - **QUINT tools (PyNutil, QuickNII, VisuAlign) and VERSO.** Run
-  `langslice job FOLDER export_maps`. In the job folder's `exports/` it
+  `langslice job FOLDER export_maps`. When the job has cell maps, it also
+  writes `sections/<name>/cells_ccf.csv` (every cell with its atlas
+  coordinates and region, and `fitted_on`); tell the user that counts of a
+  channel a fit read (`circular` in the reply) are not independent. In the job folder's `exports/` it
   writes `visualign.json` (the placement and the warps: give this one to
   PyNutil, VisuAlign and VERSO), `quicknii.json` (the placement only, for
   QuickNII) and a PNG copy of each section beside them

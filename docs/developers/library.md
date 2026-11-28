@@ -46,8 +46,8 @@ The handle reloads other processes' saved changes before each call; a read
 never waits for another process's write lock.
 Registration requirements still apply. See [tools](../reference/tools.md).
 
-`trace_borders`, `fireants_syn` and a plugin's long tools (`stalign_lddmm`) start
-background work. Subsequent replies deliver its completion notice; `job.wait(timeout=None)`
+`trace_borders`, `stalign_lddmm`, `emlddmm_stack` and a plugin tool that calls
+`start_work` start background work and answer at once. Subsequent replies deliver its completion notice; `job.wait(timeout=None)`
 waits for it and returns what the agent CLI's call returns: `background` (each finished
 work's notice), `work` (id, kind, sections, status), `running`, and the pictures under
 `artifacts` and `images`; leaving the `with` block or calling `close()` waits for
@@ -176,11 +176,13 @@ when its credentials are present; otherwise it leaves tracing off.
 A method of the script's own (an affine from a feature matcher, a
 displacement field from SimpleITK, an outside engine's answer) goes into the
 job through `job.context`. It is the context a [tool plugin](plugins.md#toolcontext)'s
-handler gets, handed to the script: the same reads (`fit_frame`,
-`section_raster`, `atlas_slice`, `section_inputs`, `read_registration`, ...),
-conversions (`transform_from_matrix`, `deformation_from_map`, ...) and writes
-(`set_positions`, `set_transforms`, `set_deformations`, `mark_damage`,
-`add_layer`), through the operations the native tools use. `help(job.context)`
+handler gets, handed to the script, in the same parts: `c.reads`
+(`section_raster`, `section_inputs`, ...), `c.frames` (`fit_frame`,
+`atlas_slice`, `to_atlas_um`, ...), `c.proposals` (`transform_from_matrix`,
+`deformation_from_map`), `c.fits` (`read_registration`, `map_from_itk`,
+`fit_fireants`, ...), `c.writes` (`set_positions`, `set_transforms`,
+`set_deformations`, `mark_damage`, `add_layer`, `add_image`) and
+`c.pictures`, through the operations the native tools use. `help(job.context)`
 lists them. For a script:
 
 - each write is recorded as `script`: a transform's `kind`, a deformation's
@@ -339,8 +341,10 @@ provenance `meta`; the Elastix call's settings under the transform record's
 `fit`. `c.reads.image_names(id)` lists the section images a fit can read, and
 `c.frames.fit_frame(id, image="preprocessed")` gives one of them on the fit grid
 (`frame.section_image`, and `frame.section_image_ref`: `{name, kind, file,
-digest}`; `stain=True` is the same for `preprocessed`); `atlas=("nissl",)`
-asks for the atlas's Nissl plane.
+digest}`; `stain=True` is the same for `preprocessed`); `channels=[name, ...]`
+adds further section images on the same grid, gray, under `frame.channels`,
+with what names each under `frame.channel_refs`; `atlas=("nissl",)` asks for
+the atlas's Nissl plane.
 `c.proposals.deformation_from_map(..., weights=)` stores an engine's own sorting (float
 `(H, W)` on the fit grid) with the record, where `make_mask(source="fit")` finds it;
 `start="current"` marks a map made on top of the held deformation (read

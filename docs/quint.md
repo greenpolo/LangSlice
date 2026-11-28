@@ -22,6 +22,10 @@ runs anywhere.
 
 ## Count cells with PyNutil (recommended)
 
+If you gave LangSlice your cell tables, its region maps already include
+`cells_ccf.csv`, each cell with its atlas region
+([Register a brain](register.md)); PyNutil counts from segmentation images.
+
 1. **Segment** your sections with any tool (ilastik, Cellpose, a threshold in
    Fiji): one image per section, the objects in one colour on a plain
    background. Name each after its section's copy, keeping the `_sNNN`:

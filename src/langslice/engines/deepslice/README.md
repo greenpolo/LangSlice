@@ -2,10 +2,7 @@
 
 A LangSlice engine (`docs/developers/plugins.md`) that offers DeepSlice 1.2.8
 (Carey et al. 2023, Nat Commun) to the registration agent as one tool, `deepslice_place`.
-Design: Fable's proposal with Nash's decisions of 2026-10-19 (SliceBench
-`notes/2026-10-19_deepslice_brainways_plugin_design/fable_proposal.md`, "Nash's decisions"
-at its top). DeepSlice runs in LangSlice's process (Nash, 2026-11-15: "I think we're safe
-to just import them, rather than keeping them separate.").
+DeepSlice runs in LangSlice's process.
 
 DeepSlice's inference is vendored here from DeepSlice 1.2.8
 (https://github.com/PolarBean/DeepSlice, commit b0d6965ee1861403bc5686eccab4f226c8b15c8b;
@@ -98,8 +95,8 @@ no other tool's text names it.
   is on (not disabled, affine not frozen on every section). It replaces the section's
   transform and clears its deformation; a section with no pixel size has no numbers (the
   row says so); a frozen affine is that row's `FROZEN`. Not special-cased for damaged
-  sections (Nash: "Doesn't work on damaged sections, but that's fine").
-- **Writes**: one `with ctx.writing()` block, one undo step. `set_positions` (rows without a
+  sections.
+- **Writes**: one `with ctx.writes.writing()` block, one undo step. `set_positions` (rows without a
   frozen position, plus the stack's angles, refused whole when any section's angles are
   frozen: then the positions still land and the reply says `FROZEN`), then, read after
   those writes at the plane each section now holds, `set_transforms`. A changed position
@@ -151,22 +148,10 @@ On LSD M02 (38 sections, pixel size 4.4 um/px given so that transforms exist):
   each other by the same 3.97e-4 voxel on identical images (TensorFlow on the CPU, run to
   run), so every vendored answer is bit-identical to one of DeepSlice's own. The same on
   h5py 3.14 and 3.16.
-- The tool against the subprocess tool it replaced (SliceBench `comparators/plugins/deepslice/`,
-  the `deepslice` package in an environment of its own), one fresh job each, five calls
-  (propose-only; propose-only with `view`; `bad_sections` A_09; `order` with the job interval
-  200; the default `write`): every reply identical, every `rows.json` table identical (its
-  raw anchorings bit-identical in four calls, within 4e-4 voxel in one), the 7 pictures
-  pixel-identical, and after the default write all 38 positions, transforms and the stack
-  angles (-3.055 / 0.315) identical.
-- The declaration rendered for six jobs (Linear on and off, `elastix_affine`,
-  `interactive_transform` and `mark_damage` disabled, ...): description, `TOOLS.md` text,
-  argument texts and schema, and the function declaration ADK sends (Gemini API and Vertex),
-  identical to the subprocess plugin's.
 - Weights: 260 MB fetched from EBRAINS into `~/.cache/langslice/deepslice`, the SHA-256s
   matching; then about 16 s for 38 sections.
 
-Measured with the subprocess plugin on 2026-10-19 (Linux), the in-process run giving the
-same numbers: plain median position error 174 um against the truth; `order` with no job
+Measured (Linux): plain median position error 174 um against the truth; `order` with no job
 interval (DeepSlice estimates 209.3 um) 231 um; `order` with the job interval 200 87 um,
 worst 482 um; the filename order of the interleaved series 2248 um. A mirrored section's own
 yaw changes sign (DeepSlice has one handedness), and a mixed stack skews the voted yaw: turn

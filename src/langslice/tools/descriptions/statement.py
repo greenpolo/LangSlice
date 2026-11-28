@@ -25,9 +25,8 @@ door       after the statement
 ``agent``  the user's notes; the opening pictures and the status table
            follow as their own parts of the first message
 ``mcp``    the ``show_stack`` pages to read, the image-model line, the
-           user's notes, the status table
-``cli``    the opening pictures' files and how the commands behave,
-           then as MCP
+           user's notes, the status table (also the prompt
+           ``langslice job FOLDER launch`` prints)
 =========  ==========================================================
 
 The ADK agent's system prompt is :data:`SYSTEM_PROMPT`, the same for every

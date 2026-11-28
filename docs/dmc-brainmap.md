@@ -17,7 +17,8 @@ count with [PyNutil](quint.md) on `visualign.json` instead.
 
 ## Export
 
-With LangSlice's Python:
+In the LangSlice window choose **Export ‣ DMC-BrainMap (folder)**, or with
+LangSlice's Python:
 
 ```python
 import langslice
@@ -36,7 +37,8 @@ folder, which DMC-BrainMap reads as the animal id:
 | `langslice_export.json` | Sections written without a registration (`not_registered`) and sections whose warp was left out (`warps_left_out`) |
 
 The registration goes in the `dapi` channel folder; pass `channel="green"`
-(or `n3`, `cy3`, `cy5`) for another. Export again after any correction.
+(or `n3`, `cy3`, `cy5`) for another, and `section_image=` for a section image
+other than `preprocessed`. Export again after any correction.
 
 ## Count cells in DMC-BrainMap
 

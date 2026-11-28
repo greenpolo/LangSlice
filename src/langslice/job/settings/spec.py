@@ -331,9 +331,11 @@ class NonlinearSpec(Strict):
         str,
         Field(
             description="Image provider for the nonlinear task's trace_borders "
-            "(openai-oauth, openai-api, gemini-api): naming one gives the agent "
+            "(openai-oauth, openai-api, gemini-api; none for no image model): naming "
+            "one gives the agent "
             "trace_borders. Not given: with --enabled trace_borders, the "
-            "OpenAI sign-in or key saved in the LangSlice window's Settings; "
+            "image model saved in the LangSlice window's Settings (the chosen "
+            "connection, else an OpenAI sign-in or key, else a Gemini key); "
             "otherwise none (the nonlinear task fits deformations to the stain "
             "alone, with no image model)"
         ),
@@ -361,7 +363,7 @@ class NonlinearSpec(Strict):
             "a deformation (NonlinearSpec.require_deformation); otherwise a "
             "deformation is the agent's choice"
         ),
-        Cli(group="session"),
+        Cli(),
     ] = False
     image_prompt: Annotated[
         str | None,
@@ -507,8 +509,9 @@ class Inputs(Strict):
             '{"channel": name, "marker": what it marks, and its cells by "files" '
             '({filename: table or label mask}), "folder" (matched to the sections by '
             'name) or "table" (one table, rows named by "section_column"); optional '
-            '"columns", "units" (px|um), "pixel_size_um", "transform"}. Each channel '
-            "becomes the section image cells_<channel>"
+            '"columns", "units" (px|um), "pixel_size_um", "transform"}. make_image '
+            "draws a channel's cells as an image (its cells recipe); export_maps places "
+            "every cell in the atlas (cells_ccf.csv)"
         ),
         Cli(kind="json", metavar="JSON"),
     ] = None
@@ -523,8 +526,8 @@ _TOOL_LISTS = (
 _START_OFF = (
     "Tools that start off and the agent gets in this job (repeatable): "
     + ", ".join(tool_table.default_off_names())
-    + ". trace_borders uses the saved OpenAI sign-in or key unless "
-    "--nonlinear-provider names another image model"
+    + ". trace_borders uses the image model saved in the LangSlice window's "
+    "Settings unless --nonlinear-provider names one"
 )
 
 
@@ -674,7 +677,7 @@ class JobSpec(Strict):
             description="The change and fitting tools always return their picture: "
             "their view argument is not offered (JobSpec.force_view)"
         ),
-        Cli(group="session"),
+        Cli(),
     ] = False
     resume: Annotated[
         bool,

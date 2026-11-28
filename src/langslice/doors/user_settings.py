@@ -14,10 +14,10 @@ suite sets it off. The format (``version`` 1)::
      "agent": {"<connection>": {"model": "<--model string>", "reasoning": "<effort>" | null}}}
 
 ``agent`` keeps a choice per connection, so switching back finds it again.
-``langslice linear run`` reads the chosen connection's ``agent`` entry when it
-is given neither ``--model`` nor ``--reasoning`` (:func:`agent_choice`); with
-no file, or no model saved for the chosen connection, nothing changes.
-``runs_in`` is saved but read by nothing yet.
+``langslice linear run`` started without ``--model`` runs on the chosen
+connection's saved model, with its saved effort unless ``--reasoning`` is given
+(:func:`agent_choice`); with no file, or no model saved for the chosen
+connection, nothing changes. ``runs_in`` is saved and read by nothing.
 """
 
 from __future__ import annotations

@@ -87,6 +87,8 @@ side each need a Claude Code session of their own. It sends no progress during
 a long verb; `.mcp.json` sets the server's `timeout` to 24 hours, which also
 keeps Claude Code from aborting a call that is silent for 30 minutes (its
 idle limit for stdio servers), so a call longer than 24 hours is aborted.
+Tool calls the subagent makes together run side by side: reads at once, each
+write alone under the job folder's lock.
 
 ## Sandboxing
 
@@ -94,8 +96,8 @@ Each agent has a strict `tools` allowlist, `model: inherit` and
 `omitClaudeMd: true` (the subagent starts without your user, project and local
 CLAUDE.md files; managed policy files still load).
 
-- `register`: `mcp__plugin_langslice_langslice__*`.
-- `register-scripting`: `mcp__plugin_langslice_langslice__*, Bash, Read, Write, Edit, WebFetch, WebSearch`.
+- `register`: `mcp__plugin_langslice_langslice__*, Skill, Read`.
+- `register-scripting`: `mcp__plugin_langslice_langslice__*, Skill, Bash, Read, Write, Edit, WebFetch, WebSearch`.
 
 Claude Code asks before each MCP tool call unless a permission rule allows
 it; `"allow": ["mcp__plugin_langslice_langslice"]` in a settings file allows

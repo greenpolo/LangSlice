@@ -31,9 +31,10 @@ same ingest every host uses, and gets the same handle. Both take
 model profile (:func:`langslice.providers.profiles.image_model`) or a model
 of the caller's own (``docs/developers/library.md``).
 
-An image-model verb (``trace_borders``) and a long engine tool
-(``fireants_syn``, a plugin's ``stalign_lddmm``) return once the call has
-started; it lands in the background and :meth:`JobHandle.wait` returns the
+An image-model verb (``trace_borders``) and an engine tool that starts
+background work (``stalign_lddmm``, ``emlddmm_stack``, a plugin's) return
+once the call has started (``fireants_syn`` and the other fits return when
+they are done); the work lands in the background and :meth:`JobHandle.wait` returns the
 landing result (notice, pictures). :meth:`JobHandle.close` (or leaving the
 ``with`` block) waits for it, and a script that exits without either has every
 open job closed for it at exit, while threads can still start

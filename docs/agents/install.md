@@ -110,7 +110,9 @@ PY -m pip install "langslice[registration,mcp]"
 
 It downloads several gigabytes, PyTorch among them, and can take half an
 hour: run it in the background or with your longest time limit, and check
-that it finished.
+that it finished. SPOmiAlign and DeepSlice need the `engines` extra
+(`langslice[registration,mcp,engines]`); without it their calls are refused
+`ENGINE_UNAVAILABLE`.
 
 If pip finds no `langslice`, or the user wants the version on GitHub, install
 from the source instead. Put it in a folder the user keeps, such as

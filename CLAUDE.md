@@ -26,9 +26,10 @@ and CI) with no exceptions: a violation is fixed by moving code.
 | `tools/` | the operations, as functions on a job; `catalog.py` lists them for every door; the declarations and the job statement (`descriptions/`) |
 | `plugins/` | the tool-plugin machinery and `ToolContext`; the public facade is `plugin_api.py` |
 | `engines/` | the first-party engines' tools (DeepSlice, Brainways, STalign, SPOmiAlign, emlddmm), each declared once in the tool table |
-| `doors/` | the ways in: the built-in agent (`agent/`), MCP (`mcp/`), the `langslice` command with its `job` group for coding agents (`commands/`, `commands/job/`), the library (`library/`) |
-| `providers/` | model access (Gemini, OpenAI, OpenAI OAuth, none); imports `core` only |
+| `doors/` | the ways in: the built-in agent (`agent/`), MCP (`mcp/`), the `langslice` command with its `job` group for coding agents (`commands/`, `commands/job/`), the library (`library/`); the toolbox that builds a run's tools over its job (`tools/`) |
+| `providers/` | model access (OpenAI OAuth, OpenAI API, Anthropic API, Gemini API; `none` is no image model); imports `core` only |
 | `hosts/` | code in LangSlice's own environment: the `gui` command and the window (`gui/`) |
+| `skills/` | the source of the connectors' generated skills (registration-playbook, placement, damage-and-masks, landmarks, choosing-engines) |
 | `_vendor/` | STalign and emlddmm as published; never edited |
 
 `connectors/` holds what is installed into someone else's program:
@@ -46,7 +47,7 @@ installation.
   `JobSpec.tasks`; a task that is off builds no tools and takes its answer from
   `JobSpec.inputs`. A host or benchmark only configures LangSlice with `inputs`
   (what is known per section), `frozen` (which of a section's `position`,
-  `angles`, `orientation`, `affine`, `deformation` the agent may not change;
+  `angles`, `orientation`, `affine`, `deformation`, `damage` the agent may not change;
   every write refuses with `FROZEN`) and `disabled` (which tools exist). A task
   that is off freezes its properties everywhere. Nonlinear needs a linear
   placement first.

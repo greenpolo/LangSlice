@@ -53,18 +53,18 @@ One table per group. "Off" says whether the tool can be switched off.
 | [`fireants_syn`](#fireants_syn) | Nonlinear | Nonlinear on | yes |  |
 | [`set_landmarks`](#set_landmarks) | Nonlinear | Nonlinear on | with `landmark_triangulation` | |
 | [`landmark_triangulation`](#landmark_triangulation) | Nonlinear | Nonlinear on | with `set_landmarks` | |
-| [`trace_borders`](#trace_borders) | Nonlinear | Nonlinear on, [`enabled`](settings.md#enabled) naming it or an image model named, and that model connected | yes | starts off |
+| [`trace_borders`](#trace_borders) | Nonlinear | Nonlinear on, `nonlinear.provider` not `none` (naming a provider puts it in [`enabled`](settings.md#enabled)), and that model connected | yes | starts off |
 | `stalign_lddmm`, `emlddmm_stack` | Nonlinear | Nonlinear on | yes | |
 | `spomialign` | Nonlinear | Linear or Nonlinear on | yes | |
 | `stalign_plane_search`, `emlddmm_plane` | Positioning | with `position_sections` | yes | read only |
 | `deepslice_place` | Positioning | with `position_sections`, an Allen mouse atlas or `ccfv3augmented_mouse_25um`, coronal, and [`enabled`](settings.md#enabled) naming it | yes | starts off |
 | `brainways_ap` | Positioning | Positioning on, `whs_sd_rat_39um`, coronal, and [`enabled`](settings.md#enabled) naming it | yes | starts off |
 
-Every tool of these three groups writes.
+Every tool of these three groups writes, except `stalign_plane_search` and `emlddmm_plane`.
 
 The Positioning task is `position` in the settings, Linear is `transform` and
-Nonlinear is `nonlinear` ([tasks](settings.md#tasks)). The last seven rows
-are the in-tree engines' tools (DeepSlice, Brainways, STalign, SPOmiAlign,
+Nonlinear is `nonlinear` ([tasks](settings.md#tasks)). The last five rows
+are the in-tree engines' seven tools (DeepSlice, Brainways, STalign, SPOmiAlign,
 emlddmm; [engines](../developers/plugins.md#in-tree-engines)), which every
 door lists after the others; a job's own [plugins](settings.md#plugins) add
 their tools after these.
@@ -80,9 +80,11 @@ Four things decide which tools the agent gets.
    counts as off.
 2. **What is frozen.** A tool that writes only properties frozen on every
    section is not offered: `position_sections`, `interactive_transform`,
-   `elastix_affine`, `fireants_syn`, `landmark_triangulation`,
-   `trace_borders` and `restore_registration`, by what they write.
-   `set_landmarks` goes with `landmark_triangulation`. See [`frozen`](settings.md#frozen).
+   `elastix_affine`, `fireants_syn`, `set_landmarks`,
+   `landmark_triangulation`, `trace_borders`, `restore_registration` and the
+   engines' writing tools (`deepslice_place`, `brainways_ap`,
+   `stalign_lddmm`, `spomialign`, `emlddmm_stack`), by what they write. See
+   [`frozen`](settings.md#frozen).
 3. **The `disabled` list.** It switches off single tools on top
    of what the tasks give. See [`disabled`](settings.md#disabled) and the
    rules [below](#switching-tools-off).
@@ -111,7 +113,8 @@ The engines' tools (`deepslice_place`, `brainways_ap`, `stalign_lddmm`,
 `stalign_plane_search`, `spomialign`, `emlddmm_stack`, `emlddmm_plane`) are
 switched off whole by name, and the tools of the job's own plugins are valid
 names too, for that job. `trace_borders`, `deepslice_place` and `brainways_ap` start off; a
-job's [`enabled`](settings.md#enabled) switches them on.
+job's [`enabled`](settings.md#enabled) switches them on, and naming an image
+model (`nonlinear.provider` not `none`) switches on `trace_borders`.
 
 A list that cannot work is refused when the job is made, with one line
 saying why. The checks, in order:
@@ -119,9 +122,10 @@ saying why. The checks, in order:
 - every name is a tool above (or a plugin tool), and none is
   `look`, `status`, `undo` or `submit`;
 - a task that is on keeps at least one tool that writes its answer:
-  `position_sections` for Positioning; `interactive_transform` or
-  `elastix_affine` for Linear; `fireants_syn`, `landmark_triangulation` or
-  `trace_borders` for Nonlinear;
+  `position_sections` for Positioning; `interactive_transform`,
+  `elastix_affine` or `spomialign` for Linear; `fireants_syn`,
+  `landmark_triangulation`, `trace_borders`, `stalign_lddmm`, `spomialign`
+  or `emlddmm_stack` for Nonlinear;
 - a tool that is on keeps the tools it needs (the "Needs" line of each
   tool below).
 
@@ -138,8 +142,8 @@ own writes through the library's `job.context` are not checked against
 | Where | Limit |
 |---|---|
 | The built-in agent and MCP | `look`, `grep_atlas_view`, `make_image` and `make_mask` show at most 4 pictures per call; the rest are listed under `not_shown` with the call that draws them. `interactive_transform` and `elastix_affine` take at most 4 sections per call. |
-| The library | No picture limit. `interactive_transform` and `elastix_affine` take any number of sections. |
-| Every door | `fireants_syn` takes at most 20 sections per call (each fitted section is held in memory, about 170 MB, until the call writes them all). A job's [`transform.max_parallel`](settings.md#transform-settings) below 4 caps both transform tools at that number. |
+| The library and the agent CLI | No picture limit. `interactive_transform` and `elastix_affine` take any number of sections. |
+| Every door | `fireants_syn` takes at most 20 sections per call (each fitted section is held in memory, about 170 MB, until the call writes them all). `stalign_lddmm` and `spomialign` take at most 20 sections per call and `stalign_plane_search` 8; `emlddmm_stack` and `emlddmm_plane` return at most 4 pictures (the rest counted in `pictures_not_shown`). A job's [`transform.max_parallel`](settings.md#transform-settings) below 4 caps both transform tools at that number. |
 
 A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
 
@@ -205,12 +209,18 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
   [`force_view`](settings.md#pictures) does not offer `view`, so the
   pictures always come.
 - **Undo.** Every write is one undo step and is saved at once.
+- **Calls side by side.** Calls the agent makes together run side by
+  side: reads run together, and a write runs alone under the job folder's
+  lock.
 - **Background work and conflicts.** Work running in the background
-  (`trace_borders`, a plugin's) holds its sections: any write to them is
-  refused `BUSY`, naming the work, until it lands. Long fits compute
-  outside the job's write lock and check their inputs again before they
-  apply: a section whose inputs changed meanwhile is `STALE_INPUT`, and the
-  other sections' results still apply.
+  (`trace_borders`, `stalign_lddmm`, `emlddmm_stack`, a plugin's) holds its
+  sections: any write to them is refused `BUSY`, naming the work, until it
+  lands. The long tools (`make_image`, `elastix_affine`, `fireants_syn`,
+  `export_maps`, the plane searches, `deepslice_place`, `brainways_ap`,
+  `spomialign` and the background fits) compute outside the job's write
+  lock and check their inputs again before they apply: a section whose
+  inputs changed meanwhile is `STALE_INPUT`, and the other sections'
+  results still apply.
 
 ## Common tools
 
@@ -232,7 +242,7 @@ Draws pictures of sections and the atlas. Writes nothing.
 | `layers` | none | Layers left by tool plugins or scripts, or `["all"]`. |
 | `registrations` | none | `{filename: number}`: draw a section under an earlier [registration](#restore_registration) of its own, writing nothing. |
 | `resolution` | 0 (job's size) | Long edge in pixels. Offered only when the job's [`image_resolution`](settings.md#pictures) is `auto`. |
-| `sheet` | false | Tile the pictures into sheets of up to 16. Agent CLI and library only. |
+| `sheet` | false | Tile the pictures into sheets of up to 16. Library only. |
 | `cutting_angles` | the stack's | `{"pitch_deg": number, "yaw_deg": number}`: draw `atlas` mode at `positions_mm` at these angles instead of the stack's, writing nothing; either left out keeps the stack's. Refused with sections or in another mode. |
 
 Atlas borders are drawn as cased lines: a black core with a white edge on
@@ -354,7 +364,7 @@ read, in gray.
 | `name` | (required) | The image's name; not a raw channel's. An existing name is replaced. |
 | `sections` | every section | Sections to make it for. |
 | `weights` | each raw channel by how much tissue it lights | The images to blend and their weights, by name: `{"dapi": 1, "gfp": 0.3}`. |
-| `cells` | none | The job's cell channels ([cell maps](settings.md#cell-maps)) to make the image from instead, and their weights: `{"nuclei": 1, "TH": 2}`. Takes no `weights` and no `n4`; a section a channel has no file for is refused (name the sections that have one). |
+| `cells` | none | The job's cell channels ([cell maps](settings.md#cell-maps)) to make the image from instead, and their weights: `{"nuclei": 1, "TH": 2}`. Takes no `weights` and no `n4`; a channel with no file for a named section refuses the call (`IO_ERROR`): name the sections that have one. |
 | `cell_kernel_um` | 60 | With `cells`: the Gaussian's standard deviation around each cell, 2 to 1000 um. 60 is STalign's own (its `rasterize` at its defaults: 2 x `blur` 1 x `dx` 30 um), so the default image is the one STalign fits. |
 | `clahe_clip` | 4; none with `cells` | Local contrast enhancement (CLAHE) clip limit, 0 (none) to 40. An image made from cells takes none by default: a density is smooth already, and CLAHE turns it into speckle. |
 | `clahe_tiles` | 8 | CLAHE tiles per side, 1 to 32. |
@@ -421,7 +431,7 @@ Looks regions up in the atlas hierarchy by acronym, name or id. Text only.
 |---|---|---|
 | `query` | empty | Text matched against acronyms and names, or an exact acronym or id. |
 | `section` | none | A placed section: each row then says whether the region appears in that section's atlas plane. |
-|  | none | Up to 40 `{picture, x, y}` points of saved pictures: the region drawn at each, and the regions containing it. A picture of the section alone draws no atlas and is refused (`BAD_ARGUMENT`). |
+| `points` | none | Up to 40 `{picture, x, y}` points of saved pictures: the region drawn at each, and the regions containing it. A picture of the section alone draws no atlas and is refused (`BAD_ARGUMENT`). |
 
 Returns at most 40 rows: acronym, id, name, ancestry and descendant count.
 
@@ -472,7 +482,7 @@ holds:
 **Details.** Every status row (here, and the rows of the sections a write
 changed) gives the section's `transform`: its `kind`, the values
 `interactive_transform` takes (`rotation_deg`, `scale_x`, `scale_y`, `shear`,
-`translate_x_mm`, `translate_y_mm`, `pivot`) and `mirrored`; and the
+`translate_x_mm`, `translate_y_mm`), its `pivot` and `mirrored`; and the
 `deformation` it holds: `method` (its last step's), `steps` (every step's
 method, first first) and `settings` (what the last step was made with, by the
 tools' names: a native fit's `section_image`, `atlas_image`, `mask`,
@@ -524,8 +534,8 @@ At most four pictures at the agent tools and MCP; the rest under
 can read the comments, look at the pictures and brief a registration agent
 in its own words.
 
-A job with open comments says so in the statement every door except the
-built-in agent's gives (`A person reviewed this registration ... left 2
+A job with open comments says so in the statement the MCP door gives (and so
+the prompt `langslice job FOLDER launch` prints) (`A person reviewed this registration ... left 2
 comments on ...`), so an agent launched on the job starts with them.
 
 **Switch off:** `review_comments`.
@@ -659,14 +669,16 @@ section.
 ### `submit`
 
 Ends the run. Waits for background work, checks the run's requirements,
-then writes the QuickNII and VisuAlign exports and `registration.json`. It
+then writes the QuickNII and VisuAlign exports, `registration.json`, each
+traced section's last image-model reply and the tool plugins' layers. It
 writes no per-section maps (see `export_maps`). Refused, with nothing changed,
 while something is missing:
 
-- Positioning on: every section needs a position. With
-  [`strict_interval`](settings.md#position-settings), positions may deviate
-  at most 10% from the interval. A reported interval break must exceed 1.5
-  times the median spacing.
+- Positioning on: every section needs a position supplied or written (none
+  still at its initial position). With
+  [`strict_interval`](settings.md#position-settings), every spacing is within
+  10% of the interval and no interval break may be reported; without it, a
+  reported break must exceed 1.5 times the median spacing.
 - Linear on: every section needs a transform, damaged ones included.
 - Nonlinear on: no deformation is required, unless the job sets
   [`require_deformation`](settings.md#nonlinear-settings); then every
@@ -693,7 +705,11 @@ true: the image file's own pixels). Changes no registration. Offered on the
 agent CLI and in the library only. A job with cell maps also gets each
 section's `cells_ccf.csv`; the reply's `circular` lists the sections whose
 registration was fitted on a channel's cells (with `circular_note`), and
-`cells_skipped` the channels whose file could not be read. See
+`cells_skipped` each section and channel whose cell file could not be read,
+or whose `cells_ccf.csv` could not be written, with the reason. The reply
+also gives `written`, `skipped` (each with its reason), `files` and
+`seconds`; with every section named skipped it is refused `PRECONDITION`.
+Tool plugins' layers are copied to `exports/plugins/<tool>/`. See
 [file formats](file_formats.md#per-section-maps-sectionsname).
 
 **Switch off:** `export_maps`.

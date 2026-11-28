@@ -2,8 +2,8 @@
 
 A LangSlice engine (`docs/developers/plugins.md` in LangSlice) that offers emlddmm (Tward et al. 2025,
 Nat Commun; twardlab/emlddmm @ 9c4dc80 plus our fork's e426ece and 6ff62b0, Apache-2.0) to the
-registration agent as two tools. Design: Fable's proposal of 2026-10-19, with one change Nash
-made: the slot spacing is an argument of the agent's, not a plugin setting.
+registration agent as two tools. The slot spacing is an argument of the agent's, not a plugin
+setting.
 
 - `plugin.py`: the adapter (binds the tools its rows of the tool table declare, and the two handlers).
 - `settings.py` (constants, options), `declarations.py` (the descriptions and stubs the model sees),
@@ -23,14 +23,7 @@ made: the slot spacing is an argument of the agent's, not a plugin setting.
 - The atlas image is read from BrainGlobe in LangSlice's process at 50 um
   (`../_atlas_average.py`, kept in the core's atlas cache).
 
-Needs the LangSlice plugin seams of branch `stalign-plugin-seams` (background work,
-`BUSY`, `FitFrame.applied_map`, `plane.native_to_um`, `angles_from_plane`, the `angles`
-task). No further seam was needed.
-
 ## Use
-
-```bash
-```
 
 Its tools are on in every job; `--disabled` switches one off. Its options are the entry of the job's `plugin_config`
 under `langslice.engines.emlddmm.plugin:tools`.
@@ -45,7 +38,7 @@ the plugin API's `gpu_turn`, as STalign's, SPOmiAlign's and LangSlice's own GPU 
 ## The tools
 
 - **`emlddmm_stack`** (write, Nonlinear, background; arguments `sections`, `slot_um`,
-  `section_image`, `atlas_image`, `mask`, `kernel_um`, `fit`, `warp_freedom`, `iterations`, `sorting`, `view`;
+  `section_image`, `extra_images`, `atlas_image`, `mask`, `kernel_um`, `fit`, `warp_freedom`, `iterations`, `sorting`, `view`;
   `kernel_um` is emlddmm's `a` (500), `fit` `"transform"`, `"warp"` or `"both"` (default),
   `iterations` the 200 um scale's steps (100; the 100 and 50 um scales take half and a
   quarter, the published [100, 50, 25]), `sorting` the five starting points, no `method` or
@@ -65,7 +58,7 @@ the plugin API's `gpu_turn`, as STalign's, SPOmiAlign's and LangSlice's own GPU 
   record's `engine.native_parameters`; a section read through the deformation it held is
   written with `start="current"`, keeping its chain.
 - **`emlddmm_plane`** (read, Positioning, task `angles`; arguments `sections`, `slot_um`,
-  `atlas_image`, `iterations`, `view`): the same stack with the plane free and no warp
+  `section_image`, `atlas_image`, `iterations`, `view`): the same stack with the plane free and no warp
   (`lock_slice_axis` false, warp never started, `up_vector` as published). Proposes pitch, yaw and
   every section's position (one scale and shift for the stack), with each section's residual turn
   and shift beyond the stack's median. Writes nothing. Pictures: the overlays of up to four
@@ -81,13 +74,13 @@ tilt is kept in `settings.json`. The borrowed Nissl `ccfv3augmented_nissl` is bu
 as LangSlice builds it (the augmented template on the atlas grid, 0.35 mm AP offset, zero outside
 the brain).
 
-Inputs, as `plugin.py`'s module text says: the preprocessed channel as it is in [0, 1] (background 1 on a white slide, 0 on a black one) at 58.88 um, resampled through the section's current registration; the atlas image at 50 um over its
+Inputs, as `plugin.py`'s module text says: the section image named by `section_image` (default `preprocessed`), grey, as it is in [0, 1], with each `extra_images` image as one more channel (background 1 on a white slide, 0 on a black one) at 58.88 um, resampled through the section's current registration; the atlas image at 50 um over its
 mean; marked damage (with the native margin) and everything outside the image get weight 0; each
 section weighs as the gap it stands for (`section_weight`).
 
 ## Job files (never put into the agent's context)
 
-`plugins/<tool>/calls/<n>_<tool>/`: `settings.json` (asked, chosen, plugin options, what emlddmm
+`plugins/<tool>/calls/NNNN_stack/` (or `NNNN_plane/`): `settings.json` (asked, chosen, plugin options, what emlddmm
 chose, whether its energy was captured, device, peak GPU memory, seconds), `sections.csv` (stack), `A.json`, `energy.csv`
 and `energy.png`, `images/` (each section as the engine saw it, its final sorting and the atlas
 under the fit), `weights.npz`, `log.txt` (what emlddmm printed).

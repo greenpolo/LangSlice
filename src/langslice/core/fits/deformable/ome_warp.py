@@ -27,8 +27,8 @@ programs through the OME-NGFF 0.6 coordinate transformations (RFC-5):
     ``.../step_inverse_field``, the engine's own fields of this step on its
     working grid, float32;
   - ``landmark_mesh``: none (the mesh is in ``record.json``);
-  - ``section_grid`` (a map made elsewhere, a restricted fit, and every
-    format-2 record): ``coordinateTransformations/field`` and
+  - ``section_grid`` (a map made elsewhere, a restricted fit):
+    ``coordinateTransformations/field`` and
     ``.../inverse_field`` on the section grid, float16;
 
   each a multiscale group of one level ``s0``;
@@ -37,7 +37,8 @@ programs through the OME-NGFF 0.6 coordinate transformations (RFC-5):
   section, float16; absent when the engine estimated nothing): multiscale
   images of one level on the section grid, stored losslessly.
 
-Every array is one chunk, Blosc zstd with byte shuffle. A record's fields
+Every array is one chunk, Blosc zstd with byte shuffle (bit shuffle for
+one-byte arrays). A record's fields
 are kept at float16 precision (rounding of at most 0.25 µm on a
 displacement under 0.5 mm, 0.5 µm under 1 mm) and read back as float32;
 :func:`at_storage_precision` rounds a field the same way, so a record kept
