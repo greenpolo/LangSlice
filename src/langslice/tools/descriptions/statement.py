@@ -449,7 +449,7 @@ def build_job_statement(facts: StatementFacts) -> str:
             facts.atlas_channels,
             max_resolution=facts.max_resolution,
             nissl_image=facts.nissl_image,
-            on=ToolsOn(frozenset(spec.switched_off) | frozenset(absent)),
+            on=ToolsOn(spec.tools_on.off | frozenset(absent)),
         ),
         *atlas_facts(state.atlas, facts.atlas_channels),
     ]

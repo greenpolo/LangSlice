@@ -22,8 +22,8 @@ pip install "langslice[engines]"
 ```
 
 torch and OpenCV are LangSlice's own dependencies. RoMa and torch are imported
-only when a call runs; a call without RoMa installed is refused `ENGINE_UNAVAILABLE`, naming the
-extra.
+only when a call runs. Without RoMa installed no job has `spomialign`: its row of the tool
+table names `romatch` in `packages`, so no door builds the tool and no text names it.
 
 ## Use
 
@@ -137,6 +137,5 @@ Apache-2.0.
 
 One RGB image pair per call. No weighting in the matcher: a section mask can only drop matches whose section end has weight under 0.5 (the reply says "approximated by dropping matches"), and it estimates no mask of its own (`estimated` is null). Brightness: 8-bit, Nissl rendered dark on white. `smoothness_um` (a Gaussian sigma on the displacement field, as `fireants_syn`'s is) becomes `smoothing_px` per section from the canvas geometry.
 
-A call without the `engines` extra is refused with `ENGINE_UNAVAILABLE`; so is one whose RoMa
-weights are missing from torch's hub cache and cannot be downloaded (the reply names their
-URLs). Any other failure to load the matcher or to run on the device is `FIT_FAILED`.
+A call whose RoMa weights are missing from torch's hub cache and cannot be downloaded is
+refused with `ENGINE_UNAVAILABLE` (the reply names their URLs). Any other failure to load the matcher or to run on the device is `FIT_FAILED`.

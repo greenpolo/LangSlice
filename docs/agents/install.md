@@ -114,8 +114,8 @@ PY -m pip install "FOLDER[registration,mcp]"
 It downloads several gigabytes, PyTorch among them, and can take half an
 hour: run it in the background or with your longest time limit, and check
 that it finished. SPOmiAlign and DeepSlice need the `engines` extra
-(`FOLDER[registration,mcp,engines]`); without it their calls are refused
-`ENGINE_UNAVAILABLE`.
+(`FOLDER[registration,mcp,engines]`); without it no job has `spomialign` or
+`deepslice_place`, and no tool description names them.
 
 Once a release is on PyPI, `PY -m pip install "langslice[registration,mcp]"`
 installs the same without the folder.

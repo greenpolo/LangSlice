@@ -41,10 +41,10 @@ delivered pixels, DeepSlice shrinks to 299 itself), `cache_folder` (where the we
 kept; empty is `~/.cache/langslice/deepslice`). Any other option is refused when the plugin
 loads. The tool's pictures come back only when the call sets `view` true.
 
-**In the process.** Nothing of TensorFlow is imported until the tool runs. A call is refused
-`ENGINE_UNAVAILABLE` when a package of the extra is missing (the message names it and
-`pip install "langslice[engines]"`; nothing written, no call folder) or when the weights
-cannot be fetched. TensorFlow runs on the CPU: every GPU is hidden from it before it sets up
+**In the process.** Nothing of TensorFlow is imported until the tool runs. Without the extra
+no job has the tool: its row of the tool table names `tensorflow`, `tf_keras` and `h5py` in
+`packages`, so no door builds it and no text names it. A call is refused
+`ENGINE_UNAVAILABLE` when the weights cannot be fetched (nothing written, no call folder). TensorFlow runs on the CPU: every GPU is hidden from it before it sets up
 its devices, so it never takes the GPU memory the fits on torch use. `TF_USE_LEGACY_KERAS=1`
 and `TF_CPP_MIN_LOG_LEVEL=2` are set unless the environment sets them. One DeepSlice run at
 a time per process, each in a fresh Keras session: without the reset, a second model in the

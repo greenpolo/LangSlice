@@ -13,13 +13,6 @@ from langslice.engines.spomialign import engine, matching
 OPTIONS = ("device",)
 
 
-MISSING = (
-    "SPOmiAlign cannot run here: its matcher, RoMa (the romatch package), "
-    "is not installed; install LangSlice's engines extra: "
-    'pip install "langslice[engines]". Use another method, or ask the user to install it.'
-)
-
-
 CANVAS_EDGE = 1536
 
 

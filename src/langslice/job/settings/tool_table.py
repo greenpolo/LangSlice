@@ -20,9 +20,13 @@ emlddmm) are rows of this table like every other, and the one place their
 declaration is written: ``engine`` names the engine that holds the tool's
 handler, ``tasks`` the tasks it serves (from which ``when`` is made),
 ``limits`` its per-call caps, ``atlases`` and ``planes`` the jobs it is
-offered on. The engine builds its :class:`~langslice.core.plugins.ToolSpec`
-from the row (:func:`langslice.plugins.declared.engine_tool`), so the table
-is available without importing any engine. A tool with
+offered on, ``packages`` the modules it imports. A tool whose ``packages``
+cannot be imported here (SPOmiAlign and DeepSlice without LangSlice's
+``engines`` extra, ``pip install "langslice[engines]"``) is in no run: no
+door builds it and no text names it (:meth:`ToolDef.present`). The engine
+builds its :class:`~langslice.core.plugins.ToolSpec` from the row
+(:func:`langslice.plugins.declared.engine_tool`), so the table is available
+without importing any engine. A tool with
 ``default_off`` is off unless the job's ``enabled`` list
 (:attr:`langslice.job.settings.spec.JobSpec.enabled`) names it.
 
@@ -36,9 +40,10 @@ the one :data:`TOOLS` gives.
 from __future__ import annotations
 
 import fnmatch
+import importlib.util
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
-from functools import partial
+from functools import cache, partial
 from typing import Any, Protocol, cast
 
 from langslice.core.tool_kinds import GROUPS as GROUPS
@@ -96,6 +101,23 @@ def _engine_tool(
     return ToolDef(name, kind, group, when=_tasks_on(tasks), tasks=tasks, engine=engine, **fields)
 
 
+@cache
+def importable(module: str) -> bool:
+    """Say whether the top-level *module* is installed, without importing it.
+
+    Parameters
+    ----------
+    module
+        The module's import name.
+
+    Returns
+    -------
+    bool
+        True when Python finds it; the answer is kept for the process.
+    """
+    return importlib.util.find_spec(module) is not None
+
+
 def _str_names(value: object) -> frozenset[str]:
     """Return the strings of a list, tuple or set setting, else none."""
     if not isinstance(value, (list, tuple, set, frozenset)):
@@ -131,6 +153,34 @@ class ToolDef:
     planes: tuple[str, ...] = ()
     tasks: tuple[str, ...] = ()
     limits: Mapping[str, int] = field(default_factory=dict[str, int])
+    packages: tuple[str, ...] = ()
+
+    def installed(self) -> bool:
+        """Tell whether every module the tool imports is installed.
+
+        Returns
+        -------
+        bool
+            True when each of ``packages`` is :func:`importable`, or there
+            are none.
+        """
+        return all(importable(module) for module in self.packages)
+
+    def present(self, spec: Any) -> bool:
+        """Tell whether a run of a spec has the tool before any switch.
+
+        Parameters
+        ----------
+        spec
+            The job's settings.
+
+        Returns
+        -------
+        bool
+            True when its ``when`` holds for *spec* and its ``packages``
+            are installed (:meth:`installed`).
+        """
+        return bool(self.when(spec)) and self.installed()
 
     def fits(self, spec: _AtlasAndPlane) -> bool:
         """Tell whether the tool is offered on a job's atlas and plane.
@@ -153,9 +203,9 @@ class ToolDef:
         return on_atlas and (not self.planes or plane in self.planes)
 
     def is_on(self, spec: Any) -> bool:
-        """Whether a run of *spec* has this tool: its ``when`` and not
+        """Whether a run of *spec* has this tool: :meth:`present` and not
         switched off (disabled, or with all it writes frozen)."""
-        return bool(self.when(spec)) and not is_off(spec.switched_off, self.name)
+        return self.present(spec) and not is_off(spec.switched_off, self.name)
 
 
 TASK_WRITERS: dict[str, tuple[str, ...]] = {
@@ -278,6 +328,7 @@ TOOLS: dict[str, ToolDef] = {
             atlases=("allen_mouse_*um", "ccfv3augmented_mouse_25um"),
             planes=("coronal",),
             long=True,
+            packages=("tensorflow", "tf_keras", "h5py"),
         ),
         _engine_tool(
             "brainways_ap",
@@ -319,6 +370,7 @@ TOOLS: dict[str, ToolDef] = {
             long=True,
             writes=("affine", "deformation"),
             limits={"sections": 20},
+            packages=("romatch",),
         ),
         _engine_tool(
             "emlddmm_stack",
@@ -443,13 +495,14 @@ def off_names(spec: Any) -> list[str]:
     nothing because everything they write (:attr:`ToolDef.writes`) is frozen
     on every section
     (:attr:`~langslice.job.settings.spec.JobSpec.frozen_everywhere`).
-    A tool a task switched off is not listed: it is not in the run at all."""
+    A tool a task switched off, or whose packages are not installed, is not
+    listed: it is not in the run at all (:meth:`ToolDef.present`)."""
     names = list(spec.disabled)
     enabled = _str_names(getattr(cast("object", spec), "enabled", ()))
     names.extend(
         tool.name
         for tool in TOOLS.values()
-        if tool.when(spec)
+        if tool.present(spec)
         and not (
             tool.fits(cast("_AtlasAndPlane", spec))
             and (tool.name in enabled or not tool.default_off)
@@ -463,7 +516,7 @@ def off_names(spec: Any) -> list[str]:
         return list(dict.fromkeys(names))
     everywhere = spec.frozen_everywhere
     for tool in tools_for(spec).values():
-        if tool.writes and set(tool.writes) <= everywhere and tool.when(spec):
+        if tool.writes and set(tool.writes) <= everywhere and tool.present(spec):
             names.append(tool.name)
     return list(dict.fromkeys(names))
 

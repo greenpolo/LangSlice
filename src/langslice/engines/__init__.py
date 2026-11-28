@@ -26,8 +26,8 @@ beside its adapter with its ``LICENSE`` (DeepSlice 1.2.8 under the MIT
 licence, on TensorFlow from the ``langslice[engines]`` extra; Brainways
 0.1.16.3 under the GPL-3.0, on torch); SPOmiAlign on RoMa (``romatch``, the
 same extra); STalign (GPL-3.0) and emlddmm (Apache-2.0) vendored whole as
-``langslice._vendor.stalign`` and ``langslice._vendor.emlddmm``, on torch. A
-call whose engine is not installed (DeepSlice or SPOmiAlign without the
-extra) is refused at tool-call time with ``ENGINE_UNAVAILABLE``, never at load
-time.
+``langslice._vendor.stalign`` and ``langslice._vendor.emlddmm``, on torch. A tool
+whose engine is not installed (DeepSlice or SPOmiAlign without the extra) is
+in no job: its row's ``packages`` cannot be imported, so no door builds it and
+no text names it.
 """

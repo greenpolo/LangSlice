@@ -289,7 +289,8 @@ image model draws a section's borders), `deepslice_place` (DeepSlice; mouse
 coronal jobs) and `brainways_ap` (Brainways; rat coronal jobs on
 `whs_sd_rat_39um`). Any other name is refused: every other tool is on unless
 [`disabled`](#disabled) names it. A tool switched on still needs its task,
-and an atlas and plane it works on.
+and an atlas and plane it works on; `deepslice_place` also needs the
+`engines` extra installed (`pip install "langslice[engines]"`).
 
 `--enabled trace_borders` uses the image model this computer has a
 connection for: the connection chosen in the LangSlice window's Settings

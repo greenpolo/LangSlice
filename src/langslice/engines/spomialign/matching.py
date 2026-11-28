@@ -4,7 +4,8 @@ RoMa (Edstedt et al. 2024; its package ``romatch``, MIT) is the dense feature
 matcher SPOmiAlign (Wang et al. 2026, Brief Bioinform) builds on; LangSlice
 runs the release SPOmiAlign vendors (0.1.2), which comes with the
 ``engines`` extra and is imported, with torch, only when a call runs
-(:func:`is_installed` says whether it can). SPOmiAlign's repository carries
+(without it no job has the tool: ``packages`` of its row of the tool
+table). SPOmiAlign's repository carries
 no licence, so none of its code is copied: each step is written from what
 its ``align_and_process_images`` does. Both images are resized to its
 1152 x 864 grid; RoMa outdoor matches every pixel (coarse resolution 560,
@@ -17,8 +18,6 @@ suppression, and the matches are ranked by it.
 
 from __future__ import annotations
 
-import importlib
-import importlib.util
 import warnings
 from collections.abc import Callable
 from pathlib import Path
@@ -84,17 +83,6 @@ class Matcher(Protocol):
             Each match's certainty.
         """
         ...
-
-
-def is_installed() -> bool:
-    """Say whether RoMa (``romatch``, the ``engines`` extra) can import.
-
-    Returns
-    -------
-    bool
-        True when the package is installed; nothing is imported.
-    """
-    return importlib.util.find_spec("romatch") is not None
 
 
 def weights_missing() -> list[str]:

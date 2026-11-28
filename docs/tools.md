@@ -132,9 +132,10 @@ task they serve; switch one off with
 `--disabled`. `deepslice_place` and `brainways_ap` start off, as
 `trace_borders` does: switch them on with `--enabled deepslice_place` or
 `--enabled brainways_ap`. `deepslice_place`
-and `spomialign` need the `engines` extra (`pip install "langslice[engines]"`:
-TensorFlow for DeepSlice, RoMa for SPOmiAlign); `brainways_ap`, STalign and
-emlddmm need nothing more.
+and `spomialign` exist only with the `engines` extra installed
+(`pip install "langslice[engines]"`: TensorFlow for DeepSlice, RoMa for
+SPOmiAlign); without it no job has them. `brainways_ap`, STalign and emlddmm
+need nothing more.
 
 ### `deepslice_place`
 

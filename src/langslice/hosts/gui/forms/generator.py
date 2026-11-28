@@ -128,7 +128,8 @@ def tools() -> list[dict[str, Any]]:
     calls the image model, whether it starts off (``ToolDef.default_off``:
     the job's ``enabled`` switches it on), and ``runs_in``: the task choices
     (comma-joined)
-    whose runs have it (``ToolDef.when``)."""
+    whose runs have it (``ToolDef.present``: none when its packages are not
+    installed)."""
     traced = NonlinearSpec(provider=TRACED_PROVIDER)
     specs = [JobSpec(image_folder=".", tasks=tasks, nonlinear=traced) for tasks in task_sets()]
     rows = []
@@ -146,7 +147,7 @@ def tools() -> list[dict[str, Any]]:
                 "image_model": held is not None and held.image_model,
                 "default_off": held is not None and held.default_off,
                 "runs_in": [
-                    ",".join(spec.tasks) for spec in specs if held is None or held.when(spec)
+                    ",".join(spec.tasks) for spec in specs if held is None or held.present(spec)
                 ],
             }
         )

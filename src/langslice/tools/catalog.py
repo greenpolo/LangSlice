@@ -74,12 +74,6 @@ class Verb:
     limits: Mapping[str, int] = field(default_factory=dict)
 
     @property
-    def when(self) -> Callable[[Any], bool]:
-        """Whether a run of a spec has this verb (a task's switch, a host
-        switch); every verb exists in some run."""
-        return self.tool.when
-
-    @property
     def long(self) -> bool:
         """A long verb computes outside the job's write lock and takes it
         only to apply, re-checking each section's inputs (``tools.stale``);

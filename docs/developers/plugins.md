@@ -388,7 +388,11 @@ above `langslice.plugins`. `stalign_lddmm`, `stalign_plane_search`,
 `spomialign`, `emlddmm_stack` and `emlddmm_plane` are on;
 `deepslice_place` and `brainways_ap` start off, as `trace_borders` does,
 and are switched on by the job's
-[`enabled`](../reference/settings.md#enabled) (`--enabled deepslice_place`). An engine's options are its entry of `plugin_config`, by
+[`enabled`](../reference/settings.md#enabled) (`--enabled deepslice_place`).
+A row's `packages` names the modules its tool imports (`romatch` for
+`spomialign`; `tensorflow`, `tf_keras` and `h5py` for `deepslice_place`, all
+from the `engines` extra): where one cannot be imported, the tool is in no
+job (`ToolDef.present`), so no door builds it and no text names it. An engine's options are its entry of `plugin_config`, by
 its reference (`{"langslice.engines.stalign.plugin:tools": {"device":
 "cpu"}}`; `--plugin-config REF=JSON` on `linear run`). A job made when the
 engines were named in `plugins` opens with the same tools: the references
@@ -409,8 +413,8 @@ and runs on CPU TensorFlow from the `engines` extra
 (`pip install "langslice[engines]"`: `tensorflow` and `tf-keras`), imported
 only when the tool runs. Its weights are fetched once from the EBRAINS bucket
 DeepSlice names, checked by SHA-256, into `~/.cache/langslice/deepslice`
-(`plugin_config` `cache_folder`); a call without the extra, or whose weights
-cannot be fetched, is refused `ENGINE_UNAVAILABLE`. Options (`plugin_config`):
+(`plugin_config` `cache_folder`); a call whose weights cannot be fetched is
+refused `ENGINE_UNAVAILABLE`. Without the extra no job has the tool. Options (`plugin_config`):
 `ensemble` (true), `long_edge` (3072), `cache_folder`; any other is refused
 when the plugin loads. Its README (`src/langslice/engines/deepslice/README.md`)
 gives the reply, the files of each call and its parity with DeepSlice.
@@ -578,7 +582,7 @@ A refusal's code is one of twelve (`RefusalCode`, in `langslice.plugin_api`); it
 | `STALE_INPUT` | The section changed under a fit, or a mask is stale (a row of a write, as for native tools) |
 | `PRECONDITION` | A section whose transform is missing or cannot be used (marked stale, made on another orientation), or that holds a deformation a new transform would leave misplaced; regions with no sides on this plane |
 | `TOOL_OFF` | `work_dir` or `start_work` from a script's `job.context` |
-| `ENGINE_UNAVAILABLE` | The engine does not import, or its extra or weights are missing |
+| `ENGINE_UNAVAILABLE` | The engine does not import, or its weights are missing |
 | `FIT_FAILED` | An engine ran and failed or gave an unusable result |
 | `IO_ERROR` | A section's deformation whose record cannot be read (a format this version no longer reads, its files gone), or whose inverse a point conversion cannot read |
 | `INTERNAL` | A write by a read tool, or of a property not in `writes`; the handler raised something other than `ToolError` (or a refusal of the context's) |
