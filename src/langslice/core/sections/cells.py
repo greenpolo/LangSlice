@@ -9,12 +9,12 @@ settings enter; :func:`section_cells` reads one channel's cells of one
 section as points in the section FILE's pixels (``x`` the column, ``y`` the
 row, pixel centres at integers, before any quarter turn or flip).
 
-Each channel becomes a made section image, ``cells_<name>``
-(:func:`density_plane`, written by :func:`ensure_cell_images` when the job
-opens): the cells' density, a Gaussian of :attr:`CellDensity.blur_um` around
-each cell on the working copy's grid, scaled to 8 bits. Every reader of
-section images (pictures, ``make_image``, the fits) then reads a channel as
-it reads a stain.
+A channel is drawn only when an image is made from it: ``make_image``'s
+``cells`` recipe blends the channels' densities (:func:`cell_plane`,
+:func:`density_plane`: a Gaussian of the recipe's kernel around each cell on
+the working copy's grid, scaled to 8 bits) into a made section image the agent
+names, which every reader of section images (pictures, the fits) then reads
+as it reads a stain.
 
 Files are read in these shapes:
 
@@ -39,13 +39,13 @@ ratio of the widths).
 
 :func:`fitting_channels` says which channels a section's current registration
 was fitted with, so an export that assigns those same cells to atlas regions
-can say the assignment is circular.
+can say the assignment is circular: each image a fit read is traced through its
+recipe to the channels it was made from (:func:`image_channels`).
 """
 
 from __future__ import annotations
 
 import csv
-import logging
 import math
 import re
 from collections.abc import Mapping, Sequence
@@ -56,20 +56,13 @@ from typing import TYPE_CHECKING, Any, Literal, cast
 import cv2
 import numpy as np
 
-from langslice.core.jsonable import JsonObject
-from langslice.core.sections.images import ImageLayout, write_file
-from langslice.core.stack.images import ImageRef
-
 if TYPE_CHECKING:
     from langslice.core.stack.section import Section
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
 
-logger = logging.getLogger(__name__)
-
 Units = Literal["px", "um"]
 
-IMAGE_PREFIX = "cells_"
 CHANNEL_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,25}$")
 TABLE_SUFFIXES = (".csv", ".tsv", ".csv.gz", ".tsv.gz", ".parquet")
 MASK_SUFFIXES = (".tif", ".tiff", ".png", ".npy")
@@ -122,7 +115,7 @@ class CellChannel:
     Parameters
     ----------
     name
-        The channel's name; its section image is ``cells_<name>``.
+        The channel's name, as an image made from cells names it.
     marker
         What the channel marks, in the host's words; None when not given.
     files
@@ -159,11 +152,6 @@ class CellChannel:
     units: Units | None = None
     pixel_size_um: float | None = None
     transform: Matrix | str | None = None
-
-    @property
-    def image_name(self) -> str:
-        """The channel's section image."""
-        return IMAGE_PREFIX + self.name
 
     def words(self) -> str:
         """The channel as a reply names it: its name and marker."""
@@ -599,6 +587,7 @@ def density_plane(
     working_size: tuple[int, int],
     file_px_per_working_px: float,
     file_um_per_px: float | None,
+    kernel_um: float = DENSITY.blur_um,
     density: CellDensity = DENSITY,
 ) -> np.ndarray:
     """The cells' density on the working copy's grid: ``(H, W)`` uint8.
@@ -613,8 +602,11 @@ def density_plane(
         The working copy's scale.
     file_um_per_px
         The section file's micrometres per pixel; None when unknown.
+    kernel_um
+        The Gaussian's standard deviation around each cell, micrometres.
     density
-        The kernel and the scaling (:class:`CellDensity`).
+        The scaling, and the kernel of a section with no pixel size
+        (:class:`CellDensity`).
 
     Returns
     -------
@@ -630,7 +622,7 @@ def density_plane(
     np.add.at(counts, (rows[inside], cols[inside]), 1.0)
     sigma = density.blur_working_px
     if file_um_per_px is not None:
-        sigma = density.blur_um / (file_um_per_px * file_px_per_working_px)
+        sigma = kernel_um / (file_um_per_px * file_px_per_working_px)
     blurred = cv2.GaussianBlur(counts, (0, 0), max(float(sigma), 0.5))
     held = blurred[blurred > density.floor]
     if held.size == 0:
@@ -639,17 +631,30 @@ def density_plane(
     return np.clip(blurred / max(top, density.floor) * 255.0, 0, 255).astype(np.uint8)
 
 
-def cell_source(cells: SectionCells, blur_um: float | None) -> JsonObject:
-    """A cell image's ``source``: what the entry was made from."""
-    return {
-        "cells": {
-            "channel": cells.channel.name,
-            "marker": cells.channel.marker,
-            "files": list(cells.files),
-            "count": cells.count,
-            "blur_um": blur_um,
-        }
-    }
+def channel_named(ws: Workspace, name: str) -> CellChannel:
+    """The job's cell channel *name*; ``ValueError`` naming the channels for another."""
+    for channel in ws.settings.cell_channels:
+        if channel.name == name:
+            return channel
+    named = ", ".join(channel.name for channel in ws.settings.cell_channels) or "none"
+    raise ValueError(f"the job has no cell channel {name!r}; its cell channels: {named}")
+
+
+def cell_plane(
+    ws: Workspace, name: str, section_id: str, section_ids: Sequence[str], kernel_um: float
+) -> np.ndarray:
+    """Cell channel *name*'s density on one section, at the working copy's size (uint8),
+    a source of an image made from cells. ``ValueError`` when the channel has no file for
+    the section: name the sections that have one."""
+    channel = channel_named(ws, name)
+    cells = section_cells(ws, channel, section_id, section_ids)
+    if cells is None:
+        raise ValueError(
+            f"cell channel {name!r} has no file for {section_id}; make the image for the "
+            "sections that have one"
+        )
+    image, factor = ws.working_source(section_id)
+    return density_plane(cells, image.size, factor, _section_file_um(ws, section_id), kernel_um)
 
 
 def section_ids_of(state: Stack) -> list[str]:
@@ -669,85 +674,63 @@ def _string_values(value: object) -> list[str]:
     return []
 
 
-def fitting_channels(section: Section, channels: Sequence[CellChannel]) -> list[str]:
-    """The channels whose image a fit of the section's current registration read.
+def image_channels(section: Section, name: str, seen: frozenset[str] = frozenset()) -> set[str]:
+    """The cell channels section image *name* of *section* was made from: those its
+    recipe's ``cells`` weights above zero, and those of every made image its recipe
+    blends, in turn."""
+    entry = section.images.get(name)
+    if entry is None or name in seen:
+        return set()
+    recipe = entry.source.get("recipe")
+    if not isinstance(recipe, Mapping):
+        return set()
+    held = cast("Mapping[str, object]", recipe)
+    found: set[str] = set()
+    cells = held.get("cells")
+    if isinstance(cells, Mapping):
+        weights = cast("Mapping[str, float]", cells)
+        found |= {str(channel) for channel, value in weights.items() if value > 0}
+    blended = held.get("weights")
+    if isinstance(blended, Mapping):
+        weights = cast("Mapping[str, float]", blended)
+        for source, value in weights.items():
+            if value > 0:
+                found |= image_channels(section, str(source), seen | {name})
+    return found
 
-    The section's in-plane transform and every step of its applied deformation
-    record the section images their fits read; a channel is listed when its
-    ``cells_<name>`` image is among them.
+
+def fitting_channels(section: Section, channels: Sequence[CellChannel]) -> list[str]:
+    """The cell channels a fit of the section's current registration read.
+
+    The section's in-plane transform (``fit_images``) and every step of its
+    applied deformation (its settings) record the section images their fits
+    read; each of those images is traced to the cell channels it was made from
+    (:func:`image_channels`).
     """
     held: list[str] = []
     if section.transform is not None:
         held += _string_values(section.transform.model_dump(mode="json"))
     if section.deformation is not None:
         held += _string_values(section.deformation.model_dump(mode="json"))
-    named = set(held)
-    return [channel.name for channel in channels if channel.image_name in named]
-
-
-def cell_entry(
-    ws: Workspace,
-    layout: ImageLayout,
-    channel: CellChannel,
-    section_id: str,
-    section_ids: Sequence[str],
-) -> ImageRef | None:
-    """Write one channel's density image of one section: its entry (None: no cells)."""
-    cells = section_cells(ws, channel, section_id, section_ids)
-    if cells is None:
-        return None
-    image, factor = ws.working_source(section_id)
-    file_um = _section_file_um(ws, section_id)
-    plane = density_plane(cells, image.size, factor, file_um)
-    blur = DENSITY.blur_um if file_um is not None else None
-    return write_file(layout, section_id, channel.image_name, plane, cell_source(cells, blur))
-
-
-def ensure_cell_images(ws: Workspace, layout: ImageLayout, state: Stack) -> list[str]:
-    """Give every section of *state* the density image of each cell channel it lacks
-    (in place, outside undo, as the opening image); the sections given one. A
-    channel whose file for a section cannot be read leaves that section without its
-    image (logged): ``status`` lists the images each section holds."""
-    channels = ws.settings.cell_channels
-    if not channels:
-        return []
-    ids = section_ids_of(state)
-    written: list[str] = []
-    for section in state.slices:
-        for channel in channels:
-            if channel.image_name in section.images:
-                continue
-            try:
-                entry = cell_entry(ws, layout, channel, section.id, ids)
-            except (OSError, ValueError, KeyError) as exc:
-                logger.warning(
-                    "the cells of channel %s on %s could not be read: %s",
-                    channel.name,
-                    section.id,
-                    exc,
-                )
-                continue
-            if entry is not None:
-                section.images = {**section.images, channel.image_name: entry}
-                if section.id not in written:
-                    written.append(section.id)
-    return written
+    found: set[str] = set()
+    for name in dict.fromkeys(held):
+        found |= image_channels(section, name)
+    return [channel.name for channel in channels if channel.name in found]
 
 
 __all__ = [
     "COORDINATE_COLUMNS",
     "DENSITY",
-    "IMAGE_PREFIX",
     "CellChannel",
     "CellDensity",
     "SectionCells",
     "cell_channels",
-    "cell_entry",
-    "cell_source",
+    "cell_plane",
     "channel_files",
+    "channel_named",
     "density_plane",
-    "ensure_cell_images",
     "fitting_channels",
+    "image_channels",
     "mask_centroids",
     "match_files",
     "section_cells",

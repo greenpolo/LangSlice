@@ -61,8 +61,8 @@ from langslice.tools.descriptions.door_text import (
     status_and_notes,
     user_notes_lines,
 )
+from langslice.tools.descriptions.looking import CELL_FITS
 from langslice.tools.descriptions.run_facts import (
-    CELL_FITS,
     Channels,
     atlas_facts,
     channel_facts,

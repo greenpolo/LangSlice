@@ -185,7 +185,7 @@ The maps cover every pixel that maps into the atlas volume.
 | `labels_fiji.tif` | uint16, ImageJ, `(rows, cols)`: a dense index of the section's regions (1..n in the order of their atlas ids, 0 none), with an ImageJ lookup table giving each index its atlas colour (display range 0-255; a section with more than 255 regions shows the rest without their colour). Opens in Fiji as is. |
 | `labels.csv` | `index,id,acronym,name,r,g,b`: the dense index -> atlas id, acronym, name and RGB colour (the atlas structure tree's). |
 | `residual.tif` | only with an applied deformation. float32, ImageJ, axes CYX, `(2, rows, cols)`: `(d_row, d_col)` in grid pixels, defined on the whole grid, such that `atlas_um = pixel_to_atlas_um @ [row + d_row, col + d_col, 1]` (`maps.json`'s matrix). Its source is the deformation record named in `registration.json`. |
-| `cells_ccf.csv` | only for a job with cell maps (`inputs.cells`). One row per cell of every channel: `channel`, `marker`, `cell` (its row in its table, or its label in its mask), `x_px`, `y_px` (the image file's pixels, column and row, centres at integers), `axis0_um`..`axis2_um` (atlas micrometres, empty outside the atlas volume), `region_id` (0 outside), `acronym`, `fitted_on` (`true` when a fit of the section's current registration, its transform or a step of its deformation, read that channel's `cells_<channel>` image). Cells are placed exactly as the maps place a pixel. `export_maps`'s reply lists the sections and channels with `fitted_on` under `circular`. |
+| `cells_ccf.csv` | only for a job with cell maps (`inputs.cells`). One row per cell of every channel: `channel`, `marker`, `cell` (its row in its table, or its label in its mask), `x_px`, `y_px` (the image file's pixels, column and row, centres at integers), `axis0_um`..`axis2_um` (atlas micrometres, empty outside the atlas volume), `region_id` (0 outside), `acronym`, `fitted_on` (`true` when a fit of the section's current registration, its transform or a step of its deformation, read an image made from that channel, directly or through an image blended from one). Cells are placed exactly as the maps place a pixel. `export_maps`'s reply lists the sections and channels with `fitted_on` under `circular`. |
 | `maps.json` | `format_version` 1, `section`, `grid_size` (`[width, height]`), `full_resolution`, `um_per_px`, `pixel_to_atlas_um` (the grid's), `parameters_digest` (what they were written from; `registration.json` compares it), `deformation_record`, `files`. |
 
 Float maps are deflate-compressed without TIFF's floating-point predictor,
@@ -744,9 +744,9 @@ the state reference, and a name made again with other pixels gets a new file
 `invert`; `{"script": note}`; or `{"opening": "adaptive" | "host" | "plain"}`,
 with the host's `settings` for `host`), `file`, `digest` (8 hex digits of the
 pixels and their shape), `made` (ISO time) and, for a recipe with automatic
-weights, `weights_used` (the weights it resolved to, by raw channel). A
-cell map's image `cells_<channel>` has `source` `{"cells": {channel, marker,
-files, count, blur_um}}`. A section's stored transform records the section
+weights, `weights_used` (the weights it resolved to, by raw channel). An
+image made from cell maps has `cells` (`{channel: weight}`) and
+`cell_kernel_um` in its recipe, and `weights` `"auto"`. A section's stored transform records the section
 images its fit read under `fit_images` when they were other than
 `preprocessed` alone (an Elastix fit's `section_image`, an engine's
 `section_image` and `extra_images`). The

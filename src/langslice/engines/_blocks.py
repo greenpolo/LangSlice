@@ -18,14 +18,13 @@ import cv2
 import numpy as np
 
 from langslice.core.sections.masks import MaskView
-from langslice.plugin_api import FitFrame, RefusalCode, ToolContext, ToolError
+from langslice.plugin_api import FitFrame, RefusalCode, ToolContext, ToolError, ToolsOn
 
 NISSL = "nissl"
 BORROWED_NISSL = "ccfv3augmented_nissl"
 MASK_ENGINES = "fireants_syn, elastix_affine, emlddmm_stack and spomialign"
 SORTING_SAVED = "saved with the deformation; make_mask source fit"
 NO_IMAGES: list[str] = []
-CELL_IMAGES = ", such as a cell map's density image cells_<channel>"
 
 
 def call_folder(ctx: ToolContext, name: str) -> Path:
@@ -118,6 +117,11 @@ class ChannelScale:
 
 
 CHANNEL_SCALE = ChannelScale()
+
+
+def cell_image_words(on: ToolsOn) -> str:
+    """Where an image of the user's cell maps comes from, for a fit's extra_images text."""
+    return on.say("make_image", ", such as an image make_image made from the cell maps (cells)")
 
 
 def extra_tuple(section_image: str, given: Sequence[str] | None) -> tuple[str, ...]:

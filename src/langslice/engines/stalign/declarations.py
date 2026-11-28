@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from langslice.engines._blocks import CELL_IMAGES, NO_IMAGES
+from langslice.engines._blocks import NO_IMAGES, cell_image_words
 from langslice.engines.stalign.settings import MASK_ENGINES, PUBLISHED_SORTING
 from langslice.plugin_api import (
     ToolsOn,
@@ -33,6 +33,7 @@ def lddmm_description(on: ToolsOn) -> str:
     )
     opened_by = on.say("read_file", ", which read_file opens")
     made_images = on.say("make_image", ", or an image made with make_image")
+    cell_images = cell_image_words(on)
     return f"""\
 Fit the atlas onto sections with STalign, on their current registration.
 
@@ -81,7 +82,7 @@ Args:
     section_image: The section image to fit, by name: "preprocessed", a raw channel{made_images}. \
 STalign reads it as grey.
     extra_images: Further section images fitted with section_image, one
-        channel each{CELL_IMAGES}; STalign's contrast map matches every
+        channel each{cell_images}; STalign's contrast map matches every
         channel to the atlas image at once. Default none.
     atlas_image: One of the atlas's images (the job statement lists
         them: "template" and any other reference images the atlas ships,

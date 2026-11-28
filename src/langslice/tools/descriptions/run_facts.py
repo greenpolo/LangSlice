@@ -22,7 +22,7 @@ from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.fits.deformation import engine_available
 from langslice.core.pictures.options import BORDERS
 from langslice.core.pictures.sizes import MIN_RESOLUTION
-from langslice.core.sections.cells import DENSITY, CellChannel
+from langslice.core.sections.cells import CellChannel
 from langslice.core.sections.images import opening_source, opening_words
 from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack
@@ -30,6 +30,7 @@ from langslice.core.workspace import Workspace
 from langslice.job.settings import frozen as freeze
 from langslice.job.settings.spec import MAX_PARALLEL_TRANSFORMS, JobSpec
 from langslice.job.settings.tools_on import ToolsOn
+from langslice.tools.descriptions.looking import cell_fit_words
 
 Channels = list[str] | dict[str, list[str]]
 
@@ -141,12 +142,10 @@ def section_images(on: ToolsOn, opening: str) -> str:
     )
 
 
-CELL_FITS = ("stalign_lddmm", "emlddmm_stack")
-
-
 def cell_facts(channels: Sequence[CellChannel], on: ToolsOn) -> list[str]:
-    """Return the facts on the user's cell maps: each channel's section image and marker,
-    how a fit reads them and why counting a channel a fit read is circular.
+    """Return the facts on the user's cell maps: each channel and its marker, how an
+    image is made from them, how a fit reads it and why counting a channel a fit read
+    is circular.
 
     Parameters
     ----------
@@ -163,27 +162,27 @@ def cell_facts(channels: Sequence[CellChannel], on: ToolsOn) -> list[str]:
     if not channels:
         return []
     named = "; ".join(
-        f"`{channel.image_name}`" + (f" ({channel.marker})" if channel.marker else "")
+        f"`{channel.name}`" + (f" ({channel.marker})" if channel.marker else "")
         for channel in channels
     )
-    fits = on.listed([(name, name) for name in CELL_FITS])
-    fitted = (
-        f" {fits} take them as further channels beside the section image (extra_images)."
-        if on.has_any(CELL_FITS)
-        else ""
+    made = on.say(
+        "make_image",
+        " Nothing is drawn from them until you make an image: make_image with cells "
+        "({channel: weight}) and cell_kernel_um draws their density as a section image "
+        "you name, for a section with a cell table and no useful stain, or a marker used "
+        f"as an anatomical landmark.{cell_fit_words(on)}",
     )
     counted = on.say(
         "export_maps",
-        " export_maps writes each channel's cells with their atlas region (cells_ccf.csv) "
-        "and marks a channel a fit of that section read: counting the cells that pulled "
+        " export_maps writes every channel's cells with their atlas region (cells_ccf.csv) "
+        "and marks the channels a fit of that section read: counting the cells that pulled "
         "the borders onto themselves is circular.",
         " Counting the cells a fit read is circular: the fit pulled the borders onto them.",
     )
     return [
-        "- Cell maps from the user, each a section image of that channel's cell density "
-        f"(about {DENSITY.blur_um:g} um around each cell): {named}. A density shows where "
-        "cells are dense whatever the stain; a marker's density outlines the region its "
-        f"cells fill, and only that region.{fitted}{counted}"
+        f"- Cell maps from the user (segmented cells, by channel): {named}. A channel's "
+        "density shows where cells are dense whatever the stain; a marker's density "
+        f"outlines the region its cells fill, and only that region.{made}{counted}"
     ]
 
 

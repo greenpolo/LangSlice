@@ -10,6 +10,7 @@ from typing import Literal
 
 from langslice.core.atlas.levels import OVERLAY_DEPTH
 from langslice.core.sections import images
+from langslice.core.sections.cells import DENSITY
 from langslice.job.settings.tools_on import ToolsOn
 from langslice.tools.arguments import CuttingAngles, PicturePoint
 from langslice.tools.descriptions.description import (
@@ -24,6 +25,8 @@ LookMode = Literal["section", "atlas", "overlay", "positioning"]
 Warp = Literal["applied", "none"]
 
 NONLINEAR_FITS = ("fireants_syn", "landmark_triangulation", "trace_borders")
+CELL_FITS = ("stalign_lddmm", "emlddmm_stack", "spomialign")
+CHANNEL_FITS = ("stalign_lddmm", "emlddmm_stack")
 
 
 def _look_intro(on: ToolsOn) -> str:
@@ -381,8 +384,42 @@ tiles, and that tile's own picture is zoomed.""",
     },
 )
 
+
+def cell_fit_words(on: ToolsOn) -> str:
+    """How the fits take an image made from cells, for the tools the run has."""
+    whole = on.listed([(name, name) for name in CELL_FITS], last="or")
+    beside = on.listed([(name, name) for name in CHANNEL_FITS], last="or")
+    if not whole:
+        return ""
+    words = f" A fit reads it by name: section_image of {whole}"
+    if beside:
+        words += (
+            f", or one of extra_images of {beside}, beside a stain. One call per channel "
+            "keeps channels apart, each its own extra_images entry; one call with several "
+            "weighted channels makes one blended image"
+        )
+    return words + "."
+
+
+def _make_image_cells(on: ToolsOn) -> str:
+    fitted = cell_fit_words(on)
+    return f"""\
+With cells, the image is made from the user's cell maps (the job statement
+lists their channels and what each marks) instead of section images: each
+channel's cell density, a Gaussian of cell_kernel_um around each cell,
+weighted and blended as images are. Make one when a section has a cell table
+and no useful stain, or to use a marker's cells as an anatomical landmark
+(its density outlines the region its cells fill, and only that region).{fitted}
+A fit on a channel's cells pulls the atlas borders onto those cells, so
+counting that channel's cells by region afterwards is circular: fit on
+channels you will not count."""
+
+
 MAKE_IMAGE = ToolDescription(
-    summary=("Make, replace or delete a named section image, from the section's other images."),
+    summary=(
+        "Make, replace or delete a named section image, from the section's other images "
+        "or from the user's cell maps."
+    ),
     body=(
         """\
 A section image is a grayscale picture of a section that look draws and
@@ -394,6 +431,7 @@ was made when the job opened; make it again, or make others under new
 names, as the sections need. The steps run in this order on each source:
 n4, CLAHE; then the weighted blend, brightened to a mid-gray
 tissue mean; then contrast, gamma, invert. Undoable.""",
+        _make_image_cells,
     ),
     arguments={
         "name": Argument(
@@ -418,6 +456,23 @@ some sections alone.""",
 The images to blend and their weights, by name: {"dapi": 1},
 {"red": 1}, {"dapi": 1, "gfp": 0.3}, or a made image's name. Empty:
 each raw channel weighted by how much of the tissue it lights.""",
+        ),
+        "cells": Argument(
+            dict[str, float],
+            {},
+            """\
+The user's cell channels to make the image from and their weights,
+by channel name: {"nuclei": 1}, {"nuclei": 1, "TH": 2}. Instead of
+weights; takes no n4. CLAHE turns a density into speckle; clahe_clip 0
+keeps it smooth. Empty: the image is made from section images.""",
+        ),
+        "cell_kernel_um": Argument(
+            float,
+            DENSITY.blur_um,
+            """\
+With cells: the standard deviation of the Gaussian drawn around each
+cell, in micrometres, 2 to 1000. Near the cell spacing shows single
+cell layers; wider shows where cells are dense.""",
         ),
         "clahe_clip": Argument(
             float,

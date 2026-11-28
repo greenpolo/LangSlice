@@ -149,7 +149,7 @@ Each entry of `inputs.cells` is one channel of cells:
 
 | Key | Content |
 |---|---|
-| `channel` | The channel's name (1-26 letters, digits, `_` or `-`); its section image is `cells_<channel>`. |
+| `channel` | The channel's name (1-26 letters, digits, `_` or `-`), as `make_image`'s `cells` names it. |
 | `marker` | Optional: what the channel marks, in your words (`"TH: dopamine neurons"`); the agent is told it. |
 | `files` | `{filename: file}`: each section's file. |
 | `folder` | A folder of files, each matched to the section image whose name shares its leading words (split at `_`, `-`, `.` and spaces), all of them or all but the section's last (`s01_dapi.tif` and `s01_cells.csv`). |
@@ -168,18 +168,22 @@ ratio of the widths). Coordinates go through `transform`, then micrometres are
 divided by the section file's pixel size, then pixels of `pixel_size_um` are
 scaled to the section file's.
 
-When the job opens, each channel becomes the made section image
-`cells_<channel>` of every section it has cells on: the cells' density (a
-Gaussian of 20 um around each cell on the working copy, scaled so the top
-0.5% saturates), which `look` draws, `make_image` blends and the fits read
-like any section image. `stalign_lddmm` and `emlddmm_stack` fit one beside
-the section image with `extra_images`. `export_maps` writes every cell with
-its atlas position and region (`cells_ccf.csv`,
-[file formats](file_formats.md#per-section-maps-sectionsname)) and marks a
-channel that a fit of the section's current registration read: those cells
-pulled the borders onto themselves, so counting them by region is circular.
-A channel whose file for a section cannot be read leaves that section
-without its image (logged).
+Nothing is drawn from the cells when the job opens. The agent (or a script)
+makes a section image from them with [`make_image`](tools.md#make_image)'s
+`cells` (`{channel: weight}`) and `cell_kernel_um`: each channel's density, a
+Gaussian of that width around each cell on the working copy, scaled so its
+top 0.5% saturates, then weighted and blended as images are. The image has
+the name the call gives it; `look` draws it and the fits read it by that name
+(`section_image` of `stalign_lddmm`, `emlddmm_stack`, `spomialign` and the
+native fits, or one of `extra_images` of `stalign_lddmm` and
+`emlddmm_stack`). One call per channel keeps channels apart as separate
+`extra_images`; one call with several weighted channels makes one blended
+image. The job statement lists the channels and their markers.
+`export_maps` writes every cell with its atlas position and region
+(`cells_ccf.csv`, [file formats](file_formats.md#per-section-maps-sectionsname))
+and marks a channel that a fit of the section's current registration read,
+traced through the recipes of the images the fit read: those cells pulled the
+borders onto themselves, so counting them by region is circular.
 
 Supply `pixel_size_um` when the image files carry no pixel size in their
 TIFF or OME tags. Without one, a section's scale comes from its width mapped

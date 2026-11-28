@@ -57,7 +57,6 @@ def test_the_shape_of_inputs_cells_is_checked_where_it_enters() -> None:
     channels = cell_channels(
         [{"channel": "TH", "marker": "TH: dopamine", "folder": "cells", "units": "um"}]
     )
-    assert channels[0].image_name == "cells_TH"
     assert channels[0].words() == "TH (TH: dopamine)"
     with pytest.raises(ValueError, match="one of files, folder or table"):
         cell_channels([{"channel": "TH"}])
@@ -166,25 +165,6 @@ def test_every_file_shape_reads_to_the_same_pixels(images: Path) -> None:
     np.testing.assert_allclose(mask.xy_px, xy[:5] + 0.25, atol=0.6)
 
 
-def test_each_channel_is_a_section_image_the_job_lists(images: Path) -> None:
-    folder = write_tables(images)
-    entries = [{"channel": "nuclei", "marker": "DAPI: every nucleus", "folder": str(folder)}]
-    with langslice.create_job(
-        images,
-        positions=POSITIONS,
-        pixel_size_um=PIXEL_SIZE_UM,
-        preprocess="none",
-        tasks=["transform"],
-        inputs={"cells": entries},
-    ) as job:
-        status = job.status()
-        looked = job.look(mode="section", sections=["s0.png"], images=["cells_nuclei"])
-    assert looked["status"] == "ok", looked
-    text = json.dumps(status)
-    assert "cells_nuclei" in text
-    assert "DAPI: every nucleus" in text
-
-
 def open_with_cells(images: Path, **settings: object) -> langslice.JobHandle:
     folder = write_tables(images)
     entries = [{"channel": "nuclei", "marker": "DAPI: every nucleus", "folder": str(folder)}]
@@ -198,35 +178,61 @@ def open_with_cells(images: Path, **settings: object) -> langslice.JobHandle:
     )
 
 
-def test_stalign_fits_a_cell_density_as_a_further_channel(images: Path) -> None:
+def made_from_cells(job: langslice.JobHandle, name: str = "density") -> None:
+    made = job.make_image(name=name, cells={"nuclei": 1}, cell_kernel_um=30.0, view=False)
+    assert made["status"] == "ok", made
+    assert made["recipe"]["cells"] == {"nuclei": 1.0}
+    assert made["recipe"]["cell_kernel_um"] == 30.0
+
+
+def test_make_image_draws_cell_maps_as_a_named_image(images: Path) -> None:
+    with open_with_cells(images, tasks=["transform"]) as job:
+        before = job.status()
+        made_from_cells(job)
+        looked = job.look(mode="section", sections=["s0.png"], images=["density"])
+        assert looked["status"] == "ok", looked
+        mixed = job.make_image(name="mixed", weights={"density": 1, "gray": 1}, view=False)
+        assert mixed["status"] == "ok", mixed
+        wrong = job.make_image(name="bad", cells={"TH": 1}, view=False)
+        both = job.make_image(name="bad", cells={"nuclei": 1}, weights={"gray": 1}, view=False)
+        kernel = job.make_image(name="bad", cell_kernel_um=5000.0, cells={"nuclei": 1}, view=False)
+    assert "density" not in json.dumps(before["result"] if "result" in before else before)
+    assert wrong["status"] == "error" and "no cell channel 'TH'" in wrong["message"], wrong
+    assert both["status"] == "error" and "no image weights" in both["message"], both
+    assert kernel["status"] == "error" and "cell_kernel_um" in kernel["message"], kernel
+
+
+def test_stalign_fits_a_cell_image_as_a_further_channel(images: Path) -> None:
     with open_with_cells(images, tasks=["transform", "nonlinear"]) as job:
         fitted = job.elastix_affine(sections=["s1.png"])
         assert fitted["status"] == "ok", fitted
+        made_from_cells(job)
         started = job.stalign_lddmm(
-            sections=["s1.png"], extra_images=["cells_nuclei"], iterations=20, view=False
+            sections=["s1.png"], extra_images=["density"], iterations=20, view=False
         )
         assert started["status"] == "ok", started
         row = started["result"]["rows"][0] if "result" in started else started["rows"][0]
-        assert [held["name"] for held in row["inputs"]["extra_images"]] == ["cells_nuclei"]
+        assert [held["name"] for held in row["inputs"]["extra_images"]] == ["density"]
         landed = job.wait()
         assert landed["status"] == "ok", landed
         section = job.job.state.by_id("s1.png")
         assert section is not None
         assert fitting_channels(section, job.job.workspace.settings.cell_channels) == ["nuclei"]
         refused = job.stalign_lddmm(
-            sections=["s1.png"], section_image="cells_nuclei", extra_images=["cells_nuclei"]
+            sections=["s1.png"], section_image="density", extra_images=["density"]
         )
         assert refused["status"] == "error", refused
 
 
-def test_emlddmm_fits_a_cell_density_as_a_further_channel(images: Path) -> None:
+def test_emlddmm_fits_a_cell_image_as_a_further_channel(images: Path) -> None:
     with open_with_cells(images, tasks=["transform", "nonlinear"]) as job:
         fitted = job.elastix_affine(sections=list(POSITIONS))
         assert fitted["status"] == "ok", fitted
+        made_from_cells(job)
         started = job.emlddmm_stack(
             sections=list(POSITIONS),
             slot_um=50.0,
-            extra_images=["cells_nuclei"],
+            extra_images=["density"],
             fit="transform",
             iterations=4,
             view=False,
@@ -241,10 +247,13 @@ def test_emlddmm_fits_a_cell_density_as_a_further_channel(images: Path) -> None:
             assert fitting_channels(section, channels) == ["nuclei"], name
 
 
-def test_export_places_each_cell_and_marks_channels_a_fit_read(images: Path) -> None:
+def test_export_traces_a_fit_image_back_to_its_cell_channels(images: Path) -> None:
     with open_with_cells(images, tasks=["transform"]) as job:
+        made_from_cells(job)
+        mixed = job.make_image(name="mixed", weights={"density": 1, "gray": 1}, view=False)
+        assert mixed["status"] == "ok", mixed
         assert job.elastix_affine(sections=["s0.png"])["status"] == "ok"
-        fitted = job.elastix_affine(sections=["s1.png"], section_image="cells_nuclei")
+        fitted = job.elastix_affine(sections=["s1.png"], section_image="mixed")
         assert fitted["status"] == "ok", fitted
         exported = job.export_maps(sections=["s0.png", "s1.png"])
         assert exported["status"] == "ok", exported

@@ -175,8 +175,8 @@ function CellMaps({ form, up }: { form: Form; up: (patch: Partial<Form>) => void
     <div className="cell-maps">
       <p className="help">
         Cells you segmented on the sections (centroid tables such as Xenium’s cells.parquet or MERSCOPE’s
-        cell_metadata.csv, or label masks), one channel each. The agent sees each channel’s cell density
-        as an image and can fit with it; it is told what each channel marks.
+        cell_metadata.csv, or label masks), one channel each. The agent is told what each channel marks
+        and can draw any of them as an image to fit with.
       </p>
       {rows.map((row, index) => {
         const id = (name: string) => `${ids}-${index}-${name}`;
