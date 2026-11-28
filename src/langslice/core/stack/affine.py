@@ -124,6 +124,10 @@ class StoredAffine(Part):
         all.
     fit_atlas
         The atlas image an Elastix fit read, when not the template.
+    fit_images
+        The section images the fit that made it read (the section image, then
+        any further ones), when not ``preprocessed`` alone; None for a
+        transform no fit made.
     orientation
         A host's record of the orientation its affine was made at, which
         must match the section's (``flip``, ``rotation_deg``).
@@ -140,6 +144,7 @@ class StoredAffine(Part):
     in_plane: Object | None = omitted()
     regions: FitRegions | None = omitted()
     fit_atlas: str | None = omitted()
+    fit_images: tuple[str, ...] | None = omitted()
     orientation: Object | None = omitted()
     stale: Flag | None = omitted()
 
@@ -151,6 +156,13 @@ class StoredAffine(Part):
         first = ("kind", "params", "physical", "in_plane", "mirrored", "calibration")
         placed = {key: data[key] for key in first if key in data}
         return {**placed, **{key: value for key, value in data.items() if key not in placed}}
+
+
+def fit_images_read(images: Sequence[str]) -> tuple[str, ...] | None:
+    """``StoredAffine.fit_images`` for a fit that read *images*: None for none or for
+    ``preprocessed`` alone, the default every fit reads."""
+    held = tuple(dict.fromkeys(str(name) for name in images))
+    return None if held in ((), ("preprocessed",)) else held
 
 
 def affine_fields(affine: StoredAffine | None, keys: Sequence[str]) -> dict[str, Any]:

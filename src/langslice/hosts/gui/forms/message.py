@@ -31,6 +31,7 @@ from urllib.parse import unquote
 from pydantic import BaseModel, ConfigDict, ValidationError
 from pydantic.alias_generators import to_camel
 
+from langslice.core.sections.cells import TABLE_SUFFIXES, cell_channels
 from langslice.hosts.gui.forms import generator
 from langslice.job.settings.spec import ALL_TASKS, DEFAULT_ATLAS, JobSpec, NonlinearSpec
 
@@ -50,6 +51,44 @@ WARP_ALONE = (
 )
 OTHER_SHELL = "The command is quoted for bash; if your shell is another, quote it for yours."
 NO_IMAGE_MODEL = "none"
+
+
+class CellRow(BaseModel):
+    """One channel of cell maps as the form holds it (camelCase keys): its name, what it
+    marks, its folder of files or its one table (with the column naming each row's
+    section), and the units of its coordinates (``px``, ``um`` or ``other`` with
+    ``pixel_size``)."""
+
+    model_config = ConfigDict(alias_generator=to_camel, populate_by_name=True, extra="ignore")
+
+    channel: str = ""
+    marker: str = ""
+    place: str = ""
+    section_column: str = ""
+    units: str = "px"
+    pixel_size: str = ""
+
+    def named(self) -> bool:
+        """Whether the person filled in the row at all."""
+        return not (_blank(self.channel) and _blank(self.place))
+
+    def entry(self) -> dict[str, Any]:
+        """The row as an ``inputs.cells`` entry."""
+        place = clean_path(self.place)
+        out: dict[str, Any] = {"channel": self.channel.strip()}
+        if not _blank(self.marker):
+            out["marker"] = self.marker.strip()
+        if place.lower().endswith(TABLE_SUFFIXES):
+            out["table"] = place
+            if not _blank(self.section_column):
+                out["section_column"] = self.section_column.strip()
+        else:
+            out["folder"] = place
+        if self.units == "um":
+            out["units"] = "um"
+        if self.units == "other" and DECIMAL.match(self.pixel_size.strip()):
+            out["pixel_size_um"] = float(self.pixel_size)
+        return out
 
 
 class Form(BaseModel):
@@ -76,6 +115,11 @@ class Form(BaseModel):
     keep_registrations: bool = True
     frozen: dict[str, Any] = {}
     integrations: list[str] = []
+    cells: list[CellRow] = []
+
+    def cell_entries(self) -> list[dict[str, Any]]:
+        """The job's ``inputs.cells``: one entry per channel the form names."""
+        return [row.entry() for row in self.cells if row.named()]
 
 
 @dataclass(frozen=True)
@@ -268,6 +312,7 @@ class _Run:
         size = form.pixel_size.strip()
         if not form.abba and size and not (DECIMAL.match(size) and float(size) > 0):
             out.append("Pixel size is a number of micrometres per pixel, above 0.")
+        out.extend(_cell_problems(form))
         off = {*self.off_names(), *self.starts_off()}
         for task in self.run_tasks:
             writers: list[str] = self.data["task_writers"].get(task, [])
@@ -336,6 +381,10 @@ class _Run:
             out.append(
                 ("inputs.damaged", json.dumps(damaged, separators=(",", ":"), ensure_ascii=False))
             )
+        if cells := form.cell_entries():
+            out.append(
+                ("inputs.cells", json.dumps(cells, separators=(",", ":"), ensure_ascii=False))
+            )
         if form.ordered:
             out.append(("facts", ORDERED))
         if not _blank(form.notes):
@@ -391,6 +440,27 @@ class _Run:
         }
 
 
+def _cell_problems(form: Form) -> list[str]:
+    """What stops the message in the cell maps: a channel without a folder or table, a
+    pixel size that is no number, then what the job spec refuses (one sentence)."""
+    out: list[str] = []
+    for index, row in enumerate(form.cells, start=1):
+        if not row.named():
+            continue
+        if _blank(clean_path(row.place)):
+            out.append(f"Cell map {index}: enter the folder of its files, or its one table.")
+        size = row.pixel_size.strip()
+        if row.units == "other" and not (DECIMAL.match(size) and float(size) > 0):
+            out.append(f"Cell map {index}: the pixel size is a number of micrometres per pixel.")
+    if out:
+        return out
+    try:
+        cell_channels(form.cell_entries())
+    except ValueError as exc:
+        return [f"Cell maps: {exc}."]
+    return []
+
+
 def start_form(saved: generator.Prefill | None) -> dict[str, Any]:
     """The form the page starts with (``GET generator``'s ``form``).
 
@@ -417,6 +487,7 @@ def start_form(saved: generator.Prefill | None) -> dict[str, Any]:
         notes=saved.notes,
         abba=asdict(saved.abba) if saved.abba is not None else None,
         frozen=dict(saved.frozen),
+        cells=[CellRow.model_validate(row) for row in saved.cells],
     )
     return form.model_dump(by_alias=True)
 

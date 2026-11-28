@@ -241,7 +241,12 @@ class _Landing:
         um = section.target.um_per_px
         a_xy = SWAP @ result.affine @ SWAP
         placed = np.diag([1 / um, 1 / um, 1.0]) @ a_xy @ np.diag([px_x, px_y, 1.0])
-        proposal = lctx.proposals.transform_from_matrix(sid, np.linalg.inv(placed)[:2], note=note)
+        proposal = lctx.proposals.transform_from_matrix(
+            sid,
+            np.linalg.inv(placed)[:2],
+            note=note,
+            images=(self.call.section_image, *self.call.extra_images),
+        )
         done = lctx.writes.set_transforms([proposal.row()], expect={sid: section.digest})
         if sid not in done.written:
             raise done.refusal(sid)
@@ -321,6 +326,7 @@ def lddmm_tool(
     machine: engine.Machine,
     sections: list[str],
     section_image: str,
+    extra_images: list[str],
     atlas_image: str,
     kernel_um: float,
     fit: str,
@@ -334,8 +340,10 @@ def lddmm_tool(
     if fit not in FITS:
         raise ToolError(RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}")
     spreads, classes = sorting_settings(sorting)
+    extra = _blocks.extra_tuple(section_image, extra_images)
     settings = {
         "section_image": section_image,
+        **({"extra_images": list(extra)} if extra else {}),
         "atlas_image": atlas_image,
         "mask": "none",
         "kernel_um": kernel_um,
@@ -358,6 +366,7 @@ def lddmm_tool(
         machine=machine,
         atlas_image=atlas_image,
         section_image=section_image,
+        extra_images=extra,
         folder=_blocks.call_folder(ctx, "lddmm"),
         view=view,
         sorts=sorting.get("method", "classic") != "none",

@@ -42,6 +42,7 @@ from typing import Any
 from langslice.core.atlas.details import descriptions
 from langslice.core.connections import CANONICAL_PROVIDERS
 from langslice.core.jsonable import JsonObject
+from langslice.core.sections.cells import CellChannel, cell_channels
 from langslice.core.space import PLANES
 from langslice.core.stack.json_reads import (
     integer_at,
@@ -297,6 +298,7 @@ class Prefill:
     facts: list[str]
     frozen: dict[str, list[str]]
     abba: AbbaBlock | None
+    cells: list[dict[str, str]]
 
 
 @dataclass(frozen=True)
@@ -364,7 +366,32 @@ def prefill(folder: Path) -> Prefill | None:
         facts=list(spec.facts),
         frozen=frozen,
         abba=abba,
+        cells=cell_rows(cell_channels(spec.inputs.get("cells"))),
     )
+
+
+def cell_rows(channels: tuple[CellChannel, ...]) -> list[dict[str, str]]:
+    """The form's cell-map rows of a job's channels: a channel named file by file
+    (``files``) has no row, since the form names a folder or one table."""
+    rows: list[dict[str, str]] = []
+    for channel in channels:
+        place = channel.folder or channel.table
+        if place is None:
+            continue
+        units = "um" if channel.units == "um" else "px"
+        if channel.pixel_size_um is not None:
+            units = "other"
+        rows.append(
+            {
+                "channel": channel.name,
+                "marker": channel.marker or "",
+                "place": place,
+                "sectionColumn": channel.section_column or "",
+                "units": units,
+                "pixelSize": _text(channel.pixel_size_um),
+            }
+        )
+    return rows
 
 
 def _read_saved(folder: Path) -> _SavedJob | None:

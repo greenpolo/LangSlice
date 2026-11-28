@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+from langslice.engines._blocks import NO_IMAGES, cell_image_words
 from langslice.engines.emlddmm.settings import PUBLISHED_SORTING
 from langslice.plugin_api import (
     ToolsOn,
@@ -24,6 +25,7 @@ def stack_description(on: ToolsOn) -> str:
     zoom_in = on.say("zoom", ", zoom")
     opened_by = on.say("read_file", ", which read_file opens")
     made_images = on.say("make_image", ", or an image made with make_image")
+    cell_images = cell_image_words(on)
     mask_made = on.say("make_mask", " (made with make_mask)")
     return f"""\
 Fit the whole stack to the atlas at once with emlddmm, on its current plane.
@@ -100,6 +102,10 @@ Args:
     section_image: The section image to fit, by name: "preprocessed", a raw channel{made_images}. \
 Read as grey, as it
         is, 0 to 1. Default "preprocessed".
+    extra_images: Further section images fitted with section_image, one
+        channel each{cell_images}, each scaled 0 where it holds nothing to
+        1 at its top in the tissue; emlddmm's contrast map matches every
+        channel to the atlas image at once. Default none.
     atlas_image: One of the atlas's images (the job statement lists
         them), or "nissl", the atlas's Nissl (its template when it ships
         none). Default "nissl"; the reply names the image used.
@@ -139,6 +145,7 @@ def emlddmm_stack(
     sections: list[str],
     slot_um: float,
     section_image: str = "preprocessed",
+    extra_images: list[str] = NO_IMAGES,
     atlas_image: str = "nissl",
     mask: str = "none",
     kernel_um: float = 500.0,

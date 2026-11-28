@@ -354,7 +354,9 @@ read, in gray.
 | `name` | (required) | The image's name; not a raw channel's. An existing name is replaced. |
 | `sections` | every section | Sections to make it for. |
 | `weights` | each raw channel by how much tissue it lights | The images to blend and their weights, by name: `{"dapi": 1, "gfp": 0.3}`. |
-| `clahe_clip` | 4 | Local contrast enhancement (CLAHE) clip limit, 0 (none) to 40. |
+| `cells` | none | The job's cell channels ([cell maps](settings.md#cell-maps)) to make the image from instead, and their weights: `{"nuclei": 1, "TH": 2}`. Takes no `weights` and no `n4`; a section a channel has no file for is refused (name the sections that have one). |
+| `cell_kernel_um` | 60 | With `cells`: the Gaussian's standard deviation around each cell, 2 to 1000 um. 60 is STalign's own (its `rasterize` at its defaults: 2 x `blur` 1 x `dx` 30 um), so the default image is the one STalign fits. |
+| `clahe_clip` | 4; none with `cells` | Local contrast enhancement (CLAHE) clip limit, 0 (none) to 40. An image made from cells takes none by default: a density is smooth already, and CLAHE turns it into speckle. |
 | `clahe_tiles` | 8 | CLAHE tiles per side, 1 to 32. |
 | `n4` | false | Correct uneven illumination (N4). |
 | `contrast` | none | `[low, high]`, fractions of the blended image's range, stretched to the full range. |
@@ -365,7 +367,11 @@ read, in gray.
 
 The steps run in this order on each source: N4, CLAHE; then the
 weighted blend, brightened to a mid-gray tissue mean; then `contrast`,
-`gamma`, `invert`. Files are never deleted: a name made again with other
+`gamma`, `invert`. With `cells` each source is a channel's cell density. An
+image made from cells is how a section with a cell table and no useful stain
+is fitted, or a marker used as an anatomical landmark; a fit on a channel's
+cells makes counting that channel's cells by region circular
+(`export_maps` marks it). Files are never deleted: a name made again with other
 pixels gets a new file (`<name>.2.png`), so undo finds the old one.
 
 **Switch off:** `make_image`. The raw channels and `preprocessed` stay.
@@ -684,7 +690,10 @@ or not: each placed section's coordinate and label maps (in
 and each traced section's image-model reply. Arguments: `sections` (default
 every section) and `full_resolution` (default false: the working copy's grid;
 true: the image file's own pixels). Changes no registration. Offered on the
-agent CLI and in the library only. See
+agent CLI and in the library only. A job with cell maps also gets each
+section's `cells_ccf.csv`; the reply's `circular` lists the sections whose
+registration was fitted on a channel's cells (with `circular_note`), and
+`cells_skipped` the channels whose file could not be read. See
 [file formats](file_formats.md#per-section-maps-sectionsname).
 
 **Switch off:** `export_maps`.

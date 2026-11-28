@@ -25,8 +25,17 @@ export type Form = {
   pixelSize: string; tasks: string[]; off: string[]; on: string[]; ordered: boolean;
   damaged: string; keep: Record<string, boolean>; notes: string; imageProvider: string;
   imageModel: string; abba: Abba | null; keepRegistrations: boolean;
-  frozen: Record<string, unknown>; integrations: string[];
+  frozen: Record<string, unknown>; integrations: string[]; cells: CellRow[];
 };
+// One channel of cell maps (the job's inputs.cells entry the server makes from it).
+export type CellRow = {
+  channel: string; marker: string; place: string; sectionColumn: string;
+  units: 'px' | 'um' | 'other'; pixelSize: string;
+};
+
+export function cellRow(): CellRow {
+  return { channel: '', marker: '', place: '', sectionColumn: '', units: 'px', pixelSize: '' };
+}
 export type Data = {
   tasks: Task[]; groups: Group[]; tools: Tool[]; keep: Record<string, string>; atlases: Atlas[];
   species: string[]; default_atlas: string; planes: string[];

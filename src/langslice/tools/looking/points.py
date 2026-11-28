@@ -115,10 +115,10 @@ def atlas_points(
     section's current registration (deformation included). Refused:
     ``NOT_FOUND``, ``PRECONDITION``,
     ``IO_ERROR``, ``BAD_ARGUMENT``."""
-    from langslice.core.fits.deformable.geometry import sample_native
     from langslice.core.maps.section_maps import (
         apply,
         native_points,
+        native_to_atlas,
         point_rows,
     )
 
@@ -130,15 +130,9 @@ def atlas_points(
     count = len(x)
     nx, ny = native_points(held, warp, point_rows(x), point_rows(y))
     nx, ny = np.ravel(nx)[:count], np.ravel(ny)[:count]
-    index = held.native_to_index @ np.stack([ny, nx, np.ones_like(nx)])
-    shape = np.asarray(held.atlas["shape"], dtype=np.float64)[:, None]
-    inside = np.all((index >= -0.5) & (index < shape - 0.5), axis=0)
-    um = (held.native_to_um @ np.stack([ny, nx, np.ones_like(nx)])).T
-    um[~inside] = np.nan
-    native = np.stack([nx, ny], axis=-1)
-    ids = sample_native(held.annotation, native).astype(np.uint32)
-    ids[~inside] = 0
-    return AtlasPoints(um=um, native=native, ids=ids, inside=inside)
+    um, ids = native_to_atlas(held, nx, ny)
+    inside = np.asarray(np.isfinite(um).all(axis=1), dtype=bool)
+    return AtlasPoints(um=um, native=np.stack([nx, ny], axis=-1), ids=ids, inside=inside)
 
 
 def section_points(

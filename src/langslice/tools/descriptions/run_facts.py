@@ -9,7 +9,7 @@ facts, the hemisphere cue) are never changed.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Mapping, Sequence
 from typing import cast
 
 from langslice.core.atlas.details import atlas_description
@@ -22,6 +22,7 @@ from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.fits.deformation import engine_available
 from langslice.core.pictures.options import BORDERS
 from langslice.core.pictures.sizes import MIN_RESOLUTION
+from langslice.core.sections.cells import CellChannel
 from langslice.core.sections.images import opening_source, opening_words
 from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack
@@ -29,6 +30,7 @@ from langslice.core.workspace import Workspace
 from langslice.job.settings import frozen as freeze
 from langslice.job.settings.spec import MAX_PARALLEL_TRANSFORMS, JobSpec
 from langslice.job.settings.tools_on import ToolsOn
+from langslice.tools.descriptions.looking import cell_fit_words
 
 Channels = list[str] | dict[str, list[str]]
 
@@ -138,6 +140,50 @@ def section_images(on: ToolsOn, opening: str) -> str:
         f"fit{read} a section image "
         "by name, and a picture of it is exactly what they read."
     )
+
+
+def cell_facts(channels: Sequence[CellChannel], on: ToolsOn) -> list[str]:
+    """Return the facts on the user's cell maps: each channel and its marker, how an
+    image is made from them, how a fit reads it and why counting a channel a fit read
+    is circular.
+
+    Parameters
+    ----------
+    channels
+        The job's cell channels (``inputs.cells``).
+    on
+        What the job switches off and the run lacks.
+
+    Returns
+    -------
+    list of str
+        One bullet; none without cell maps.
+    """
+    if not channels:
+        return []
+    named = "; ".join(
+        f"`{channel.name}`" + (f" ({channel.marker})" if channel.marker else "")
+        for channel in channels
+    )
+    made = on.say(
+        "make_image",
+        " Nothing is drawn from them until you make an image: make_image with cells "
+        "({channel: weight}) and cell_kernel_um draws their density as a section image "
+        "you name, for a section with a cell table and no useful stain, or a marker used "
+        f"as an anatomical landmark.{cell_fit_words(on)}",
+    )
+    counted = on.say(
+        "export_maps",
+        " export_maps writes every channel's cells with their atlas region (cells_ccf.csv) "
+        "and marks the channels a fit of that section read: counting the cells that pulled "
+        "the borders onto themselves is circular.",
+        " Counting the cells a fit read is circular: the fit pulled the borders onto them.",
+    )
+    return [
+        f"- Cell maps from the user (segmented cells, by channel): {named}. A channel's "
+        "density shows where cells are dense whatever the stain; a marker's density "
+        f"outlines the region its cells fill, and only that region.{made}{counted}"
+    ]
 
 
 SPARSE_SIGNAL = (
@@ -308,8 +354,8 @@ def channel_facts(
     Returns
     -------
     list of str
-        The raw channels, the section images, the atlas images and the
-        picture size, one bullet each.
+        The raw channels, the section images, the user's cell maps, the atlas
+        images and the picture size, one bullet each.
     """
     facts: list[str] = []
     if isinstance(channels, list) and channels:
@@ -319,10 +365,12 @@ def channel_facts(
         names = "; ".join(f"{name}: {', '.join(listed)}" for name, listed in channels.items())
         facts.append(CHANNELS_PER_SECTION.format(raw=RAW_CHANNELS, names=names))
 
-    opening = opening_words(opening_source(spec.image_settings()))
+    settings = spec.image_settings()
+    opening = opening_words(opening_source(settings))
     if opening:
         facts.append(section_images(on, opening))
         facts.append(SPARSE_SIGNAL)
+    facts += cell_facts(settings.cell_channels, on)
     images = [name for name in atlas_channels or () if name not in (BORDERS, NISSL)]
     if images:
         line = ATLAS_IMAGES.format(images=", ".join(images))

@@ -120,6 +120,7 @@ def _stack_tool(
     )
     settings = {
         "section_image": ask.section_image,
+        **({"extra_images": list(ask.extra_images)} if ask.extra_images else {}),
         "atlas_image": ask.atlas_image,
         "mask": ask.mask,
         "kernel_um": kernel_um,
@@ -288,6 +289,7 @@ def tools(config: Mapping[str, object] | None = None) -> list[ToolSpec]:
         sections: list[str],
         slot_um: float,
         section_image: str = "preprocessed",
+        extra_images: list[str] | None = None,
         atlas_image: str = "nissl",
         mask: str = "none",
         kernel_um: float = 500.0,
@@ -304,6 +306,7 @@ def tools(config: Mapping[str, object] | None = None) -> list[ToolSpec]:
             atlas_image,
             mask,
             need_transform=True,
+            extra_images=_blocks.extra_tuple(section_image, extra_images),
         )
         return _stack_tool(
             ctx,

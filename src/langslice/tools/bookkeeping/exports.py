@@ -60,6 +60,7 @@ if TYPE_CHECKING:
     from langslice.core.stack.stack import Stack
     from langslice.core.stack.trace import BorderTrace
     from langslice.core.workspace import Workspace
+    from langslice.job.exports.public_files import PlacedCells
     from langslice.job.job import Job
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,8 @@ class Exported:
     full_resolution: bool = False
     written: bool = True
     seconds: float = 0.0
+    circular: list[dict[str, Any]] = field(default_factory=list)
+    cells_skipped: list[dict[str, str]] = field(default_factory=list)
 
 
 def export_maps(
@@ -115,6 +118,8 @@ def export_maps(
     files: list[tuple[str, str]] = []
     done: list[str] = []
     skipped: list[dict[str, str]] = []
+    circular: list[dict[str, Any]] = []
+    cells_skipped: list[dict[str, str]] = []
     atlas = workspace.atlas
     facts = atlas_facts(atlas)
     for record in targets:
@@ -133,6 +138,8 @@ def export_maps(
             names = dict(formats.SECTION_FILES)
             if warp is None:
                 names.pop("residual")
+            if not workspace.settings.cell_channels:
+                names.pop("cells")
             files += [(str(folder / name), kind) for kind, name in names.items()]
             if _completed_trace(record) is not None:
                 files.append((str(formats.trace_reply_path(layout, record.id)), "trace_reply"))
@@ -145,6 +152,8 @@ def export_maps(
             logger.warning("Could not compute the maps of %s", record.id, exc_info=True)
             skipped.append({"id": record.id, "reason": str(exc)})
             continue
+        placed, unread = placed_cells(workspace, state, record, frame, warp)
+        cells_skipped += unread
         with job.writing():
             current = job.state.by_id(record.id)
             if (
@@ -161,7 +170,13 @@ def export_maps(
                 continue
             entry = formats.section_entry(job.state, workspace, layout, current, facts)
             try:
-                written = formats.write_section_maps(
+                cells_written = formats.write_cells(layout, record.id, placed, atlas)
+            except OSError as exc:
+                logger.warning("Could not write the cells of %s", record.id, exc_info=True)
+                cells_written = []
+                cells_skipped.append({"id": record.id, "reason": str(exc)})
+            try:
+                written = cells_written + formats.write_section_maps(
                     layout,
                     maps,
                     atlas,
@@ -172,6 +187,9 @@ def export_maps(
                 logger.warning("Could not write the maps of %s", record.id, exc_info=True)
                 skipped.append({"id": record.id, "reason": str(exc)})
                 continue
+        fitted = [held.cells.channel.name for held in placed if held.fitted_on]
+        if fitted:
+            circular.append({"id": record.id, "channels": fitted})
         files += [(str(path), kind) for path, kind in written]
         files += _export_trace(job, workspace, state, record, maps.grid_size, full_resolution)
         done.append(record.id)
@@ -189,6 +207,8 @@ def export_maps(
         full_resolution=bool(full_resolution),
         written=persist,
         seconds=time.perf_counter() - started,
+        circular=circular,
+        cells_skipped=cells_skipped,
     )
 
 
@@ -326,6 +346,43 @@ def _export_trace(
     return [(str(written), "trace_reply")]
 
 
+def placed_cells(
+    workspace: Workspace,
+    state: Stack,
+    record: Section,
+    frame: Any,
+    warp: DeformableRecord | None,
+) -> tuple[list[PlacedCells], list[dict[str, str]]]:
+    """Every cell channel's cells of the section, placed in the atlas through its current
+    registration, each marked when a fit of that registration read the channel's image
+    (:func:`langslice.core.sections.cells.fitting_channels`); and each channel whose file
+    could not be read, with why."""
+    from langslice.core.maps.section_maps import atlas_points
+    from langslice.core.sections.cells import (
+        fitting_channels,
+        section_cells,
+        section_ids_of,
+    )
+    from langslice.job.exports.public_files import PlacedCells
+
+    channels = workspace.settings.cell_channels
+    fitted = set(fitting_channels(record, channels))
+    ids = section_ids_of(state)
+    out: list[PlacedCells] = []
+    unread: list[dict[str, str]] = []
+    for channel in channels:
+        try:
+            cells = section_cells(workspace, channel, record.id, ids)
+        except (OSError, ValueError, KeyError) as exc:
+            unread.append({"id": record.id, "channel": channel.name, "reason": str(exc)})
+            continue
+        if cells is None:
+            continue
+        um, regions = atlas_points(frame, warp, cells.xy_px[:, 0], cells.xy_px[:, 1])
+        out.append(PlacedCells(cells, um, regions, fitted_on=channel.name in fitted))
+    return out, unread
+
+
 def _section_maps(
     workspace: Workspace, frame: Any, warp: DeformableRecord | None, full_resolution: bool
 ) -> Any:
@@ -359,6 +416,14 @@ def _write_exports(
             for relative in export_layers(layout, state)
         ]
     return files
+
+
+CIRCULAR_NOTE = (
+    "These sections' registrations were fitted on these channels' cell images, so the "
+    "atlas borders were pulled onto those very cells: their regions in cells_ccf.csv "
+    "(fitted_on true) are not independent counts. Count a channel no fit read, or "
+    "refit without it."
+)
 
 
 def export_maps_tool(run: Run, sections: Sequence[str], full_resolution: bool) -> dict[str, Any]:
@@ -399,4 +464,9 @@ def export_maps_tool(run: Run, sections: Sequence[str], full_resolution: bool) -
         files=[{"path": path, "kind": kind} for path, kind in done.files],
         seconds=round(done.seconds, 2),
     )
+    if done.cells_skipped:
+        result["cells_skipped"] = done.cells_skipped
+    if done.circular:
+        result["circular"] = done.circular
+        result["circular_note"] = CIRCULAR_NOTE
     return result

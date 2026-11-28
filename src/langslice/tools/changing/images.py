@@ -53,12 +53,14 @@ class ImageRecipe:
     """
 
     weights: Mapping[str, float] = field(default_factory=dict[str, float])
-    clahe_clip: float = images.DEFAULT_CLAHE_CLIP
+    clahe_clip: float | None = None
     clahe_tiles: int = images.DEFAULT_CLAHE_TILES
     n4: bool = False
     contrast: Sequence[float] = ()
     gamma: float | None = None
     invert: bool = False
+    cells: Mapping[str, float] = field(default_factory=dict[str, float])
+    cell_kernel_um: float | None = None
 
 
 @dataclass(frozen=True)
@@ -155,13 +157,15 @@ def make_image_tool(
     name: str,
     sections: list[str],
     weights: dict[str, float],
-    clahe_clip: float,
+    clahe_clip: float | None,
     clahe_tiles: int,
     n4: bool,
     contrast: list[float],
     gamma: float,
     invert: bool,
     delete: bool,
+    cells: dict[str, float] | None = None,
+    cell_kernel_um: float | None = None,
     *,
     view: bool = True,
 ) -> dict[str, object]:
@@ -174,7 +178,7 @@ def make_image_tool(
     name, sections, weights, clahe_clip, clahe_tiles, n4, contrast
         The declared arguments as the model sent them
         (``tools/descriptions/looking.py``).
-    gamma, invert, delete, view
+    gamma, invert, delete, cells, cell_kernel_um, view
         More of the declared arguments, as sent.
 
     Returns
@@ -197,6 +201,8 @@ def make_image_tool(
         contrast=as_list(contrast),
         gamma=exponent,
         invert=bool(invert),
+        cells=dict(cells or {}),
+        cell_kernel_um=cell_kernel_um if cells else None,
     )
     done = make_section_image(job, run.workspace, str(name), ids, given, delete=bool(delete))
     reply: dict[str, object] = {
@@ -318,6 +324,8 @@ def make_section_image(
             contrast=contrast,
             gamma=given.gamma or None,
             invert=given.invert,
+            cells=dict(given.cells) or None,
+            cell_kernel_um=given.cell_kernel_um,
         )
     except ValueError as exc:
         raise Refused(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
@@ -342,7 +350,15 @@ def make_section_image(
     read = {record.id: _sources_of(record, recipe) for record in records}
     tasks = 2 * len(records) if recipe["n4"] and not reset else 0
     with process_pool(tasks, threads_each=ITK_THREADS) as pool:
-        making = _Making(job, workspace, label, recipe, reset, _InProcesses(pool))
+        making = _Making(
+            job,
+            workspace,
+            label,
+            recipe,
+            reset,
+            _InProcesses(pool),
+            tuple(record.id for record in state.slices),
+        )
         made_all = map_sections(partial(_made, making), records, 1)
     entries = {record.id: entry for record, entry in zip(records, made_all, strict=True)}
     applied: list[str] = []
@@ -404,6 +420,7 @@ class _Making:
     recipe: JsonObject
     reset: bool
     enhance: images.Enhance
+    section_ids: tuple[str, ...] = ()
 
 
 def _made(making: _Making, section: Section) -> ImageRef:
@@ -413,7 +430,12 @@ def _made(making: _Making, section: Section) -> ImageRef:
         if making.reset:
             return images.opening_entry(making.workspace, layout, section.id)
         array, used = images.make(
-            making.workspace, section.id, section.images, recipe, enhance=making.enhance
+            making.workspace,
+            section.id,
+            section.images,
+            recipe,
+            enhance=making.enhance,
+            section_ids=making.section_ids,
         )
     except (OSError, ValueError, RuntimeError) as exc:
         raise Refused(
@@ -421,7 +443,7 @@ def _made(making: _Making, section: Section) -> ImageRef:
             message=f"{section.id}: {exc}; check the section file opens, then try again.",
         ) from exc
     extra = {}
-    if not isinstance(recipe["weights"], Mapping):
+    if not isinstance(recipe["weights"], Mapping) and "cells" not in recipe:
         extra = {"weights_used": used}
     try:
         return images.write_file(

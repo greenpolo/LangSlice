@@ -215,6 +215,13 @@ blank, the agent decides or asks you about.
   buttons, and **Let the agent decide** leaves it to the agent.
 - **Sections.** Thickness and interval in micrometres (whole numbers), and the
   pixel size, needed only when the image files do not record it.
+- **Cell maps (optional).** One group per channel of segmented cells: its
+  name, what it marks (`TH: dopamine neurons`), whether its coordinates are
+  pixels of the section images, micrometres or pixels of another size (with
+  that size), and its folder of files (each matched to the section image whose
+  name it starts with) or its one table for the stack (`.csv`, `.tsv`,
+  `.parquet`, with the column that names each row's section). Written as the
+  job's `--cells` ([settings](../reference/settings.md#cell-maps)).
 - **What to do.** Place along the atlas, align in the plane, warp to fit
   (the job's tasks; the first two are on to start with).
 - **What you already know.** That the file names sort in cutting order; that

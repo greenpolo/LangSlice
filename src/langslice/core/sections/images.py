@@ -46,18 +46,19 @@ import logging
 import math
 import re
 import threading
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Protocol, cast
 
 import numpy as np
 from PIL import Image
 
 from langslice.core.hardware import global_threads, simpleitk_threader
 from langslice.core.jsonable import JsonObject
+from langslice.core.sections.cells import DENSITY, cell_plane
 from langslice.core.sections.reading import (
     AUTO_CLAHE_CLIP,
     AUTO_CLAHE_TILE,
@@ -88,11 +89,13 @@ AUTO = "auto"
 PNG_COMPRESS_LEVEL = 3
 OPENING_THREADS = 8
 IMAGE_CACHE_SIZE = 64
+MIN_CELL_KERNEL_UM, MAX_CELL_KERNEL_UM = 2.0, 1000.0
+CELL_CLAHE_CLIP = 0.0
 
 Look = dict[str, Any] | None
 
 
-class _Layout(Protocol):
+class ImageLayout(Protocol):
     """The part of the job's layout an image file needs (``job.layout.JobLayout``)."""
 
     folder: Path
@@ -105,19 +108,28 @@ class _Layout(Protocol):
 def validate_recipe(
     *,
     weights: Mapping[str, float] | str | None = None,
-    clahe_clip: float = DEFAULT_CLAHE_CLIP,
+    clahe_clip: float | None = None,
     clahe_tiles: int = DEFAULT_CLAHE_TILES,
     n4: bool = False,
     contrast: Iterable[float] | None = None,
     gamma: float | None = None,
     invert: bool = False,
+    cells: Mapping[str, float] | None = None,
+    cell_kernel_um: float | None = None,
 ) -> dict[str, Any]:
     """One recipe as stored, or ``ValueError`` naming what is wrong.
 
     *weights* ``{image name: weight}``; empty, None or ``"auto"`` is automatic
-    (each raw channel by its squared tissue coverage). *contrast* ``[lo, hi]``
-    (fractions 0 to 1 of the blended image) and *gamma* (1 or 0 linear) and
-    *invert* run after the blend.
+    (each raw channel by its squared tissue coverage). *cells* ``{cell channel:
+    weight}`` blends the job's cell maps instead of section images
+    (:mod:`langslice.core.sections.cells`): each channel's density, a Gaussian
+    of *cell_kernel_um* around each cell, is one source; it takes no image
+    *weights* and no *n4*, and is stored with its ``cells`` and
+    ``cell_kernel_um`` (a recipe without cells stores neither). *clahe_clip*
+    None is the source's default: 4 for section images, none for cells (a cell
+    density is smooth already, and CLAHE turns it into speckle). *contrast*
+    ``[lo, hi]`` (fractions 0 to 1 of the blended image) and *gamma* (1 or 0
+    linear) and *invert* run after the blend.
     """
     held: dict[str, float] | str = AUTO
     if weights and weights != AUTO:
@@ -132,7 +144,11 @@ def validate_recipe(
         if sum(held.values()) <= 0:
             raise ValueError("at least one weight must be above zero")
     try:
-        clip = float(clahe_clip)
+        clip = float(
+            clahe_clip
+            if clahe_clip is not None
+            else (CELL_CLAHE_CLIP if cells else DEFAULT_CLAHE_CLIP)
+        )
         tiles = int(clahe_tiles)
     except (TypeError, ValueError):
         raise ValueError("clahe_clip must be a number and clahe_tiles an integer") from None
@@ -167,7 +183,7 @@ def validate_recipe(
             raise ValueError(f"gamma must be from {MIN_GAMMA:g} to {MAX_GAMMA:g}")
         if power == 1.0:
             power = None
-    return {
+    recipe: dict[str, Any] = {
         "weights": held,
         "clahe_clip": clip,
         "clahe_tiles": tiles,
@@ -176,6 +192,41 @@ def validate_recipe(
         "gamma": power,
         "invert": invert,
     }
+    if cells:
+        recipe.update(_cell_sources(cells, cell_kernel_um, held, n4))
+    elif cell_kernel_um is not None:
+        raise ValueError("cell_kernel_um applies to an image made from cells")
+    return recipe
+
+
+def _cell_sources(
+    cells: Mapping[str, float],
+    kernel_um: float | None,
+    weights: Mapping[str, float] | str,
+    n4: bool,
+) -> dict[str, Any]:
+    """A recipe's cell sources, checked: ``{"cells": {channel: weight}, "cell_kernel_um"}``."""
+    if not isinstance(cells, Mapping):
+        raise ValueError("cells must be {cell channel: number}")
+    if weights != AUTO or n4:
+        raise ValueError(
+            "an image made from cells takes no image weights and no n4; make it, then blend "
+            "it with other images in another make_image call"
+        )
+    try:
+        held = {str(name): float(value) for name, value in cells.items()}
+        kernel = DENSITY.blur_um if kernel_um is None else float(kernel_um)
+    except (TypeError, ValueError):
+        raise ValueError("cells' weights and cell_kernel_um must be numbers") from None
+    if any(not math.isfinite(value) or value < 0 for value in held.values()):
+        raise ValueError("cells' weights must be finite and non-negative")
+    if sum(held.values()) <= 0:
+        raise ValueError("at least one cell channel's weight must be above zero")
+    if not math.isfinite(kernel) or not MIN_CELL_KERNEL_UM <= kernel <= MAX_CELL_KERNEL_UM:
+        raise ValueError(
+            f"cell_kernel_um must be from {MIN_CELL_KERNEL_UM:g} to {MAX_CELL_KERNEL_UM:g}"
+        )
+    return {"cells": held, "cell_kernel_um": kernel}
 
 
 OPENING_RECIPE: dict[str, Any] = validate_recipe()
@@ -191,8 +242,12 @@ def recipe_words(recipe: Mapping[str, Any]) -> str:
     )
     clip = float(recipe.get("clahe_clip", 0.0))
     tiles = int(recipe.get("clahe_tiles", DEFAULT_CLAHE_TILES))
+    cells = recipe.get("cells")
+    if isinstance(cells, Mapping):
+        named = ", ".join(f"{name} {value:g}" for name, value in cells.items())
+        weights = f"cells {named} at {float(recipe['cell_kernel_um']):g} um"
     parts = [
-        f"weights {weights}",
+        weights if isinstance(cells, Mapping) else f"weights {weights}",
         f"CLAHE {clip:g} on {tiles}x{tiles} tiles" if clip else "no CLAHE",
     ]
     if recipe.get("n4"):
@@ -216,7 +271,7 @@ def compact_recipe(recipe: Mapping[str, Any]) -> dict[str, Any]:
         "clahe_clip": recipe.get("clahe_clip"),
         "clahe_tiles": recipe.get("clahe_tiles"),
     }
-    for key in ("n4", "denoise", "contrast", "gamma", "invert"):
+    for key in ("cells", "cell_kernel_um", "n4", "denoise", "contrast", "gamma", "invert"):
         if recipe.get(key):
             out[key] = recipe[key]
     return out
@@ -284,7 +339,7 @@ def _read_png(path: Path) -> np.ndarray:
         return np.asarray(opened.convert("L"), dtype=np.uint8)
 
 
-def _file_for(layout: _Layout, section_id: str, name: str, digest: str) -> tuple[Path, bool]:
+def _file_for(layout: ImageLayout, section_id: str, name: str, digest: str) -> tuple[Path, bool]:
     """Where *name* with pixels of *digest* goes: an existing file of the name
     holding those pixels (True: nothing to write), else the next free one."""
     folder = layout.images_dir(section_id)
@@ -302,7 +357,7 @@ def _file_for(layout: _Layout, section_id: str, name: str, digest: str) -> tuple
 
 
 def write_file(
-    layout: _Layout,
+    layout: ImageLayout,
     section_id: str,
     name: str,
     array: np.ndarray,
@@ -334,7 +389,7 @@ def write_file(
 
 
 def write_image(
-    layout: _Layout,
+    layout: ImageLayout,
     section: Section,
     name: str,
     array: np.ndarray,
@@ -614,15 +669,29 @@ def make(
     recipe: Mapping[str, Any],
     *,
     enhance: Enhance = n4_here,
+    section_ids: Sequence[str] = (),
 ) -> tuple[np.ndarray, dict[str, float]]:
     """*recipe* drawn on the section's working copy: ``(uint8 (H, W), the weights
-    used by name)``. The steps on each source: N4, CLAHE; then the
-    weighted blend, brightened to a mid-gray tissue mean; then contrast, gamma,
-    invert
+    used by name)``. The sources are section images, or with ``cells`` in the
+    recipe the section's cell density of each channel
+    (:func:`langslice.core.sections.cells.cell_plane`; *section_ids*, every
+    section of the stack, match a folder's files to sections by name). The steps
+    on each source: N4, CLAHE; then the weighted blend, brightened to a mid-gray
+    tissue mean; then contrast, gamma, invert
     (:func:`langslice.core.sections.reading.custom_appearance`). *enhance*
     runs N4 on the sources weighted above zero."""
-    names, weights = sources_of(ws, section_id, images, recipe)
-    planes = [plane_of(ws, section_id, images, name) for name in names]
+    cells = recipe.get("cells")
+    if isinstance(cells, Mapping):
+        given = cast("Mapping[str, float]", cells)
+        used_cells = {str(name): float(value) for name, value in given.items() if value > 0}
+        names: list[str] = list(used_cells)
+        weights: list[float] | None = list(used_cells.values())
+        kernel = float(recipe["cell_kernel_um"])
+        ids = list(section_ids) or [section_id]
+        planes = [cell_plane(ws, name, section_id, ids, kernel) for name in names]
+    else:
+        names, weights = sources_of(ws, section_id, images, recipe)
+        planes = [plane_of(ws, section_id, images, name) for name in names]
     used = list(weights) if weights is not None else coverage_weights(planes)
     if recipe["n4"]:
         chosen = [index for index, weight in enumerate(used) if weight > 0]
@@ -642,14 +711,14 @@ def make(
     }
 
 
-def opening_entry(ws: Workspace, layout: _Layout, section_id: str) -> ImageRef:
+def opening_entry(ws: Workspace, layout: ImageLayout, section_id: str) -> ImageRef:
     """The opening ``preprocessed`` image of one section, written: its entry."""
     array = np.asarray(opening_render(ws, section_id), dtype=np.uint8)
     source = opening_source(ws.settings)
     return write_file(layout, section_id, PREPROCESSED, array, source)
 
 
-def ensure_opening(ws: Workspace, layout: _Layout, state: Stack) -> list[str]:
+def ensure_opening(ws: Workspace, layout: ImageLayout, state: Stack) -> list[str]:
     """Give every section of *state* without a ``preprocessed`` entry its opening
     image (in place, outside undo); the sections given one. A section whose
     file cannot be read is left without (logged): its pictures say so."""
@@ -737,6 +806,7 @@ __all__ = [
     "AUTO",
     "DEFAULT_CLAHE_CLIP",
     "DEFAULT_CLAHE_TILES",
+    "ImageLayout",
     "ImageView",
     "Look",
     "MADE",

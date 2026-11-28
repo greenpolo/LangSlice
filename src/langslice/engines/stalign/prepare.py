@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -43,7 +43,8 @@ class _Target:
     Parameters
     ----------
     image
-        Slide 0, tissue 1, ``(1, h, w)`` at about ``target_um``.
+        ``(C, h, w)`` at about ``target_um``: the section image (slide 0, tissue 1), then
+        each further section image (0 where it holds nothing, 1 at its top in the tissue).
     rows_um, cols_um
         Its pixel centres, um (atlas um at the section's linear scale).
     um_per_px
@@ -104,7 +105,9 @@ def _scale_um(frame: FitFrame) -> float:
 
 
 def section_target(frame: FitFrame) -> _Target:
-    """The section's image, slide 0 and tissue 1, at about ``target_um``, and its frame."""
+    """The section's images at about ``target_um``, and their frame: the section image (slide 0,
+    tissue 1) and the frame's further section images (``FitFrame.channels``), one channel
+    each, which STalign's contrast map matches to the atlas image together."""
     grey = _blocks.section_pixels(frame).astype(np.float64).mean(axis=2)
     gh, gw = grey.shape
     slide = slide_level(grey)
@@ -114,9 +117,11 @@ def section_target(frame: FitFrame) -> _Target:
         raise ToolError(RefusalCode.FIT_FAILED, "the section's tissue and slide look the same")
     unit = (grey - slide) / (tissue - slide)
     um = _scale_um(frame)
-    down, (sx, sy) = area_average(unit.astype(np.float32), RESOLUTIONS.target_um / um)
+    planes = [unit.astype(np.float32), *_blocks.extra_channels(frame, outline)]
+    downs = [area_average(plane, RESOLUTIONS.target_um / um) for plane in planes]
+    down, (sx, sy) = downs[0]
     return _Target(
-        image=down.astype(np.float64)[None],
+        image=np.stack([held for held, _scale in downs]).astype(np.float64),
         rows_um=_axis(down.shape[0], sy, um),
         cols_um=_axis(down.shape[1], sx, um),
         um_per_px=um,
@@ -214,10 +219,15 @@ def sorting_settings(sorting: Mapping[str, Any]) -> tuple[Sorting, str | None]:
 
 
 def section_frame(
-    ctx: ToolContext, name: str, atlas_image: str, section_image: str
+    ctx: ToolContext,
+    name: str,
+    atlas_image: str,
+    section_image: str,
+    extra_images: Sequence[str] = (),
 ) -> tuple[FitFrame, np.ndarray, str]:
-    """The section's fit frame, the atlas image asked for on it and the name that resolved to."""
-    frame: FitFrame = _blocks.frame_for(ctx, name, atlas_image, section_image)
+    """The section's fit frame (with *extra_images* as its channels), the atlas image asked for
+    on it and the name that resolved to."""
+    frame: FitFrame = _blocks.frame_for(ctx, name, atlas_image, section_image, extra_images)
     plane_image, resolved = _blocks.atlas_plane(frame, atlas_image)
     return frame, plane_image, resolved
 
@@ -236,6 +246,8 @@ class LddmmCall:
         Where STalign runs.
     atlas_image, section_image
         The images asked for.
+    extra_images
+        The further section images fitted with the section image, one channel each.
     folder
         The call's folder in the job.
     view
@@ -249,6 +261,7 @@ class LddmmCall:
     machine: engine.Machine
     atlas_image: str
     section_image: str
+    extra_images: tuple[str, ...]
     folder: Path
     view: bool
     sorts: bool
@@ -294,7 +307,9 @@ def prepare_section(ctx: ToolContext, call: LddmmCall, name: str) -> Prepared | 
             'clears the section\'s deformation; fit "warp" to bend on top of it',
         )
         return {"id": sid, **refusal.payload()}
-    frame, plane_image, resolved = section_frame(ctx, sid, call.atlas_image, call.section_image)
+    frame, plane_image, resolved = section_frame(
+        ctx, sid, call.atlas_image, call.section_image, call.extra_images
+    )
     if frame.placed_atlas_to_section is None:
         refusal = ToolError(RefusalCode.PRECONDITION, "the section needs a transform first")
         return {"id": sid, **refusal.payload()}
