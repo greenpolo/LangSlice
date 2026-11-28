@@ -14,8 +14,9 @@ can be given spells it from that name:
 - **`job.json`**: the name, under `spec` (`position.thickness_um` is
   `spec.position.thickness_um`).
 - **Flag**: the option of `langslice job FOLDER init` and of
-  `langslice linear run` (the same flags; `langslice job FOLDER schema init` lists
-  them with their help). It is the name with `.` and `_` written `-`
+  `langslice linear run` (`langslice job FOLDER schema init` lists init's with
+  their help). `linear run` also takes `--plugins`, `--plugin-config`,
+  `--model`, `--reasoning` and `--no-debrief`, which `init` does not. It is the name with `.` and `_` written `-`
   (`--position-thickness-um`); a key of `inputs` drops the `inputs.`
   (`--positions`); a setting that is on unless turned off takes `--no-` and
   its name (`--no-debrief`). The cutting angles are the one exception:
@@ -149,13 +150,13 @@ Each entry of `inputs.cells` is one channel of cells:
 
 | Key | Content |
 |---|---|
-| `channel` | The channel's name (1-26 letters, digits, `_` or `-`), as `make_image`'s `cells` names it. |
+| `channel` | The channel's name (1-26 letters, digits, `_` or `-`, starting with a letter or digit), as `make_image`'s `cells` names it. |
 | `marker` | Optional: what the channel marks, in your words (`"TH: dopamine neurons"`); the agent is told it. |
 | `files` | `{filename: file}`: each section's file. |
 | `folder` | A folder of files, each matched to the section image whose name shares its leading words (split at `_`, `-`, `.` and spaces), all of them or all but the section's last (`s01_dapi.tif` and `s01_cells.csv`). |
 | `table` | One table for every section; `section_column` names the column that says which section a row is on, and `sections` (`{filename: value}`) maps a section to its value there (a section it does not name is matched by name). |
 | `columns` | Optional `[x column, y column]`; default the first pair the table has of `x`/`y`, `x_centroid`/`y_centroid` (Xenium, micrometres), `center_x`/`center_y` (MERSCOPE, micrometres) and `px_x`/`px_y`. |
-| `units` | `px` or `um`; default the coordinate columns' own (`px` for `x`/`y`). |
+| `units` | `px` or `um`; default the coordinate columns' own (`um` for `x_centroid`/`y_centroid` and `center_x`/`center_y`, `px` for the others and for columns named in `columns`). |
 | `pixel_size_um` | Micrometres per pixel of the image the coordinates were measured on, when it is not the section image. |
 | `transform` | A 2x3 or 3x3 affine (or a file holding one, such as MERSCOPE's `micron_to_mosaic_pixel.csv`) taking the coordinates to the pixels of the image they were measured on. |
 
@@ -164,15 +165,19 @@ folder. A file is a table (`.csv`, `.tsv`, `.csv.gz`, `.tsv.gz`, `.parquet`;
 one row per cell) or a label mask (`.tif`, `.tiff`, `.png`, `.npy`; an integer
 image, 0 the background, each label's centroid one cell; a mask whose size
 differs from the section file's, with no `pixel_size_um`, is scaled by the
-ratio of the widths). Coordinates go through `transform`, then micrometres are
-divided by the section file's pixel size, then pixels of `pixel_size_um` are
-scaled to the section file's.
+ratio of the widths). Coordinates reach the section file's pixels one of
+three ways: with `transform`, the transform takes them to the pixels of the
+image they were measured on; without one, coordinates in `um` are divided by
+the section file's micrometres per pixel, and that is all; pixels (given, or
+from the transform) are scaled from an image of `pixel_size_um` to the section
+file's.
 
 Nothing is drawn from the cells when the job opens. The agent (or a script)
 makes a section image from them with [`make_image`](tools.md#make_image)'s
 `cells` (`{channel: weight}`) and `cell_kernel_um`: each channel's density, a
 Gaussian of that width around each cell on the working copy (default 60 um,
-STalign's own `rasterize` kernel), scaled so its top 0.1% saturates, then
+STalign's own `rasterize` kernel; 2 to 1000 um; 2 working pixels on a section
+with no pixel size), scaled so its top 0.1% saturates, then
 weighted and blended as images are (no CLAHE by default). At the defaults
 the image is the one STalign makes from the same cells. The image has
 the name the call gives it; `look` draws it and the fits read it by that name
@@ -297,8 +302,8 @@ connection as the commands do.
 
 ### `plugins`
 
-Default none. Flag `--plugins MODULE:FACTORY` (repeatable;
-`langslice linear run` only) and `--plugin-config MODULE:FACTORY=JSON`;
+Default none. Flags `--plugins MODULE:FACTORY` (repeatable) and
+`--plugin-config MODULE:FACTORY=JSON`, both `langslice linear run` only;
 library `plugins=` and `plugin_config=`.
 
 Tools of your own, added to the agent's toolbox: each `module:factory` is a
@@ -398,7 +403,7 @@ chooses the model.
 
 | Key | Default | Flag | What it does |
 |---|---|---|---|
-| `model` | `openai-oauth/gpt-6.1-sol`, or the model chosen in the LangSlice window's Settings | `--model` | The model that drives the run. Without `--model`, the model saved in `~/.langslice/settings.json` ([format](file_formats.md#settings-langslicesettingsjson)) is used when one is saved. |
+| `model` | `openai-oauth/gpt-6.1-sol`, or the model chosen in the LangSlice window's Settings | `--model` | The model that drives the run. Without `--model`, the model saved in `~/.langslice/settings.json` ([format](file_formats.md#settings-langslicesettingsjson)) is used when one is saved (`~` is the home folder: `C:\Users\<name>` on Windows). |
 | `reasoning` | the provider's, or the effort saved with that model | `--reasoning low|medium|high|xhigh|max` | Reasoning effort, for models that expose one. |
 | `debrief` | on, on every door | `--no-debrief` | After `submit`, one more model call asks what tools the agent missed. |
 

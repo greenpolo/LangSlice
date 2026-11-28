@@ -25,9 +25,8 @@ door       after the statement
 ``agent``  the user's notes; the opening pictures and the status table
            follow as their own parts of the first message
 ``mcp``    the ``show_stack`` pages to read, the image-model line, the
-           user's notes, the status table
-``cli``    the opening pictures' files and how the commands behave,
-           then as MCP
+           user's notes, the status table (also the prompt
+           ``langslice job FOLDER launch`` prints)
 =========  ==========================================================
 
 The ADK agent's system prompt is :data:`SYSTEM_PROMPT`, the same for every
@@ -450,7 +449,7 @@ def build_job_statement(facts: StatementFacts) -> str:
             facts.atlas_channels,
             max_resolution=facts.max_resolution,
             nissl_image=facts.nissl_image,
-            on=ToolsOn(frozenset(spec.switched_off) | frozenset(absent)),
+            on=ToolsOn(spec.tools_on.off | frozenset(absent)),
         ),
         *atlas_facts(state.atlas, facts.atlas_channels),
     ]

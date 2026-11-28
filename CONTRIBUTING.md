@@ -20,24 +20,27 @@ For pipeline questions and discussion with the broader community, the
 git clone https://github.com/greenpolo/LangSlice.git
 cd LangSlice
 uv venv --python 3.11 .venv
-source .venv/bin/activate       # macOS / Linux
-# .venv\Scripts\Activate.ps1    # Windows PowerShell (or activate.bat in cmd.exe)
-uv pip install -e ".[dev,registration]"
+uv export --frozen --extra dev --no-hashes --no-emit-project -o "$TMP/langslice-lock.txt"
+uv pip install -r "$TMP/langslice-lock.txt" --torch-backend=auto
+uv pip install --no-deps -e .
 ```
 
-Plain `python -m venv .venv` + `pip install -e ".[dev,registration]"` works too.
+This installs the versions in `uv.lock`; `--torch-backend=auto` installs the
+CUDA build of torch that fits the GPU (PyPI's torch on Windows is CPU-only). In
+PowerShell write `$env:TEMP` for `$TMP`. On Windows, turn long paths on
+(`LongPathsEnabled`) and Developer Mode on, so the tests can make symlinks.
 
 ## Verifying changes
 
 Before opening a PR, please run:
 
 ```bash
-python -m ruff check .
-python -m ruff format --check .
-python -m basedpyright
-lint-imports
-python -m pytest
-python -m langslice version
+uv run python -m ruff check .
+uv run python -m ruff format --check .
+uv run python -m basedpyright
+uv run lint-imports
+uv run python -m pytest
+uv run python -m langslice version
 ```
 
 `pytest` runs in a few seconds: one registration from start to export on a
@@ -58,7 +61,7 @@ and no waiver: a finding is fixed in the code.
 - Branch from `main`, open the PR against `main`.
 - Keep PRs focused — one logical change per PR is easier to review.
 - The app plugins' manifests (`connectors/claude-code/.claude-plugin/plugin.json`, `connectors/codex/.codex-plugin/plugin.json`) carry the package's version: a version change in `pyproject.toml` changes them too because Claude Code and Codex update an installed plugin only when its version changes.
-- CI runs `ruff`, `basedpyright`, import-linter and the test suite on Linux and Windows, Python 3.11. The checks run in the locked environment (`uv sync --locked --extra dev --extra registration`), since basedpyright's findings change with the libraries' type stubs; the tests run on the newest versions `pip` installs.
+- CI runs `ruff`, `basedpyright` and import-linter on Linux in the locked environment (`uv sync --locked --extra dev`), since basedpyright's findings change with the libraries' type stubs, and the test suite on Linux and Windows, Python 3.11, on the newest versions `pip` installs.
 
 ## License
 

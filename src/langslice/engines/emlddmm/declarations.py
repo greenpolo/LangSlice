@@ -43,8 +43,8 @@ alone{local_mismatch}.
 emlddmm explains every placed section as a picture of the same 3-D atlas:
 one smooth 3-D warp of the atlas, one shared scale and shear for the stack,
 and for each section its own in-plane turn and shift (its mounting). It
-fits all of them together against the sections' images (one section
-image, by name), with a contrast fit in small blocks and an EM sorting of every
+fits all of them together against the sections' images (section_image,
+and any extra_images beside it), with a contrast fit in small blocks and an EM sorting of every
 pixel into matching tissue, background and artifact, so holes, debris and
 empty slide are set aside. Neighbouring sections constrain each other: a
 section with little anatomy is bent and shifted the way the stack is. The

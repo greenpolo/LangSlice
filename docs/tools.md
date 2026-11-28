@@ -47,11 +47,12 @@ In every run.
 ### `make_image`
 
 Makes a version of a section to look at and fit: a blend of channels, more
-contrast, less noise, inverted.
+contrast, less noise, inverted, or the density of your segmented cells.
 
 ### `make_mask`
 
 Marks the tissue a fit should compare, leaving out tears, holes and stains.
+When the agent aligns or warps the sections.
 
 ### `mark_damage`
 
@@ -126,13 +127,12 @@ Writes the region and coordinate maps. From the command line and Python only.
 ## Engines
 
 Published methods as tools, all run in LangSlice's own process. Every job
-has them, on the atlases and planes each works on; switch one off with
+has them, on the atlases and planes each works on, when the agent does the
+task they serve; switch one off with
 `--disabled`. `deepslice_place` and `brainways_ap` start off, as
 `trace_borders` does: switch them on with `--enabled deepslice_place` or
-`--enabled brainways_ap`. `deepslice_place`
-and `spomialign` need the `engines` extra (`pip install "langslice[engines]"`:
-TensorFlow for DeepSlice, RoMa for SPOmiAlign); `brainways_ap`, STalign and
-emlddmm need nothing more.
+`--enabled brainways_ap`. Every engine
+comes with LangSlice; none needs a further install.
 
 ### `deepslice_place`
 
@@ -148,7 +148,8 @@ Finds each section's position along the slicing axis with
 ### `stalign_lddmm`
 
 Fits the atlas onto sections with
-[STalign](https://github.com/JEFworks-Lab/STalign).
+[STalign](https://github.com/JEFworks-Lab/STalign), on one section image or
+several together (a stain and a cell density, for example).
 
 ### `stalign_plane_search`
 
@@ -161,7 +162,8 @@ Registers sections with SPOmiAlign.
 ### `emlddmm_stack`
 
 Fits the whole stack to the atlas at once with
-[emlddmm](https://github.com/twardlab/emlddmm).
+[emlddmm](https://github.com/twardlab/emlddmm), on one section image or several
+together.
 
 ### `emlddmm_plane`
 

@@ -257,10 +257,11 @@ def python(folder: str, rest: list[str]) -> int:
     environment made first when missing (:func:`ensure`). A relative SCRIPT
     the working folder does not hold is read from the job folder
     (:func:`script_path`). Its stdout, stderr
-    and exit code are the script's, as ``env/bin/python SCRIPT ARGS`` gives
-    them: this process becomes that python. A call that cannot start the
-    script prints the envelope of its refusal (``NOT_FOUND``, ``BAD_ARGUMENT``,
-    ``IO_ERROR``) and returns its exit code."""
+    and exit code are the script's, as ``env/bin/python SCRIPT ARGS``
+    (``env/Scripts/python.exe`` on Windows) gives them: this process becomes that
+    python. A call that cannot start the script prints the envelope of its
+    refusal (``NOT_FOUND``, ``BAD_ARGUMENT``, ``IO_ERROR``) and returns its exit
+    code."""
     from langslice.doors.call_log import log_call
     from langslice.doors.commands.job.envelope import emit
     from langslice.doors.jobs import NoJob, find

@@ -102,25 +102,22 @@ not above the CUDA version `nvidia-smi` shows:
 PY -m pip install torch --index-url https://download.pytorch.org/whl/cuXXX
 ```
 
-Then, on every system:
+Then, on every system, install from the source (PyPI has no LangSlice release
+yet). Put it in a folder the user keeps, such as `~/LangSlice`:
+`git clone https://github.com/greenpolo/LangSlice.git`, or download and unzip
+<https://github.com/greenpolo/LangSlice/archive/refs/heads/main.zip>. Then:
 
 ```bash
-PY -m pip install "langslice[registration,mcp]"
+PY -m pip install "FOLDER"
 ```
 
 It downloads several gigabytes, PyTorch among them, and can take half an
 hour: run it in the background or with your longest time limit, and check
-that it finished.
+that it finished. It installs everything LangSlice has, the engines and
+the MCP server among them.
 
-If pip finds no `langslice`, or the user wants the version on GitHub, install
-from the source instead. Put it in a folder the user keeps, such as
-`~/LangSlice`: `git clone https://github.com/greenpolo/LangSlice.git`, or
-download and unzip
-<https://github.com/greenpolo/LangSlice/archive/refs/heads/main.zip>. Then:
-
-```bash
-PY -m pip install "FOLDER[registration,mcp]"
-```
+Once a release is on PyPI, `PY -m pip install langslice` installs the same
+without the folder.
 
 ## 5. Check
 
@@ -164,11 +161,7 @@ the connection. Tell them that too, with what you installed and where.
 
 ## Update
 
-```bash
-PY -m pip install -U "langslice[registration,mcp]"
-```
-
-From the source: update the folder (`git pull`, or a new download), then run
+Update the folder (`git pull`, or a new download), then run
 step 4's source install again. Then update the plugin and restart the app:
 
 - Codex: `codex plugin marketplace upgrade`, then the setup skill again,

@@ -77,7 +77,8 @@ hold of the job folder's lock ends. Undo, redo and `restore_registration` put
 lines of a section's history back on it; a deformation record no line names
 is deleted. Source images remain immutable. Processes
 share a file lock and reload changed state before calls; a read never waits
-for the lock and reads the state as last saved. Each agent CLI
+for another process's writer and reads the state as that process last saved
+it; within one process a read waits only for a thread that is writing. Each agent CLI
 call is a process of its own. Within one process the calls an agent makes
 together run together: reads side by side, each write alone
 (`job/folder/lock.py`); long operations (the fits, the plane searches,

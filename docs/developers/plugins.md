@@ -15,7 +15,7 @@ plugin.
 A plugin has two parts. The **adapter** is a small Python module that runs in
 LangSlice's process and imports `langslice.plugin_api` (the in-tree engines also use `langslice.plugins.declared`). The **engine** is
 the method itself, imported into LangSlice's process when a tool runs: a
-package from LangSlice's dependencies or an extra, or code vendored beside its
+package from LangSlice's dependencies, or code vendored beside its
 adapter or in `langslice._vendor`, as the five in-tree engines are (below). An
 engine whose dependencies cannot install beside LangSlice's can instead run in
 its own environment as a subprocess that exchanges files or JSON with the
@@ -24,8 +24,7 @@ adapter and never imports LangSlice.
 ## A plugin module
 
 A plugin names a function, `module:factory`, that returns a list of `ToolSpec`.
-`tests/fixtures/example_plugin.py` is a complete small one (a read tool and
-two write tools on synthetic data, one of them writing a deformation):
+A small one, a write tool that shifts sections:
 
 ```python
 from langslice.plugin_api import ToolContext, ToolResult, ToolSpec
@@ -53,9 +52,9 @@ def tools() -> list[ToolSpec]:
 ```
 
 `langslice.plugin_api` is the one import path; `PLUGIN_API_VERSION` (2) changes
-when the names in it change incompatibly (version 2 moved the context's calls
-into parts: `ctx.reads`, `ctx.frames`, `ctx.proposals`, `ctx.fits`, `ctx.writes`
-and `ctx.pictures`). Besides the context and the
+when the names in it change incompatibly. The context's calls are in parts:
+`ctx.reads`, `ctx.frames`, `ctx.proposals`, `ctx.fits`, `ctx.writes` and
+`ctx.pictures`. Besides the context and the
 records, it holds `flag_words` (below), the GPU queue, `gpu_turn` and
 `out_of_memory` (below), and `map_sections` (below). A module may set its own
 `PLUGIN_API_VERSION`, and a `ToolSpec` has `api_version`; a plugin written for
@@ -73,7 +72,7 @@ another version is refused.
 | `group` | `Common`, `Positioning`, `Linear` or `Nonlinear`: where a host lists it |
 | `task` | `position`, `transform`, `nonlinear` or `None`: the tool exists only while that task is on; `angles`: while the agent may write the cutting angles, as `position_sections` does (the position task on, or the transform task leaving the angles to the agent) |
 | `writes` | The section properties it may write (`position`, `angles`, `orientation`, `affine`, `deformation`, `damage`). A write outside this set is refused; a tool that writes only properties frozen on every section is not offered |
-| `long` | Computes outside the job's write lock and applies under it (see [long tools](#long-tools-and-stale_input)) |
+| `long` | Computes outside the job's write lock and applies under it (see [long tools](#long-tools-and-stale_input)). A write tool not declared `long` runs whole under the write lock, so the agent's other calls in the process wait for it; a read tool runs beside the other reads |
 | `limits` | The most one call takes: `{"sections": 4}` refuses a longer `sections` argument (`BAD_ARGUMENT`); `{"pictures": 2}` sends at most two pictures |
 | `needs` | What the tool needs while it is on: groups of tool names, one of each on (`(("fireants_syn",),)`), as for native tools |
 | `version` | The plugin's own version, kept in the provenance |
@@ -148,10 +147,10 @@ refused (`TOOL_OFF`).
 | `ctx.reads.section_raster(id, level=, images=, raw=False)` | `SectionRaster`: `array` (the section as its orientation sets it, RGB `uint8`, reduced to `level`: a long edge in pixels or `low` / `medium` / `high` / `auto`) with its frame: see [what a raster shows](#what-a-raster-shows) for what `images` and `raw` give; `to_section_px(xy)` and `from_section_px(xy)` convert `[x, y]` between the array's pixels and `section_px`, `mask_to_section_px(raster)` turns a raster computed on the array into the file's orientation |
 | `ctx.reads.section_image(id, ...)` | Only the `array` of `section_raster` (same arguments). **Its pixels are not `section_px`** (see [frames](#frames)) |
 | `ctx.reads.atlas()` | `AtlasView`: `name`, `resolution_um`, `orientation`, `species`, `plane`, `shape` |
-| `ctx.frames.fit_frame(id, atlas=, image=, stain=, channels=)` | `FitFrame`: the section on its fit grid (`image`: its `preprocessed` image; `section_image` and `section_image_ref` (`{name, kind, file, digest}`, what a fit reply's `inputs.section_image` names) for `image=`, any name `ctx.reads.image_names(id)` lists; `stain=True` is `image="preprocessed"`; `channels` and `channel_refs` for `channels=[name, ...]`, further section images on the same grid (gray, by name) for an engine that fits several at once), `"nissl"` in `atlas=` the atlas's Nissl plane (under both names), the atlas plane at its position and angles on the native atlas grid (`atlas["template"]`, `["annotation"]`, and any other of the atlas's images asked for with `atlas=`, by its BrainGlobe name), `atlas_to_section` (3x3: native atlas pixels to fit-grid pixels with no in-plane transform), `placed_atlas_to_section` (the same map under the section's stored transform, its current linear placement; None without a transform), `excluded` (the native plane's pixels of the section's marked damage regions, sides included, which every native fit leaves out; None when none are marked), `damage_zone` (`excluded` widened by the margin the native fits also leave out of their comparison, 0.1 mm scaled to the atlas's brain size), `stain` with `stain=True` (the section's `preprocessed` image on the grid of `image`, the picture the native fits read by default), `applied_map` (the native atlas pixel of every fit-grid pixel through the section's current registration, its deformation included, `(H, W, 2)` as `deformation_from_map` takes it: where an engine that builds on a landmark warp or an earlier fit starts; None without a deformation), `plane` (the plane in atlas micrometres: `center_um`, `dx`, `dy`, `px_um`, `shape`, and `native_to_um`, the 3x3 taking a native pixel centre `[x, y, 1]` to its atlas micrometres, voxel centres at index times resolution) |
+| `ctx.frames.fit_frame(id, atlas=, image=, stain=, channels=)` | `FitFrame`: the section on its fit grid (`image`: its `preprocessed` image; `section_image` and `section_image_ref` (`{name, kind, file, digest}`, what a fit reply's `inputs.section_image` names) for `image=`, any name `ctx.reads.image_names(id)` lists; `stain=True` is `image="preprocessed"`; `channels` and `channel_refs` for `channels=[name, ...]`, further section images on the same grid (gray, by name) for an engine that fits several at once), `"nissl"` in `atlas=` the atlas's Nissl plane (under both names), the atlas plane at its position and angles on the native atlas grid (`atlas["template"]`, `["annotation"]`, and any other of the atlas's images asked for with `atlas=`, by its BrainGlobe name), `atlas_to_section` (3x3: native atlas pixels to fit-grid pixels with no in-plane transform), `placed_atlas_to_section` (the same map under the section's stored transform, its current linear placement; None without a transform), `excluded` (the native plane's pixels of the section's marked damage regions, sides included, which every native fit leaves out; None when none are marked), `damage_zone` (`excluded` widened by the margin the native fits also leave out of their comparison, 0.1 mm scaled to the atlas's brain size), `stain` with `stain=True` (the section's `preprocessed` image on the grid of `image`, the picture the native fits read by default), `applied_map` (the native atlas pixel of every fit-grid pixel through the section's current registration, its deformation included, `(H, W, 2)` as `deformation_from_map` takes it: where an engine that builds on a landmark warp or an earlier fit starts; None without a deformation), `plane` (the plane in atlas micrometres: `center_um`, `dx`, `dy`, `px_um`, `shape`, and `native_to_um`, the 3x3 taking a native pixel centre `[x, y, 1]` to its atlas micrometres, voxel centres at index times resolution), `id`, `position_mm` and `angles` (the placement the plane was cut at), `damage_margin_mm` (the margin that widens `excluded` into `damage_zone`), `atlas_resolved` (each atlas image name asked for and the image it was read as) and `atlas_image_note` (the same in words; None otherwise) |
 | `ctx.frames.atlas_slice(id, kind=)` | One of those atlas planes |
 | `ctx.reads.mask(id, name)` | A section's mask by name as a `MaskView` (`weights` float `(H, W)`, `kind`, `params`, `left_out`; `NOT_FOUND`, `STALE_INPUT`) |
-| `ctx.reads.section_inputs(id)` | A digest of what a computation on the section reads (placement, its made images' digests, damage marks); for [`expect=`](#long-tools-and-stale_input) |
+| `ctx.reads.section_inputs(id, deformation=False)` | A digest of what a computation on the section reads (placement, its made images' digests, damage marks; with `deformation=True` the deformation too); for [`expect=`](#long-tools-and-stale_input) |
 | `ctx.fits.read_registration(path, sections=(), at=None, registered_on="file")` | A registration file made elsewhere (QuickNII, VisuAlign, DeepSlice, `registration.json`) as `placements`, nothing written; see [reading a registration](#reading-a-registration) |
 | `ctx.reads.layers(id)` | The layers the section shows |
 | `ctx.frames.atlas_plane(position_mm, pitch_deg=0, yaw_deg=0, kinds=)` | `AtlasPlane`: the atlas plane at any position and angles, on its native grid (`atlas`, `plane` as `fit_frame` gives them) |
@@ -338,7 +337,8 @@ the deformation, and `undo` takes the whole block back.
 
 ### Long tools and `STALE_INPUT`
 
-A tool declared `long=True` is not run under the job's write lock. It reads
+A tool declared `long=True` runs beside the agent's other calls, not under the
+job's write lock: the state is brought up to date once at its start. It reads
 `ctx.reads.section_inputs(id)` for each section first, computes (an engine can take
 minutes while the agent or other commands keep working), then writes with
 `expect={id: digest}` (for a deformation, the digest without
@@ -405,21 +405,19 @@ step (`positions`, `angles`, and `transform` where the transform task and
 `elastix_affine` are on), an empty `write` proposes. It runs in LangSlice's
 process: DeepSlice 1.2.8's inference (its network, its angle vote and its
 spacing) is vendored in `langslice/engines/deepslice/` under the MIT licence,
-and runs on CPU TensorFlow from the `engines` extra
-(`pip install "langslice[engines]"`: `tensorflow` and `tf-keras`), imported
-only when the tool runs. Its weights are fetched once from the EBRAINS bucket
+and runs on CPU TensorFlow (`tensorflow` and `tf-keras`, dependencies of
+LangSlice), imported only when the tool runs. Its weights are fetched once from the EBRAINS bucket
 DeepSlice names, checked by SHA-256, into `~/.cache/langslice/deepslice`
-(`plugin_config` `cache_folder`); a call without the extra, or whose weights
-cannot be fetched, is refused `ENGINE_UNAVAILABLE`. Options (`plugin_config`):
+(`plugin_config` `cache_folder`); a call whose weights cannot be fetched is
+refused `ENGINE_UNAVAILABLE`. Options (`plugin_config`):
 `ensemble` (true), `long_edge` (3072), `cache_folder`; any other is refused
 when the plugin loads. Its README (`src/langslice/engines/deepslice/README.md`)
 gives the reply, the files of each call and its parity with DeepSlice.
 
-STalign, SPOmiAlign and emlddmm are `langslice.engines.stalign.plugin:tools`, `langslice.engines.spomialign.plugin:tools` and `langslice.engines.emlddmm.plugin:tools`. All three run in LangSlice's process, their method imported when a tool runs, never when the plugin loads. SPOmiAlign runs on RoMa (`romatch`), which the `engines` extra installs (`pip install "langslice[engines]"`); its one option is `device`, and a call without the extra is refused `ENGINE_UNAVAILABLE` naming it. STalign and emlddmm need nothing beyond LangSlice's own dependencies: both are vendored, STalign (GPL-3.0) as `langslice._vendor.stalign` (its pure-torch engine, without its optional C++ engine) and emlddmm (Apache-2.0) as `langslice._vendor.emlddmm`. Their 3-D fits read the atlas image from BrainGlobe at 50 um (`langslice/engines/_atlas_average.py`, kept in the core's atlas cache). Each engine's README lists its `plugin_config` options. Each takes `section_image`, `atlas_image` (`"nissl"`), and STalign's and emlddmm's fits `extra_images` (further section images, such as an image `make_image` made from cell maps, each one more channel of the target their contrast map matches to the atlas image; 0 where it holds nothing, 1 at its 99th percentile in the tissue; recorded in the reply's `inputs.extra_images`), a section `mask` by name where it can use one (STalign refuses one with `BAD_ARGUMENT`, naming the engines that take one), and answers with the `settings`, `inputs` and `estimated` blocks of the native fits
+STalign, SPOmiAlign and emlddmm are `langslice.engines.stalign.plugin:tools`, `langslice.engines.spomialign.plugin:tools` and `langslice.engines.emlddmm.plugin:tools`. All three run in LangSlice's process, their method imported when a tool runs, never when the plugin loads. SPOmiAlign runs on RoMa (`romatch`, a dependency of LangSlice); its one option is `device`. STalign and emlddmm need nothing beyond LangSlice's own dependencies either: both are vendored, STalign (GPL-3.0) as `langslice._vendor.stalign` (its pure-torch engine, without its optional C++ engine) and emlddmm (Apache-2.0) as `langslice._vendor.emlddmm`. Their 3-D fits read the atlas image from BrainGlobe at 50 um (`langslice/engines/_atlas_average.py`, kept in the core's atlas cache). Each engine's README lists its `plugin_config` options. Each takes `section_image`, `atlas_image` (`"nissl"`), and STalign's and emlddmm's fits `extra_images` (further section images, such as an image `make_image` made from cell maps, each one more channel of the target their contrast map matches to the atlas image; 0 where it holds nothing, 1 at its 99th percentile in the tissue; recorded in the reply's `inputs.extra_images`; an extra image with nothing in the tissue is refused), a section `mask` by name where it can use one (STalign refuses one with `BAD_ARGUMENT`, naming the engines that take one), and answers with the `settings`, `inputs` and `estimated` blocks of the native fits
 (the same shapes: `inputs.mask` an object, `inputs.damage.margin_mm` the margin the engine leaves
 around marked damage, no `restrict_to` where the engine takes none). `ctx.pictures.caption` also
-sets the caption its picture's entry in the reply's `pictures` carries. `FitFrame` gains
-`damage_margin_mm` and `atlas_image_note`.
+sets the caption its picture's entry in the reply's `pictures` carries.
 
 One vocabulary runs across them and the native fits. `fit` says what is fitted:
 `"transform"`, `"warp"` (on top of the section's registration) or `"both"`
@@ -579,7 +577,7 @@ A refusal's code is one of twelve (`RefusalCode`, in `langslice.plugin_api`); it
 | `STALE_INPUT` | The section changed under a fit, or a mask is stale (a row of a write, as for native tools) |
 | `PRECONDITION` | A section whose transform is missing or cannot be used (marked stale, made on another orientation), or that holds a deformation a new transform would leave misplaced; regions with no sides on this plane |
 | `TOOL_OFF` | `work_dir` or `start_work` from a script's `job.context` |
-| `ENGINE_UNAVAILABLE` | The engine does not import, or its extra or weights are missing |
+| `ENGINE_UNAVAILABLE` | The engine does not import, or its weights cannot be fetched |
 | `FIT_FAILED` | An engine ran and failed or gave an unusable result |
 | `IO_ERROR` | A section's deformation whose record cannot be read (a format this version no longer reads, its files gone), or whose inverse a point conversion cannot read |
 | `INTERNAL` | A write by a read tool, or of a property not in `writes`; the handler raised something other than `ToolError` (or a refusal of the context's) |

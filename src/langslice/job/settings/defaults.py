@@ -13,8 +13,9 @@ from collections.abc import Callable, Mapping, Sequence
 from langslice.job.settings.spec import ALL_TASKS
 
 NO_IMAGE_MODEL_SAVED = (
-    "trace_borders needs an image model, and this computer has no saved OpenAI "
-    "sign-in or key: sign in or save a key in the LangSlice window's Settings "
+    "trace_borders needs an image model, and this computer has no saved image "
+    "model (an OpenAI sign-in or key, or a Gemini key): sign in or save a key in "
+    "the LangSlice window's Settings "
     "(langslice gui), or name an image provider (--nonlinear-provider, image_model=)"
 )
 

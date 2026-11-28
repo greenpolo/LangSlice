@@ -22,7 +22,24 @@ it falls short.
 | `emlddmm_stack` | one smooth 3-D warp of the whole stack, and each section's transform | brightness; all sections at once (emlddmm, Tward et al. 2025, Nature Communications) | an EM sorting into tissue, background and artifact, so holes and debris are left out |
 
 All of them leave out `mark_damage` regions; all but `stalign_lddmm` also
-take a `mask` made with `make_mask` (`damage-and-masks`).
+take a `mask` made with `make_mask` (`damage-and-masks`). `stalign_lddmm` and
+`emlddmm_stack` also take `extra_images`: further section images, one channel
+each, fitted together with `section_image`.
+
+## Fitting from cell maps
+
+When the job has cell maps (the job statement lists their channels and what
+each marks), make an image of them with `make_image` (`cells`
+`{channel: weight}`, `cell_kernel_um`, default 60, STalign's own kernel). A fit
+reads it by name: as `section_image` of `stalign_lddmm`, `emlddmm_stack` or
+`spomialign`, or as one of `extra_images` of `stalign_lddmm` or
+`emlddmm_stack` beside a stain, whose contrast map matches every channel to
+the atlas image at once. One `make_image` call per channel keeps channels
+apart, each its own `extra_images` entry. Use it for a section with a cell
+table and no useful stain, or a marker as an anatomical landmark. A fit on a
+channel's cells pulls the atlas borders onto those cells, so counting that
+channel by region afterwards (`cells_ccf.csv`, `fitted_on`) is circular: fit
+on channels you will not count.
 
 What the design means in practice:
 

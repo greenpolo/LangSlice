@@ -11,8 +11,8 @@ goes in with its delivered pixels, and DeepSlice shrinks it to 299 itself)
 and ``cache_folder`` (where its weights are kept; empty is
 ``~/.cache/langslice/deepslice``). DeepSlice 1.2.8 is vendored beside this
 module and runs in this process (``engine.py``) on TensorFlow, imported
-only when the tool runs; without the ``langslice[engines]`` extra, or when
-its weights cannot be fetched, a call is refused ``ENGINE_UNAVAILABLE``.
+only when the tool runs; when its weights cannot be fetched a call is
+refused ``ENGINE_UNAVAILABLE``.
 
 Offered on the Allen mouse atlases and ``ccfv3augmented_mouse_25um``,
 coronal jobs only; absent (and unnamed in any other tool's text) elsewhere.
@@ -340,10 +340,9 @@ def place(context: ToolContext, options: Options, arguments: Arguments) -> ToolR
     Raises
     ------
     ToolError
-        ``ENGINE_UNAVAILABLE`` without the extra or its weights; ``BAD_ARGUMENT``
+        ``ENGINE_UNAVAILABLE`` without its weights; ``BAD_ARGUMENT``
         for arguments that cannot run; ``FIT_FAILED`` when DeepSlice fails.
     """
-    engine.require_engine()
     views = {section.id: section for section in context.reads.sections()}
     run_ids, ordered = _run_and_order(context, arguments)
     choice = _asked(context, views, run_ids, arguments.write)

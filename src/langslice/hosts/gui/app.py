@@ -6,8 +6,8 @@ Windows, WebKit on macOS and Linux), titled "LangSlice" with LangSlice's
 icon, so it has its own entry in the taskbar or dock and no browser is
 involved. It is a process of its own: closing the window ends it, which is
 how the server knows the window is gone (:func:`langslice.hosts.gui.serve`).
-:mod:`.window` starts it when pywebview is installed (the ``window`` extra),
-and falls back to a browser's app window without it.
+:mod:`.window` starts it when pywebview imports, and falls back to a
+browser's app window when it does not.
 """
 
 from __future__ import annotations

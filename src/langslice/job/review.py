@@ -11,7 +11,9 @@ Each comment holds the section (its filename), the box as fractions of the
 section's overlay picture (``[x0, y0, x1, y1]``, the picture ``look`` mode
 ``overlay`` draws, without its caption band; mode ``section`` for a
 section with no position), the text, when it was written and the section's
-key then (:func:`section_key`). A comment is *open* while the section's key
+key then (:func:`section_key`). Its id is a number the file never hands out
+twice: ``review.json`` keeps the last one given (``last_id``), so a deleted
+comment's number does not come back for another. A comment is *open* while the section's key
 is the one it was written on, and *revised* once the section has changed
 since: the agent has worked on it.
 """
@@ -123,22 +125,30 @@ def read_comments(layout: JobLayout) -> list[Comment]:
         Every comment ``review.json`` holds; none when it is missing or
         does not read, and an entry that does not read is left out.
     """
+    return _read(layout)[0]
+
+
+def _read(layout: JobLayout) -> tuple[list[Comment], int]:
+    """``(the comments, the last id handed out)``: the file's ``last_id``, or the
+    highest comment number when it has none or a lower one."""
     try:
         text = layout.review_file.read_text(encoding="utf-8")
         data = cast("object", json.loads(text))
     except (OSError, ValueError):
-        return []
+        return [], 0
     if not isinstance(data, dict):
-        return []
-    entries = cast("dict[str, object]", data).get("comments")
-    if not isinstance(entries, list):
-        return []
+        return [], 0
+    held = cast("dict[str, object]", data)
+    entries = held.get("comments")
     comments: list[Comment] = []
-    for entry in cast("list[object]", entries):
+    for entry in cast("list[object]", entries) if isinstance(entries, list) else []:
         comment = _comment(entry)
         if comment is not None:
             comments.append(comment)
-    return comments
+    stored = held.get("last_id")
+    last = stored if isinstance(stored, int) and not isinstance(stored, bool) else 0
+    numbers = [int(c.id) for c in comments if c.id.isdigit()]
+    return comments, max(last, *numbers, 0)
 
 
 def add_comment(
@@ -182,17 +192,16 @@ def add_comment(
     if not words:
         raise ReviewError("A comment needs a few words.")
     with _WRITING:
-        comments = read_comments(layout)
-        numbers = [int(c.id) for c in comments if c.id.isdigit()]
+        comments, last = _read(layout)
         comment = Comment(
-            id=str(1 + max(numbers, default=0)),
+            id=str(last + 1),
             section=section,
             box=corners,
             text=words[:MAX_TEXT],
             at=datetime.now(UTC).isoformat(timespec="seconds"),
             key=section_key(state, section),
         )
-        _write(layout, [*comments, comment])
+        _write(layout, [*comments, comment], last + 1)
     return comment
 
 
@@ -212,16 +221,16 @@ def remove_comment(layout: JobLayout, comment_id: str) -> bool:
         Whether a comment had that id.
     """
     with _WRITING:
-        comments = read_comments(layout)
+        comments, last = _read(layout)
         kept = [c for c in comments if c.id != str(comment_id)]
         if len(kept) == len(comments):
             return False
-        _write(layout, kept)
+        _write(layout, kept, last)
     return True
 
 
-def _write(layout: JobLayout, comments: list[Comment]) -> None:
-    data = {"comments": [asdict(c) for c in comments]}
+def _write(layout: JobLayout, comments: list[Comment], last_id: int) -> None:
+    data = {"last_id": last_id, "comments": [asdict(c) for c in comments]}
     write_json_atomic(str(layout.review_file), data)
 
 

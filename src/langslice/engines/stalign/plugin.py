@@ -16,7 +16,8 @@ Two tools:
   positions, nothing written.
 
 Inputs, as every engine takes them: ``section_image`` (a section image by name, default
-``preprocessed``), ``atlas_image`` (default ``nissl``, resolved by the job's atlas; the reply
+``preprocessed``), ``extra_images`` (``stalign_lddmm``: further section images fitted beside
+it, one channel each), ``atlas_image`` (default ``nissl``, resolved by the job's atlas; the reply
 names the image used) and ``mask`` (STalign takes none: it sorts the section itself, and its final
 sorting is saved with the deformation). The reply carries ``settings`` and, per section,
 ``inputs`` and ``estimated``.

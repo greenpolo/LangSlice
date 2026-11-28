@@ -27,7 +27,7 @@ Prompt):
 ```bash
 conda create -n langslice python=3.11
 conda activate langslice
-pip install "langslice[registration,mcp]"
+pip install langslice
 ```
 
 On Windows with an NVIDIA GPU, install PyTorch's CUDA build before the last

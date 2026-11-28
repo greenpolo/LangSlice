@@ -17,11 +17,11 @@ langslice linear run ~/data/brain1 --gui   # start a run and open the window on 
 langslice gui ~/data/brain1 --tab prompt   # open on the prompt generator, filled in from the job
 ```
 
-LangSlice serves the window from this computer only. With the `window` extra
-installed (`pip install "langslice[window]"`, which adds pywebview) it opens as
+LangSlice serves the window from this computer only. It opens as
 a desktop window of its own, titled LangSlice, with LangSlice's icon and its
 own entry in the taskbar or dock; no browser is involved (on Windows it is
-drawn by WebView2, which Windows 11 includes). Without the extra it opens as
+drawn by WebView2, which Windows 11 includes, through pywebview). When
+pywebview cannot import it opens as
 a browser window without an address bar, using Chrome, Chromium, Edge or
 Brave; without one of those, as a tab in the default browser; if that fails
 too it prints the address to open. `--no-window` only prints the address, and
@@ -53,8 +53,9 @@ searches, making images; quick calls never show): the call in plain words,
 what it works on, a clock and a hairline bar. When the job has run the same
 tool before and it took at least 4 s, the bar fills towards its usual time
 in this run (the median) and sweeps once the call runs longer; otherwise it
-sweeps from the start. A call still open after 6 hours belongs to a run that
-stopped without closing it, and is not shown.
+sweeps from the start. At most two such lines show at once; more running
+calls are counted under them (`and N more running`). A call still open after
+6 hours belongs to a run that stopped without closing it, and is not shown.
 Up to three sections are shown large with their name and position; more are
 dealt out as a grid of small pictures, and the finished run shows every
 section. A picture shows the section as its file holds it (no background is
@@ -96,9 +97,9 @@ the registration look like, and how did it get here.
   whenever that section's registration changes, with its name, position,
   how it was aligned, whether it is warped and whether it is damaged.
   **Follow the agent** (on to start with; `f`) keeps the pictures on the
-  agent's latest call. Looks and zooms the agent asked for in one turn (the
-  door runs them one after another, each starting within a second of the
-  last one's end) are shown together: their sections stay on the stage side
+  agent's latest call. Looks and zooms the agent asks for in one turn run
+  side by side (a look or zoom that starts while the previous one runs, or
+  within a second of its end, joins them) and are shown together: their sections stay on the stage side
   by side, and each zoom stays pushed in until the last of them has pushed
   in too, then they let go together. Clicking a section on the cutting axis, a picture or
   a name in the journal shows it and stops following.
@@ -238,8 +239,10 @@ blank, the agent decides or asks you about.
   told. ABBA is not listed: a job reaches ABBA only by starting from ABBA.
   A job prepared in ABBA has no such card.
 - **Advanced** (closed to start with): every tool the registration agent can
-  use, grouped by task, each with a short description and its own name, all
-  on. Turning a tool off takes it away from the agent.
+  use, grouped by task, each with a short description and its own name; all
+  are on except `trace_borders`, `deepslice_place` and `brainways_ap`, which
+  start off. Turning a tool off takes it away from the agent; turning on one
+  that starts off adds it.
   The tools of a task you did not choose are greyed; so are the tools that
   something you said in *What you already know* leaves nothing to do. Some
   tools cannot be turned off. Below the warp's tools, **Image model**: the
@@ -269,7 +272,7 @@ langslice job /data/brain1 init \
   --plane coronal \
   --position-thickness-um 40 \
   --position-interval-um 120 \
-  --disabled zoom,trace_borders \
+  --disabled zoom \
   --frozen '{"*":["orientation"]}' \
   --damaged '{"s012.tif":"left cortex torn"}' \
   --facts 'The file names sort in the order the sections were cut.' \
@@ -279,7 +282,7 @@ langslice job /data/brain1 init \
 
 Each line of the command is one of `init`'s settings (`langslice job FOLDER schema
 init` lists them all): `--tasks` what to do, `--disabled` the tools
-turned off, `--frozen` what stays as it is on every section,
+turned off, `--enabled` the tools that start off and were turned on, `--frozen` what stays as it is on every section,
 `--damaged` the damage notes, `--facts` the cutting order and `--notes` your
 notes; `--nonlinear-provider` and `--nonlinear-image-model` appear only when
 you choose an image model. A choice of tools the job would refuse (a task
@@ -324,7 +327,8 @@ Three cards, in this order:
   `~/.langslice/openai_auth.json` (`LANGSLICE_OPENAI_AUTH` names another
   file); a saved key is never shown again, and saving a new one replaces it.
   A key set in the environment (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
-  `GEMINI_API_KEY`) wins over a saved one.
+  `GEMINI_API_KEY` or `GOOGLE_API_KEY`) wins over a saved one. A Claude key in
+  `~/.langslice/anthropic_api_key` counts as saved.
 - **Agent model.** The model and reasoning effort for the chosen connection,
   starting at LangSlice's default where it has one (the ChatGPT account's
   `gpt-6.1-sol`, also offered for the OpenAI API key). The Claude and Gemini
@@ -335,8 +339,8 @@ Three cards, in this order:
 - **Registration runs in.** *This app* (your agent app runs registration) or
   *LangSlice, using the connection above* (LangSlice's own agent runs it). It
   is greyed until the chosen connection is signed in or has a key, and then
-  starts at LangSlice. The choice is saved in the settings file, but nothing
-  in LangSlice reads it yet: it changes neither your agent app nor
+  starts at LangSlice. The choice is saved in the settings file; nothing in
+  LangSlice reads it: it changes neither your agent app nor
   `langslice linear run`.
 
 The choices are saved in `~/.langslice/settings.json`

@@ -160,7 +160,7 @@ class ToolDef:
 
 TASK_WRITERS: dict[str, tuple[str, ...]] = {
     "position": ("position_sections",),
-    "transform": ("interactive_transform", "elastix_affine"),
+    "transform": ("interactive_transform", "elastix_affine", "spomialign"),
     "nonlinear": (
         "fireants_syn",
         "landmark_triangulation",

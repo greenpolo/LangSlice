@@ -156,8 +156,12 @@ Per section (sections/<name>/): coords.tif (atlas micrometres per
 pixel, float32, NaN outside the tissue or the atlas), labels.tif (atlas
 ids, uint32), labels_fiji.tif + labels.csv (a uint16 index Fiji opens
 without loss, and its table), residual.tif (the deformation, when one
-is applied) and maps.json. Then exports/quicknii.json and
-exports/visualign.json, and registration.json again. Only this writes
+is applied), maps.json and, with cell maps, cells_ccf.csv (every
+cell with its atlas region; fitted_on marks a channel a fit of that
+registration read). Then exports/quicknii.json, exports/visualign.json,
+each traced section's last image-model reply (exports/traces/<name>.npz),
+the tool plugins' layers (exports/plugins/<tool>/) and registration.json
+again. Only this writes
 the per-section maps (submit writes the exports alone); nothing in the
 state changes.""",
     ),
@@ -177,7 +181,10 @@ section.""",
     },
     returns="""\
 written (the sections), skipped (each with its reason), files
-(path and kind), seconds.""",
+(path and kind), seconds; cells_skipped (section, channel, reason) when a
+cell file could not be read; circular (the sections and the channels
+their fit read) with circular_note when a fit read a channel's cells.
+Refused PRECONDITION when every section named was skipped.""",
 )
 
 DESCRIPTIONS: dict[str, ToolDescription] = {

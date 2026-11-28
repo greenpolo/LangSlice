@@ -29,7 +29,7 @@ as JSON. `langslice job FOLDER schema init` lists the initialization flags.
 | `init` | Create the job for a folder of section images, or continue the one there |
 | `launch --role register\|register-scripting` | The message that launches a registration agent |
 | `status` | The job's sections, their positions, transforms and deformations, and whether it is submitted |
-| `export_maps` | Write the job's maps and the QuickNII and VisuAlign files from its present state |
+| `export_maps` | Write the job's maps (and `cells_ccf.csv` when the job has cell maps), the QuickNII and VisuAlign files and their PNGs, from its present state |
 | `runs [ID]`, `wait [ID]` | A long call's background run |
 | `env`, `python SCRIPT` | The job's own Python environment |
 | `ops`, `schema [TOOL ...]` | What the command line runs, and every tool's description and arguments |
@@ -50,8 +50,9 @@ the command that installs a package into it, how a script opens the job
 (`langslice.open_job`: every tool as a method, `job.context` for a method of
 its own), that the tools and the scripts see each other's writes, and where
 its files go (`scripts/`, `scratch/`). Run `launch` again for each launch: it
-reflects the job as it stands. The subagent's system prompt is one fixed
-text, the same for every job and for the built-in agent.
+reflects the job as it stands. The `register` subagent's system prompt is
+the built-in agent's fixed text, the same for every job; `register-scripting`'s
+is the same text with its scripts added.
 
 Every job has the in-tree engines' tools (STalign, SPOmiAlign, emlddmm;
 DeepSlice and Brainways with `init --enabled deepslice_place` or
@@ -80,7 +81,13 @@ are named by image filename (a unique stem also works), never by number.
 `export_maps` writes the job's maps from its present state, submitted or not
 (`submit` writes no maps); with the maps it writes each traced section's
 image-model reply to `exports/traces/<name>.npz`
-([format](../reference/file_formats.md#tracesnamenpz)). It is a long call:
+([format](../reference/file_formats.md#tracesnamenpz)). When the job has cell
+maps (`init --cells`), it writes `sections/<name>/cells_ccf.csv`: every cell of
+every channel with its atlas micrometres and region, and `fitted_on`, whether a
+fit of the section's current registration read an image made from that
+channel. The reply's `circular` names the sections and channels where that is
+so (counting those cells is circular), and `cells_skipped` the sections and
+channels with no cells written. It is a long call:
 
 ```bash
 langslice job sections/ export_maps
@@ -138,8 +145,10 @@ The library caps no pictures or sections per call: `look`,
 save and return every picture they draw, and `interactive_transform` and
 `elastix_affine` take any number of sections. What still limits a call is the
 job's own `transform.max_parallel` for those two, `fireants_syn`'s section cap
-(20: each fitted section is held in memory until the call writes them all)
-and any limit a tool plugin declares; the job card states them, and the
+(20: each fitted section is held in memory until the call writes them all),
+the engines' own (`stalign_lddmm` and `spomialign` 20 sections,
+`stalign_plane_search` 8, `emlddmm_stack` and `emlddmm_plane` 4 pictures) and
+any limit a tool plugin declares; the job card states them, and the
 refusal (`BAD_ARGUMENT`) says why. (LangSlice's
 own agent and MCP keep four pictures, and four transform sections, per call.)
 
@@ -160,7 +169,8 @@ python (making `env/` first when it is missing). A relative SCRIPT that is not
 a file from the working folder is the job folder's, so `scripts/NAME.py` runs
 the job's script from any folder (`sys.argv[0]` is then its absolute path).
 Its stdout, stderr and exit
-code are the script's, as `env/bin/python SCRIPT ARGS` gives them: `sys.argv`,
+code are the script's, as `env/bin/python SCRIPT ARGS` (`env\Scripts\python.exe`
+on Windows) gives them: `sys.argv`,
 the working folder, the script's folder first on `sys.path`, then the
 environment's own packages, then LangSlice's.
 

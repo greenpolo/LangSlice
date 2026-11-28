@@ -11,9 +11,11 @@ Node. The user's page is `docs/developers/gui.md`.
 - `server.py` (the loopback HTTP server), `window.py` and `app.py` (the
   window around the page), `__init__.py` (`serve`).
 - `watch/`: what the window learns from a job folder's files (`jobs.py`, the
-  agent's focus, its words from the transcript, the review comments).
+  agent's focus, its words from the transcript and what they point at
+  (`pointing.py`), the review comments).
 - `pictures/`: the pictures the window shows, drawn from the core's layers
-  (`render.py` queues and keeps them; the looks `drawing`, `calm`, `paper`),
+  (`render.py` queues and keeps them; the looks `drawing`, `calm`, `paper` with
+  their shared ink `inks.py`, and the overlay as three parts `parts.py`),
   the 3D view's cut-outs and numbers (`cutout.py`, `space.py`).
 - `forms/`: the prompt generator (its choices and its message), the Settings
   tab and the Export menu.
@@ -36,8 +38,9 @@ Node. The user's page is `docs/developers/gui.md`.
 - It changes no registration. Its only writes: the Settings tab's three POSTs
   (the user's settings file, a saved key, the ChatGPT sign-in), the review
   comments (`review.json`, through `job.review`) and the Export menu (a job's
-  `exports/` folder and its `registration.json`, never its state). Every other
-  endpoint is GET. Sign-in runs in the window's process, never inside an agent
+  `exports/` folder and its `registration.json`, never its state;
+  `export/reveal` opens that folder). The prompt generator's form is POSTed to
+  `generator/message`, which writes nothing. Every other endpoint is GET. Sign-in runs in the window's process, never inside an agent
   tool call. A key is never sent back to the page.
 - Nothing in the window is model-facing. The prompt generator's message is the
   person's to send, and its labels (`job.settings.labels`) are for people.
@@ -51,7 +54,8 @@ Node. The user's page is `docs/developers/gui.md`.
   (`static/tokens.css`). Motion values live in `web/src/ui/motion.ts` and
   `tokens.css` and are the same family.
 - The chosen connection's `runs_in` in the user's settings is saved but read by
-  nothing; the agent model and effort are read by `langslice linear run` when
-  neither `--model` nor `--reasoning` is given.
+  nothing; the agent model is read by `langslice linear run` when `--model`
+  is not given, with its effort unless `--reasoning` is.
 - Pictures are read through the page's polled store (`web/src/data/run.ts`): the job
-  list every 2 s, the shown job every 300 ms. Do not add a second channel.
+  list every 2 s, the shown job every 300 ms, its positioning strip at most
+  every 1.5 s. Do not add a second channel.

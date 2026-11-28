@@ -38,8 +38,8 @@ then assign cells and signal to brain regions.
 :::{admonition} In development
 :class: warning
 
-The LangSlice window (the agent viewer, the prompt generator and Settings) is
-new and still changing. Registration runs without it.
+The LangSlice window (the agent viewer with Review, the prompt generator,
+Export and Settings) is new and still changing. Registration runs without it.
 :::
 
 **New here?** Start with [Installation](getting-started/install.md).

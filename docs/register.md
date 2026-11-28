@@ -13,6 +13,11 @@ result with you.
   for example in Fiji with **File ‣ Save As ‣ Tiff…**.
 - Keep a channel that shows the anatomy (DAPI, Nissl, NeuN). A tracer channel
   alone shows too little of it.
+- If you segmented cells, keep each channel's cell table (CSV, TSV or Parquet
+  with x/y centroids; Xenium and MERSCOPE tables as they are) or label mask,
+  one per section or one table for the stack, and tell your agent where each
+  channel is and what it marks (“the TH cells are in /data/brains/M04/cells/”).
+  The agent can fit on them, and LangSlice places every cell in the atlas.
 
 LangSlice never changes your images. It writes its work into a folder named
 `langslice` inside the image folder.
@@ -63,8 +68,12 @@ The `langslice` folder holds, once the run ends:
 Region maps are written when you ask (“write the region maps for
 /data/brains/M04”), into `sections/<name>/`: `labels.tif` holds each pixel's
 atlas region id, `labels_fiji.tif` and `labels.csv` show the regions in Fiji,
-and `coords.tif` holds each pixel's atlas coordinates. To count cells per
-region, use [PyNutil](quint.md), or read `labels.tif` at each cell's pixel. The maps are at LangSlice's working size, at most 3072 pixels across,
+and `coords.tif` holds each pixel's atlas coordinates; with a warp,
+`residual.tif` too, and `maps.json` records what the maps were made from. With
+cell maps, `cells_ccf.csv` lists every cell with its atlas coordinates and
+region; a cell whose channel a fit read is marked `fitted_on`, and its region
+is not an independent count. Without cell maps, count cells with
+[PyNutil](quint.md), or read `labels.tif` at each cell's pixel. The maps are at LangSlice's working size, at most 3072 pixels across,
 unless you ask for full resolution. Ask for them again after a correction.
 
 To count cells in [DMC-BrainMap](dmc-brainmap.md), export the job for it.

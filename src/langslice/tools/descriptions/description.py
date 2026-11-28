@@ -36,7 +36,6 @@ from langslice.core.fits.trace.trace import PLANE_PLACEHOLDER
 from langslice.core.space import as_plane
 from langslice.job.plugins import LoadedPlugin, of_spec
 from langslice.job.settings.spec import JobSpec
-from langslice.job.settings.tool_table import tools_for
 from langslice.job.settings.tools_on import ToolsOn
 
 REQUIRED = inspect.Parameter.empty
@@ -118,7 +117,6 @@ class DescriptionFacts:
             prompt = _job_prompt(spec)
 
         plugins = tuple(of_spec(spec))
-        absent = frozenset(name for name, tool in tools_for(spec).items() if not tool.when(spec))
         if uncapped is None:
             uncapped = door == CLI_DOOR
         return cls(
@@ -128,7 +126,7 @@ class DescriptionFacts:
             positions=spec.has("position"),
             uncapped=uncapped,
             prompt=prompt,
-            on=ToolsOn(frozenset(spec.switched_off) | absent),
+            on=spec.tools_on,
             plugins=plugins,
             brain_scale=brain_scale,
         )

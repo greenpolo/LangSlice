@@ -82,8 +82,8 @@ the fold fraction and plausibility flags (tissue folded, regions
 vanished or folded over themselves; displacement outsized
 for the section{beyond}); the
 `inputs` it used (section image, atlas image as resolved, mask, damage
-regions left out, intensity scaling) and `estimated` (the fraction of
-the section the fit left out on its own); and a
+regions left out, intensity scaling) and `estimated` (null: SyN sorts
+no pixels itself); and a
 picture of each section under its new registration with the atlas borders on it. With
 restrict_to, those regions' borders are drawn thick and the others faint, and the
 picture is zoomed to them when they cover a small part of the
@@ -195,8 +195,8 @@ fit used.""",
             list[str],
             REQUIRED,
             """\
-One to twenty filenames (the extension may be left off); the
-fits run one after another.""",
+One to twenty filenames (the extension may be left off), fitted
+at once.""",
         ),
         "restrict_to": Argument(
             list[str],
@@ -339,8 +339,8 @@ Starts the work in the background and returns at once with its id, so
 you can carry on with other sections. When the work finishes, the next
 tool reply starts with its notice:""",
             cli="""\
-The command answers once the work has finished (with --background
-at once, and `wait` collects the answer), with its notice:""",
+In a script the call returns once the work has started; job.wait()
+returns its result, with its notice:""",
         ),
     },
 )

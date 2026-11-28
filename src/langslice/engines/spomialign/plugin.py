@@ -5,8 +5,8 @@ It is a tool of every job (its row of the tool table names
 ``device`` (the torch device: ``auto``, the first GPU when torch sees one,
 else the CPU; ``cpu``, ``cuda`` or a numbered GPU); any other key is refused.
 The method itself runs in this process, in ``engine.py`` and ``matching.py``,
-on RoMa (``romatch``, LangSlice's ``engines`` extra), imported only when a call
-runs; a call without it is refused ``ENGINE_UNAVAILABLE``. Its declaration is
+on RoMa (``romatch``, a dependency of LangSlice), imported only when a call
+runs. Its declaration is
 its row of the tool table (``langslice.plugins.declared``).
 
 Each call puts the section on SPOmiAlign's canvas, runs the engine on (atlas
@@ -27,14 +27,11 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
-from langslice.engines.spomialign import matching
 from langslice.engines.spomialign.declarations import spomialign, spomialign_description
 from langslice.engines.spomialign.landing import run_call
-from langslice.engines.spomialign.settings import MISSING, NISSL, Options
+from langslice.engines.spomialign.settings import NISSL, Options
 from langslice.plugin_api import (
-    RefusalCode,
     ToolContext,
-    ToolError,
     ToolResult,
     ToolSpec,
 )
@@ -73,8 +70,6 @@ def tools(config: Mapping[str, object] | None = None) -> list[ToolSpec]:
         matches: int = 5000,
         view: bool = True,
     ) -> ToolResult:
-        if not matching.is_installed():
-            raise ToolError(RefusalCode.ENGINE_UNAVAILABLE, MISSING)
         return run_call(
             ctx,
             options,

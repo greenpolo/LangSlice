@@ -30,7 +30,7 @@ of the sections' footprints. Marked damage (with the native margin) and everythi
 image get weight 0. The background mean muB is 1 on a white slide (the median of the image
 border over 0.5: brightfield, with muA 0) or 0 on a black one (fluorescence). The atlas
 image is read from BrainGlobe at 50 um
-(``_atlas_images.py``), divided by its mean.
+(``_atlas_average.py``), divided by its mean.
 
 Files, under ``plugins/<tool>/calls/<n>_<tool>/``: ``settings.json`` (asked, chosen, plugin
 options, what emlddmm chose, whether its energy record was captured), ``sections.csv`` (the

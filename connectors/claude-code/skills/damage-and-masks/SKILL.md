@@ -7,9 +7,11 @@ description: How and when to mark damaged LangSlice sections with mark_damage, w
 
 ## What a mark does
 
-`mark_damage` names atlas regions the section has lost. Every fit then paints
-those regions to background in the atlas image it compares, and leaves them,
-plus a 0.1 mm margin, out of the comparison. The tissue that survives drives
+`mark_damage` names atlas regions the section has lost. Every fit then leaves
+those regions, plus a margin (0.1 mm in an adult mouse brain, scaled to the
+atlas's brain size), out of the comparison: the brightness engines paint them
+to background in the atlas image, and `spomialign` drops the matches that
+fall in them. The tissue that survives drives
 the fit. Example: `examples/paint_and_mask.jpg` shows the atlas as the fit
 sees it before and after a mark, and the two fits that follow.
 

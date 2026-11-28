@@ -18,7 +18,8 @@ as it reads a stain.
 
 Files are read in these shapes:
 
-- a table (``.csv``, ``.tsv``, ``.csv.gz``, ``.parquet``) with one row per cell.
+- a table (``.csv``, ``.tsv``, ``.csv.gz``, ``.tsv.gz``, ``.parquet``) with one row per
+  cell.
   Its coordinate columns are ``columns`` when given, else the first pair
   present of :data:`COORDINATE_COLUMNS`: ``x``/``y``, Xenium's
   ``x_centroid``/``y_centroid`` and MERSCOPE's ``center_x``/``center_y``

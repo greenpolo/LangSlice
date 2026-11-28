@@ -18,8 +18,8 @@ without an id. Inside::
         border_trace/<key>/        trace_borders calls and their attempts
         views/<seq>_<tool>_<mode>/ pictures of this section the model saw
         coords.tif, labels.tif, labels_fiji.tif, labels.csv,
-        residual.tif, maps.json    the section's maps (at submit and by
-                                   ``export_maps``)
+        residual.tif, maps.json,   the section's maps (by ``export_maps``
+        cells_ccf.csv              only; submit does not write them)
     views/<seq>_<tool>_<mode>/     pictures of several sections (stack level)
     views.jsonl          append-only index of every saved picture
     views.seq            the picture and call numbers handed out (+ views.seq.lock)

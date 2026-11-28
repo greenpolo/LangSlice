@@ -6,7 +6,7 @@ artifacts, not a fitted deformation or a replacement linear transform.
 The image model is an argument
 (:class:`langslice.core.fits.trace.request.ImageModel`, resolved by a door), so
 this module imports no provider and is core-clean
-(``tests/test_core_imports.py``); the geometry it starts from is the core's
+(``tests/test_import_layers.py``); the geometry it starts from is the core's
 (:mod:`langslice.core.fits.frame`).
 """
 

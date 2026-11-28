@@ -23,11 +23,10 @@ LangSlice's own process, each method imported only when a call runs:
 DeepSlice (``deepslice_place``, mouse coronal jobs) and Brainways
 (``brainways_ap``, rat coronal jobs), the part each tool uses vendored
 beside its adapter with its ``LICENSE`` (DeepSlice 1.2.8 under the MIT
-licence, on TensorFlow from the ``langslice[engines]`` extra; Brainways
-0.1.16.3 under the GPL-3.0, on torch); SPOmiAlign on RoMa (``romatch``, the
-same extra); STalign (GPL-3.0) and emlddmm (Apache-2.0) vendored whole as
-``langslice._vendor.stalign`` and ``langslice._vendor.emlddmm``, on torch. A
-call whose engine is not installed (DeepSlice or SPOmiAlign without the
-extra) is refused at tool-call time with ``ENGINE_UNAVAILABLE``, never at load
-time.
+licence, on TensorFlow; Brainways 0.1.16.3 under the GPL-3.0, on torch);
+SPOmiAlign on RoMa (``romatch``); STalign (GPL-3.0) and emlddmm (Apache-2.0)
+vendored whole as ``langslice._vendor.stalign`` and
+``langslice._vendor.emlddmm``, on torch. Every one of these packages is a
+dependency of LangSlice; an engine that fails to import is a failed call
+(``FIT_FAILED``), never a failure at load time.
 """

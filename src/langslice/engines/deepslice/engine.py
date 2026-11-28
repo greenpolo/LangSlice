@@ -1,10 +1,9 @@
 """One DeepSlice run in LangSlice's process, on the images the plugin wrote.
 
 DeepSlice 1.2.8's inference is vendored beside this module (``network.py``,
-``alignment.py``; MIT, ``LICENSE``). TensorFlow and ``tf_keras`` come with
-the ``langslice[engines]`` extra and are imported when a run starts, never
-when LangSlice loads, so a LangSlice without the extra imports this module
-and refuses the tool's call (``ENGINE_UNAVAILABLE``, ``require_engine``).
+``alignment.py``; MIT, ``LICENSE``). TensorFlow and ``tf_keras`` are
+dependencies of LangSlice, imported when a run starts, never when LangSlice
+loads.
 TensorFlow runs on the CPU (``hidden_gpus``), with
 ``TF_USE_LEGACY_KERAS=1`` and ``TF_CPP_MIN_LOG_LEVEL=2``, each set unless
 the environment sets it. One run at a time in a process (``RUN_LOCK``), in
@@ -54,8 +53,6 @@ from langslice.engines.deepslice import alignment, network
 from langslice.engines.deepslice.network import Weights
 from langslice.plugin_api import RefusalCode, ToolError
 
-REQUIRED_MODULES = ("tensorflow", "tf_keras", "h5py")
-INSTALL = 'pip install "langslice[engines]"'
 TARGET = "ABA_Mouse_CCFv3_2017_25um.cutlas"
 ALIGNER = "prerelease_1.0.0"
 VERSION = "1.2.8 (b0d6965)"
@@ -207,24 +204,6 @@ class _Table:
     bad: npt.NDArray[np.bool_]
     widths: list[int]
     heights: list[int]
-
-
-def require_engine() -> None:
-    """Refuse a call DeepSlice cannot run here, before anything runs.
-
-    Raises
-    ------
-    ToolError
-        ``ENGINE_UNAVAILABLE`` when a package of the extra is not installed.
-    """
-    missing = [name for name in REQUIRED_MODULES if importlib.util.find_spec(name) is None]
-    if missing:
-        raise ToolError(
-            RefusalCode.ENGINE_UNAVAILABLE,
-            f"DeepSlice cannot run here: {', '.join(missing)} not installed "
-            f"(install LangSlice's engines extra: {INSTALL}). Use another method, or ask the user "
-            "to install it.",
-        )
 
 
 def fetched_weights(cache_folder: Path) -> Weights:

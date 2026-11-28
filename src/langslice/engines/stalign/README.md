@@ -2,8 +2,7 @@
 
 A LangSlice engine (`docs/developers/plugins.md` in LangSlice) that offers STalign 2.0
 (Clifton et al. 2023, Nat Commun; JEFworks-Lab main 8a84bf1f, GPL-3.0) to the
-registration agent as three tools. Design: Fable's proposal, adopted by Nash on
-2026-10-18.
+registration agent as two tools.
 
 - `plugin.py`: the adapter (binds the tools its rows of the tool table declare).
 - `settings.py` (constants, options), `declarations.py` (the descriptions and stubs the model sees),
@@ -22,14 +21,7 @@ pure-torch engine on the CPU as on the GPU (`backend_info()` reports `torch`). I
 beyond LangSlice's own dependencies (numpy, torch, matplotlib); `pandas`, `requests` and `pynrrd`
 are imported only by STalign's atlas download and analysis helpers, which LangSlice does not call.
 
-Needs the LangSlice plugin seams of branch `stalign-plugin-seams` (background work for
-plugins, `BUSY`, `FitFrame.applied_map`, `plane.native_to_um`,
-`ctx.frames.angles_from_plane`, the `angles` task).
-
 ## Use
-
-```bash
-```
 
 Its tools are on in every job; `--disabled` switches one off. Its options are the entry of the job's `plugin_config`
 under `langslice.engines.stalign.plugin:tools`.
@@ -45,7 +37,7 @@ which the vendored `_result` adds.
 
 ## The tools
 
-- **`stalign_lddmm`** (write, Nonlinear, background; arguments `sections, section_image, atlas_image, mask, kernel_um, fit, displacement_um, sorting, iterations, view`): STalign's 2-D `LDDMM` per section, one
+- **`stalign_lddmm`** (write, Nonlinear, background; arguments `sections, section_image, extra_images, atlas_image, mask, kernel_um, fit, displacement_um, sorting, iterations, view`): STalign's 2-D `LDDMM` per section, one
   piece of background work each; a write to a section whose fit runs is refused
   (`BUSY`). `kernel_um` is STalign's `a` (500), the width of the kernel that smooths
   the velocity, not a Gaussian sigma on the displacement as `smoothness_um` is elsewhere.
@@ -60,9 +52,8 @@ which the vendored `_result` adds.
   and atlas grids, 10 and 50 um, and the settings STalign chose) as the record's
   `engine.native_parameters`, which the notice also carries. The notice
   gives what was fitted, the displacement summary and flags, and what STalign estimated (the share of tissue its sorting left out), and names the files of STalign's mismatch record (`energy.csv`, `mismatch.png`); the
-  record itself is not sent (Nash: "just a readable file in the job, not something that gets
-  dumped into context automatically"). Pictures: the overlay and the final sorting.
-- **`stalign_plane_search`** (read, Positioning, task `angles`): STalign 2.0's 3-D plane search
+  record itself is not sent: it is a file in the job. Pictures: the overlay and the final sorting.
+- **`stalign_plane_search`** (read, Positioning, task `angles`; arguments `sections, section_image, atlas_image, view`): STalign 2.0's 3-D plane search
   only (`LDDMM_3D_to_slice(niter=0, prefit=True)`: 27 trial planes, the best refined), from the
   section's current placement, against the BrainGlobe volume at 50 um (`../_atlas_average.py`,
   kept in the core's atlas cache). Gives each section's pitch, yaw and position in the stack's
@@ -73,8 +64,9 @@ which the vendored `_result` adds.
   `position_sections`. The full 3-D affine and warp are not run (the warp cannot be stored, and
   dropping it made the plane worse on the one section measured).
 
-Inputs, as `plugin.py`'s module text says: the preprocessed channel scaled slide 0 / tissue 1
-at 10 um, the atlas image at 50 um with the published two-channel recipe, marked damage (with
+Inputs, as `plugin.py`'s module text says: the section image named by `section_image`
+(default `preprocessed`), grey, scaled slide 0 / tissue 1 at 10 um, with each
+`extra_images` image as one more channel, the atlas image at 50 um with the published two-channel recipe, marked damage (with
 the native margin) painted as atlas background, the published prefit recipe values for the
 plane search (sigmas 2, muA 3, muB 0). Sorting defaults are STalign's own (`classic`, sigmaM
 1, sigmaB 2, sigmaA 5); on the sections tried so far they set nothing aside.
@@ -92,4 +84,4 @@ plane search (sigmas 2, muA 3, muB 0). Sorting defaults are STalign's own (`clas
 
 ## Limits (the engine's own)
 
-Takes no section mask (it sorts the section's pixels itself; a named mask is refused `BAD_ARGUMENT`). One image pair (channels are fitted jointly by STalign but the tool gives one). Its final sorting is saved with the deformation. Brightness: slide 0, tissue 1.
+Takes no section mask (it sorts the section's pixels itself; a named mask is refused `BAD_ARGUMENT`). The section image and any `extra_images`, fitted jointly against one atlas image. Its final sorting is saved with the deformation. Brightness: slide 0, tissue 1.
