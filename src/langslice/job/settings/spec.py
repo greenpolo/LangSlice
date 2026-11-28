@@ -36,6 +36,7 @@ from pydantic import (
 )
 
 from langslice.core.atlas.sides import UNSIDED_PLANE, split_side
+from langslice.core.sections.cells import cell_channels
 from langslice.core.space import Plane, as_plane
 from langslice.core.workspace import ImageSettings
 from langslice.job.settings import frozen as freeze
@@ -499,6 +500,18 @@ class Inputs(Strict):
         Any,
         Field(description="The names of the image files' channels, in order (a host's)"),
     ] = None
+    cells: Annotated[
+        Any,
+        Field(
+            description="Cell maps: JSON file or inline list of channels, each "
+            '{"channel": name, "marker": what it marks, and its cells by "files" '
+            '({filename: table or label mask}), "folder" (matched to the sections by '
+            'name) or "table" (one table, rows named by "section_column"); optional '
+            '"columns", "units" (px|um), "pixel_size_um", "transform"}. Each channel '
+            "becomes the section image cells_<channel>"
+        ),
+        Cli(kind="json", metavar="JSON"),
+    ] = None
 
 
 INPUT_KEYS: tuple[str, ...] = tuple(Inputs.model_fields)
@@ -683,6 +696,7 @@ class JobSpec(Strict):
             )
         supplied_angles(held.get("angles"))
         supplied_pixel_sizes(held.get("pixel_size_um"))
+        cell_channels(held.get("cells"))
         return held
 
     @field_validator("disabled", "enabled", mode="after")
@@ -862,6 +876,7 @@ class JobSpec(Strict):
             trace_settings=tuple(nonlinear.items()),
             settings_text=json.dumps(form, sort_keys=True, default=str),
             missing_transform=self.missing_transform(),
+            cell_channels=cell_channels(inputs.get("cells")),
         )
 
     def missing_transform(self) -> str:

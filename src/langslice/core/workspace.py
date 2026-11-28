@@ -19,7 +19,7 @@ import os
 from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from PIL import Image
 
@@ -34,6 +34,9 @@ from langslice.core.sections.reading import (
     read_working_pages,
 )
 from langslice.core.space import Plane, atlas_space_context, slice_axis_ends
+
+if TYPE_CHECKING:
+    from langslice.core.sections.cells import CellChannel
 
 logger = logging.getLogger(__name__)
 
@@ -61,6 +64,7 @@ class ImageSettings:
     trace_settings: tuple[tuple[str, object], ...]
     settings_text: str
     missing_transform: str
+    cell_channels: tuple[CellChannel, ...] = ()
 
 
 @dataclass
@@ -90,6 +94,7 @@ class Workspace:
         default_factory=OrderedDict, repr=False
     )
     image_cache: OrderedDict[tuple[str, str], Any] = field(default_factory=OrderedDict, repr=False)
+    cell_cache: dict[tuple[str, int, int], Any] = field(default_factory=dict, repr=False)
     job_folder: str | None = None
     _atlas: Any = field(default=None, repr=False)
     _range: tuple[float, float] | None = field(default=None, repr=False)

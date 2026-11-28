@@ -47,6 +47,7 @@ from langslice.core.fits import deformation
 from langslice.core.jsonable import JsonObject
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.sections import images as section_images
+from langslice.core.sections.cells import ensure_cell_images
 from langslice.core.sections.discovery import discover_slices
 from langslice.core.space import as_plane
 from langslice.core.stack.section import Section
@@ -319,6 +320,7 @@ class Job:
             if lists.notice is not None:
                 workspace.progress(f"[job] {lists.notice}")
             section_images.ensure_opening(workspace, layout, state)
+            ensure_cell_images(workspace, layout, state)
             job = cls(
                 state,
                 spec,
@@ -385,7 +387,8 @@ class Job:
             undo_file=undo_file,
         )
         job.undo.load()
-        if section_images.ensure_opening(workspace, layout, job.state) or read.upgraded:
+        opened = section_images.ensure_opening(workspace, layout, job.state)
+        if opened + ensure_cell_images(workspace, layout, job.state) or read.upgraded:
             if persist and os.access(layout.folder, os.W_OK):
                 job._write_upgrade_if_writable()
         return job
@@ -419,6 +422,7 @@ class Job:
                 self.state.replace_with(state_from_file(read.fields, self.checkpoints.path))
             self.undo.load()
             made = section_images.ensure_opening(workspace, self.layout, self.state)
+            made += ensure_cell_images(workspace, self.layout, self.state)
             if read is None or read.upgraded or made:
                 self.checkpoints.write()
             else:

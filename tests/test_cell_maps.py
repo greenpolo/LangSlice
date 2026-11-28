@@ -1,0 +1,184 @@
+"""Cell maps: the cells a host segmented, read in each shape, drawn as section images,
+fitted as extra channels and exported with the circularity they carry."""
+
+from __future__ import annotations
+
+import csv
+import json
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import pytest
+from PIL import Image
+
+import langslice
+from langslice.core.sections.cells import (
+    cell_channels,
+    density_plane,
+    mask_centroids,
+    match_files,
+    section_cells,
+)
+from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
+
+CELLS_PER_SECTION = 60
+
+
+def section_size(images: Path, name: str) -> tuple[int, int]:
+    with Image.open(images / name) as image:
+        return image.size
+
+
+def cell_points(images: Path, name: str, seed: int) -> np.ndarray:
+    """Cells spread over the middle of the section, in the file's pixels."""
+    width, height = section_size(images, name)
+    rng = np.random.default_rng(seed)
+    return np.column_stack(
+        [
+            rng.uniform(0.3 * width, 0.7 * width, CELLS_PER_SECTION),
+            rng.uniform(0.3 * height, 0.7 * height, CELLS_PER_SECTION),
+        ]
+    )
+
+
+def write_tables(images: Path) -> Path:
+    folder = images.parent / "cells"
+    folder.mkdir()
+    for seed, name in enumerate(POSITIONS):
+        xy = cell_points(images, name, seed)
+        stem = Path(name).stem
+        pd.DataFrame({"x": xy[:, 0], "y": xy[:, 1]}).to_csv(folder / f"{stem}_nuclei.csv")
+    return folder
+
+
+def test_the_shape_of_inputs_cells_is_checked_where_it_enters() -> None:
+    channels = cell_channels(
+        [{"channel": "TH", "marker": "TH: dopamine", "folder": "cells", "units": "um"}]
+    )
+    assert channels[0].image_name == "cells_TH"
+    assert channels[0].words() == "TH (TH: dopamine)"
+    with pytest.raises(ValueError, match="one of files, folder or table"):
+        cell_channels([{"channel": "TH"}])
+    with pytest.raises(ValueError, match="twice"):
+        cell_channels([{"channel": "a", "folder": "x"}, {"channel": "a", "folder": "y"}])
+    with pytest.raises(ValueError, match="unknown key"):
+        cell_channels([{"channel": "a", "folder": "x", "colour": "red"}])
+    with pytest.raises(ValueError, match="letters, digits"):
+        cell_channels([{"channel": "a b", "folder": "x"}])
+    with pytest.raises(ValueError, match="matrix"):
+        cell_channels([{"channel": "a", "folder": "x", "transform": [[1, 2]]}])
+
+
+def test_cell_files_are_matched_to_sections_by_their_leading_words() -> None:
+    sections = ["co1_slice3_dapi.tif", "co1_slice35_dapi.tif", "s0.png"]
+    matched = match_files(
+        ["co1_slice35_cells.csv.gz", "co1_slice3_cells.csv", "s0.csv", "other.csv"], sections
+    )
+    assert matched == {
+        "co1_slice35_dapi.tif": "co1_slice35_cells.csv.gz",
+        "co1_slice3_dapi.tif": "co1_slice3_cells.csv",
+        "s0.png": "s0.csv",
+    }
+    with pytest.raises(ValueError, match="two cell files"):
+        match_files(["s0_a.csv", "s0_b.csv"], ["s0.png"])
+
+
+def test_a_label_mask_gives_one_cell_per_label_at_its_centroid() -> None:
+    labels = np.zeros((20, 30), np.uint16)
+    labels[2:5, 3:6] = 7
+    labels[10:12, 20:24] = 9
+    xy, ids = mask_centroids(labels)
+    assert ids.tolist() == [7, 9]
+    np.testing.assert_allclose(xy, [[4.0, 3.0], [21.5, 10.5]])
+
+
+def test_a_density_image_is_brightest_where_the_cells_are() -> None:
+    from langslice.core.sections.cells import CellChannel, SectionCells
+
+    xy = np.array([[50.0, 40.0]] * 5 + [[150.0, 120.0]])
+    cells = SectionCells(CellChannel("n", folder="x"), "s", (), xy, np.arange(6))
+    plane = density_plane(cells, (100, 80), 2.0, 1.0)
+    assert plane.shape == (80, 100)
+    assert plane[20, 25] == plane.max()
+    assert 0 < plane[60, 75] < plane[20, 25]
+    assert plane[0, 99] == 0
+
+
+def test_every_file_shape_reads_to_the_same_pixels(images: Path) -> None:
+    name = "s1.png"
+    xy = cell_points(images, name, 1)
+    root = images.parent
+    um = xy * PIXEL_SIZE_UM
+    pd.DataFrame({"x_centroid": um[:, 0], "y_centroid": um[:, 1]}).to_parquet(
+        root / "xenium.parquet"
+    )
+    mosaic_um = PIXEL_SIZE_UM / 2.0
+    centre_um = (xy * 2.0 - 3.0) * mosaic_um
+    pd.DataFrame({"center_x": centre_um[:, 0], "center_y": centre_um[:, 1]}).to_csv(
+        root / "merscope.csv"
+    )
+    with (root / "micron_to_mosaic_pixel.csv").open("w", newline="") as handle:
+        rows = [[1 / mosaic_um, 0, 3.0], [0, 1 / mosaic_um, 3.0], [0, 0, 1]]
+        csv.writer(handle, delimiter=" ").writerows(rows)
+    stack = pd.DataFrame(
+        {"slice": ["s0", "s1", "s1"], "px_x": [1.0, *xy[:2, 0]], "px_y": [1.0, *xy[:2, 1]]}
+    )
+    stack.to_csv(root / "stack.csv", index=False)
+    width, height = section_size(images, name)
+    labels = np.zeros((height * 2, width * 2), np.uint16)
+    for index, (x, y) in enumerate(xy[:5]):
+        col, row = round(x * 2), round(y * 2)
+        labels[row : row + 2, col : col + 2] = index + 1
+    np.save(root / "mask.npy", labels)
+    entries = [
+        {"channel": "xenium", "files": {name: "../xenium.parquet"}},
+        {
+            "channel": "merscope",
+            "files": {name: "../merscope.csv"},
+            "transform": "../micron_to_mosaic_pixel.csv",
+            "pixel_size_um": mosaic_um,
+        },
+        {"channel": "stack", "table": "../stack.csv", "section_column": "slice"},
+        {"channel": "mask", "files": {name: "../mask.npy"}},
+    ]
+    with langslice.create_job(
+        images,
+        positions=POSITIONS,
+        pixel_size_um=PIXEL_SIZE_UM,
+        preprocess="none",
+        tasks=["transform"],
+        inputs={"cells": entries},
+    ) as job:
+        ws = job.job.workspace
+        ids = list(POSITIONS)
+        channels = {channel.name: channel for channel in ws.settings.cell_channels}
+        xenium = section_cells(ws, channels["xenium"], name, ids)
+        merscope = section_cells(ws, channels["merscope"], name, ids)
+        stacked = section_cells(ws, channels["stack"], name, ids)
+        mask = section_cells(ws, channels["mask"], name, ids)
+    assert xenium is not None and merscope is not None and stacked is not None
+    assert mask is not None
+    np.testing.assert_allclose(xenium.xy_px, xy, atol=1e-6)
+    np.testing.assert_allclose(merscope.xy_px, xy, atol=1e-6)
+    np.testing.assert_allclose(stacked.xy_px, xy[:2], atol=1e-6)
+    np.testing.assert_allclose(mask.xy_px, xy[:5] + 0.25, atol=0.6)
+
+
+def test_each_channel_is_a_section_image_the_job_lists(images: Path) -> None:
+    folder = write_tables(images)
+    entries = [{"channel": "nuclei", "marker": "DAPI: every nucleus", "folder": str(folder)}]
+    with langslice.create_job(
+        images,
+        positions=POSITIONS,
+        pixel_size_um=PIXEL_SIZE_UM,
+        preprocess="none",
+        tasks=["transform"],
+        inputs={"cells": entries},
+    ) as job:
+        status = job.status()
+        looked = job.look(mode="section", sections=["s0.png"], images=["cells_nuclei"])
+    assert looked["status"] == "ok", looked
+    text = json.dumps(status)
+    assert "cells_nuclei" in text
+    assert "DAPI: every nucleus" in text

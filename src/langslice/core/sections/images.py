@@ -92,7 +92,7 @@ IMAGE_CACHE_SIZE = 64
 Look = dict[str, Any] | None
 
 
-class _Layout(Protocol):
+class ImageLayout(Protocol):
     """The part of the job's layout an image file needs (``job.layout.JobLayout``)."""
 
     folder: Path
@@ -284,7 +284,7 @@ def _read_png(path: Path) -> np.ndarray:
         return np.asarray(opened.convert("L"), dtype=np.uint8)
 
 
-def _file_for(layout: _Layout, section_id: str, name: str, digest: str) -> tuple[Path, bool]:
+def _file_for(layout: ImageLayout, section_id: str, name: str, digest: str) -> tuple[Path, bool]:
     """Where *name* with pixels of *digest* goes: an existing file of the name
     holding those pixels (True: nothing to write), else the next free one."""
     folder = layout.images_dir(section_id)
@@ -302,7 +302,7 @@ def _file_for(layout: _Layout, section_id: str, name: str, digest: str) -> tuple
 
 
 def write_file(
-    layout: _Layout,
+    layout: ImageLayout,
     section_id: str,
     name: str,
     array: np.ndarray,
@@ -334,7 +334,7 @@ def write_file(
 
 
 def write_image(
-    layout: _Layout,
+    layout: ImageLayout,
     section: Section,
     name: str,
     array: np.ndarray,
@@ -642,14 +642,14 @@ def make(
     }
 
 
-def opening_entry(ws: Workspace, layout: _Layout, section_id: str) -> ImageRef:
+def opening_entry(ws: Workspace, layout: ImageLayout, section_id: str) -> ImageRef:
     """The opening ``preprocessed`` image of one section, written: its entry."""
     array = np.asarray(opening_render(ws, section_id), dtype=np.uint8)
     source = opening_source(ws.settings)
     return write_file(layout, section_id, PREPROCESSED, array, source)
 
 
-def ensure_opening(ws: Workspace, layout: _Layout, state: Stack) -> list[str]:
+def ensure_opening(ws: Workspace, layout: ImageLayout, state: Stack) -> list[str]:
     """Give every section of *state* without a ``preprocessed`` entry its opening
     image (in place, outside undo); the sections given one. A section whose
     file cannot be read is left without (logged): its pictures say so."""
@@ -689,6 +689,8 @@ def describe_source(
         return compact_recipe(source["recipe"])
     if "script" in source:
         return {"script": str(source["script"])}
+    if "cells" in source:
+        return dict(source["cells"])
     if source.get("opening") == "adaptive":
         return {**compact_recipe(OPENING_RECIPE), "made": "when the job opened"}
     return {"opening": opening_words(source), "made": "when the job opened"}
@@ -737,6 +739,7 @@ __all__ = [
     "AUTO",
     "DEFAULT_CLAHE_CLIP",
     "DEFAULT_CLAHE_TILES",
+    "ImageLayout",
     "ImageView",
     "Look",
     "MADE",
