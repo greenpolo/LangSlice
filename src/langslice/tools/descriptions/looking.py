@@ -463,23 +463,26 @@ each raw channel weighted by how much of the tissue it lights.""",
             """\
 The user's cell channels to make the image from and their weights,
 by channel name: {"nuclei": 1}, {"nuclei": 1, "TH": 2}. Instead of
-weights; takes no n4. CLAHE turns a density into speckle; clahe_clip 0
-keeps it smooth. Empty: the image is made from section images.""",
+weights; takes no n4. Empty: the image is made from section
+images.""",
         ),
         "cell_kernel_um": Argument(
             float,
             DENSITY.blur_um,
             """\
 With cells: the standard deviation of the Gaussian drawn around each
-cell, in micrometres, 2 to 1000. Near the cell spacing shows single
-cell layers; wider shows where cells are dense.""",
+cell, in micrometres, 2 to 1000. The default 60 is STalign's own
+(its rasterize at its defaults); near the cell spacing shows single
+cell layers, wider shows only where cells are dense.""",
         ),
         "clahe_clip": Argument(
-            float,
-            images.DEFAULT_CLAHE_CLIP,
+            float | None,
+            None,
             """\
 Local contrast enhancement (CLAHE) clip limit, 0 (none) to
-40.""",
+40. Default 4 for an image made from section images, none for one
+made from cells (a density is smooth already; CLAHE makes it
+speckle).""",
         ),
         "clahe_tiles": Argument(
             int,

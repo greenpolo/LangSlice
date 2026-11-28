@@ -98,7 +98,7 @@ def test_a_density_image_is_brightest_where_the_cells_are() -> None:
 
     xy = np.array([[50.0, 40.0]] * 5 + [[150.0, 120.0]])
     cells = SectionCells(CellChannel("n", folder="x"), "s", (), xy, np.arange(6))
-    plane = density_plane(cells, (100, 80), 2.0, 1.0)
+    plane = density_plane(cells, (100, 80), 2.0, 1.0, kernel_um=20.0)
     assert plane.shape == (80, 100)
     assert plane[20, 25] == plane.max()
     assert 0 < plane[60, 75] < plane[20, 25]
@@ -183,6 +183,7 @@ def made_from_cells(job: langslice.JobHandle, name: str = "density") -> None:
     assert made["status"] == "ok", made
     assert made["recipe"]["cells"] == {"nuclei": 1.0}
     assert made["recipe"]["cell_kernel_um"] == 30.0
+    assert "clahe_clip" not in made["recipe"] or not made["recipe"]["clahe_clip"]
 
 
 def test_make_image_draws_cell_maps_as_a_named_image(images: Path) -> None:

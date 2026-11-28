@@ -90,18 +90,20 @@ NAME_SEPARATORS = re.compile(r"[_\-. ]+")
 
 @dataclass(frozen=True)
 class CellDensity:
-    """How a channel's cells become its section image.
+    """How a channel's cells become a density image.
 
     Each cell adds a unit Gaussian of standard deviation ``blur_um`` (or, on a
     section with no pixel size, ``blur_working_px`` working pixels) centred
     on the cell; the sum is divided by its ``top_percentile`` over the pixels
-    that hold any density and written as 8 bits, so the densest few pixels
-    saturate and a sparse marker still fills the range.
+    that hold any density and written as 8 bits. The default kernel is
+    STalign's own: ``rasterize`` at its default ``blur`` 1 on its 30 um
+    tutorial grid draws a Gaussian of standard deviation 2 x 1 x 30 = 60 um,
+    so an image made from cells at the defaults is the image STalign fits.
     """
 
-    blur_um: float = 20.0
+    blur_um: float = 60.0
     blur_working_px: float = 2.0
-    top_percentile: float = 99.5
+    top_percentile: float = 99.9
     floor: float = 1e-6
 
 

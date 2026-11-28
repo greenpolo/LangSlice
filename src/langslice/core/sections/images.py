@@ -90,6 +90,7 @@ PNG_COMPRESS_LEVEL = 3
 OPENING_THREADS = 8
 IMAGE_CACHE_SIZE = 64
 MIN_CELL_KERNEL_UM, MAX_CELL_KERNEL_UM = 2.0, 1000.0
+CELL_CLAHE_CLIP = 0.0
 
 Look = dict[str, Any] | None
 
@@ -107,7 +108,7 @@ class ImageLayout(Protocol):
 def validate_recipe(
     *,
     weights: Mapping[str, float] | str | None = None,
-    clahe_clip: float = DEFAULT_CLAHE_CLIP,
+    clahe_clip: float | None = None,
     clahe_tiles: int = DEFAULT_CLAHE_TILES,
     n4: bool = False,
     contrast: Iterable[float] | None = None,
@@ -124,7 +125,9 @@ def validate_recipe(
     (:mod:`langslice.core.sections.cells`): each channel's density, a Gaussian
     of *cell_kernel_um* around each cell, is one source; it takes no image
     *weights* and no *n4*, and is stored with its ``cells`` and
-    ``cell_kernel_um`` (a recipe without cells stores neither). *contrast*
+    ``cell_kernel_um`` (a recipe without cells stores neither). *clahe_clip*
+    None is the source's default: 4 for section images, none for cells (a cell
+    density is smooth already, and CLAHE turns it into speckle). *contrast*
     ``[lo, hi]`` (fractions 0 to 1 of the blended image) and *gamma* (1 or 0
     linear) and *invert* run after the blend.
     """
@@ -141,7 +144,11 @@ def validate_recipe(
         if sum(held.values()) <= 0:
             raise ValueError("at least one weight must be above zero")
     try:
-        clip = float(clahe_clip)
+        clip = float(
+            clahe_clip
+            if clahe_clip is not None
+            else (CELL_CLAHE_CLIP if cells else DEFAULT_CLAHE_CLIP)
+        )
         tiles = int(clahe_tiles)
     except (TypeError, ValueError):
         raise ValueError("clahe_clip must be a number and clahe_tiles an integer") from None

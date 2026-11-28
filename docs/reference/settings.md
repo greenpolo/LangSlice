@@ -171,8 +171,10 @@ scaled to the section file's.
 Nothing is drawn from the cells when the job opens. The agent (or a script)
 makes a section image from them with [`make_image`](tools.md#make_image)'s
 `cells` (`{channel: weight}`) and `cell_kernel_um`: each channel's density, a
-Gaussian of that width around each cell on the working copy, scaled so its
-top 0.5% saturates, then weighted and blended as images are. The image has
+Gaussian of that width around each cell on the working copy (default 60 um,
+STalign's own `rasterize` kernel), scaled so its top 0.1% saturates, then
+weighted and blended as images are (no CLAHE by default). At the defaults
+the image is the one STalign makes from the same cells. The image has
 the name the call gives it; `look` draws it and the fits read it by that name
 (`section_image` of `stalign_lddmm`, `emlddmm_stack`, `spomialign` and the
 native fits, or one of `extra_images` of `stalign_lddmm` and

@@ -53,7 +53,7 @@ class ImageRecipe:
     """
 
     weights: Mapping[str, float] = field(default_factory=dict[str, float])
-    clahe_clip: float = images.DEFAULT_CLAHE_CLIP
+    clahe_clip: float | None = None
     clahe_tiles: int = images.DEFAULT_CLAHE_TILES
     n4: bool = False
     contrast: Sequence[float] = ()
@@ -157,7 +157,7 @@ def make_image_tool(
     name: str,
     sections: list[str],
     weights: dict[str, float],
-    clahe_clip: float,
+    clahe_clip: float | None,
     clahe_tiles: int,
     n4: bool,
     contrast: list[float],

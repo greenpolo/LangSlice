@@ -355,8 +355,8 @@ read, in gray.
 | `sections` | every section | Sections to make it for. |
 | `weights` | each raw channel by how much tissue it lights | The images to blend and their weights, by name: `{"dapi": 1, "gfp": 0.3}`. |
 | `cells` | none | The job's cell channels ([cell maps](settings.md#cell-maps)) to make the image from instead, and their weights: `{"nuclei": 1, "TH": 2}`. Takes no `weights` and no `n4`; a section a channel has no file for is refused (name the sections that have one). |
-| `cell_kernel_um` | 20 | With `cells`: the Gaussian's standard deviation around each cell, 2 to 1000 um. |
-| `clahe_clip` | 4 | Local contrast enhancement (CLAHE) clip limit, 0 (none) to 40. |
+| `cell_kernel_um` | 60 | With `cells`: the Gaussian's standard deviation around each cell, 2 to 1000 um. 60 is STalign's own (its `rasterize` at its defaults: 2 x `blur` 1 x `dx` 30 um), so the default image is the one STalign fits. |
+| `clahe_clip` | 4; none with `cells` | Local contrast enhancement (CLAHE) clip limit, 0 (none) to 40. An image made from cells takes none by default: a density is smooth already, and CLAHE turns it into speckle. |
 | `clahe_tiles` | 8 | CLAHE tiles per side, 1 to 32. |
 | `n4` | false | Correct uneven illumination (N4). |
 | `contrast` | none | `[low, high]`, fractions of the blended image's range, stretched to the full range. |
