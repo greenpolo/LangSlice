@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import json
 import math
+from collections.abc import Sequence
 from typing import Annotated, Any, Literal, cast, get_args
 
 from pydantic import (
@@ -531,6 +532,30 @@ _START_OFF = (
 )
 
 
+def _given_names(value: object) -> list[str] | None:
+    """The names of a given list setting, stripped; None when it is no list
+    of strings (the field check then refuses it)."""
+    if not isinstance(value, (list, tuple)):
+        return None
+    items = cast("Sequence[object]", value)
+    if not all(isinstance(item, str) for item in items):
+        return None
+    return [str(item).strip() for item in items]
+
+
+def _traced(value: object) -> bool | None:
+    """Whether a given ``nonlinear`` setting names an image model; None when
+    it cannot be read (the field check then refuses it)."""
+    if value is None:
+        return NonlinearSpec().uses_image_model
+    if isinstance(value, NonlinearSpec):
+        return value.uses_image_model
+    try:
+        return NonlinearSpec.model_validate(value).uses_image_model
+    except ValidationError:
+        return None
+
+
 class JobSpec(Strict):
     """One whole ``langslice linear`` run, host-agnostic."""
 
@@ -726,34 +751,41 @@ class JobSpec(Strict):
     def _frozen_clean(cls, value: Any) -> dict[str, list[str]]:
         return freeze.clean(value)
 
+    @model_validator(mode="before")
+    @classmethod
+    def _settled_tool_lists(cls, data: Any) -> Any:
+        """Settle ``plugins`` and ``enabled`` from what was given, before the
+        fields are validated, so ``JobSpec(...)`` and ``model_validate`` give
+        the same job: an engine named in ``plugins`` leaves it and switches on
+        that engine's tools that start off (unless ``disabled`` names them),
+        and an image model in ``nonlinear`` switches on ``trace_borders``.
+        Input that is not a mapping of lists is left to the field checks."""
+        if not isinstance(data, dict):
+            return data
+        held = cast("dict[str, Any]", data)
+        plugins = _given_names(held.get("plugins", []))
+        enabled = _given_names(held.get("enabled", []))
+        disabled = _given_names(held.get("disabled", []))
+        traced = _traced(held.get("nonlinear"))
+        if plugins is None or enabled is None or disabled is None or traced is None:
+            return data
+        named = [ref for ref in plugins if ref in tool_table.ENGINES]
+        enabled.extend(
+            tool.name
+            for tool in tool_table.TOOLS.values()
+            if tool.default_off and tool.engine in named and tool.name not in disabled
+        )
+        if traced and "trace_borders" not in disabled:
+            enabled.append("trace_borders")
+        settled = {**held, "enabled": list(dict.fromkeys(enabled))}
+        if named:
+            settled["plugins"] = [ref for ref in plugins if ref not in named]
+        return settled
+
     @model_validator(mode="after")
     def _settled(self) -> JobSpec:
         supplied_damaged_regions(self.inputs.get("damaged_regions"), self.plane)
-        plugins = list(self.plugins)
-        enabled = list(self.enabled)
-        named = [ref for ref in plugins if ref in tool_table.ENGINES]
-        if named:
-            plugins = [ref for ref in plugins if ref not in named]
-            enabled = list(
-                dict.fromkeys(
-                    [
-                        *enabled,
-                        *(
-                            tool.name
-                            for tool in tool_table.TOOLS.values()
-                            if tool.default_off
-                            and tool.engine in named
-                            and tool.name not in self.disabled
-                        ),
-                    ]
-                )
-            )
-        if (
-            self.nonlinear.uses_image_model
-            and "trace_borders" not in self.disabled
-            and "trace_borders" not in enabled
-        ):
-            enabled.append("trace_borders")
+        plugins, enabled = self.plugins, self.enabled
         reason = tool_table.check_enabled(enabled)
         if reason is not None:
             raise ValueError(reason)
@@ -768,13 +800,12 @@ class JobSpec(Strict):
                 "job and no engine of LangSlice "
                 f"({', '.join(tool_table.ENGINES)})"
             )
-        settled = self.model_copy(update={"plugins": plugins, "enabled": enabled})
         if plugins:
-            tool_table.tools_for(settled)
-        supplied = settled.inputs.get("positions") or {}
+            tool_table.tools_for(self)
+        supplied = self.inputs.get("positions") or {}
         unsupplied = sorted(
             name
-            for name, held in settled.frozen.items()
+            for name, held in self.frozen.items()
             if name != freeze.EVERY and "position" in held and name not in supplied
         )
         if unsupplied:
@@ -782,10 +813,10 @@ class JobSpec(Strict):
                 f"frozen: the position of {unsupplied} is frozen, and a position has no "
                 "default: supply it in inputs.positions"
             )
-        reason = tool_table.refusal(settled)
+        reason = tool_table.refusal(self)
         if reason is not None:
             raise ValueError(reason)
-        return settled
+        return self
 
     @model_serializer(mode="wrap")
     def _compact(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
