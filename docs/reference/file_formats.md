@@ -382,14 +382,15 @@ Not part of the state: no undo step takes a comment back and no tool writes
 one.
 
 ```json
-{"comments": [{"id": "1", "section": "s012.png", "box": [0.55, 0.25, 0.8, 0.5],
+{"last_id": 1,
+ "comments": [{"id": "1", "section": "s012.png", "box": [0.55, 0.25, 0.8, 0.5],
                "text": "Hippocampus sits too far up here",
                "at": "2026-11-16T18:41:32+00:00", "key": "98f7f1bbbdd8eee6"}]}
 ```
 
 | Field | Meaning |
 |---|---|
-| `id` | the comment's number, as text: one more than the highest number the file holds |
+| `id` | the comment's number, as text: one more than `last_id`, the last number the file handed out, so a deleted comment's number never comes back |
 | `section` | the section's filename |
 | `box` | `[x0, y0, x1, y1]`, fractions of the section's overlay picture without its caption band (`look` mode `overlay`; mode `section` for a section with no position), left to right and top to bottom |
 | `text` | the person's words, runs of whitespace made single spaces, cut at 500 characters |

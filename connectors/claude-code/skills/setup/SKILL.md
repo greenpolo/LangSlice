@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Set up LangSlice in Claude Code once the LangSlice plugin is installed: find the langslice program, put its folder on PATH so the app can start LangSlice's MCP server, and let LangSlice's tools run without asking. Use when the user asks to set up LangSlice or connect LangSlice, or when LangSlice's tools are missing or its server failed to start.
+description: Set up LangSlice in Claude Code once the LangSlice plugin is installed: find the langslice program (on PATH, in conda or in a uv venv), put its folder on PATH so the app can start LangSlice's MCP server, and let LangSlice's tools run without asking. Use when the user asks to set up LangSlice or connect LangSlice, or when LangSlice's tools are missing or its server failed to start.
 ---
 
 # Set up LangSlice in Claude Code
@@ -29,6 +29,12 @@ are outside the project folder: ask the user to approve each write.
     installer's window puts a per-user install; letter case does not
     matter), `%LOCALAPPDATA%` and `%ProgramData%`; and under the folder
     `conda info --base` prints.
+- If that finds nothing either, look for a uv virtual environment
+  (`.venv`): `.venv/bin/langslice` (Windows `.venv\Scripts\langslice.exe`)
+  in the folder that holds LangSlice's source (such as `~/LangSlice`; ask the
+  user where it is when it is not there) and in the current folder, and
+  `~/.local/bin/langslice` (Windows `%USERPROFILE%\.local\bin\langslice.exe`,
+  where `uv tool install` puts it).
 - If none exists, tell the user to finish LangSlice's install first
   (https://langslice.readthedocs.io/en/latest/getting-started/install.html)
   and stop.

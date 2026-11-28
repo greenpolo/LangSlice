@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Set up LangSlice in Codex once the LangSlice plugin is installed: find the langslice program, put its folder on PATH, copy LangSlice's two registration agents and its command rules into Codex's folder, and add LangSlice's MCP server to Codex's config.toml. Use when the user asks to set up LangSlice, connect LangSlice, or install LangSlice's agents.
+description: Set up LangSlice in Codex once the LangSlice plugin is installed: find the langslice program (on PATH, in conda or in a uv venv), put its folder on PATH, copy LangSlice's two registration agents and its command rules into Codex's folder, and add LangSlice's MCP server to Codex's config.toml. Use when the user asks to set up LangSlice, connect LangSlice, or install LangSlice's agents.
 ---
 
 # Set up LangSlice in Codex
@@ -30,6 +30,12 @@ sandbox refuses a write.
     installer's window puts a per-user install; letter case does not
     matter), `%LOCALAPPDATA%` and `%ProgramData%`; and under the folder
     `conda info --base` prints.
+- If that finds nothing either, look for a uv virtual environment
+  (`.venv`): `.venv/bin/langslice` (Windows `.venv\Scripts\langslice.exe`)
+  in the folder that holds LangSlice's source (such as `~/LangSlice`; ask the
+  user where it is when it is not there) and in the current folder, and
+  `~/.local/bin/langslice` (Windows `%USERPROFILE%\.local\bin\langslice.exe`,
+  where `uv tool install` puts it).
 - If none exists, tell the user to finish LangSlice's install first
   (https://langslice.readthedocs.io/en/latest/getting-started/install.html)
   and stop.
