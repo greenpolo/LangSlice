@@ -130,6 +130,7 @@ own flag:
 | `damaged_regions` | `--damaged-regions JSON` | `{filename: [region, ...]}`: the section's damage marks, which every fit leaves out, as `mark_damage` takes them: atlas acronyms or ids, each optionally one side of the section as it is shown (`"CTX:left"`, `"root:right"`). Checked when the job opens: an unknown region, an unknown side, a side on a sagittal job, or a side the section's placement does not have is refused. |
 | `pixel_size_um` | `--pixel-size-um UM or JSON` | Micrometres per pixel: one number for every file, or `{filename: um}`; a file the mapping does not name reads its own TIFF or OME tags. |
 | `channel_names` | (hosts only) | One name per page of a multi-page image. |
+| `cells` | `--cells JSON` | Cell maps: the cells a segmentation found, `[{channel, ...}, ...]`, one entry per channel (see [cell maps](#cell-maps)). |
 
 Flags marked JSON take inline JSON or the path of a JSON file. Any other key is
 refused. What is supplied is a starting point: the agent may change it unless
@@ -141,6 +142,44 @@ VisuAlign JSON or XML, DeepSlice CSV, JSON or XML, or a LangSlice
 `registration.json`. It cannot be combined with those keys or with
 `--transform-angles`. VisuAlign markers are not imported. See
 [importing a registration](file_formats.md#importing-a-registration).
+
+### Cell maps
+
+Each entry of `inputs.cells` is one channel of cells:
+
+| Key | Content |
+|---|---|
+| `channel` | The channel's name (1-26 letters, digits, `_` or `-`); its section image is `cells_<channel>`. |
+| `marker` | Optional: what the channel marks, in your words (`"TH: dopamine neurons"`); the agent is told it. |
+| `files` | `{filename: file}`: each section's file. |
+| `folder` | A folder of files, each matched to the section image whose name shares its leading words (split at `_`, `-`, `.` and spaces), all of them or all but the section's last (`s01_dapi.tif` and `s01_cells.csv`). |
+| `table` | One table for every section; `section_column` names the column that says which section a row is on, and `sections` (`{filename: value}`) maps a section to its value there (a section it does not name is matched by name). |
+| `columns` | Optional `[x column, y column]`; default the first pair the table has of `x`/`y`, `x_centroid`/`y_centroid` (Xenium, micrometres), `center_x`/`center_y` (MERSCOPE, micrometres) and `px_x`/`px_y`. |
+| `units` | `px` or `um`; default the coordinate columns' own (`px` for `x`/`y`). |
+| `pixel_size_um` | Micrometres per pixel of the image the coordinates were measured on, when it is not the section image. |
+| `transform` | A 2x3 or 3x3 affine (or a file holding one, such as MERSCOPE's `micron_to_mosaic_pixel.csv`) taking the coordinates to the pixels of the image they were measured on. |
+
+Exactly one of `files`, `folder` and `table`. Paths are relative to the image
+folder. A file is a table (`.csv`, `.tsv`, `.csv.gz`, `.tsv.gz`, `.parquet`;
+one row per cell) or a label mask (`.tif`, `.tiff`, `.png`, `.npy`; an integer
+image, 0 the background, each label's centroid one cell; a mask whose size
+differs from the section file's, with no `pixel_size_um`, is scaled by the
+ratio of the widths). Coordinates go through `transform`, then micrometres are
+divided by the section file's pixel size, then pixels of `pixel_size_um` are
+scaled to the section file's.
+
+When the job opens, each channel becomes the made section image
+`cells_<channel>` of every section it has cells on: the cells' density (a
+Gaussian of 20 um around each cell on the working copy, scaled so the top
+0.5% saturates), which `look` draws, `make_image` blends and the fits read
+like any section image. `stalign_lddmm` and `emlddmm_stack` fit one beside
+the section image with `extra_images`. `export_maps` writes every cell with
+its atlas position and region (`cells_ccf.csv`,
+[file formats](file_formats.md#per-section-maps-sectionsname)) and marks a
+channel that a fit of the section's current registration read: those cells
+pulled the borders onto themselves, so counting them by region is circular.
+A channel whose file for a section cannot be read leaves that section
+without its image (logged).
 
 Supply `pixel_size_um` when the image files carry no pixel size in their
 TIFF or OME tags. Without one, a section's scale comes from its width mapped

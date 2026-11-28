@@ -684,7 +684,10 @@ or not: each placed section's coordinate and label maps (in
 and each traced section's image-model reply. Arguments: `sections` (default
 every section) and `full_resolution` (default false: the working copy's grid;
 true: the image file's own pixels). Changes no registration. Offered on the
-agent CLI and in the library only. See
+agent CLI and in the library only. A job with cell maps also gets each
+section's `cells_ccf.csv`; the reply's `circular` lists the sections whose
+registration was fitted on a channel's cells (with `circular_note`), and
+`cells_skipped` the channels whose file could not be read. See
 [file formats](file_formats.md#per-section-maps-sectionsname).
 
 **Switch off:** `export_maps`.

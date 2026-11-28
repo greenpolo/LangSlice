@@ -416,24 +416,18 @@ def native_points(
 def native_to_atlas(
     frame: SectionFrame, nx: np.ndarray, ny: np.ndarray
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Native atlas-plane points ``(x, y)`` as atlas micrometres ``(..., 3)`` (NaN outside the
-    atlas volume) and atlas ids (nearest neighbour on the native plane, 0 outside), as the
-    maps and the pictures' labels layer give them."""
+    """Native atlas-plane points ``(x, y)`` (arrays of any one shape) as atlas micrometres
+    ``(*shape, 3)`` (NaN outside the atlas volume) and atlas ids ``shape`` (nearest neighbour
+    on the native plane, 0 outside), as the maps, the pictures' labels layer and a script's
+    ``to_atlas_um`` give them."""
     from langslice.core.fits.deformable.geometry import sample_native
 
-    shape = np.asarray(frame.atlas["shape"], dtype=np.float64)
-    index = (
-        frame.native_to_index[:, 0:1, None] * ny[None]
-        + frame.native_to_index[:, 1:2, None] * nx[None]
-        + frame.native_to_index[:, 2:3, None]
-    )
-    inside = np.all((index >= -0.5) & (index < shape[:, None, None] - 0.5), axis=0)
-    um = (
-        frame.native_to_um[:, 0:1, None] * ny[None]
-        + frame.native_to_um[:, 1:2, None] * nx[None]
-        + frame.native_to_um[:, 2:3, None]
-    )
-    block = np.moveaxis(um, 0, -1).astype(np.float32)
+    homogeneous = np.stack([ny, nx, np.ones_like(nx)])
+    index = np.tensordot(frame.native_to_index, homogeneous, axes=1)
+    shape = np.asarray(frame.atlas["shape"], dtype=np.float64).reshape(-1, *([1] * nx.ndim))
+    inside = np.all((index >= -0.5) & (index < shape - 0.5), axis=0)
+    um = np.tensordot(frame.native_to_um, homogeneous, axes=1)
+    block = np.moveaxis(um, 0, -1)
     block[~inside] = np.nan
     ids = sample_native(frame.annotation, np.stack([nx, ny], axis=-1)).astype(np.uint32)
     ids[~inside] = 0
@@ -448,7 +442,7 @@ def atlas_points(
     section's placement and its applied deformation, exactly as the maps place a pixel."""
     count = int(np.size(x))
     if count == 0:
-        return np.zeros((0, 3), np.float32), np.zeros(0, np.uint32)
+        return np.zeros((0, 3)), np.zeros(0, np.uint32)
     rows_x = point_rows(np.asarray(x, np.float64))
     rows_y = point_rows(np.asarray(y, np.float64))
     nx, ny = native_points(frame, warp, rows_x, rows_y)
