@@ -16,6 +16,7 @@ import langslice
 from langslice.core.sections.cells import (
     cell_channels,
     density_plane,
+    fitting_channels,
     mask_centroids,
     match_files,
     section_cells,
@@ -182,3 +183,59 @@ def test_each_channel_is_a_section_image_the_job_lists(images: Path) -> None:
     text = json.dumps(status)
     assert "cells_nuclei" in text
     assert "DAPI: every nucleus" in text
+
+
+def open_with_cells(images: Path, **settings: object) -> langslice.JobHandle:
+    folder = write_tables(images)
+    entries = [{"channel": "nuclei", "marker": "DAPI: every nucleus", "folder": str(folder)}]
+    return langslice.create_job(
+        images,
+        positions=POSITIONS,
+        pixel_size_um=PIXEL_SIZE_UM,
+        preprocess="none",
+        inputs={"cells": entries},
+        **settings,
+    )
+
+
+def test_stalign_fits_a_cell_density_as_a_further_channel(images: Path) -> None:
+    with open_with_cells(images, tasks=["transform", "nonlinear"]) as job:
+        fitted = job.elastix_affine(sections=["s1.png"])
+        assert fitted["status"] == "ok", fitted
+        started = job.stalign_lddmm(
+            sections=["s1.png"], extra_images=["cells_nuclei"], iterations=20, view=False
+        )
+        assert started["status"] == "ok", started
+        row = started["result"]["rows"][0] if "result" in started else started["rows"][0]
+        assert [held["name"] for held in row["inputs"]["extra_images"]] == ["cells_nuclei"]
+        landed = job.wait()
+        assert landed["status"] == "ok", landed
+        section = job.job.state.by_id("s1.png")
+        assert section is not None
+        assert fitting_channels(section, job.job.workspace.settings.cell_channels) == ["nuclei"]
+        refused = job.stalign_lddmm(
+            sections=["s1.png"], section_image="cells_nuclei", extra_images=["cells_nuclei"]
+        )
+        assert refused["status"] == "error", refused
+
+
+def test_emlddmm_fits_a_cell_density_as_a_further_channel(images: Path) -> None:
+    with open_with_cells(images, tasks=["transform", "nonlinear"]) as job:
+        fitted = job.elastix_affine(sections=list(POSITIONS))
+        assert fitted["status"] == "ok", fitted
+        started = job.emlddmm_stack(
+            sections=list(POSITIONS),
+            slot_um=50.0,
+            extra_images=["cells_nuclei"],
+            fit="transform",
+            iterations=4,
+            view=False,
+        )
+        assert started["status"] == "ok", started
+        landed = job.wait()
+        assert landed["status"] == "ok", landed
+        channels = job.job.workspace.settings.cell_channels
+        for name in POSITIONS:
+            section = job.job.state.by_id(name)
+            assert section is not None
+            assert fitting_channels(section, channels) == ["nuclei"], name

@@ -83,6 +83,12 @@ class StackCall:
     folder: Path
     note: str
 
+    @property
+    def images(self) -> tuple[str, ...]:
+        """Return the section images the fit read: its section image, then the further ones."""
+        extra = self.settings.get("extra_images") or ()
+        return (str(self.settings["section_image"]), *(str(name) for name in extra))
+
 
 @dataclass(frozen=True)
 class _Record:
@@ -240,7 +246,9 @@ class _StackLanding:
         routes, digests = call.routes, call.digests
         outcome = _Outcome()
         transforms = {
-            rec.id: lctx.proposals.transform_from_matrix(rec.id, rec.matrix, note=call.note).row()
+            rec.id: lctx.proposals.transform_from_matrix(
+                rec.id, rec.matrix, note=call.note, images=call.images
+            ).row()
             for rec in records
             if routes[rec.id] == "transform"
         }

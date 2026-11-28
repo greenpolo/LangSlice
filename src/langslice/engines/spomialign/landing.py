@@ -420,7 +420,9 @@ def _land(
         row["mask_note"] = "approximated by dropping matches"
     if mode != engine.WARP:
         to_native = (pair.from_canvas @ engine.homogeneous(matrix) @ pair.to_canvas)[:2]
-        proposal = ctx.proposals.transform_from_matrix(sid, to_native, note=note)
+        proposal = ctx.proposals.transform_from_matrix(
+            sid, to_native, note=note, images=(call.section_image,)
+        )
         written = ctx.writes.set_transforms([proposal.row()], expect={sid: section.digest})
         if sid not in written.written:
             return {**written.rows[0], "id": sid}, None

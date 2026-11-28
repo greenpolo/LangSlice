@@ -9,7 +9,7 @@ STalign and samples its result.
 Two calls, each a frozen request and a frozen result:
 
 - :func:`run_lddmm` (:class:`LddmmRequest`): 2-D ``STalign.LDDMM``. The source
-  (C x h x w) sits on its pixel centres, the target (1 x H x W) on its own, a
+  (C x h x w) sits on its pixel centres, the target (C x H x W) on its own, a
   start affine takes source um to target um (row/col order), and the
   result holds, for every query point (target um, row/col), the source point
   STalign's map takes it to.
@@ -169,7 +169,7 @@ class LddmmRequest:
     source_rows_um, source_cols_um
         Its pixel centres, um.
     target
-        The section image, ``(1, H, W)``.
+        The section images, ``(channels, H, W)``.
     target_rows_um, target_cols_um
         Its pixel centres, um.
     start
@@ -264,7 +264,7 @@ class PlaneRequest:
         The atlas image searched with (``template``, one of its additional
         references or the borrowed Nissl).
     target
-        The section image, ``(1, H, W)``.
+        The section images, ``(channels, H, W)``.
     target_rows_um, target_cols_um
         Its pixel centres, um.
     start

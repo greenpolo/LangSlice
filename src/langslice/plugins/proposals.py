@@ -23,6 +23,7 @@ from langslice.core.stack.affine import (
     Calibration,
     PhysicalAffine,
     StoredAffine,
+    fit_images_read,
 )
 from langslice.core.stack.deformation import DeformationRef
 from langslice.plugins.caller import Call
@@ -120,7 +121,7 @@ class Proposals:
         self._grids = grids
 
     def transform_from_matrix(
-        self, section: object, matrix: Any, *, note: str = ""
+        self, section: object, matrix: Any, *, note: str = "", images: Sequence[str] = ()
     ) -> TransformProposal:
         """A method's linear result as a transform LangSlice stores: *matrix*
         is the 2x3 map from the fit grid's pixels (:attr:`FitFrame.image`) to
@@ -128,7 +129,10 @@ class Proposals:
         engines return. The result is a refinement of the section's current
         placement exactly as an Elastix fit is, in the six normalized numbers
         and the knobs about the section's stored pivot (else the canvas
-        centre). ``ToolError`` ``BAD_ARGUMENT`` for a degenerate map."""
+        centre). *images* names the section images the method read (its
+        ``section_image`` and any further ones), recorded with the transform
+        so a later step can tell what the placement was fitted on.
+        ``ToolError`` ``BAD_ARGUMENT`` for a degenerate map."""
         record = self._records.get(section)
         grid = self._grids.of(record)
         m = np.vstack([np.asarray(matrix, dtype=np.float64).reshape(2, 3), [0.0, 0.0, 1.0]])
@@ -136,15 +140,21 @@ class Proposals:
             raise ToolError(RefusalCode.BAD_ARGUMENT, "the map is degenerate or not finite")
         step = np.asarray(grid.placement.atlas_to_section, dtype=np.float64) @ m
         params = cast("Grid", grid).params_after(IDENTITY_PARAMS, step)
-        return self.transform_from_params(record.id, params, note=note)
+        return self.transform_from_params(record.id, params, note=note, images=images)
 
     def transform_from_params(
-        self, section: object, params: Sequence[float], *, note: str = ""
+        self,
+        section: object,
+        params: Sequence[float],
+        *,
+        note: str = "",
+        images: Sequence[str] = (),
     ) -> TransformProposal:
         """The stored transform for the six normalized numbers *params*
         (``[a, b, tx, c, d, ty]``, on the section as its orientation sets it):
         the knobs about the section's stored pivot (else the canvas centre),
-        its calibration and whether it mirrors the section."""
+        its calibration and whether it mirrors the section, and the section
+        images the method read (*images*, as :meth:`transform_from_matrix`)."""
         from langslice.core.fits.affine import calibrate, physical_params
         from langslice.core.geometry.affine import (
             decompose_affine,
@@ -208,6 +218,7 @@ class Proposals:
             calibration=Calibration(section_um_per_px=scale, source=source),
             mirrored=mirrored,
             note=str(note or "").strip(),
+            fit_images=fit_images_read(images),
         )
         return TransformProposal(
             id=record.id,

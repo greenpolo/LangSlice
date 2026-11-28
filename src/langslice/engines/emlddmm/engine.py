@@ -135,9 +135,10 @@ class StackImages:
     Parameters
     ----------
     images
-        The sections, ``(slots, rows, cols)``, in [0, 1].
+        The sections, ``(channels, slots, rows, cols)``: the section image in [0, 1], then
+        each further section image.
     weights
-        The weight of each pixel, the same shape.
+        The weight of each pixel, ``(slots, rows, cols)``.
     depths_um
         Each slot's coordinate along the slicing axis, um.
     rows_um, cols_um
@@ -342,16 +343,18 @@ def run(request: FitRequest) -> FitResult:
     plane = request.mode == "plane"
     stack = request.stack
     grid = [stack.depths_um, stack.rows_um, stack.cols_um]
-    means: dict[str, object] = {"muB": [[float(request.white_slide)]]}
+    channels = int(np.shape(stack.images)[0])
+    blank = [0.0] * (channels - 1)
+    means: dict[str, object] = {"muB": [[float(request.white_slide), *blank]]}
     if request.white_slide:
-        means["muA"] = [[0.0]]
+        means["muA"] = [[0.0, *blank]]
     sorted_keywords: dict[str, object] = {
         name: [[value]] for name, value in request.sorting.keywords().items()
     }
     config: dict[str, object] = {
         "I": atlas.image,
         "xI": [atlas.axes],
-        "J": np.asarray(stack.images, np.float64)[None],
+        "J": np.asarray(stack.images, np.float64),
         "xJ": [grid],
         "W0": np.asarray(stack.weights, np.float64),
         "device": device,

@@ -68,7 +68,8 @@ class _Section:
     inputs
         The ``inputs`` block of the section's reply.
     down
-        The section image in [0, 1], area-averaged to the stack's pixel.
+        ``(channels, h, w)`` area-averaged to the stack's pixel: the section image in [0, 1],
+        then each further section image (0 where it holds nothing, 1 at its top).
     down_scale
         ``(sx, sy)``: the fit-grid pixels one down pixel spans.
     centre, dx, dy
@@ -162,6 +163,8 @@ class Ask:
         The slot spacing, um.
     section_image, atlas_image
         The images asked for.
+    extra_images
+        The further section images fitted with the section image, one channel each.
     mask
         The mask asked for.
     need_transform
@@ -174,13 +177,16 @@ class Ask:
     atlas_image: str
     mask: str
     need_transform: bool
+    extra_images: tuple[str, ...] = ()
 
 
 def _read_section(ctx: ToolContext, view: SectionView, ask: Ask, section_um: float) -> _Section:
     """Read one section: its registration, its plane, its image in [0, 1] area-averaged to the
     stack's pixel, its tissue outline and its damage."""
     sid = view.id
-    frame: FitFrame = _blocks.frame_for(ctx, sid, ask.atlas_image, ask.section_image)
+    frame: FitFrame = _blocks.frame_for(
+        ctx, sid, ask.atlas_image, ask.section_image, ask.extra_images
+    )
     _plane_image, resolved = _blocks.atlas_plane(frame, ask.atlas_image)
     held = _blocks.section_mask(ctx, sid, ask.mask)
     placed = placed_matrix(frame)
@@ -190,7 +196,11 @@ def _read_section(ctx: ToolContext, view: SectionView, ask: Ask, section_um: flo
     unit = 255.0 if grey.max() > GEOMETRY.byte_range else 1.0
     plane = frame.plane
     px_um = float(np.mean(plane["px_um"])) / float(np.sqrt(abs(np.linalg.det(placed[:2, :2]))))
-    down, scale = area_average((grey / unit).astype(np.float32), section_um / px_um)
+    outline = placed_outline(frame, (gw, gh))
+    planes = [(grey / unit).astype(np.float32), *_blocks.extra_channels(frame, outline)]
+    downs = [area_average(plane, section_um / px_um) for plane in planes]
+    down = np.stack([held for held, _scale in downs])
+    scale = downs[0][1]
     soft = None
     if held is not None:
         soft = area_average(np.asarray(held.weights, np.float32), section_um / px_um)[0]
@@ -225,7 +235,7 @@ def _read_section(ctx: ToolContext, view: SectionView, ask: Ask, section_um: flo
         shift_um=np.array([dx @ (m[:, 2] - centre), dy @ (m[:, 2] - centre)]),
         native_mm=float(np.mean(plane["px_um"])) / UM_PER_MM,
         tissue_native=frame.atlas["annotation"] > 0,
-        outline=placed_outline(frame, (gw, gh)),
+        outline=outline,
         damage=None if frame.damage_zone is None else np.asarray(frame.damage_zone, bool),
     )
 
@@ -289,7 +299,8 @@ class Stack:
     rows_um, cols_um
         The stack grid's coordinates, um.
     images, weights
-        The sections on the grid and where they hold data.
+        The sections on the grid, ``(channels, slots, rows, cols)``, and where they hold data
+        ``(slots, rows, cols)``.
     memory_gb
         The memory the stack is estimated to take.
     weight_um
@@ -519,7 +530,9 @@ def _paint(
     inside = (
         (g[..., 0] >= -0.5) & (g[..., 0] <= w - 0.5) & (g[..., 1] >= -0.5) & (g[..., 1] <= h - 0.5)
     )
-    image[:] = np.where(inside, sample_pixels(section.down, at), float(section.white_slide))
+    for channel, plane in enumerate(section.down):
+        blank = float(section.white_slide) if channel == 0 else 0.0
+        image[channel] = np.where(inside, sample_pixels(plane, at), blank)
     keep = inside.copy()
     if section.damage is not None:
         keep &= ~(sample_pixels(section.damage.astype(np.uint8), p, cv2.INTER_NEAREST) > 0)
@@ -552,11 +565,12 @@ def build_stack(ctx: ToolContext, options: Options, ask: Ask) -> Stack:
     n_slots = int(slots.max()) + 1
     gap = float(slots.max() - slots.min()) * spacing / max(len(sections) - 1, 1)
     thick = gap if options.section_weight is None else options.section_weight
-    images = np.zeros((n_slots, len(rows), len(cols)), np.float32)
+    channels = len(sections[0].down)
+    images = np.zeros((channels, n_slots, len(rows), len(cols)), np.float32)
     weights = np.zeros((n_slots, len(rows), len(cols)), np.float32)
     placed = []
     for i, (section, off, k) in enumerate(zip(sections, offsets, slots, strict=True)):
-        tissue = _paint(section, off, cols, rows, images[k], weights[k])
+        tissue = _paint(section, off, cols, rows, images[:, k], weights[k])
         placed.append(Placed(section, off, int(k), float((k * spacing - depths[i]) / cos), tissue))
     return Stack(
         sections=placed,

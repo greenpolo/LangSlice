@@ -31,7 +31,7 @@ def _sheet_picture(
     the atlas under the fit; a file in the job, not sent."""
     k = placed.slot
     data = stack.weights[k] > 0
-    seen = np.clip(stack.images[k] / SHEET.display_max, 0, 1)
+    seen = np.clip(stack.images[0, k] / SHEET.display_max, 0, 1)
     sort = np.clip(np.asarray(result.match_weights[k], np.float32), 0, 1) * data
     atl = np.asarray(result.atlas_cut[i], np.float32)
     lo, hi = np.percentile(atl[data], SHEET.percentiles) if data.any() else (0, 1)

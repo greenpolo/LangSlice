@@ -61,7 +61,11 @@ class FitFrame:
     widens ``excluded`` into ``damage_zone``. ``atlas_resolved`` maps each
     atlas image name asked for to the image it was read as (``"nissl"`` to
     ``template`` on an atlas whose template is a Nissl), and
-    ``atlas_image_note`` says so in words; None otherwise.
+    ``atlas_image_note`` says so in words; None otherwise. ``channels`` holds
+    the further section images ``fit_frame(channels=)`` asked for, by name, on
+    the same grid as ``image`` (gray ``uint8``, ``(H, W)``), for an engine that
+    fits several images of the section at once, and ``channel_refs`` what names
+    each (as ``section_image_ref``); both empty unless asked for.
     """
 
     id: str
@@ -81,6 +85,8 @@ class FitFrame:
     section_image_ref: dict[str, Any] | None = None
     atlas_resolved: dict[str, str] = field(default_factory=dict)
     atlas_image_note: str | None = None
+    channels: dict[str, np.ndarray] = field(default_factory=dict)
+    channel_refs: dict[str, dict[str, Any]] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -178,6 +184,7 @@ class Frames:
         atlas: Sequence[str] = ("template", "annotation"),
         image: str | None = None,
         stain: bool = False,
+        channels: Sequence[str] = (),
     ) -> FitFrame:
         """The section and its atlas plane on the fit grid (:class:`FitFrame`).
         Needs a position. *atlas* picks the atlas planes to sample:
@@ -189,7 +196,8 @@ class Frames:
         skipped. *image* adds that section image on the grid: a raw channel,
         ``"preprocessed"`` or another made image (``ctx.reads.image_names``);
         ``ToolError`` ``NOT_FOUND`` for another. *stain* True is
-        ``image="preprocessed"`` and also fills ``stain``."""
+        ``image="preprocessed"`` and also fills ``stain``. *channels* adds
+        further section images on the grid, by name, the same way."""
         from langslice.core.atlas.brain_size import brain_scale
         from langslice.core.atlas.images import atlas_images, nissl_note, resolve_image
         from langslice.core.fits import deformation
@@ -254,37 +262,28 @@ class Frames:
             spacing_mm = float(np.mean(plane_frame["px_um"])) / 1000.0
             zone = dilate(excluded, margin_mm / spacing_mm)
         wanted = "preprocessed" if stain and image is None else image
+        known = self._reads.image_names(record.id)
+
+        def on_grid(name: str) -> tuple[np.ndarray, dict[str, Any]]:
+            from langslice.core.sections.images import read_image
+
+            if name not in known:
+                raise ToolError(
+                    RefusalCode.NOT_FOUND,
+                    f"{record.id} has no section image {name!r}; its images: {', '.join(known)}",
+                    images=list(known),
+                )
+            drawn = deformation.section_image(workspace, self._run.state, grid, name)[0]
+            return np.asarray(drawn.convert("RGB")), read_image(workspace, record, name).payload()
+
         picture: np.ndarray | None = None
         reference: dict[str, Any] | None = None
         if wanted is not None:
-            from langslice.core.sections.images import read_image
-
-            known = self._reads.image_names(record.id)
-            if wanted not in known:
-                raise ToolError(
-                    RefusalCode.NOT_FOUND,
-                    f"{record.id} has no section image {wanted!r}; its images: {', '.join(known)}",
-                    images=list(known),
-                )
-            picture = np.asarray(
-                deformation.section_image(workspace, self._run.state, grid, wanted)[0].convert(
-                    "RGB"
-                )
-            )
-            reference = read_image(workspace, record, wanted).payload()
+            picture, reference = on_grid(wanted)
         preprocessed = (
-            picture
-            if wanted == "preprocessed"
-            else (
-                np.asarray(
-                    deformation.section_image(workspace, self._run.state, grid, "preprocessed")[
-                        0
-                    ].convert("RGB")
-                )
-                if stain
-                else None
-            )
+            picture if wanted == "preprocessed" else (on_grid("preprocessed")[0] if stain else None)
         )
+        extra = {name: on_grid(name) for name in dict.fromkeys(channels)}
         return FitFrame(
             id=record.id,
             image=np.asarray(oriented),
@@ -305,6 +304,8 @@ class Frames:
             atlas_image_note=nissl_note(workspace.atlas, "nissl")
             if "nissl" in resolved_names
             else None,
+            channels={name: held[0][..., 0].copy() for name, held in extra.items()},
+            channel_refs={name: held[1] for name, held in extra.items()},
         )
 
     def angles_from_plane(

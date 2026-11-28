@@ -9,6 +9,8 @@ the native fits; this module reaches the job through
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
@@ -22,6 +24,8 @@ NISSL = "nissl"
 BORROWED_NISSL = "ccfv3augmented_nissl"
 MASK_ENGINES = "fireants_syn, elastix_affine, emlddmm_stack and spomialign"
 SORTING_SAVED = "saved with the deformation; make_mask source fit"
+NO_IMAGES: list[str] = []
+CELL_IMAGES = ", such as a cell map's density image cells_<channel>"
 
 
 def call_folder(ctx: ToolContext, name: str) -> Path:
@@ -61,10 +65,18 @@ def job_path(context: ToolContext, path: Path) -> str:
     return str(path)
 
 
-def frame_for(ctx: ToolContext, sid: str, atlas_image: str, section_image: str) -> FitFrame:
-    """The section's fit frame with *section_image* (a section image by name) and
-    *atlas_image*."""
-    frame = ctx.frames.fit_frame(sid, atlas=(atlas_image, "annotation"), image=section_image)
+def frame_for(
+    ctx: ToolContext,
+    sid: str,
+    atlas_image: str,
+    section_image: str,
+    extra_images: Sequence[str] = (),
+) -> FitFrame:
+    """The section's fit frame with *section_image* (a section image by name), the further
+    section images *extra_images* (``FitFrame.channels``) and *atlas_image*."""
+    frame = ctx.frames.fit_frame(
+        sid, atlas=(atlas_image, "annotation"), image=section_image, channels=extra_images
+    )
     atlas_plane(frame, atlas_image)
     return frame
 
@@ -88,6 +100,53 @@ def atlas_plane(frame: FitFrame, asked: str) -> tuple[np.ndarray, str]:
 def section_pixels(frame: FitFrame) -> np.ndarray:
     """The section image the frame was asked for, on the fit grid (RGB, uint8)."""
     return np.asarray(frame.section_image, np.uint8)
+
+
+@dataclass(frozen=True)
+class ChannelScale:
+    """How a further section image (a cell density, a marker) is scaled beside the section
+    image for a multi-channel fit.
+
+    The section image is scaled by its own slide and tissue levels; a further image may be
+    sparse (a marker whose cells fill a small part of the tissue), so it is divided by its
+    ``top_percentile`` inside the section's tissue outline instead, and an image whose
+    percentile is under ``min_level`` (nothing there) is refused.
+    """
+
+    top_percentile: float = 99.0
+    min_level: float = 1.0
+
+
+CHANNEL_SCALE = ChannelScale()
+
+
+def extra_tuple(section_image: str, given: Sequence[str] | None) -> tuple[str, ...]:
+    """A fit's ``extra_images`` as given, each once; ``BAD_ARGUMENT`` when it names the
+    section image itself."""
+    names = tuple(dict.fromkeys(given or ()))
+    if section_image in names:
+        raise ToolError(
+            RefusalCode.BAD_ARGUMENT,
+            f"{section_image!r} is the section image; extra_images names the others",
+        )
+    return names
+
+
+def extra_channels(frame: FitFrame, inside: np.ndarray) -> list[np.ndarray]:
+    """The frame's further section images (``FitFrame.channels``) on the fit grid, each about 0
+    where it holds nothing and 1 at its top inside *inside* (float32, ``(H, W)``)."""
+    planes: list[np.ndarray] = []
+    for name, plane in frame.channels.items():
+        values = np.asarray(plane, np.float32)
+        held = values[np.asarray(inside, bool)] if np.any(inside) else values.ravel()
+        top = float(np.percentile(held, CHANNEL_SCALE.top_percentile))
+        if top < CHANNEL_SCALE.min_level:
+            raise ToolError(
+                RefusalCode.BAD_ARGUMENT,
+                f"the section image {name!r} holds nothing inside the section's tissue",
+            )
+        planes.append(values / top)
+    return planes
 
 
 def section_mask(ctx: ToolContext, sid: str, mask: str) -> MaskView | None:
@@ -119,11 +178,18 @@ def inputs_block(
     brightness: str,
 ) -> dict[str, Any]:
     """The ``inputs`` block of one section: the section image (name, kind, file, digest), the
-    atlas image (as asked and as resolved), the section mask, the atlas-side damage and what
+    further section images fitted with it (``extra_images``, when there are any), the atlas
+    image (as asked and as resolved), the section mask, the atlas-side damage and what
     the engine does to brightness."""
     reference = frame.section_image_ref
+    extra = (
+        {"extra_images": [dict(held) for held in frame.channel_refs.values()]}
+        if frame.channel_refs
+        else {}
+    )
     return {
         "section_image": dict(reference) if reference else {"name": section_image},
+        **extra,
         "atlas_image": atlas_image,
         "atlas_image_resolved": resolved,
         **(

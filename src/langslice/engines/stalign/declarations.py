@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
+from langslice.engines._blocks import CELL_IMAGES, NO_IMAGES
 from langslice.engines.stalign.settings import MASK_ENGINES, PUBLISHED_SORTING
 from langslice.plugin_api import (
     ToolsOn,
@@ -79,6 +80,9 @@ Args:
     sections: One to twenty filenames (the extension may be left off).
     section_image: The section image to fit, by name: "preprocessed", a raw channel{made_images}. \
 STalign reads it as grey.
+    extra_images: Further section images fitted with section_image, one
+        channel each{CELL_IMAGES}; STalign's contrast map matches every
+        channel to the atlas image at once. Default none.
     atlas_image: One of the atlas's images (the job statement lists
         them: "template" and any other reference images the atlas ships,
         by their names), or "nissl", the atlas's Nissl (its template when
@@ -123,6 +127,7 @@ Returns:
 def stalign_lddmm(
     sections: list[str],
     section_image: str = "preprocessed",
+    extra_images: list[str] = NO_IMAGES,
     atlas_image: str = "nissl",
     mask: str = "none",
     kernel_um: float = 500.0,

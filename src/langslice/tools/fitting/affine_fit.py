@@ -42,7 +42,7 @@ from langslice.core.hardware import cpu_cores, map_sections
 from langslice.core.jsonable import JsonObject, to_jsonable
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.sections.damage import exclusions
-from langslice.core.stack.affine import FitRegions, StoredAffine
+from langslice.core.stack.affine import FitRegions, StoredAffine, fit_images_read
 from langslice.core.stack.part import Written
 from langslice.tools.changing import masks as ops_masks
 from langslice.tools.changing.images import check_image
@@ -88,12 +88,13 @@ def fit_transform(
     include: Sequence[str] = (),
     exclude: Sequence[str] = (),
     fit_atlas: str = "template",
+    fit_images: Sequence[str] = (),
 ) -> StoredAffine:
     """The stored record of one Elastix affine fit (kind ``elastix``).
 
     *fit* is :func:`langslice.core.fits.affine.fit_elastix`'s fitted affine.
-    Regions and a non-default atlas image are recorded only when they were
-    used.
+    Regions, a non-default atlas image and a section image other than
+    ``preprocessed`` (*fit_images*) are recorded only when they were used.
     """
     regions = None
     if include or exclude:
@@ -107,6 +108,7 @@ def fit_transform(
         mirrored=fit.mirrored,
         regions=regions,
         fit_atlas=atlas,
+        fit_images=fit_images_read(fit_images),
     )
 
 
@@ -277,7 +279,13 @@ def _fit_elastix(
             if now is None or section_inputs(state, now) != expected[record.id]:
                 rows[index] = AffineRow(record.id, refusal=stale_refusal())
                 continue
-            made = fit_transform(outcome, include=kept, exclude=dropped, fit_atlas=fit_atlas)
+            made = fit_transform(
+                outcome,
+                include=kept,
+                exclude=dropped,
+                fit_atlas=fit_atlas,
+                fit_images=(section_image,),
+            )
             if "orientation" in job.spec.frozen_for(record.id) and reverses_orientation(now, made):
                 frozen = section_refusal(job, record.id, "orientation")
                 assert frozen is not None
