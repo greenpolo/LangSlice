@@ -114,9 +114,11 @@ What a registration subagent sees of your own setup:
 
 A run without a chat (`claude -p --agent langslice:register`) makes the agent
 the session itself, so the session's setup does reach it: `omitClaudeMd` is
-ignored there, and your output style and `SessionStart` hooks apply. Start
-such a run in a folder outside your projects, with
-`--setting-sources project --plugin-dir <this folder>` and
+ignored there, and your output style and `SessionStart` hooks apply. The
+agent file's `skills` are not preloaded there either, and with no `Skill`
+tool the agent would register without them: pass the five skills' text with
+`--append-system-prompt-file`. Start such a run in a folder outside your
+projects, with `--setting-sources project --plugin-dir <this folder>` and
 `ENABLE_CLAUDEAI_MCP_SERVERS=false`. Not `--strict-mcp-config`: it drops the
 plugin's own MCP server too.
 
