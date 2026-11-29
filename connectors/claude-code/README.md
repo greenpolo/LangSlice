@@ -65,10 +65,10 @@ scripting subagent's reference.
 
 The registration skills (`registration-playbook`, `placement`,
 `damage-and-masks`, `landmarks`, `choosing-engines`) teach the subagents how
-to register, with example pictures. Both subagents preload
-`registration-playbook` (`skills` in their frontmatter) and load the others on
-demand (`Skill` is in their `tools`); `Read` lets `register` open the example
-pictures. The skills' one source is `src/langslice/skills/`; each connector
+to register, with example pictures. Both subagents preload all five (`skills`
+in their frontmatter, injected in full when the subagent starts) and have no
+`Skill` tool, so no other skill reaches them (below); `Read` lets `register`
+open the example pictures. The skills' one source is `src/langslice/skills/`; each connector
 carries a copy, written by `packaging/build_connector_skills.py` and checked by `tests/test_connector_skills.py`.
 
 Both start with `start_job(image_folder=<folder>)`, named in the launch
@@ -96,8 +96,29 @@ Each agent has a strict `tools` allowlist, `model: inherit` and
 `omitClaudeMd: true` (the subagent starts without your user, project and local
 CLAUDE.md files; managed policy files still load).
 
-- `register`: `mcp__plugin_langslice_langslice__*, Skill, Read`.
-- `register-scripting`: `mcp__plugin_langslice_langslice__*, Skill, Bash, Read, Write, Edit, WebFetch, WebSearch`.
+- `register`: `mcp__plugin_langslice_langslice__*, Read`.
+- `register-scripting`: `mcp__plugin_langslice_langslice__*, Bash, Read, Write, Edit, WebFetch, WebSearch`.
+
+What a registration subagent sees of your own setup:
+
+- Skills: none but LangSlice's five. Claude Code offers every user, project
+  and plugin skill through the `Skill` tool (frontmatter `skills` only
+  preloads; it restricts nothing), so the agents leave `Skill` out and
+  preload all five instead. `tests/test_connector_agents.py` holds this.
+- MCP servers and tools: only those in `tools`.
+- CLAUDE.md files: none (`omitClaudeMd`).
+- Output style: none; a subagent runs its own system prompt.
+- Hooks: your settings' tool hooks (`PreToolUse`, `PostToolUse`) still run on
+  the subagent's tool calls; a plugin agent cannot turn them off
+  (`hooks` is ignored in plugin agents).
+
+A run without a chat (`claude -p --agent langslice:register`) makes the agent
+the session itself, so the session's setup does reach it: `omitClaudeMd` is
+ignored there, and your output style and `SessionStart` hooks apply. Start
+such a run in a folder outside your projects, with
+`--setting-sources project --plugin-dir <this folder>` and
+`ENABLE_CLAUDEAI_MCP_SERVERS=false`. Not `--strict-mcp-config`: it drops the
+plugin's own MCP server too.
 
 Claude Code asks before each MCP tool call unless a permission rule allows
 it; `"allow": ["mcp__plugin_langslice_langslice"]` in a settings file allows
