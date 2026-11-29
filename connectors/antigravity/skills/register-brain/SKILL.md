@@ -6,11 +6,13 @@ description: Set up and run a LangSlice registration of one brain (a folder of h
 # Register a brain with LangSlice
 
 You (the main session) prepare the job, launch a registration subagent, check
-what it produced, and handle import and export with other software. You never
-do the registration yourself: no positions, transforms or fits written by you.
-Registration is always the subagent's, and it registers exactly one brain.
+what it produced, and handle import and export with other software. The
+registration itself (positions, transforms, fits) happens in the subagent,
+one brain per subagent, so its whole run is recorded in the job's trace and
+every write is one undo step there; changes the user asks for go through
+another subagent run on the same job.
 
-## 1. Ask the user (only what is not already said)
+## 1. The user's choices
 
 If the user's message holds a `langslice job FOLDER init` command from the
 LangSlice window's prompt generator, those settings are the user's choices:
@@ -18,17 +20,24 @@ run that command as given (change only its quoting to suit your shell, and add
 any setting it names as left to you), and ask only about what its request says
 it leaves out, and which subagent to use.
 
+What `init` needs from the user, when the message and the files do not say:
+
 - The folder of section images.
+- The section pixel size in um, when the files do not carry it
+  (`--pixel-size-um`).
+
+Everything else has a default or is optional; ask only where the user's
+message leaves a real choice open, and use what they mention:
+
 - Tasks: Positioning (order and position along the atlas), Linear (in-plane
-  alignment), Nonlinear (a deformation per section). When the user does not
-  say, use positioning plus linear (`--tasks position,transform`); `init`
-  without `--tasks` switches all three on.
+  alignment), Nonlinear (a deformation per section). `init` without `--tasks`
+  runs all three.
 - Atlas (default `allen_mouse_25um`) and cutting plane (coronal, sagittal,
   horizontal).
-- Nonlinear only: an image model (`openai-oauth`, `openai-api`, `gemini-api`)
-  or none (`--nonlinear-provider none`, fits to the stain alone).
-- Section pixel size in um if the files do not carry it (`--pixel-size-um`),
-  and section thickness and interval (`--position-thickness-um`, `--position-interval-um`).
+- Nonlinear: an image model (`openai-oauth`, `openai-api`, `gemini-api`) or
+  none (`--nonlinear-provider none`, fits to the stain alone).
+- Section thickness and interval (`--position-thickness-um`,
+  `--position-interval-um`).
 - An existing registration to start from (QuickNII or VisuAlign JSON/XML,
   DeepSlice CSV/JSON/XML, or a LangSlice `registration.json`): `--registration
   FILE`. With it and no `--tasks`, the placement is kept and only the
@@ -36,8 +45,8 @@ it leaves out, and which subagent to use.
 - Cell maps, if the user has segmented cells per section: `--cells` (each
   channel's name, what it marks, and its tables or label masks; `langslice job
   FOLDER schema init` gives the form).
-- Notes about the brain (a tear, a damaged section).
-- Which subagent the user allows (step 3).
+- Notes about the brain (a tear, a damaged section): `--notes`.
+- Which subagent (step 3).
 
 `init` takes the job flags `langslice job FOLDER schema init` lists (each with its
 help, default and choices), among them `--notes TEXT` (the user's notes,
@@ -48,7 +57,7 @@ stop.
 ## 2. Create the job
 
 ```bash
-langslice job FOLDER init --tasks position,transform --atlas allen_mouse_25um \
+langslice job FOLDER init --atlas allen_mouse_25um \
   --pixel-size-um 4.0 --nonlinear-provider none
 ```
 
@@ -71,7 +80,8 @@ Pick the agent the user allows:
 Use `invoke_subagent` with `TypeName` set to that agent's name and
 `Workspace` set to `inherit`. Make its prompt with `langslice job FOLDER launch --role register` (or `--role
 register-scripting` for `register-scripting`) and pass `result.prompt` as the
-prompt, unchanged: nothing added, shortened or summarised. The user's notes
+prompt, unchanged, at its start. After it, on a run that follows up the user's
+requests, add your own brief of what to change. Notes about the brain itself
 belong in `init --notes` (the prompt holds them). Run `launch` again for each
 launch: it reflects the job as it stands. Do not give the subagent any other
 task. Run one subagent per job at a time. `langslice job` is yours, not the
@@ -92,8 +102,9 @@ When the subagent returns, do not trust its summary alone:
 
 - `langslice job FOLDER status`: the job's state, tasks and open items;
   confirm the job was submitted.
-- Read `FOLDER/registration.json` (derived from `state.json`, the truth) and
-  the exports under `FOLDER/exports/` (`quicknii.json`, `visualign.json`).
+- `FOLDER/registration.json` (derived from `state.json`, the truth) and the
+  exports under `FOLDER/exports/` (`quicknii.json`, `visualign.json`) hold
+  the numbers, for when a picture raises a question or the user wants detail.
   Submit writes no per-section maps: `langslice job FOLDER export_maps`
   writes them when they are wanted. `docs/reference/file_formats.md` in the
   LangSlice repository describes every file.
@@ -101,7 +112,7 @@ When the subagent returns, do not trust its summary alone:
   view_file, and tell the user in plain words what looks right and what does not.
   If a picture and a number disagree, say so.
 - Changes the user asks for go through another subagent run on the same job
-  (every write is one undo step), not through your own edits.
+  (step 3), with your brief of what to change after the launch prompt.
 
 ## 5. Import and export with other software
 
