@@ -63,8 +63,9 @@ def result_blocks(
 
     The JSON is the result as an agent reads it
     (:func:`langslice.doors.tools.lean.lean_reply`); with a *job* and a *tool*
-    the full result is saved in the job's ``logs/replies`` and the lean JSON
-    names that file under ``full_reply``.
+    its sections go by their short names, the full result is saved in the
+    job's ``logs/replies`` and the lean JSON names that file under
+    ``full_reply``.
 
     The tools return plain pictures (PIL images, captions burned in) and lines
     of text under ``TOOL_MEDIA_PARTS_KEY``; each picture becomes an image block
@@ -87,7 +88,10 @@ def result_blocks(
         body = result
     if job is not None and tool is not None and isinstance(body, dict):
         saved = save_full_reply(job.folder / "logs" / "replies", tool, body)
-        body = {**lean_reply(body), FULL_REPLY_KEY: saved.relative_to(job.folder).as_posix()}
+        body = {
+            **lean_reply(body, tool=tool, names=job.state.short_names()),
+            FULL_REPLY_KEY: saved.relative_to(job.folder).as_posix(),
+        }
     else:
         body = lean_reply(body)
     items: list[Item] = [json.dumps(body, default=str)]

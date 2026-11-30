@@ -38,9 +38,13 @@ Tool replies include images directly; pages and replies have a size budget,
 and a reply reports when its images were reduced to fit. A reply's text is the
 tool's answer without its provenance (input files and digests, engine
 settings, calibration, run time, the stack's order, the full status rows of the
-sections it changed, settings repeated per section): an agent re-reads every
-reply on every turn. The full answer is saved in the job folder's
-`logs/replies/`, and the reply names that file under `full_reply`.
+sections it changed, settings repeated per section, `submit`'s copy of the
+status table) and without picture captions, which are written into the
+pictures: an agent re-reads every reply on every turn. Numbers keep three
+decimals, and sections go by their short names (`s28` for
+`hbp-00173_262_902_1322__s28.png`), which every tool accepts. The full answer
+is saved in the job folder's `logs/replies/`, and the reply names that file
+under `full_reply`.
 
 Calls the host makes together run together: reads side by side, each write
 alone, a long fit computing beside the other calls and saving under the job's
