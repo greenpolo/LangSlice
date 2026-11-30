@@ -97,6 +97,8 @@ langslice = "langslice.cli:main"
 dev = [
     "pytest",
     "pytest-xdist",
+    # The symbolic proofs (tests/invariants).
+    "sympy>=1.12",
     # Pinned: a new version can report or format differently.
     "ruff==0.17.3",
     # Pinned: a new version can report differently.
