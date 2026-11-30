@@ -8,8 +8,6 @@ from __future__ import annotations
 
 import json
 import tempfile
-from collections.abc import Iterator
-from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -21,39 +19,12 @@ from hypothesis import strategies as st
 import langslice
 from langslice.job import review
 from langslice.job.folder.layout import JobLayout
-from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS, write_sections
+from tests.synthetic_job import POSITIONS, synthetic_job
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
 FEW = settings(max_examples=8, deadline=None, suppress_health_check=list(HealthCheck))
 SOME = settings(max_examples=40, deadline=None)
-
-
-@contextmanager
-def synthetic_job(**kwargs: Any) -> Iterator[Any]:
-    """A job on three synthetic sections in a folder of its own."""
-    import langslice.doors.jobs as jobs
-    from tests.deformable_synthetic import SyntheticAtlas
-
-    atlas = SyntheticAtlas()
-    make_context = jobs.context
-
-    def context_on_synthetic_atlas(*args: object, **more: object) -> object:
-        more["atlas_loader"] = lambda _name: atlas
-        return make_context(*args, **more)
-
-    with (
-        tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root,
-        mock.patch.object(jobs, "context", context_on_synthetic_atlas),
-        mock.patch.dict("os.environ", {"HOME": root, "USERPROFILE": root}),
-    ):
-        folder = Path(root) / "stack"
-        write_sections(folder)
-        kwargs.setdefault("tasks", ["position", "transform", "nonlinear"])
-        with langslice.create_job(
-            folder, pixel_size_um=PIXEL_SIZE_UM, preprocess="none", **kwargs
-        ) as job:
-            yield job
 
 
 def registered(job: Any) -> Any:
