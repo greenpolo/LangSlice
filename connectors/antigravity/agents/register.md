@@ -1,6 +1,6 @@
 ---
 name: register
-description: Registers ONE brain (one LangSlice job folder) with the LangSlice MCP tools, whose replies carry the pictures. Launch it with the job folder; it does nothing else.
+description: Registers ONE brain (one LangSlice job folder) with the LangSlice MCP tools, whose replies carry the pictures. Launch it with the prompt `langslice job FOLDER launch` makes; it does nothing else.
 tools:
   - view_file
   - send_message

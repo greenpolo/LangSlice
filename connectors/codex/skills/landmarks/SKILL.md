@@ -1,6 +1,6 @@
 ---
 name: landmarks
-description: How to use LangSlice's set_landmarks and landmark_triangulation for moving a detached or displaced piece of tissue back to its place with anchors, picking endpoints that are accepted, and fixing one small structure a warp left off its outline. Read it when a piece of tissue has moved off its place, or a structure stays off its outline after a warp.
+description: How LangSlice's set_landmarks and landmark_triangulation move tissue with point pairs, how anchors hold tissue in place, how to bring a detached or displaced piece back, and how to fix one small structure a warp left off its outline. Read it when a piece of tissue has moved off its place, or a structure stays off its outline after a warp.
 ---
 
 # Landmarks
@@ -11,64 +11,49 @@ into a mesh of triangles and moves each triangle so its pairs meet. The mesh
 also holds four fixed corners just outside the image. An **anchor** is a pair
 whose two endpoints are the same point: it holds that tissue where it is.
 
-## A detached piece: landmarks first, then the warp
+## How the mesh behaves
 
-A dense warp (`fireants_syn` and the other engines) refines borders that are
-already close. It does not carry a piece of tissue across a gap: left to
-FireANTs alone, a piece lying off its place stays where the affine put it.
-Example: `examples/fireants_alone.jpg`.
+- **Pairs pull the mesh between them and everything else.** Without anchors,
+  a move spreads over the intact tissue: the pairs pull the mesh between them
+  and the image corners, and the whole section is dragged along
+  (`examples/detached_no_anchors.jpg`). Anchors around the moving tissue keep
+  the move local.
+- **An anchor in the way folds the mesh.** An anchor between a piece and its
+  atlas place, one the piece has to pass, folds the mesh; LangSlice outlines
+  folded triangles in magenta in the `landmark_triangulation` picture
+  (`examples/anchors_on_path_fold.jpg`). A piece whose atlas place lies beyond
+  the edge of the image folds against the fixed corners, whatever the anchors.
+- **Pairs set the shape as well as the place.** Pairs on only two ends of a
+  structure pull it the wrong shape; pairs spread around it, and on its
+  internal landmarks, move it whole.
+- **A new transform clears the move.** Fitting a new affine afterwards clears
+  the warp and the landmark move with it. A warp fitted after the move
+  (`fireants_syn`) keeps it.
 
-The recipe (example: `examples/detached_good.jpg`):
+## A detached piece
 
-1. Put pairs on the piece: points on its outline and on internal landmarks
-   you can see, each to the place where the atlas draws it.
-2. Put anchors on the intact tissue around the piece, most of all along the
-   gap it has to cross, and a few further out.
-3. Apply with `landmark_triangulation` and look: the piece should sit in its
-   outline and the rest should not have moved.
-4. Then fit `fireants_syn` to refine the borders. It keeps the landmark move.
-
-Without anchors, the move spreads over the intact tissue: the pairs pull the
-mesh between them and the image corners, and the whole section is dragged
-along. Example: `examples/detached_no_anchors.jpg`.
-
-## Keep anchors off the path
-
-Put anchors around the piece, never between the piece and its atlas place.
-An anchor the piece has to pass folds the mesh: LangSlice outlines folded
-triangles in magenta in the `landmark_triangulation` picture. If you see
-magenta, move or delete the anchors in the way and apply again. Example:
-`examples/anchors_on_path_fold.jpg`.
-
-When the piece's atlas place lies beyond the edge of the image, the piece also
-folds against the fixed corners, whatever the anchors. Leave such a piece
-and record it with `note`.
-
-## Picking endpoints
-
-- Read endpoints off a close `zoom`, not the whole-section picture. The zoom's
-  grid labels are in the whole picture's pixels, which is what
-  `set_landmarks` takes.
-- Put an outline pair's atlas endpoint on or just inside the drawn border. A
-  point outside the atlas is refused, and the refusal offers the nearest point
-  inside it. Example: `examples/picking_points.jpg`.
+A dense warp refines borders that are already close; it does not carry a
+piece of tissue across a gap. Left to FireANTs alone, a piece lying off its
+place stayed where the affine put it (`examples/fireants_alone.jpg`). Pairs
+from the piece to its atlas place, anchors on the intact tissue around it
+(most of all along the gap), then a warp to refine the borders, brought it
+back (`examples/detached_good.jpg`).
 
 ## One small structure off its outline after a warp
 
-Rarely, after a good whole-section warp, a small structure that is easy to see
-on its own still sits off its outline: the anterior commissure, the
-fasciculus retroflexus, the mammillothalamic tract, the habenula. When a close
-zoom shows it clearly off:
+Now and then, after a good whole-section warp, a small structure that is easy
+to see on its own still sits off its outline: the anterior commissure, the
+fasciculus retroflexus, the mammillothalamic tract, the habenula. Pairs around
+the structure to its drawn outline, with anchors in a ring where the warp is
+already right, move only the tissue inside the ring;
+`landmark_triangulation` is composed onto the warp. Example:
+`examples/region_fix.jpg`.
 
-1. Pair its edges (all four sides) and its centre to the matching places on
-   its drawn outline. Pairs on the two ends alone pull it the wrong shape.
-2. Put a ring of anchors a short distance around it, where the warp is
-   already right.
-3. Apply `landmark_triangulation`. It is composed onto the warp; only the
-   tissue inside the ring moves.
+## Picking endpoints
 
-Example: `examples/region_fix.jpg`. Do not fit a new affine afterwards: a new
-transform clears the warp and the landmark move with it.
-
-Most sections never need this. Do it only where a zoom shows the structure off
-its outline, not as a routine step.
+- A close `zoom` gives more exact endpoints than the whole-section picture.
+  The zoom's grid labels are in the whole picture's pixels, which is what
+  `set_landmarks` takes.
+- An atlas endpoint outside the atlas is refused, and the refusal offers the
+  nearest point inside it; for an outline pair, on or just inside the drawn
+  border is accepted. Example: `examples/picking_points.jpg`.

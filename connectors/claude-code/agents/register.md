@@ -1,9 +1,13 @@
 ---
 name: register
-description: Registers ONE brain (one LangSlice job folder) with the LangSlice MCP tools, whose replies carry the pictures. Launch it with the job folder; it does nothing else.
-tools: mcp__plugin_langslice_langslice__*, Skill, Read
+description: Registers ONE brain (one LangSlice job folder) with the LangSlice MCP tools, whose replies carry the pictures. Launch it with the prompt `langslice job FOLDER launch` makes; it does nothing else.
+tools: mcp__plugin_langslice_langslice__*, Read
 skills:
   - langslice:registration-playbook
+  - langslice:placement
+  - langslice:damage-and-masks
+  - langslice:landmarks
+  - langslice:choosing-engines
 model: inherit
 omitClaudeMd: true
 ---

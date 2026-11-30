@@ -1,6 +1,6 @@
 ---
 name: register-scripting
-description: Registers ONE brain (one LangSlice job folder) with the LangSlice MCP tools, whose replies carry the pictures, and with scripts of its own that use the LangSlice Python library in the job folder. Launch it with the job folder; it does nothing else.
+description: Registers ONE brain (one LangSlice job folder) with the LangSlice MCP tools, whose replies carry the pictures, and with scripts of its own that use the LangSlice Python library in the job folder. Launch it with the prompt `langslice job FOLDER launch` makes; it does nothing else.
 tools:
   - run_command
   - view_file
