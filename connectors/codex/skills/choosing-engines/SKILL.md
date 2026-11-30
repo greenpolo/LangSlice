@@ -5,9 +5,12 @@ description: What each of LangSlice's fitting engines is (elastix_affine, firean
 
 # Choosing engines
 
-No engine has been shown to be best on every kind of section. Each one's
-design suits some sections better than others; every one of them gets some
-sections wrong.
+You look at a section's overlay after its in-plane fit and the inner borders
+are close but not on their tissue: the dentate gyrus a little off its cells,
+a ventricle wall drawn across tissue. That is what a warp is for, and which
+engine depends on the section. No engine has been shown to be best on every
+kind of section, and every one of them gets some sections wrong, so every
+fit is judged by its picture.
 
 ## The engines
 
@@ -94,3 +97,11 @@ and gives every section a good start. It cannot bend a single section on its
 own, so sections often still need a per-section warp after it
 (`fireants_syn`, `stalign_lddmm` or `spomialign` fit `"warp"`). Example:
 `examples/emlddmm_then_local.jpg`.
+
+## Check it
+
+Look at every section a fit wrote, with the picture the fit returns or a
+`look` right after, and zoom on its inner borders. A stack-wide fit writes
+every section at once, so it means looking at every section. Keep a fit only
+where the overlay is better than before it; `restore_registration` puts back
+the one before.

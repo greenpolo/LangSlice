@@ -5,6 +5,11 @@ description: How LangSlice's set_landmarks and landmark_triangulation move tissu
 
 # Landmarks
 
+You zoom on a section after its warp and most borders sit on their tissue,
+but a few places do not: a flap of cortex lying off its outline, a piece that
+came loose, one small tract a little off. A whole-section fit will not move
+those on its own; landmarks can, locally.
+
 A landmark pair goes from a point on the section to the place where the same
 point is drawn on the atlas. `landmark_triangulation` turns a section's pairs
 into a mesh of triangles and moves each triangle so its pairs meet. The mesh
@@ -57,3 +62,10 @@ already right, move only the tissue inside the ring;
 - An atlas endpoint outside the atlas is refused, and the refusal offers the
   nearest point inside it; for an outline pair, on or just inside the drawn
   border is accepted. Example: `examples/picking_points.jpg`.
+
+## Check it
+
+Look at the `landmark_triangulation` picture and zoom on the moved tissue and
+its surroundings: the piece should sit in its outline, magenta (folded)
+triangles should be gone, and the tissue around the anchors should not have
+moved.

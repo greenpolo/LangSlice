@@ -23,6 +23,27 @@ with your file-reading tool.
    placement (`choosing-engines`; `landmarks` for pieces that moved).
 5. **Review, then `submit`.**
 
+## Looking is the work
+
+A registration is only as good as the overlays someone looked at. This is the
+one part of the work with no shortcut:
+
+- **See every change.** Keep pictures on (`view`) for every fit and every
+  transform you set by hand, and look at the overlay before the next step. A
+  transform typed in without a picture is a guess; in one run, transforms
+  typed in blind for five ventral sections left them 3 to 4 mm off, and
+  nothing afterwards pulled them back.
+- **Zoom on the inner borders** of every section you change: the overlay of a
+  whole section hides misalignments of a few hundred micrometres.
+- **When a picture shows a problem, act on it.** A section seen off its
+  tissue is fixed, or recorded with `note` as one you could not fix, before
+  you go on; never submitted as it looks.
+- **When the context fills,** draw fewer sections per picture or smaller
+  pictures, not none.
+- **Before `submit`,** look at every section's final overlay, as a stack and
+  one by one, and zoom on the regions the study cares about. A section is
+  done only once its final overlay has been looked at and judged right.
+
 Every fit starts from the section's current registration and refines it; none
 of them corrects a large offset. When a fit lands badly, the cause is often an
 earlier stage: a wrong position, wrong angles, a mirrored section, or a large
@@ -31,8 +52,6 @@ with other settings.
 
 ## Judging a fit
 
-- Judge by the overlay. How closely, and how often, is yours to decide: an
-  overview of several sections shows which ones need a closer look.
 - The inner borders of distinct regions tell a good fit from a poor one: the
   hippocampus and dentate gyrus, the anterior commissure, the corpus callosum
   and other fibre tracts, the ventricle walls, cerebellar folia. People judge a
@@ -64,5 +83,6 @@ get further.
 
 ## Review
 
-Before `submit`, look over the final overlays as a stack and closely at the
-regions the study cares about, and fix what looks off.
+Before `submit`, the final look of "Looking is the work" above: every
+section's final overlay, then a zoom on the regions the study cares about,
+and a fix or a `note` for each section that is still off.

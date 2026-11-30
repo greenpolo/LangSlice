@@ -5,6 +5,11 @@ description: How and when to mark damaged LangSlice sections with mark_damage, w
 
 # Damage and masks
 
+You look at a section's overlay and the atlas draws tissue the section does
+not have: a missing hemisphere, a cortex that came off, the bulbs cut away. Or
+a fit has squeezed the atlas onto what is left and the surviving borders sit
+off their tissue. That is what marks are for.
+
 ## What a mark does
 
 `mark_damage` names atlas regions the section has lost. Every fit then leaves
@@ -64,3 +69,9 @@ Example of each: `examples/not_damage.jpg`.
 - **A hole inside intact tissue:** a FireANTs warp pulled the rim in slightly.
   In tests neither a mark nor a mask over the hole fixed that, and both made
   that fit worse.
+
+## Check it
+
+After marking and fitting, look at the section and zoom on the surviving inner
+borders (ventricles, hippocampus, fibre tracts); the outline drawn over the
+missing part is expected and says nothing about the fit.
