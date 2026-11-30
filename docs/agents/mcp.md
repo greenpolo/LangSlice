@@ -40,8 +40,11 @@ tool's answer without its provenance (input files and digests, engine
 settings, calibration, run time, the stack's order, the full status rows of the
 sections it changed, settings repeated per section, `submit`'s copy of the
 status table) and without picture captions, which are written into the
-pictures: an agent re-reads every reply on every turn. Numbers keep three
-decimals, and sections go by their short names (`s28` for
+pictures: an agent re-reads every reply on every turn. A transform or a warp's
+displacement is one short line, a section drawn in the reply's pictures leaves
+its transform to the picture's caption, default values (not flipped, not
+mirrored, not damaged) are left unsaid, numbers keep three decimals, and
+sections go by their short names (`s28` for
 `hbp-00173_262_902_1322__s28.png`), which every tool accepts. The full answer
 is saved in the job folder's `logs/replies/`, and the reply names that file
 under `full_reply`.

@@ -40,13 +40,50 @@ def test_lean_reply_keeps_what_the_agent_acts_on() -> None:
     assert row == {
         "id": "s01",
         "status": "ok",
-        "displacement_mm": {"max": 0.5, "median": 0.1},
-        "transform": {"rotation_deg": 1.0},
+        "displacement_mm": "median 0.10, max 0.50 mm",
     }
     assert lean["settings"] == FIT["settings"]
     assert lean["pictures"] == [{"id": 7}]
     assert lean["interval_breaks"] == []
     assert "order" not in lean and "changed" not in lean
+
+
+def test_transform_is_one_line_and_defaults_go() -> None:
+    transform = {
+        "kind": "elastix",
+        "rotation_deg": -1.622,
+        "scale_x": 1.0324,
+        "scale_y": 1.1142,
+        "translate_x_mm": -0.2604,
+        "translate_y_mm": -3.4251,
+        "shear": -0.0557,
+        "mirrored": False,
+    }
+    lean = lean_reply(
+        {"rows": [{"id": "s01", "flip": False, "damaged": False, "transform": transform}]}
+    )
+    assert lean["rows"] == [
+        {
+            "id": "s01",
+            "transform": "elastix: rot -1.6, scale 1.032/1.114, shift -0.26/-3.43 mm, shear -0.056",
+        }
+    ]
+
+
+def test_transform_of_a_drawn_section_is_left_to_its_picture() -> None:
+    transform = {
+        "rotation_deg": 1.0,
+        "scale_x": 1.0,
+        "scale_y": 1.0,
+        "translate_x_mm": 0.0,
+        "translate_y_mm": 0.0,
+    }
+    body = {
+        "results": [{"id": "a__s01.png", "transform": transform, "position_mm": 7.0}],
+        "pictures": [{"id": 3, "caption": "a__s01.png overlay, at 7.00 mm; rot 1.0"}],
+    }
+    lean = lean_reply(body, names={"a__s01.png": "s01"})
+    assert lean["results"] == [{"id": "s01", "position_mm": 7.0}]
 
 
 def test_submit_reply_leaves_out_the_status_table() -> None:
