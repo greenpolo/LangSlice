@@ -35,7 +35,12 @@ names the folder and holds the job statement. The agent calls
 the job is open, its section count and the pages of its opening (the server's
 instructions are one short text, the same for every job). The agent must read every `show_stack(page=...)` page before writing.
 Tool replies include images directly; pages and replies have a size budget,
-and a reply reports when its images were reduced to fit.
+and a reply reports when its images were reduced to fit. A reply's text is the
+tool's answer without its provenance (input files and digests, engine
+settings, calibration, run time, the stack's order, the full status rows of the
+sections it changed, settings repeated per section): an agent re-reads every
+reply on every turn. The full answer is saved in the job folder's
+`logs/replies/`, and the reply names that file under `full_reply`.
 
 Calls the host makes together run together: reads side by side, each write
 alone, a long fit computing beside the other calls and saving under the job's
