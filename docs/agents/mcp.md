@@ -49,7 +49,9 @@ sections go by their short names (`s28` for
 without pictures says what it wrote and that nobody has looked at it, and none
 of its numbers: a transform cannot tell a fit that landed from one millimetres
 off. `settings` keep only what LangSlice chose for the call (`nissl` resolved
-to `template`). The full answer is saved in the job folder's `logs/replies/`,
+to `template`). `status` names each section's transform and warp by their kind
+(`elastix`, `fireants_syn`), and says a position's source only while it is
+still `initial`. The full answer is saved in the job folder's `logs/replies/`,
 for scripts and people. The MCP door has no `list_files`, `search_files` or
 `read_file`: an MCP host reads files with its own tools.
 

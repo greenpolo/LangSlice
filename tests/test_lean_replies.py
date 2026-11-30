@@ -152,3 +152,36 @@ def test_mcp_door_leaves_the_file_tools_to_its_host() -> None:
     assert not {"read_file", "list_files", "search_files"} & set(
         enabled(spec, host_reads_files=True)
     )
+
+
+def test_status_names_transform_and_warp_by_kind() -> None:
+    row = {
+        "id": "a__s28.png",
+        "position_mm": 10.21,
+        "position_source": "written",
+        "delta_to_next_mm": 0.2,
+        "damaged": True,
+        "damaged_regions": ["Brain:bottom"],
+        "transform": {
+            "kind": "elastix",
+            "rotation_deg": 4.8,
+            "scale_x": 1.06,
+            "scale_y": 1.05,
+            "translate_x_mm": -0.04,
+            "translate_y_mm": -3.24,
+        },
+        "deformation": {"method": "fireants_syn", "settings": {"smoothness_um": 60.0}},
+        "registration": 6,
+    }
+    lean = lean_reply({"status": "ok", "rows": [row]}, tool="status", names={"a__s28.png": "s28"})
+    assert lean["rows"] == [
+        {
+            "id": "s28",
+            "position_mm": 10.21,
+            "delta_to_next_mm": 0.2,
+            "damaged_regions": ["Brain:bottom"],
+            "transform": "elastix",
+            "deformation": "fireants_syn",
+            "registration": 6,
+        }
+    ]

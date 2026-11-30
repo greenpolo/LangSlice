@@ -51,6 +51,12 @@ class LeanRules:
     for the look that can. A reply's ``settings`` keep only what LangSlice
     chose for the call (``resolved_suffix``: ``nissl`` resolved to
     ``template``), not the arguments the agent passed.
+
+    A stack table (``table_tools``: ``status``) names each section's
+    transform and warp by their kind only (``elastix``, ``fireants_syn``):
+    how a warp was configured does not help judge it, and the overlay, not a
+    transform's numbers, says whether a section sits right. ``damaged``
+    goes where ``damaged_regions`` already says it.
     """
 
     provenance_keys: frozenset[str] = frozenset(
@@ -85,6 +91,7 @@ class LeanRules:
     result_keys: frozenset[str] = frozenset(
         {"transform", "displacement_mm", "step_displacement_mm", "fold_fraction"}
     )
+    table_tools: frozenset[str] = frozenset({"status"})
     unseen: str = "written, not yet looked at: look at these sections before relying on the fit"
     resolved_suffix: str = "_resolved"
     decimals: int = 3
@@ -94,6 +101,7 @@ class LeanRules:
             "mirrored": False,
             "damaged": False,
             "rotation_deg": 0,
+            "position_source": "written",
         }
     )
 
@@ -158,6 +166,7 @@ class _Leaning:
     names: Mapping[str, str]
     shown: frozenset[str]
     blind: bool
+    table: bool
 
     def dropped(self, key: str) -> bool:
         return key in self.rules.provenance_keys or key in self.rules.picture_text_keys
@@ -179,6 +188,13 @@ class _Leaning:
                 if self.defaulted(key, item) or (drawn and key == "transform"):
                     continue
                 if self.blind and key in self.rules.result_keys:
+                    continue
+                if key == "damaged" and value.get("damaged_regions"):
+                    continue
+                if self.table and isinstance(item, dict) and key in ("transform", "deformation"):
+                    kind = item.get("kind") or item.get("method")
+                    if kind:
+                        kept[key] = kind
                     continue
                 leaned = self.lean(item)
                 if not _empty(leaned):
@@ -211,7 +227,8 @@ def lean_reply(
     left_out = rules.stack_keys | rules.tool_keys.get(tool, frozenset())
     top = {key: item for key, item in body.items() if key not in left_out}
     blind = tool in rules.fit_tools and not body.get("pictures")
-    leaning = _Leaning(top, rules, names or {}, _shown(body), blind)
+    table = tool in rules.table_tools
+    leaning = _Leaning(top, rules, names or {}, _shown(body), blind, table)
     lean: dict[str, Any] = {}
     for key, item in top.items():
         if leaning.dropped(key):
