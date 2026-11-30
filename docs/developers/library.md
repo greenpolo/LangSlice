@@ -46,17 +46,15 @@ The handle reloads other processes' saved changes before each call; a read
 never waits for another process's write lock.
 Registration requirements still apply. See [tools](../reference/tools.md).
 
-`trace_borders`, `stalign_lddmm`, `emlddmm_stack` and a plugin tool that calls
+`stalign_lddmm`, `emlddmm_stack` and a plugin tool that calls
 `start_work` start background work and answer at once. Subsequent replies deliver its completion notice; `job.wait(timeout=None)`
 waits for it and returns what the agent CLI's call returns: `background` (each finished
 work's notice), `work` (id, kind, sections, status), `running`, and the pictures under
 `artifacts` and `images`; leaving the `with` block or calling `close()` waits for
-pending traces and picture writes. `submit(...)` checks the job and writes
+pending work and picture writes. `submit(...)` checks the job and writes
 the QuickNII and VisuAlign exports, not the per-section maps.
 `export_maps(full_resolution=False)` writes the maps of placed sections at
 any point, submitted or not; `True` uses the source pixels.
-Each traced section's image-model reply is exported with its maps, to
-`exports/traces/<name>.npz` ([format](../reference/file_formats.md#tracesnamenpz)).
 
 ## Create a job
 
@@ -86,19 +84,16 @@ untouched.
 | `pixel_size_um` | Source pixel size in µm: one number for every file, or `{filename: um}` (a file it does not name uses its metadata); otherwise file metadata, else uncalibrated (image width mapped onto the atlas plane's width) |
 | `inputs` | Other `JobSpec.inputs`, including `order`, `damaged`, `damaged_regions`, `channel_names` |
 | `frozen` | What the agent may not change, per section: `{filename: ["orientation", "affine"], "*": ["angles"]}`; properties `position`, `angles`, `orientation`, `affine`, `deformation`, `damage`; see [freezing](../reference/settings.md#frozen) |
-| `disabled` | Tool names the job does without, for example `["zoom", "trace_borders"]`; see [switching tools off](../reference/tools.md#switching-tools-off) |
-| `image_model` | Optional provider, profile or callable for `trace_borders`; omitted creates a job without one unless `enabled` has `trace_borders` |
-| `enabled` | The tools that start off and this job gets: `deepslice_place` ([settings](../reference/settings.md#enabled)); `image_model=` switches `trace_borders` on |
+| `disabled` | Tool names the job does without, for example `["zoom", "note"]`; see [switching tools off](../reference/tools.md#switching-tools-off) |
+| `enabled` | The tools that start off and this job gets: `deepslice_place` ([settings](../reference/settings.md#enabled)) |
 | `plugins`, `plugin_config` | [Tool plugins](plugins.md) to add to the job's toolbox (LangSlice's own engines are in every job; `plugin_config` holds their options too): `module:factory` references, factory functions defined at module level, or `ToolSpec` objects; options for a factory by reference. Loading runs their code. The references are saved with the job, so reopening it loads the same plugins |
 
 The defaults are those of every door. `tasks` None turns every task on
 except `position` when `positions` names every section and `transform` when
 `transforms` does; set `tasks` to override. Any other `JobSpec` field is a
 keyword (`atlas`, `plane`, `preprocess`, `position={"interval_um": 100}`...),
-checked by the model. `image_model=` sets `nonlinear.provider`; without it,
-`enabled=["trace_borders"]` takes the connection saved on this computer, else
-the provider is `none`. Passing a `JobSpec` as the first
-argument uses it directly; only `image_model`, `atlas_loader` and `emit`
+checked by the model. Passing a `JobSpec` as the first
+argument uses it directly; only `atlas_loader` and `emit`
 may accompany it.
 
 ### Import a linear registration
@@ -118,58 +113,6 @@ VisuAlign's nonlinear markers are not imported. `registration=` cannot be
 combined with the placement arguments above. Check `job.imported` for
 unmatched, missing or refused sections and warnings. See
 [file matching and import constraints](../reference/file_formats.md#importing-a-registration).
-
-## Image models
-
-```python
-model = langslice.image_model("openai-oauth")
-with langslice.create_job(
-    "/scans/brain2", registration="/scans/brain2/quicknii.json", image_model=model,
-) as job:
-    reply = job.trace_borders(section="s07.tif", restrict_to=["CA1"])
-```
-
-The job must enable Nonlinear. Provider names are `openai-oauth`,
-`openai-api` and `gemini-api`; credentials are loaded as for the CLI.
-Resolving a profile makes no model request. `model=` overrides the provider's
-image-model default.
-
-A profile pairs the model with its prompt and attachment order:
-
-```python
-base_prompt = langslice.default_prompt("openai-oauth", plane="coronal")
-model = langslice.image_model(
-    "openai-oauth",
-    prompt_file="prompts/lab.txt",  # or prompt="..."
-    photograph_first=True,
-    name="lab",
-)
-```
-
-`{plane}` in a custom prompt is replaced with the section plane. A job's own
-base prompt can also be set in its settings,
-`nonlinear={"image_prompt": "..."}` (`langslice linear run --nonlinear-image-prompt
-FILE`), for any model without a prompt of its own; it is recorded as an
-untested `custom` profile, and a profile with another prompt of its own is
-refused.
-`photograph_first=True` sends the clean photograph first and its bordered
-copy second; `False` reverses them. Omitted uses the provider's order:
-clean first for OpenAI, bordered first otherwise. Custom prompts or
-attachment orders are recorded as `untested`, with their profile name and
-prompt hash. Reopen such a job with the profile again to enable tracing;
-without it, `open_job` leaves `trace_borders` off.
-
-`image_model` also accepts a function or object with a `call` method. It
-receives a request with `prompt`, `slice_image` (Image 1) and
-`reference_images[0]` (Image 2), both PIL images. Return a PIL image, array
-or `GeneratedSegmentation`: the photograph in the same frame, with corrected
-borders in thin bright yellow. LangSlice extracts the lines and fits them
-against the atlas. Custom callables are recorded as untested profiles too.
-
-Each attempt saves the attachments, raw reply, base and sent prompts, and
-their word diff. A profile's prompt and attachment order are part of the
-cache key. Without an explicit profile, `open_job` uses the saved provider
-when its credentials are present; otherwise it leaves tracing off.
 
 ## Your own method
 
@@ -421,8 +364,8 @@ grid pixels over the whole grid (None without a deformation),
 is the section's working copy, or with `full_resolution=True` the image
 file's own pixels. A section without a placement raises `ValueError` saying
 why. `job.export_stack()` writes what `submit` writes after its step, without
-submitting (the QuickNII and VisuAlign exports, `registration.json`, the
-image-model trace replies; no per-section maps) and returns the files
+submitting (the QuickNII and VisuAlign exports, `registration.json`;
+no per-section maps) and returns the files
 written. `job.export_dmc_brainmap(channel="dapi",
 section_image="preprocessed")` writes the job as a DMC-BrainMap animal folder,
 `exports/dmc_brainmap/<animal>/`, linear placements only (each applied
@@ -440,7 +383,7 @@ about 45 um), and returns a
 `skipped` and `warp_error_um`; the warps are converted in worker processes,
 so a script calling it runs under `if __name__ == "__main__":`.
 `langslice.load_atlas(name)` loads a cached
-BrainGlobe atlas. The handle exposes `folder`, `imported`, `image_model`
+BrainGlobe atlas. The handle exposes `folder`, `imported`
 and, for lower-level work, `job`, `state` and `workspace`.
 
 [File formats](../reference/file_formats.md) defines the coordinate conventions, map

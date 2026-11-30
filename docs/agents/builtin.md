@@ -7,7 +7,7 @@ with a model LangSlice calls itself.
 
 ```bash
 langslice linear run sections/ --tasks position,transform
-langslice linear run sections/ --tasks position,transform,nonlinear --nonlinear-provider none
+langslice linear run sections/ --tasks position,transform,nonlinear
 langslice linear run sections/ --registration quicknii.json
 ```
 
@@ -19,12 +19,10 @@ status table are its first message.
 All three tasks are on by default, except those the supplied inputs settle
 (`--positions`, `--transforms`); `--registration` imports a linear
 placement and leaves `nonlinear` alone. The agent chooses its sequence of
-tools, regions and fit settings. Nonlinear registration can fit to the stain
-alone or use optional image-model border traces.
+tools, regions and fit settings. Nonlinear registration fits to the stain.
 
 For model access, `langslice login` signs in with ChatGPT; API providers use
 `OPENAI_API_KEY` or `GEMINI_API_KEY` / `GOOGLE_API_KEY` (also read from `.env`).
-An optional image model has its own provider setting and credentials.
 
 Claude models run in `langslice linear run` through the Anthropic API:
 `--model anthropic-api/<model id>`. The key is `ANTHROPIC_API_KEY` (a key
@@ -51,16 +49,9 @@ these of its own:
 | `--plugins`, `--plugin-config` | Tools of your own, and the engines' options ([tool plugins](../developers/plugins.md)). |
 | `--gui` | Opens the [LangSlice window](../developers/gui.md) on the job. |
 
-`--enabled` (also on `init`) switches on the tools that start off:
-`trace_borders` (with the image model saved in the LangSlice window's
-Settings) and `deepslice_place`
+`--enabled` (also on `init`) switches on the tool that starts off:
+`deepslice_place`
 ([settings](../reference/settings.md#enabled)).
-
-`--nonlinear-image-prompt FILE` replaces the base prompt `trace_borders` sends the
-image model for this job; start from
-`langslice.default_prompt(provider, plane)`. The agent is shown it as the
-base it may edit per section, and its traces are recorded as an untested
-profile (`custom`).
 
 An interrupted job resumes from its checkpoint. Resuming with different
 supplied inputs is refused with `STALE_INPUT`, and `init` with other job
@@ -132,5 +123,4 @@ LangSlice uses its own login. The LangSlice window's Settings can also save
 API keys, the Claude key among them, in
 `~/.langslice/provider_credentials.json` (`%USERPROFILE%\.langslice\` on
 Windows); a saved Claude key is loaded as `ANTHROPIC_API_KEY`. Explicit
-environment variables take precedence. Credential presence is checked offline when deciding
-whether to offer `trace_borders`.
+environment variables take precedence.

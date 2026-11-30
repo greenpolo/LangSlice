@@ -5,7 +5,7 @@ abstract: >
   LangSlice gives a vision-language agent tools to register histological
   brain sections to BrainGlobe atlases. The agent determines positions and
   cutting angles, aligns sections in-plane, and optionally fits FireANTs
-  deformations to the stain or to borders traced by an image model.
+  deformations to the stain.
   Results include coordinate and label maps, registration parameters,
   and QuickNII / VisuAlign / ABBA exports.
 type: software

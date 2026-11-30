@@ -16,7 +16,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
 
 ```text
 <images>/langslice/
-  job.json              settings (the job spec, with its `disabled` and `enabled` tools, the engines' options, its `frozen` properties and its tool `plugins` when it has any), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`, the agent CLI's `viewer`, the image model a script handed `create_job` (`image_model`), the provenance of the plugins it ran with (`plugins`), and for a job prepared in ABBA its `host` block ([ABBA](../abba.md))
+  job.json              settings (the job spec, with its `disabled` and `enabled` tools, the engines' options, its `frozen` properties and its tool `plugins` when it has any), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`, the agent CLI's `viewer`, the provenance of the plugins it ran with (`plugins`), and for a job prepared in ABBA its `host` block ([ABBA](../abba.md))
   job.lock              the write lock, held while a writer saves
   state.json            the checkpoint: the truth
   registration.json     its public rendering
@@ -27,13 +27,12 @@ The files most readers use are the exports (`exports/quicknii.json`,
                         every write that changed it, with the registrations it
                         held (history.jsonl),
                         its made section images (images/<name>.png), its masks
-                        (masks/<name>.npz), image-model traces
-                        (border_trace/), its pictures (views/)
+                        (masks/<name>.npz), its pictures (views/)
   views/                pictures of several sections
   views.jsonl           the picture index: number, tool, history step, sections, caption
   views.seq             the picture and call numbers handed out (and `views.seq.lock`)
   review.json           the review comments drawn in the LangSlice window
-  exports/              linear_results.json, spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), traces/ (image-model replies), plugins/<tool>/ (copies of plugin layers), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request)
+  exports/              linear_results.json, spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), plugins/<tool>/ (copies of plugin layers), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request)
   plugins/<tool>/       a tool plugin's own files and the layers it left (layers.json, layers/);
                         plugins/script/: the layers a script left through job.context
   logs/                 the agent CLI's calls (calls.jsonl, one line per call, and
@@ -61,13 +60,23 @@ Windows.
 
 ### Old job folders
 
-A job folder of `state.json` format 5 opens as the current format (6): every
+A job folder of `state.json` format 5 or 6 opens as the current format (7).
+From format 5, every
 section gets a `position_source` (`input` when the job's `inputs.positions`
 names it, else `written`); a section history line without a position leaves
 the section's current one. A job folder with a section that has no position
-at format 5 is refused. An open that writes (the agent CLI, the library, MCP,
-`Job.open`) writes `state.json` again at format 6 once, and logs a `migrated`
-event; a dry run (`--dry-run`) changes nothing on disk.
+at format 5 is refused. From format 6, a section's `border_trace` and the
+settings `nonlinear.provider`, `nonlinear.image_model` and
+`nonlinear.image_prompt` are left out, as is `trace_borders` in `enabled` and
+`disabled`; the deformation a section holds stays, and the files under
+`sections/<name>/border_trace/` are left as they are. When a section held a
+trace or the settings named an image model, the open says so in one progress
+line. An open that writes (the agent CLI, the library, MCP,
+`Job.open`) writes `state.json` again at format 7 once, and logs a `migrated`
+event; a dry run (`--dry-run`) changes nothing on disk. A `job.json` of
+format 1 is read as format 2, by the same rule for its settings and without
+its `image_model` entry, and is at format 2 the next time `job.json` is
+written.
 
 A job folder of an older format was made by a pre-release LangSlice and
 cannot be opened: start a new job in another folder. A key `state.json` does
@@ -144,7 +153,7 @@ in millimetres and pivot. A residual's `record` is its folder relative to
 the job folder ([deformation records](#deformation-records-sectionsnamedeformablekey));
 coordinate maps include that deformation as well as the affine.
 Each of its `steps` says how a step was made: a native fit's `method`
-(`fireants_syn`, or `trace_borders` for the fit of a trace; a step a job saved
+(`fireants_syn`; `trace_borders` on a step an old job folder holds; a step a job saved
 before steps named their method has none and is read as one of these),
 `start` (`linear` or `current`), settings (`fit_section`, `fit_atlas`, `mask`,
 `smoothness_um`, and for a stain fit `metric`, `edges` and `detail`; a step
@@ -330,8 +339,7 @@ placement picture and an `fireants_syn` picture carry
 `labels.tif` (the atlas id under every pixel below the caption, no tissue
 rule), `borders.png` and a frame in `view.json`.
 `langslice.coordinate_map(".../view.json")` gives every pixel's atlas
-micrometres. The frame of a deformable-fit picture (a landed
-`trace_borders` fit) names its deformation record (`deformation`, relative
+micrometres. The frame of a deformable-fit picture names its deformation record (`deformation`, relative
 to the job folder) and, when it shows the deformation, says in `residual`
 how the record's grid was resized (`grid_size`) and cropped (`box`) to the
 picture; `coordinate_map` resamples the record so and applies its field.
@@ -353,7 +361,7 @@ follow the job through it.
 | `kind` | When | Other fields |
 |---|---|---|
 | `open` | the job is opened (`Job.open`: created or resumed) | `resumed` |
-| `migrated` | a job folder of state format 5 was written again at format 6 ([old job folders](#old-job-folders)) | `migrations` (the step that ran: `state_5_to_6`) |
+| `migrated` | a job folder of state format 5 or 6 was written again at format 7 ([old job folders](#old-job-folders)) | `migrations` (the steps that ran: `state_5_to_6`, `state_6_to_7`) |
 | `plugins` | the tool plugins' record in `job.json` changed | `plugins` |
 | `script_write` | a script's `job.context` write landed | `property`, `sections`, `notes`, `argv0`, `call` |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
@@ -505,30 +513,6 @@ the image file's pixels.
   sections measured. A section without a deformation whose anchoring was
   sheared gets a few markers (a grid of 2 steps along the long edge),
   which carry the shear exactly; one with neither gets none.
-
-### `traces/<name>.npz`
-
-Written at `submit` (on the section's working-copy grid) and with the maps by
-`export_maps` (on the maps' grid), one per placed section whose last `trace_borders`
-call holds a completed reply (`<name>` as for `sections/<name>/`: the
-filename's stem). A section without one loses the file an earlier export
-left. It holds what the image model returned, before any fit, on the grid
-of the section's maps (`maps.json`'s `grid_size`): the image file's own
-frame, with no rotation or flip applied, at the working copy's size or,
-with `full_resolution`, the file's own pixels. A NumPy `.npz` archive:
-
-| Key | Content |
-|---|---|
-| `borders` | bool, `(rows, cols)`: the model's lines as LangSlice extracts them from its reply (yellow pixels, thinned): the lines the trace's fit is fitted to |
-| `reply` | uint8 RGB, `(rows, cols, 3)`: the model's raw reply, cropped to the canvas's aspect and resized to it as the lines are, then mapped to the grid; black outside the canvas |
-| `info` | JSON text: `section`, `grid_size` (`[width, height]`), `full_resolution`, `frame`, `grid_from_canvas` (3x3 on `[x, y, 1]`: the model's canvas to the grid's pixel centres), `artifact_dir` (the attempt's folder under `sections/<name>/border_trace/`, relative to the job folder), `attempt`, `provider`, `model`, `prompt_edited`, `profile` and `untested` (an untested profile), `include` / `exclude` (the regions `restrict_to` chose), `placement_current` (whether the section's placement is still the one traced), `written_by` |
-
-The map from the canvas to the grid is the images' own (the canvas's
-upright turn, crop to the placed atlas plus a margin, padding and resize of
-the oriented section render, then the render's quarter
-turn, flip and resize of the file); the section's placement does not enter
-it, so a reply made at an earlier placement is still drawn where the model
-put it on the tissue.
 
 ### `<image folder>.abba` and `abba_export.json`
 
