@@ -51,12 +51,6 @@ UM_PER_MM = 1000.0
 OVERLAYS = TOOLS["emlddmm_stack"].limits["pictures"]
 
 
-SCALE_FIRST = 1.0
-
-
-SCALES_HALF, SCALES_QUARTER = 2, 4
-
-
 MIN_ITERATIONS = 4
 
 

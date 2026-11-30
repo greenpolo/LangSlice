@@ -114,11 +114,6 @@ class JobContext(Workspace):
         assert self.job_folder is not None
         return JobLayout(Path(self.job_folder), Path(self.image_folder))
 
-    @property
-    def checkpoint_path(self) -> str:
-        """The job folder's state checkpoint."""
-        return str(self.layout.state_file)
-
 
 def context(
     spec: JobSpec,
