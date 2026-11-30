@@ -132,12 +132,11 @@ def section_images(on: ToolsOn, opening: str) -> str:
     ``preprocessed`` was made."""
     files = on.say("list_files", ", list_files shows their files under sections/<name>/images/")
     made = on.say("make_image", ", and the images made from them with make_image")
-    read = on.say("trace_borders", " and the image model read", " reads")
     return (
         f"- Section images (status lists them{files}): the raw channels of each "
         f"file{made}. "
         f"`preprocessed` was made when the job opened: {opening}. Every "
-        f"fit{read} a section image "
+        "fit reads a section image "
         "by name, and a picture of it is exactly what they read."
     )
 
@@ -202,7 +201,7 @@ BORROWED = (
     "grid."
 )
 FIREANTS_NOT_INSTALLED = (
-    "- FireANTs (or torch) is not installed on this host, so {tools} cannot run."
+    "- FireANTs (or torch) is not installed on this host, so fireants_syn cannot run."
 )
 
 
@@ -423,10 +422,9 @@ def engine_fact(tool_names: Collection[str]) -> str | None:
         The line naming the tools that need FireANTs; None when it runs, or
         when no tool of the run needs it.
     """
-    needing = [name for name in ("fireants_syn", "trace_borders") if name in tool_names]
-    if not needing or engine_available():
+    if "fireants_syn" not in tool_names or engine_available():
         return None
-    return FIREANTS_NOT_INSTALLED.format(tools=" and ".join(needing))
+    return FIREANTS_NOT_INSTALLED
 
 
 def section_channels(workspace: Workspace, state: Stack) -> Channels | None:

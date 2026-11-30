@@ -37,7 +37,6 @@ from langslice.doors.commands.job import environment
 from langslice.job.folder.layout import JobLayout
 from langslice.tools.descriptions.door_text import (
     SCRIPTING,
-    image_model_state,
 )
 
 ROLES = ("register", "register-scripting")
@@ -70,13 +69,11 @@ def resolution_range(opened: Any) -> dict[str, int]:
 
 
 def facts(opened: Any) -> dict[str, Any]:
-    """The CLI job's viewer, ``look`` resolution range and image model, as
+    """The CLI job's viewer and ``look`` resolution range, as
     ``init`` reports them."""
-    state = image_model_state(opened.spec, connected=opened.image_model_connected)
     return {
         "viewer": opened.viewer or "claude",
         "resolution": resolution_range(opened),
-        **({"image_model": state} if state is not None else {}),
     }
 
 

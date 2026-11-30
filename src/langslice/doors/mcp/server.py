@@ -41,8 +41,6 @@ from langslice.doors.jobs import (
     close_job,
     context,
     find,
-    image_model_off,
-    provider_connected,
     read_spec,
 )
 from langslice.doors.mcp.pages import (
@@ -57,7 +55,6 @@ from langslice.doors.tools.toolbox import build_tools
 from langslice.job.folder.layout import locate_job_folder
 from langslice.job.job import Job
 from langslice.job.settings.spec import JobSpec
-from langslice.job.settings.tool_table import refusal
 from langslice.tools.catalog import VERBS
 from langslice.tools.descriptions.door_text import (
     opening_for_mcp,
@@ -120,7 +117,6 @@ class Session:
     trace: HostTrace | None
     notes: str = ""
     pages: list[list[ContentBlock]] = field(default_factory=list)
-    image_model_off: bool = False
 
     @property
     def spec(self) -> JobSpec:
@@ -131,8 +127,7 @@ class Session:
         return self.job.state
 
     def close(self) -> None:
-        """Let the job go: its running image-model calls settled and
-        recorded, its pictures written (:func:`langslice.doors.jobs.close_job`,
+        """Let the job go: its pictures written (:func:`langslice.doors.jobs.close_job`,
         as every door ends a job). When another job replaces it and when the
         server stops."""
         try:
@@ -148,15 +143,9 @@ def open_job(
 ) -> Session:
     """Open *spec*'s folder the way the engine does, without a model: its
     job folder next to the images (``<images>/langslice``), or *folder*, a
-    saved job's (the same place, as its index names it). The nonlinear
-    task's image-model tool is offered only when that model is connected
-    (:func:`langslice.doors.jobs.image_model_off`)."""
+    saved job's (the same place, as its index names it)."""
     job_folder = folder or locate_job_folder(spec.image_folder, spec.job_dir, emit=logger.info)
     ctx = context(spec, job_folder, atlas_loader=atlas_loader)
-    off = image_model_off(spec, provider_connected(spec))
-    reason = refusal(spec, image_model=not off)
-    if reason is not None:
-        raise ValueError(f"{reason} (the job's image model is not connected here)")
     job = Job.open(spec, ctx, folder=job_folder, results_path=ctx.results_path)
     spec = ctx.spec = job.spec
     write_card(job.layout)
@@ -168,17 +157,16 @@ def open_job(
         spec,
         job=job,
         max_view_edge=CLAUDE_MAX_VIEW_EDGE,
-        image_model_connected=not off,
         door="mcp",
     )
     box.answers_crashes = True
-    return Session(job, ctx, box, trace, image_model_off=off)
+    return Session(job, ctx, box, trace)
 
 
 def mcp_statement(session: Session, *, scripting: str = "") -> str:
     """The job statement as the MCP door words it: the toolbox's tool names, its
     picture limit, the ``show_stack`` pages (drawn now when not yet), the
-    user's notes and the image-model line. ``langslice job FOLDER launch --role
+    user's notes. ``langslice job FOLDER launch --role
     register`` (:mod:`langslice.doors.commands.job.launch`) embeds it in the
     message that launches an MCP registration agent; *scripting* is the
     paragraph on scripts that ``--role register-scripting`` adds after the
@@ -201,7 +189,6 @@ def mcp_statement(session: Session, *, scripting: str = "") -> str:
         door="mcp",
         opening=opening,
         notes=session.notes,
-        image_model_off=session.image_model_off,
         review=review,
     )
 

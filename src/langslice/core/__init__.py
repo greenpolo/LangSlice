@@ -18,7 +18,7 @@ Sub-packages: :mod:`.atlas` (BrainGlobe access), :mod:`.sections` (section
 files: channels, images, masks, damage, renders), :mod:`.stack` (the stack
 state and its JSON), :mod:`.geometry` (affine maps, oblique plane sampling,
 triangulation), :mod:`.fits` (the affine fit, deformations, landmarks, the
-deformable fit and the image model's border trace), :mod:`.maps` (section
+deformable fit), :mod:`.maps` (section
 maps and the ABBA, ITK and imported forms), :mod:`.pictures` (every picture
 drawn and its options). Single modules: :mod:`.workspace` (one job's sections
 and atlas), :mod:`.space`, :mod:`.refusal`, :mod:`.plugins`,

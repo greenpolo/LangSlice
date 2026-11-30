@@ -31,7 +31,6 @@ TOOL_LABELS: dict[str, str] = {
     "fireants_syn": "Automatic warp (FireANTs SyN)",
     "set_landmarks": "Pin matching points on a section and the atlas",
     "landmark_triangulation": "Warp a section by its pinned points",
-    "trace_borders": "Image model draws the borders, then a warp to them",
     "note": "Write a line in the run notes",
     "undo": "Take back the last changes",
     "redo": "Put back changes taken back",

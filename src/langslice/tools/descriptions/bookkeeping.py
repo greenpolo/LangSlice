@@ -159,7 +159,6 @@ without loss, and its table), residual.tif (the deformation, when one
 is applied), maps.json and, with cell maps, cells_ccf.csv (every
 cell with its atlas region; fitted_on marks a channel a fit of that
 registration read). Then exports/quicknii.json, exports/visualign.json,
-each traced section's last image-model reply (exports/traces/<name>.npz),
 the tool plugins' layers (exports/plugins/<tool>/) and registration.json
 again. Only this writes
 the per-section maps (submit writes the exports alone); nothing in the

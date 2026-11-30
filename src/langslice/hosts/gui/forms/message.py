@@ -33,7 +33,7 @@ from pydantic.alias_generators import to_camel
 
 from langslice.core.sections.cells import TABLE_SUFFIXES, cell_channels
 from langslice.hosts.gui.forms import generator
-from langslice.job.settings.spec import ALL_TASKS, DEFAULT_ATLAS, JobSpec, NonlinearSpec
+from langslice.job.settings.spec import ALL_TASKS, DEFAULT_ATLAS, JobSpec
 
 ORDERED = "The file names sort in the order the sections were cut."
 SAFE_WORD = re.compile(r"^[A-Za-z0-9_@%+=:,./-]+$")
@@ -50,7 +50,6 @@ WARP_ALONE = (
     "where that registration is (a QuickNII, VisuAlign, DeepSlice or LangSlice file)."
 )
 OTHER_SHELL = "The command is quoted for bash; if your shell is another, quote it for yours."
-NO_IMAGE_MODEL = "none"
 
 
 class CellRow(BaseModel):
@@ -109,8 +108,6 @@ class Form(BaseModel):
     damaged: str = ""
     keep: dict[str, bool] = {}
     notes: str = ""
-    image_provider: str = ""
-    image_model: str = ""
     abba: dict[str, Any] | None = None
     keep_registrations: bool = True
     frozen: dict[str, Any] = {}
@@ -126,8 +123,7 @@ class Form(BaseModel):
 class ToolStand:
     """How one tool of the form stands in this run, for its switch.
 
-    ``present``: the run has it (its task is chosen, and an image-model tool
-    only with an image model); ``held``: a kept property leaves it nothing to
+    ``present``: the run has it (its task is chosen); ``held``: a kept property leaves it nothing to
     do; ``on``: its switch is on (an essential tool's always is).
     """
 
@@ -144,13 +140,11 @@ class Made:
     problems: list[str]
     warnings: list[str]
     tools: dict[str, ToolStand] = field(default_factory=dict)
-    image_model_applies: bool = False
 
 
 @cache
 def _choices() -> dict[str, Any]:
-    """The form's choices (:func:`.generator.payload`) without the parts that
-    change while the window is open (the connected image models)."""
+    """The form's choices the message is made from (:func:`.generator.payload`)."""
     data = generator.payload()
     return {
         key: data[key]
@@ -217,12 +211,7 @@ class _Run:
         defaults = [task["name"] for task in self.data["tasks"] if task["default"]]
         self.run_tasks = self.chosen or defaults
         key = ",".join(self.run_tasks)
-        no_model = form.image_provider == NO_IMAGE_MODEL
-        self.present = {
-            tool["name"]
-            for tool in self.tools
-            if key in tool["runs_in"] and not (no_model and tool["image_model"])
-        }
+        self.present = {tool["name"] for tool in self.tools if key in tool["runs_in"]}
         keep: dict[str, str] = self.data["keep"]
         self.kept = [prop for prop in keep if form.keep.get(prop) and keep[prop] in self.chosen]
         self.kept_off = {
@@ -266,29 +255,6 @@ class _Run:
 
     def label_of(self, name: str) -> str:
         return next((tool["label"] for tool in self.tools if tool["name"] == name), name)
-
-    def image_model_applies(self) -> bool:
-        """Whether the image-model choice applies: the run warps, and a tool
-        that calls the image model is not switched off."""
-        if "nonlinear" not in self.run_tasks:
-            return False
-        key = ",".join(self.run_tasks)
-        return any(
-            tool["image_model"]
-            and key in tool["runs_in"]
-            and not (tool["disableable"] and self.tool_off(tool))
-            and tool["name"] not in self.kept_off
-            for tool in self.tools
-        )
-
-    def image_model_settings(self) -> list[tuple[str, str]]:
-        provider, model = self.form.image_provider.strip(), self.form.image_model.strip()
-        if not provider or not self.image_model_applies():
-            return []
-        out = [("nonlinear.provider", provider)]
-        if model and provider != NO_IMAGE_MODEL:
-            out.append(("nonlinear.image_model", model))
-        return out
 
     def frozen(self) -> dict[str, Any] | None:
         """The job's ``--frozen``, or None for none: the kept properties on
@@ -373,7 +339,6 @@ class _Run:
             out.append(("disabled", ",".join(off)))
         if on := self.on_names():
             out.append(("enabled", ",".join(on)))
-        out.extend(self.image_model_settings())
         frozen = self.frozen()
         if frozen is not None:
             out.append(("frozen", json.dumps(frozen, separators=(",", ":"))))
@@ -393,12 +358,6 @@ class _Run:
 
     def spec_refusal(self) -> str | None:
         """Why the job spec refuses this run's tool choices; None when it takes them."""
-        image = dict(self.image_model_settings())
-        nonlinear: dict[str, Any] = {}
-        if "nonlinear.provider" in image:
-            nonlinear["provider"] = image["nonlinear.provider"]
-        if "nonlinear.image_model" in image:
-            nonlinear["image_model"] = image["nonlinear.image_model"]
         try:
             JobSpec(
                 image_folder=".",
@@ -406,7 +365,6 @@ class _Run:
                 disabled=self.off_names(),
                 enabled=self.on_names(),
                 frozen={"*": self.kept} if self.kept else {},
-                nonlinear=NonlinearSpec(**nonlinear),
             )
         except ValidationError as exc:
             return "; ".join(
@@ -510,9 +468,9 @@ def evaluate(form: Form) -> Made:
     if not stops and (reason := run.spec_refusal()) is not None:
         stops = [reason]
     notes = [WARP_ALONE] if run.chosen == ["nonlinear"] else []
-    tools, applies = run.stands(), run.image_model_applies()
+    tools = run.stands()
     if stops:
-        return Made("", stops, notes, tools, applies)
+        return Made("", stops, notes, tools)
     command, quoted = run.command()
     lines = [REQUEST]
     if missing := run.left_out():
@@ -528,7 +486,7 @@ def evaluate(form: Form) -> Made:
     if quoted:
         lines.append(OTHER_SHELL)
     text = " ".join(lines) + "\n\n```bash\n" + command + "\n```\n"
-    return Made(text, stops, notes, tools, applies)
+    return Made(text, stops, notes, tools)
 
 
 def answer(request: object) -> dict[str, Any]:

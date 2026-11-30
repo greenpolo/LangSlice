@@ -130,11 +130,7 @@ def can_change(run: Run) -> list[str]:
     if has("mark_damage"):
         out.append("damaged regions")
     if spec.has("nonlinear"):
-        fits = [
-            name
-            for name in DEFORMABLE_FITS
-            if has(name) and (name != "trace_borders" or run.traces_on)
-        ]
+        fits = [name for name in DEFORMABLE_FITS if has(name)]
         if has("set_landmarks") and has("landmark_triangulation"):
             fits.append("landmark pairs by set_landmarks, applied by landmark_triangulation")
         out.append("deformations" + (f" ({', '.join(fits)})" if fits else ""))

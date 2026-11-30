@@ -1,4 +1,4 @@
-"""The fitting tools' descriptions: elastix, FireANTs SyN and the border trace.
+"""The fitting tools' descriptions: elastix and FireANTs SyN.
 
 Each tool's description is data, read as
 :mod:`~langslice.tools.descriptions.description` says.
@@ -16,7 +16,6 @@ from langslice.tools.descriptions.description import (
     Distance,
     Offered,
     PerCap,
-    PerDoor,
     ToolDescription,
 )
 from langslice.tools.descriptions.landmarks import LANDMARK_MOVE_UM
@@ -271,82 +270,7 @@ takes; finer is slower.""",
     },
 )
 
-TRACE_BORDERS = ToolDescription(
-    summary=(
-        "Trace the atlas borders onto a section with the image model, then fit it with FireANTs."
-    ),
-    body=(
-        """\
-LangSlice's own nonlinear method, packaged: the image model is shown the
-section's "preprocessed" image with its placed atlas borders and draws
-them on the section's anatomy; when it answers, FireANTs fits the traced \
-borders (80 um
-smoothness) on top of the section's current registration and the
-deformation is applied as its own undoable step. The section needs a
-position and a transform; its marked damage regions are left out of
-what the model is shown. With restrict_to, the model is shown only those
-regions' borders and only they are fitted. The first answer at a
-placement and region choice is saved and reused, whatever the prompt;
-when its fit is already applied, nothing is fitted again. Every prompt
-sent is saved in the job folder.""",
-        """\
-A focused trace can address one difficult region without tracing the
-whole section. Use restrict_to to select it and, when helpful, tailor
-the full image prompt to that section while preserving the stated
-border-drawing rules. The tool handles both tracing and fitting the result.""",
-        """\
-${background} the fit's numbers, then its
-pictures (the fitted borders, and the trace on the section), each with
-its number and caption. status
-lists the work still running; submit waits for it. A write to this
-section is refused until the work lands.""",
-    ),
-    arguments={
-        "section": Argument(
-            str,
-            REQUIRED,
-            "Filename (the extension may be left off).",
-        ),
-        "prompt": Argument(
-            str,
-            "",
-            """\
-The full image prompt for this section: the base prompt
-below, edited for this section; empty sends the base prompt.
-Rules for any edit: the atlas borders shown to the model are the
-only source of which lines exist, so its answer holds each of
-them and no other line, except where tissue is physically missing
-from the section; a faint or indistinct boundary is still drawn,
-where the atlas places it. Never add a sentence that makes a
-line depend on whether its edge is visible.""",
-        ),
-        "restrict_to": Argument(
-            list[str],
-            [],
-            """\
-Regions to trace and fit alone (acronyms, names or ids,
-descendants included; "CTX:left" or "CTX:right" for one side).
-Empty: every region.""",
-        ),
-    },
-    prompt_heading="""\
-The base prompt (its image numbers are the images the image model
-receives):""",
-    slots={
-        "background": PerDoor(
-            agent="""\
-Starts the work in the background and returns at once with its id, so
-you can carry on with other sections. When the work finishes, the next
-tool reply starts with its notice:""",
-            cli="""\
-In a script the call returns once the work has started; job.wait()
-returns its result, with its notice:""",
-        ),
-    },
-)
-
 DESCRIPTIONS: dict[str, ToolDescription] = {
     "elastix_affine": ELASTIX_AFFINE,
     "fireants_syn": FIREANTS_SYN,
-    "trace_borders": TRACE_BORDERS,
 }

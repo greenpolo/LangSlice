@@ -153,18 +153,6 @@ def load_json_arg(value: str | None, flag: str = "JSON argument") -> object | No
         raise ValueError(f"{flag}: neither an existing JSON file nor inline JSON ({exc})") from exc
 
 
-def read_text_arg(value: str | None, flag: str) -> str | None:
-    """The text of the UTF-8 file *value* names (None without one); a file that
-    cannot be read is a ``ValueError`` naming *flag*."""
-    if not value:
-        return None
-    path = Path(value).expanduser()
-    try:
-        return path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as exc:
-        raise ValueError(f"{flag}: could not read {path}: {exc}") from exc
-
-
 def names(items: Sequence[str]) -> list[str]:
     """Split a repeatable ``NAME[,NAME...]`` flag into its names, in the order
     given, without blanks."""
@@ -297,7 +285,7 @@ def values_from_args(args: argparse.Namespace) -> dict[str, Any]:
     Raises
     ------
     ValueError
-        For a JSON or file argument that cannot be read, or angle flags that
+        For a JSON argument that cannot be read, or angle flags that
         cannot be combined.
     """
     values: dict[str, Any] = {}
@@ -320,8 +308,6 @@ def _read(flag: Flag, given: Any) -> Any:
         return None
     if flag.kind == "json":
         return load_json_arg(given, flag.flag)
-    if flag.kind == "file":
-        return read_text_arg(given, flag.flag)
     if flag.kind == "csv":
         return names([given])
     if flag.kind == "repeat_csv":
@@ -364,11 +350,11 @@ def _angles(args: argparse.Namespace) -> dict[str, Any] | None:
 
 def _default(flag: Flag) -> Any:
     """The default argparse is given: the setting's own, none for a flag the
-    command works the default out of (``tasks``, the provider) or a JSON or file
+    command works the default out of (``tasks``) or a JSON
     flag; a flag that is no setting has the one it declares."""
     if flag.path is None:
         return flag.default
-    if flag.deferred or flag.kind in ("json", "file", "csv"):
+    if flag.deferred or flag.kind in ("json", "csv"):
         return None
     return flag.default
 

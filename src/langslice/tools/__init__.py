@@ -19,7 +19,7 @@ agent framework or model client (``google.*``, ``litellm``, ``openai``).
 Sub-packages, one per kind of tool: :mod:`.looking` (pictures, the atlas, the
 status, files, review), :mod:`.changing` (positions, transforms, warps, damage,
 masks, section images, registrations), :mod:`.fitting` (the affine fit, the
-deformation, the image model's border traces), :mod:`.landmarking` (landmark
+deformation), :mod:`.landmarking` (landmark
 pairs and their triangulated warp), :mod:`.bookkeeping` (notes, history,
 submit, the exports) and :mod:`.descriptions` (the model-facing text of the
 tools and the job statement).

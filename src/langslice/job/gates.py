@@ -192,7 +192,7 @@ def missing_deformations(
         RefusalCode.GATE_REFUSED,
         f"{len(missing)} of {len(state.slices)} section(s) carry no deformation at their "
         "current placement. The user requires a deformation on every section: give every "
-        "section a deformation" + _tools_in_brackets(on, ("fireants_syn", "trace_borders")) + ".",
+        "section a deformation" + _tools_in_brackets(on, ("fireants_syn",)) + ".",
         sections=missing,
     )
 

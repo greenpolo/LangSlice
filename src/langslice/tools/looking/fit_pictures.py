@@ -1,12 +1,10 @@
-"""The pictures of a deformable fit: its borders, and a traced section's trace.
+"""The pictures of a deformable fit: its borders.
 
 :func:`draw_fits` draws, after
 :func:`langslice.tools.fitting.deformable.fit_deformable` has applied the fits,
 each
-fit's final atlas borders on the image it read and each traced section's
-trace on the section, through the core
-(:mod:`langslice.core.pictures.deformation`); a packaged trace's landing
-draws them with its work (:func:`langslice.tools.fitting.traces.land_trace`).
+fit's final atlas borders on the image it read, through the core
+(:mod:`langslice.core.pictures.deformation`).
 """
 
 from __future__ import annotations
@@ -23,14 +21,12 @@ from langslice.core.fits import deformation
 from langslice.core.fits.deformable.render import drawn_border_coverage
 from langslice.core.jsonable import JsonObject
 from langslice.core.pictures import deformation as pictures_deformation
-from langslice.core.pictures import drawn as pictures_drawn
 from langslice.core.pictures.canvas import (
     border_words,
     resolve_border_color,
     validate_border_thickness,
 )
 from langslice.core.sections import images as images_
-from langslice.core.stack.part import Written
 from langslice.core.stack.section import Section
 from langslice.tools.fitting.deformable import (
     DeformableFit,
@@ -54,9 +50,7 @@ def draw_fits(
     """*done* with its pictures: per drawn row, the final atlas borders on the
     image the fit read (:func:`langslice.core.pictures.deformation.picture`),
     titled
-    with the section, engine, smoothness and what was fitted. Then each
-    traced section's trace on the section
-    (:func:`~langslice.core.pictures.deformation.trace_picture`).
+    with the section, engine, smoothness and what was fitted.
     Included or ``view.regions`` borders strong, excluded ones pink. Each
     drawn row gets ``image_indexes``; a picture that fails is listed in
     ``render_failed``.
@@ -136,55 +130,12 @@ def draw_fits(
             failed.append({"id": record.id, "message": str(exc)})
             continue
         indexes[row.id] = tuple(range(first, len(parts)))
-    traces, pictures, untraced = _trace_pictures(done, style, start=len(parts))
     return replace(
         done,
         rows=_indexed(done.rows, indexes),
-        pictures=[*parts, *pictures],
-        traces=traces,
-        render_failed=[*failed, *untraced],
+        pictures=parts,
+        render_failed=failed,
     )
-
-
-def _trace_pictures(
-    done: DeformableFit, style: pictures_deformation.Style, *, start: int
-) -> tuple[list[Written], list[Image.Image], list[dict[str, str]]]:
-    """Draw each traced section's trace on the section.
-
-    Parameters
-    ----------
-    done
-        The fits, with the traced sections' images and lines.
-    style
-        The drawing style of the call's pictures.
-    start
-        The index the first trace picture takes among the call's pictures.
-
-    Returns
-    -------
-    traces : list of dict
-        ``{"id", "image_indexes"}`` per trace drawn.
-    pictures : list of PIL.Image.Image
-        The trace pictures, in order.
-    failed : list of dict
-        ``{"id", "message"}`` per trace picture that failed.
-    """
-    traces: list[Written] = []
-    pictures: list[Image.Image] = []
-    failed: list[dict[str, str]] = []
-    where = {fitted.fit.grid.record.id: fitted.fit.grid.record for fitted in done.fitted}
-    for section_id, (image, lines) in done.traced.items():
-        record = where.get(section_id)
-        try:
-            picture = _trace_picture(section_id, image, lines, style, record)
-        except Exception as exc:
-            logger.warning("trace picture failed for %s", section_id, exc_info=True)
-            failed.append({"id": section_id, "message": str(exc)})
-            continue
-        index = start + len(pictures)
-        traces.append({"id": section_id, "image_indexes": [index]})
-        pictures.append(picture)
-    return traces, pictures, failed
 
 
 def _indexed(
@@ -221,31 +172,7 @@ def _fit_title(fitted: Fitted, include: Sequence[str], exclude: Sequence[str]) -
     return f"{heading}\n{detail_line}"
 
 
-def _trace_picture(
-    section_id: str,
-    image: Image.Image,
-    lines: np.ndarray,
-    style: pictures_deformation.Style,
-    section: Section | None,
-) -> Image.Image:
-    """Return a traced section's trace drawn on it, with its index caption."""
-    picture = pictures_deformation.trace_picture(
-        image,
-        lines,
-        style=style,
-        title=f"{section_id}  trace_borders result: the image model's lines",
-    )
-    at = ""
-    if section is not None:
-        at = f", at {section.position_mm:.2f} mm"
-    caption = f"{section_id} trace_borders: the image model's traced lines drawn on the section{at}"
-    return pictures_drawn.note(picture, sections=(section_id,), mode="trace", caption=caption)
-
-
-_FIT_SECTION_WORDS = {
-    images_.PREPROCESSED: "the preprocessed image",
-    deformation.TRACED_BORDERS: "the image model's traced borders",
-}
+_FIT_SECTION_WORDS = {images_.PREPROCESSED: "the preprocessed image"}
 
 
 def fit_caption(
