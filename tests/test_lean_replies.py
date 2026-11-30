@@ -42,7 +42,7 @@ def test_lean_reply_keeps_what_the_agent_acts_on() -> None:
         "status": "ok",
         "displacement_mm": "median 0.10, max 0.50 mm",
     }
-    assert lean["settings"] == FIT["settings"]
+    assert "settings" not in lean
     assert lean["pictures"] == [{"id": 7}]
     assert lean["interval_breaks"] == []
     assert "order" not in lean and "changed" not in lean
@@ -115,3 +115,40 @@ def test_full_reply_is_saved_in_order(tmp_path: Path) -> None:
     assert first.name == "00001_elastix_affine.json"
     assert second.name == "00002_look.json"
     assert json.loads(first.read_text(encoding="utf-8")) == FIT
+
+
+def test_a_fit_without_pictures_says_only_what_it_wrote() -> None:
+    body = {
+        "status": "ok",
+        "settings": {"atlas_image": "nissl", "atlas_image_resolved": "template"},
+        "results": [
+            {
+                "id": "a__s05.png",
+                "status": "ok",
+                "position_mm": 5.62,
+                "transform": {
+                    "rotation_deg": 0.5,
+                    "scale_x": 1.04,
+                    "scale_y": 1.02,
+                    "translate_x_mm": 0.31,
+                    "translate_y_mm": -3.61,
+                },
+                "displacement_mm": {"median": 0.1, "max": 0.5},
+            }
+        ],
+    }
+    lean = lean_reply(body, tool="elastix_affine", names={"a__s05.png": "s05"})
+    assert lean["results"] == [{"status": "ok", "id": "s05", "position_mm": 5.62}]
+    assert lean["settings"] == {"atlas_image_resolved": "template"}
+    assert lean["seen"].startswith("written, not yet looked at")
+
+
+def test_mcp_door_leaves_the_file_tools_to_its_host() -> None:
+    from langslice.job.settings.spec import JobSpec
+    from langslice.tools.catalog import enabled
+
+    spec = JobSpec(image_folder=".", atlas="allen_mouse_25um")
+    assert "read_file" in enabled(spec)
+    assert not {"read_file", "list_files", "search_files"} & set(
+        enabled(spec, host_reads_files=True)
+    )

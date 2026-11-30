@@ -433,7 +433,7 @@ def build_job_statement(facts: StatementFacts) -> str:
         The statement, the same for every door.
     """
     spec, state, names = facts.spec, facts.state, facts.tool_names
-    named_in_facts = ("make_image", "trace_borders", "export_maps", *CELL_FITS)
+    named_in_facts = ("make_image", "trace_borders", "export_maps", "list_files", *CELL_FITS)
     absent = [name for name in named_in_facts if name not in names]
     shown = [
         *run_facts(

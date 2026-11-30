@@ -45,9 +45,13 @@ displacement is one short line, a section drawn in the reply's pictures leaves
 its transform to the picture's caption, default values (not flipped, not
 mirrored, not damaged) are left unsaid, numbers keep three decimals, and
 sections go by their short names (`s28` for
-`hbp-00173_262_902_1322__s28.png`), which every tool accepts. The full answer
-is saved in the job folder's `logs/replies/`, and the reply names that file
-under `full_reply`.
+`hbp-00173_262_902_1322__s28.png`), which every tool accepts. A fit answered
+without pictures says what it wrote and that nobody has looked at it, and none
+of its numbers: a transform cannot tell a fit that landed from one millimetres
+off. `settings` keep only what LangSlice chose for the call (`nissl` resolved
+to `template`). The full answer is saved in the job folder's `logs/replies/`,
+for scripts and people. The MCP door has no `list_files`, `search_files` or
+`read_file`: an MCP host reads files with its own tools.
 
 Calls the host makes together run together: reads side by side, each write
 alone, a long fit computing beside the other calls and saving under the job's

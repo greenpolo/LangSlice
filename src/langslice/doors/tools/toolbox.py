@@ -137,7 +137,8 @@ def build_tools(
     connected), so the tools are those of a run without one: no
     ``trace_borders``, ``submit`` not waiting for traces. The spec itself is
     left as it is. *door* is who reads the declarations (``agent``, ``mcp``,
-    ``cli``). *event_door*
+    ``cli``); MCP's host reads files with its own tools, so MCP has no host
+    tools (:attr:`langslice.tools.catalog.Verb.host_tool`). *event_door*
     is the door the job folder's ``logs/events.jsonl`` names for every call
     (None: *door*; the library's is ``library``).
 
@@ -207,6 +208,11 @@ def build_tools(
         runtime.record_plugins(job, box.plugins)
     box.tools = [
         declared_tool(name, bodies[name], box)
-        for name in enabled(spec, scripting=scripting, image_model=image_model_connected)
+        for name in enabled(
+            spec,
+            scripting=scripting,
+            image_model=image_model_connected,
+            host_reads_files=door == "mcp",
+        )
     ]
     return box

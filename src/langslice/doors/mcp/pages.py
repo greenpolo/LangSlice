@@ -19,7 +19,7 @@ from langslice.core.pictures.opening import (
     opening_items,
 )
 from langslice.doors.tools import TOOL_MEDIA_PARTS_KEY
-from langslice.doors.tools.lean import FULL_REPLY_KEY, lean_reply, save_full_reply
+from langslice.doors.tools.lean import lean_reply, save_full_reply
 from langslice.job.job import Job
 from langslice.job.pictures import view_number
 from langslice.tools.reply import (
@@ -63,9 +63,9 @@ def result_blocks(
 
     The JSON is the result as an agent reads it
     (:func:`langslice.doors.tools.lean.lean_reply`); with a *job* and a *tool*
-    its sections go by their short names, the full result is saved in the
-    job's ``logs/replies`` and the lean JSON names that file under
-    ``full_reply``.
+    its sections go by their short names and the full result is saved in the
+    job's ``logs/replies``, for scripts and people; the reply does not point
+    the agent there, so a fit's numbers do not stand in for its picture.
 
     The tools return plain pictures (PIL images, captions burned in) and lines
     of text under ``TOOL_MEDIA_PARTS_KEY``; each picture becomes an image block
@@ -87,11 +87,8 @@ def result_blocks(
     else:
         body = result
     if job is not None and tool is not None and isinstance(body, dict):
-        saved = save_full_reply(job.folder / "logs" / "replies", tool, body)
-        body = {
-            **lean_reply(body, tool=tool, names=job.state.short_names()),
-            FULL_REPLY_KEY: saved.relative_to(job.folder).as_posix(),
-        }
+        save_full_reply(job.folder / "logs" / "replies", tool, body)
+        body = lean_reply(body, tool=tool, names=job.state.short_names())
     else:
         body = lean_reply(body)
     items: list[Item] = [json.dumps(body, default=str)]

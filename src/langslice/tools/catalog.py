@@ -88,6 +88,14 @@ class Verb:
         return self.tool.scripting
 
     @property
+    def host_tool(self) -> bool:
+        """A host tool does what the program hosting an MCP agent already does
+        with its own tools (reading the job folder's files): MCP leaves it
+        out (:func:`enabled` with ``host_reads_files``) and only LangSlice's
+        own agent gets it."""
+        return self.tool.host_tool
+
+    @property
     def image_model(self) -> bool:
         """The verb calls the run's image model (``trace_borders``): a door
         that cannot reach one leaves it out
@@ -163,7 +171,9 @@ def verbs_for(spec: Any = None) -> dict[str, Verb]:
     }
 
 
-def enabled(spec: Any, *, scripting: bool = False, image_model: bool = True) -> list[str]:
+def enabled(
+    spec: Any, *, scripting: bool = False, image_model: bool = True, host_reads_files: bool = False
+) -> list[str]:
     """The verbs a run of *spec*
     (a :class:`~langslice.job.settings.spec.JobSpec`) has, in :data:`VERBS`
     order: the tools every door builds for it: those
@@ -172,11 +182,13 @@ def enabled(spec: Any, *, scripting: bool = False, image_model: bool = True) -> 
     CLI's and the library's toolbox, never the agent tools or MCP.
     *image_model* False: the door cannot reach the spec's image model (MCP
     with none connected), so the verbs that call it (``Verb.image_model``)
-    are left out."""
+    are left out. *host_reads_files*: the door's host reads files with its own
+    tools (MCP), so the host tools (``Verb.host_tool``) are left out."""
     return [
         name
         for name, tool in tools_for(spec).items()
         if tool.is_on(spec)
         and (scripting or not tool.scripting)
         and (image_model or not tool.image_model)
+        and not (host_reads_files and tool.host_tool)
     ]

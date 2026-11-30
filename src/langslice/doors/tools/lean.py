@@ -7,7 +7,7 @@ agent re-reads every reply on every turn, so in a long run those copies fill
 most of its context while it needs none of them to judge the next step.
 :func:`lean_reply` keeps what the agent acts on (what was written, where, by
 how much, flags, refusals, picture numbers) and drops the rest; the full
-answer is saved in the job folder and the lean one names that file.
+answer is saved in the job folder for scripts and people.
 """
 
 from __future__ import annotations
@@ -17,8 +17,6 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
-
-FULL_REPLY_KEY = "full_reply"
 
 
 @dataclass(frozen=True)
@@ -45,6 +43,14 @@ class LeanRules:
     another (:func:`displacement_line`), not a mapping of named numbers; and
     a row whose section is drawn in the reply's pictures leaves its transform
     out, since the picture's caption shows it.
+
+    A fit (``fit_tools``) answered without pictures says what it wrote and
+    that nobody has looked at it (``unseen``), and none of its numbers
+    (``result_keys``): a transform or a displacement cannot tell a fit that
+    landed from one millimetres off, and numbers to reason about stand in
+    for the look that can. A reply's ``settings`` keep only what LangSlice
+    chose for the call (``resolved_suffix``: ``nissl`` resolved to
+    ``template``), not the arguments the agent passed.
     """
 
     provenance_keys: frozenset[str] = frozenset(
@@ -65,6 +71,22 @@ class LeanRules:
     tool_keys: Mapping[str, frozenset[str]] = field(
         default_factory=lambda: {"submit": frozenset({"rows"})}
     )
+    fit_tools: frozenset[str] = frozenset(
+        {
+            "elastix_affine",
+            "fireants_syn",
+            "stalign_lddmm",
+            "spomialign",
+            "emlddmm_stack",
+            "interactive_transform",
+            "landmark_triangulation",
+        }
+    )
+    result_keys: frozenset[str] = frozenset(
+        {"transform", "displacement_mm", "step_displacement_mm", "fold_fraction"}
+    )
+    unseen: str = "written, not yet looked at: look at these sections before relying on the fit"
+    resolved_suffix: str = "_resolved"
     decimals: int = 3
     defaults: Mapping[str, object] = field(
         default_factory=lambda: {
@@ -135,6 +157,7 @@ class _Leaning:
     rules: LeanRules
     names: Mapping[str, str]
     shown: frozenset[str]
+    blind: bool
 
     def dropped(self, key: str) -> bool:
         return key in self.rules.provenance_keys or key in self.rules.picture_text_keys
@@ -154,6 +177,8 @@ class _Leaning:
                 if self.dropped(key) or _repeats(item, self.top.get(key)):
                     continue
                 if self.defaulted(key, item) or (drawn and key == "transform"):
+                    continue
+                if self.blind and key in self.rules.result_keys:
                     continue
                 leaned = self.lean(item)
                 if not _empty(leaned):
@@ -185,13 +210,21 @@ def lean_reply(
         return body
     left_out = rules.stack_keys | rules.tool_keys.get(tool, frozenset())
     top = {key: item for key, item in body.items() if key not in left_out}
-    leaning = _Leaning(top, rules, names or {}, _shown(body))
+    blind = tool in rules.fit_tools and not body.get("pictures")
+    leaning = _Leaning(top, rules, names or {}, _shown(body), blind)
     lean: dict[str, Any] = {}
     for key, item in top.items():
         if leaning.dropped(key):
             continue
         leaned = leaning.lean(item)
         lean[key] = leaned if not _empty(leaned) or _empty(item) else item
+    settings = lean.pop("settings", None)
+    if isinstance(settings, dict):
+        chosen = {k: v for k, v in settings.items() if k.endswith(rules.resolved_suffix)}
+        if chosen:
+            lean["settings"] = chosen
+    if blind:
+        lean["seen"] = rules.unseen
     return lean
 
 
