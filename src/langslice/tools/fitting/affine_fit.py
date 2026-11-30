@@ -54,7 +54,6 @@ from langslice.tools.changing.transforms import (
 )
 from langslice.tools.fitting.deformable import (
     inputs_block,
-    nothing_fitted,
     refuse_unknown_inputs,
 )
 from langslice.tools.fitting.fit_regions import (
@@ -64,8 +63,10 @@ from langslice.tools.fitting.fit_regions import (
 )
 from langslice.tools.looking.look import show_result
 from langslice.tools.refusal import (
+    NOTHING_FITTED,
     check_section_count,
     named_section,
+    nothing_done,
     refused_row,
     reworded,
     section_refusal,
@@ -685,7 +686,7 @@ def elastix_affine_tool(
     status = "ok" if fits else "error"
     result: dict[str, Any] = {"status": status}
     if not fits:
-        result.update(nothing_fitted(rows))
+        result.update(nothing_done(rows, RefusalCode.FIT_FAILED, NOTHING_FITTED))
     result["settings"] = {
         "section_image": str(section_image or "preprocessed"),
         "atlas_image": str(atlas_image or "nissl"),
