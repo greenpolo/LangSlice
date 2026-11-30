@@ -403,7 +403,7 @@ function Tools({ data, form, made, up }: { data: Data; form: Form; made: Made | 
   });
   return (
     <>
-      <p className="help measure">Every tool is on unless you turn it off, except DeepSlice, Brainways and the image model’s border trace, which start off. A task’s tools apply only when that task is chosen above. The violet name is the tool’s own name, as the Agent viewer shows it.</p>
+      <p className="help measure">Every tool is on unless you turn it off, except DeepSlice and the image model’s border trace, which start off. A task’s tools apply only when that task is chosen above. The violet name is the tool’s own name, as the Agent viewer shows it.</p>
       {groups}
       {!imageShown && <ImageModel data={data} form={form} applies={!!made?.image_model_applies} up={up} />}
     </>

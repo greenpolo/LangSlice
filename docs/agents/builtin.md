@@ -53,7 +53,7 @@ these of its own:
 
 `--enabled` (also on `init`) switches on the tools that start off:
 `trace_borders` (with the image model saved in the LangSlice window's
-Settings), `deepslice_place`, `brainways_ap`
+Settings) and `deepslice_place`
 ([settings](../reference/settings.md#enabled)).
 
 `--nonlinear-image-prompt FILE` replaces the base prompt `trace_borders` sends the
@@ -71,7 +71,7 @@ job folder's lock, waiting while another writer holds it (up to 300 s, then
 `BUSY`). Reads (`look`, `zoom`, `status`, the atlas and job-folder tools) run
 side by side and never wait for another process's writer; they read the job
 as it was last saved. A long tool (the fits, the plane searches, `make_image`,
-`export_maps`, `deepslice_place`, `brainways_ap`) computes beside the other
+`export_maps`, `deepslice_place`) computes beside the other
 calls and takes the lock only to save; a section whose inputs changed
 meanwhile is refused with `STALE_INPUT`. The calls an agent makes together in
 one turn run together, on MCP and in the built-in agent.

@@ -1,6 +1,6 @@
 """Name the torch device an engine runs on in LangSlice's process.
 
-STalign, emlddmm and Brainways take a ``device`` option: ``auto`` (the GPU
+STalign and emlddmm take a ``device`` option: ``auto`` (the GPU
 when torch sees one, else the CPU), ``cpu``, ``cuda`` or a numbered GPU such
 as ``cuda:1``. A fit on a GPU takes the machine's GPU queue
 (``langslice.plugin_api.gpu_turn``); whether a device is a GPU is the core's
