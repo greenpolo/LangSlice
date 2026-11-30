@@ -5,9 +5,13 @@ description: How to place LangSlice sections along the slicing axis, estimate th
 
 # Placement
 
-Placement is each section's position along the slicing axis, the stack's
-cutting angles (pitch and yaw), and each section's handedness. Every later fit
-builds on it.
+You draw a section's overlay and the atlas borders sit on the wrong anatomy:
+the hippocampus drawn where the tissue shows striatum, one hemisphere fitting
+while the other misses, or a section that looks like its neighbour two places
+along. That is placement: each section's position along the slicing axis, the
+stack's cutting angles (pitch and yaw), and its handedness. Every later fit
+builds on it, so a placement is judged by looking at the section on the
+written plane, never from numbers alone.
 
 ## Positions
 
@@ -84,3 +88,10 @@ When the yaws scatter around zero, the sign says nothing; asymmetric anatomy
 does (a notch or marker cut, an asymmetric tear, a structure on one side
 only). On near-symmetric stacks, flipping "the smaller group" did worse than
 flipping nothing in tests.
+
+## Check it
+
+After writing positions or angles, look at the overlays along the whole stack
+at the new plane: each section's landmarks should sit on their own tissue,
+and neighbours should change smoothly. Zoom where a landmark is close, and
+look again at both ends of the stack.
