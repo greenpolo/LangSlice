@@ -8,13 +8,9 @@ export type Task = { name: string; label: string; about: string; default: boolea
 export type Group = { name: string; label: string; task: string | null };
 export type Tool = {
   name: string; group: string; label: string; disableable: boolean; needs: string[][];
-  image_model: boolean; default_off: boolean; runs_in: string[];
+  default_off: boolean; runs_in: string[];
 };
 export type Atlas = { name: string; about: string; species: string };
-export type ImageProvider = {
-  provider: string; label: string; default: boolean; models: string[];
-  default_model?: string | null; connected?: boolean;
-};
 export type Integration = { name: string; label: string; words: string };
 export type Abba = {
   atlas?: string; registered?: string[]; existing_warp?: string[];
@@ -23,8 +19,8 @@ export type Abba = {
 export type Form = {
   folder: string; atlas: string; plane: string; thickness: string; interval: string;
   pixelSize: string; tasks: string[]; off: string[]; on: string[]; ordered: boolean;
-  damaged: string; keep: Record<string, boolean>; notes: string; imageProvider: string;
-  imageModel: string; abba: Abba | null; keepRegistrations: boolean;
+  damaged: string; keep: Record<string, boolean>; notes: string;
+  abba: Abba | null; keepRegistrations: boolean;
   frozen: Record<string, unknown>; integrations: string[]; cells: CellRow[];
 };
 // One channel of cell maps (the job's inputs.cells entry the server makes from it).
@@ -39,17 +35,17 @@ export function cellRow(): CellRow {
 export type Data = {
   tasks: Task[]; groups: Group[]; tools: Tool[]; keep: Record<string, string>; atlases: Atlas[];
   species: string[]; default_atlas: string; planes: string[];
-  image_models: ImageProvider[]; integrations: Integration[]; form: Form;
+  integrations: Integration[]; form: Form;
 };
 export type ToolStand = { present: boolean; held: boolean; on: boolean };
 export type Made = {
   text: string; problems: string[]; warnings: string[];
-  tools: Record<string, ToolStand>; image_model_applies: boolean;
+  tools: Record<string, ToolStand>;
 };
 
 const UNREACHABLE: Made = {
   text: '', problems: ['LangSlice is not reachable: the message cannot be made.'], warnings: [],
-  tools: {}, image_model_applies: false,
+  tools: {},
 };
 
 // The server's answer for *form*, the newest one kept while the next is on its way.

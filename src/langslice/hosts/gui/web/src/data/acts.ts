@@ -18,7 +18,6 @@ const TOOLS: Record<string, Kind> = {
   stalign_lddmm: { family: 'fit', engine: 'STalign', what: 'LDDMM warp' },
   spomialign: { family: 'fit', engine: 'SPOmiAlign', what: 'warp' },
   emlddmm_stack: { family: 'fit', engine: 'emlddmm', what: 'stack warp' },
-  trace_borders: { family: 'fit', engine: 'image model', what: 'border trace' },
   landmark_triangulation: { family: 'landmarks', engine: 'landmarks', what: 'triangulation warp' },
   set_landmarks: { family: 'landmarks', engine: 'landmarks', what: 'pairs set' },
   look: { family: 'look', engine: 'look', what: 'looking' },
