@@ -64,6 +64,20 @@ def _mask_section_image(on: ToolsOn) -> str:
     return f'The section image to sort ("preprocessed", a raw channel{made}); "em" only.'
 
 
+def _angles_for_all(on: ToolsOn) -> str:
+    try_tilt = on.say(
+        "grep_atlas_view",
+        " To try a tilt on one section, draw the atlas at those angles with"
+        " grep_atlas_view, which writes nothing.",
+    )
+    return (
+        "Cutting angles tilt the atlas plane every section is cut at; every section gets "
+        "the same angles, and every later atlas picture is drawn at them. They are written "
+        "in a call of their own or with every section's position; a call that names only "
+        "some sections and angles is refused, since the angles would move every section." + try_tilt
+    )
+
+
 POSITION_SECTIONS = ToolDescription(
     summary=("Set where sections sit along the slicing axis, and the stack's cutting angles."),
     body=(
@@ -73,10 +87,9 @@ the atlas range is clamped into it and reported. The stack's order
 follows the positions. A changed position or angle clears the
 deformation of each section it moves (the reply lists them). One
 undoable write.""",
+        _angles_for_all,
         """\
-Cutting angles tilt the atlas plane every section is cut at; every
-section gets the same angles, and every later atlas picture is drawn at
-them. Pitch 0 and yaw 0 is the atlas's flat plane. A tilt moves each
+Pitch 0 and yaw 0 is the atlas's flat plane. A tilt moves each
 edge of the plane along the slicing axis: an edge D mm from the
 picture's centre moves about D x tan(angle) mm (10 degrees moves an edge
 4 mm from the centre about 0.7 mm). Which edge moves which way, for

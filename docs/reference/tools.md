@@ -723,7 +723,8 @@ angles. A value outside the atlas range is clamped into it and reported. The
 stack's order follows the positions. A changed position or angle clears the
 deformation of each section it moves. The reply lists the positions
 `written` and, when `cutting_angles` was given, the stack's angles as
-`cutting_angles_written` (`pitch_deg`, `yaw_deg`).
+`cutting_angles_written` (`pitch_deg`, `yaw_deg`) with
+`cutting_angles_apply_to` (`all N sections`).
 
 | Argument | Default | What it does |
 |---|---|---|
@@ -745,7 +746,10 @@ the slicing axis: 10 degrees moves an edge 4 mm from the centre about 0.7 mm.
 
 A section starts at its initial position (the job's start and spacing) until
 it is supplied or written; `submit` refuses a stack with a section still
-there. `cutting_angles` is refused while any section has its angles frozen.
+there. `cutting_angles` is refused while any section has its angles frozen,
+and together with the positions of only some sections: the angles move every
+section, so they go in a call of their own or with every section's position.
+`grep_atlas_view` draws the atlas at other angles without writing them.
 
 **In a run when** Positioning is on, or Linear is on with
 [`transform.angles`](settings.md#transform-settings) (then only
