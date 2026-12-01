@@ -30,8 +30,9 @@ class PiecewiseAffine:
     target triangles overlap, the inverse takes the first containing triangle
     with the unfolded triangles tried before the folded ones, each group in
     simplex order, so the choice is deterministic and a fold never overrides
-    sound anatomy. Repeated section points and zero-area source triangles are
-    refused (:class:`DegenerateMesh`).
+    sound anatomy. Repeated section points, section points so close together
+    that the triangulation leaves one out (it would then miss its target), and
+    zero-area source triangles are refused (:class:`DegenerateMesh`).
     """
 
     def __init__(
@@ -58,6 +59,12 @@ class PiecewiseAffine:
                 repeated=True,
             )
         self.delaunay = Delaunay(self.source) if simplices is None else None
+        if self.delaunay is not None and len(self.delaunay.coplanar):
+            raise DegenerateMesh(
+                "Section landmarks too close together to triangulate",
+                [[int(point), int(vertex)] for point, _, vertex in self.delaunay.coplanar],
+                repeated=True,
+            )
         self.simplices = (
             self.delaunay.simplices
             if self.delaunay is not None

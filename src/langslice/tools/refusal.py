@@ -9,7 +9,7 @@ takes is refused whole (:func:`check_section_count`).
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Mapping, Sequence
 from typing import TYPE_CHECKING, cast
 
 from langslice.core.refusal import RefusalCode, Refused
@@ -202,3 +202,40 @@ def check_section_count(
             message=f"{name} takes at most {cap} sections per call{why}; "
             f"{count} were named. Nothing was done: split them over calls.",
         )
+
+
+NOTHING_FITTED = "Nothing was fitted: each section's row under results names its problem."
+NOTHING_WRITTEN = "Nothing was written: each section's row under results names its problem."
+
+
+def nothing_done(
+    rows: Sequence[Mapping[str, object]], code: RefusalCode, message: str
+) -> dict[str, object]:
+    """Return the top-level error of a per-section call that did nothing.
+
+    Parameters
+    ----------
+    rows
+        The call's per-section rows, each refused.
+    code, message
+        What the call answers when the rows were refused for different
+        reasons.
+
+    Returns
+    -------
+    dict
+        When every section was refused for the same reason, that reason's
+        ``error`` and ``message`` (the rows keep theirs), so a call refused
+        only because its sections are frozen answers ``FROZEN``; otherwise
+        *code* and *message*, each row naming its own.
+    """
+    codes = {str(row.get("error")) for row in rows if row.get("error")}
+    if not rows or len(codes) != 1 or not all(row.get("error") for row in rows):
+        return {"error": code, "message": message}
+    shared = codes.pop()
+    said = str(rows[0].get("message") or "")
+    if said and len(rows) > 1:
+        said = f"Every section was refused for this reason. {said}"
+    if not said:
+        return {"error": shared}
+    return {"error": shared, "message": said}

@@ -83,7 +83,9 @@ together run together: reads side by side, each write alone
 (`job/folder/lock.py`); long operations (the fits, the plane searches,
 `make_image`, the placement engines) compute outside the lock beside the
 other calls, then validate their inputs before applying; conflicting section
-results are refused as `STALE_INPUT`.
+results are refused as `STALE_INPUT`. A write that waits five minutes for
+another process's writer is answered `BUSY` on every interface, with nothing
+written.
 
 `submit` validates the enabled tasks and writes the QuickNII and VisuAlign
 exports; the per-section maps are written only by `export_maps` (CLI and
