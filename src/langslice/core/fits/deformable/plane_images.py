@@ -26,6 +26,7 @@ from langslice.core.atlas.borders import (
 )
 from langslice.core.atlas.images import atlas_images, atlas_volume
 from langslice.core.atlas.levels import MODEL_DEPTH, labels_at
+from langslice.core.atlas.load import voxel_plane, voxel_plane_index
 from langslice.core.atlas.tree import structure_table, with_descendants
 from langslice.core.fits.deformable.geometry import Placement, warp_affine
 from langslice.core.fits.deformable.settings import BORDER_IMAGES
@@ -164,23 +165,24 @@ def native_intensity(atlas: Any, placement: Placement, kind: str) -> np.ndarray:
         raise ValueError(
             f"Not an image of this atlas: {kind!r}; its images: {', '.join(atlas_images(atlas))}"
         )
-    if placement.pitch_deg or placement.yaw_deg:
-        from langslice.core.geometry.oblique import sample_oblique_plane
-
-        return sample_oblique_plane(
-            atlas,
-            placement.position_mm,
-            placement.plane,
-            placement.pitch_deg,
-            placement.yaw_deg,
-            volume=kind,
-            order=1,
+    index = voxel_plane_index(
+        atlas, placement.position_mm, placement.plane, placement.pitch_deg, placement.yaw_deg
+    )
+    if index is not None:
+        return np.asarray(
+            voxel_plane(atlas_volume(atlas, kind), atlas, index, placement.plane), dtype=np.float32
         )
-    from langslice.core.geometry.oblique import plane_index_coordinates
+    from langslice.core.geometry.oblique import sample_oblique_plane
 
-    coords = plane_index_coordinates(atlas, placement.position_mm, placement.plane)
-    index = np.rint(coords).astype(np.intp)
-    return np.asarray(atlas_volume(atlas, kind)[index[0], index[1], index[2]], dtype=np.float32)
+    return sample_oblique_plane(
+        atlas,
+        placement.position_mm,
+        placement.plane,
+        placement.pitch_deg,
+        placement.yaw_deg,
+        volume=kind,
+        order=1,
+    )
 
 
 def normalize_intensity(image: np.ndarray, region: np.ndarray) -> np.ndarray:

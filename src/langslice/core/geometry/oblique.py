@@ -36,7 +36,7 @@ from scipy.ndimage import map_coordinates, spline_filter, spline_filter1d
 from scipy.spatial.transform import Rotation
 
 from langslice.core.atlas.disk_cache import cached_volume
-from langslice.core.atlas.load import orient_slice_for_display
+from langslice.core.atlas.load import orient_slice_for_display, plane_normal_index
 from langslice.core.space import Plane, atlas_space_context, slice_axis_index
 
 
@@ -263,20 +263,17 @@ def plane_index_coordinates(
 
     The pixel grid is exactly
     :func:`langslice.core.atlas.borders.annotation_slice`'s at the same
-    arguments: a flat plane sits on the rounded voxel index that function
-    takes, a tilted plane on :func:`sample_oblique_plane`'s geometry. Use it to
-    sample any volume co-registered with the atlas but stored on its own grid
-    (a different resolution, another file) at the same points.
+    arguments, on :func:`sample_oblique_plane`'s geometry: the plane sits at
+    ``position_mm / resolution`` along the normal axis
+    (:func:`langslice.core.atlas.load.plane_normal_index`), between voxel
+    planes when the position is, at every cutting angle, zero included. Use
+    it to sample any volume co-registered with the atlas but stored on its own
+    grid (a different resolution, another file) at the same points.
     """
     normal_axis, row_axis, col_axis = plane_axes(atlas, plane)
     context = atlas_space_context(atlas)
     res_mm = cast("tuple[float, float, float]", tuple(r / 1000.0 for r in context.resolution_um))
-    if pitch_deg or yaw_deg:
-        normal_index = position_mm / res_mm[normal_axis]
-    else:
-        from langslice.core.atlas.load import position_mm_to_index
-
-        normal_index = float(position_mm_to_index(atlas, position_mm, plane=plane))
+    normal_index = plane_normal_index(atlas, position_mm, plane, pitch_deg, yaw_deg)
     coords = _plane_coordinates(
         context.shape,
         res_mm,
@@ -309,12 +306,7 @@ def plane_index_affine(
     normal_axis, row_axis, col_axis = plane_axes(atlas, plane)
     context = atlas_space_context(atlas)
     res_mm = cast("tuple[float, float, float]", tuple(r / 1000.0 for r in context.resolution_um))
-    if pitch_deg or yaw_deg:
-        normal_index = position_mm / res_mm[normal_axis]
-    else:
-        from langslice.core.atlas.load import position_mm_to_index
-
-        normal_index = float(position_mm_to_index(atlas, position_mm, plane=plane))
+    normal_index = plane_normal_index(atlas, position_mm, plane, pitch_deg, yaw_deg)
     shape = context.shape
     centre, step_row, step_col = _plane_basis(
         shape, res_mm, (normal_axis, row_axis, col_axis), normal_index, pitch_deg, yaw_deg
@@ -344,10 +336,11 @@ def sample_oblique_plane(
     along the slice-normal axis (atlas-native millimetres from the anterior
     edge for a coronal plane), tilted by *pitch_deg* and *yaw_deg*.
 
-    At ``pitch_deg == yaw_deg == 0`` and ``downsample=1`` this reproduces
-    :func:`langslice.core.atlas.load.get_reference_slice`'s array exactly (same
+    At ``pitch_deg == yaw_deg == 0`` and ``downsample=1`` this reproduces the
+    voxel plane :func:`langslice.core.atlas.load.voxel_plane` reads (same
     shape, same display orientation, same voxels) for any *position_mm* that
-    lands on the voxel grid.
+    lands on the voxel grid; between voxel planes the flat plane is
+    interpolated like any other.
 
     Args:
         atlas: BrainGlobe-style atlas exposing ``template``/``annotation``
