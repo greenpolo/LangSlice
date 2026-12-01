@@ -88,7 +88,7 @@ untouched.
 | `frozen` | What the agent may not change, per section: `{filename: ["orientation", "affine"], "*": ["angles"]}`; properties `position`, `angles`, `orientation`, `affine`, `deformation`, `damage`; see [freezing](../reference/settings.md#frozen) |
 | `disabled` | Tool names the job does without, for example `["zoom", "trace_borders"]`; see [switching tools off](../reference/tools.md#switching-tools-off) |
 | `image_model` | Optional provider, profile or callable for `trace_borders`; omitted creates a job without one unless `enabled` has `trace_borders` |
-| `enabled` | The tools that start off and this job gets: `deepslice_place`, `brainways_ap` ([settings](../reference/settings.md#enabled)); `image_model=` switches `trace_borders` on |
+| `enabled` | The tools that start off and this job gets: `deepslice_place` ([settings](../reference/settings.md#enabled)); `image_model=` switches `trace_borders` on |
 | `plugins`, `plugin_config` | [Tool plugins](plugins.md) to add to the job's toolbox (LangSlice's own engines are in every job; `plugin_config` holds their options too): `module:factory` references, factory functions defined at module level, or `ToolSpec` objects; options for a factory by reference. Loading runs their code. The references are saved with the job, so reopening it loads the same plugins |
 
 The defaults are those of every door. `tasks` None turns every task on

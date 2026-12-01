@@ -25,10 +25,6 @@ class ToolsOn:
         """Whether the tool *name* is on."""
         return not is_off(self.off, name)
 
-    def has_all(self, names: Collection[str]) -> bool:
-        """Whether every tool of *names* is on."""
-        return all(self.has(name) for name in names)
-
     def has_any(self, names: Collection[str]) -> bool:
         """Whether at least one tool of *names* is on."""
         return any(self.has(name) for name in names)
@@ -36,10 +32,6 @@ class ToolsOn:
     def say(self, name: str, text: str, otherwise: str = "") -> str:
         """*text* when the tool *name* is on, else *otherwise*."""
         return text if self.has(name) else otherwise
-
-    def say_all(self, names: Collection[str], text: str, otherwise: str = "") -> str:
-        """*text* when every tool of *names* is on, else *otherwise*."""
-        return text if self.has_all(names) else otherwise
 
     def say_any(self, names: Collection[str], text: str, otherwise: str = "") -> str:
         """*text* when at least one tool of *names* is on, else *otherwise*."""

@@ -240,8 +240,7 @@ blank, the agent decides or asks you about.
   A job prepared in ABBA has no such card.
 - **Advanced** (closed to start with): every tool the registration agent can
   use, grouped by task, each with a short description and its own name; all
-  are on except `trace_borders`, `deepslice_place` and `brainways_ap`, which
-  start off. Turning a tool off takes it away from the agent; turning on one
+  are on except `trace_borders` and `deepslice_place`, which start off. Turning a tool off takes it away from the agent; turning on one
   that starts off adds it.
   The tools of a task you did not choose are greyed; so are the tools that
   something you said in *What you already know* leaves nothing to do. Some

@@ -21,8 +21,8 @@ order, each one declared by :mod:`langslice.tools.descriptions.render`), the
 agent CLI (``langslice job FOLDER ops``, ``langslice job FOLDER schema``, ``langslice job
 FOLDER VERB``), the library's job methods and the job folder's reference card.
 
-The in-tree engines' tools (``ToolDef.engine``: DeepSlice, Brainways,
-STalign, SPOmiAlign, emlddmm) are rows of the tool table whose declaration
+The in-tree engines' tools (``ToolDef.engine``: DeepSlice, STalign,
+SPOmiAlign, emlddmm) are rows of the tool table whose declaration
 and handler live above this layer; they are bound when a run is built:
 :func:`verbs_for` is the per-spec view (:data:`VERBS`, then one
 :class:`Verb` per engine tool of the run and per tool the job's ``plugins``
