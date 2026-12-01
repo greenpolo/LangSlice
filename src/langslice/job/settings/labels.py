@@ -39,7 +39,6 @@ TOOL_LABELS: dict[str, str] = {
     "submit": "Finish the run",
     "export_maps": "Write the per-section coordinate maps",
     "deepslice_place": "DeepSlice places the series (mouse, coronal)",
-    "brainways_ap": "Brainways places each section (rat, coronal)",
     "stalign_lddmm": "Automatic warp (STalign LDDMM)",
     "stalign_plane_search": "STalign searches the cutting angles",
     "spomialign": "Alignment and warp by matched points (SPOmiAlign)",

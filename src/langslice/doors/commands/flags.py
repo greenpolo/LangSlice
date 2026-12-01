@@ -23,8 +23,6 @@ from typing import Any
 from langslice.job.settings.spec import JobSpec
 from langslice.job.settings.walk import Cli, FlagGroup, Kind, Leaf, leaves
 
-SWITCHES = ("store_true", "store_false")
-
 APPENDS: tuple[Kind, ...] = ("repeat", "repeat_csv", "pairs")
 
 

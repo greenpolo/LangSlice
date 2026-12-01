@@ -55,8 +55,7 @@ the built-in agent's fixed text, the same for every job; `register-scripting`'s
 is the same text with its scripts added.
 
 Every job has the in-tree engines' tools (STalign, SPOmiAlign, emlddmm;
-DeepSlice and Brainways with `init --enabled deepslice_place` or
-`--enabled brainways_ap`) after the others in `schema`, `TOOLS.md` and the
+DeepSlice with `init --enabled deepslice_place`) after the others in `schema`, `TOOLS.md` and the
 reference card. A job made with tools of your own
 ([plugins](../developers/plugins.md): `langslice linear run FOLDER --plugins
 MODULE:FACTORY`, or `create_job(plugins=...)` in Python) has those after them.

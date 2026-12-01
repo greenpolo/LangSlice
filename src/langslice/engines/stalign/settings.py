@@ -41,9 +41,6 @@ MIN_SCALE = 1e-12
 LOSS_COLUMNS = ("iteration", "total", "image_mismatch", "smoothness", "landmarks")
 
 
-LOSS_ROW_UM = 1
-
-
 @dataclass(frozen=True)
 class Resolutions:
     """Hold the micrometres the two images are averaged to.

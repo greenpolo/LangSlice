@@ -58,13 +58,12 @@ One table per group. "Off" says whether the tool can be switched off.
 | `spomialign` | Nonlinear | Linear or Nonlinear on | yes | |
 | `stalign_plane_search`, `emlddmm_plane` | Positioning | with `position_sections` | yes | read only |
 | `deepslice_place` | Positioning | with `position_sections`, an Allen mouse atlas or `ccfv3augmented_mouse_25um`, coronal, and [`enabled`](settings.md#enabled) naming it | yes | starts off |
-| `brainways_ap` | Positioning | Positioning on, `whs_sd_rat_39um`, coronal, and [`enabled`](settings.md#enabled) naming it | yes | starts off |
 
 Every tool of these three groups writes, except `stalign_plane_search` and `emlddmm_plane`.
 
 The Positioning task is `position` in the settings, Linear is `transform` and
-Nonlinear is `nonlinear` ([tasks](settings.md#tasks)). The last five rows
-are the in-tree engines' seven tools (DeepSlice, Brainways, STalign, SPOmiAlign,
+Nonlinear is `nonlinear` ([tasks](settings.md#tasks)). The last four rows
+are the in-tree engines' six tools (DeepSlice, STalign, SPOmiAlign,
 emlddmm; [engines](../developers/plugins.md#in-tree-engines)), which every
 door lists after the others; a job's own [plugins](settings.md#plugins) add
 their tools after these.
@@ -82,7 +81,7 @@ Four things decide which tools the agent gets.
    section is not offered: `position_sections`, `interactive_transform`,
    `elastix_affine`, `fireants_syn`, `set_landmarks`,
    `landmark_triangulation`, `trace_borders`, `restore_registration` and the
-   engines' writing tools (`deepslice_place`, `brainways_ap`,
+   engines' writing tools (`deepslice_place`,
    `stalign_lddmm`, `spomialign`, `emlddmm_stack`), by what they write. See
    [`frozen`](settings.md#frozen).
 3. **The `disabled` list.** It switches off single tools on top
@@ -109,10 +108,10 @@ A name in a job's `disabled` list is a tool (`zoom`). The valid names are:
 | `set_landmarks`, `landmark_triangulation` | the landmark pair; each needs the other, so both must be switched off together |
 | `export_maps` | the scripting verb |
 
-The engines' tools (`deepslice_place`, `brainways_ap`, `stalign_lddmm`,
+The engines' tools (`deepslice_place`, `stalign_lddmm`,
 `stalign_plane_search`, `spomialign`, `emlddmm_stack`, `emlddmm_plane`) are
 switched off whole by name, and the tools of the job's own plugins are valid
-names too, for that job. `trace_borders`, `deepslice_place` and `brainways_ap` start off; a
+names too, for that job. `trace_borders` and `deepslice_place` start off; a
 job's [`enabled`](settings.md#enabled) switches them on, and naming an image
 model (`nonlinear.provider` not `none`) switches on `trace_borders`.
 
@@ -216,7 +215,7 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
   (`trace_borders`, `stalign_lddmm`, `emlddmm_stack`, a plugin's) holds its
   sections: any write to them is refused `BUSY`, naming the work, until it
   lands. The long tools (`make_image`, `elastix_affine`, `fireants_syn`,
-  `export_maps`, the plane searches, `deepslice_place`, `brainways_ap`,
+  `export_maps`, the plane searches, `deepslice_place`,
   `spomialign` and the background fits) compute outside the job's write
   lock and check their inputs again before they apply: a section whose
   inputs changed meanwhile is `STALE_INPUT`, and the other sections'

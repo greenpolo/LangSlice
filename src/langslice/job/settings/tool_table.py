@@ -15,7 +15,7 @@ The valid names are derived from this table (:func:`valid_names`).
 it when it is made. The text a tool appears in is built for the job's tools
 (:class:`langslice.job.settings.tools_on.ToolsOn`).
 
-The in-tree engines' tools (DeepSlice, Brainways, STalign, SPOmiAlign,
+The in-tree engines' tools (DeepSlice, STalign, SPOmiAlign,
 emlddmm) are rows of this table like every other, and the one place their
 declaration is written: ``engine`` names the engine that holds the tool's
 handler, ``tasks`` the tasks it serves (from which ``when`` is made),
@@ -173,7 +173,6 @@ TASK_WRITERS: dict[str, tuple[str, ...]] = {
 
 _ENGINES = "langslice.engines."
 DEEPSLICE = _ENGINES + "deepslice.plugin:tools"
-BRAINWAYS = _ENGINES + "brainways.plugin:tools"
 STALIGN = _ENGINES + "stalign.plugin:tools"
 SPOMIALIGN = _ENGINES + "spomialign.plugin:tools"
 EMLDDMM = _ENGINES + "emlddmm.plugin:tools"
@@ -276,18 +275,6 @@ TOOLS: dict[str, ToolDef] = {
             writes=("position", "angles", "affine"),
             default_off=True,
             atlases=("allen_mouse_*um", "ccfv3augmented_mouse_25um"),
-            planes=("coronal",),
-            long=True,
-        ),
-        _engine_tool(
-            "brainways_ap",
-            "write",
-            "Positioning",
-            ("position",),
-            BRAINWAYS,
-            writes=("position",),
-            default_off=True,
-            atlases=("whs_sd_rat_39um",),
             planes=("coronal",),
             long=True,
         ),

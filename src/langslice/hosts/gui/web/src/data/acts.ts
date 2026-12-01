@@ -30,7 +30,6 @@ const TOOLS: Record<string, Kind> = {
   stalign_plane_search: { family: 'place', engine: 'STalign', what: 'plane search' },
   emlddmm_plane: { family: 'place', engine: 'emlddmm', what: 'plane search' },
   deepslice_place: { family: 'place', engine: 'DeepSlice', what: 'placing' },
-  brainways_ap: { family: 'place', engine: 'Brainways', what: 'placing' },
   grep_atlas: { family: 'lookup', engine: 'atlas', what: 'lookup' },
   grep_atlas_view: { family: 'lookup', engine: 'atlas', what: 'regions' },
   undo: { family: 'rewind', engine: 'undo', what: 'last step undone' },
