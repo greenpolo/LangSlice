@@ -120,7 +120,10 @@ tool the agent would register without them: pass the five skills' text with
 `--append-system-prompt-file`. Start such a run in a folder outside your
 projects, with `--setting-sources project --plugin-dir <this folder>` and
 `ENABLE_CLAUDEAI_MCP_SERVERS=false`. Not `--strict-mcp-config`: it drops the
-plugin's own MCP server too.
+plugin's own MCP server too. `--no-session-persistence` stops Claude Code
+saving every picture a tool returns and adding its file path (about 200
+characters per picture) to the agent's context; the run's `stream-json`
+output is then its record.
 
 Claude Code asks before each MCP tool call unless a permission rule allows
 it; `"allow": ["mcp__plugin_langslice_langslice"]` in a settings file allows

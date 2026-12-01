@@ -185,3 +185,18 @@ def test_status_names_transform_and_warp_by_kind() -> None:
             "registration": 6,
         }
     ]
+
+
+def test_echoes_are_left_out_and_a_shared_message_said_once() -> None:
+    damage = lean_reply(
+        {"status": "ok", "id": "s07", "regions": ["Rho"], "note": "mine", "images_attached": 1},
+        tool="mark_damage",
+    )
+    assert damage == {"status": "ok", "id": "s07", "regions": ["Rho"]}
+    flip = "The orientation changed."
+    lean = lean_reply(
+        {"results": [{"id": "s01", "message": flip}, {"id": "s02", "message": flip}]},
+        tool="interactive_transform",
+    )
+    assert lean["results"] == [{"id": "s01"}, {"id": "s02"}]
+    assert lean["message"] == flip

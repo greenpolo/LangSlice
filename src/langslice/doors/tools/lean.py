@@ -31,8 +31,12 @@ class LeanRules:
     of a reply: the whole stack's order and the full status rows of the
     sections a write changed, which ``status`` gives on request;
     ``tool_keys`` name what else one tool's reply leaves out (``submit``'s
-    copy of the status table). A row's mapping that only repeats part of the
-    reply's own mapping under the same key (a fit's ``settings``) is said
+    copy of the status table, ``mark_damage``'s copy of the note the agent
+    just wrote). ``images_attached`` counts pictures the agent can see. A
+    ``shared_row_keys`` text every row of a list repeats word for word (the
+    orientation message of each section flipped) is said once, at the top.
+    A row's mapping that only repeats part of the reply's own mapping under
+    the same key (a fit's ``settings``) is said
     once, at the top. Empty values (None, an empty list or mapping) below the
     top say nothing and are dropped; a top-level empty value can be an answer
     and stays. Numbers keep ``decimals`` places: a thousandth of a millimetre
@@ -72,10 +76,14 @@ class LeanRules:
             "damage_note",
         }
     )
-    picture_text_keys: frozenset[str] = frozenset({"caption"})
+    picture_text_keys: frozenset[str] = frozenset({"caption", "images_attached"})
+    shared_row_keys: frozenset[str] = frozenset({"message"})
     stack_keys: frozenset[str] = frozenset({"order", "changed"})
     tool_keys: Mapping[str, frozenset[str]] = field(
-        default_factory=lambda: {"submit": frozenset({"rows"})}
+        default_factory=lambda: {
+            "submit": frozenset({"rows"}),
+            "mark_damage": frozenset({"note"}),
+        }
     )
     fit_tools: frozenset[str] = frozenset(
         {
@@ -240,9 +248,28 @@ def lean_reply(
         chosen = {k: v for k, v in settings.items() if k.endswith(rules.resolved_suffix)}
         if chosen:
             lean["settings"] = chosen
+    for item in list(lean.values()):
+        if isinstance(item, list):
+            lean.update(_said_once(item, rules.shared_row_keys))
     if blind:
         lean["seen"] = rules.unseen
     return lean
+
+
+def _said_once(rows: list[Any], keys: frozenset[str]) -> dict[str, Any]:
+    """Take out of *rows* each of *keys* whose text every row repeats; return
+    those texts, to be said once."""
+    said: dict[str, Any] = {}
+    mappings = [row for row in rows if isinstance(row, dict)]
+    if len(mappings) < 2 or len(mappings) != len(rows):
+        return said
+    for key in keys:
+        values = {row.get(key) for row in mappings}
+        if len(values) == 1 and isinstance(text := next(iter(values)), str):
+            for row in mappings:
+                row.pop(key)
+            said[key] = text
+    return said
 
 
 def save_full_reply(folder: Path, tool: str, body: Any) -> Path:
