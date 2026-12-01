@@ -1720,6 +1720,7 @@ dev = [
     { name = "sphinx" },
     { name = "sphinx-copybutton" },
     { name = "sphinx-design" },
+    { name = "sympy" },
 ]
 
 [package.metadata]
@@ -1761,6 +1762,7 @@ requires-dist = [
     { name = "sphinx", marker = "extra == 'dev'", specifier = ">=7.3" },
     { name = "sphinx-copybutton", marker = "extra == 'dev'", specifier = ">=0.5" },
     { name = "sphinx-design", marker = "extra == 'dev'", specifier = ">=0.6" },
+    { name = "sympy", marker = "extra == 'dev'", specifier = ">=1.12" },
     { name = "tensorflow", marker = "platform_machine == 'arm64' or sys_platform != 'darwin'", specifier = "==2.21.*" },
     { name = "tf-keras", marker = "platform_machine == 'arm64' or sys_platform != 'darwin'", specifier = "==2.21.*" },
     { name = "tifffile" },
