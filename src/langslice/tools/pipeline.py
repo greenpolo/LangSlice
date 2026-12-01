@@ -14,6 +14,10 @@ order.
     the exception's class name and text its message), where the box answers
     crashes (MCP's);
     elsewhere it is raised to the door.
+``_answer_busy``
+    After: a call that waited out the job folder's write lock (another
+    writer held it past the timeout) is answered ``BUSY`` with the lock's
+    message, on every door; nothing was written.
 ``_hold_job``
     The job held as the tool needs it, so calls the agent makes together run
     together: a write runs whole under the job folder's write lock, the
@@ -80,6 +84,7 @@ from langslice.core.refusal import (
     Refused,
     ReplyStatus,
 )
+from langslice.job.folder.lock import JobBusy
 from langslice.job.job import Job
 from langslice.job.pictures import PICTURE_FILE, captured
 from langslice.tools.arguments import argument_refusal
@@ -244,6 +249,15 @@ def _answer_crashes(call: ToolCall) -> Generator[None]:
 
 
 @contextlib.contextmanager
+def _answer_busy(call: ToolCall) -> Generator[None]:
+    """Answer a write lock that timed out with ``BUSY``."""
+    try:
+        yield
+    except JobBusy as busy:
+        call.reply = Refused(RefusalCode.BUSY, str(busy)).payload()
+
+
+@contextlib.contextmanager
 def _hold_job(call: ToolCall) -> Generator[None]:
     """Hold the job as the tool needs it, beside the other calls."""
     job = call.box.job
@@ -400,6 +414,7 @@ class Step:
 
 TOOL_STEPS: tuple[Step, ...] = (
     Step(_answer_crashes),
+    Step(_answer_busy),
     Step(_hold_job),
     Step(_log_events),
     Step(_announce_work),

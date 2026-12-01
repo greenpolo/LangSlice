@@ -62,8 +62,10 @@ from langslice.tools.fitting.fit_regions import (
 )
 from langslice.tools.looking.look import show_result
 from langslice.tools.refusal import (
+    NOTHING_FITTED,
     check_section_count,
     named_sections,
+    nothing_done,
     put_back_words,
     section_refusal,
 )
@@ -783,36 +785,6 @@ def check_atlas_image(workspace: Workspace, atlas_image: object) -> str:
     return kind
 
 
-def nothing_fitted(rows: Sequence[Mapping[str, object]]) -> dict[str, object]:
-    """Return the top-level error of a fit call that fitted nothing.
-
-    Parameters
-    ----------
-    rows
-        The call's per-section rows, each refused.
-
-    Returns
-    -------
-    dict
-        When every section was refused for the same reason, that reason's
-        ``error`` and ``message`` (the rows keep theirs); otherwise
-        ``FIT_FAILED``, each row naming its own.
-    """
-    codes = {str(row.get("error")) for row in rows if row.get("error")}
-    if not rows or len(codes) != 1 or not all(row.get("error") for row in rows):
-        return {
-            "error": RefusalCode.FIT_FAILED,
-            "message": "Nothing was fitted: each section's row under results names its problem.",
-        }
-    code = codes.pop()
-    message = str(rows[0].get("message") or "")
-    if message and len(rows) > 1:
-        message = f"Every section was refused for this reason. {message}"
-    if not message:
-        return {"error": code}
-    return {"error": code, "message": message}
-
-
 def fireants_syn_tool(
     run: Run,
     sections: Sequence[str],
@@ -870,7 +842,7 @@ def fireants_syn_tool(
     rows = [deformable_row_to_json(row) for row in done.rows]
     result: dict[str, Any] = {"status": "ok" if fitted else "error"}
     if not fitted:
-        result.update(nothing_fitted(rows))
+        result.update(nothing_done(rows, RefusalCode.FIT_FAILED, NOTHING_FITTED))
     result["settings"] = done.settings
     result["results"] = rows
     if done.written:
