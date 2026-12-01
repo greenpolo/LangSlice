@@ -286,8 +286,7 @@ that makes a job); library `enabled=`.
 
 The tools that start off and this job switches on: `trace_borders` (the
 image model draws a section's borders), `deepslice_place` (DeepSlice; mouse
-coronal jobs) and `brainways_ap` (Brainways; rat coronal jobs on
-`whs_sd_rat_39um`). Any other name is refused: every other tool is on unless
+coronal jobs). Any other name is refused: every other tool is on unless
 [`disabled`](#disabled) names it. A tool switched on still needs its task,
 and an atlas and plane it works on.
 
@@ -313,7 +312,7 @@ runs its code, so they load only in the library and in
 made. Use it to give the agent a registration method of your own or a
 published one wrapped as a tool.
 
-LangSlice's own engines (DeepSlice, Brainways, STalign, SPOmiAlign, emlddmm)
+LangSlice's own engines (DeepSlice, STalign, SPOmiAlign, emlddmm)
 are not named here: their tools are in every job
 ([Tools](tools.md#which-tools-a-run-has)). A job made when they were named
 here opens with the same tools. `plugin_config` maps a reference to the

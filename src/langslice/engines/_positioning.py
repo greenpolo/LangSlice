@@ -1,4 +1,4 @@
-"""What the two positioning engines (DeepSlice and Brainways) share.
+"""The parts of a positioning engine (DeepSlice) that are not its method.
 
 Their options, the images they write for a call, the lists a call is given,
 the rounding of a reply's numbers, what a position write answers and the

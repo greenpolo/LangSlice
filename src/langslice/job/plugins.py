@@ -210,13 +210,6 @@ def register(plugin: LoadedPlugin) -> LoadedPlugin:
     return plugin
 
 
-def forget(ref: str) -> None:
-    """Drop every plugin loaded under *ref* (a reload starts from the source).
-    Test support: it lets a test simulate a new process; no code calls it."""
-    for key in [key for key in _LOADED if key == ref or key.startswith(ref + "#")]:
-        del _LOADED[key]
-
-
 def loaded(refs: Sequence[str], configs: Mapping[str, Any] | None = None) -> list[LoadedPlugin]:
     """The plugins named by *refs* (with the options *configs* gives each),
     loading the ones not loaded yet (:class:`PluginError` when one cannot be,
