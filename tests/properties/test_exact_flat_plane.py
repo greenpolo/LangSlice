@@ -1,0 +1,312 @@
+"""The plane a position names is one plane at every cutting angle.
+
+A position is ``position_mm / resolution`` along the slicing axis, between
+voxel planes when it is, with the cutting angles exactly zero as with any
+others. Each test states what that means for one consumer: the plane's
+coordinates, its pictures, a section's maps, a registration written and read
+back, and the caches that keep planes.
+"""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pytest
+from hypothesis import HealthCheck, given, settings
+from hypothesis import strategies as st
+
+from langslice.core.atlas.borders import annotation_slice
+from langslice.core.atlas.load import (
+    VOXEL_PLANE_RULE,
+    get_position_range_mm,
+    get_reference_slice,
+    get_root_mask,
+    plane_normal_index,
+    voxel_plane,
+    voxel_plane_index,
+)
+from langslice.core.atlas.planes import atlas_section
+from langslice.core.fits.deformable.geometry import Placement
+from langslice.core.fits.deformable.plane_images import native_intensity
+from langslice.core.geometry.oblique import (
+    plane_axes,
+    plane_index_affine,
+    plane_index_coordinates,
+    sample_oblique_plane,
+)
+from langslice.core.space import PLANES, Plane
+from tests.deformable_synthetic import SyntheticAtlas
+from tests.synthetic_job import POSITIONS, synthetic_job
+
+ATLAS = SyntheticAtlas()
+SECTIONS = list(POSITIONS)
+OK = "ok"
+VANISHING_ANGLE_DEG = 1e-9
+LIMIT_TOLERANCE_VOXELS = 1e-6
+HAIR_VOXELS = 2 * VOXEL_PLANE_RULE.tolerance_voxels
+ONE_GREY_LEVEL = 1
+OFF_GRID_MM = (0.124, 0.126, 0.137)
+FEW = settings(max_examples=6, deadline=None, suppress_health_check=list(HealthCheck))
+planes = st.sampled_from(PLANES)
+INSIDE = 1e-3
+fractions = st.floats(min_value=INSIDE, max_value=1.0 - INSIDE, allow_nan=False)
+signs = st.sampled_from((-1.0, 1.0))
+off_grid_places = st.lists(
+    st.integers(min_value=1, max_value=249).filter(lambda um: um % 50 != 0),
+    min_size=3,
+    max_size=3,
+    unique=True,
+).map(lambda ums: [um / 1000.0 for um in sorted(ums)])
+
+
+def position_at(plane: Plane, fraction: float) -> float:
+    """The position *fraction* of the way through the atlas along *plane*.
+    The drawn fractions stop short of the volume's two faces: a plane tilted
+    there leaves the volume on one side, where it reads zero."""
+    low, high = get_position_range_mm(ATLAS, plane=plane)
+    return low + fraction * (high - low)
+
+
+def resolution_mm(plane: Plane) -> float:
+    return ATLAS.resolution[plane_axes(ATLAS, plane)[0]] / 1000.0
+
+
+def grey(picture: Any) -> np.ndarray:
+    return np.asarray(picture, dtype=np.int64)
+
+
+def placement_at(position_mm: float, plane: Plane) -> Placement:
+    """A flat placement of the atlas plane at *position_mm* on itself."""
+    return Placement(
+        atlas_name=ATLAS.atlas_name,
+        position_mm=position_mm,
+        plane=plane,
+        pitch_deg=0.0,
+        yaw_deg=0.0,
+        atlas_to_section=np.eye(3),
+        section_mm_per_px=0.05,
+    )
+
+
+@given(planes, fractions, signs, signs)
+def test_a_flat_planes_coordinates_are_the_limit_of_a_tilted_planes(
+    plane: Plane, fraction: float, pitch_sign: float, yaw_sign: float
+) -> None:
+    """The atlas index of every pixel of a plane at angles (0, 0) is what a
+    plane tilted by a vanishing angle has, for any position in range and any
+    slicing plane, and the plane sits at ``position_mm / resolution``."""
+    position = position_at(plane, fraction)
+    tilt = (pitch_sign * VANISHING_ANGLE_DEG, yaw_sign * VANISHING_ANGLE_DEG)
+    flat = plane_index_affine(ATLAS, position, plane, 0.0, 0.0)
+    assert np.allclose(
+        flat, plane_index_affine(ATLAS, position, plane, *tilt), atol=LIMIT_TOLERANCE_VOXELS, rtol=0
+    )
+    grid = plane_index_coordinates(ATLAS, position, plane, 0.0, 0.0)
+    assert np.allclose(
+        grid,
+        plane_index_coordinates(ATLAS, position, plane, *tilt),
+        atol=LIMIT_TOLERANCE_VOXELS,
+        rtol=0,
+    )
+    normal_axis = plane_axes(ATLAS, plane)[0]
+    index = position / resolution_mm(plane)
+    assert np.allclose(grid[normal_axis], index, atol=1e-9, rtol=0)
+    assert flat[normal_axis, 2] == pytest.approx(index, abs=1e-9)
+    assert plane_normal_index(ATLAS, position, plane) == pytest.approx(index, abs=1e-12)
+
+
+@given(planes, fractions, signs)
+def test_a_flat_planes_pictures_are_the_limit_of_a_tilted_planes(
+    plane: Plane, fraction: float, sign: float
+) -> None:
+    """The template, the annotation and the silhouette of a plane at angles
+    (0, 0) are those of the plane tilted by a vanishing angle: the labels
+    equal, the template within one grey level (the stretch to 8 bits
+    truncates)."""
+    position = position_at(plane, fraction)
+    tilt = sign * VANISHING_ANGLE_DEG
+    flat = get_reference_slice(ATLAS, position, plane=plane)
+    tilted = get_reference_slice(ATLAS, position, plane=plane, pitch_deg=tilt)
+    assert np.abs(grey(flat) - grey(tilted)).max() <= ONE_GREY_LEVEL
+    labels = annotation_slice(ATLAS, position, plane=plane)
+    assert np.array_equal(labels, annotation_slice(ATLAS, position, plane=plane, yaw_deg=tilt))
+    size = (labels.shape[1], labels.shape[0])
+    assert np.array_equal(
+        get_root_mask(ATLAS, position, size, plane=plane),
+        get_root_mask(ATLAS, position, size, plane=plane, pitch_deg=tilt),
+    )
+
+
+@given(planes, st.integers(min_value=0, max_value=200), signs)
+def test_a_position_a_hair_off_a_voxel_plane_reads_like_the_voxel_plane(
+    plane: Plane, step: int, sign: float
+) -> None:
+    """A plane on a voxel plane is read off the grid and its neighbour just
+    past the tolerance is sampled; the two pictures agree, so the choice
+    between the two reads never shows. (At the volume's two faces the
+    neighbour is taken inside: outside the volume every plane reads zero.)"""
+    count = ATLAS.template.shape[plane_axes(ATLAS, plane)[0]]
+    index = step % count
+    inward = 1.0 if index == 0 else -1.0 if index == count - 1 else sign
+    on = index * resolution_mm(plane)
+    beside = (index + inward * HAIR_VOXELS) * resolution_mm(plane)
+    assert voxel_plane_index(ATLAS, on, plane) == index
+    assert voxel_plane_index(ATLAS, beside, plane) is None
+    assert (
+        np.abs(
+            grey(get_reference_slice(ATLAS, on, plane=plane))
+            - grey(get_reference_slice(ATLAS, beside, plane=plane))
+        ).max()
+        <= ONE_GREY_LEVEL
+    )
+    assert np.array_equal(
+        annotation_slice(ATLAS, on, plane=plane), annotation_slice(ATLAS, beside, plane=plane)
+    )
+    exact = voxel_plane(np.asarray(ATLAS.template), ATLAS, index, plane)
+    span = float(np.abs(exact).max() + 1.0)
+    assert np.allclose(
+        sample_oblique_plane(ATLAS, on, plane, order=1), exact, atol=1e-6 * span, rtol=0
+    )
+    on_plane = native_intensity(ATLAS, placement_at(on, plane), "template")
+    off_plane = native_intensity(ATLAS, placement_at(beside, plane), "template")
+    assert np.array_equal(on_plane, exact)
+    assert np.allclose(off_plane, exact, atol=1e-3 * span, rtol=0)
+
+
+@given(planes, st.integers(min_value=0, max_value=200), st.floats(min_value=0.05, max_value=0.45))
+def test_a_flat_plane_between_voxel_planes_lies_between_them(
+    plane: Plane, step: int, part: float
+) -> None:
+    """Between two voxel planes the flat plane's image is the two planes'
+    mixed by the distance to each (linear sampling), and its labels are the
+    nearer plane's: a position is drawn where it is, not on a voxel plane."""
+    volume = np.asarray(ATLAS.template)
+    count = volume.shape[plane_axes(ATLAS, plane)[0]]
+    index = step % (count - 1)
+    position = (index + part) * resolution_mm(plane)
+    below = voxel_plane(volume, ATLAS, index, plane).astype(np.float64)
+    above = voxel_plane(volume, ATLAS, index + 1, plane).astype(np.float64)
+    mixed = (1.0 - part) * below + part * above
+    sampled = sample_oblique_plane(ATLAS, position, plane, order=1)
+    assert np.allclose(sampled, mixed, atol=1e-3 * float(mixed.max() + 1.0), rtol=0)
+    assert np.array_equal(
+        annotation_slice(ATLAS, position, plane=plane),
+        voxel_plane(np.asarray(ATLAS.annotation), ATLAS, index, plane),
+    )
+
+
+@given(planes, st.floats(min_value=0.51, max_value=50.0), st.booleans())
+def test_a_flat_plane_outside_the_volume_is_refused(
+    plane: Plane, voxels_out: float, before: bool
+) -> None:
+    """A flat plane whose nearest voxel plane is outside the volume is
+    refused by every reader, as it was; half a voxel past either end is still
+    read."""
+    count = ATLAS.template.shape[plane_axes(ATLAS, plane)[0]]
+    index = -voxels_out if before else count - 1 + voxels_out
+    position = index * resolution_mm(plane)
+    for read in (
+        lambda: plane_index_affine(ATLAS, position, plane),
+        lambda: plane_index_coordinates(ATLAS, position, plane),
+        lambda: annotation_slice(ATLAS, position, plane=plane),
+        lambda: get_reference_slice(ATLAS, position, plane=plane),
+    ):
+        with pytest.raises(ValueError, match="out of range"):
+            read()
+    edge = (-0.49 if before else count - 1 + 0.49) * resolution_mm(plane)
+    assert plane_index_affine(ATLAS, edge, plane).shape == (3, 3)
+
+
+class ChangingAtlas(SyntheticAtlas):
+    """The synthetic atlas with a template that changes from one voxel plane
+    to the next along the slicing axis (the synthetic template is the same on
+    every plane), so two positions never share a picture."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        depth, _height, width = self.template.shape
+        ramp = np.linspace(0.0, 1.0, width, dtype=np.float32)[None, None, :]
+        steps = np.arange(depth, dtype=np.float32)[:, None, None]
+        self.template = (self.template * (1.0 + steps * ramp)).astype(np.float32)
+        self.reference = self.template
+
+
+def test_a_cached_plane_is_the_plane_of_its_own_position() -> None:
+    """Two positions between the same voxel planes are two planes: asking for
+    one after the other, in either order, gives each its own picture from the
+    job's plane cache, and none is the nearest voxel plane's."""
+    with synthetic_job(ChangingAtlas(), tasks=["position", "transform"]) as job:
+        workspace, state = job.workspace, job.state
+        first = [grey(atlas_section(workspace, state, mm)) for mm in OFF_GRID_MM]
+        again = [grey(atlas_section(workspace, state, mm)) for mm in reversed(OFF_GRID_MM)][::-1]
+        for one, other in zip(first, again, strict=True):
+            assert np.array_equal(one, other)
+        assert not np.array_equal(first[0], first[1])
+        assert not np.array_equal(first[0], grey(atlas_section(workspace, state, 0.1)))
+    for mm in OFF_GRID_MM:
+        assert np.array_equal(
+            plane_index_coordinates(ATLAS, mm, "coronal")[0], np.full((120, 160), mm / 0.05)
+        )
+
+
+@FEW
+@given(off_grid_places)
+def test_a_flat_stacks_maps_hold_each_sections_own_position(places: list[float]) -> None:
+    """On a flat stack every pixel of a section's maps is at the section's
+    stored position along the slicing axis, in micrometres, for positions
+    between voxel planes."""
+    with synthetic_job(tasks=["position", "transform"]) as job:
+        placed = job.position_sections(
+            sections=[
+                {"id": name, "position_mm": mm} for name, mm in zip(SECTIONS, places, strict=True)
+            ],
+            view=False,
+        )
+        assert placed["status"] == OK, placed
+        for name, mm in zip(SECTIONS, places, strict=True):
+            maps = job.section_maps(name)
+            along = np.asarray(maps.coords, dtype=np.float64)[..., 0]
+            assert np.isfinite(along).any()
+            assert np.allclose(along[np.isfinite(along)], mm * 1000.0, atol=1e-3, rtol=0)
+            assert np.allclose(
+                np.asarray(maps.pixel_to_atlas_um)[0], [0.0, 0.0, mm * 1000.0], atol=1e-6, rtol=0
+            )
+
+
+def test_an_off_grid_flat_stack_reads_back_at_the_positions_it_was_written_at() -> None:
+    """A flat stack at 0.124, 0.126 and 0.137 mm on the 50 um atlas, exported
+    to QuickNII and to registration.json and imported into a new job, holds
+    0.124, 0.126 and 0.137 mm again, its maps at those micrometres."""
+    with synthetic_job(tasks=["position", "transform"]) as job:
+        placed = job.position_sections(
+            sections=[
+                {"id": name, "position_mm": mm}
+                for name, mm in zip(SECTIONS, OFF_GRID_MM, strict=True)
+            ],
+            view=False,
+        )
+        assert placed["status"] == OK, placed
+        for name, mm in zip(SECTIONS, OFF_GRID_MM, strict=True):
+            along = np.asarray(job.section_maps(name).coords, dtype=np.float64)[..., 0]
+            assert np.allclose(along[np.isfinite(along)], mm * 1000.0, atol=1e-3, rtol=0)
+        job.export_stack()
+        files = (
+            Path(job.folder, "exports", "quicknii.json"),
+            Path(job.folder, "registration.json"),
+        )
+        for file in files:
+            with synthetic_job(registration=file, tasks=["nonlinear"]) as again:
+                again.export_stack()
+                held = json.loads(
+                    Path(again.folder, "registration.json").read_text(encoding="utf-8")
+                )
+                read = {entry["id"]: entry for entry in held["sections"]}
+                for name, mm in zip(SECTIONS, OFF_GRID_MM, strict=True):
+                    plane = read[name]["parameters"]["plane"]
+                    assert plane["position_mm"] == pytest.approx(mm, abs=1e-6), file.name
+                    assert (plane["pitch_deg"], plane["yaw_deg"]) == (0.0, 0.0)
+                    along = np.asarray(again.section_maps(name).coords, dtype=np.float64)[..., 0]
+                    assert np.allclose(along[np.isfinite(along)], mm * 1000.0, atol=1e-3, rtol=0)
