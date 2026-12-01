@@ -93,10 +93,16 @@ not declare, or a setting no LangSlice wrote, is refused, naming it.
 - **Image pixels** are `[row, col]` of the image file as stored (no rotation or
   flip applied: those are part of the mapping), pixel centres at integers,
   row 0 at the top.
-- A **flat plane** (cutting angles 0/0) lies on the atlas slab nearest its
-  position, exactly as every picture draws it, so the slicing-axis coordinate
-  is a multiple of the resolution. With cutting angles the plane is oblique
-  and continuous.
+- A section's **plane** passes through the volume's in-plane centre at its
+  position: `position_mm * 1000 / resolution_um` voxels along the slicing
+  axis, continuous, at every cutting angle. A flat plane (cutting angles 0/0)
+  has that one slicing-axis coordinate at every pixel, `position_mm * 1000`
+  micrometres, on a voxel plane or between two. Every picture, map, export
+  and import uses that plane. A plane that lies on a voxel plane (cutting
+  angles 0/0, position within a millionth of a voxel of a whole one) is read
+  off the atlas grid; any other is sampled, the template interpolated and
+  the annotation by nearest label. A flat plane whose nearest voxel plane is
+  outside the volume is refused; outside the volume a plane reads zero.
 - A section without an in-plane transform is placed by the identity (as its
   pictures show it); `registration.json` says so (`mapping`).
 
@@ -628,8 +634,10 @@ A registration on resized copies transfers by image fractions. Calibration
 comes from the caller, then file metadata; otherwise the imported mapping
 supplies an estimated pixel size. Per-section cutting angles are preserved.
 An incompatible atlas target or a plane tilted more than 45 degrees from
-the job's slicing plane is refused. Flat planes render at the nearest atlas
-slab, up to half a voxel from the stored continuous position.
+the job's slicing plane is refused. The position a file holds is the
+position the section gets, between voxel planes when it is, and the plane it
+is drawn on, flat planes included. An angle under a millionth of a degree is
+read as 0.
 
 `registration` cannot be combined with separately supplied positions,
 transforms, angles or orientation. Only the linear placement is imported:
