@@ -121,6 +121,7 @@ class ToolDef:
     when: Callable[[Any], bool] = _always
     long: bool = False
     scripting: bool = False
+    host_tool: bool = False
     essential: bool = False
     needs: tuple[tuple[str, ...], ...] = ()
     writes: tuple[str, ...] = ()
@@ -185,9 +186,9 @@ TOOLS: dict[str, ToolDef] = {
         ToolDef("grep_atlas", "read", "Common"),
         ToolDef("grep_atlas_view", "read", "Common"),
         ToolDef("status", "read", "Common", essential=True),
-        ToolDef("list_files", "read", "Common"),
-        ToolDef("search_files", "read", "Common"),
-        ToolDef("read_file", "read", "Common"),
+        ToolDef("list_files", "read", "Common", host_tool=True),
+        ToolDef("search_files", "read", "Common", host_tool=True),
+        ToolDef("read_file", "read", "Common", host_tool=True),
         ToolDef("review_comments", "read", "Common"),
         ToolDef(
             "position_sections",

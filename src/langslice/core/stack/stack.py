@@ -15,6 +15,7 @@ descending stack, and the emitted corrected order always runs the atlas way
 
 from __future__ import annotations
 
+import os
 import statistics
 from typing import Any
 
@@ -162,8 +163,9 @@ class Stack(Shape):
         Parameters
         ----------
         ref
-            A filename, or a filename without its extension when exactly
-            one section has that stem.
+            A filename, a filename without its extension when exactly one
+            section has that stem, or a section's short name
+            (:meth:`short_names`).
 
         Returns
         -------
@@ -177,7 +179,34 @@ class Stack(Shape):
         stems = [s for s in self.slices if filename_stem(s.id) == text]
         if len(stems) == 1:
             return stems[0]
+        shorts = [s for s, name in self.short_names().items() if name == text]
+        if len(shorts) == 1:
+            return self.by_id(shorts[0])
         return None
+
+    def short_names(self) -> dict[str, str]:
+        """Return each section's filename and the short name a reference may use.
+
+        The short name is the filename without its extension and without the
+        part every filename in the stack shares at its start, cut back to the
+        last separator (``_``, ``-``, ``.`` or a space) in that part:
+        ``hbp-00173_262_902_1322__s28.png`` in a stack of ``..__sNN`` files is
+        ``s28``. A stack whose short names would be empty or clash keeps the
+        stems.
+
+        Returns
+        -------
+        dict of str to str
+        """
+        stems = {s.id: filename_stem(s.id) for s in self.slices}
+        if len(stems) < 2:
+            return stems
+        shared = os.path.commonprefix(list(stems.values()))
+        cut = max(shared.rfind(mark) for mark in "_-. ") + 1
+        shorts = {sid: stem[cut:] for sid, stem in stems.items()}
+        if not all(shorts.values()) or len(set(shorts.values())) < len(shorts):
+            return stems
+        return shorts
 
     @property
     def mixed_angles(self) -> bool:

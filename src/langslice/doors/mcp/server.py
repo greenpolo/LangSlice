@@ -264,7 +264,7 @@ def host_tool(session: Session, tool: Callable[..., object]) -> Callable[..., An
             return result
 
         result = await to_thread.run_sync(invoke)
-        blocks = result_blocks(result, job=session.job)
+        blocks = result_blocks(result, job=session.job, tool=tool.__name__)
         if session.trace is not None:
             session.trace.write(
                 "tool_result", name=tool.__name__, args=kwargs, content=describe_blocks(blocks)

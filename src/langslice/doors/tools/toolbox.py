@@ -103,7 +103,9 @@ def build_tools(
     ``image_resolution``; the CLI passes "auto": its caller sizes every
     picture). *scripting* adds the verbs only scripts get (``Verb.scripting``:
     ``export_maps``), for the CLI and the library. *door* is who reads the
-    declarations (``agent``, ``mcp``, ``cli``). *event_door*
+    declarations (``agent``, ``mcp``, ``cli``); MCP's host reads files with its
+    own tools, so MCP has no host tools
+    (:attr:`langslice.tools.catalog.Verb.host_tool`). *event_door*
     is the door the job folder's ``logs/events.jsonl`` names for every call
     (None: *door*; the library's is ``library``).
 
@@ -154,6 +156,7 @@ def build_tools(
         box.plugins = runtime.plugin_records(variant)
         runtime.record_plugins(job, box.plugins)
     box.tools = [
-        declared_tool(name, bodies[name], box) for name in enabled(spec, scripting=scripting)
+        declared_tool(name, bodies[name], box)
+        for name in enabled(spec, scripting=scripting, host_reads_files=door == "mcp")
     ]
     return box
