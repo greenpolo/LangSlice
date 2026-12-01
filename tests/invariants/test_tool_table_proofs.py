@@ -49,7 +49,7 @@ def every_job() -> Iterator[JobSpec]:
     no job."""
     assert plugin_api.ToolsOn is not None
     can_be_off = [name for name, tool in TOOLS.items() if not tool.essential]
-    starts_off = [name for name, tool in TOOLS.items() if tool.default_off and not tool.image_model]
+    starts_off = [name for name, tool in TOOLS.items() if tool.default_off]
     for tasks in subsets(TASKS, least=1):
         switches = [{}, *({"disabled": [name]} for name in can_be_off)]
         switches += [{"enabled": [name]} for name in starts_off]
@@ -88,7 +88,7 @@ def test_no_tool_text_names_a_tool_its_job_lacks() -> None:
         lacking = [name for name in verbs_for(spec) if name not in has and "_" in name]
         for door in ("mcp", "cli"):
             facts = DescriptionFacts.from_spec(spec, auto=True, door=door)
-            for name in enabled(spec, scripting=door == "cli", image_model=False):
+            for name in enabled(spec, scripting=door == "cli"):
                 text = declaration(name, facts).doc
                 named = [other for other in lacking if re.search(rf"\b{other}\b", text)]
                 assert not named, (spec.tasks, spec.disabled, name, named)

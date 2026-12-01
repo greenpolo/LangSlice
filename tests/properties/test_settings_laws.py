@@ -23,9 +23,7 @@ from langslice.tools.descriptions.render import declaration
 
 TASKS = ("position", "transform", "nonlinear")
 CAN_BE_OFF = sorted(name for name, tool in TOOLS.items() if not tool.essential)
-STARTS_OFF = sorted(
-    name for name, tool in TOOLS.items() if tool.default_off and not tool.image_model
-)
+STARTS_OFF = sorted(name for name, tool in TOOLS.items() if tool.default_off)
 DOORS = ("mcp", "cli")
 MANY = settings(max_examples=60, deadline=None)
 
@@ -106,7 +104,7 @@ def test_no_tool_text_names_a_tool_the_job_lacks(
     if spec is None:
         return
     facts = DescriptionFacts.from_spec(spec, auto=True, door=door)
-    built = enabled(spec, scripting=door == "cli", image_model=False)
+    built = enabled(spec, scripting=door == "cli")
     has = enabled(spec, scripting=True)
     lacking = [name for name in verbs_for(spec) if name not in has and "_" in name]
     for name in built:
