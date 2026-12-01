@@ -15,7 +15,7 @@ from langslice.core.pictures.opening import (
     IMAGE_LIMITS,
     VIEW_EDGES,
 )
-from langslice.providers.connections import canonical_provider
+from langslice.providers.table import canonical_provider
 
 
 def image_limit(ctx: Any) -> tuple[int, int]:

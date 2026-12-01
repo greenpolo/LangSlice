@@ -1,1 +1,1 @@
-"""The ChatGPT subscription backend: sign-in, transport, image endpoint."""
+"""The ChatGPT subscription backend: sign-in and transport."""

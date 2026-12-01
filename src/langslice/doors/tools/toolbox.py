@@ -5,9 +5,7 @@
 module beside its operation that takes the run first, :data:`TOOL_BODIES`;
 a plugin's through :mod:`langslice.plugins.runtime`) and makes each
 one a tool of the pipeline every call goes through
-(:mod:`langslice.tools.pipeline`). It lives at the doors because it
-resolves the run's image model through the providers, which the tools do
-not import.
+(:mod:`langslice.tools.pipeline`).
 """
 
 from __future__ import annotations
@@ -16,8 +14,6 @@ import functools
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from langslice.core.fits.trace.request import ImageModel
-from langslice.core.fits.trace.trace import profile_prompt
 from langslice.core.pictures.sizes import (
     AUTO_RESOLUTION,
     MAX_IMAGES_PER_CALL,
@@ -28,7 +24,6 @@ from langslice.doors.tools.view_options import view_edge_limit
 from langslice.job.job import Job
 from langslice.job.settings.spec import JobSpec
 from langslice.plugins import runtime
-from langslice.providers.connections import resolve_image_model
 from langslice.tools.bookkeeping import exports, history, notes, submit
 from langslice.tools.catalog import enabled, verbs_for
 from langslice.tools.changing import (
@@ -41,7 +36,7 @@ from langslice.tools.changing import (
 )
 from langslice.tools.descriptions.description import DescriptionFacts
 from langslice.tools.events import EventLog, LiveCallback
-from langslice.tools.fitting import affine_fit, deformable, traces
+from langslice.tools.fitting import affine_fit, deformable
 from langslice.tools.landmarking import landmark_warp, landmarks
 from langslice.tools.looking import atlas, files, look, review, status, zoom
 from langslice.tools.pipeline import ToolBox, declared_tool
@@ -74,28 +69,8 @@ TOOL_BODIES: dict[str, Callable[..., object]] = {
     "fireants_syn": deformable.fireants_syn_tool,
     "set_landmarks": landmarks.set_landmarks_tool,
     "landmark_triangulation": landmark_warp.landmark_triangulation_tool,
-    "trace_borders": traces.trace_borders_tool,
     "export_maps": exports.export_maps_tool,
 }
-
-
-def with_job_prompt(spec: JobSpec, image_model: ImageModel) -> ImageModel:
-    """*image_model* with the job's own base prompt (``nonlinear.image_prompt``)
-    as its profile prompt, an untested ``custom`` profile
-    (:func:`langslice.providers.profiles.image_model`); unchanged when the
-    job has none. A model whose profile carries another prompt of its own
-    is a ``ValueError``: the trace would not know which to send."""
-    text = spec.nonlinear.image_prompt
-    if text is None or image_model.prompt == text:
-        return image_model
-    if image_model.prompt is not None:
-        raise ValueError(
-            "The image model's profile has a prompt of its own, and the job "
-            "sets another (nonlinear.image_prompt); give only one"
-        )
-    from langslice.providers.profiles import image_model as profile
-
-    return profile(image_model, prompt=text)
 
 
 def build_tools(
@@ -106,10 +81,8 @@ def build_tools(
     job: Job | None = None,
     on_event: LiveCallback | None = None,
     max_view_edge: int | None = None,
-    image_model: ImageModel | None = None,
     level: str | None = None,
     scripting: bool = False,
-    image_model_connected: bool = True,
     door: str = "agent",
     event_door: str | None = None,
 ) -> ToolBox:
@@ -125,20 +98,14 @@ def build_tools(
     first write).
     *max_view_edge* is the largest picture the driver model takes (None: the
     run model's lane,
-    :func:`langslice.doors.tools.view_options.view_edge_limit`). *image_model*
-    is the image model ``trace_borders`` calls when the run has one (None: this
-    door resolves the spec's ``nonlinear.provider`` and ``image_model`` through
-    :func:`langslice.providers.connections.resolve_image_model`). *level* is
+    :func:`langslice.doors.tools.view_options.view_edge_limit`). *level* is
     the picture-size level the tools work at (None: the run's
     ``image_resolution``; the CLI passes "auto": its caller sizes every
     picture). *scripting* adds the verbs only scripts get (``Verb.scripting``:
-    ``export_maps``), for the CLI and the library. *image_model_connected*
-    False: the door cannot reach the spec's image model (MCP with none
-    connected), so the tools are those of a run without one: no
-    ``trace_borders``, ``submit`` not waiting for traces. The spec itself is
-    left as it is. *door* is who reads the declarations (``agent``, ``mcp``,
-    ``cli``); MCP's host reads files with its own tools, so MCP has no host
-    tools (:attr:`langslice.tools.catalog.Verb.host_tool`). *event_door*
+    ``export_maps``), for the CLI and the library. *door* is who reads the
+    declarations (``agent``, ``mcp``, ``cli``); MCP's host reads files with its
+    own tools, so MCP has no host tools
+    (:attr:`langslice.tools.catalog.Verb.host_tool`). *event_door*
     is the door the job folder's ``logs/events.jsonl`` names for every call
     (None: *door*; the library's is ``library``).
 
@@ -160,20 +127,10 @@ def build_tools(
         job.workspace = ctx
     job.picture_cap = None if scripting else MAX_IMAGES_PER_CALL
     level = level or resolution_level(ctx)
-    traces_on = spec.nonlinear.uses_image_model and image_model_connected
-    if traces_on and image_model is None:
-        image_model = resolve_image_model(spec.nonlinear.provider, spec.nonlinear.image_model)
-    if traces_on and image_model is not None:
-        image_model = with_job_prompt(spec, image_model)
-    prompt: str | None = None
-    if traces_on and image_model is not None:
-        prompt = profile_prompt(image_model, state.plane)[0]
     variant = DescriptionFacts.from_spec(
         spec,
         auto=level == AUTO_RESOLUTION,
-        image_model=traces_on,
         door=door,
-        prompt=prompt,
         uncapped=scripting,
         brain_scale=ctx.brain_scale,
     )
@@ -189,15 +146,7 @@ def build_tools(
             if observer is not None
         ),
     )
-    run = Run(
-        job=job,
-        workspace=ctx,
-        spec=spec,
-        box=box,
-        level=level,
-        traces_on=traces_on,
-        image_model=image_model,
-    )
+    run = Run(job=job, workspace=ctx, spec=spec, box=box, level=level)
     box.run = run
     bodies: dict[str, Callable[..., Any]] = {
         name: functools.partial(body, run) for name, body in TOOL_BODIES.items()
@@ -208,11 +157,6 @@ def build_tools(
         runtime.record_plugins(job, box.plugins)
     box.tools = [
         declared_tool(name, bodies[name], box)
-        for name in enabled(
-            spec,
-            scripting=scripting,
-            image_model=image_model_connected,
-            host_reads_files=door == "mcp",
-        )
+        for name in enabled(spec, scripting=scripting, host_reads_files=door == "mcp")
     ]
     return box

@@ -4,7 +4,7 @@
 (:class:`langslice.job.job.Job`): it writes the state file, then
 ``registration.json`` and the landmark files as the lock's outermost hold
 ends, and tells the observers. Every path the state stores (a deformation's
-``record``, a border trace's artifacts) is relative to the job folder.
+``record``) is relative to the job folder.
 """
 
 from __future__ import annotations

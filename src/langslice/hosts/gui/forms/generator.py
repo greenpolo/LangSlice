@@ -20,9 +20,6 @@ page what the choices are, so nothing in the form is written by hand twice:
 - the flag each setting the form fills is spelled with, from the job spec's
   fields (:func:`langslice.doors.commands.flags.flag_names`), so the command
   it writes is the one ``init`` reads;
-- the image models: every provider name a job spec accepts (the names the
-  job spec checks ``--nonlinear-provider`` against), each with the models
-  LangSlice's providers list for it;
 - the programs the person may use the results in (``INTEGRATIONS``), which
   the message names for the main agent only, never in the command;
 - a job's own settings, to start the form from: a job prepared in ABBA, or
@@ -40,7 +37,6 @@ from pathlib import Path
 from typing import Any
 
 from langslice.core.atlas.details import descriptions
-from langslice.core.connections import CANONICAL_PROVIDERS
 from langslice.core.jsonable import JsonObject
 from langslice.core.sections.cells import CellChannel, cell_channels
 from langslice.core.space import PLANES
@@ -54,10 +50,6 @@ from langslice.core.stack.json_reads import (
     texts_at,
 )
 from langslice.doors.commands.flags import flag_names
-from langslice.doors.credentials import (
-    image_model_connected,
-    saved_image_provider,
-)
 from langslice.job.folder.layout import (
     JobLayout,
     held_image_folder,
@@ -65,9 +57,7 @@ from langslice.job.folder.layout import (
 )
 from langslice.job.settings import labels as tool_labels
 from langslice.job.settings import tool_table
-from langslice.job.settings.spec import ALL_TASKS, DEFAULT_ATLAS, JobSpec, NonlinearSpec, Task
-from langslice.providers import connections as image_registry
-from langslice.providers.table import find
+from langslice.job.settings.spec import ALL_TASKS, DEFAULT_ATLAS, JobSpec, Task
 
 SPECIES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Mouse", ("mouse",)),
@@ -76,8 +66,6 @@ SPECIES: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 
 KEEP: dict[str, str] = {"angles": "position", "orientation": "transform"}
-
-NO_IMAGE_MODEL = "None (no image model)"
 
 ABBA_HOST = "abba"
 
@@ -110,9 +98,6 @@ def species(name: str) -> str:
     return "Other"
 
 
-TRACED_PROVIDER = "openai-oauth"
-
-
 def task_sets() -> list[list[Task]]:
     """Every non-empty choice of tasks, each in :data:`ALL_TASKS` order."""
     return [
@@ -124,13 +109,11 @@ def task_sets() -> list[list[Task]]:
 
 def tools() -> list[dict[str, Any]]:
     """The form's tools, in table order: the catalog's (scripting verbs left
-    out), each with its label, whether it
-    calls the image model, whether it starts off (``ToolDef.default_off``:
+    out), each with its label, whether it starts off (``ToolDef.default_off``:
     the job's ``enabled`` switches it on), and ``runs_in``: the task choices
     (comma-joined)
     whose runs have it (``ToolDef.when``)."""
-    traced = NonlinearSpec(provider=TRACED_PROVIDER)
-    specs = [JobSpec(image_folder=".", tasks=tasks, nonlinear=traced) for tasks in task_sets()]
+    specs = [JobSpec(image_folder=".", tasks=tasks) for tasks in task_sets()]
     rows = []
     for entry in tool_table.catalog():
         held = tool_table.TOOLS.get(entry["name"])
@@ -143,7 +126,6 @@ def tools() -> list[dict[str, Any]]:
                 "label": tool_labels.label(entry["name"]),
                 "disableable": entry["disableable"],
                 "needs": entry["needs"],
-                "image_model": held is not None and held.image_model,
                 "default_off": held is not None and held.default_off,
                 "runs_in": [
                     ",".join(spec.tasks) for spec in specs if held is None or held.when(spec)
@@ -162,61 +144,6 @@ def frozen_off(*properties: str) -> list[str]:
         image_folder=".", tasks=list(ALL_TASKS), frozen={"*": list(properties)}
     ).switched_off
     return [name for name in kept if name not in plain]
-
-
-@dataclass(frozen=True)
-class ImageModelChoice:
-    """One image-model provider the form offers, as the page reads it."""
-
-    provider: str
-    label: str
-    default: bool
-    models: list[str]
-    default_model: str | None
-    connected: bool
-
-
-def _calls_no_model(provider: str) -> bool:
-    """Tell whether *provider* runs the warp with no image model at all."""
-    return not NonlinearSpec(provider=provider).uses_image_model
-
-
-def _provider_order(provider: str) -> tuple[bool, bool]:
-    """Sort a provider in the form: no model last, ChatGPT's sign-in first."""
-    return _calls_no_model(provider), provider != TRACED_PROVIDER
-
-
-def image_models() -> list[ImageModelChoice]:
-    """List the image-model providers the form offers.
-
-    Every provider name a job spec accepts by name (``custom`` is the
-    library's alone), the job's default first and the one with no image
-    model last, each with the models LangSlice lists for it. Whether a
-    provider is connected is the offline presence check of
-    :func:`image_model_connected`.
-
-    Returns
-    -------
-    list of ImageModelChoice
-        The providers, in the form's order.
-    """
-    default = saved_image_provider() or NonlinearSpec().provider
-    rows: list[ImageModelChoice] = []
-    for name in sorted(CANONICAL_PROVIDERS, key=_provider_order):
-        no_model = _calls_no_model(name)
-        known = find(name)
-        label = NO_IMAGE_MODEL if no_model else known.label if known else name
-        rows.append(
-            ImageModelChoice(
-                provider=name,
-                label=label,
-                default=name == default,
-                models=list(known.image_models) if known else [],
-                default_model=image_registry.default_image_model(name),
-                connected=no_model or image_model_connected(name),
-            )
-        )
-    return rows
 
 
 def payload() -> dict[str, Any]:
@@ -257,7 +184,6 @@ def payload() -> dict[str, Any]:
         "default_atlas": DEFAULT_ATLAS,
         "planes": list(PLANES),
         "flags": flag_names(),
-        "image_models": [asdict(choice) for choice in image_models()],
         "integrations": [asdict(program) for program in INTEGRATIONS],
     }
 

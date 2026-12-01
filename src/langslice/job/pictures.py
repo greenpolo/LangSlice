@@ -222,8 +222,8 @@ def at_exit(function: Callable[[], None]) -> None:
 
     ``atexit`` is too late for work that starts threads: by then
     ``concurrent.futures`` takes no new work ("cannot schedule new futures
-    after interpreter shutdown"), and the picture writer's TIFF encoder and
-    an image-model call use thread pools. Python's threading exit hooks run
+    after interpreter shutdown"), and the picture writer's TIFF encoder
+    uses a thread pool. Python's threading exit hooks run
     before that one, last registered first; ``concurrent.futures.thread`` is
     imported above so that its hook is registered before any of ours. Falls
     back to ``atexit`` where the hook does not exist."""

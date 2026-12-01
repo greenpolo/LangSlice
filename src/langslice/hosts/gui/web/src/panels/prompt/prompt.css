@@ -138,11 +138,6 @@
 .tool-name { font-family: var(--mono); font-size: var(--size-xs); color: var(--violet); overflow-wrap: anywhere; }
 .tool.absent .tool-label, .tool.absent .tool-name { color: var(--faint); }
 
-/* The image model. */
-.tools.image > .help { margin-top: var(--space-3); }
-.pair { display: grid; gap: var(--space-3); max-width: 520px; margin: var(--space-3) 0; }
-.tools.image.absent .label { color: var(--muted); }
-
 /* Your message: sticky, as tall as the tab; the message scrolls inside only when longer. */
 .message {
   position: sticky;

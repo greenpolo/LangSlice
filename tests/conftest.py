@@ -3,6 +3,10 @@ make the synthetic job they open (``images``).
 
 The settings are switched off before any test imports LangSlice, so the
 fixture imports LangSlice inside its body.
+
+The property tests (``tests/properties``) draw the same examples on every run,
+so a failure is a change in the code and never the luck of the draw;
+``LANGSLICE_HYPOTHESIS=explore`` draws new ones.
 """
 
 from __future__ import annotations
@@ -11,12 +15,17 @@ import os
 from pathlib import Path
 
 import pytest
+from hypothesis import settings
 
 os.environ.setdefault("LANGSLICE_ATLAS_CACHE", "off")
 os.environ.setdefault("LANGSLICE_RECENT_JOBS", "off")
 os.environ.setdefault("LANGSLICE_SETTINGS", "off")
 os.environ.setdefault("LANGSLICE_CLAUDE_TRANSCRIPTS", "off")
 os.environ["LANGSLICE_DETACH"] = "0"
+
+settings.register_profile("repeatable", derandomize=True, deadline=None)
+settings.register_profile("explore", deadline=None)
+settings.load_profile(os.environ.get("LANGSLICE_HYPOTHESIS", "repeatable"))
 
 
 @pytest.fixture

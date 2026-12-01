@@ -1,14 +1,10 @@
-"""The geometry a border trace or a deformable fit starts from.
+"""The geometry a deformable fit starts from.
 
 The core half of the bridge between a written linear placement and the
 nonlinear work on top of it:
 :func:`prepare_linear_registration` renders the section and maps the native
-atlas plane onto it (the trace's canvas and every deformable fit's grid start
-here), and :func:`correction_fingerprint` identifies everything an image
-correction's inputs depend on, so a saved reply is reused only at the exact
-geometry that produced it. Neither generates an image nor changes the stack;
-neither imports a provider. The image-model call itself is
-``registration_tool.start_correction``, which takes the model as an argument.
+atlas plane onto it (every deformable fit's grid starts here). It changes
+nothing in the stack.
 """
 
 from __future__ import annotations
@@ -17,7 +13,6 @@ import hashlib
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -37,7 +32,6 @@ from langslice.core.sections.renders import (
     render_slice,
 )
 from langslice.core.space import Plane
-from langslice.core.stack.affine import affine_fields
 from langslice.core.workspace import Workspace
 
 if TYPE_CHECKING:
@@ -171,7 +165,7 @@ def prepare_linear_registration(
     starts from the identity.
 
     The image is the section's ``preprocessed`` image
-    (:mod:`langslice.core.sections.images`, what the image model reads); the
+    (:mod:`langslice.core.sections.images`); the
     frame, size, scale and placement never depend on it.
     """
     if isinstance(long_edge, bool) or not isinstance(long_edge, int) or long_edge <= 0:
@@ -281,39 +275,3 @@ def digest(value: object) -> str:
     """SHA-256 of a JSON value (sorted keys; a value JSON cannot hold is
     hashed as its text): the fingerprints' and call keys' hash."""
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
-
-
-def correction_fingerprint(state: Stack, ctx: Workspace, section_id: str) -> str:
-    """Identify the source image, placement and rendering settings for a correction."""
-    section = state.by_id(section_id)
-    if section is None:
-        raise ValueError(f"Unknown section: {section_id}")
-    source = Path(ctx.image_path(section.id)).resolve()
-    stat = source.stat()
-    nonlinear = dict(ctx.settings.trace_settings)
-    return digest(
-        {
-            "source": str(source),
-            "source_size": stat.st_size,
-            "source_mtime": stat.st_mtime_ns,
-            "section_id": section.id,
-            "atlas": state.atlas,
-            "plane": state.plane,
-            "position_mm": section.position_mm,
-            "angles": {"pitch": section.pitch_deg, "yaw": section.yaw_deg},
-            "flip": section.flip,
-            "rotation_deg": section.rotation_deg,
-            "transform": affine_fields(
-                section.transform,
-                (
-                    "params",
-                    "calibration",
-                    "orientation",
-                    "stale",
-                ),
-            ),
-            "preprocess": ctx.settings.preprocess,
-            "pixel_size_um": ctx.settings.supplied_pixel_size,
-            "nonlinear": nonlinear,
-        }
-    )

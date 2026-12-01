@@ -367,11 +367,9 @@ function AbbaBlock({ form, up }: { form: Form; up: (p: Partial<Form>) => void })
   );
 }
 
-// The tools table: a switch per tool, each greyed row saying why; the image
-// model after the warp's tools.
+// The tools table: a switch per tool, each greyed row saying why.
 function Tools({ data, form, made, up }: { data: Data; form: Form; made: Made | null; up: (p: Partial<Form>) => void }) {
   const stands = made?.tools ?? {};
-  const noImageModel = form.imageProvider === 'none';
   const setOff = (name: string, isOff: boolean) => {
     const tool = data.tools.find(t => t.name === name);
     if (tool && tool.default_off) {  // a tool that starts off is named when it is on
@@ -384,28 +382,23 @@ function Tools({ data, form, made, up }: { data: Data; form: Form; made: Made | 
     if (isOff) names.add(name); else names.delete(name);
     up({ off: [...names] });
   };
-  let imageShown = false;
   const groups = data.groups.map(group => {
     const inRun = data.tools.some(t => t.group === group.name && stands[t.name]?.present);
     const task = data.tasks.find(t => t.name === group.task);
-    const showImage = group.task === 'nonlinear' && !imageShown;
-    if (showImage) imageShown = true;
     return (
       <div key={group.name}>
         <ToolGroup title={group.label} note={inRun || !task ? '' : `Not in this run: “${task.label}” is not chosen above.`} absent={!inRun}>
           {data.tools.filter(t => t.group === group.name).map(tool => (
-            <ToolRows key={tool.name} tool={tool} stand={stands[tool.name]} noImageModel={noImageModel} setOff={setOff} />
+            <ToolRows key={tool.name} tool={tool} stand={stands[tool.name]} setOff={setOff} />
           ))}
         </ToolGroup>
-        {showImage && <ImageModel data={data} form={form} applies={!!made?.image_model_applies} up={up} />}
       </div>
     );
   });
   return (
     <>
-      <p className="help measure">Every tool is on unless you turn it off, except DeepSlice, Brainways and the image model’s border trace, which start off. A task’s tools apply only when that task is chosen above. The violet name is the tool’s own name, as the Agent viewer shows it.</p>
+      <p className="help measure">Every tool is on unless you turn it off, except DeepSlice, which starts off. A task’s tools apply only when that task is chosen above. The violet name is the tool’s own name, as the Agent viewer shows it.</p>
       {groups}
-      {!imageShown && <ImageModel data={data} form={form} applies={!!made?.image_model_applies} up={up} />}
     </>
   );
 }
@@ -420,57 +413,21 @@ function ToolGroup({ title, note, absent, children }: { title: string; note: str
   );
 }
 
-function ToolRows({ tool, stand, noImageModel, setOff }: {
-  tool: Tool; stand: ToolStand | undefined; noImageModel: boolean; setOff: (name: string, off: boolean) => void;
+function ToolRows({ tool, stand, setOff }: {
+  tool: Tool; stand: ToolStand | undefined; setOff: (name: string, off: boolean) => void;
 }) {
   const inRun = !!stand?.present, held = !!stand?.held;
-  const noModel = !inRun && noImageModel && tool.image_model;
-  const note = !tool.disableable ? 'always on' : noModel ? 'not in this run: you chose no image model' : held ? 'off: you said this stays as it is' : '';
+  const note = !tool.disableable ? 'always on' : held ? 'off: you said this stays as it is' : '';
   const checked = stand ? stand.on : !tool.default_off;
   return (
     <>
       <label className={'tool' + (inRun ? '' : ' absent') + (tool.disableable ? '' : ' fixed')}
-        title={inRun ? '' : (noModel ? 'Not in this run: you chose no image model.' : 'Not in this run: its task is not chosen.')}>
+        title={inRun ? '' : 'Not in this run: its task is not chosen.'}>
         <Switch checked={checked} disabled={!tool.disableable || !inRun || held}
           title={tool.disableable ? undefined : 'Every run needs this tool.'} onChange={on => setOff(tool.name, !on)} />
         <span className="tool-words"><span className="tool-label">{tool.label}</span>{note && <span className="tool-note">{note}</span>}</span>
         <code className="tool-name">{tool.name}</code>
       </label>
     </>
-  );
-}
-
-// The image model the warp's border tracing asks (`--nonlinear-provider`,
-// `--nonlinear-image-model`): the providers and models LangSlice lists.
-function ImageModel({ data, form, applies, up }: { data: Data; form: Form; applies: boolean; up: (p: Partial<Form>) => void }) {
-  const ids = useId();
-  const on = applies;
-  const offWords = 'Not in this run: warping to fit is not chosen, or its border tracing is off.';
-  const tracer = data.tools.find(t => t.image_model);
-  const fallback = data.image_models.find(p => p.default);
-  const chosen = data.image_models.find(p => p.provider === form.imageProvider);
-  const hint = !chosen ? '' : chosen.provider === 'none' ? 'The warp fits each section to its stain alone.'
-    : chosen.connected ? 'Set up on this computer.' : 'Not set up on this computer yet: Settings connects it.';
-  return (
-    <div className={'tools image' + (on ? '' : ' absent')} role="group" aria-labelledby={ids + '-t'} title={on ? '' : offWords}>
-      <div className="tools-head"><span className="tools-title" id={ids + '-t'}>Image model</span>{!on && <span className="tools-note">{offWords}</span>}</div>
-      <p className="help">The model that draws a section’s borders for {tracer ? `“${tracer.label}”` : 'the warp'}. Applies when warping to fit.</p>
-      <div className="pair">
-        <Field label="Provider" id={ids + '-p'}>
-          <Select id={ids + '-p'} value={form.imageProvider} disabled={!on} onChange={e => up({ imageProvider: e.target.value, imageModel: '' })}>
-            <option value="">{`Not set: the connection saved in Settings${fallback ? ` (${fallback.label})` : ''}`}</option>
-            {data.image_models.map(p => <option key={p.provider} value={p.provider}>{p.label}</option>)}
-          </Select>
-        </Field>
-        <Field label="Model" id={ids + '-m'}>
-          <Select id={ids + '-m'} value={form.imageModel} disabled={!on || !form.imageProvider || form.imageProvider === 'none'}
-            onChange={e => up({ imageModel: e.target.value })}>
-            <option value="">{chosen && chosen.default_model ? `The provider’s default (${chosen.default_model})` : 'The provider’s default'}</option>
-            {(chosen ? chosen.models : []).map(name => <option key={name} value={name}>{name}</option>)}
-          </Select>
-        </Field>
-      </div>
-      {hint && <p className="help">{hint}</p>}
-    </div>
   );
 }

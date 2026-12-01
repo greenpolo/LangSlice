@@ -1,23 +1,16 @@
-"""The two defaults of a job that depend on what else the job is given.
+"""The default of a job that depends on what else the job is given.
 
 The same on every door (the commands, MCP, the agent CLI's ``init`` and the
-library): a door that does not name the setting gets what these say, and a
+library): a door that does not name the setting gets what this says, and a
 door that names it is not asked.
 """
 
 from __future__ import annotations
 
 import os
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping
 
 from langslice.job.settings.spec import ALL_TASKS
-
-NO_IMAGE_MODEL_SAVED = (
-    "trace_borders needs an image model, and this computer has no saved image "
-    "model (an OpenAI sign-in or key, or a Gemini key): sign in or save a key in "
-    "the LangSlice window's Settings "
-    "(langslice gui), or name an image provider (--nonlinear-provider, image_model=)"
-)
 
 
 def default_tasks(
@@ -63,46 +56,3 @@ def default_tasks(
 
     settled = {"position": supplied("positions"), "transform": supplied("transforms")}
     return [task for task in ALL_TASKS if not settled.get(task, False)]
-
-
-def choose_provider(
-    given: str | None,
-    *,
-    enabled: Sequence[str],
-    saved: Callable[[], str | None],
-) -> str:
-    """The image provider of a job whose ``nonlinear.provider`` is not given.
-
-    The provider the caller names (a command's ``--nonlinear-provider``, the
-    library's ``image_model=``); else, with ``trace_borders`` enabled, the
-    connection saved on this computer; else ``none``: the nonlinear task fits
-    deformations to the stain alone.
-
-    Parameters
-    ----------
-    given
-        The provider the caller named, None for none.
-    enabled
-        The job's ``enabled`` tools.
-    saved
-        Reads the saved connection
-        (:func:`langslice.doors.credentials.saved_image_provider`).
-
-    Returns
-    -------
-    str
-        The provider name.
-
-    Raises
-    ------
-    ValueError
-        When ``trace_borders`` is enabled and no connection is saved.
-    """
-    if given is not None:
-        return given
-    if "trace_borders" not in enabled:
-        return "none"
-    provider = saved()
-    if provider is None:
-        raise ValueError(NO_IMAGE_MODEL_SAVED)
-    return provider

@@ -3,7 +3,7 @@
 A section is one image of the stack. Its order and orientation describe
 a view over the discovered file (the file itself is never changed); its
 position, cutting angles and in-plane affine place it on the atlas; a
-deformation, a border trace, landmark pairs, made images, masks and
+deformation, landmark pairs, made images, masks and
 plugin layers may refine or annotate that placement.
 """
 
@@ -27,7 +27,6 @@ from langslice.core.stack.deformation import DeformationRef
 from langslice.core.stack.images import ImageRef, LayerRef, MaskRef
 from langslice.core.stack.landmarks import Landmarks
 from langslice.core.stack.part import Flag, Number, Shape, Whole
-from langslice.core.stack.trace import BorderTrace
 
 ROTATIONS = (0, 90, 180, 270)
 
@@ -101,8 +100,7 @@ class Section(Shape):
     damaged_regions
         The atlas regions whose tissue this section is missing, or has
         folded over other anatomy: acronyms or ids, each optionally one
-        side (``"CTX:left"``). Every fit and the image model's trace leave
-        them out.
+        side (``"CTX:left"``). Every fit leaves them out.
     damage_note
         What is wrong with the tissue, in words: the host's note first,
         then the agent's. A note alone does not make the section damaged.
@@ -116,8 +114,6 @@ class Section(Shape):
         or a script).
     transform
         Its in-plane affine; None until it has one.
-    border_trace
-        Its image-model border trace; it does not replace the affine.
     deformation
         The deformation it holds, on top of the linear placement it was
         fitted at; any change to position, orientation, cutting angles
@@ -151,7 +147,6 @@ class Section(Shape):
     position_mm: Number = 0.0
     position_source: PositionSource = INITIAL
     transform: StoredAffine | None = None
-    border_trace: BorderTrace | None = None
     deformation: DeformationRef | None = None
     landmarks: SectionLandmarks = None
     layers: list[LayerRef] = Field(default_factory=list[LayerRef])

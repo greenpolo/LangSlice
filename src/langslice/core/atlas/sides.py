@@ -7,8 +7,8 @@ one hemisphere), and excluding a region by name alone also drops the side
 that is present.
 
 Left and right are the SECTION'S, in its displayed frame: the oriented
-section render (rotation and flip applied) that ``look``, the deformable
-fits' and ``trace_borders`` pictures show, never the animal's
+section render (rotation and flip applied) that ``look`` and the deformable
+fits' pictures show, never the animal's
 anatomical left. They are derived, never guessed from the tissue:
 
 1. Each native atlas-plane pixel's medio-lateral volume index comes from

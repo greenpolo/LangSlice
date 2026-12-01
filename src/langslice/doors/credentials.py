@@ -14,8 +14,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from langslice.doors import user_settings
-from langslice.providers.table import IMAGE_PROVIDERS, KEY_PROVIDERS, find
+from langslice.providers.table import KEY_PROVIDERS, find
 
 logger = logging.getLogger(__name__)
 
@@ -100,57 +99,6 @@ def _oauth_status() -> dict[str, object]:
     except (OSError, ValueError, AttributeError):
         pass
     return {"configured": False, "source": None, "validated": False}
-
-
-def image_model_connected(provider: str) -> bool:
-    """Whether LangSlice can reach *provider*'s image model now: the provider
-    is not ``none`` and its key or login is present.
-
-    The offline presence check of :func:`connections` (a key in the
-    environment or saved by setup, for ``openai-api`` also
-    ``OPENAI_IMAGE_API_KEY``; the ChatGPT login file): nothing is validated,
-    no token refreshed, no provider contacted. The MCP door asks it before
-    offering ``trace_borders``.
-    """
-    from langslice.core.connections import canonical_provider
-
-    canonical = canonical_provider(str(provider or ""))
-    if canonical == "openai-oauth":
-        return bool(_oauth_status()["configured"])
-    found = find(canonical)
-    if found is None or not found.images or not found.key_env:
-        return False
-    if any(os.getenv(name, "").strip() for name in found.image_key_env):
-        return True
-    try:
-        keys = _read_keys()
-    except ValueError:
-        keys = {}
-    return bool(_api_status(canonical, keys)["configured"])
-
-
-SAVED_IMAGE_PROVIDERS: tuple[str, ...] = tuple(p.name for p in IMAGE_PROVIDERS)
-
-
-def saved_image_provider() -> str | None:
-    """Name the image provider this computer has a connection for.
-
-    The connection chosen in the LangSlice window's Settings when it has an
-    image model and its sign-in or key is present, else the first of
-    :data:`SAVED_IMAGE_PROVIDERS` that is; an offline presence check
-    (:func:`image_model_connected`).
-
-    Returns
-    -------
-    str or None
-        The provider's name; None when no sign-in or key is saved.
-    """
-    chosen = user_settings.read().get("connection")
-    order = [name for name in (chosen, *SAVED_IMAGE_PROVIDERS) if name in SAVED_IMAGE_PROVIDERS]
-    for provider in dict.fromkeys(order):
-        if image_model_connected(provider):
-            return provider
-    return None
 
 
 def save_api_key(provider: str, api_key: str) -> dict[str, object]:

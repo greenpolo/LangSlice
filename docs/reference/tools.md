@@ -53,18 +53,16 @@ One table per group. "Off" says whether the tool can be switched off.
 | [`fireants_syn`](#fireants_syn) | Nonlinear | Nonlinear on | yes |  |
 | [`set_landmarks`](#set_landmarks) | Nonlinear | Nonlinear on | with `landmark_triangulation` | |
 | [`landmark_triangulation`](#landmark_triangulation) | Nonlinear | Nonlinear on | with `set_landmarks` | |
-| [`trace_borders`](#trace_borders) | Nonlinear | Nonlinear on, `nonlinear.provider` not `none` (naming a provider puts it in [`enabled`](settings.md#enabled)), and that model connected | yes | starts off |
 | `stalign_lddmm`, `emlddmm_stack` | Nonlinear | Nonlinear on | yes | |
 | `spomialign` | Nonlinear | Linear or Nonlinear on | yes | |
 | `stalign_plane_search`, `emlddmm_plane` | Positioning | with `position_sections` | yes | read only |
 | `deepslice_place` | Positioning | with `position_sections`, an Allen mouse atlas or `ccfv3augmented_mouse_25um`, coronal, and [`enabled`](settings.md#enabled) naming it | yes | starts off |
-| `brainways_ap` | Positioning | Positioning on, `whs_sd_rat_39um`, coronal, and [`enabled`](settings.md#enabled) naming it | yes | starts off |
 
 Every tool of these three groups writes, except `stalign_plane_search` and `emlddmm_plane`.
 
 The Positioning task is `position` in the settings, Linear is `transform` and
-Nonlinear is `nonlinear` ([tasks](settings.md#tasks)). The last five rows
-are the in-tree engines' seven tools (DeepSlice, Brainways, STalign, SPOmiAlign,
+Nonlinear is `nonlinear` ([tasks](settings.md#tasks)). The last four rows
+are the in-tree engines' six tools (DeepSlice, STalign, SPOmiAlign,
 emlddmm; [engines](../developers/plugins.md#in-tree-engines)), which every
 door lists after the others; a job's own [plugins](settings.md#plugins) add
 their tools after these.
@@ -81,16 +79,14 @@ Four things decide which tools the agent gets.
 2. **What is frozen.** A tool that writes only properties frozen on every
    section is not offered: `position_sections`, `interactive_transform`,
    `elastix_affine`, `fireants_syn`, `set_landmarks`,
-   `landmark_triangulation`, `trace_borders`, `restore_registration` and the
-   engines' writing tools (`deepslice_place`, `brainways_ap`,
+   `landmark_triangulation`, `restore_registration` and the
+   engines' writing tools (`deepslice_place`,
    `stalign_lddmm`, `spomialign`, `emlddmm_stack`), by what they write. See
    [`frozen`](settings.md#frozen).
 3. **The `disabled` list.** It switches off single tools on top
    of what the tasks give. See [`disabled`](settings.md#disabled) and the
    rules [below](#switching-tools-off).
-4. **The image model and the door.** `trace_borders` needs the Nonlinear
-   task, an image model in the job (`nonlinear.provider` not `none`) and,
-   on MCP and the agent CLI, that model's key or login on this computer.
+4. **The door.**
    `export_maps` exists only on the agent CLI and in the library, and
    `look`'s `sheet` argument only in the library, never for a model on MCP
    or the built-in agent.
@@ -105,16 +101,15 @@ A name in a job's `disabled` list is a tool (`zoom`). The valid names are:
 | Name | What it removes |
 |---|---|
 | `zoom`, `make_image`, `grep_atlas`, `grep_atlas_view`, `list_files`, `search_files`, `read_file`, `review_comments`, `note`, `redo` | the tool |
-| `position_sections`, `interactive_transform`, `elastix_affine`, `fireants_syn`, `trace_borders`, `mark_damage`, `make_mask`, `restore_registration` | the tool, as its task or switch would; with `make_mask` off, the `mask` argument of `elastix_affine` and `fireants_syn` and `look`'s `masks` go too |
+| `position_sections`, `interactive_transform`, `elastix_affine`, `fireants_syn`, `mark_damage`, `make_mask`, `restore_registration` | the tool, as its task or switch would; with `make_mask` off, the `mask` argument of `elastix_affine` and `fireants_syn` and `look`'s `masks` go too |
 | `set_landmarks`, `landmark_triangulation` | the landmark pair; each needs the other, so both must be switched off together |
 | `export_maps` | the scripting verb |
 
-The engines' tools (`deepslice_place`, `brainways_ap`, `stalign_lddmm`,
+The engines' tools (`deepslice_place`, `stalign_lddmm`,
 `stalign_plane_search`, `spomialign`, `emlddmm_stack`, `emlddmm_plane`) are
 switched off whole by name, and the tools of the job's own plugins are valid
-names too, for that job. `trace_borders`, `deepslice_place` and `brainways_ap` start off; a
-job's [`enabled`](settings.md#enabled) switches them on, and naming an image
-model (`nonlinear.provider` not `none`) switches on `trace_borders`.
+names too, for that job. `deepslice_place` starts off; a
+job's [`enabled`](settings.md#enabled) switches it on.
 
 A list that cannot work is refused when the job is made, with one line
 saying why. The checks, in order:
@@ -124,7 +119,7 @@ saying why. The checks, in order:
 - a task that is on keeps at least one tool that writes its answer:
   `position_sections` for Positioning; `interactive_transform`,
   `elastix_affine` or `spomialign` for Linear; `fireants_syn`,
-  `landmark_triangulation`, `trace_borders`, `stalign_lddmm`, `spomialign`
+  `landmark_triangulation`, `stalign_lddmm`, `spomialign`
   or `emlddmm_stack` for Nonlinear;
 - a tool that is on keeps the tools it needs (the "Needs" line of each
   tool below).
@@ -187,8 +182,8 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
   thumbnail is framed around the atlas anatomy; neither is stretched to fill
   its tile.
 - **Brain size.** The fits' distances were set on adult mouse sections. For
-  another brain every distance of `elastix_affine`, `fireants_syn`,
-  `make_mask` and the image-model trace is multiplied by the atlas brain's
+  another brain every distance of `elastix_affine`, `fireants_syn`
+  and `make_mask` is multiplied by the atlas brain's
   size factor: the cube root of its annotated brain volume over the adult
   Allen mouse's, rounded to 0.05. Measured factors: every adult CCFv3 atlas
   1, `whs_sd_rat_39um` 1.7, `swc_female_rat_50um` 1.4, DeMBA P4 0.7, P10
@@ -198,8 +193,7 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
   `smoothness_um`; the edge channel's blur and the local-correlation
   window; the outline and damage margins; the restricted neighbourhood and
   its taper; a mask's EM contrast block and how far from the tissue it
-  samples background; the image-model line softening, gap closing and
-  smallest region; the displacement and smallest-region limits of the
+  samples background; the displacement and smallest-region limits of the
   plausibility flags; and the positioning picture's smallest ruler margin
   and span. The EM's grid stays at the sampling at which holes, tears and
   debris are seen. A fit's reply reports its engine numbers at the job's
@@ -213,10 +207,10 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
   side: reads run together, and a write runs alone under the job folder's
   lock.
 - **Background work and conflicts.** Work running in the background
-  (`trace_borders`, `stalign_lddmm`, `emlddmm_stack`, a plugin's) holds its
+  (`stalign_lddmm`, `emlddmm_stack`, a plugin's) holds its
   sections: any write to them is refused `BUSY`, naming the work, until it
   lands. The long tools (`make_image`, `elastix_affine`, `fireants_syn`,
-  `export_maps`, the plane searches, `deepslice_place`, `brainways_ap`,
+  `export_maps`, the plane searches, `deepslice_place`,
   `spomialign` and the background fits) compute outside the job's write
   lock and check their inputs again before they apply: a section whose
   inputs changed meanwhile is `STALE_INPUT`, and the other sections'
@@ -289,7 +283,7 @@ its depth. A picture takes a black core with a white outline when its own
 pixels under the lines are light (mean CIELAB lightness 50 or more), else a
 white core with a black outline; the caption names it (`borders black,
 white-edged`). Faint context lines and thick highlighted regions keep the same
-arrangement. The image model's pictures keep plain yellow lines. `masks`
+arrangement. `masks`
 outlines each mask where its weight is 0.5 on `section` and `overlay`
 pictures; the caption says that the ringed patches are what the mask leaves
 out of a fit, and names each mask and its source.
@@ -353,7 +347,7 @@ remade meanwhile is left out and listed under `stale`, and the call is
 refused with `STALE_INPUT` when no section is left.
 
 `preprocessed` is the made image LangSlice writes for every section when the
-job is created, and the image every fit, the image model and `look` read by
+job is created, and the image every fit and `look` read by
 default. With [`preprocess`](settings.md#pictures) `auto` it is each raw
 channel weighted by its squared tissue coverage, CLAHE (clip 4, 8 by 8
 tiles), brightened toward a mid-gray tissue mean; with `none`, the file as
@@ -544,7 +538,7 @@ comments on ...`), so an agent launched on the job starts with them.
 
 Records the atlas regions a section has lost: regions whose tissue is missing
 from the section, or lies folded over other anatomy, including one
-hemisphere. Every fit and the image-model trace leave those regions out, so
+hemisphere. Every fit leaves those regions out, so
 intact tissue inside a mark goes unfitted. Small tears, bubbles, stains,
 low contrast and folds within an intact outline are not marked. A section is
 damaged exactly when it has marked regions. A note supplied in the job's
@@ -669,8 +663,8 @@ section.
 ### `submit`
 
 Ends the run. Waits for background work, checks the run's requirements,
-then writes the QuickNII and VisuAlign exports, `registration.json`, each
-traced section's last image-model reply and the tool plugins' layers. It
+then writes the QuickNII and VisuAlign exports, `registration.json`
+and the tool plugins' layers. It
 writes no per-section maps (see `export_maps`). Refused, with nothing changed,
 while something is missing:
 
@@ -683,8 +677,7 @@ while something is missing:
 - Nonlinear on: no deformation is required, unless the job sets
   [`require_deformation`](settings.md#nonlinear-settings); then every
   section needs one at its current placement (`GATE_REFUSED`),
-  except sections whose deformation is frozen. An image-model trace is never
-  required.
+  except sections whose deformation is frozen.
 
 | Argument | What it does |
 |---|---|
@@ -698,8 +691,8 @@ while something is missing:
 
 Writes the job folder's derived files from the stack as it stands, submitted
 or not: each placed section's coordinate and label maps (in
-`sections/<stem>/`), the QuickNII and VisuAlign exports, `registration.json`,
-and each traced section's image-model reply. Arguments: `sections` (default
+`sections/<stem>/`), the QuickNII and VisuAlign exports and `registration.json`.
+Arguments: `sections` (default
 every section) and `full_resolution` (default false: the working copy's grid;
 true: the image file's own pixels). Changes no registration. Offered on the
 agent CLI and in the library only. A job with cell maps also gets each
@@ -859,7 +852,7 @@ the pyramid are fixed. About a second per section on a GPU. Identical inputs
 give identical fields. A fit runs once and measures the section inside the
 placed atlas outline widened by 0.2 mm (for a restricted fit, only within the
 regions' neighbourhood), less the section pixels a named mask's weights put
-under 0.5; `elastix_affine` and the fit of traced borders do the same. Marked
+under 0.5; `elastix_affine` does the same. Marked
 damage is left out, with a margin. A restricted fit's masks limit where it is
 measured, not where its smooth field reaches: the change fades to none over a
 further 0.3 mm and the tissue beyond keeps its earlier fit.
@@ -961,7 +954,7 @@ The `view` crop carries the atlas region borders as `look` draws them. A zoom
 of it is a saved-image crop and reports `redrawn=False`. Later section views
 show open-centre circles, atlas views diamonds, and overlays both, with
 matching ids, outlined in white and black. Markers are drawn after
-compositing and never enter fit images or image-model inputs; older pictures
+compositing and never enter fit images; older pictures
 keep their original markers. Editing pairs, or marking damage, does not make
 an older picture `stale`; a change to the placement or the registration does.
 Appearance changes leave pairs valid; section endpoints are stored in the
@@ -1024,69 +1017,8 @@ application made (`displacement_note` says so).
 The first application composes the landmark warp onto the current
 deformation. Later applications replace that landmark warp on the same
 earlier baseline, so editing or deleting a pair removes its influence. A
-FireANTs or trace fit in between becomes the baseline for the next
+FireANTs fit in between becomes the baseline for the next
 application. A missing baseline inverse or an unreadable deformation is
 refused. Reapplying an unchanged set writes nothing. Editing or deleting
 pairs leaves the current registration in force until the next application;
 undo restores the registration before an application.
-
-### `trace_borders`
-
-Asks the image model to draw the placed atlas borders onto the
-section's anatomy, then fits a FireANTs deformation to the drawn lines. The
-model receives two images in the same frame: the section's `preprocessed`
-image, turned upright and cropped to the placed atlas plus 15%, and the same
-image with thin yellow atlas borders. Needs a position and a transform. The
-section's marked damage regions are left out.
-
-| Argument | Default | What it does |
-|---|---|---|
-| `section` | (required) | Filename. |
-| `prompt` | the base prompt | The full image prompt for this section, edited from the base prompt. |
-| `restrict_to` | every region | Trace and fit these regions only. |
-
-The base prompt is LangSlice's for the provider, or the job's own
-[`nonlinear.image_prompt`](settings.md#nonlinear-settings). The work runs in
-the background: the tool returns at once, later replies deliver the result,
-`status` lists the work still running, and `submit` waits for it. A write to
-the section is refused (`BUSY`) until the work lands. The first answer
-at a placement and region choice is saved and reused. The job folder keeps
-the prompts, the raw reply, the extracted lines and the fit.
-
-**In a run when** Nonlinear is on, the job's `nonlinear.provider` is not
-`none`, and (on MCP and the agent CLI) the image model's key or login is on
-this computer. **Switch off:** `trace_borders`, or set
-`nonlinear.provider` to `none`.
-
-
-**Details.** The section is turned upright on the model's frame from its
-linear placement: the atlas's dorsal side (the anterior end on a horizontal
-section) points straight up, and on a coronal or horizontal section the atlas
-midline runs down the middle. A sagittal section is only turned. It is a turn
-and shift, never a mirror. The crop is the placed atlas's extent plus 15% of
-its larger side on every side, never past the section image, and on a coronal
-or horizontal section widened to stay symmetric about the midline, padded
-with the slide's background colour where it runs past the image. Turn, crop
-and scale are one resample, and the model's lines are read back through them.
-
-The model's outer line sets the section's extent: the fit pulls the atlas in
-or out to it, wherever the linear placement left the atlas edge. The fit of
-traced lines steps half as far as a stain fit, smooths the whole warp twice
-as wide, and gives every traced region and the lines an equal pull (each
-one's gradient scaled to the same length, as ANTs' multi-metric rule does),
-so no single large region or stray line drives the warp. A completed fit is
-its own undo step. Identical inputs reuse the saved reply; a changed
-placement or section image needs a new trace, and a result whose inputs
-changed while it ran is refused `STALE_INPUT`. The prompt tells the model
-that the atlas decides which borders exist, even where tissue boundaries are
-faint, and that only physically missing tissue justifies leaving one out.
-
-Inspect the raw model reply, then the extracted lines on the original
-photograph, then the fitted overlay: a model may redraw tissue, a fit may
-degrade a useful trace, yellow tissue can confuse the line extractor, and fit
-numbers do not certify region identity. `export_maps` exports each traced
-section's last reply and its lines on the maps grid
-([`exports/traces/`](file_formats.md#tracesnamenpz)). With
-`nonlinear.provider` `none` the FireANTs and landmark tools stay. Custom image
-models and prompts are in the
-[library guide](../developers/library.md#image-models).

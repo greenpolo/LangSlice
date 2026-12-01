@@ -14,6 +14,10 @@ order.
     the exception's class name and text its message), where the box answers
     crashes (MCP's);
     elsewhere it is raised to the door.
+``_answer_busy``
+    After: a call that waited out the job folder's write lock (another
+    writer held it past the timeout) is answered ``BUSY`` with the lock's
+    message, on every door; nothing was written.
 ``_hold_job``
     The job held as the tool needs it, so calls the agent makes together run
     together: a write runs whole under the job folder's write lock, the
@@ -27,8 +31,8 @@ order.
     refusal its exception makes and raised on; an observer's failure never
     changes the call.
 ``_announce_work``
-    After: the reply opens with the notices of the background work (a fit,
-    a trace) finished since the last reply, each announced once, its
+    After: the reply opens with the notices of the background work (a fit)
+    finished since the last reply, each announced once, its
     pictures after the reply's own.
 ``_save_pictures``
     After: the reply's pictures numbered at once and saved in the job
@@ -80,6 +84,7 @@ from langslice.core.refusal import (
     Refused,
     ReplyStatus,
 )
+from langslice.job.folder.lock import JobBusy
 from langslice.job.job import Job
 from langslice.job.pictures import PICTURE_FILE, captured
 from langslice.tools.arguments import argument_refusal
@@ -105,7 +110,7 @@ class ToolBox:
     """The tools of one run over its job, and what only the tools keep.
 
     The job holds the state, undo and redo, the checkpoint, the submit
-    gates, the border traces and the background work; the toolbox
+    gates and the background work; the toolbox
     holds the tools, the submission, the opening-read gate and what every
     call's steps share (the observers, the verbs).
     """
@@ -241,6 +246,15 @@ def _answer_crashes(call: ToolCall) -> Generator[None]:
             raise
         logger.exception("Tool %s failed", call.name)
         call.reply = Refused.from_exception(error).payload()
+
+
+@contextlib.contextmanager
+def _answer_busy(call: ToolCall) -> Generator[None]:
+    """Answer a write lock that timed out with ``BUSY``."""
+    try:
+        yield
+    except JobBusy as busy:
+        call.reply = Refused(RefusalCode.BUSY, str(busy)).payload()
 
 
 @contextlib.contextmanager
@@ -400,6 +414,7 @@ class Step:
 
 TOOL_STEPS: tuple[Step, ...] = (
     Step(_answer_crashes),
+    Step(_answer_busy),
     Step(_hold_job),
     Step(_log_events),
     Step(_announce_work),

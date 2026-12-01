@@ -1,6 +1,6 @@
 """What a long operation's result depends on, per section: checked before it applies.
 
-A fit (``elastix_affine``, ``fireants_syn``, a landing trace) computes outside the job's write
+A fit (``elastix_affine``, ``fireants_syn``) computes outside the job's write
 lock, from the state it read, so a running agent and CLI calls keep working
 meanwhile. Before it applies, under the lock and after the job has reloaded
 what others wrote (:meth:`langslice.job.job.Job.writing`), it compares
@@ -29,29 +29,16 @@ def section_inputs(
     record: Section,
     *,
     deformation: bool = False,
-    trace: bool = False,
 ) -> str:
     """A digest of what a fit of *record* reads: its linear placement
     (position, plane, cutting angles, flip, rotation, transform), its made
     images (``{name: digest}``: remaking one makes the section stale), its
     damage (the marked regions, which every fit leaves out), and with
     *deformation* its applied deformation
-    (a fit on top of it), with *trace* its border trace."""
-    if deformation and not trace:
+    (a fit on top of it)."""
+    if deformation:
         return registration_digest(state, record)
     held: dict[str, Any] = registration_parts(state, record)
-    if deformation:
-        held["deformation"] = record.deformation_key
-    if trace:
-        correction = record.border_trace
-        held["trace"] = dict.fromkeys(("status", "geometry_fingerprint", "artifact_dir", "attempt"))
-        if correction is not None:
-            held["trace"] = {
-                "status": correction.status,
-                "geometry_fingerprint": correction.geometry_fingerprint,
-                "artifact_dir": correction.artifact_dir,
-                "attempt": correction.attempt,
-            }
     text = json.dumps(held, sort_keys=True, default=str)
     return hashlib.sha256(text.encode()).hexdigest()
 

@@ -16,13 +16,12 @@ Dependencies flow downward: `hosts` → `doors` → `engines` → `plugins` →
 | `job` | Job folder, checkpoint, undo history, inputs, submit gates and exports; the job's settings (`settings/`: the form `JobSpec`, the table of every setting, what is frozen, the tool table, the tools a job has on) and the registry of loaded plugins |
 | `tools` | Operations on a job; `catalog.py` lists tools, task conditions and call limits; the shared declarations and the job statement (`descriptions/`) |
 | `plugins` | The tool-plugin machinery: loads plugins, gives each handler its context, builds a plugin tool's body and provenance |
-| `engines` | The in-tree engines' tools (DeepSlice, Brainways, STalign, SPOmiAlign, emlddmm), written against the plugin machinery |
+| `engines` | The in-tree engines' tools (DeepSlice, STalign, SPOmiAlign, emlddmm), written against the plugin machinery |
 | `doors` | The ways in: native agent tools, the built-in ADK agent (`agent/`), MCP, the agent CLI, the `langslice` command and the Python library |
 | `hosts` | The LangSlice window (`langslice gui`) |
 | `providers` | Model access, beside the layers; receives no task logic |
 
-`core`, `job`, `tools`, `plugins` and `engines` import no provider or model SDK. Image models are
-passed in as arguments.
+`core`, `job`, `tools`, `plugins` and `engines` import no provider or model SDK.
 
 A call that cannot be done raises one exception, `Refused` (`core/refusal.py`),
 with a code from the twelve of the `RefusalCode` enum (each with its
@@ -84,7 +83,9 @@ together run together: reads side by side, each write alone
 (`job/folder/lock.py`); long operations (the fits, the plane searches,
 `make_image`, the placement engines) compute outside the lock beside the
 other calls, then validate their inputs before applying; conflicting section
-results are refused as `STALE_INPUT`.
+results are refused as `STALE_INPUT`. A write that waits five minutes for
+another process's writer is answered `BUSY` on every interface, with nothing
+written.
 
 `submit` validates the enabled tasks and writes the QuickNII and VisuAlign
 exports; the per-section maps are written only by `export_maps` (CLI and

@@ -2,9 +2,8 @@
 
 MCP gives the statement as one text: the statement
 (:mod:`~langslice.tools.descriptions.statement`), then the door's own
-paragraph on its opening pictures (:func:`opening_for_mcp`), the
-image-model line when the job's image model is
-not connected here, the user's notes (``job.json``'s ``notes``) and the
+paragraph on its opening pictures (:func:`opening_for_mcp`), the user's notes
+(``job.json``'s ``notes``) and the
 status table with the recent run notes (:func:`status_and_notes`). The ADK
 agent's first message has the statement and the user's notes, then the
 opening pictures, then the status table, as parts of their own.
@@ -18,9 +17,7 @@ from langslice.core.stack.stack import Stack
 from langslice.core.stack.status import status_text
 from langslice.job.folder.layout import JobLayout, read_job_file
 from langslice.job.review import read_comments, revised
-from langslice.job.settings.spec import JobSpec
 from langslice.job.settings.tool_table import is_off
-from langslice.job.settings.tools_on import ToolsOn
 
 OPENING_SHOWS = (
     "They show every section in strips, in the stack's current order, each "
@@ -148,55 +145,6 @@ def read_notes(layout: JobLayout) -> str:
     except (OSError, ValueError):
         return ""
     return str(record.get(NOTES_KEY) or "")
-
-
-def image_model_off_text(on: ToolsOn) -> str:
-    """Return the line saying the image-model tool is off, for a job.
-
-    Parameters
-    ----------
-    on
-        What the job switches off.
-
-    Returns
-    -------
-    str
-        The line; empty when the job has no ``trace_borders`` to be off.
-    """
-    if not on.has("trace_borders"):
-        return ""
-    fit = on.say("fireants_syn", " Fit each section's deformation to its stain with fireants_syn.")
-    return (
-        "The image-model tool (trace_borders) is off: no image "
-        "model is connected to LangSlice (no key or login for this job's image "
-        f"provider).{fit}"
-    )
-
-
-def image_model_state(spec: JobSpec, *, connected: bool) -> dict[str, str | bool] | None:
-    """Return the job's image model as the status and ``init`` report it.
-
-    Parameters
-    ----------
-    spec
-        The job's settings.
-    connected
-        Whether the job's image model is connected to LangSlice here.
-
-    Returns
-    -------
-    dict or None
-        The provider, whether it is connected here, whether
-        ``trace_borders`` is offered; None without the nonlinear task.
-    """
-    if not spec.has("nonlinear"):
-        return None
-    uses = spec.nonlinear.uses_image_model
-    return {
-        "provider": spec.nonlinear.provider,
-        "connected": bool(uses and connected),
-        "trace_borders": bool(uses and connected),
-    }
 
 
 def opening_for_mcp(pages: int) -> list[str]:

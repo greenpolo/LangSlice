@@ -11,7 +11,6 @@ from langslice.core.stack.images import ImageRef, LayerRef, MaskRef
 from langslice.core.stack.landmarks import Endpoint, Landmarks, Pair
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
-from langslice.core.stack.trace import BorderTrace
 from langslice.job.state_file import stack_from_json, stack_to_json
 
 END = {"picture": 1, "registration_context": {"plane": "coronal"}, "geometry": {"size": [4, 4]}}
@@ -54,9 +53,6 @@ def full_section() -> Section:
             mirrored=False,
             regions=FitRegions(include=("CTX",), exclude=()),
             transform_note="t",
-        ),
-        border_trace=BorderTrace(
-            id="a.tif", geometry_fingerprint="g", status="ok", raw_size=(8, 8), trace_note=3
         ),
         deformation=DeformationRef(
             key="k",

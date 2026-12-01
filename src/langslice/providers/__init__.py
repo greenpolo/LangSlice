@@ -1,1 +1,1 @@
-"""Model/provider configuration: Gemini (google-genai) and OpenAI-compatible backends."""
+"""Model access for the built-in agent: the provider table, sign-in and transports."""
