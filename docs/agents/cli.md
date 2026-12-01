@@ -78,9 +78,7 @@ no job declares every argument, and a plugin's tool is unknown there. Sections
 are named by image filename (a unique stem also works), never by number.
 
 `export_maps` writes the job's maps from its present state, submitted or not
-(`submit` writes no maps); with the maps it writes each traced section's
-image-model reply to `exports/traces/<name>.npz`
-([format](../reference/file_formats.md#tracesnamenpz)). When the job has cell
+(`submit` writes no maps). When the job has cell
 maps (`init --cells`), it writes `sections/<name>/cells_ccf.csv`: every cell of
 every channel with its atlas micrometres and region, and `fitted_on`, whether a
 fit of the section's current registration read an image made from that

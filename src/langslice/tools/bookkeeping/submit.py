@@ -56,21 +56,17 @@ def submit(
     summary: str = "",
     notes: Sequence[Any] = (),
     interval_breaks: Sequence[Any] = (),
-    traces: bool = False,
     workspace: Workspace | None = None,
 ) -> Submitted:
     """Check the job's submit gates, then end the run: ONE undo step.
 
     First every piece of the job's background work is waited for
-    (:meth:`langslice.job.background.BackgroundWork.wait_all`: a packaged
-    trace lands and its fit applies, each its own undo step).
+    (:meth:`langslice.job.background.BackgroundWork.wait_all`: each piece
+    lands as its own undo step).
     The gates, in order: the job's (:func:`~langslice.job.gates.submit_errors`:
     positions, interval breaks, transforms, and, when the host requires one
     (``NonlinearSpec.require_deformation``), a deformation on every section).
     A refusal is :class:`Refused` with the gate's payload, nothing written.
-    With *traces* (the image model is part of the run), image-model traces
-    still running are waited for and recorded first; tracing is the agent's
-    choice, so no section needs one.
 
     The write: the interval breaks (*interval_breaks*: the filenames of the
     sections after each gap, :func:`clean_breaks`; kept as corrected indices,
@@ -87,8 +83,6 @@ def submit(
     """
     breaks = clean_breaks(job, interval_breaks)
     job.background.wait_all()
-    if traces:
-        job.traces.settle()
     refusal = submit_errors(job.state, job.spec, breaks)
     if refusal is not None:
         raise refusal
@@ -157,7 +151,6 @@ def submit_tool(
         summary=summary,
         notes=as_list(notes),
         interval_breaks=as_list(interval_breaks),
-        traces=run.traces_on,
         workspace=run.workspace,
     )
     run.box.submission.update(

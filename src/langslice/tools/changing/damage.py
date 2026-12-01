@@ -2,7 +2,7 @@
 
 A section is damaged exactly when it has marked regions
 (``Section.damaged_regions``). :func:`mark_damage` sets a section's regions
-and note; the fits and the image model's trace read them
+and note; the fits read them
 (:func:`langslice.core.sections.damage.exclusions`). A host's note
 (``inputs.damaged``, ``{filename: note}``) is the section's ``damage_note``
 alone: it stays first in the note, and the agent marks the regions. A host

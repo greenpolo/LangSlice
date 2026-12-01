@@ -31,10 +31,6 @@ Where everything is:
   atlas's own axis order, voxel ``i``'s centre at ``i * resolution``.
 - :func:`load_atlas` (:mod:`langslice.core.atlas.load`): a cached BrainGlobe
   atlas.
-- :func:`image_model`, :func:`default_prompt`
-  (:mod:`langslice.providers.profiles`): the image model ``trace_borders``
-  calls (a provider's model and LangSlice's prompt, or your own), and
-  LangSlice's prompt text to start from.
 - :mod:`langslice.plugin_api`: the types the context parts return, and how to
   add a tool of your own to a job.
 - The job folder's ``AGENTS.md``: its files (``state.json`` is the truth,
@@ -54,8 +50,6 @@ __all__ = [
     "__version__",
     "coordinate_map",
     "create_job",
-    "default_prompt",
-    "image_model",
     "load_atlas",
     "open_job",
 ]
@@ -65,14 +59,10 @@ if TYPE_CHECKING:
     from langslice.core.pictures.layers import coordinate_map as coordinate_map
     from langslice.doors.library.handle import create_job as create_job
     from langslice.doors.library.handle import open_job as open_job
-    from langslice.providers.profiles import default_prompt as default_prompt
-    from langslice.providers.profiles import image_model as image_model
 
 _PUBLIC = {
     "open_job": ("langslice.doors.library.handle", "open_job"),
     "create_job": ("langslice.doors.library.handle", "create_job"),
-    "image_model": ("langslice.providers.profiles", "image_model"),
-    "default_prompt": ("langslice.providers.profiles", "default_prompt"),
     "coordinate_map": ("langslice.core.pictures.layers", "coordinate_map"),
     "load_atlas": ("langslice.core.atlas.load", "load_atlas"),
 }

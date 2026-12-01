@@ -359,7 +359,7 @@ thread `land(ctx)` gets a context of its own, computes and writes through it
 taken at the start), and returns a `ToolResult` whose `reply["notice"]` is
 the notice's text, the rest of the reply its result, and whose pictures are
 saved and numbered with the job's. A `ToolError` or refusal it raises fails
-the work with its message. As for `trace_borders`: the next tool reply
+the work with its message. The next tool reply
 carries the notice under `background` with the pictures; `status` lists the
 work still running; `submit` waits for it; the agent session waits for it
 when the model ends its turn; an agent-CLI call that started work waits for
@@ -386,7 +386,7 @@ binds the stub and the handler, and is imported only for a run that has one
 of its tools. The engines are first-party code in `langslice.engines`, a layer
 above `langslice.plugins`. `stalign_lddmm`, `stalign_plane_search`,
 `spomialign`, `emlddmm_stack` and `emlddmm_plane` are on;
-`deepslice_place` starts off, as `trace_borders` does,
+`deepslice_place` starts off
 and is switched on by the job's
 [`enabled`](../reference/settings.md#enabled) (`--enabled deepslice_place`). An engine's options are its entry of `plugin_config`, by
 its reference (`{"langslice.engines.stalign.plugin:tools": {"device":

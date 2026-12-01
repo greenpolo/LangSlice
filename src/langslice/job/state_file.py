@@ -11,7 +11,9 @@ turns under its write lock (:meth:`langslice.job.job.Job.writing`).
 
 The file carries :data:`STATE_FORMAT_VERSION` under ``format_version`` next
 to the state's own fields. A checkpoint of format 5 is read as format 6
-(:func:`state_5_to_6`: every section gets its position's source); an older
+(:func:`state_5_to_6`: every section gets its position's source) and one of
+format 6 as format 7 (:func:`state_6_to_7`: no section holds a border trace,
+the settings name no image model); an older
 one was made by a pre-release LangSlice and is refused, as is a newer one,
 which asks for a newer LangSlice.
 """
@@ -27,10 +29,12 @@ from langslice.core.jsonable import JsonObject, JsonValue, to_jsonable
 from langslice.core.shared_files import write_json_atomic
 from langslice.core.stack.section import FLAT, INPUT, WRITTEN
 from langslice.core.stack.stack import Stack
+from langslice.job.folder.layout import image_model_named, settings_1_to_2
 
 FORMAT_KEY = "format_version"
-STATE_FORMAT_VERSION = 6
+STATE_FORMAT_VERSION = 7
 OLDEST_FORMAT = 5
+BORDER_TRACE_KEY = "border_trace"
 ANGLES_KEY = "cutting_angles_deg"
 OPTIONAL_ROW_KEYS = ("layers", "masks", "images")
 
@@ -167,41 +171,6 @@ def write_checkpoint(state: Stack, path: str) -> None:
     write_json_atomic(path, {FORMAT_KEY: STATE_FORMAT_VERSION, **stack_to_json(state)})
 
 
-def state_paths(
-    data: dict[str, Any],
-    convert: Callable[[str], str],
-) -> dict[str, Any]:
-    """*data* (a state's fields) with every stored path passed through *convert*.
-
-    The paths a state holds: each section's deformation ``record`` and its
-    border trace's ``artifact_dir`` and ``artifact_paths``. Everything
-    else is returned as it is (the input is not changed).
-    """
-    slices = []
-    for row in data.get("slices") or []:
-        if not isinstance(row, dict):
-            slices.append(row)
-            continue
-        row = dict(row)
-        held = row.get("deformation")
-        if isinstance(held, dict) and isinstance(held.get("record"), str):
-            row["deformation"] = {**held, "record": convert(held["record"])}
-        correction = row.get("border_trace")
-        if isinstance(correction, dict):
-            correction = dict(correction)
-            if isinstance(correction.get("artifact_dir"), str):
-                correction["artifact_dir"] = convert(correction["artifact_dir"])
-            paths = correction.get("artifact_paths")
-            if isinstance(paths, dict):
-                correction["artifact_paths"] = {
-                    key: convert(value) if isinstance(value, str) else value
-                    for key, value in paths.items()
-                }
-            row["border_trace"] = correction
-        slices.append(row)
-    return {**data, "slices": slices} if "slices" in data else dict(data)
-
-
 def relative_to(root: str | os.PathLike[str]) -> Callable[[str], str]:
     """A path converter: absolute paths inside *root* become relative to it
     (POSIX separators); every other path is kept as it is."""
@@ -239,7 +208,7 @@ def older_format(version: int) -> ValueError:
     """
     return ValueError(
         "This job folder was made by a pre-release LangSlice (state format "
-        f"{version}; this version reads formats {OLDEST_FORMAT} and "
+        f"{version}; this version reads formats {OLDEST_FORMAT} to "
         f"{STATE_FORMAT_VERSION}) and cannot be opened. Start a new job in "
         "another folder."
     )
@@ -288,6 +257,72 @@ def state_5_to_6(data: Mapping[str, Any]) -> dict[str, Any]:
     return fields
 
 
+def state_6_to_7(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a format-6 state's fields (or a history line's ``slices``) as format 7.
+
+    No section holds a border trace, and the settings the state keeps name no
+    image model (:func:`langslice.job.folder.layout.settings_1_to_2`). A
+    deformation fitted to a trace stays: it is a saved record of its own.
+
+    Parameters
+    ----------
+    data
+        The fields at format 6; not changed.
+
+    Returns
+    -------
+    dict
+    """
+    fields = dict(data)
+    rows = fields.get("slices")
+    if isinstance(rows, list):
+        fields["slices"] = [
+            {key: value for key, value in row.items() if key != BORDER_TRACE_KEY}
+            if isinstance(row, Mapping)
+            else row
+            for row in cast("list[object]", rows)
+        ]
+    spec = fields.get("spec")
+    if isinstance(spec, Mapping):
+        fields["spec"] = settings_1_to_2(cast("Mapping[str, Any]", spec))
+    return fields
+
+
+def dropped_from_6(data: Mapping[str, Any]) -> str:
+    """Return what :func:`state_6_to_7` drops of a state that used an image model.
+
+    Parameters
+    ----------
+    data
+        The fields at format 6.
+
+    Returns
+    -------
+    str
+        One line naming the sections whose border trace is dropped and the
+        image-model settings dropped; empty when the state held neither.
+    """
+    rows = data.get("slices")
+    traced = [
+        str(row.get("id"))
+        for row in (cast("list[object]", rows) if isinstance(rows, list) else [])
+        if isinstance(row, Mapping) and row.get(BORDER_TRACE_KEY) is not None
+    ]
+    spec = data.get("spec")
+    named = image_model_named(cast("Mapping[str, Any]", spec)) if isinstance(spec, Mapping) else []
+    if not traced and not named:
+        return ""
+    dropped = []
+    if traced:
+        dropped.append(f"the border trace of {', '.join(traced)}")
+    if named:
+        dropped.append(f"the settings {', '.join(named)}")
+    return (
+        "This job was made with trace_borders, which this LangSlice does not have: "
+        f"{' and '.join(dropped)} dropped; every applied deformation is kept."
+    )
+
+
 def upgraded_row(version: int, row: JsonObject) -> JsonObject:
     """Return a history line's section row at the current state format.
 
@@ -305,7 +340,10 @@ def upgraded_row(version: int, row: JsonObject) -> JsonObject:
     """
     if version == STATE_FORMAT_VERSION:
         return row
-    return state_5_to_6({"slices": [row]})["slices"][0]
+    held: Mapping[str, Any] = {"slices": [row]}
+    if version < 6:
+        held = state_5_to_6(held)
+    return state_6_to_7(held)["slices"][0]
 
 
 class Checkpoint(NamedTuple):
@@ -315,12 +353,22 @@ class Checkpoint(NamedTuple):
     ----------
     fields
         The state's fields, without the format version.
-    upgraded
-        Whether the file was of an older format.
+    migrations
+        The steps that brought an older file to the current format, in
+        order; empty for a file at the current format.
+    notice
+        What the steps dropped that the job had used, in one line; empty
+        when they dropped nothing in use.
     """
 
     fields: dict[str, Any]
-    upgraded: bool
+    migrations: tuple[str, ...] = ()
+    notice: str = ""
+
+    @property
+    def upgraded(self) -> bool:
+        """Whether the file was of an older format."""
+        return bool(self.migrations)
 
 
 def checkpoint_of(data: Mapping[str, Any]) -> Checkpoint:
@@ -352,15 +400,22 @@ def checkpoint_of(data: Mapping[str, Any]) -> Checkpoint:
     if version < OLDEST_FORMAT:
         raise older_format(version)
     fields = {key: data[key] for key in data if key != FORMAT_KEY}
-    if version < STATE_FORMAT_VERSION:
-        return Checkpoint(state_5_to_6(fields), True)
-    return Checkpoint(fields, False)
+    migrations: list[str] = []
+    notice = ""
+    if version < 6:
+        fields = state_5_to_6(fields)
+        migrations.append(state_5_to_6.__name__)
+    if version < 7:
+        notice = dropped_from_6(fields)
+        fields = state_6_to_7(fields)
+        migrations.append(state_6_to_7.__name__)
+    return Checkpoint(fields, tuple(migrations), notice)
 
 
 def viewer_stack(data: Mapping[str, Any]) -> Stack:
     """Return the stack a ``state.json`` holds, read as a viewer reads it.
 
-    A format-5 file is read as format 6 in memory; nothing is written.
+    An older format's file is read as the current one in memory; nothing is written.
 
     Parameters
     ----------

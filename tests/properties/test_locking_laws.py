@@ -498,7 +498,7 @@ def test_background_work_lands_once_and_is_noticed_once(
             return land
 
         work = [
-            job.background.start("fit", [section], landing(which, fails), wait_for_images=False)
+            job.background.start("fit", [section], landing(which, fails))
             for which, (section, fails) in enumerate(plans)
         ]
         worked_on = {section for section, _fails in plans}

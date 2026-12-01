@@ -51,7 +51,7 @@ and discards its work.
 | [`plugins`](#plugins), `plugin_config` | none | Tools of your own, and the engines' options |
 | [`position.*`](#position-settings) | | Section thickness and interval, spacing rule, guidance, notes |
 | [`transform.*`](#transform-settings) | | Hemisphere cue, cutting angles, sections per call, notes |
-| [`nonlinear.*`](#nonlinear-settings) | | Image model, base prompt, required deformation, notes |
+| [`nonlinear.*`](#nonlinear-settings) | | Required deformation, notes |
 | [`facts`](#facts) | none | Free-text facts for the agent |
 | [`image_resolution`, `preprocess`, `force_view`](#pictures) | `low`, `auto`, off | The pictures the agent is shown, and the image the fits read |
 | [`model`, `reasoning`, `debrief`](#built-in-agent) | | The built-in agent only |
@@ -93,7 +93,7 @@ library `tasks=`.
 |---|---|---|
 | `position` (Positioning) | each section's position and the stack's cutting angles | `position_sections` |
 | `transform` (Linear) | each section's orientation (flip, quarter turn) and in-plane affine | `interactive_transform`, `elastix_affine` |
-| `nonlinear` (Nonlinear) | each section's deformation on top of its linear placement | `fireants_syn`, `set_landmarks`, `landmark_triangulation`, `trace_borders` |
+| `nonlinear` (Nonlinear) | each section's deformation on top of its linear placement | `fireants_syn`, `set_landmarks`, `landmark_triangulation` |
 
 A task left out brings none of its tools and takes its answer from
 [`inputs`](#inputs); its properties are frozen on every section. Nonlinear
@@ -276,28 +276,17 @@ valid names, what each removes and the lists that are refused are in
 [Tools](tools.md#switching-tools-off).
 
 Switch a tool off to keep the agent from spending its context on it, or to
-take away a choice that does not apply: `trace_borders` when you want fits to
-the stain alone. `disabled` is not a guard against a script; [`frozen`](#frozen) is.
+take away a choice that does not apply. `disabled` is not a guard against a script; [`frozen`](#frozen) is.
 
 ### `enabled`
 
 Default none. Flag `--enabled NAME[,NAME...]` (repeatable; every command
 that makes a job); library `enabled=`.
 
-The tools that start off and this job switches on: `trace_borders` (the
-image model draws a section's borders), `deepslice_place` (DeepSlice; mouse
+The tool that starts off and this job switches on: `deepslice_place` (DeepSlice; mouse
 coronal jobs). Any other name is refused: every other tool is on unless
 [`disabled`](#disabled) names it. A tool switched on still needs its task,
 and an atlas and plane it works on.
-
-`--enabled trace_borders` uses the image model this computer has a
-connection for: the connection chosen in the LangSlice window's Settings
-when it has an image model, else the ChatGPT sign-in, else a saved OpenAI
-key, else a saved Gemini key. With none saved the command says so and makes
-no job. [`--nonlinear-provider`](#nonlinear-settings) names another one, and
-naming one switches `trace_borders` on by itself. In Python, `image_model=`
-does the same, and `enabled=["trace_borders"]` without it takes the saved
-connection as the commands do.
 
 ### `plugins`
 
@@ -363,19 +352,9 @@ mark, a mirrored section can be told only from an oblique cutting angle.
 
 | Key | Default | Flag | What it does |
 |---|---|---|---|
-| `nonlinear.provider` | `none` | `--nonlinear-provider` | The image model's access: `openai-oauth` (ChatGPT sign-in), `openai-api`, `gemini-api`, or `none` (no image model; no `trace_borders`). Naming one gives the agent `trace_borders`; not given, `--enabled trace_borders` takes the connection saved on this computer ([`enabled`](#enabled)), else `none`; the library's `image_model=` names it. The same rule on every door. |
-| `nonlinear.image_model` | the provider's | `--nonlinear-image-model` | Which image model of that provider. |
-| `nonlinear.image_prompt` | LangSlice's | `--nonlinear-image-prompt FILE` | The base prompt `trace_borders` sends, in place of LangSlice's own; `{plane}` in it becomes the section plane. Its traces are recorded as an untested profile. |
 | `nonlinear.require_deformation` | off | `--nonlinear-require-deformation` | `submit` is refused until every section has a deformation at its current placement. |
 | `nonlinear.notes` | empty | `--nonlinear-notes TEXT` | Your notes for this task. |
 
-In the library, `create_job`'s `image_model=` (a provider name or a model)
-sets `provider` and `image_model` together.
-
-Set the provider to `none` when you have no image model, or want every
-deformation fitted to the stain and landmarks alone. A custom base prompt
-must describe the provider's attachment order (OpenAI providers: Image 1 the
-photograph, Image 2 the placed borders; the others the other way round).
 Leave `require_deformation` off unless every section must leave with a
 deformation; off, the agent gives one where it improves on the linear
 placement.
@@ -390,9 +369,9 @@ placement.
 | `host_preprocessing` | none | (hosts only) | `{"mode": "auto"}`: the automatic blend for snapshots sent one page per channel; none: the file through `preprocess`. |
 
 None of these changes your image files. Picture size changes only what the
-agent sees. `preprocessed` is the image the agent sees first, the one the
-image model is shown, and the one every fit reads unless the agent names
-another section image, so `preprocess` changes what the image model and the
+agent sees. `preprocessed` is the image the agent sees first
+and the one every fit reads unless the agent names
+another section image, so `preprocess` changes what the
 fits read too.
 
 ## Built-in agent

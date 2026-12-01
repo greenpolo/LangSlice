@@ -32,7 +32,6 @@ dependencies = [
     "google-adk",
     "pydantic>=2",
     "litellm>=1.83.3",
-    "openai",
     "brainglobe-atlasapi>=3.0.1",
     # pandas 3.1 breaks BrainGlobe's atlas loading ("cannot safely cast
     # non-equivalent int64 to uint16" reading structures.csv, 2026-10-22, with
@@ -53,8 +52,8 @@ dependencies = [
     "zarr>=3",
     "python-dotenv",
     "itk-elastix",
-    # The deformable engine (langslice.core.fits.deformable): fireants_syn and the
-    # packaged trace_borders fit with FireANTs' SyN on torch (on the GPU when
+    # The deformable engine (langslice.core.fits.deformable): fireants_syn fits
+    # with FireANTs' SyN on torch (on the GPU when
     # torch sees one). FireANTs 1.5.0 is the newest release on PyPI, and PyPI
     # refuses a package whose dependency is a URL; its SGD optimizer composes
     # each step once, which LangSlice asks for by name (compose_n 1) where a

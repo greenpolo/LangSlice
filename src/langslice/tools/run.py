@@ -1,7 +1,7 @@
 """What every tool body of one run shares: the job, the workspace, the run's settings.
 
 Every tool body works over one :class:`Run`: the job and the workspace
-they work on, the toolbox, the run's picture size, the image model, and the
+they work on, the toolbox, the run's picture size, and the
 small helpers every body words its reply with (the status rows a write
 changed, a section list resolved). A run sits behind one door (the way in:
 the built-in agent, MCP, the agent CLI, the library).
@@ -22,7 +22,6 @@ from langslice.job.settings.spec import JobSpec
 from langslice.tools.looking.status import stack_status
 
 if TYPE_CHECKING:
-    from langslice.core.fits.trace.request import ImageModel
     from langslice.tools.looking.look import Looked
     from langslice.tools.pipeline import ToolBox
 
@@ -36,8 +35,6 @@ class Run:
     spec: JobSpec
     box: ToolBox
     level: str
-    traces_on: bool
-    image_model: ImageModel | None
 
     @property
     def state(self) -> Stack:

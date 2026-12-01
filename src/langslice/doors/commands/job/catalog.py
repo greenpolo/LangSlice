@@ -155,7 +155,7 @@ class Declared:
     def __init__(self, job: str | None) -> None:
         self.folder: str | None = None
         self.spec: JobSpec | None = None
-        self.variant = DescriptionFacts(auto=True, door="cli", uncapped=True, prompt=FULL.prompt)
+        self.variant = DescriptionFacts(auto=True, door="cli", uncapped=True)
         self.on = ToolsOn()
         self.verbs: tuple[str, ...] | None = None
         if job:
@@ -172,7 +172,6 @@ class Declared:
                 opened.spec,
                 auto=True,
                 door="cli",
-                image_model=opened.image_model_connected,
                 brain_scale=opened.ctx.brain_scale,
             )
             self.on = opened.spec.tools_on

@@ -24,7 +24,7 @@ door       after the statement
 =========  ==========================================================
 ``agent``  the user's notes; the opening pictures and the status table
            follow as their own parts of the first message
-``mcp``    the ``show_stack`` pages to read, the image-model line, the
+``mcp``    the ``show_stack`` pages to read, the
            user's notes, the status table (also the prompt
            ``langslice job FOLDER launch`` prints)
 =========  ==========================================================
@@ -38,7 +38,7 @@ never changed.
 from __future__ import annotations
 
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from typing import cast
 
 from langslice.core.atlas.images import default_image
@@ -56,7 +56,6 @@ from langslice.job.settings.spec import JobSpec
 from langslice.job.settings.tools_on import ToolsOn
 from langslice.tools.descriptions.description import AGENT_DOOR
 from langslice.tools.descriptions.door_text import (
-    image_model_off_text,
     status_and_notes,
     user_notes_lines,
 )
@@ -149,7 +148,6 @@ JOB_SOME_DEFORMATIONS = (
     "give a section a deformation onto the atlas where it improves on its "
     "linear placement, with the section's stain as the evidence"
 )
-JOB_TRACES = ", or, for a section you choose to trace, the borders the image model traces on it"
 JOB_REVIEW = "review the stack"
 
 TASK_NOTE_TITLES: dict[str, str] = {
@@ -186,10 +184,6 @@ DAMAGED_TRANSFORM = (
 BY_HAND = "by hand with `interactive_transform`"
 BY_ELASTIX = "with `elastix_affine`, which leaves the marked regions out of the fit"
 OR_FIT = ", or fit it "
-TRACE_OPTIONAL = (
-    "- `trace_borders` is optional: you decide which sections, if any, to "
-    "trace. A trace requires a position and a linear transform."
-)
 SUBMIT_DEFORMATIONS = (
     "- `submit` is refused unless every section carries a deformation "
     "applied at its current placement, damaged sections included; the user "
@@ -267,9 +261,8 @@ DAMAGE_LEFT_OUT = (
 )
 INSPECT_FIT = (
     "- Inspect each fit's borders against the section's internal "
-    "anatomy{traced}; undo a fit that does not improve the alignment."
+    "anatomy; undo a fit that does not improve the alignment."
 )
-TRACED = " and, where traced, its traced borders"
 METHODS_CHAINED = (
     "- Several published deformable methods are available; none is the "
     "default, and each suits different sections. Each fit builds on the "
@@ -371,7 +364,6 @@ def job_statement(
     door: str,
     opening: Sequence[str] = (),
     notes: str = "",
-    image_model_off: bool = False,
     review: Sequence[str] = (),
 ) -> str:
     """Return what ``door`` tells the agent of the job (see the module text).
@@ -387,9 +379,6 @@ def job_statement(
         (:func:`opening_for_mcp`).
     notes
         The user's notes for the job (:func:`read_notes`).
-    image_model_off
-        Whether the job's image model is not connected here: the statement
-        is then that of a run without one, plus the image-model line.
     review
         The line on the review comments still open
         (:func:`review_lines`; none without).
@@ -399,20 +388,12 @@ def job_statement(
     str
         The whole text.
     """
-    if image_model_off:
-        spec = facts.spec.model_copy(
-            update={"nonlinear": facts.spec.nonlinear.model_copy(update={"provider": "none"})}
-        )
-        facts = replace(facts, spec=spec)
     lines = [build_job_statement(facts)]
     if door == AGENT_DOOR:
         return "\n".join([*lines, *user_notes_lines(notes), *review])
 
     if opening:
         lines += ["", *opening]
-    off_text = image_model_off_text(facts.spec.tools_on)
-    if image_model_off and off_text:
-        lines += ["", off_text]
     lines += user_notes_lines(notes)
     lines += review
     lines += ["", status_and_notes(facts.state)]
@@ -433,7 +414,7 @@ def build_job_statement(facts: StatementFacts) -> str:
         The statement, the same for every door.
     """
     spec, state, names = facts.spec, facts.state, facts.tool_names
-    named_in_facts = ("make_image", "trace_borders", "export_maps", *CELL_FITS)
+    named_in_facts = ("make_image", "export_maps", *CELL_FITS)
     absent = [name for name in named_in_facts if name not in names]
     shown = [
         *run_facts(
@@ -495,8 +476,6 @@ def _job(spec: JobSpec, names: Collection[str]) -> list[str]:
         deformation = JOB_SOME_DEFORMATIONS
         if spec.nonlinear.require_deformation:
             deformation = JOB_EVERY_DEFORMATION
-        if "trace_borders" in names:
-            deformation += JOB_TRACES
         jobs.append(deformation)
     return jobs
 
@@ -545,8 +524,6 @@ def _deformation_constraints(spec: JobSpec, names: Collection[str]) -> list[str]
     if not spec.has("nonlinear"):
         return []
     constraints: list[str] = []
-    if "trace_borders" in names:
-        constraints.append(TRACE_OPTIONAL)
     if spec.nonlinear.require_deformation:
         constraints.append(SUBMIT_DEFORMATIONS)
     missing = engine_fact(names)
@@ -587,8 +564,7 @@ def _deformation_method(names: Collection[str]) -> list[str]:
     method: list[str] = []
     if "mark_damage" in names:
         method.append(DAMAGE_LEFT_OUT)
-    traced = TRACED if "trace_borders" in names else ""
-    method.append(INSPECT_FIT.format(traced=traced))
+    method.append(INSPECT_FIT)
     engines = [name for name in DEFORMABLE_METHODS if name in names]
     if len(engines) > 1:
         method.append(METHODS_CHAINED)

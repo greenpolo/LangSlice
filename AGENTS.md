@@ -2,8 +2,8 @@
 
 LangSlice registers histology section images to BrainGlobe atlases. An agent
 (or a script) orders the sections, places each at its atlas position and
-cutting angles, aligns it in plane, and optionally fits a deformation, using an
-image model to trace borders when useful. The command is `langslice`, the
+cutting angles, aligns it in plane, and optionally fits a deformation.
+The command is `langslice`, the
 package `src/langslice/` (imports are `langslice.*`). `AGENTS.md` beside this
 file and beside each package note is a byte-identical copy
 (`tests/test_markdown_files.py` checks it): edit `CLAUDE.md`, then
@@ -14,20 +14,20 @@ file and beside each package note is a byte-identical copy
 `hosts > doors > engines > plugins > tools > job > core`: a layer imports only
 the layers below it. The one rule that matters: domain code (`core`, `job`,
 `tools`, `plugins`, `engines`) never imports `providers`, `google.*`, `litellm`,
-`openai` or `mcp`, and nothing below `hosts` imports a host; an image model is
-passed in as an argument. import-linter enforces this
+`openai` or `mcp`, and nothing below `hosts` imports a host.
+import-linter enforces this
 (`[tool.importlinter]` in `pyproject.toml`, run by `tests/test_import_layers.py`
 and CI) with no exceptions: a violation is fixed by moving code.
 
 | Package | Role |
 |---|---|
-| `core/` | the science and the stack's shapes: stack, geometry, atlas, section files and renders, pictures, fits (affine, deformable engine, landmarks, the image-model border trace), maps; `refusal.py` |
+| `core/` | the science and the stack's shapes: stack, geometry, atlas, section files and renders, pictures, fits (affine, deformable engine, landmarks), maps; `refusal.py` |
 | `job/` | the `Job` and its folder: state, undo, checkpoint, inputs, submit gates; `settings/` (`JobSpec`, the tool table `tool_table.py`, `ToolsOn` in `tools_on.py`) |
 | `tools/` | the operations, as functions on a job; `catalog.py` lists them for every door; the declarations and the job statement (`descriptions/`) |
 | `plugins/` | the tool-plugin machinery and `ToolContext`; the public facade is `plugin_api.py` |
 | `engines/` | the first-party engines' tools (DeepSlice, STalign, SPOmiAlign, emlddmm), each declared once in the tool table |
 | `doors/` | the ways in: the built-in agent (`agent/`), MCP (`mcp/`), the `langslice` command with its `job` group for coding agents (`commands/`, `commands/job/`), the library (`library/`); the toolbox that builds a run's tools over its job (`tools/`) |
-| `providers/` | model access (OpenAI OAuth, OpenAI API, Anthropic API, Gemini API; `none` is no image model); imports `core` only |
+| `providers/` | the built-in agent's model access (OpenAI OAuth, OpenAI API, Anthropic API, Gemini API); imports `core` only |
 | `hosts/` | code in LangSlice's own environment: the `gui` command and the window (`gui/`) |
 | `skills/` | the source of the connectors' generated skills (registration-playbook, placement, damage-and-masks, landmarks, choosing-engines) |
 | `_vendor/` | STalign and emlddmm as published; never edited |
@@ -76,10 +76,8 @@ installation.
 - Judge image output by looking at it: open the raw output, describe what is
   anatomically right and wrong, and report a disagreement between the picture
   and a metric as a finding. Metrics are secondary diagnostics.
-- Image-model prompts live in `core/fits/trace/prompts.py`; read
-  `src/langslice/core/fits/trace/CLAUDE.md` before changing one. The built-in
-  agent's rules are in `src/langslice/doors/agent/CLAUDE.md`, the window's in
-  `src/langslice/hosts/gui/CLAUDE.md`.
+- The built-in agent's rules are in `src/langslice/doors/agent/CLAUDE.md`,
+  the window's in `src/langslice/hosts/gui/CLAUDE.md`.
 - New code follows `STYLE.md`. ruff (100 columns), basedpyright (standard mode)
   and import-linter run with no baseline: a finding is fixed in the code, never
   waived and never answered with a new lint rule where the design is what is

@@ -13,7 +13,7 @@ from langslice.plugin_api import (
 
 def stack_description(on: ToolsOn) -> str:
     local_mismatch = on.say_any(
-        ("fireants_syn", "landmark_triangulation", "trace_borders"),
+        ("fireants_syn", "landmark_triangulation"),
         "; for a local mismatch on one section (a ventricle, a displaced piece) "
         "use a per-section warp",
     )

@@ -26,12 +26,10 @@ checkpointed, and picked up by an agent working on the same folder
 
 A script makes a job with :func:`create_job` (a folder of sections and the
 settings ``langslice job FOLDER init`` takes, or a :class:`JobSpec`), the
-same ingest every host uses, and gets the same handle. Both take
-``image_model=``: the model ``trace_borders`` calls, a provider name, a
-model profile (:func:`langslice.providers.profiles.image_model`) or a model
-of the caller's own (``docs/developers/library.md``).
+same ingest every host uses, and gets the same handle
+(``docs/developers/library.md``).
 
-An image-model verb (``trace_borders``) and an engine tool that starts
+An engine tool that starts
 background work (``stalign_lddmm``, ``emlddmm_stack``, a plugin's) return
 once the call has started (``fireants_syn`` and the other fits return when
 they are done); the work lands in the background and :meth:`JobHandle.wait` returns the
@@ -61,7 +59,6 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from langslice.core.fits.trace.request import ImageModel
 from langslice.doors.jobs import Opened, open_folder
 from langslice.doors.library.replies import Reply, library_reply
 from langslice.doors.library.script_context import ScriptContext
@@ -79,8 +76,6 @@ if TYPE_CHECKING:
     from langslice.job.job import Job
 
 logger = logging.getLogger(__name__)
-
-IMAGE_MODEL_KEY = "image_model"
 
 
 _OPEN: dict[int, weakref.ref[Opened]] = {}
@@ -101,7 +96,7 @@ def _track(opened: Opened) -> None:
 
 
 def _close_open() -> None:
-    """Close every job a script left open: its image-model calls land and
+    """Close every job a script left open: its background work lands and
     its pictures are written before the interpreter stops taking work."""
     for ref in list(_OPEN.values()):
         opened = ref()
@@ -130,12 +125,12 @@ class JobHandle:
     ``reply["pictures"]``. A refusal is a
     reply too: check ``reply["status"]`` and ``reply["error"]``.
 
-    The handle's own methods: :meth:`wait` (background fits and traces land),
+    The handle's own methods: :meth:`wait` (background fits land),
     :meth:`close`, :meth:`section_maps` (a section's atlas coordinates and labels
     as arrays), :meth:`export_stack`, :meth:`export_abba`,
     :meth:`export_dmc_brainmap`; and :attr:`verbs`, :attr:`folder`,
     :attr:`state` (the stack, read only), :attr:`job`, :attr:`workspace` (atlas
-    and section files), :attr:`image_model`, :attr:`imported`.
+    and section files), :attr:`imported`.
 
     A method of your own (your own affine, warp field, section image, or a
     preview that writes nothing) goes in through :attr:`context`:
@@ -188,12 +183,6 @@ class JobHandle:
         return str(self._opened.job.folder)
 
     @property
-    def image_model(self) -> ImageModel | None:
-        """The image model ``trace_borders`` calls when one was handed in
-        (:class:`langslice.core.fits.trace.request.ImageModel`), else None."""
-        return self._opened.image_model
-
-    @property
     def imported(self) -> dict[str, Any] | None:
         """What :func:`create_job`'s *registration* file placed (the import
         report: format, per section how it matched and where it was placed,
@@ -243,7 +232,7 @@ class JobHandle:
 
     def export_stack(self) -> list[str]:
         """Write what ``submit`` writes after its step, without submitting: the
-        stack's exports, ``registration.json`` and each completed trace reply
+        stack's exports and ``registration.json``
         (``tools.exports.export_stack``), never the per-section maps. Returns
         the files written."""
         from langslice.tools.bookkeeping.exports import export_stack
@@ -317,7 +306,7 @@ class JobHandle:
         )
 
     def wait(self, timeout: float | None = None) -> Reply:
-        """Wait for the job's background work (a fit or trace a tool started and
+        """Wait for the job's background work (a fit a tool started and
         answered ``started`` for) to land, and return its landing result as the
         agent CLI's ``langslice job FOLDER VERB`` does: ``background`` holds each
         finished work's notice (what it wrote, its numbers, its picture numbers),
@@ -341,8 +330,8 @@ class JobHandle:
         return out
 
     def close(self) -> None:
-        """Finish the job's background work: its image-model calls land and
-        its pictures are written. The job stays usable; a script that exits
+        """Finish the job's background work: its
+        pictures are written. The job stays usable; a script that exits
         without closing has this done for it."""
         self._opened.close()
 
@@ -412,72 +401,19 @@ def job_handle(opened: Opened, imported: dict[str, Any] | None = None) -> JobHan
     return own(opened, imported)
 
 
-def as_image_model(value: Any) -> ImageModel | None:
-    """*value* as the image model the tools call: None stays None; a provider
-    name, an ``ImageModel``, an object with a ``call`` or a function goes
-    through :func:`langslice.providers.profiles.image_model`."""
-    if value is None:
-        return None
-    from langslice.providers.profiles import image_model
-
-    return image_model(value)
-
-
-def profile_record(model: ImageModel) -> dict[str, Any]:
-    """What ``job.json`` records of the image model a job was made with."""
-    import hashlib
-
-    record: dict[str, Any] = {
-        "provider": model.provider,
-        "model": model.model,
-        "profile": model.profile,
-        "tested": bool(model.tested),
-    }
-    if model.prompt is not None:
-        record["prompt_sha256"] = hashlib.sha256(model.prompt.encode("utf-8")).hexdigest()
-    if model.photograph_first is not None:
-        record["photograph_first"] = model.photograph_first
-    return record
-
-
-def _check_model_fits(spec: JobSpec, model: ImageModel | None) -> None:
-    if model is not None and not spec.nonlinear.uses_image_model:
-        raise ValueError(
-            "This job runs without an image model (nonlinear provider 'none'); "
-            "create it with image_model= to trace borders"
-        )
-
-
 def open_job(
     folder: str | os.PathLike[str],
     *,
-    image_model: Any = None,
     atlas_loader: Callable[[str], Any] | None = None,
     emit: Callable[[str], None] | None = None,
 ) -> JobHandle:
     """Open the job in *folder* (the job folder, or the image folder beside
     it). Create one with :func:`create_job` or ``langslice job <images> init``.
 
-    *image_model* is the model ``trace_borders`` calls (a provider name, a
-    profile, a model of your own: :func:`langslice.providers.profiles.image_model`);
-    None: the job's provider as its settings name it. A job made with an
-    untested profile (``job.json`` ``image_model``) opened without one offers
-    no ``trace_borders``, so a reopen never traces with another prompt than
-    the one the job was made with. *atlas_loader* replaces BrainGlobe's
+    *atlas_loader* replaces BrainGlobe's
     (tests, offline hosts)."""
-    from langslice.job.folder.layout import read_job_file
-
-    model = as_image_model(image_model)
-    opened = open_folder(folder, atlas_loader=atlas_loader, emit=emit, image_model=model)
+    opened = open_folder(folder, atlas_loader=atlas_loader, emit=emit)
     try:
-        _check_model_fits(opened.spec, model)
-        held = (read_job_file(opened.job.layout) or {}).get(IMAGE_MODEL_KEY) or {}
-        if model is None and held and not held.get("tested", True):
-            opened.traces_off = True
-            opened.ctx.progress(
-                f"[job] made with the untested image-model profile "
-                f"{held.get('profile')!r}: pass image_model= to trace borders"
-            )
         return job_handle(opened)
     except BaseException:
         opened.close()
@@ -523,7 +459,6 @@ def create_job(
     images: str | os.PathLike[str] | JobSpec,
     *,
     tasks: Sequence[str] | None = None,
-    image_model: Any = None,
     job_dir: str | os.PathLike[str] | None = None,
     positions: Mapping[str, float] | None = None,
     transforms: Mapping[str, Any] | None = None,
@@ -542,7 +477,7 @@ def create_job(
     handle as :func:`open_job`.
 
     *images* is the folder of sections (or a :class:`JobSpec`, used as it
-    is: then only *image_model*, *atlas_loader* and *emit* apply). The job
+    is: then only *atlas_loader* and *emit* apply). The job
     folder is *job_dir*, else ``<images>/langslice``.
 
     The registration you supply, by section filename: *positions* (atlas
@@ -576,25 +511,21 @@ def create_job(
     records the references (``plugin_config`` in *settings* gives a factory its
     options), so reopening it loads the same plugins. Loading runs their code.
 
-    *image_model* as in :func:`open_job`; its provider is the job's
-    ``nonlinear.provider``, else the provider every door takes
-    (:func:`langslice.job.settings.defaults.choose_provider`). *resume*
+    *resume*
     False starts over instead of continuing the folder's job. *settings* are
     any :class:`JobSpec` fields (``atlas``, ``plane``, ``preprocess``,
     ``position={"interval_um": 40}``...), checked by it.
     """
-    from langslice.doors.credentials import load_credentials, saved_image_provider
+    from langslice.doors.credentials import load_credentials
     from langslice.doors.jobs import (
         REGISTRATION_EXCLUDES,
         create,
         with_registration,
     )
-    from langslice.job.folder.layout import write_job_file
-    from langslice.job.settings.defaults import choose_provider, default_tasks
+    from langslice.job.settings.defaults import default_tasks
 
     resume = True if resume is None else resume
     load_credentials()
-    model = as_image_model(image_model)
     if plugins is not None:
         from langslice.plugins.loader import as_refs
 
@@ -650,15 +581,6 @@ def create_job(
                     f"registration= supplies every section's placement; "
                     f"it cannot be combined with {clashes}"
                 )
-        nonlinear = dict(settings.pop("nonlinear", None) or {})
-        if model is not None:
-            nonlinear.update(provider=model.provider, image_model=model.model)
-        else:
-            nonlinear["provider"] = choose_provider(
-                nonlinear.get("provider"),
-                enabled=settings.get("enabled", []),
-                saved=saved_image_provider,
-            )
         spec = JobSpec.from_dict(
             {
                 **settings,
@@ -666,7 +588,6 @@ def create_job(
                 "tasks": list(tasks)
                 if tasks is not None
                 else default_tasks(folder, supplied, registration=registration is not None),
-                "nonlinear": nonlinear,
                 "inputs": supplied,
                 "job_dir": None
                 if job_dir is None
@@ -674,14 +595,11 @@ def create_job(
                 "resume": resume,
             }
         )
-    _check_model_fits(spec, model)
     imported: dict[str, Any] | None = None
     if registration is not None:
         spec, imported = with_registration(spec, registration, atlas_loader=atlas_loader, emit=emit)
-    opened = create(spec, atlas_loader=atlas_loader, emit=emit, image_model=model)
+    opened = create(spec, atlas_loader=atlas_loader, emit=emit)
     try:
-        if model is not None:
-            write_job_file(opened.job.layout, **{IMAGE_MODEL_KEY: profile_record(model)})
         return job_handle(opened, imported)
     except BaseException:
         opened.close()

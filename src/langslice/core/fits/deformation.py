@@ -1,18 +1,17 @@
 """The deformable fit as the tools use it: inputs, cache, records, pictures.
 
-``fireants_syn`` and ``trace_borders``' landing (through
-:func:`langslice.tools.fitting.deformable.fit_deformable`) are thin verbs over
+``fireants_syn`` (through
+:func:`langslice.tools.fitting.deformable.fit_deformable`) is a thin verb over
 this
 module and the engine package :mod:`langslice.core.fits.deformable`. What lives
 here:
 
 - the fit grid: the section's oriented render at :data:`FIT_LONG_EDGE` with its
   linear placement
-  (:func:`langslice.core.fits.frame.prepare_linear_registration`, the same
-  handoff ``trace_borders`` uses), and the image the fit reads on it — one of
-  the section's images (:mod:`langslice.core.sections.images`: a raw channel,
-  ``preprocessed`` or another made image, by name), or the image model's traced
-  lines mapped onto that grid;
+  (:func:`langslice.core.fits.frame.prepare_linear_registration`), and the
+  image the fit reads on it — one of the section's images
+  (:mod:`langslice.core.sections.images`: a raw channel, ``preprocessed`` or
+  another made image, by name);
 - the resolved :class:`Choice` and its engine settings;
 - :class:`RecordStore`: results cached by a digest of every input (the same
   fit again reuses it), applied records saved under the section's folder
@@ -29,7 +28,6 @@ here:
 from __future__ import annotations
 
 import importlib.util
-import json
 import re
 import threading
 from collections import OrderedDict
@@ -39,7 +37,6 @@ from enum import StrEnum
 from pathlib import Path
 from typing import Any, cast
 
-import cv2
 import numpy as np
 from PIL import Image
 
@@ -59,8 +56,6 @@ from langslice.core.fits.deformable.engines import (
     FIREANTS_LEARNING_RATE,
     FIREANTS_VERSION,
     INVERSE_ITERATIONS,
-    TRACED_LEARNING_RATE,
-    TRACED_TOTAL_SIGMA_FACTOR,
 )
 from langslice.core.fits.deformable.fit import run_or_fail
 from langslice.core.fits.deformable.settings import (
@@ -84,10 +79,7 @@ from langslice.core.workspace import Workspace
 FIT_LONG_EDGE = 1536
 DETAIL_LEVEL = "standard"
 CACHE_SIZE = 8
-FIT_BORDERS = "borders"
-TRACED_BORDERS = "traced_borders"
 MAX_FLAGS = 12
-TRACE_WAIT_S = 300.0
 USE_PROCESS_POOL = True
 _STORE_LOCK = threading.Lock()
 
@@ -231,8 +223,6 @@ def section_image(
     cache: ``{name, kind, digest}``, so a fit is not reused after the image is
     made again.
     ``ValueError`` for a name the section lacks.
-
-    Traced fit sections draw their pictures on the ``preprocessed`` image too.
     """
     from langslice.core.sections.renders import render_slice
 
@@ -244,89 +234,6 @@ def section_image(
         )
     image = render_slice(ctx, record, long_edge=FIT_LONG_EDGE, look={"image": name})
     return _on_grid(image, grid), images.identity(ctx, record, name)
-
-
-def traced_lines(
-    state: Stack,
-    ctx: Workspace,
-    grid: Grid,
-    *,
-    running: bool = False,
-    waited_s: float = TRACE_WAIT_S,
-    root: Path | None = None,
-) -> tuple[np.ndarray, str]:
-    """The image model's lines from ``trace_borders`` at THIS placement, on the grid.
-
-    Refused unless the section holds a completed trace whose geometry is the
-    current one. *running* means the caller waited *waited_s* seconds for the
-    section's trace call and it is still running. *root* is the job folder a
-    stored relative artifact directory is under. Returns the line mask and
-    the trace's artifact directory as stored (so a cache key built on it
-    survives a move of the job folder).
-    """
-    from langslice.core.fits import frame as handoff
-
-    section = grid.record
-    held = section.border_trace
-    status = None if held is None else held.status
-    if running:
-        raise Refused(
-            RefusalCode.BUSY,
-            f"{section.id}'s border trace is still running "
-            f"after {waited_s:g} s of waiting; call again later.",
-            id=section.id,
-        )
-    if status == "running":
-        raise Refused(
-            RefusalCode.STALE_INPUT,
-            f"{section.id}'s border trace is recorded as "
-            "running, but no call is running in this session; "
-            "trace the section again.",
-            id=section.id,
-        )
-    if held is not None and status == "error":
-        raise Refused(
-            RefusalCode.FIT_FAILED,
-            f"{section.id}'s border trace failed: " + (held.message or held.error or "no image"),
-            id=section.id,
-        )
-    if held is None or status != "ok":
-        raise Refused(
-            RefusalCode.PRECONDITION,
-            f"{section.id} has no completed border trace; a "
-            "traced fit needs one: trace the section first.",
-            id=section.id,
-        )
-    if held.geometry_fingerprint != handoff.correction_fingerprint(state, ctx, section.id):
-        raise Refused(
-            RefusalCode.STALE_INPUT,
-            f"{section.id}'s border trace was made at "
-            "a different placement; trace the current placement "
-            "first.",
-            id=section.id,
-        )
-    stored = held.artifact_dir or ""
-    directory = Path(stored)
-    if not directory.is_absolute() and root is not None:
-        directory = Path(root) / directory
-    lines_path = directory / "extracted_lines.png"
-    request_path = directory / "request.json"
-    if not lines_path.exists() or not request_path.exists():
-        raise Refused(
-            RefusalCode.PRECONDITION,
-            f"{section.id}'s border trace files are missing ({stored}); trace the section again.",
-            id=section.id,
-        )
-    atlas_to_canvas = np.asarray(
-        json.loads(request_path.read_text(encoding="utf-8"))["atlas_to_canvas"], dtype=np.float64
-    )
-    with Image.open(lines_path) as opened:
-        lines = np.asarray(opened.convert("L"), dtype=np.float32) / 255.0
-    section_from_canvas = grid.placement.atlas_to_section @ np.linalg.inv(atlas_to_canvas)
-    warped = cv2.warpAffine(
-        lines, section_from_canvas[:2], grid.image.size, flags=cv2.INTER_LINEAR, borderValue=0
-    )
-    return warped > 0.05, stored
 
 
 @dataclass(frozen=True)
@@ -344,13 +251,10 @@ class Choice:
         """The engine settings; a restricted fit's neighbourhood is the default
         at the atlas's *brain_scale*
         (``core.atlas.brain_size.brain_scale``)."""
-        traced = self.fit_section == TRACED_BORDERS
         return FitSettings(
             smoothness_um=self.smoothness_um,
             detail=DETAIL_LEVEL,
-            atlas_image="borders_merged" if self.fit_atlas == FIT_BORDERS else self.fit_atlas,
-            section_image="lines" if traced else "stain",
-            labels="model" if traced else "none",
+            atlas_image=self.fit_atlas,
             exclude=exclude,
             structures=include,
             neighbourhood_um=neighbourhood_um_for(brain_scale),
@@ -428,11 +332,6 @@ def cache_key(
                 INVERSE_ITERATIONS,
                 list(DETAIL[settings.detail].iterations),
             ],
-            **(
-                {"traced_engine": [TRACED_LEARNING_RATE, TRACED_TOTAL_SIGMA_FACTOR, "balanced"]}
-                if settings.section_image == "lines"
-                else {}
-            ),
             **({"section_mask": mask_identity} if mask_identity is not None else {}),
         }
     )
@@ -711,7 +610,6 @@ class Job:
     image_identity: JsonObject
     previous: DeformableRecord | None
     image: Image.Image
-    lines: np.ndarray | None
     result: DeformableRecord | CandidateFailure | None = None
     cached: bool = False
     section_weights: np.ndarray | None = None
@@ -731,7 +629,6 @@ def run_jobs(ctx: Workspace, jobs: list[Job]) -> None:
                     ctx.atlas,
                     job.grid.placement,
                     job.settings,
-                    lines=job.lines,
                     previous=job.previous,
                     section_weights=job.section_weights,
                 )

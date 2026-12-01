@@ -65,7 +65,7 @@ class RefusalCode(TextEnum):
         longer matches the section.
     ``PRECONDITION``
         The job is not in the state the call needs: no transform yet, no
-        deformation, a deformation already held, no trace, an opening not
+        deformation, a deformation already held, an opening not
         read, nothing to export, no sides on this plane.
     ``GATE_REFUSED``
         A submit gate refused: missing positions, transforms or deformations,
@@ -73,11 +73,11 @@ class RefusalCode(TextEnum):
     ``TOOL_OFF``
         The tool or verb is not offered in this job or at this door.
     ``ENGINE_UNAVAILABLE``
-        An engine, its weights or the image model cannot be loaded or reached.
+        An engine or its weights cannot be loaded or reached.
     ``FIT_FAILED``
         An engine ran and failed, or produced an unusable result.
     ``IO_ERROR``
-        Reading or writing a file failed: a render, a record, a trace.
+        Reading or writing a file failed: a render, a record.
     ``INTERNAL``
         A fault in LangSlice or in a plugin, or an unexpected exception
         answered by the tool pipeline.
@@ -142,7 +142,7 @@ class Refused(Exception):
     def from_exception(cls, error: BaseException) -> Refused:
         """Return the refusal an unexpected exception is answered with.
 
-        A tool, an image-model call or a background job that crashes is
+        A tool or a background job that crashes is
         answered like a refusal with the code ``INTERNAL``: the exception's
         class (``ValueError``, ``KeyError``) is whatever was raised, so it
         leads the message.

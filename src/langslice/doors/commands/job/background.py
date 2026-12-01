@@ -1,7 +1,7 @@
 """Background runs of the agent CLI: ``--background``, ``runs [ID]``, ``wait [ID]``.
 
-A long verb (``Verb.long`` in :mod:`langslice.tools.catalog`: the fits, the
-traces, ``export_maps``) answers at once with a run id when given
+A long verb (``Verb.long`` in :mod:`langslice.tools.catalog`: the fits,
+``export_maps``) answers at once with a run id when given
 ``--background``: the same command is started again as a detached process
 (:data:`CHILD_COMMAND`) that runs the verb and saves its envelope. Each run is
 one record, ``logs/runs/<id>.json`` in the job folder (``id``, ``verb``,

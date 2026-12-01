@@ -23,8 +23,7 @@ A run's declaration words each text for what the job switches off (a
 text that is a function of the run's
 :class:`~langslice.job.settings.tools_on.ToolsOn` is called with it), fills
 its slots, leaves out the arguments the run does not offer and narrows the
-ones whose values the job switches off; ``trace_borders`` carries the run's
-base image prompt last, as the image model receives it. A tool plugin's tool
+ones whose values the job switches off. A tool plugin's tool
 is declared from its stub's signature and its description: the spec's
 ``description`` (a string, or a function of ``ToolsOn``), else the stub's
 docstring, indented as above. Door-only parameters (ADK's
@@ -40,7 +39,6 @@ from dataclasses import dataclass
 from string import Template
 from typing import Any
 
-from langslice.core.fits.trace.prompts import border_correction_tool_prompt
 from langslice.core.plugins import ToolSpec
 from langslice.job import plugins
 from langslice.job.settings.tool_table import TOOLS
@@ -76,7 +74,7 @@ DESCRIPTIONS: dict[str, ToolDescription] = {
     name: _FAMILIES[name] for name, tool in TOOLS.items() if not tool.engine
 }
 
-FULL = DescriptionFacts(prompt=border_correction_tool_prompt("coronal", provider="openai-oauth"))
+FULL = DescriptionFacts()
 
 RETURNS = dict[str, Any]
 
@@ -142,8 +140,6 @@ def _native(name: str, description: ToolDescription, facts: DescriptionFacts) ->
     returns = _worded(description.returns, on, slots)
     if returns:
         blocks.append(f"Returns:\n{_indented(returns, ENTRY_INDENT)}")
-    if description.prompt_heading and facts.prompt:
-        blocks += [_worded(description.prompt_heading, on, slots), facts.prompt]
     below = "\n\n".join(blocks)
     summary = _worded(description.summary, on, slots)
     doc = f"{summary}\n\n{_indented(below, DOC_INDENT)}\n{' ' * DOC_INDENT}"

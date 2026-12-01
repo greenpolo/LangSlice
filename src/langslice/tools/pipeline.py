@@ -31,8 +31,8 @@ order.
     refusal its exception makes and raised on; an observer's failure never
     changes the call.
 ``_announce_work``
-    After: the reply opens with the notices of the background work (a fit,
-    a trace) finished since the last reply, each announced once, its
+    After: the reply opens with the notices of the background work (a fit)
+    finished since the last reply, each announced once, its
     pictures after the reply's own.
 ``_save_pictures``
     After: the reply's pictures numbered at once and saved in the job
@@ -110,7 +110,7 @@ class ToolBox:
     """The tools of one run over its job, and what only the tools keep.
 
     The job holds the state, undo and redo, the checkpoint, the submit
-    gates, the border traces and the background work; the toolbox
+    gates and the background work; the toolbox
     holds the tools, the submission, the opening-read gate and what every
     call's steps share (the observers, the verbs).
     """

@@ -22,9 +22,6 @@ input:
   (``inputs.cells``; :func:`write_cells`): every cell of every channel with
   its atlas micrometres and region, and whether a fit of the section's
   current registration read that channel's image (``fitted_on``).
-- ``exports/traces/<name>.npz``, with the maps, for a section holding a
-  completed ``trace_borders`` reply (:func:`write_trace_reply`): the
-  model's lines and its reply, before any fit, on the maps' grid.
 
 Writers never raise into a write of the state: a failure is logged (and the
 section's entry says why it has no matrix).
@@ -89,7 +86,6 @@ CELLS_COLUMNS = (
     "acronym",
     "fitted_on",
 )
-TRACES_DIR = "traces"
 SECTION_FILES: dict[str, str] = {
     "coords": COORDS_FILE,
     "labels": LABELS_FILE,
@@ -622,32 +618,6 @@ def write_section_maps(
     write_json_atomic(str(folder / MAPS_FILE), record)
     written.append((folder / MAPS_FILE, "maps"))
     return written
-
-
-def trace_reply_path(layout: JobLayout, section_id: str) -> Path:
-    """Where a section's exported trace reply goes: ``exports/traces/<name>.npz``."""
-    return layout.exports_dir / TRACES_DIR / (layout.section_name(section_id) + ".npz")
-
-
-def write_trace_reply(
-    layout: JobLayout,
-    section_id: str,
-    borders: np.ndarray,
-    reply: np.ndarray,
-    info: dict[str, Any],
-) -> Path:
-    """Write one section's trace reply (``docs/reference/file_formats.md``): ``borders``
-    (bool, the model's lines), ``reply`` (uint8 RGB, its raw reply), both on
-    the grid *info* names, and ``info`` (the facts as JSON text)."""
-    path = trace_reply_path(layout, section_id)
-    with atomic_file(path) as handle:
-        np.savez_compressed(
-            handle,
-            borders=np.asarray(borders, dtype=bool),
-            reply=np.asarray(reply, dtype=np.uint8),
-            info=np.array(json.dumps(info, sort_keys=True)),
-        )
-    return path
 
 
 def write_landmarks(layout: JobLayout, state: Stack) -> None:

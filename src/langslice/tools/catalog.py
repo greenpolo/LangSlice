@@ -54,7 +54,7 @@ from langslice.tools.changing import (
     registrations,
     transforms,
 )
-from langslice.tools.fitting import affine_fit, deformable, traces
+from langslice.tools.fitting import affine_fit, deformable
 from langslice.tools.landmarking import landmark_warp, landmarks
 from langslice.tools.looking import atlas, files, look, review, status, zoom
 
@@ -87,13 +87,6 @@ class Verb:
         agent tools or MCP (:func:`enabled` with ``scripting``)."""
         return self.tool.scripting
 
-    @property
-    def image_model(self) -> bool:
-        """The verb calls the run's image model (``trace_borders``): a door
-        that cannot reach one leaves it out
-        (:func:`enabled` with ``image_model`` False)."""
-        return self.tool.image_model
-
 
 _FUNCTIONS: dict[str, Callable[..., Any]] = {
     "look": look.look_pictures,
@@ -114,7 +107,6 @@ _FUNCTIONS: dict[str, Callable[..., Any]] = {
     "fireants_syn": deformable.fireants_syn,
     "set_landmarks": landmarks.set_landmarks,
     "landmark_triangulation": landmark_warp.landmark_triangulation,
-    "trace_borders": traces.trace_borders,
     "note": notes.add_note,
     "undo": history.undo,
     "redo": history.redo,
@@ -163,20 +155,15 @@ def verbs_for(spec: Any = None) -> dict[str, Verb]:
     }
 
 
-def enabled(spec: Any, *, scripting: bool = False, image_model: bool = True) -> list[str]:
+def enabled(spec: Any, *, scripting: bool = False) -> list[str]:
     """The verbs a run of *spec*
     (a :class:`~langslice.job.settings.spec.JobSpec`) has, in :data:`VERBS`
     order: the tools every door builds for it: those
     its tasks give, less the ones its ``disabled`` list names. The scripting
     verbs (``Verb.scripting``) only with *scripting*: the agent
-    CLI's and the library's toolbox, never the agent tools or MCP.
-    *image_model* False: the door cannot reach the spec's image model (MCP
-    with none connected), so the verbs that call it (``Verb.image_model``)
-    are left out."""
+    CLI's and the library's toolbox, never the agent tools or MCP."""
     return [
         name
         for name, tool in tools_for(spec).items()
-        if tool.is_on(spec)
-        and (scripting or not tool.scripting)
-        and (image_model or not tool.image_model)
+        if tool.is_on(spec) and (scripting or not tool.scripting)
     ]

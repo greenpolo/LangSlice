@@ -63,7 +63,7 @@ from langslice.doors.commands.job.envelope import (
 from langslice.doors.commands.job.parsers import JobParser, Refusal, flag_parser
 from langslice.doors.jobs import Opened
 from langslice.job.folder.lock import JobBusy
-from langslice.tools.descriptions.door_text import NOTES_KEY, image_model_state
+from langslice.tools.descriptions.door_text import NOTES_KEY
 from langslice.tools.descriptions.render import Declaration, declaration
 
 if TYPE_CHECKING:
@@ -706,9 +706,6 @@ def _run(
     result = shape(verb, reply, verbose=verbose)
     if verb == "status" and isinstance(result, dict):
         result["verbs"] = opened.listed_verbs()
-        state = image_model_state(opened.spec, connected=opened.image_model_connected)
-        if state is not None:
-            result["image_model"] = state
     if dry_run and isinstance(result, dict):
         result["dry_run"] = True
         if verbs[verb].scripting:

@@ -37,7 +37,6 @@ def _mark_damage_text(on: ToolsOn) -> str:
             ("stalign_lddmm", "stalign_lddmm"),
             ("spomialign", "spomialign"),
             ("emlddmm_stack", "emlddmm_stack"),
-            ("trace_borders", "the image model's\ntrace"),
         ]
     )
     if fits:

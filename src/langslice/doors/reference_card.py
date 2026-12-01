@@ -121,11 +121,6 @@ def card_text(layout: JobLayout) -> str:
         "export_maps",
         "`export_maps` (answers within 30 s: its result, or its run id; `wait [id]`, `runs`), ",
     )
-    background = on.say(
-        "trace_borders",
-        "`trace_borders` lands in the background: `job.close()`\n"
-        "(or a `with` block) waits for it. ",
-    )
     return f"""# LangSlice job folder
 
 One registration job: the sections in `{images}` placed in a BrainGlobe atlas.
@@ -143,7 +138,7 @@ A registering agent's job is the message that launched it, made by
   (image file pixel [row, col, 1] -> atlas um).
 - `job.json`: settings (tasks, atlas, plane); {histories}
 - `sections/<name>/`: per section `deformable/<key>/` (applied deformation
-  records), `border_trace/<key>/` (image-model traces), `views/`, and the
+  records), `views/`, and the
   maps{exported} (on the image's working copy; submit does not write them):
   - `coords.tif`: float32 (3, rows, cols) atlas um per pixel, NaN outside the atlas.
   - `labels.tif`: uint32 atlas ids per pixel (0 outside the atlas); `labels_fiji.tif`
@@ -186,7 +181,7 @@ where unset) plus `artifacts`, the files of its pictures; `reply.images` holds t
 pictures as PIL images.
 A script's writes and a registration agent's tools share the folder's lock; a long fit
 re-checks each section before it applies (`STALE_INPUT`: run it again for that section).
-{background}Atlases: `langslice.load_atlas("allen_mouse_25um")`.
+Atlases: `langslice.load_atlas("allen_mouse_25um")`.
 Keep your own files here, never in /tmp: scripts in `scripts/`, the rest in `scratch/`.
 Run a script with the job's own Python, `env/` here (made by `launch --role register-scripting`,
 whose message names its interpreter, or by `langslice job {layout.folder} python

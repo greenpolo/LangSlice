@@ -21,8 +21,7 @@ Dependencies flow downward: `hosts` → `doors` → `engines` → `plugins` →
 | `hosts` | The LangSlice window (`langslice gui`) |
 | `providers` | Model access, beside the layers; receives no task logic |
 
-`core`, `job`, `tools`, `plugins` and `engines` import no provider or model SDK. Image models are
-passed in as arguments.
+`core`, `job`, `tools`, `plugins` and `engines` import no provider or model SDK.
 
 A call that cannot be done raises one exception, `Refused` (`core/refusal.py`),
 with a code from the twelve of the `RefusalCode` enum (each with its
