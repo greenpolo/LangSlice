@@ -35,7 +35,6 @@ from langslice.job.job import Job
 from langslice.job.settings.spec import JobSpec
 
 if TYPE_CHECKING:
-    from langslice.core.fits.trace.request import ImageModel
     from langslice.tools.pipeline import ToolBox
 
 logger = logging.getLogger(__name__)
@@ -61,39 +60,12 @@ def job_viewer(layout: JobLayout) -> str:
 
 
 def close_job(job: Job) -> None:
-    """Finish a job's background work when a door lets it go: its running
-    image-model calls settle (each landed result recorded), then its
+    """Finish a job's background work when a door lets it go: its
     pictures are flushed. Every door ends a job through it: the agent CLI
     and the library (:meth:`Opened.close`), the MCP door (a replaced
     session, the end of ``serve``) and LangSlice's own agent
     (``doors.agent.engine.run``)."""
-    if job.traces.pending():
-        job.traces.settle()
     job.close()
-
-
-def provider_connected(spec: JobSpec) -> bool:
-    """Whether *spec*'s own image model can be reached here, with no model
-    handed in: True when the spec names none; never for a ``custom``
-    provider (a script's own model, handed in); else its provider's key or
-    login is present
-    (:func:`langslice.doors.credentials.image_model_connected`,
-    an offline presence check)."""
-    if not spec.nonlinear.uses_image_model:
-        return True
-    from langslice.core.connections import CUSTOM_PROVIDER, canonical_provider
-    from langslice.doors.credentials import image_model_connected
-
-    provider = spec.nonlinear.provider
-    return canonical_provider(provider) != CUSTOM_PROVIDER and image_model_connected(provider)
-
-
-def image_model_off(spec: JobSpec, connected: bool) -> bool:
-    """Whether *spec*'s nonlinear task names an image model that is not
-    *connected*: then ``trace_borders`` is not offered and every door's
-    statement says why (``door_text.image_model_off_text``). The spec is left as
-    it is: the job keeps its provider for a door that can reach it."""
-    return spec.has("nonlinear") and spec.nonlinear.uses_image_model and not connected
 
 
 class NoJob(LookupError):
@@ -113,11 +85,6 @@ class JobContext(Workspace):
     def layout(self) -> JobLayout:
         assert self.job_folder is not None
         return JobLayout(Path(self.job_folder), Path(self.image_folder))
-
-    @property
-    def checkpoint_path(self) -> str:
-        """The job folder's state checkpoint."""
-        return str(self.layout.state_file)
 
 
 def context(
@@ -192,8 +159,6 @@ class Opened:
 
     job: Job
     ctx: JobContext
-    image_model: ImageModel | None = None
-    traces_off: bool = False
     door: str = "agent"
     viewer: str | None = None
     _box: ToolBox | None = field(default=None, repr=False)
@@ -212,22 +177,11 @@ class Opened:
 
         return VIEWER_LIMITS[self.viewer][1]
 
-    @property
-    def image_model_connected(self) -> bool:
-        """Whether ``trace_borders`` can reach the job's image model here:
-        a model handed in, else :func:`provider_connected` (the MCP door's
-        check), and not :attr:`traces_off`."""
-        if self.traces_off:
-            return False
-        return self.image_model is not None or provider_connected(self.spec)
-
     def tools(self) -> ToolBox:
         """The verbs this job's spec has, as the tool door builds them (one
         toolbox per open job), with the gates off, the pictures sized by
         the caller (``view.resolution`` up to :attr:`max_view_edge`) and
-        the scripting verbs (``export_maps``) added; ``trace_borders`` calls
-        :attr:`image_model` when one was handed in, and is offered only when
-        the image model is connected (:attr:`image_model_connected`). Its
+        the scripting verbs (``export_maps``) added. Its
         calls are logged in ``logs/events.jsonl`` as door ``cli``, or
         ``library`` for a script (door ``agent``)."""
         if self._box is None:
@@ -242,8 +196,6 @@ class Opened:
                 max_view_edge=self.max_view_edge,
                 level=AUTO_RESOLUTION,
                 scripting=True,
-                image_model=self.image_model,
-                image_model_connected=self.image_model_connected,
                 door=self.door,
                 event_door="library" if self.door == "agent" else self.door,
             )
@@ -254,7 +206,7 @@ class Opened:
         return list(self.tools().names)
 
     def close(self) -> None:
-        """Finish the job's background writes (border traces, pictures):
+        """Finish the job's background writes (pictures):
         :func:`close_job`."""
         close_job(self.job)
 
@@ -265,14 +217,12 @@ def open_folder(
     atlas_loader: Callable[[str], Any] | None = None,
     emit: Callable[[str], None] | None = None,
     persist: bool = True,
-    image_model: ImageModel | None = None,
     door: str = "agent",
 ) -> Opened:
     """Open the job *path* names (:func:`find`) as it stands on disk.
 
     *persist* False opens it for a dry run: nothing is written. Otherwise the
-    reference card is brought up to date. *image_model*
-    is the model ``trace_borders`` calls (None: the spec's provider). *door*
+    reference card is brought up to date. *door*
     ``cli`` opens it for the agent CLI: its declarations worded for the CLI,
     its pictures capped at the job's viewer's (:func:`job_viewer`).
     """
@@ -285,9 +235,7 @@ def open_folder(
     job = Job.load(spec, ctx, folder=folder, results_path=ctx.results_path, persist=persist)
     if persist:
         write_card(job.layout)
-    return Opened(
-        job, ctx, image_model, door=door, viewer=job_viewer(job.layout) if door == "cli" else None
-    )
+    return Opened(job, ctx, door=door, viewer=job_viewer(job.layout) if door == "cli" else None)
 
 
 def create(
@@ -295,22 +243,19 @@ def create(
     *,
     atlas_loader: Callable[[str], Any] | None = None,
     emit: Callable[[str], None] | None = None,
-    image_model: ImageModel | None = None,
     door: str = "agent",
 ) -> Opened:
     """A job for *spec*'s image folder, as every host makes one
     (``Job.open``: the job folder beside the images or ``spec.job_dir``,
     ingest, host inputs, first checkpoint; a resume when ``spec.resume``),
     with its reference card.
-    *image_model* and *door* as in :func:`open_folder`."""
+    *door* as in :func:`open_folder`."""
     folder = locate_job_folder(spec.image_folder, spec.job_dir, emit=emit or logger.info)
     ctx = context(spec, folder, atlas_loader=atlas_loader, emit=emit)
     job = Job.open(spec, ctx, folder=folder, results_path=ctx.results_path)
     ctx.spec = job.spec
     write_card(job.layout)
-    return Opened(
-        job, ctx, image_model, door=door, viewer=job_viewer(job.layout) if door == "cli" else None
-    )
+    return Opened(job, ctx, door=door, viewer=job_viewer(job.layout) if door == "cli" else None)
 
 
 REGISTRATION_EXCLUDES = ("positions", "transforms", "angles", "orientation")

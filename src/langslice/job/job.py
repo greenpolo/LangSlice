@@ -7,8 +7,8 @@ sections' frozen properties and the host's damage notes, undo/redo (persisted
 in the job folder), the checkpoint and its observers (:meth:`Checkpoints.observe`), the
 submit gates, the stale-deformation rule, the deformation record store, the
 store of the pictures the model was shown
-(:class:`langslice.job.pictures.ViewStore`), the transform-count cap, the
-background border traces and the background work built on them
+(:class:`langslice.job.pictures.ViewStore`), the transform-count cap and the
+background work
 (:class:`langslice.job.background.BackgroundWork`). ``ingest``,
 ``apply_host_inputs`` and ``emit_results`` open and close it. It imports the
 core and the job folder package (``langslice.job``) only: no agent framework,
@@ -23,8 +23,7 @@ A :class:`Job` holds its collaborators as named attributes, each a plain class
 with its own state: ``checkpoints`` (:class:`~langslice.job.checkpoint.Checkpoints`:
 the state file, the derived files, the observers), ``undo``
 (:class:`~langslice.job.steps.undo.UndoStore`: the steps and the history lines
-they name), ``histories`` (the sections' history files), ``traces``
-(:class:`~langslice.job.border_traces.Traces`: the background border traces),
+they name), ``histories`` (the sections' history files),
 ``background`` (:class:`~langslice.job.background.BackgroundWork`), ``views``
 and ``deformations``. The Job itself holds the state, the spec, the lock and the
 write protocol (``writing``, ``reading``, ``sync``, ``snapshot``, ``commit``,
@@ -52,7 +51,6 @@ from langslice.core.space import as_plane
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack, initial_positions
 from langslice.job.background import BackgroundWork, in_worker
-from langslice.job.border_traces import Traces
 from langslice.job.checkpoint import Checkpoints, Stamp, file_stamp, state_from_file
 from langslice.job.folder import recent
 from langslice.job.folder.layout import (
@@ -73,6 +71,7 @@ from langslice.job.pictures import DiscardedViews, ViewStore
 from langslice.job.settings import frozen as freeze
 from langslice.job.settings.spec import MAX_PARALLEL_TRANSFORMS, JobSpec
 from langslice.job.state_file import (
+    Checkpoint,
     read_checkpoint,
     stack_from_json,
     stack_to_json,
@@ -128,10 +127,16 @@ def ingest(spec: JobSpec, workspace: Workspace) -> Stack:
     return state
 
 
-def _log_migrated(layout: JobLayout, upgraded: bool) -> None:
-    """Log a ``migrated`` event when the job's files were read from an older format."""
-    if upgraded:
-        layout.log_event("migrated", migrations=["state_5_to_6"])
+def _log_migrated(layout: JobLayout, read: Checkpoint | None) -> None:
+    """Log a ``migrated`` event when the job's state was read from an older format."""
+    if read is not None and read.upgraded:
+        layout.log_event("migrated", migrations=list(read.migrations))
+
+
+def _say_dropped(workspace: Workspace, read: Checkpoint | None) -> None:
+    """Tell the caller what reading an older state dropped that the job had used."""
+    if read is not None and read.notice:
+        workspace.progress(f"[job] {read.notice}")
 
 
 def emit_results(
@@ -223,18 +228,11 @@ class Job:
             lists=undo_lists,
             seen=undo_seen,
         )
-        self.traces = Traces(
-            state,
-            layout.folder,
-            writing=self.writing,
-            checkpoint=self.checkpoints.write,
-        )
         self.views: ViewStore = views if views is not None else ViewStore(layout)
         self.views.step_source = lambda: len(self.undo.steps)
         self.views.registration_source = self._registration_numbers
         self.background = BackgroundWork(
             self.lock,
-            self.traces,
             self.undo,
             self.views,
             acting=self.acting,
@@ -293,11 +291,9 @@ class Job:
         with lock.held():
             state = None
             resumed = False
-            upgraded = False
+            read: Checkpoint | None = None
             if spec.resume:
                 read = read_checkpoint(str(layout.state_file))
-                if read is not None:
-                    upgraded = read.upgraded
                 state = None if read is None else state_from_file(read.fields, layout.state_file)
                 changed = [] if state is None else changed_inputs(state.spec, spec)
                 if changed:
@@ -308,6 +304,7 @@ class Job:
             if state is not None:
                 resumed = True
                 workspace.progress(f"[ingest] resuming from {layout.state_file}")
+                _say_dropped(workspace, read)
                 state.spec = spec.to_dict()
                 state.image_folder = str(images)
                 state.submitted = False
@@ -334,7 +331,7 @@ class Job:
                 if undo_file.path.exists():
                     job.undo.save()
             job.checkpoints.write()
-        _log_migrated(layout, upgraded)
+        _log_migrated(layout, read)
         layout.log_event("open", resumed=resumed)
         recent.remember(layout.folder, images, spec.atlas)
         return job
@@ -373,6 +370,7 @@ class Job:
         if read is None:
             raise FileNotFoundError(f"No job state in {layout.folder}")
         state = state_from_file(read.fields, layout.state_file)
+        _say_dropped(workspace, read)
         job = cls(
             state,
             spec,
@@ -424,7 +422,7 @@ class Job:
             else:
                 self.checkpoints.stamp = file_stamp(self.checkpoints.path)
                 self.undo.mark_seen()
-        _log_migrated(self.layout, read is not None and read.upgraded)
+        _log_migrated(self.layout, read)
 
     @property
     def workspace(self) -> Workspace | None:

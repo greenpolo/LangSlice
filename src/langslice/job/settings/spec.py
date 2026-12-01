@@ -311,44 +311,8 @@ class TransformSpec(Strict):
 
 class NonlinearSpec(Strict):
     """Knobs of the ``nonlinear`` task: a deformation per section on top of
-    its linear placement, fitted to the stain or, for a section the agent
-    chooses to trace, to the borders the image model draws.
+    its linear placement, fitted to the stain."""
 
-    ``provider`` is the image model's access method (``providers/registry``);
-    ``"none"``, the default, runs the task without an image model: no
-    ``trace_borders``, no traced section images; naming a provider switches
-    ``trace_borders`` on (``JobSpec.enabled``). A door that switches
-    ``trace_borders`` on without naming one takes the connection saved on
-    this computer
-    (:func:`langslice.job.settings.defaults.choose_provider`). No section
-    ever needs a trace. ``"custom"``
-    (:data:`langslice.core.connections.CUSTOM_PROVIDER`): an image model the
-    caller hands the library itself (``langslice.open_job(...,
-    image_model=...)``); a door that is handed none offers no
-    ``trace_borders``.
-    """
-
-    provider: Annotated[
-        str,
-        Field(
-            description="Image provider for the nonlinear task's trace_borders "
-            "(openai-oauth, openai-api, gemini-api; none for no image model): naming "
-            "one gives the agent "
-            "trace_borders. Not given: with --enabled trace_borders, the "
-            "image model saved in the LangSlice window's Settings (the chosen "
-            "connection, else an OpenAI sign-in or key, else a Gemini key); "
-            "otherwise none (the nonlinear task fits deformations to the stain "
-            "alone, with no image model)"
-        ),
-        Cli(metavar="PROVIDER", deferred=True),
-    ] = "none"
-    image_model: Annotated[
-        str | None,
-        Field(
-            description="Image model for the nonlinear tool; default is the provider's image model"
-        ),
-        Cli(metavar="MODEL"),
-    ] = None
     notes: Annotated[
         str,
         Field(
@@ -366,66 +330,13 @@ class NonlinearSpec(Strict):
         ),
         Cli(),
     ] = False
-    image_prompt: Annotated[
-        str | None,
-        Field(
-            description="A UTF-8 text file holding the base prompt trace_borders sends "
-            "the image model, in place of LangSlice's own "
-            "(NonlinearSpec.image_prompt); {plane} in it becomes the section "
-            "plane. It must describe the provider's attachment order, and its "
-            "traces are recorded as an untested profile. The agent's "
-            "per-section edit starts from it. Default: LangSlice's prompt for "
-            "the provider"
-        ),
-        Cli(kind="file", metavar="FILE"),
-    ] = None
-
-    @field_validator("provider")
-    @classmethod
-    def _known_provider(cls, value: str) -> str:
-        from langslice.core.connections import (
-            CANONICAL_PROVIDERS,
-            CUSTOM_PROVIDER,
-            canonical_provider,
-        )
-
-        accepted = (*CANONICAL_PROVIDERS, CUSTOM_PROVIDER)
-        if canonical_provider(value) not in accepted:
-            raise ValueError(f"nonlinear.provider must be one of {accepted}; got {value!r}")
-        return value
-
-    @field_validator("image_prompt")
-    @classmethod
-    def _prompt_text(cls, value: str | None) -> str | None:
-        if value is None:
-            return None
-        if not value.strip():
-            raise ValueError("nonlinear.image_prompt must be non-empty text or null")
-        return value.strip()
-
-    @model_validator(mode="after")
-    def _prompt_needs_a_model(self) -> NonlinearSpec:
-        if self.image_prompt is not None and not self.uses_image_model:
-            raise ValueError(
-                "nonlinear.image_prompt needs an image model; the nonlinear provider is 'none'"
-            )
-        return self
 
     @model_serializer(mode="wrap")
     def _compact(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         data = cast("dict[str, Any]", handler(self))
         if not data.get("require_deformation"):
             data.pop("require_deformation", None)
-        if data.get("image_prompt") is None:
-            data.pop("image_prompt", None)
         return data
-
-    @property
-    def uses_image_model(self) -> bool:
-        """Whether the image model is part of this run (provider is not ``none``)."""
-        from langslice.core.connections import canonical_provider
-
-        return canonical_provider(str(self.provider or "")) != "none"
 
 
 class Inputs(Strict):
@@ -524,11 +435,8 @@ _TOOL_LISTS = (
     "Tools the agent does not get, on top of what the tasks give "
     "(repeatable), for example zoom. Valid names: " + ", ".join(tool_table.valid_names())
 )
-_START_OFF = (
-    "Tools that start off and the agent gets in this job (repeatable): "
-    + ", ".join(tool_table.default_off_names())
-    + ". trace_borders uses the image model saved in the LangSlice window's "
-    "Settings unless --nonlinear-provider names one"
+_START_OFF = "Tools that start off and the agent gets in this job (repeatable): " + ", ".join(
+    tool_table.default_off_names()
 )
 
 
@@ -543,19 +451,6 @@ def _given_names(value: object) -> list[str] | None:
     return [str(item).strip() for item in items]
 
 
-def _traced(value: object) -> bool | None:
-    """Whether a given ``nonlinear`` setting names an image model; None when
-    it cannot be read (the field check then refuses it)."""
-    if value is None:
-        return NonlinearSpec().uses_image_model
-    if isinstance(value, NonlinearSpec):
-        return value.uses_image_model
-    try:
-        return NonlinearSpec.model_validate(value).uses_image_model
-    except ValidationError:
-        return None
-
-
 class JobSpec(Strict):
     """One whole ``langslice linear`` run, host-agnostic."""
 
@@ -568,7 +463,7 @@ class JobSpec(Strict):
             description="Comma-separated subset of position,transform,nonlinear: "
             "position places and orders the sections, transform aligns them "
             "in-plane, nonlinear deforms each linearly aligned section "
-            "(fireants_syn, and trace_borders with an image model). A task left "
+            "(fireants_syn). A task left "
             "out takes its answer from the flags that supply it (--positions, "
             "--transforms ...). Default: all three, except a task the supplied "
             "answers already settle: position when --positions names every "
@@ -591,8 +486,8 @@ class JobSpec(Strict):
         Field(
             description="How each section's preprocessed image is made: auto blends the "
             "channels with local contrast enhancement, none takes the file as "
-            "read, in gray. It is the image the agent sees first, the one the "
-            "image model is shown, and the one every fit reads unless the agent "
+            "read, in gray. It is the image the agent sees first "
+            "and the one every fit reads unless the agent "
             "names another section image. The image files are never modified"
         ),
         Cli(),
@@ -757,8 +652,7 @@ class JobSpec(Strict):
         """Settle ``plugins`` and ``enabled`` from what was given, before the
         fields are validated, so ``JobSpec(...)`` and ``model_validate`` give
         the same job: an engine named in ``plugins`` leaves it and switches on
-        that engine's tools that start off (unless ``disabled`` names them),
-        and an image model in ``nonlinear`` switches on ``trace_borders``.
+        that engine's tools that start off (unless ``disabled`` names them).
         Input that is not a mapping of lists is left to the field checks."""
         if not isinstance(data, dict):
             return data
@@ -766,8 +660,7 @@ class JobSpec(Strict):
         plugins = _given_names(held.get("plugins", []))
         enabled = _given_names(held.get("enabled", []))
         disabled = _given_names(held.get("disabled", []))
-        traced = _traced(held.get("nonlinear"))
-        if plugins is None or enabled is None or disabled is None or traced is None:
+        if plugins is None or enabled is None or disabled is None:
             return data
         named = [ref for ref in plugins if ref in tool_table.ENGINES]
         enabled.extend(
@@ -775,8 +668,6 @@ class JobSpec(Strict):
             for tool in tool_table.TOOLS.values()
             if tool.default_off and tool.engine in named and tool.name not in disabled
         )
-        if traced and "trace_borders" not in disabled:
-            enabled.append("trace_borders")
         settled = {**held, "enabled": list(dict.fromkeys(enabled))}
         if named:
             settled["plugins"] = [ref for ref in plugins if ref not in named]
@@ -886,7 +777,7 @@ class JobSpec(Strict):
         ImageSettings
             The atlas and plane, how the sections are shown, the pixel
             sizes and channel names the host gave, the picture level, the
-            settings a border trace depends on, the whole form as text and
+            whole form as text and
             what a fit says of a section with no written transform.
         """
         inputs: dict[str, object] = self.inputs
@@ -898,7 +789,6 @@ class JobSpec(Strict):
             listed = cast("list[object]", names)
             channel_names = tuple(str(name) for name in listed)
         form = self.to_dict()
-        nonlinear = cast("dict[str, object]", form["nonlinear"])
         return ImageSettings(
             atlas=self.atlas,
             plane=as_plane(self.plane),
@@ -909,7 +799,6 @@ class JobSpec(Strict):
             file_pixel_sizes_um=file_um,
             channel_names=channel_names,
             picture_level=self.image_resolution,
-            trace_settings=tuple(nonlinear.items()),
             settings_text=json.dumps(form, sort_keys=True, default=str),
             missing_transform=self.missing_transform(),
             cell_channels=cell_channels(inputs.get("cells")),

@@ -11,7 +11,6 @@ field              what the model reads
 ``body``           the paragraphs under it; one that renders empty goes
 ``arguments``      ``Args:``, one entry per argument the run offers
 ``returns``        ``Returns:`` and its text
-``prompt_heading`` the paragraph before the run's base image prompt
 ``slots``          passages a fact of the run words: ``${name}``
 =================  ===================================================
 
@@ -31,9 +30,6 @@ from collections.abc import Callable, Mapping
 from dataclasses import KW_ONLY, dataclass, field
 from enum import Enum, auto
 
-from langslice.core.fits.trace.prompts import border_correction_tool_prompt
-from langslice.core.fits.trace.trace import PLANE_PLACEHOLDER
-from langslice.core.space import as_plane
 from langslice.job.plugins import LoadedPlugin, of_spec
 from langslice.job.settings.spec import JobSpec
 from langslice.job.settings.tools_on import ToolsOn
@@ -66,7 +62,6 @@ class DescriptionFacts:
     forced_view: bool = False
     positions: bool = True
     uncapped: bool = False
-    prompt: str = ""
     on: ToolsOn = ToolsOn()
     plugins: tuple[LoadedPlugin, ...] = ()
     brain_scale: float = 1.0
@@ -77,9 +72,7 @@ class DescriptionFacts:
         spec: JobSpec,
         *,
         auto: bool,
-        image_model: bool = True,
         door: str = AGENT_DOOR,
-        prompt: str | None = None,
         uncapped: bool | None = None,
         brain_scale: float = 1.0,
     ) -> DescriptionFacts:
@@ -91,15 +84,8 @@ class DescriptionFacts:
             The job's settings.
         auto
             Whether the caller chooses each picture's size.
-        image_model
-            False when the door cannot reach the job's image model, so no
-            base prompt is described.
         door
             The door the run is declared for, ``agent``, ``mcp`` or ``cli``.
-        prompt
-            The image model's own base prompt; None: the job's own
-            (``nonlinear.image_prompt``), else LangSlice's for the run's
-            plane and provider.
         uncapped
             Whether the door caps no call's pictures; None: only the CLI.
         brain_scale
@@ -110,12 +96,6 @@ class DescriptionFacts:
         DescriptionFacts
             The facts the run's tool descriptions are rendered with.
         """
-        traced = spec.has("nonlinear") and spec.nonlinear.uses_image_model
-        if not (traced and image_model):
-            prompt = ""
-        elif prompt is None:
-            prompt = _job_prompt(spec)
-
         plugins = tuple(of_spec(spec))
         if uncapped is None:
             uncapped = door == CLI_DOOR
@@ -125,19 +105,10 @@ class DescriptionFacts:
             forced_view=spec.force_view,
             positions=spec.has("position"),
             uncapped=uncapped,
-            prompt=prompt,
             on=spec.tools_on,
             plugins=plugins,
             brain_scale=brain_scale,
         )
-
-
-def _job_prompt(spec: JobSpec) -> str:
-    own = spec.nonlinear.image_prompt
-    if own is not None:
-        return own.replace(PLANE_PLACEHOLDER, spec.plane)
-    plane = as_plane(spec.plane)
-    return border_correction_tool_prompt(plane, provider=spec.nonlinear.provider)
 
 
 @dataclass(frozen=True)
@@ -194,5 +165,4 @@ class ToolDescription:
     body: tuple[Text, ...] = ()
     arguments: Mapping[str, Argument] = field(default_factory=dict[str, Argument])
     returns: Text = ""
-    prompt_heading: Text = ""
     slots: Mapping[str, Slot] = field(default_factory=dict[str, Slot])

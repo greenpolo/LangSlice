@@ -1,12 +1,9 @@
 """Background work: a long operation that runs while the agent carries on.
 
-A tool that takes minutes (``trace_borders``: an image-model call, then a
-fit of what it drew) starts its work here and returns at once with the
+A tool that takes minutes starts its work here and returns at once with the
 work's id. The work runs on a thread of the job's :class:`BackgroundWork`
-registry (:attr:`langslice.job.job.Job.background`): it first waits for the
-image-model calls of its sections
-(:meth:`~langslice.job.border_traces.Traces.wait`, which records each reply on
-its section), then runs its *land* callable, which writes its result as its own
+registry (:attr:`langslice.job.job.Job.background`): it runs its *land*
+callable, which writes its result as its own
 undo step and says what happened. The registry saves the pictures *land*
 drew among the job's pictures (their numbers are the work's ``pictures``)
 and keeps a notice per finished work until it is asked for:
@@ -40,7 +37,6 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from langslice.core.pictures.drawn import collecting, note_for
-from langslice.job.border_traces import Traces
 from langslice.job.folder.lock import FolderLock, LockYielded
 from langslice.job.pictures import ViewStore, view_number
 from langslice.job.steps.undo import UndoStore
@@ -130,7 +126,6 @@ def in_worker() -> bool:
 class _Entry:
     work: Work
     land: Callable[[], Landed]
-    wait_for: tuple[str, ...]
     future: Future[None] | None = None
     claimed: bool = False
     yielded: bool = False
@@ -143,7 +138,6 @@ class BackgroundWork:
     def __init__(
         self,
         lock: FolderLock,
-        traces: Traces,
         undo: UndoStore,
         views: ViewStore,
         *,
@@ -151,7 +145,6 @@ class BackgroundWork:
         workspace: Callable[[], Workspace | None],
     ) -> None:
         self._folder_lock = lock
-        self._traces = traces
         self._undo = undo
         self._views = views
         self._acting = acting
@@ -167,13 +160,10 @@ class BackgroundWork:
         kind: str,
         sections: Sequence[str],
         land: Callable[[], Landed],
-        *,
-        wait_for_images: bool = True,
     ) -> Work:
         """Start one piece of work and return it at once (status ``running``).
 
-        On a work thread: wait for the running image-model call of each of
-        *sections* (with *wait_for_images*), then run *land*, which writes
+        On a work thread: run *land*, which writes
         its result (its own undo step) and says what happened. An exception
         from *land* finishes the work as ``failed`` with the exception's text.
         """
@@ -185,7 +175,7 @@ class BackgroundWork:
                 sections=tuple(str(name) for name in sections),
                 started=time.time(),
             )
-            entry = _Entry(work=work, land=land, wait_for=work.sections if wait_for_images else ())
+            entry = _Entry(work=work, land=land)
             self._entries[work.id] = entry
             if self._executor is None:
                 self._executor = ThreadPoolExecutor(
@@ -207,13 +197,6 @@ class BackgroundWork:
     def running(self) -> list[Work]:
         """The work still running, oldest first."""
         return [work for work in self.all() if work.status == RUNNING]
-
-    def running_for(self, section: str, kind: str | None = None) -> Work | None:
-        """The running work of *kind* (any kind when None) on *section*, or None."""
-        for work in self.running():
-            if section in work.sections and (kind is None or work.kind == kind):
-                return work
-        return None
 
     def busy(self, sections: Iterable[str]) -> dict[str, Work]:
         """The running work on each of *sections* that has one, by section,
@@ -323,8 +306,6 @@ class BackgroundWork:
     def _thread(self, entry: _Entry) -> None:
         _WORKER.active = True
         try:
-            for section in entry.wait_for:
-                self._traces.wait(section, None)
             self._land(entry, retry=False)
         except LockYielded:
             entry.yielded = True
@@ -340,9 +321,6 @@ class BackgroundWork:
             if entry.claimed and not retry:
                 return
             entry.claimed = True
-        if retry:
-            for section in entry.wait_for:
-                self._traces.wait(section, None)
         outer = getattr(_WORKER, "landing", None)
         _WORKER.landing = entry.work.id
         mark = len(self._undo.registered)

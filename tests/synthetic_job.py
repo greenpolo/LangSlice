@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import tempfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
+from unittest import mock
 
 import cv2
 import numpy as np
@@ -28,3 +33,32 @@ def write_sections(folder: Path) -> None:
         )
         small = cv2.resize(plane, size, interpolation=cv2.INTER_AREA)
         Image.fromarray(np.stack([small] * 3, axis=-1)).save(folder / name)
+
+
+@contextmanager
+def synthetic_job(stand_in: Any = None, **kwargs: Any) -> Iterator[Any]:
+    """A job on three synthetic sections in a folder of its own, on the
+    synthetic atlas or on *stand_in*, the atlas object the job's atlas name
+    opens."""
+    import langslice
+    import langslice.doors.jobs as jobs
+
+    held = SyntheticAtlas() if stand_in is None else stand_in
+    make_context = jobs.context
+
+    def context_on_held_atlas(*args: object, **more: object) -> object:
+        more["atlas_loader"] = lambda _name: held
+        return make_context(*args, **more)
+
+    with (
+        tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root,
+        mock.patch.object(jobs, "context", context_on_held_atlas),
+        mock.patch.dict("os.environ", {"HOME": root, "USERPROFILE": root}),
+    ):
+        folder = Path(root) / "stack"
+        write_sections(folder)
+        kwargs.setdefault("tasks", ["position", "transform", "nonlinear"])
+        with langslice.create_job(
+            folder, pixel_size_um=PIXEL_SIZE_UM, preprocess="none", **kwargs
+        ) as job:
+            yield job

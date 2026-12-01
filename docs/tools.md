@@ -95,11 +95,6 @@ there is one.
 Pairs of matching points on the atlas and the section, applied as a warp as
 VisuAlign does. They move tissue that lies too far off for FireANTs.
 
-### `trace_borders`
-
-An image model redraws the atlas borders on the tissue; FireANTs then fits a
-warp to its lines. Only when an image model is connected.
-
 ## Keep track
 
 In every run.
@@ -129,21 +124,14 @@ Writes the region and coordinate maps. From the command line and Python only.
 Published methods as tools, all run in LangSlice's own process. Every job
 has them, on the atlases and planes each works on, when the agent does the
 task they serve; switch one off with
-`--disabled`. `deepslice_place` and `brainways_ap` start off, as
-`trace_borders` does: switch them on with `--enabled deepslice_place` or
-`--enabled brainways_ap`. Every engine
+`--disabled`. `deepslice_place` starts off:
+switch it on with `--enabled deepslice_place`. Every engine
 comes with LangSlice; none needs a further install.
 
 ### `deepslice_place`
 
 Places mouse coronal sections and proposes the stack's cutting angles with
 [DeepSlice](https://github.com/PolarBean/DeepSlice).
-
-### `brainways_ap`
-
-Finds each section's position along the slicing axis with
-[Brainways](https://github.com/bkntr/brainways)' network. Rat
-(`whs_sd_rat_39um`) coronal jobs only.
 
 ### `stalign_lddmm`
 

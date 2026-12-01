@@ -34,8 +34,6 @@ message leaves a real choice open, and use what they mention:
   runs all three.
 - Atlas (default `allen_mouse_25um`) and cutting plane (coronal, sagittal,
   horizontal).
-- Nonlinear: an image model (`openai-oauth`, `openai-api`, `gemini-api`) or
-  none (`--nonlinear-provider none`, fits to the stain alone).
 - Section thickness and interval (`--position-thickness-um`,
   `--position-interval-um`).
 - An existing registration to start from (QuickNII or VisuAlign JSON/XML,
@@ -58,7 +56,7 @@ missing, follow the `langslice:setup` skill and stop.
 
 ```bash
 langslice job FOLDER init --atlas allen_mouse_25um \
-  --pixel-size-um 4.0 --nonlinear-provider none
+  --pixel-size-um 4.0
 ```
 
 It prints one JSON object (`ok`, `result`, `artifacts` with the job's `card`

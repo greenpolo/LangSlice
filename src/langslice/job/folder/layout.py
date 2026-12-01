@@ -15,7 +15,6 @@ without an id. Inside::
     sections/<name>/     per section (<name>: the image filename's stem)
         history.jsonl              every write that changed it (history.py)
         deformable/<key>/          applied deformation records
-        border_trace/<key>/        trace_borders calls and their attempts
         views/<seq>_<tool>_<mode>/ pictures of this section the model saw
         coords.tif, labels.tif, labels_fiji.tif, labels.csv,
         residual.tif, maps.json,   the section's maps (by ``export_maps``
@@ -58,7 +57,7 @@ import os
 import re
 import tempfile
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -87,13 +86,90 @@ SPEND_FILE = "spend.json"
 DEFORMABLE_DIR = "deformable"
 MASKS_DIR = "masks"
 IMAGES_DIR = "images"
-BORDER_TRACE_DIR = "border_trace"
 SECTION_VIEWS_DIR = "views"
 REGISTRATION_FILE = "registration.json"
 REVIEW_FILE = "review.json"
 
-JOB_FORMAT_VERSION = 1
+JOB_FORMAT_VERSION = 2
 FORMAT_KEY = "format_version"
+
+
+@dataclass(frozen=True)
+class ImageModelSettings:
+    """Name what a format-1 job's settings said of the image model.
+
+    Format 1 was written by a LangSlice whose nonlinear task could trace
+    borders with an image model: ``nonlinear`` named its provider, model and
+    prompt, ``enabled`` and ``disabled`` could name the tool, and ``job.json``
+    kept the model's profile beside the settings. Format 2 has none of them.
+    """
+
+    nonlinear_keys: tuple[str, ...] = ("provider", "image_model", "image_prompt")
+    tool: str = "trace_borders"
+    tool_lists: tuple[str, ...] = ("enabled", "disabled")
+    profile_key: str = "image_model"
+    no_provider: str = "none"
+
+
+FORMAT_1 = ImageModelSettings()
+
+
+def settings_1_to_2(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a format-1 job's settings as format 2.
+
+    Parameters
+    ----------
+    spec
+        The settings (a ``JobSpec``'s JSON form) at format 1; not changed.
+
+    Returns
+    -------
+    dict
+        The settings without the image model's keys of ``nonlinear`` and
+        without the tracing tool in ``enabled`` and ``disabled``.
+    """
+    settings = dict(spec)
+    nonlinear = settings.get("nonlinear")
+    if isinstance(nonlinear, Mapping):
+        settings["nonlinear"] = {
+            key: value for key, value in nonlinear.items() if key not in FORMAT_1.nonlinear_keys
+        }
+    for name in FORMAT_1.tool_lists:
+        held = settings.get(name)
+        if isinstance(held, list):
+            settings[name] = [item for item in held if item != FORMAT_1.tool]
+    return settings
+
+
+def image_model_named(spec: Mapping[str, Any]) -> list[str]:
+    """Return what a format-1 job's settings asked of an image model.
+
+    Parameters
+    ----------
+    spec
+        The settings at format 1.
+
+    Returns
+    -------
+    list of str
+        ``nonlinear.<key> <value>`` per image-model key set to a model, and
+        ``enabled trace_borders`` when the job switched the tool on; empty
+        when the job ran without an image model.
+    """
+    named: list[str] = []
+    nonlinear = spec.get("nonlinear")
+    if isinstance(nonlinear, Mapping):
+        for key in FORMAT_1.nonlinear_keys:
+            value = nonlinear.get(key)
+            if value is not None and value != FORMAT_1.no_provider:
+                named.append(
+                    f"nonlinear.{key} {value}" if key != "image_prompt" else f"nonlinear.{key}"
+                )
+    enabled = spec.get("enabled")
+    if isinstance(enabled, list) and FORMAT_1.tool in enabled:
+        named.append(f"enabled {FORMAT_1.tool}")
+    return named
+
 
 _UNSAFE = re.compile(r"[\x00-\x1f/\\:*?\"<>|]")
 _RESERVED = re.compile(r"CON|PRN|AUX|NUL|COM[0-9¹²³]|LPT[0-9¹²³]", re.IGNORECASE)
@@ -445,21 +521,6 @@ class JobLayout:
         """Where a section's made images live (``<name>.png``; never deleted)."""
         return self.section_dir(section_id) / IMAGES_DIR
 
-    def border_trace_dir(self, section_id: str) -> Path:
-        """Return the folder of a section's ``trace_borders`` calls.
-
-        Parameters
-        ----------
-        section_id
-            The section's filename.
-
-        Returns
-        -------
-        Path
-            The folder; one subfolder per call key.
-        """
-        return self.section_dir(section_id) / BORDER_TRACE_DIR
-
     def section_views_dir(self, section_id: str) -> Path:
         return self.section_dir(section_id) / SECTION_VIEWS_DIR
 
@@ -503,8 +564,10 @@ class JobLayout:
 def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
     """``job.json``, or None when the folder has none.
 
-    Raises ``ValueError`` for a folder written by a newer LangSlice: it is
-    refused, never guessed at.
+    A format-1 file is returned as format 2: its settings without the image
+    model (:func:`settings_1_to_2`) and without the image model's profile.
+    Nothing is written. Raises ``ValueError`` for a folder written by a newer
+    LangSlice: it is refused, never guessed at.
     """
     try:
         data = json.loads(layout.job_file.read_text(encoding="utf-8"))
@@ -520,6 +583,11 @@ def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
             f"This job folder was written by a newer LangSlice (format {version}; this "
             f"version reads up to {JOB_FORMAT_VERSION}). Update LangSlice to open it."
         )
+    if version < JOB_FORMAT_VERSION:
+        data = {key: value for key, value in data.items() if key != FORMAT_1.profile_key}
+        if isinstance(data.get("spec"), Mapping):
+            data["spec"] = settings_1_to_2(data["spec"])
+        data[FORMAT_KEY] = JOB_FORMAT_VERSION
     return data
 
 

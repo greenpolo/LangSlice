@@ -4,8 +4,8 @@ A section's damage is the atlas regions whose tissue it is missing, or has
 folded over other anatomy (``Section.damaged_regions``):
 acronyms or ids, each optionally one side (``"CTX:left"``,
 :mod:`langslice.core.atlas.sides`, the section's displayed left and right).
-Named by atlas region, a mark moves with the registration. Every fit and the
-image model's trace take their regions through :func:`exclusions`, so the
+Named by atlas region, a mark moves with the registration. Every fit
+takes its regions through :func:`exclusions`, so the
 marked regions are left out without the caller repeating them.
 
 :func:`damage_picture` shows a mark: the marked regions hatched on the
@@ -181,8 +181,7 @@ def exclusions(
     that *restrict_to* names exactly (same region, same side or none): an
     explicit request for that region wins. Repeats are dropped
     (case-insensitive). Every fit (``tools.affine_fit.elastix_affine``,
-    ``tools.deformable.fit_deformable``) and the image model's trace
-    (``tools.traces.trace_borders``) take their regions through here.
+    ``tools.deformable.fit_deformable``) takes its regions through here.
     """
     restrict = tuple(str(name).strip() for name in restrict_to if str(name).strip())
     named = {entry_key(name) for name in restrict}

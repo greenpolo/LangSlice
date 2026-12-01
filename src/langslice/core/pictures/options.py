@@ -1,8 +1,8 @@
 """Picture options and the section and atlas renderers.
 
 A :class:`DisplayOptions` is one picture's options, built by the core's own
-callers (``look``'s pictures, :mod:`langslice.core.pictures.look`; the fit,
-trace and damage pictures, :func:`default_options`) and drawn by the shared
+callers (``look``'s pictures, :mod:`langslice.core.pictures.look`; the fit
+and damage pictures, :func:`default_options`) and drawn by the shared
 renderers (the physical canvas in
 :func:`langslice.core.pictures.canvas.physical_layers`, the section and atlas
 pictures below):

@@ -23,8 +23,7 @@
 LangSlice gives a vision-language agent tools to register a stack of histology
 sections to a [BrainGlobe](https://brainglobe.info) atlas. The agent inspects
 the anatomy, sets positions and cutting angles, aligns sections in-plane,
-and optionally fits SyN deformations. It chooses regions and settings and
-can use an image model to trace borders where useful.
+and optionally fits SyN deformations. It chooses regions and settings.
 
 Source images stay unchanged. Work is checkpointed and undoable, with
 coordinate and label maps, cell tables placed in the atlas, `registration.json`,

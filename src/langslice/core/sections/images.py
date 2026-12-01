@@ -28,8 +28,8 @@ automatic path, :func:`langslice.core.sections.reading.adaptive_preprocess`;
 "plain"}``: the working copy as read, in gray, for a job that preprocesses
 nothing), computed once at the working copy's size. It is the image every
 picture that names no image draws and every fit's default. Every made image,
-the opening one included, is read from its file by every reader (fits, the
-image model, ``look``, zooms, masks), resized to the size that reader works at,
+the opening one included, is read from its file by every reader (fits,
+``look``, zooms, masks), resized to the size that reader works at,
 so the file and its digest are exactly what a reader read.
 
 Geometry never depends on an image's pixels: every image is held at the working

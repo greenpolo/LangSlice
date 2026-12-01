@@ -173,4 +173,4 @@ class ToolContext:
                 result=to_jsonable(reply),
             )
 
-        return job.background.start(caller.name, ids, landing, wait_for_images=False).id
+        return job.background.start(caller.name, ids, landing).id

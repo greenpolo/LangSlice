@@ -24,7 +24,7 @@ from langslice.tools.descriptions.description import (
 LookMode = Literal["section", "atlas", "overlay", "positioning"]
 Warp = Literal["applied", "none"]
 
-NONLINEAR_FITS = ("fireants_syn", "landmark_triangulation", "trace_borders")
+NONLINEAR_FITS = ("fireants_syn", "landmark_triangulation")
 CELL_FITS = ("stalign_lddmm", "emlddmm_stack", "spomialign")
 CHANNEL_FITS = ("stalign_lddmm", "emlddmm_stack")
 

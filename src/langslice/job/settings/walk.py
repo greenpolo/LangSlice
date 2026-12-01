@@ -27,7 +27,7 @@ from pydantic.fields import FieldInfo
 
 FlagGroup = Literal["job", "plugins", "session", "resume", "init", "launch", "wait"]
 
-Kind = Literal["value", "csv", "repeat", "repeat_csv", "pairs", "json", "file"]
+Kind = Literal["value", "csv", "repeat", "repeat_csv", "pairs", "json"]
 
 ANSWER_PREFIX = "inputs."
 
@@ -53,8 +53,7 @@ class Cli:
         How the value is read: ``value`` (the field's own type), ``csv`` (one
         comma-separated text), ``repeat`` (repeatable, each as given),
         ``repeat_csv`` (repeatable, each a comma-separated list), ``pairs``
-        (repeatable ``KEY=JSON``), ``json`` (inline JSON or a JSON file),
-        ``file`` (the text of a UTF-8 file).
+        (repeatable ``KEY=JSON``), ``json`` (inline JSON or a JSON file).
     deferred
         The command works the default out (it depends on the other flags),
         so the flag has none of its own.

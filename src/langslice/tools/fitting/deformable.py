@@ -3,17 +3,16 @@
 :func:`fit_deformable` runs one deformable fit per section
 (:mod:`langslice.core.fits.deformation`: the fit grid, the image the fit reads,
 the record cache and the engine) and APPLIES each section's result as its
-deformation: one undo step for the call. Its callers are :func:`fireants_syn`
+deformation: one undo step for the call. Its caller is :func:`fireants_syn`
 (FireANTs SyN on a section image, building on whatever deformation each section
-holds) and the landing of a packaged trace
-(:func:`langslice.tools.fitting.traces.land_trace`: the traced borders fitted).
+holds).
 
 What can go wrong per section (no valid placement, an applied deformation
-that cannot be read, a trace that is missing, stale or failed, a
+that cannot be read, a
 fit that failed, a record that cannot be saved) is that section's row, not
 a refusal of the call. :func:`langslice.tools.looking.fit_pictures.draw_fits`
 draws
-each fit and each traced section's trace through the core.
+each fit through the core.
 
 The ``fireants_syn`` tool's body is :func:`fireants_syn_tool`; a script's
 own FireANTs fit, written nowhere, is
@@ -23,7 +22,6 @@ own FireANTs fit, written nowhere, is
 from __future__ import annotations
 
 import logging
-import time
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
@@ -62,8 +60,10 @@ from langslice.tools.fitting.fit_regions import (
 )
 from langslice.tools.looking.look import show_result
 from langslice.tools.refusal import (
+    NOTHING_FITTED,
     check_section_count,
     named_sections,
+    nothing_done,
     put_back_words,
     section_refusal,
 )
@@ -95,17 +95,13 @@ class DeformableFit:
 
     ``rows``: one :class:`DeformableRow` per section, in call order.
     ``fitted``: the rows that hold a fit to draw, in the same order.
-    ``traced``: per section whose settings read its trace, the image the fit
-    read and the trace's lines on the fit grid. ``written``: the sections
-    whose deformation changed.
+    ``written``: the sections whose deformation changed.
     """
 
     rows: list[DeformableRow] = field(default_factory=list[DeformableRow])
     fitted: list[Fitted] = field(default_factory=list)
-    traced: dict[str, tuple[Image.Image, np.ndarray]] = field(default_factory=dict)
     written: list[str] = field(default_factory=list)
     pictures: list[Image.Image] = field(default_factory=list)
-    traces: list[dict[str, Any]] = field(default_factory=list)
     render_failed: list[dict[str, str]] = field(default_factory=list)
     settings: dict[str, Any] = field(default_factory=dict)
 
@@ -182,39 +178,14 @@ def resolved_atlas_image(workspace: Workspace, atlas_image: str) -> str:
     workspace
         The job's workspace, whose atlas resolves the name.
     atlas_image
-        The name a call gave (``nissl`` resolves per atlas); the traced
-        fit's ``borders`` stays as it is.
+        The name a call gave (``nissl`` resolves per atlas).
 
     Returns
     -------
     str
         The atlas's own image name.
     """
-    return (
-        resolve_image(workspace.atlas, atlas_image)
-        if atlas_image not in (deformation.FIT_BORDERS,)
-        else atlas_image
-    )
-
-
-def traced_regions(
-    record: Section,
-    include: tuple[str, ...],
-    exclude: tuple[str, ...],
-) -> tuple[tuple[str, ...], tuple[str, ...]]:
-    """The regions a traced fit uses: the call's own, completed by the trace's.
-
-    The model was shown only the trace's regions (``trace_borders`` include /
-    exclude), so the atlas side drops the same ones: the call's *exclude*
-    plus the trace's, and the call's *include*, else the trace's.
-    """
-    held = record.border_trace
-    traced_in: tuple[str, ...] = ()
-    traced_out: tuple[str, ...] = ()
-    if held is not None:
-        traced_in = held.include or ()
-        traced_out = held.exclude or ()
-    return include or traced_in, tuple(dict.fromkeys((*exclude, *traced_out)))
+    return resolve_image(workspace.atlas, atlas_image)
 
 
 def fit_regions(fit: deformation.Job) -> tuple[tuple[str, ...], tuple[str, ...]]:
@@ -266,18 +237,14 @@ def fit_deformable(
     :class:`~langslice.core.fits.deformable.settings.FitSettings` fields set
     over the choice's own (``stain_metric``, ``stain_edges``, ``detail``).
     ``choice.fit_section`` is the section image the fit reads (a raw channel or
-    a made image, by name; ``trace_borders`` fits the traced lines) and
+    a made image, by name) and
     ``choice.mask`` the section mask by name
     (:mod:`langslice.tools.changing.masks`): a
     stale mask is that section's row (``STALE_INPUT``). Every ok row carries the
     ``inputs`` the fit read and what it ``estimated``
     (:mod:`langslice.core.fits.inputs`). Each fit builds on the section's
     applied deformation where it holds one (composed onto it), else on its
-    linear placement. A traced choice waits for the section's trace still
-    running (one :data:`~langslice.core.fits.deformation.TRACE_WAIT_S` deadline
-    for the call; a trace that lands is checkpointed without an undo step) and
-    adds the trace's own regions (:func:`traced_regions`; the row's
-    ``trace_regions``). Identical inputs reuse a cached or saved result. A
+    linear placement. Identical inputs reuse a cached or saved result. A
     section whose deformation is frozen is refused (its row ``FROZEN``).
 
     The fits run outside the job's write lock, from the state as it stood;
@@ -291,9 +258,6 @@ def fit_deformable(
     rows: list[DeformableRow] = []
     queued: dict[int, int] = {}
     jobs: list[deformation.Job] = []
-    traced: dict[str, tuple[Image.Image, Any]] = {}
-    trace_deadline = time.monotonic() + deformation.TRACE_WAIT_S
-    traced_choice = choice.fit_section == deformation.TRACED_BORDERS
     expected: dict[str, str] = {}
     starts: dict[str, str] = {}
     blocks: dict[int, InputsBlock] = {}
@@ -302,10 +266,6 @@ def fit_deformable(
         if frozen is not None:
             rows.append(DeformableRow(record.id, refusal=frozen))
             continue
-        running = False
-        if traced_choice:
-            running = not job.traces.wait(record.id, trace_deadline - time.monotonic())
-            record = state.by_id(record.id) or record
         held = record.deformation
         try:
             current = store.current(state, record)
@@ -337,7 +297,6 @@ def fit_deformable(
             state,
             record,
             deformation=own_start == deformation.FitStart.CURRENT,
-            trace=traced_choice,
         )
         try:
             grid = deformation.fit_grid(state, workspace, record)
@@ -356,33 +315,15 @@ def fit_deformable(
         previous_key = None
         if current is not None and record.deformation is not None:
             previous_key = record.deformation.key
-        own = exclusions(record, tuple(restrict_to))
+        regions = exclusions(record, tuple(restrict_to))
         failure = partial(DeformableRow, record.id, choice.tool_settings())
-        regions = traced_regions(record, *own) if traced_choice else own
         try:
             weights = ops_masks.section_weights(job, record, choice.mask)
         except Refused as refusal:
             rows.append(failure(refusal=refusal))
             continue
         try:
-            image, identity = deformation.section_image(
-                workspace,
-                state,
-                grid,
-                images_.PREPROCESSED if traced_choice else choice.fit_section,
-            )
-            lines = None
-            if traced_choice:
-                lines, trace = deformation.traced_lines(
-                    state,
-                    workspace,
-                    grid,
-                    running=running,
-                    waited_s=deformation.TRACE_WAIT_S,
-                    root=job.folder,
-                )
-                identity = {**identity, "trace": trace}
-                traced.setdefault(record.id, (image, lines))
+            image, identity = deformation.section_image(workspace, state, grid, choice.fit_section)
             settings = choice.settings(*regions, brain_scale=workspace.brain_scale)
             if overrides:
                 settings = replace(settings, **dict(overrides))
@@ -415,29 +356,24 @@ def fit_deformable(
                 image_identity=identity,
                 previous=previous,
                 image=image,
-                lines=lines,
                 result=cached,
                 cached=cached is not None,
                 section_weights=weights,
             )
         )
-        if not traced_choice:
-            blocks[len(jobs) - 1] = inputs_block(
-                state,
-                workspace,
-                record,
-                section_image=choice.fit_section,
-                atlas_image=choice.fit_atlas,
-                mask=choice.mask,
-                damage=[str(name) for name in own[1]],
-                restrict_to=[str(name) for name in restrict_to],
-                resolved=resolved_atlas_image(workspace, choice.fit_atlas),
-            )
-        added = None
-        if regions != own:
-            added = {"include": list(regions[0]), "exclude": list(regions[1])}
+        blocks[len(jobs) - 1] = inputs_block(
+            state,
+            workspace,
+            record,
+            section_image=choice.fit_section,
+            atlas_image=choice.fit_atlas,
+            mask=choice.mask,
+            damage=[str(name) for name in regions[1]],
+            restrict_to=[str(name) for name in restrict_to],
+            resolved=resolved_atlas_image(workspace, choice.fit_atlas),
+        )
         queued[len(rows)] = len(jobs) - 1
-        rows.append(DeformableRow(record.id, trace_regions=added, queued=True))
+        rows.append(DeformableRow(record.id, queued=True))
     with engine_output(job.engine_log, f"deformable fits of {len(jobs)} section(s)"):
         deformation.run_jobs(workspace, jobs)
 
@@ -455,7 +391,7 @@ def fit_deformable(
         )
         if done.written:
             job.commit(before)
-    return replace(done, traced=traced)
+    return done
 
 
 def _apply(
@@ -480,7 +416,7 @@ def _apply(
     for at, position in queued.items():
         fit = jobs[position]
         outcome = fit.result
-        block = blocks.get(position)
+        block = blocks[position]
         row = replace(rows[at], settings=fit.choice.tool_settings())
         rows[at] = row
         if not isinstance(outcome, deformation.DeformableRecord):
@@ -502,7 +438,6 @@ def _apply(
                 state,
                 now,
                 deformation=start == deformation.FitStart.CURRENT,
-                trace=fit.choice.fit_section == deformation.TRACED_BORDERS,
             )
             != expected[record.id]
         ):
@@ -514,14 +449,12 @@ def _apply(
         outcome.provenance = deformation.provenance(
             fit.grid, fit.choice, include, exclude, start, fit.image_identity, linear
         )
-        estimated = None
-        if block is not None:
-            estimated = estimated_block(outcome)
-            outcome.provenance["fit"] = outcome.provenance.pop("inputs", None)
-            outcome.provenance["inputs"] = block.payload()
-            outcome.provenance["estimated"] = None
-            if estimated is not None:
-                outcome.provenance["estimated"] = estimated.payload()
+        estimated = estimated_block(outcome)
+        outcome.provenance["fit"] = outcome.provenance.pop("inputs", None)
+        outcome.provenance["inputs"] = block.payload()
+        outcome.provenance["estimated"] = None
+        if estimated is not None:
+            outcome.provenance["estimated"] = estimated.payload()
         queue: JsonObject = {}
         if not fit.cached:
             queue = gpu_rows(outcome.engine)
@@ -546,26 +479,16 @@ def _apply(
             refusal = Refused(RefusalCode.IO_ERROR, message=str(exc))
             rows[at] = replace(row, refusal=refusal)
             continue
-        traced_fit = fit.choice.fit_section == deformation.TRACED_BORDERS
         step: dict[str, Any] = {
-            "method": "trace_borders" if traced_fit else "fireants_syn",
+            "method": "fireants_syn",
             "start": start,
             **fit.choice.echo(),
-            **(
-                {}
-                if traced_fit
-                else {
-                    "metric": fit.settings.stain_metric,
-                    "edges": bool(fit.settings.stain_edges),
-                    "detail": fit.settings.detail,
-                }
-            ),
+            "metric": fit.settings.stain_metric,
+            "edges": bool(fit.settings.stain_edges),
+            "detail": fit.settings.detail,
             "include": list(include),
             "exclude": list(exclude),
         }
-        traced = fit.image_identity.get("trace")
-        if traced:
-            step["trace"] = traced
         record.deformation = deformation.reference(
             folder=job.layout.relative(folder),
             key=fit.key,
@@ -783,36 +706,6 @@ def check_atlas_image(workspace: Workspace, atlas_image: object) -> str:
     return kind
 
 
-def nothing_fitted(rows: Sequence[Mapping[str, object]]) -> dict[str, object]:
-    """Return the top-level error of a fit call that fitted nothing.
-
-    Parameters
-    ----------
-    rows
-        The call's per-section rows, each refused.
-
-    Returns
-    -------
-    dict
-        When every section was refused for the same reason, that reason's
-        ``error`` and ``message`` (the rows keep theirs); otherwise
-        ``FIT_FAILED``, each row naming its own.
-    """
-    codes = {str(row.get("error")) for row in rows if row.get("error")}
-    if not rows or len(codes) != 1 or not all(row.get("error") for row in rows):
-        return {
-            "error": RefusalCode.FIT_FAILED,
-            "message": "Nothing was fitted: each section's row under results names its problem.",
-        }
-    code = codes.pop()
-    message = str(rows[0].get("message") or "")
-    if message and len(rows) > 1:
-        message = f"Every section was refused for this reason. {message}"
-    if not message:
-        return {"error": code}
-    return {"error": code, "message": message}
-
-
 def fireants_syn_tool(
     run: Run,
     sections: Sequence[str],
@@ -870,7 +763,7 @@ def fireants_syn_tool(
     rows = [deformable_row_to_json(row) for row in done.rows]
     result: dict[str, Any] = {"status": "ok" if fitted else "error"}
     if not fitted:
-        result.update(nothing_fitted(rows))
+        result.update(nothing_done(rows, RefusalCode.FIT_FAILED, NOTHING_FITTED))
     result["settings"] = done.settings
     result["results"] = rows
     if done.written:

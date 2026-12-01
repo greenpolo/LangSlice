@@ -2,16 +2,11 @@
 
 NOT the OpenAI API: this transport talks to ``chatgpt.com/backend-api/codex``
 — the private backend behind the ChatGPT app and Codex CLI — with its own
-wire format and behaviors (e.g. its image endpoint ignores ``size`` and
-matches the input image's aspect ratio).
+wire format and behaviors.
 
-One user's ChatGPT Plus/Pro login powers both of LangSlice's model needs with
-no API key:
-
-* chat/vision/tool-use through :class:`OpenAIOAuthLlm`, a native ``google-adk``
-  model backend registered for ``openai-oauth/*`` model strings;
-* image edits (``gpt-image-2.5-sunburst`` by default) through :func:`edit_image`, the Codex
-  ``images/edits`` endpoint, used by the image-model trace.
+One user's ChatGPT Plus/Pro login powers LangSlice's agent model with
+no API key: chat/vision/tool-use through :class:`OpenAIOAuthLlm`, a native
+``google-adk`` model backend registered for ``openai-oauth/*`` model strings.
 
 Credentials come only from LangSlice's own file, ``~/.langslice/openai_auth.json``
 (written by :func:`login`); the Codex CLI's login is never read, so its account
@@ -48,7 +43,7 @@ import math
 import random
 import time
 import uuid
-from collections.abc import AsyncGenerator, Iterator, Sequence
+from collections.abc import AsyncGenerator, Iterator
 from email.utils import parsedate_to_datetime
 from typing import Any, ClassVar
 
@@ -77,12 +72,8 @@ from langslice.providers.usage import (
 
 logger = logging.getLogger(__name__)
 RESPONSES_URL = "https://chatgpt.com/backend-api/codex/responses"
-
-IMAGES_EDITS_URL = "https://chatgpt.com/backend-api/codex/images/edits"
 _PROVIDER = provider("openai-oauth")
 MODEL_PREFIX = _PROVIDER.model_prefix
-
-DEFAULT_IMAGE_MODEL = _PROVIDER.image_model_or_default()
 
 DEFAULT_REVIEW_MODEL = _PROVIDER.model_string(_PROVIDER.agent_models[0])
 
@@ -295,52 +286,6 @@ def _closing(
 def _failure_message(event: dict[str, Any]) -> str:
     error = event.get("response", {}).get("error") or {}
     return str(error.get("message", "unknown error"))
-
-
-def edit_image(
-    prompt: str,
-    reference_images: Sequence[str],
-    *,
-    image_model: str = DEFAULT_IMAGE_MODEL,
-    quality: str = "high",
-    size: str | None = None,
-    n: int = 1,
-) -> bytes:
-    """Edit an image via the direct Codex ``images/edits`` endpoint.
-
-    ``prompt`` goes into the request body verbatim and reaches the image
-    model untouched. The endpoint mirrors the public ``images.edit`` shape
-    (the Codex CLI's own image edits use it); it is undocumented and carries
-    no compatibility guarantee.
-    """
-    creds = load_credentials()
-    body: dict[str, Any] = {
-        "model": image_model,
-        "prompt": prompt,
-        "images": [{"image_url": uri} for uri in reference_images],
-        "quality": quality,
-        "n": n,
-    }
-    if size:
-        body["size"] = size
-
-    def _post(c: Creds) -> requests.Response:
-        headers = _headers(c, str(uuid.uuid4()))
-        headers["Accept"] = "application/json"
-        return requests.post(IMAGES_EDITS_URL, headers=headers, json=body, timeout=600)
-
-    response = _post(creds)
-    if response.status_code == 401 and creds.refresh_token:
-        response = _post(refresh(creds))
-    if response.status_code >= 400:
-        raise RuntimeError(
-            f"Codex images/edits request failed ({response.status_code}): {response.text[:500]}"
-        )
-    data = response.json().get("data") or []
-    b64 = data[0].get("b64_json") if data else None
-    if not b64:
-        raise RuntimeError("Codex images/edits returned no image data")
-    return base64.b64decode(b64)
 
 
 def _json_dumps(value: Any) -> str:

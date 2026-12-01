@@ -4,26 +4,19 @@ A provider is an ACCESS METHOD, a vendor plus how you authenticate, never a
 product name. :data:`PROVIDERS` holds one :class:`Provider` per access method
 with everything any reader needs: its label in the window, the sign-in or the
 environment variables and key file that make it connected, the prefix of its
-``--model`` strings, the agent and image models it offers with their defaults,
+``--model`` strings, the agent models it offers with their default,
 and the list price of each model. Every other place (the window's Settings,
-the saved-settings reader, the key setup, the model resolver, the usage meter,
-the image-model resolver) reads this table and keeps no list of its own.
+the saved-settings reader, the key setup, the model resolver, the usage meter)
+reads this table and keeps no list of its own.
 
-A new provider is one entry here, its name in :mod:`langslice.core.connections`
-if it can make images (checked when this module is imported), and its
-transport in this package.
-
-``none`` (no image model) is not a provider and is not in the table.
+A new provider is one entry here and its transport in this package.
 """
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass, field
 from datetime import date
 from pathlib import Path
-
-from langslice.core.connections import CANONICAL_PROVIDERS, canonical_provider
 
 
 @dataclass(frozen=True)
@@ -77,8 +70,6 @@ class Provider:
     key_env
         The environment variables that hold its API key, the first being
         the one saved keys are loaded into.
-    image_key_env
-        Environment variables that connect its image model beyond ``key_env``.
     key_file
         A file under ``~/.langslice`` that also holds its key, or None.
     model_prefix
@@ -88,13 +79,6 @@ class Provider:
         they are billed as output on top of it.
     agent_models, agent_default
         The agent models offered (bare ids) and the default, None for none.
-    images
-        Whether it can make images for the border trace.
-    image_models, image_default
-        The image models offered and the one used when none is named.
-    image_env
-        An environment variable that names the image model to use when none
-        is named, ahead of ``image_default``; None for none.
     prices
         The list price of each priced model (bare id); empty when the provider
         is not billed per token here.
@@ -104,16 +88,11 @@ class Provider:
     label: str
     signin: bool = False
     key_env: tuple[str, ...] = ()
-    image_key_env: tuple[str, ...] = ()
     key_file: str | None = None
     model_prefix: str = ""
     thoughts_separate: bool = False
     agent_models: tuple[str, ...] = ()
     agent_default: str | None = None
-    images: bool = False
-    image_models: tuple[str, ...] = ()
-    image_default: str | None = None
-    image_env: str | None = None
     prices: dict[str, ModelPrice] = field(default_factory=dict)
 
     @property
@@ -136,21 +115,6 @@ class Provider:
         """A ``--model`` string of this provider as its bare model id."""
         prefix = self.model_prefix
         return model[len(prefix) :] if prefix and model.startswith(prefix) else model
-
-    def default_image_model(self) -> str | None:
-        """The image model to name when none is given: None when an
-        environment variable (``image_env``) decides it at call time."""
-        return None if self.image_env else self.image_default
-
-    def image_model_or_default(self, named: str | None = None) -> str:
-        """The image model to call: *named*, else the one its environment
-        variable names, else ``image_default``. ``ValueError`` for a provider
-        with no image model."""
-        env = os.environ.get(self.image_env, "").strip() if self.image_env else ""
-        chosen = named or env or self.image_default
-        if not chosen:
-            raise ValueError(f"{self.name} has no image model")
-        return chosen
 
     def price(self, model: str) -> ModelPrice | None:
         """The price of *model*, or None when the table has none."""
@@ -177,7 +141,6 @@ _OAUTH_AGENT_MODELS = (
     "gpt-5.6-terra",
     "gpt-5.6-luna",
 )
-_OPENAI_IMAGE_MODELS = ("gpt-image-2.5-sunburst", "gpt-image-2.5-flare")
 
 _ANTHROPIC_PRICES = {
     "claude-fable-5-1": _rate(10, 0.25, 50, 12.5),
@@ -242,21 +205,13 @@ PROVIDERS: tuple[Provider, ...] = (
         model_prefix="openai-oauth/",
         agent_models=_OAUTH_AGENT_MODELS,
         agent_default=_OAUTH_AGENT_MODELS[0],
-        images=True,
-        image_models=_OPENAI_IMAGE_MODELS,
-        image_default=_OPENAI_IMAGE_MODELS[0],
     ),
     Provider(
         name="openai-api",
         label="OpenAI API key",
         key_env=("OPENAI_API_KEY",),
-        image_key_env=("OPENAI_IMAGE_API_KEY",),
         agent_models=tuple(_OPENAI_PRICES),
         agent_default=_OAUTH_AGENT_MODELS[0],
-        images=True,
-        image_models=_OPENAI_IMAGE_MODELS,
-        image_default=_OPENAI_IMAGE_MODELS[0],
-        image_env="OPENAI_IMAGE_MODEL",
         prices=_OPENAI_PRICES,
     ),
     Provider(
@@ -276,25 +231,16 @@ PROVIDERS: tuple[Provider, ...] = (
         model_prefix="gemini-api/",
         thoughts_separate=True,
         agent_models=tuple(_GEMINI_PRICES),
-        images=True,
-        image_models=(
-            "gemini-3.1-flash-image",
-            "gemini-3.1-flash-lite-image",
-            "gemini-3-pro-image",
-        ),
-        image_default="gemini-3.1-flash-image",
         prices=_GEMINI_PRICES,
     ),
 )
 
-if {p.name for p in PROVIDERS if p.images} | {"none"} != set(CANONICAL_PROVIDERS):
-    raise RuntimeError(
-        "langslice.core.connections.CANONICAL_PROVIDERS and the image providers of "
-        "langslice.providers.table.PROVIDERS name different providers"
-    )
-
-IMAGE_PROVIDERS: tuple[Provider, ...] = tuple(p for p in PROVIDERS if p.images)
 KEY_PROVIDERS: tuple[Provider, ...] = tuple(p for p in PROVIDERS if p.key_env)
+
+
+def canonical_provider(name: str) -> str:
+    """A provider name, trimmed and lower-cased."""
+    return (name or "").strip().lower()
 
 
 def find(name: str) -> Provider | None:
@@ -312,12 +258,12 @@ def provider(name: str) -> Provider:
 
 
 __all__ = [
-    "IMAGE_PROVIDERS",
     "KEY_PROVIDERS",
     "PROVIDERS",
     "ModelPrice",
     "Provider",
     "Rate",
+    "canonical_provider",
     "find",
     "provider",
 ]

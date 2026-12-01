@@ -240,19 +240,11 @@ blank, the agent decides or asks you about.
   A job prepared in ABBA has no such card.
 - **Advanced** (closed to start with): every tool the registration agent can
   use, grouped by task, each with a short description and its own name; all
-  are on except `trace_borders`, `deepslice_place` and `brainways_ap`, which
-  start off. Turning a tool off takes it away from the agent; turning on one
+  are on except `deepslice_place`, which starts off. Turning a tool off takes it away from the agent; turning on one
   that starts off adds it.
   The tools of a task you did not choose are greyed; so are the tools that
   something you said in *What you already know* leaves nothing to do. Some
-  tools cannot be turned off. Below the warp's tools, **Image model**: the
-  provider and model that draw a section's borders when the agent traces
-  them (`--nonlinear-provider`, `--nonlinear-image-model`). It offers the
-  providers a job accepts (your ChatGPT account, an OpenAI or Gemini API key,
-  or none, which leaves the warp to fit each section to its stain alone) and
-  the models LangSlice lists for each, says whether this computer has the
-  provider's key or sign-in, and is greyed unless the run warps with border
-  tracing on. Not set, the job uses LangSlice's default.
+  tools cannot be turned off.
 
 With `--tab prompt` and a folder, the form starts from that folder's job
 (its `job.json`): its folder, atlas, plane, sizes, tasks, tools turned off,
@@ -284,8 +276,7 @@ Each line of the command is one of `init`'s settings (`langslice job FOLDER sche
 init` lists them all): `--tasks` what to do, `--disabled` the tools
 turned off, `--enabled` the tools that start off and were turned on, `--frozen` what stays as it is on every section,
 `--damaged` the damage notes, `--facts` the cutting order and `--notes` your
-notes; `--nonlinear-provider` and `--nonlinear-image-model` appear only when
-you choose an image model. A choice of tools the job would refuse (a task
+notes. A choice of tools the job would refuse (a task
 with none of the tools that do it, a tool without the pictures it needs,
 `look` with no kind of picture) shows in red instead of a message, with what
 to turn back on. The command is written for bash; on Windows the agent

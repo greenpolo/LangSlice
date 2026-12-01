@@ -31,8 +31,10 @@ from langslice.core.stack.json_reads import flag_at
 from langslice.core.stack.section import ROTATIONS
 from langslice.tools.looking.look import show_result
 from langslice.tools.refusal import (
+    NOTHING_WRITTEN,
     check_frozen,
     check_section_count,
+    nothing_done,
     section_refusal,
     unknown_sections,
 )
@@ -476,10 +478,7 @@ def interactive_transform_tool(
     status = "ok" if in_picture else "error"
     result: dict[str, Any] = {"status": status}
     if not in_picture:
-        result["error"] = RefusalCode.BAD_ARGUMENT
-        result["message"] = (
-            "Nothing was written: each section's row under results names its problem."
-        )
+        result.update(nothing_done(rows, RefusalCode.BAD_ARGUMENT, NOTHING_WRITTEN))
     result["results"] = rows
     if done.written:
         result["changed"] = run.changed(done.written)["changed"]

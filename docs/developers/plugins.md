@@ -1,6 +1,6 @@
 # Tool plugins
 
-LangSlice's own engines (DeepSlice, Brainways, STalign, SPOmiAlign, emlddmm)
+LangSlice's own engines (DeepSlice, STalign, SPOmiAlign, emlddmm)
 are tools of every job, not plugins a job names
 ([in-tree engines](#in-tree-engines)); they are written against the API on
 this page. The page is for a tool of your own.
@@ -359,7 +359,7 @@ thread `land(ctx)` gets a context of its own, computes and writes through it
 taken at the start), and returns a `ToolResult` whose `reply["notice"]` is
 the notice's text, the rest of the reply its result, and whose pictures are
 saved and numbered with the job's. A `ToolError` or refusal it raises fails
-the work with its message. As for `trace_borders`: the next tool reply
+the work with its message. The next tool reply
 carries the notice under `background` with the pictures; `status` lists the
 work still running; `submit` waits for it; the agent session waits for it
 when the model ends its turn; an agent-CLI call that started work waits for
@@ -386,8 +386,8 @@ binds the stub and the handler, and is imported only for a run that has one
 of its tools. The engines are first-party code in `langslice.engines`, a layer
 above `langslice.plugins`. `stalign_lddmm`, `stalign_plane_search`,
 `spomialign`, `emlddmm_stack` and `emlddmm_plane` are on;
-`deepslice_place` and `brainways_ap` start off, as `trace_borders` does,
-and are switched on by the job's
+`deepslice_place` starts off
+and is switched on by the job's
 [`enabled`](../reference/settings.md#enabled) (`--enabled deepslice_place`). An engine's options are its entry of `plugin_config`, by
 its reference (`{"langslice.engines.stalign.plugin:tools": {"device":
 "cpu"}}`; `--plugin-config REF=JSON` on `linear run`). A job made when the
@@ -449,8 +449,6 @@ with `expect=`. Each call's files go in a folder of its own,
 never share one. A notice words a fit's plausibility flags as the native fits do: each code
 once, a region code with its regions (`flag_words(summary)` of `langslice.plugin_api`,
 on a `DeformationProposal.summary`: `FOLDS, REGION_VANISHED (CA1, DG)`).
-
-Brainways is `langslice.engines.brainways.plugin:tools`: one tool, `brainways_ap`, on `whs_sd_rat_39um` coronal jobs, that proposes and writes each section's position along the slicing axis. Like STalign and emlddmm it runs in LangSlice's process: the part of Brainways 0.1.16.3 that finds a position (its thumbnail, its network's input, its EfficientNetV2-S siamese network and its binary search over the atlas planes) is vendored in `langslice/engines/brainways/` under the GPL-3.0, and needs only torch. Its weights are fetched once from Hugging Face (`brainways/siamese`, a fixed revision, checked by SHA-256) into `~/.cache/langslice/brainways` (`plugin_config` `cache_folder`); a call where torch does not import or the weights cannot be fetched is refused with `ENGINE_UNAVAILABLE`. It takes no place in the GPU queue below. Its README gives the options, the reply and its parity with Brainways.
 
 Every GPU fit on the machine, these engines' and `fireants_syn`'s, takes a slot of one queue (file locks: `~/.cache/langslice-stalign/gpu.lock`, or `LANGSLICE_GPU_LOCK`, and `gpu.1.lock`, `gpu.2.lock` and so on beside it), as many at once as the queue's slots (`LANGSLICE_GPU_SLOTS`, else the GPU's memory over 2 GB: 15 on a 32 GB GPU), whatever job, process or thread they come from; a fit beyond them waits for a free slot, and a fit that still runs out of GPU memory waits and runs again. A plugin that fits in LangSlice's process takes the queue with `gpu_turn(device)` of `langslice.plugin_api` (a context manager; a device whose name starts with `cuda` takes a slot, any other none; it yields how long it waited as `waited_s`) and tells an out-of-memory error with `out_of_memory(error)`, as SPOmiAlign, STalign and emlddmm do. A wait of a second or more for the queue is in the reply: `gpu_wait_s` on each SPOmiAlign row (the call's one wait) and on an STalign or emlddmm notice's result, and in the notice's words; a SPOmiAlign section that ran again after the GPU ran out of memory says so in its row's `retried`. `spomialign` and `stalign_lddmm` take up to 20 sections a call (`stalign_plane_search` 8).
 

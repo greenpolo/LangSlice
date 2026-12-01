@@ -15,17 +15,13 @@ doors) writes, from the stack as it stands:
   markers of each applied deformation and of the shear the perpendicular
   anchoring drops) (:func:`langslice.core.exports.quint.job_export`);
 - ``registration.json`` again, so it lists the files just written;
-- ``exports/traces/<name>.npz``: per mapped section whose last
-  ``trace_borders`` call holds a reply, the model's lines and its raw reply on
-  the maps' grid, before any fit
-  (:func:`langslice.job.exports.public_files.write_trace_reply`);
 - ``exports/plugins/<tool>/``: a copy of the layers tool plugins left on the
   sections, with a manifest each (:func:`langslice.job.plugin_store.export_layers`),
   only when a section has layers.
 
 ``submit`` writes the stack's exports (:func:`export_stack`: the QuickNII
-and VisuAlign files, ``registration.json``, the plugin layers, and the trace
-replies on each section's working-copy grid), never the per-section maps.
+and VisuAlign files, ``registration.json`` and the plugin layers), never the
+per-section maps.
 :func:`section_maps` computes one section's maps in memory, writing nothing.
 
 Nothing in the state changes (no undo step). A job that persists nothing
@@ -43,7 +39,6 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from langslice.core.maps.section_maps import (
-    placed_sections,
     placement_problem,
     section_frame,
 )
@@ -58,7 +53,6 @@ if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionMaps
     from langslice.core.stack.section import Section
     from langslice.core.stack.stack import Stack
-    from langslice.core.stack.trace import BorderTrace
     from langslice.core.workspace import Workspace
     from langslice.job.exports.public_files import PlacedCells
     from langslice.job.job import Job
@@ -141,8 +135,6 @@ def export_maps(
             if not workspace.settings.cell_channels:
                 names.pop("cells")
             files += [(str(folder / name), kind) for kind, name in names.items()]
-            if _completed_trace(record) is not None:
-                files.append((str(formats.trace_reply_path(layout, record.id)), "trace_reply"))
             done.append(record.id)
             continue
         computed_from = section_inputs(state, record, deformation=True)
@@ -191,7 +183,6 @@ def export_maps(
         if fitted:
             circular.append({"id": record.id, "channels": fitted})
         files += [(str(path), kind) for path, kind in written]
-        files += _export_trace(job, workspace, state, record, maps.grid_size, full_resolution)
         done.append(record.id)
     exports_dir = layout.exports_dir
     if persist:
@@ -215,9 +206,7 @@ def export_maps(
 def export_stack(job: Job, workspace: Workspace) -> Exported:
     """Write the stack's exports and ``registration.json`` (no per-section
     maps; see the module text), under the job lock, from the stack as it
-    stands, and each placed section's completed trace reply on its working
-    copy's grid (``exports/traces/<name>.npz``, as :func:`export_maps`
-    writes it). A job that persists nothing writes nothing (``written``
+    stands. A job that persists nothing writes nothing (``written``
     False)."""
     from langslice.core.pictures.layers import atlas_facts
 
@@ -225,19 +214,7 @@ def export_stack(job: Job, workspace: Workspace) -> Exported:
     if not job.persist:
         return Exported(written=False)
     with job.writing():
-        state = copy.deepcopy(job.state)
-    files: list[tuple[str, str]] = []
-    for record in placed_sections(state):
-        if _completed_trace(record) is None:
-            continue
-        try:
-            size = section_frame(state, workspace, record).working_size
-        except (OSError, ValueError) as exc:
-            logger.warning("Could not export the trace reply of %s: %s", record.id, exc)
-            continue
-        files += _export_trace(job, workspace, state, record, (int(size[0]), int(size[1])), False)
-    with job.writing():
-        files += _write_exports(job, workspace, atlas_facts(workspace.atlas))
+        files = _write_exports(job, workspace, atlas_facts(workspace.atlas))
     return Exported(files=files, seconds=time.perf_counter() - started)
 
 
@@ -265,85 +242,6 @@ def section_maps(
     frame = section_frame(state, workspace, record)
     warp, _stored = applied_warp(job, state, record)
     return _section_maps(workspace, frame, warp, full_resolution)
-
-
-def _completed_trace(section: Section) -> BorderTrace | None:
-    """The section's trace record when its last ``trace_borders`` call holds a reply."""
-    held = section.border_trace
-    if held is None or held.status != "ok" or not held.artifact_dir:
-        return None
-    return held
-
-
-def _export_trace(
-    job: Job,
-    workspace: Workspace,
-    state: Stack,
-    record: Section,
-    grid_size: tuple[int, int],
-    full_resolution: bool,
-) -> list[tuple[str, str]]:
-    """Write the section's trace reply on its maps' grid
-    (``exports/traces/<name>.npz``,
-    :func:`langslice.job.exports.public_files.write_trace_reply`),
-    or remove the one an earlier export left when the section holds no
-    completed trace now. A reply whose files cannot be read is logged and
-    left out."""
-    import langslice
-    from langslice.core.fits.frame import correction_fingerprint
-    from langslice.core.fits.trace.trace import reply_on_grid
-    from langslice.core.maps.section_maps import render_sizes
-    from langslice.job.exports import public_files as formats
-
-    layout = job.layout
-    path = formats.trace_reply_path(layout, record.id)
-    held = _completed_trace(record)
-    if held is None:
-        if path.exists():
-            path.unlink()
-        return []
-    artifact_dir = held.artifact_dir or ""
-    try:
-        file_size = render_sizes(workspace, record.id).file_size
-        borders, reply, grid_from_canvas = reply_on_grid(
-            layout.resolve(artifact_dir), file_size, grid_size
-        )
-        current = held.geometry_fingerprint == correction_fingerprint(state, workspace, record.id)
-    except (OSError, ValueError, KeyError) as exc:
-        logger.warning("Could not export the trace reply of %s: %s", record.id, exc)
-        return []
-    info = {
-        "section": record.id,
-        "grid_size": [int(grid_size[0]), int(grid_size[1])],
-        "full_resolution": bool(full_resolution),
-        "frame": "the image file as stored (no rotation or flip applied), resized to "
-        "grid_size; the grid of the section's maps",
-        "grid_from_canvas": grid_from_canvas.tolist(),
-        "artifact_dir": artifact_dir,
-        "attempt": held.attempt,
-        "provider": held.provider,
-        "model": held.model,
-        "prompt_edited": bool(held.prompt_edited),
-        **({"profile": held.profile, "untested": True} if held.untested else {}),
-        **{
-            key: list(value)
-            for key, value in (("include", held.include), ("exclude", held.exclude))
-            if value
-        },
-        "placement_current": bool(current),
-        "written_by": f"LangSlice {langslice.__version__}",
-    }
-    with job.writing():
-        now = job.state.by_id(record.id)
-        trace_now = None if now is None else now.border_trace
-        if trace_now is None or trace_now.artifact_dir != artifact_dir:
-            return []
-        try:
-            written = formats.write_trace_reply(layout, record.id, borders, reply, info)
-        except OSError:
-            logger.warning("Could not write the trace reply of %s", record.id, exc_info=True)
-            return []
-    return [(str(written), "trace_reply")]
 
 
 def placed_cells(

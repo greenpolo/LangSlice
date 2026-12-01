@@ -15,7 +15,7 @@ The valid names are derived from this table (:func:`valid_names`).
 it when it is made. The text a tool appears in is built for the job's tools
 (:class:`langslice.job.settings.tools_on.ToolsOn`).
 
-The in-tree engines' tools (DeepSlice, Brainways, STalign, SPOmiAlign,
+The in-tree engines' tools (DeepSlice, STalign, SPOmiAlign,
 emlddmm) are rows of this table like every other, and the one place their
 declaration is written: ``engine`` names the engine that holds the tool's
 handler, ``tasks`` the tasks it serves (from which ``when`` is made),
@@ -121,7 +121,6 @@ class ToolDef:
     when: Callable[[Any], bool] = _always
     long: bool = False
     scripting: bool = False
-    image_model: bool = False
     host_tool: bool = False
     essential: bool = False
     needs: tuple[tuple[str, ...], ...] = ()
@@ -165,7 +164,6 @@ TASK_WRITERS: dict[str, tuple[str, ...]] = {
     "nonlinear": (
         "fireants_syn",
         "landmark_triangulation",
-        "trace_borders",
         "stalign_lddmm",
         "spomialign",
         "emlddmm_stack",
@@ -174,7 +172,6 @@ TASK_WRITERS: dict[str, tuple[str, ...]] = {
 
 _ENGINES = "langslice.engines."
 DEEPSLICE = _ENGINES + "deepslice.plugin:tools"
-BRAINWAYS = _ENGINES + "brainways.plugin:tools"
 STALIGN = _ENGINES + "stalign.plugin:tools"
 SPOMIALIGN = _ENGINES + "spomialign.plugin:tools"
 EMLDDMM = _ENGINES + "emlddmm.plugin:tools"
@@ -246,16 +243,6 @@ TOOLS: dict[str, ToolDef] = {
             needs=(("set_landmarks",),),
             writes=("deformation",),
         ),
-        ToolDef(
-            "trace_borders",
-            "write",
-            "Nonlinear",
-            long=True,
-            image_model=True,
-            when=lambda spec: spec.has("nonlinear") and spec.nonlinear.uses_image_model,
-            writes=("deformation",),
-            default_off=True,
-        ),
         ToolDef("note", "write", "Common"),
         ToolDef("undo", "write", "Common", essential=True),
         ToolDef("redo", "write", "Common"),
@@ -277,18 +264,6 @@ TOOLS: dict[str, ToolDef] = {
             writes=("position", "angles", "affine"),
             default_off=True,
             atlases=("allen_mouse_*um", "ccfv3augmented_mouse_25um"),
-            planes=("coronal",),
-            long=True,
-        ),
-        _engine_tool(
-            "brainways_ap",
-            "write",
-            "Positioning",
-            ("position",),
-            BRAINWAYS,
-            writes=("position",),
-            default_off=True,
-            atlases=("whs_sd_rat_39um",),
             planes=("coronal",),
             long=True,
         ),
@@ -498,12 +473,11 @@ def check_names(names: list[Any], spec: Any = None) -> str | None:
     return None
 
 
-def refusal(spec: Any, *, image_model: bool = True) -> str | None:
+def refusal(spec: Any) -> str | None:
     """One line saying why *spec*'s disabled list cannot work, or None when
     it can. The checks, in order: the names; every
-    task that is on keeps a tool that writes its answer (without those that
-    call the image model when *image_model* is False: a door that cannot
-    reach it); a tool that is on keeps what it needs."""
+    task that is on keeps a tool that writes its answer; a tool that is on
+    keeps what it needs."""
     disabled = spec.disabled
     if not disabled:
         return None
@@ -512,10 +486,7 @@ def refusal(spec: Any, *, image_model: bool = True) -> str | None:
         return reason
     for task in spec.active_tasks:
         writers = TASK_WRITERS.get(task, ())
-        if writers and not any(
-            TOOLS[name].is_on(spec) and (image_model or not TOOLS[name].image_model)
-            for name in writers
-        ):
+        if writers and not any(TOOLS[name].is_on(spec) for name in writers):
             return (
                 f"disabled: the {task} task is on and every tool that writes its answer "
                 f"({', '.join(writers)}) is off here; keep one of them on or leave the "

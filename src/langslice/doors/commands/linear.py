@@ -13,10 +13,9 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from langslice.core.stack.section import INITIAL
-from langslice.doors import credentials
 from langslice.doors.commands.flags import add_flags, load_json_arg, values_from_args
 from langslice.doors.commands.job.background import DETACHED
-from langslice.job.settings.defaults import choose_provider, default_tasks
+from langslice.job.settings.defaults import default_tasks
 
 if TYPE_CHECKING:
     from langslice.job.settings.spec import JobSpec
@@ -120,7 +119,7 @@ def build_job_spec(
 def spec_from_args(args: argparse.Namespace, image_folder: str) -> JobSpec:
     """The spec the flags give, ``--registration`` not yet imported (its
     clashes with other flags refused). A setting no flag gives is the spec's
-    default; the tasks and the image provider are those of
+    default; the tasks are those of
     :mod:`langslice.job.settings.defaults`."""
     from langslice.job.settings.spec import JobSpec
 
@@ -142,12 +141,6 @@ def spec_from_args(args: argparse.Namespace, image_folder: str) -> JobSpec:
     inputs: dict[str, Any] = values.get("inputs", {})
     if "tasks" not in values:
         values["tasks"] = default_tasks(image_folder, inputs, registration=bool(registration))
-    nonlinear: dict[str, Any] = values.setdefault("nonlinear", {})
-    nonlinear["provider"] = choose_provider(
-        getattr(args, "nonlinear_provider", None),
-        enabled=values.get("enabled", []),
-        saved=credentials.saved_image_provider,
-    )
     return JobSpec.from_dict(values)
 
 
