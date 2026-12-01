@@ -58,6 +58,12 @@ with other settings.
   registration by those. The outer outline is the easy part: a fit can pull it
   onto the tissue edge while the inner borders move away from their tissue,
   and a fit that pushes the outline off the tissue is wrong too.
+- Judge every visually distinct structure the section shows, spread across
+  it, not the one or two you know best. A white-matter band that stands out
+  in the stain, a ventricle, a dark nucleus: each one is a check the fit has
+  to pass. In one run the hippocampus and striatum sat right while a plainly
+  visible white-matter strip lay off its outline on every section, because
+  only those two were ever checked; a wrong cutting angle hid behind them.
 - To compare two registrations of a section, draw them side by side with
   `look(registrations={...})` and keep the better with `restore_registration`.
 

@@ -113,7 +113,9 @@ def position_sections(
     that order. Either part may be left out; nothing written commits nothing.
 
     Refused, nothing written: ``BAD_ARGUMENT`` (an entry that is not an id with a
-    finite number, angles that are not two finite numbers, nothing asked), and
+    finite number, angles that are not two finite numbers, nothing asked, angles
+    asked together with the positions of only some sections: they would move
+    every section, which a call naming a few does not mean), and
     ``FROZEN`` (a section named has its position frozen, or the angles are
     asked while any section has its cutting angles frozen: the angles are one
     plane for the whole stack; a task that is off freezes what it supplies, the
@@ -161,6 +163,20 @@ def position_sections(
             raise Refused(RefusalCode.BAD_ARGUMENT, message="cutting angles must be finite")
     if not pairs and angles is None:
         raise Refused(RefusalCode.BAD_ARGUMENT, message="give sections or cutting_angles")
+    if angles is not None and pairs and len(pairs) < len(job.state.slices):
+        raise Refused(
+            RefusalCode.BAD_ARGUMENT,
+            message=(
+                f"cutting_angles tilt the plane of all {len(job.state.slices)} sections, not "
+                f"only the {len(pairs)} named here: write them in a call of their own, or with "
+                "every section's position."
+                + job.spec.tools_on.say(
+                    "grep_atlas_view",
+                    " To try a tilt on one section, draw the atlas at those angles with "
+                    "grep_atlas_view, which writes nothing.",
+                )
+            ),
+        )
     if pairs:
         named = [
             record.id for ref, _value in pairs if (record := job.state.resolve(ref)) is not None
@@ -278,6 +294,7 @@ def _positioned_reply(done: SectionsPositioned, unknown: Refused | None) -> dict
         result["cutting_angles_written"] = {
             f"{name}_deg": round(float(value), 3) for name, value in done.cutting_angles.items()
         }
+        result["cutting_angles_apply_to"] = f"all {len(done.order)} sections"
     if done.clamped:
         result["clamped"] = [
             {
