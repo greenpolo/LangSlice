@@ -9,6 +9,7 @@ from __future__ import annotations
 from langslice.job.settings.tools_on import ToolsOn
 from langslice.tools.arguments import LandmarkPair
 from langslice.tools.descriptions.description import (
+    PICTURE_SIZE,
     REQUIRED,
     Argument,
     Distance,
@@ -121,6 +122,7 @@ Show one contextual side-by-side crop for each added/edited pair:
 atlas TEMPLATE and section PREPROCESSED. False shows no pictures.""",
             offered=Offered.VIEW_CHOSEN,
         ),
+        "resolution": PICTURE_SIZE,
     },
     returns="""\
 The changed and deleted IDs; for each pair given an atlas endpoint, the
@@ -169,14 +171,7 @@ application change nothing until this runs again.""",
             "Show the resulting registration under atlas borders.",
             offered=Offered.VIEW_CHOSEN,
         ),
-        "resolution": Argument(
-            int,
-            0,
-            """\
-The long edge of the picture in pixels, as for look; 0 is
-the default size.""",
-            offered=Offered.SIZE_CHOSEN,
-        ),
+        "resolution": PICTURE_SIZE,
     },
     returns="""\
 Landmark count, `built_from` (the pair IDs the warp was made of),

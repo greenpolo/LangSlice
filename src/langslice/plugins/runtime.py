@@ -41,7 +41,7 @@ from langslice.job.job import Job
 from langslice.job.settings.tool_table import ENGINES
 from langslice.plugins.caller import Caller
 from langslice.plugins.context import ToolContext
-from langslice.tools.descriptions.description import DescriptionFacts
+from langslice.tools.descriptions.description import PICTURE_SIZE_NAME, DescriptionFacts
 from langslice.tools.descriptions.render import (
     arguments_schema,
     context_parameter,
@@ -119,8 +119,12 @@ def body(run: Run, tool: ToolSpec, facts: DescriptionFacts) -> Callable[..., Any
     """The body of *tool* for *run*: takes the arguments its declaration in
     the run of *facts* has, by name."""
 
+    takes_size = PICTURE_SIZE_NAME in inspect.signature(tool.handler).parameters
+
     def answer(**arguments: Any) -> Any:
         tool_context = arguments.pop("tool_context", None)
+        if not takes_size:
+            arguments.pop(PICTURE_SIZE_NAME, None)
         _check_limit(tool, arguments)
         call_id = getattr(tool_context, "function_call_id", None) or uuid.uuid4().hex[:8]
         context = ToolContext(run, Caller.of_tool(tool), str(call_id))

@@ -15,6 +15,7 @@ from langslice.core.fits.landmarks import (
 )
 from langslice.core.pictures import look
 from langslice.core.pictures.drawn import note
+from langslice.core.pictures.sizes import picture_edge
 from langslice.core.stack.landmarks import Pair
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
@@ -40,7 +41,7 @@ def pair_picture(
             sections=(record.id,),
             images=("preprocessed",) if role == "section" else (),
             atlas_layers=("template", "borders") if role == "atlas" else ("template",),
-            long_edge=512,
+            long_edge=picture_edge(ws),
         )
         whole = look.look(ws, state, request, store=store)[0]
         panel = whole.recipe["endpoint_panels"][0]

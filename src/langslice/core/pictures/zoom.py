@@ -160,6 +160,14 @@ def redrawers(extra: Mapping[str, Redrawer] | None = None) -> dict[str, Redrawer
 STALE_NOTE = "drawn as the stack was then; it has changed since"
 
 
+def _sized(recipe: dict[str, Any], size: int | None) -> dict[str, Any]:
+    """Return *recipe* asking for pictures *size* on the long edge (None: as it is)."""
+    args = recipe.get("args")
+    if not size or not isinstance(args, dict) or "long_edge" not in args:
+        return recipe
+    return {**recipe, "args": {**args, "long_edge": int(size)}}
+
+
 def redraw(
     recipe: dict[str, Any] | None,
     box: Sequence[float],
@@ -169,10 +177,14 @@ def redraw(
     store: RecordStore | None = None,
     picture: Image.Image | bytes | str | Path | None = None,
     long_edge: int | None = None,
+    size: int | None = None,
     region: str = "",
     extra: Mapping[str, Redrawer] | None = None,
 ) -> Zoomed:
     """*box* of the picture *recipe* describes, drawn again.
+
+    *size* is the long edge the caller chose for the new picture (None: as
+    large as the picture the box was read on).
 
     With a recipe a renderer knows (``look``'s, or one of *extra*, renderer
     name -> :data:`Redrawer`) and the stack *state*,
@@ -215,7 +227,9 @@ def redraw(
             inner = box_fractions(box, _shown(recipe, None))
             window = compose((recipe.get("args") or {}).get("zoom") or (), inner)
         try:
-            drawn = known[renderer](recipe, window, workspace, state, store, long_edge)
+            drawn = known[renderer](
+                _sized(recipe, size), window, workspace, state, store, long_edge or size
+            )
         except looks.SectionGone as exc:
             if region or source is None:
                 raise
@@ -223,7 +237,7 @@ def redraw(
                 None,
                 box,
                 source,
-                long_edge or picture_edge(workspace),
+                long_edge or size or picture_edge(workspace),
                 stale=True,
                 note_text=exc.message,
             )
@@ -258,7 +272,7 @@ def redraw(
         recipe,
         box,
         source,
-        long_edge or picture_edge(workspace),
+        long_edge or size or picture_edge(workspace),
         stale=bool(
             recipe and state and recipe.get("state") and looks.changed_since(state, recipe["state"])
         ),

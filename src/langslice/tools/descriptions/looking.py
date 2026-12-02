@@ -14,6 +14,7 @@ from langslice.core.sections.cells import DENSITY
 from langslice.job.settings.tools_on import ToolsOn
 from langslice.tools.arguments import CuttingAngles, PicturePoint
 from langslice.tools.descriptions.description import (
+    PICTURE_SIZE,
     REQUIRED,
     Argument,
     Offered,
@@ -77,7 +78,8 @@ def _zoom_numbers(on: ToolsOn) -> str:
         " and\nof a set_landmarks endpoint, on the zoom or on the whole picture alike",
     )
     return f"""\
-The new picture is as large as the earlier one. In a picture of a
+The new picture is as large as the earlier one, or the size you
+give. In a picture of a
 section or of a section with the atlas on it, the section is read again
 from its original image file at the file's own resolution, only inside
 the box, and drawn with the same section image and atlas
@@ -257,15 +259,7 @@ section in "overlay".""",
 "applied" draws each section with its deformation, "none" with
 its linear placement only.""",
         ),
-        "resolution": Argument(
-            int,
-            0,
-            """\
-The long edge of each picture in pixels; 0 is the
-default size. A section picture is never drawn larger than its
-source, an atlas plane at most four times larger.""",
-            offered=Offered.SIZE_CHOSEN,
-        ),
+        "resolution": PICTURE_SIZE,
         "layers": Argument(
             list[str],
             [],
@@ -366,6 +360,7 @@ and draws only its border, preserving the saved registration
 and section image. An absent region is reported. Leave box
 empty when using region.""",
         ),
+        "resolution": PICTURE_SIZE,
     },
     returns="""\
 One picture with its number, caption, `covers` [x0, y0, x1, y1] (the
@@ -525,6 +520,7 @@ everywhere); the other arguments are then ignored.""",
             "True returns the pictures described below; false returns none.",
             offered=Offered.VIEW_CHOSEN,
         ),
+        "resolution": PICTURE_SIZE,
     },
     returns="""\
 The recipe now in force and the section images there are, and \
@@ -613,6 +609,7 @@ atlas planes at these cutting angles instead of the stack's, to compare
 a section with planes at other angles before writing any; either left
 out keeps the stack's. Writes nothing.""",
         ),
+        "resolution": PICTURE_SIZE,
     },
     returns="""\
 ${pictures}, and per position

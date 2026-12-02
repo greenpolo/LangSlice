@@ -11,6 +11,7 @@ from typing import Literal
 from langslice.core.fits.deformable.settings import DEFAULT_NEIGHBOURHOOD_UM
 from langslice.job.settings.tools_on import ToolsOn
 from langslice.tools.descriptions.description import (
+    PICTURE_SIZE,
     REQUIRED,
     Argument,
     Distance,
@@ -152,6 +153,7 @@ images, as a second term of equal weight.""",
             "True returns the picture described below; false returns none.",
             offered=Offered.VIEW_CHOSEN,
         ),
+        "resolution": PICTURE_SIZE,
     },
     returns="""\
 Per section the transform (rotation_deg, scale_x,
@@ -263,6 +265,7 @@ takes; finer is slower.""",
             "True returns the picture described below; false returns none.",
             offered=Offered.VIEW_CHOSEN,
         ),
+        "resolution": PICTURE_SIZE,
     },
     returns=_syn_returns,
     slots={

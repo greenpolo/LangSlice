@@ -52,6 +52,8 @@ from langslice.tools.descriptions import (
 )
 from langslice.tools.descriptions.description import (
     CLI_DOOR,
+    PICTURE_SIZE,
+    PICTURE_SIZE_NAME,
     Argument,
     DescriptionFacts,
     Distance,
@@ -260,16 +262,77 @@ def _plugin(name: str, facts: DescriptionFacts) -> Declaration:
             doc = f"{first}\n{_indented(rest, DOC_INDENT - STUB_INDENT)}"
         _, _, below = inspect.cleandoc(stub.__doc__ or "").partition("\n")
     annotations = dict(inspect.get_annotations(stub, eval_str=True))
-    annotations["return"] = RETURNS
     signature = inspect.signature(stub, eval_str=True)
+    below = below.strip()
+    if _sizes_its_pictures(signature, facts):
+        declared = list(signature.parameters.values())
+        keyword_only = any(entry.kind is inspect.Parameter.KEYWORD_ONLY for entry in declared)
+        size = inspect.Parameter(
+            PICTURE_SIZE_NAME,
+            inspect.Parameter.KEYWORD_ONLY
+            if keyword_only
+            else inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            default=PICTURE_SIZE.default,
+            annotation=PICTURE_SIZE.annotation,
+        )
+        signature = signature.replace(parameters=[*declared, size])
+        annotations[PICTURE_SIZE_NAME] = PICTURE_SIZE.annotation
+        text = str(PICTURE_SIZE.text)
+        doc = _with_argument(doc, PICTURE_SIZE_NAME, text, DOC_INDENT + ENTRY_INDENT)
+        below = _with_argument(below, PICTURE_SIZE_NAME, text, ENTRY_INDENT)
+    annotations["return"] = RETURNS
     return Declaration(
         name,
         doc,
-        below.strip(),
+        below,
         argument_texts(doc),
         signature.replace(return_annotation=RETURNS),
         annotations,
     )
+
+
+def _sizes_its_pictures(signature: inspect.Signature, facts: DescriptionFacts) -> bool:
+    """Tell whether a plugin tool takes the picture size in a run of ``facts``.
+
+    A plugin tool that can answer with pictures says so with a ``view``
+    argument; where the run lets the agent size its pictures, such a tool
+    takes ``resolution`` too, unless its stub already declares one.
+    """
+    return (
+        is_offered(PICTURE_SIZE, facts)
+        and "view" in signature.parameters
+        and PICTURE_SIZE_NAME not in signature.parameters
+    )
+
+
+def _with_argument(text: str, name: str, entry: str, indent: int) -> str:
+    """Return ``text`` with one more entry at the end of its ``Args`` block.
+
+    Parameters
+    ----------
+    text
+        A description whose ``Args`` entries start ``indent`` spaces in.
+    name, entry
+        The argument and its text.
+    indent
+        The entries' indentation.
+
+    Returns
+    -------
+    str
+        The description with the entry added; unchanged without an ``Args`` block.
+    """
+    lines = text.split("\n")
+    pad = " " * indent
+    heads = [i for i, line in enumerate(lines) if line.strip() == "Args:"]
+    if not heads:
+        return text
+    end = heads[0] + 1
+    while end < len(lines) and lines[end].startswith(pad):
+        end += 1
+    first, *rest = entry.split("\n")
+    added = [f"{pad}{name}: {first}", *(f"{pad}{' ' * ENTRY_INDENT}{line}" for line in rest)]
+    return "\n".join([*lines[:end], *added, *lines[end:]])
 
 
 def argument_texts(doc: str) -> dict[str, str]:
@@ -388,7 +451,10 @@ def declare(
     The returned function carries the declaration's name, description and
     signature (what ADK and FastMCP read); a call binds its arguments to that
     signature, fills the declared defaults and hands every argument to
-    ``body`` by name. A parameter of ``body`` that is not declared (a
+    ``body`` by name. The picture size (``resolution``) is the pipeline's:
+    a body that does not take it is not handed it, and the pictures it draws
+    take the size all the same (``_size_pictures``). A parameter of ``body``
+    that is not declared (a
     door-only one, or one the run does not offer) keeps ``body``'s default,
     except ADK's ``tool_context``, which is added to the signature so ADK
     passes it.
@@ -414,7 +480,8 @@ def declare(
     """
     declared = declaration(name, facts)
     taken = inspect.signature(body).parameters
-    missing = [arg for arg in declared.signature.parameters if arg not in taken]
+    held = {PICTURE_SIZE_NAME} - set(taken)
+    missing = [arg for arg in declared.signature.parameters if arg not in taken and arg not in held]
     if missing:
         raise TypeError(f"{name}: the tool body takes no {', '.join(missing)}")
     signature = declared.signature
@@ -435,7 +502,7 @@ def declare(
     def tool(*args: Any, **kwargs: Any) -> Any:
         bound = signature.bind(*args, **kwargs)
         bound.apply_defaults()
-        return body(**bound.arguments)
+        return body(**{arg: value for arg, value in bound.arguments.items() if arg not in held})
 
     tool.__name__ = tool.__qualname__ = name
     tool.__doc__ = declared.doc

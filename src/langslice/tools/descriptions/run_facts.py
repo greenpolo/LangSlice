@@ -192,7 +192,8 @@ SPARSE_SIGNAL = (
 ATLAS_IMAGES = "- Atlas images: {images}."
 DEFAULT_NISSL = " The fits' default `{nissl}` is `{image}` on this atlas."
 PICTURE_SIZE = (
-    "- Picture size is yours to choose: look's resolution runs from {low} to {high} pixels."
+    "- Picture size is yours to choose: `resolution`, on the tools that take it, "
+    "runs from {low} to {high} pixels."
 )
 ATLAS_DESCRIBED = "- The atlas as BrainGlobe describes it: {description}"
 BORROWED = (

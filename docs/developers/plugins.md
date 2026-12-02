@@ -80,6 +80,11 @@ another version is refused.
 | `atlases` | Shell-style patterns for the job's atlas name (`("allen_mouse_*um", "ccfv3augmented_mouse_25um")`); the tool is offered on a job whose atlas matches one. Empty: every atlas |
 | `planes` | The section planes it is offered on (`("coronal",)`); empty: every plane |
 
+A tool whose stub has a `view` argument also takes `resolution` in a job whose
+`image_resolution` is `auto`: LangSlice adds the argument and its text to the
+declaration and holds the size for the call, so the pictures `ctx.pictures`
+draws take it. The handler is not handed it unless it names `resolution` itself.
+
 A tool whose `atlases` or `planes` do not fit the job is absent, as a disabled
 tool is: it is not declared or listed, and every sentence
 that names it in the other tools' descriptions (built from the job's

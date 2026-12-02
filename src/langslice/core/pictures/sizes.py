@@ -6,7 +6,10 @@ The working frame fits are computed on is
 
 from __future__ import annotations
 
+import contextlib
+import contextvars
 import math
+from collections.abc import Iterator
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -47,13 +50,37 @@ def opening_edge(ctx: Workspace) -> int:
     return PICTURE_EDGES[resolution_level(ctx)][0]
 
 
+_ASKED_EDGE: contextvars.ContextVar[int | None] = contextvars.ContextVar(
+    "langslice_asked_picture_edge", default=None
+)
+
+
+@contextlib.contextmanager
+def asked_edge(edge: int | None) -> Iterator[None]:
+    """Hold the long edge one call asked for while the call draws its pictures.
+
+    Every picture :func:`picture_edge` sizes inside the block takes *edge*,
+    whichever tool draws it; None holds nothing. *edge* must already be
+    clamped (:func:`clamp_resolution`).
+    """
+    token = _ASKED_EDGE.set(edge)
+    try:
+        yield
+    finally:
+        _ASKED_EDGE.reset(token)
+
+
 def picture_edge(ctx: Workspace, requested: int | None = None) -> int:
-    """Long edge of each later picture: the level's, or *requested* at "auto".
+    """Long edge of each later picture: the one the call asked for
+    (:func:`asked_edge`), else the level's, or *requested* at "auto".
 
     *requested* must already be clamped (:data:`MIN_RESOLUTION` up to the
     driver model's maximum; :func:`clamp_resolution` does it); every level but
     "auto" ignores it.
     """
+    held = _ASKED_EDGE.get()
+    if held:
+        return int(held)
     level = resolution_level(ctx)
     if level == AUTO_RESOLUTION and requested:
         return int(requested)

@@ -56,6 +56,11 @@ order.
     tool runs) and stray keys inside typed-dict arguments.
 ``_opening_gate`` (writes)
     Before: a write refused while an opening page is unread (MCP).
+``_size_pictures``
+    The picture size the call asked for (``resolution``, where the run
+    offers it) held while the body runs, so every picture the call draws
+    takes it, whichever tool draws it; a size outside the allowed range is
+    clamped and the reply says so under ``resolution_note``.
 
 Tools report data: no advice, no interpretation, no strategy in any reply.
 Their pictures are plain PIL images under ``TOOL_MEDIA_PARTS_KEY``; each
@@ -78,6 +83,7 @@ from PIL import Image
 
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.opening import DEFAULT_IMAGE_LIMIT
+from langslice.core.pictures.sizes import AUTO_RESOLUTION, asked_edge, clamp_resolution
 from langslice.core.refusal import (
     FAILED_STATUSES,
     RefusalCode,
@@ -89,7 +95,7 @@ from langslice.job.job import Job
 from langslice.job.pictures import PICTURE_FILE, captured
 from langslice.tools.arguments import argument_refusal
 from langslice.tools.catalog import Verb
-from langslice.tools.descriptions.description import DescriptionFacts
+from langslice.tools.descriptions.description import PICTURE_SIZE_NAME, DescriptionFacts
 from langslice.tools.descriptions.render import declare
 from langslice.tools.events import (
     LiveCallback,
@@ -412,6 +418,29 @@ class Step:
     writes_only: bool = False
 
 
+@contextlib.contextmanager
+def _size_pictures(call: ToolCall) -> Generator[None]:
+    """Hold the picture size the call asked for while its body draws."""
+    run = call.box.run
+    try:
+        asked = call.bound().arguments.get(PICTURE_SIZE_NAME)
+    except TypeError:
+        asked = call.kwargs.get(PICTURE_SIZE_NAME)
+    if run is None or run.level != AUTO_RESOLUTION or not asked:
+        yield
+        return
+    try:
+        edge, note = clamp_resolution(cast("float | str", asked), call.box.max_view_edge)
+    except (TypeError, ValueError):
+        raise Refused(RefusalCode.BAD_ARGUMENT, "resolution is a whole number of pixels.") from None
+    with asked_edge(edge):
+        yield
+    reply = call.reply
+    if note and isinstance(reply, dict):
+        fields = cast("dict[str, object]", reply)
+        fields.setdefault("resolution_note", note)
+
+
 TOOL_STEPS: tuple[Step, ...] = (
     Step(_answer_crashes),
     Step(_answer_busy),
@@ -424,6 +453,7 @@ TOOL_STEPS: tuple[Step, ...] = (
     Step(_answer_refusals),
     Step(_strict_arguments),
     Step(_opening_gate, writes_only=True),
+    Step(_size_pictures),
 )
 
 

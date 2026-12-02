@@ -166,9 +166,18 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
   later tool names a picture by its number, and points on it by `x`, `y`
   pixels from its top-left corner. Picture size changes what is shown, never
   a fit or a stored transform. Image files are never modified. Where the
-  agent chooses the picture size, `resolution` applies to every mode: a
-  section is never drawn past its source pixels, an atlas plane at most four
-  times past its voxels. The footer of a picture drawn at other than canvas
+  agent chooses the picture size (the job's
+  [`image_resolution`](settings.md#pictures) is `auto`), every tool that can
+  answer with a picture takes the same optional `resolution`, the long edge
+  in pixels (0, the default, is the job's size): `look`, `zoom`,
+  `grep_atlas_view`, `mark_damage`, `landmark_triangulation`, every tool
+  with a `view` argument, and a tool plugin's tool whose stub has `view`. It
+  is held for the call, so every picture the call draws takes it; a size
+  outside 128 px to the model's largest image is clamped and the reply says
+  so under `resolution_note`. A picture made of two panels (`mark_damage`,
+  `set_landmarks`) draws each panel at that size. `resolution` applies to
+  every mode: a section is never drawn past its source pixels, an atlas
+  plane at most four times past its voxels. The footer of a picture drawn at other than canvas
   pixels gives both scales: `canvas` (micrometres per canvas pixel) and
   `view` (micrometres per picture pixel, the number the caption calls
   um/px).
@@ -299,7 +308,7 @@ the sheets with their tiles and `tiled` the pictures they tile.
 ### `zoom`
 
 Draws a pixel box, or one atlas region, of an earlier picture again at the
-size of the picture. Writes nothing. A section or overlay picture is read
+size of the picture, or at `resolution`. Writes nothing. A section or overlay picture is read
 again from the original image file, at the file's own resolution. A
 positioning picture is drawn from the working copies (the file reduced to at
 most 3072 pixels). Every zoom carries a dashed green grid labelled with the
@@ -311,6 +320,7 @@ coordinates of a further zoom and of a landmark endpoint.
 | `box` | none | `[x0, y0, x1, y1]` pixels of the picture. |
 | `picture` | 0 (newest picture that is not a zoom) | The picture's number. |
 | `region` | none | One atlas region on an overlay: crops to it with a small margin and draws only its border. Give `box` or `region`, not both. |
+| `resolution` | 0 (the picture's size) | Long edge in pixels. Offered only when the job's [`image_resolution`](settings.md#pictures) is `auto`. |
 
 A zoom of a picture whose sections have changed since draws them as they
 were and says `stale`.
