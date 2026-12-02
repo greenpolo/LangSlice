@@ -25,66 +25,64 @@ LangSlice registers a stack of histology sections to a
 
 | You use | LangSlice runs in | Plan |
 |---|---|---|
-| Claude | **Claude Code**, the Code tab of the [Claude desktop app](https://claude.com/download) | A paid Claude plan |
-| Gemini | **[Antigravity](https://antigravity.google)** | The free tier works |
-| ChatGPT | **Codex**, in the [ChatGPT desktop app](https://chatgpt.com/download) | The free plan works |
+| Claude | [Claude desktop app](https://claude.com/download) or Claude Code | A paid Claude plan |
+| Gemini | [Antigravity desktop app](https://antigravity.google) or Antigravity CLI | The free tier works |
+| ChatGPT | [ChatGPT desktop app](https://chatgpt.com/download) or Codex CLI | The free plan works |
 
-You ask the app's agent to register a brain. It inspects the anatomy with
-LangSlice's tools on your computer, sets positions and cutting angles, aligns
-sections in-plane, and optionally fits SyN deformations. It chooses regions
-and settings. The app's own account runs the model: LangSlice needs no API key
-and no sign-in of its own.
-
-Source images stay unchanged. Work is checkpointed and undoable, with
-coordinate and label maps, cell tables placed in the atlas, `registration.json`,
-and QuickNII, VisuAlign, ABBA and DMC-BrainMap exports. Coronal sections of the Allen mouse atlas are the most tested case.
+Coronal sections of the Allen mouse atlas are the most tested case.
 
 ## Install
 
-**1. Install LangSlice.** In a terminal with conda ([Miniforge](https://conda-forge.org/download/)):
+### Option 1: Tell your agent to install it (recommended)
+
+Open your app (the **Code** tab in the Claude desktop app, **Codex** in the
+ChatGPT desktop app, or a new conversation in Antigravity) and send:
+
+```text
+I want to install LangSlice. Read this and follow the steps: https://raw.githubusercontent.com/greenpolo/LangSlice/main/docs/agents/install.md
+```
+
+On Windows, the Claude desktop app's **Code** tab needs
+[Git for Windows](https://git-scm.com/downloads/win) first.
+
+### Option 2: Install it yourself
+
+**1. Create the conda environment.** Install
+[Miniforge](https://conda-forge.org/download/) if you do not have conda.
+Download LangSlice (`git clone https://github.com/greenpolo/LangSlice.git`, or
+download and unzip
+[the source archive](https://github.com/greenpolo/LangSlice/archive/refs/heads/main.zip))
+into a folder you keep. Open a terminal in that folder (on Windows, **Miniforge
+Prompt**) and run:
 
 ```bash
-conda create -n langslice python=3.11 -y
-conda activate langslice
-pip install langslice
+conda env create -f environment.yml
 ```
+
+On Windows with an NVIDIA GPU, install PyTorch's CUDA build as the
+[installation guide](https://langslice.readthedocs.io/en/latest/getting-started/install.html)
+shows.
 
 **2. Add the LangSlice plugin to your app.** The
 [installation guide](https://langslice.readthedocs.io/en/latest/getting-started/install.html#connect-your-ai-app)
-shows where to click in each app, with screenshots. If you also have your
-app's command-line tool, these lines do the same:
+shows where to click in each desktop app, with screenshots. If you also
+installed your app's command-line tool (`claude`, `agy` or `codex`), run:
 
 ```bash
 # Claude Code
 claude plugin marketplace add greenpolo/LangSlice
 claude plugin install langslice@langslice
 
-# Antigravity
+# Antigravity CLI
 agy plugin install https://github.com/greenpolo/LangSlice/tree/main/connectors/antigravity
 
-# Codex
+# Codex CLI
 codex plugin marketplace add greenpolo/LangSlice
 codex plugin add langslice@langslice
 ```
 
 **3. Finish in the app.** In a new conversation, send **Set up LangSlice.**,
 allow the changes it asks for, then quit the app and open it again.
-
-Or let your app do all of it. Send it this:
-
-```text
-I want to install LangSlice. Read this and follow the steps: https://raw.githubusercontent.com/greenpolo/LangSlice/main/docs/agents/install.md
-```
-
-From the source instead: download and extract it, open a terminal in the
-folder with `environment.yml`, and run `conda env create -f environment.yml`.
-On Windows, run the commands in Miniforge Prompt. Python 3.11 is required.
-Atlases are downloaded by BrainGlobe on first use into the user's
-`.brainglobe` folder. The environment includes the deformable engine
-(FireANTs on torch) and the MCP server. On Windows with an NVIDIA GPU, install
-PyTorch's CUDA build as the
-[installation guide](https://langslice.readthedocs.io/en/latest/getting-started/install.html)
-shows.
 
 ## Register a brain
 

@@ -11,6 +11,11 @@ remove anything. Several steps download from the internet and write outside
 your workspace: ask for approval when your sandbox refuses. Tell the user what
 each long step is doing; the install downloads several gigabytes.
 
+Never put Miniforge, the conda environment or the LangSlice source inside your
+workspace, a scratchpad, a sandbox or the app's own folders (such as `.codex`,
+`.claude` or `.gemini`). Use the user's own conda installation or standard
+per-user home folders, so the user can find and keep them.
+
 ## 1. Look for an existing install
 
 Run `langslice version` (find it first with `command -v langslice` on macOS and
@@ -37,10 +42,12 @@ often has not loaded conda, so when `conda --version` fails, look further:
 
 Use its full path wherever `conda` appears below.
 
-If there is none, ask the user where their conda is, if they have one, or
-whether you may install Miniforge, the free conda installer of the
-conda-forge community, into their home folder. It needs no administrator
-rights. With their yes:
+If there is none (even if the user has no Python installed), ask the user
+where their conda is, if they have one, or whether you may install Miniforge,
+the free conda installer of the conda-forge community, into their home folder
+(the standard per-user place). It needs no administrator rights. Never install
+Miniforge inside your workspace, a scratchpad, a sandbox or the app's own
+folders. With their yes:
 
 - macOS and Linux:
 
@@ -60,7 +67,8 @@ rights. With their yes:
 
   conda is then `%USERPROFILE%\miniforge3\Scripts\conda.exe`. Miniforge fails
   in a folder whose path holds spaces or non-ASCII letters: if the home
-  folder's does, ask the user for another folder.
+  folder's does, ask the user for another folder they keep (such as
+  `C:\miniforge3`, never inside your workspace or the app's folders).
 
 Delete the installer afterwards. Do not run `conda init`: LangSlice does not
 need it, and the setup skill of step 6 adds only LangSlice's own folder to
@@ -83,6 +91,11 @@ If `conda env list` already shows `langslice`, ask the user whether to update
 it (below) or to remove it (`conda env remove -n langslice -y`) and make it
 again.
 
+Create the environment by name (`-n langslice`) with the user's conda so it
+lives alongside their other conda environments. Never pass `-p` to put an
+environment inside your workspace, a scratchpad, a sandbox or the app's own
+folders.
+
 ```bash
 conda create -n langslice python=3.11 -y
 conda run -n langslice python -c "import sys; print(sys.executable)"
@@ -102,8 +115,10 @@ not above the CUDA version `nvidia-smi` shows:
 PY -m pip install torch --index-url https://download.pytorch.org/whl/cuXXX
 ```
 
-Then, on every system, install from the source (PyPI has no LangSlice release
-yet). Put it in a folder the user keeps, such as `~/LangSlice`:
+Then, on every system, install from source (LangSlice is not on PyPI). Put it
+in a permanent folder in the user's home folder, such as `~/LangSlice`
+(Windows `%USERPROFILE%\LangSlice`), or ask where they want it. Never put it
+inside your workspace, a scratchpad, a sandbox or the app's own folders. Run
 `git clone https://github.com/greenpolo/LangSlice.git`, or download and unzip
 <https://github.com/greenpolo/LangSlice/archive/refs/heads/main.zip>. Then:
 
@@ -115,9 +130,6 @@ It downloads several gigabytes, PyTorch among them, and can take half an
 hour: run it in the background or with your longest time limit, and check
 that it finished. It installs everything LangSlice has, the engines and
 the MCP server among them.
-
-Once a release is on PyPI, `PY -m pip install langslice` installs the same
-without the folder.
 
 ## 5. Check
 
@@ -133,16 +145,19 @@ The first prints `langslice 0.2.0` or a later version. The second prints the usa
 
 ## 6. Connect the app
 
-Install LangSlice's plugin in the app you run in:
+Install LangSlice's plugin in the app you run in. The terminal commands below
+work only when the app's command-line tool (`claude`, `agy` or `codex`) is
+installed:
 
 | App | Commands |
 |---|---|
-| Codex (the ChatGPT desktop app, or the `codex` command) | `codex plugin marketplace add greenpolo/LangSlice`, then `codex plugin add langslice@langslice` |
-| Claude Code (the Claude desktop app's Code tab, or the `claude` command) | `claude plugin marketplace add greenpolo/LangSlice`, then `claude plugin install langslice@langslice` |
-| Antigravity | `agy plugin install https://github.com/greenpolo/LangSlice/tree/main/connectors/antigravity` |
+| Claude desktop app or Claude Code | `claude plugin marketplace add greenpolo/LangSlice`, then `claude plugin install langslice@langslice` |
+| Antigravity desktop app or Antigravity CLI | `agy plugin install https://github.com/greenpolo/LangSlice/tree/main/connectors/antigravity` |
+| ChatGPT desktop app or Codex CLI | `codex plugin marketplace add greenpolo/LangSlice`, then `codex plugin add langslice@langslice` |
 
-If the command is not found, ask the user to install the plugin from the
-app's menus, as the Installation page shows for their app
+If the command is not found (for example in a desktop app without its
+command-line tool), ask the user to install the plugin from the app's menus,
+as the Installation page shows for their app
 (<https://langslice.readthedocs.io/en/latest/getting-started/install.html#connect-your-ai-app>),
 and wait until they say it is done. LangSlice's plugins are for these three
 apps: in another app, tell the user so and stop here.
@@ -157,7 +172,9 @@ its steps. The plugin is under `~/.codex/plugins/cache/langslice/`,
 with `codex`, `claude-code` or `antigravity` for `APP`.
 
 The skill ends by telling the user to quit and reopen the app and how to test
-the connection. Tell them that too, with what you installed and where.
+the connection. Tell them that, and list the exact path of everything you
+installed or changed: Miniforge (if you installed it), the `langslice` conda
+environment, the LangSlice source folder, and any PATH or app settings files.
 
 ## Update
 
