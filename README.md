@@ -49,8 +49,10 @@ conda activate langslice
 pip install langslice
 ```
 
-**2. Add the LangSlice plugin to your app.** In the same terminal, run the
-lines for your app:
+**2. Add the LangSlice plugin to your app.** The
+[installation guide](https://langslice.readthedocs.io/en/latest/getting-started/install.html#connect-your-ai-app)
+shows where to click in each app, with screenshots. If you also have your
+app's command-line tool, these lines do the same:
 
 ```bash
 # Claude Code
@@ -68,9 +70,7 @@ codex plugin add langslice@langslice
 **3. Finish in the app.** In a new conversation, send **Set up LangSlice.**,
 allow the changes it asks for, then quit the app and open it again.
 
-The [installation guide](https://langslice.readthedocs.io/en/latest/getting-started/install.html)
-shows the same steps with screenshots, done from inside each app without a
-terminal. Or let your app do all of it. Send it this:
+Or let your app do all of it. Send it this:
 
 ```text
 I want to install LangSlice. Read this and follow the steps: https://raw.githubusercontent.com/greenpolo/LangSlice/main/docs/agents/install.md
