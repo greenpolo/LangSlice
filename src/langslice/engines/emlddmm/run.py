@@ -15,7 +15,13 @@ from langslice.engines._pixels import (
 )
 from langslice.engines._sorting import Sorting
 from langslice.engines.emlddmm import engine
-from langslice.engines.emlddmm.settings import EXAMPLE, LATTICE_PX, Array, Options
+from langslice.engines.emlddmm.settings import (
+    EXAMPLE,
+    LATTICE_PX,
+    Array,
+    Options,
+    atlas_step_scale,
+)
 from langslice.engines.emlddmm.stack import Placed, Stack
 from langslice.plugin_api import (
     RefusalCode,
@@ -33,9 +39,11 @@ def schedule_of(
     *,
     rigid: bool,
     warp: bool,
+    atlas_extent: tuple[float, float, float],
 ) -> engine.Schedule:
     """emlddmm's arguments per scale: the published mouse serial-section example, with each
-    section weighed as the gap it stands for."""
+    section weighed as the gap it stands for, and the affine step scaled to the atlas's size
+    (:func:`~langslice.engines.emlddmm.settings.atlas_step_scale`)."""
     k = stack.weight_um / stack.spacing_um
     return engine.Schedule(
         iterations=tuple(int(i) for i in iterations),
@@ -43,7 +51,7 @@ def schedule_of(
         velocity_size_um=EXAMPLE.velocity_size_um,
         warp_start=0 if warp else EXAMPLE.no_warp,
         warp_step=EXAMPLE.warp_step * k,
-        affine_step=EXAMPLE.affine_step * k if rigid else 0.0,
+        affine_step=EXAMPLE.affine_step * k * atlas_step_scale(atlas_extent) if rigid else 0.0,
         slice_step=EXAMPLE.slice_step * EXAMPLE.slice_um / stack.spacing_um if rigid else 0.0,
         warp_sigma=float(warp_freedom) * math.sqrt(k),
     )
@@ -175,6 +183,29 @@ def route_of(view: SectionView, *, rigid: bool, warp: bool) -> str:
     if rigid and free_a and not view.deformation:
         return "transform" if (not warp or free_d) else "none"
     return "deformation" if (warp or rigid) and free_d else "none"
+
+
+def atlas_extent_um(ctx: ToolContext) -> tuple[float, float, float]:
+    """The job's atlas volume's extent, um per axis."""
+    atlas = ctx.reads.atlas()
+    extent = [float(n) * float(r) for n, r in zip(atlas.shape, atlas.resolution_um, strict=True)]
+    return extent[0], extent[1], extent[2]
+
+
+def still_warning(pitch_moved_deg: float, yaw_moved_deg: float) -> str:
+    """What a plane fit that stayed at its start says, or nothing when it moved.
+
+    A gradient descent that ends where it began cannot tell a right start from a step too small
+    to leave it; only fits from starts either side that end in the same place measure the plane.
+    """
+    still = EXAMPLE.still_deg
+    if abs(pitch_moved_deg) >= still or abs(yaw_moved_deg) >= still:
+        return ""
+    return (
+        f"STILL: the plane moved less than {still} deg from its start, so this is no measurement "
+        "of the cutting angles. Run emlddmm_plane again from angles a few degrees either side; "
+        "where those runs end together is its answer."
+    )
 
 
 def chosen_settings(stack: Stack, options: Options, schedule: engine.Schedule) -> dict[str, Any]:
