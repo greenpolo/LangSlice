@@ -496,7 +496,7 @@ class JobSpec(Strict):
         ImageResolution,
         Field(description="Size of the pictures the agent is shown; auto lets it choose per call"),
         Cli(),
-    ] = "low"
+    ] = "auto"
     disabled: Annotated[
         list[str],
         Field(description=_TOOL_LISTS),
