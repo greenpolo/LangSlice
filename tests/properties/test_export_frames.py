@@ -96,7 +96,7 @@ triples = st.lists(st.tuples(coordinates, coordinates, coordinates), min_size=1,
 nine = st.lists(coordinates, min_size=9, max_size=9)
 lengths = st.floats(min_value=50.0, max_value=600.0)
 turns = st.floats(min_value=-179.0, max_value=179.0)
-angles = st.floats(min_value=0.05, max_value=10.0)
+angles = st.floats(min_value=0.0, max_value=10.0)
 tilts = st.one_of(st.just(0.0), angles, angles.map(lambda angle: -angle))
 slants = st.one_of(st.just(0.0), st.floats(min_value=-0.6, max_value=0.6))
 fractions = st.floats(min_value=0.0, max_value=1.0)
@@ -415,9 +415,8 @@ def test_a_registration_read_back_places_every_section_where_it_was(
                     np.asarray(after["pixel_to_atlas_um"]) @ pixels, there, atol=0.01
                 )
                 plane, plane_again = before["parameters"]["plane"], after["parameters"]["plane"]
-                voxel_snap_mm = 0.05 if cut == (0.0, 0.0) else 0.0
                 moved = abs(plane_again["position_mm"] - plane["position_mm"])
-                assert moved <= voxel_snap_mm + 1e-5, (file.name, name)
+                assert moved <= 1e-5, (file.name, name)
                 assert abs(plane_again["pitch_deg"] - plane["pitch_deg"]) < 1e-4
                 assert abs(plane_again["yaw_deg"] - plane["yaw_deg"]) < 1e-4
                 turn, turn_again = (held["parameters"]["orientation"] for held in (before, after))

@@ -351,10 +351,7 @@ def import_placements(
             refused[section_id] = str(exc)
             continue
         if placement.out_of_plane_um > 1e-3:
-            problems.append(
-                f"drawn {placement.out_of_plane_um:.2f} um from the registered plane (a flat "
-                "plane is drawn at the nearest voxel)"
-            )
+            problems.append(f"drawn {placement.out_of_plane_um:.2f} um from the registered plane")
         markers = _scaled_markers(entry, sizes.file_size)
         if entry.markers and markers is None:
             problems.append("VisuAlign markers without the registered image size: kept raw")

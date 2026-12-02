@@ -17,10 +17,7 @@ import cv2
 import numpy as np
 
 from langslice.core.atlas.levels import labels_at
-from langslice.core.atlas.load import (
-    _resolve_idx_axis,
-    orient_slice_for_display,
-)
+from langslice.core.atlas.load import voxel_plane, voxel_plane_index
 from langslice.core.space import Plane
 
 __all__ = [
@@ -47,18 +44,19 @@ def annotation_slice(
     pitch_deg: float = 0.0,
     yaw_deg: float = 0.0,
 ) -> np.ndarray:
-    """The atlas annotation at *position_mm*, oriented for display.
+    """The atlas annotation on the plane at *position_mm*, oriented for display.
 
-    With a non-zero cutting angle the plane is resliced obliquely instead of
-    taken flat off the voxel grid: on a block cut at 4 degrees, matching the
-    plane is worth far more than any fit tuning.
+    A plane on a voxel plane is read off the grid; any other (a cutting angle,
+    or a position between voxel planes) is sampled by nearest label
+    (:class:`langslice.core.atlas.load.VoxelPlaneRule`): on a block cut at 4
+    degrees, matching the plane is worth far more than any fit tuning.
     """
-    if pitch_deg or yaw_deg:
+    index = voxel_plane_index(atlas, position_mm, plane, pitch_deg, yaw_deg)
+    if index is None:
         from langslice.core.geometry.oblique import sample_oblique_annotation
 
         return sample_oblique_annotation(atlas, position_mm, plane, pitch_deg, yaw_deg)
-    idx, axis = _resolve_idx_axis(atlas, position_mm, plane)
-    return orient_slice_for_display(np.asarray(np.take(atlas.annotation, idx, axis=axis)), plane)
+    return voxel_plane(np.asarray(atlas.annotation), atlas, index, plane)
 
 
 def atlas_um_per_px(atlas: Any) -> float:
