@@ -115,9 +115,15 @@ site is the bare minimum a user needs: `index.md`, `getting-started/install.md`,
 pages. The reference for agents and developers stays in the repository, read on
 GitHub and left out of the site (`exclude_patterns`): `docs/agents/`,
 `docs/reference/` (`tools.md`, `settings.md`, `file_formats.md`) and
-`docs/developers/` (`library.md`, `plugins.md`, `architecture.md`, `gui.md`).
+`docs/developers/` (`library.md`, `plugins.md`, `architecture.md`, `gui.md`,
+`builtin.md`).
 A site page links to them by their GitHub address. `README.md` and
 `CONTRIBUTING.md` are for people.
+
+The built-in agent (`langslice linear run`) is a fixed loop for
+comparing models on a benchmark: `README.md`, the site and `docs/agents/` do
+not present it, and installation and setup are written for Claude Code,
+Antigravity and Codex.
 
 ## Environment and checks
 
