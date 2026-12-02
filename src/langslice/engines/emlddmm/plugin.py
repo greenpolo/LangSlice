@@ -60,6 +60,7 @@ from langslice.engines.emlddmm.declarations import (
 from langslice.engines.emlddmm.files import FileRecord, write_files
 from langslice.engines.emlddmm.landing import StackCall, start_stack
 from langslice.engines.emlddmm.run import (
+    atlas_extent_um,
     build_request,
     chosen_settings,
     found_plane,
@@ -67,6 +68,7 @@ from langslice.engines.emlddmm.run import (
     route_of,
     run_engine,
     schedule_of,
+    still_warning,
 )
 from langslice.engines.emlddmm.settings import (
     EXAMPLE,
@@ -106,7 +108,15 @@ def _stack_tool(
     sort = check_sorting(sorting)
     options = options.resolved()
     stack = build_stack(ctx, options, ask)
-    schedule = schedule_of(stack, steps, kernel_um, warp_freedom, rigid=rigid, warp=warp)
+    schedule = schedule_of(
+        stack,
+        steps,
+        kernel_um,
+        warp_freedom,
+        rigid=rigid,
+        warp=warp,
+        atlas_extent=atlas_extent_um(ctx),
+    )
     lattices = [lattice_of(placed) for placed in stack.sections]
     request = build_request(
         options,
@@ -166,7 +176,13 @@ def _plane_tool(
     options = options.resolved()
     stack = build_stack(ctx, options, ask)
     schedule = schedule_of(
-        stack, steps, EXAMPLE.kernel_um, EXAMPLE.warp_freedom, rigid=True, warp=False
+        stack,
+        steps,
+        EXAMPLE.kernel_um,
+        EXAMPLE.warp_freedom,
+        rigid=True,
+        warp=False,
+        atlas_extent=atlas_extent_um(ctx),
     )
     folder = _blocks.call_folder(ctx, "plane")
     request = build_request(
@@ -241,13 +257,15 @@ def _plane_tool(
                 },
             )
             pictures.append(ctx.pictures.caption(overlay, caption))
+    moved = (plane.pitch_deg - pitch0, plane.yaw_deg - yaw0)
     return ToolResult(
         {
+            **({"warning": still_warning(*moved)} if still_warning(*moved) else {}),
             "pitch_deg": round(plane.pitch_deg, 2),
             "yaw_deg": round(plane.yaw_deg, 2),
             "change": {
-                "pitch_deg": round(plane.pitch_deg - pitch0, 2),
-                "yaw_deg": round(plane.yaw_deg - yaw0, 2),
+                "pitch_deg": round(moved[0], 2),
+                "yaw_deg": round(moved[1], 2),
             },
             "spacing": {"scale": round(plane.scale, 4), "shift_mm": round(plane.shift_mm, 3)},
             "rows": rows,

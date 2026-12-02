@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any, TypeVar
@@ -89,6 +90,13 @@ class PublishedExample:
         The example's slice spacing, um.
     no_warp
         A warp start past every step: the warp stays off.
+    atlas_extent_um
+        The extent of the example's atlas, the Allen CCFv3 mouse volume, um per axis. The
+        affine step is tuned to it: emlddmm divides the step by a metric summed over the atlas
+        grid's voxel positions, which grows with the atlas's size (:func:`atlas_spread`).
+    still_deg
+        A plane fit whose pitch and yaw both moved less than this from their start, deg: it
+        says nothing about whether the start was right.
     """
 
     iterations: tuple[int, int, int] = (100, 50, 25)
@@ -100,6 +108,8 @@ class PublishedExample:
     slice_step: float = 1e5
     slice_um: float = 20.0
     no_warp: int = 10**6
+    atlas_extent_um: tuple[float, float, float] = (13200.0, 8000.0, 11400.0)
+    still_deg: float = 0.25
 
 
 @dataclass(frozen=True)
@@ -195,6 +205,24 @@ class EnergyPlot:
 
 
 EXAMPLE = PublishedExample()
+
+
+def atlas_spread(extent_um: tuple[float, float, float]) -> float:
+    """The second moment of an atlas box's voxel positions about its centre, um^5.
+
+    emlddmm's affine metric is the sum, over every atlas voxel, of the voxel's position times
+    itself, times the voxel's volume; for a box that is its volume times the sum of its squared
+    extents over 12. The affine step is divided by this metric, so the same step moves a larger
+    atlas less: the published step, tuned on the mouse atlas, barely turns the plane on the rat
+    atlas, whose box has about 87 times the spread.
+    """
+    return math.prod(extent_um) * sum(e * e for e in extent_um) / 12.0
+
+
+def atlas_step_scale(extent_um: tuple[float, float, float]) -> float:
+    """How much to multiply the published affine step by on an atlas of this extent: its spread
+    over the published example's, so a step moves the plane as far on any atlas."""
+    return atlas_spread(extent_um) / atlas_spread(EXAMPLE.atlas_extent_um)
 
 
 MEMORY = Memory()

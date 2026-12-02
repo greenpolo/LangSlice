@@ -62,7 +62,16 @@ the plugin API's `gpu_turn`, as STalign's, SPOmiAlign's and LangSlice's own GPU 
   (`lock_slice_axis` false, warp never started, `up_vector` as published). Proposes pitch, yaw and
   every section's position (one scale and shift for the stack), with each section's residual turn
   and shift beyond the stack's median. Writes nothing. Pictures: the overlays of up to four
-  sections drawn at the proposed plane.
+  sections drawn at the proposed plane. When pitch and yaw both moved less than 0.25 deg from
+  their start, the reply's `warning` (`STILL`) says the call measured nothing and asks for runs
+  from starts either side.
+
+The stack affine's step (`eA`) is the published mouse example's, times the section weight
+over the slot spacing, times the atlas box's spread over the example's (`atlas_step_scale`:
+volume times the sum of the squared extents, Allen CCFv3 13.2 x 8.0 x 11.4 mm being 1).
+emlddmm divides the step by a metric summed over the atlas's voxel positions, so without
+that factor the plane barely moves on a larger atlas (about 87 times smaller a turn on the
+Waxholm rat).
 
 `slot_um` has no default; the description tells the agent to get the order and rough positions
 right, then set it to the section thickness or about half the interval between neighbours. The
