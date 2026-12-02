@@ -27,6 +27,7 @@ anything), and the waiting thread runs that work's landing itself.
 
 from __future__ import annotations
 
+import contextvars
 import logging
 import threading
 import time
@@ -181,7 +182,9 @@ class BackgroundWork:
                 self._executor = ThreadPoolExecutor(
                     max_workers=MAX_WORKERS, thread_name_prefix="background-work"
                 )
-            entry.future = self._executor.submit(self._thread, entry)
+            entry.future = self._executor.submit(
+                contextvars.copy_context().run, self._thread, entry
+            )
         return work
 
     def get(self, work_id: str) -> Work | None:

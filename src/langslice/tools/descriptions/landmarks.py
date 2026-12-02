@@ -122,6 +122,7 @@ Show one contextual side-by-side crop for each added/edited pair:
 atlas TEMPLATE and section PREPROCESSED. False shows no pictures.""",
             offered=Offered.VIEW_CHOSEN,
         ),
+        "resolution": PICTURE_SIZE,
     },
     returns="""\
 The changed and deleted IDs; for each pair given an atlas endpoint, the

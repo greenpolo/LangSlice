@@ -166,9 +166,18 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
   later tool names a picture by its number, and points on it by `x`, `y`
   pixels from its top-left corner. Picture size changes what is shown, never
   a fit or a stored transform. Image files are never modified. Where the
-  agent chooses the picture size, `resolution` applies to every mode: a
-  section is never drawn past its source pixels, an atlas plane at most four
-  times past its voxels. The footer of a picture drawn at other than canvas
+  agent chooses the picture size (the job's
+  [`image_resolution`](settings.md#pictures) is `auto`), every tool that can
+  answer with a picture takes the same optional `resolution`, the long edge
+  in pixels (0, the default, is the job's size): `look`, `zoom`,
+  `grep_atlas_view`, `mark_damage`, `landmark_triangulation`, every tool
+  with a `view` argument, and a tool plugin's tool whose stub has `view`. It
+  is held for the call, so every picture the call draws takes it; a size
+  outside 128 px to the model's largest image is clamped and the reply says
+  so under `resolution_note`. A picture made of two panels (`mark_damage`,
+  `set_landmarks`) draws each panel at that size. `resolution` applies to
+  every mode: a section is never drawn past its source pixels, an atlas
+  plane at most four times past its voxels. The footer of a picture drawn at other than canvas
   pixels gives both scales: `canvas` (micrometres per canvas pixel) and
   `view` (micrometres per picture pixel, the number the caption calls
   um/px).

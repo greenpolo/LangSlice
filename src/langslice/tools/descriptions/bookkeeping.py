@@ -9,6 +9,7 @@ from __future__ import annotations
 from langslice.job.settings.tools_on import ToolsOn
 from langslice.tools.arguments import SectionRegistration
 from langslice.tools.descriptions.description import (
+    PICTURE_SIZE,
     REQUIRED,
     Argument,
     Offered,
@@ -105,6 +106,7 @@ Return a picture of each section put back, under the
 registration put back.""",
             offered=Offered.VIEW_CHOSEN,
         ),
+        "resolution": PICTURE_SIZE,
     },
     returns="""\
 With section, its registrations: per number the tool that made it and

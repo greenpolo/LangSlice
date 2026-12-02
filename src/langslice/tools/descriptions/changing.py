@@ -15,6 +15,7 @@ from langslice.tools.arguments import (
     SectionTransform,
 )
 from langslice.tools.descriptions.description import (
+    PICTURE_SIZE,
     REQUIRED,
     Argument,
     Offered,
@@ -128,6 +129,7 @@ whole stack; empty leaves the angles as they are.""",
             "True returns the picture described below; false returns none.",
             offered=Offered.VIEW_CHOSEN,
         ),
+        "resolution": PICTURE_SIZE,
     },
     returns="""\
 What was written and what was clamped, the stack's order after the
@@ -188,6 +190,7 @@ appears once per call.""",
             "True returns the picture described below; false returns none.",
             offered=Offered.VIEW_CHOSEN,
         ),
+        "resolution": PICTURE_SIZE,
     },
     returns="""\
 Per section \
@@ -221,6 +224,7 @@ They replace the section's marked regions; empty clears them.""",
 What is wrong with the tissue. A note the user gave stays
 first.""",
         ),
+        "resolution": PICTURE_SIZE,
     },
     returns="""\
 The section's marked regions and note, and a picture of the marked
@@ -303,6 +307,7 @@ everywhere); the other arguments except name are then ignored.""",
             "True returns the pictures described below; false returns none.",
             offered=Offered.VIEW_CHOSEN,
         ),
+        "resolution": PICTURE_SIZE,
     },
     returns="""\
 Per section the mask's source, section image, atlas image and

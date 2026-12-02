@@ -520,6 +520,7 @@ everywhere); the other arguments are then ignored.""",
             "True returns the pictures described below; false returns none.",
             offered=Offered.VIEW_CHOSEN,
         ),
+        "resolution": PICTURE_SIZE,
     },
     returns="""\
 The recipe now in force and the section images there are, and \
@@ -608,6 +609,7 @@ atlas planes at these cutting angles instead of the stack's, to compare
 a section with planes at other angles before writing any; either left
 out keeps the stack's. Writes nothing.""",
         ),
+        "resolution": PICTURE_SIZE,
     },
     returns="""\
 ${pictures}, and per position

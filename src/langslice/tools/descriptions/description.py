@@ -157,6 +157,8 @@ class Argument:
     offered: Offered = Offered.ALWAYS
 
 
+PICTURE_SIZE_NAME = "resolution"
+
 PICTURE_SIZE = Argument(
     int,
     0,
