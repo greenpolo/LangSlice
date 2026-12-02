@@ -156,9 +156,9 @@ def side_pair_refusal(
         region, side = split_side(name)
         if side is None or pair is None or side in pair:
             continue
-        runs = "vertically"
+        runs = "horizontally"
         if side in ("top", "bottom"):
-            runs = "horizontally"
+            runs = "vertically"
         return Refused(
             RefusalCode.PRECONDITION,
             message=(

@@ -13,6 +13,15 @@ stack's cutting angles (pitch and yaw), and its handedness. Every later fit
 builds on it, so a placement is judged by looking at the section on the
 written plane, never from numbers alone.
 
+## Orientation first
+
+The opening pictures show each section with its atlas plane. A coronal and a
+horizontal plane are drawn with the midline down the picture, a horizontal one
+nose up. A section that lies a quarter or a half turn from its atlas plane (a
+horizontal section scanned with its long axis across, say) is turned with
+`interactive_transform`'s `rotate_quarter` before anything else: its sides
+(`left`, `right`), its position and every fit read the section as turned.
+
 ## Positions
 
 - **The filenames usually give the cutting order.** When a name holds several

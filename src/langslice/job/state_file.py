@@ -13,7 +13,10 @@ The file carries :data:`STATE_FORMAT_VERSION` under ``format_version`` next
 to the state's own fields. A checkpoint of format 5 is read as format 6
 (:func:`state_5_to_6`: every section gets its position's source) and one of
 format 6 as format 7 (:func:`state_6_to_7`: no section holds a border trace,
-the settings name no image model); an older
+the settings name no image model). Format 8 lays a horizontal plane with the
+midline down the picture: an older coronal or sagittal checkpoint is read
+unchanged and an older horizontal one is refused (:func:`state_7_to_8`). An
+older
 one was made by a pre-release LangSlice and is refused, as is a newer one,
 which asks for a newer LangSlice.
 """
@@ -32,7 +35,7 @@ from langslice.core.stack.stack import Stack
 from langslice.job.folder.layout import image_model_named, settings_1_to_2
 
 FORMAT_KEY = "format_version"
-STATE_FORMAT_VERSION = 7
+STATE_FORMAT_VERSION = 8
 OLDEST_FORMAT = 5
 BORDER_TRACE_KEY = "border_trace"
 ANGLES_KEY = "cutting_angles_deg"
@@ -288,6 +291,41 @@ def state_6_to_7(data: Mapping[str, Any]) -> dict[str, Any]:
     return fields
 
 
+def state_7_to_8(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a format-7 state's fields (or a history line's ``slices``) as format 8.
+
+    Format 8 lays a horizontal plane with the midline down the picture
+    (:func:`langslice.core.space.shown_transposed`); formats up to 7 laid it
+    with the anterior-posterior axis across. A horizontal stack's transforms,
+    deformations, landmarks and masks are written in the plane's layout, and
+    none of them is carried from the old one to the new: such a state is
+    refused. A coronal or sagittal stack is unchanged.
+
+    Parameters
+    ----------
+    data
+        The fields at format 7; not changed.
+
+    Returns
+    -------
+    dict
+
+    Raises
+    ------
+    ValueError
+        For a horizontal stack.
+    """
+    if data.get("plane") == "horizontal":
+        raise ValueError(
+            "This horizontal job folder was made before LangSlice drew horizontal "
+            "planes with the midline down the picture (state format 7 or older; "
+            f"this version writes format {STATE_FORMAT_VERSION}). Its registration is "
+            "written in the old layout and cannot be opened. Start a new job in "
+            "another folder."
+        )
+    return dict(data)
+
+
 def dropped_from_6(data: Mapping[str, Any]) -> str:
     """Return what :func:`state_6_to_7` drops of a state that used an image model.
 
@@ -343,7 +381,9 @@ def upgraded_row(version: int, row: JsonObject) -> JsonObject:
     held: Mapping[str, Any] = {"slices": [row]}
     if version < 6:
         held = state_5_to_6(held)
-    return state_6_to_7(held)["slices"][0]
+    if version < 7:
+        held = state_6_to_7(held)
+    return state_7_to_8(held)["slices"][0]
 
 
 class Checkpoint(NamedTuple):
@@ -409,6 +449,9 @@ def checkpoint_of(data: Mapping[str, Any]) -> Checkpoint:
         notice = dropped_from_6(fields)
         fields = state_6_to_7(fields)
         migrations.append(state_6_to_7.__name__)
+    if version < 8:
+        fields = state_7_to_8(fields)
+        migrations.append(state_7_to_8.__name__)
     return Checkpoint(fields, tuple(migrations), notice)
 
 
