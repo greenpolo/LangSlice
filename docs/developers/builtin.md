@@ -1,7 +1,9 @@
 # The built-in agent
 
 `langslice linear run FOLDER` runs LangSlice's own agent session on a job,
-with a model LangSlice calls itself.
+with a model LangSlice calls itself. It is one fixed agent loop, the same for
+every model, for comparing models on a benchmark. To register a brain, use
+Claude Code, Antigravity or Codex ([For agents](../agents/index.md)).
 
 ## Run it
 
@@ -46,8 +48,8 @@ these of its own:
 | `--reasoning` | Reasoning effort (OAuth default `medium`). |
 | `--no-debrief` | No closing call asking what tools the agent missed. |
 | `--trace-dir` | A second folder for the run's trace (also `langslice mcp`). |
-| `--plugins`, `--plugin-config` | Tools of your own, and the engines' options ([tool plugins](../developers/plugins.md)). |
-| `--gui` | Opens the [LangSlice window](../developers/gui.md) on the job. |
+| `--plugins`, `--plugin-config` | Tools of your own, and the engines' options ([tool plugins](plugins.md)). |
+| `--gui` | Opens the [LangSlice window](gui.md) on the job. |
 
 `--enabled` (also on `init`) switches on the tool that starts off:
 `deepslice_place`
@@ -104,7 +106,7 @@ artifacts, the seconds) and keeps each call's whole envelope, as printed, in
 reply the harness cut short or the agent did not keep is still in the job; it
 uses `LANGSLICE_TRACE_DIR` for additional tool traces. The Claude Code and
 Antigravity plugins copy a registration agent's own transcript into the
-job's `trace/` folder when its session ends ([transcripts](cli.md#transcripts)).
+job's `trace/` folder when its session ends ([transcripts](../agents/cli.md#transcripts)).
 
 The `openai-oauth` agent transport automatically retries connection failures,
 timeouts, HTTP 408/409/429 and 5xx errors (including 507), and early

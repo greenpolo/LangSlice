@@ -20,46 +20,90 @@
   <sub>Sections: Allen Mouse Brain Connectivity Atlas, Allen Institute for Brain Science (<a href="https://connectivity.brain-map.org">connectivity.brain-map.org</a>).</sub>
 </p>
 
-LangSlice gives a vision-language agent tools to register a stack of histology
-sections to a [BrainGlobe](https://brainglobe.info) atlas. The agent inspects
-the anatomy, sets positions and cutting angles, aligns sections in-plane,
-and optionally fits SyN deformations. It chooses regions and settings.
+LangSlice registers a stack of histology sections to a
+[BrainGlobe](https://brainglobe.info) atlas, inside the AI app you already use:
 
-Source images stay unchanged. Work is checkpointed and undoable, with
-coordinate and label maps, cell tables placed in the atlas, `registration.json`,
-and QuickNII, VisuAlign, ABBA and DMC-BrainMap exports. Coronal sections of the Allen mouse atlas are the most tested case.
+| You use | LangSlice runs in | Plan |
+|---|---|---|
+| Claude | [Claude desktop app](https://claude.com/download) or Claude Code | A paid Claude plan |
+| Gemini | [Antigravity desktop app](https://antigravity.google) or Antigravity CLI | The free tier works |
+| ChatGPT | [ChatGPT desktop app](https://chatgpt.com/download) or Codex CLI | The free plan works |
+
+Coronal sections of the Allen mouse atlas are the most tested case.
 
 ## Install
 
-In a terminal with conda ([Miniforge](https://conda-forge.org/download/)):
+### Option 1: Tell your agent to install it (recommended)
 
-```bash
-conda create -n langslice python=3.11 -y
-conda activate langslice
-pip install langslice
-langslice login        # ChatGPT sign-in; or set OPENAI_API_KEY / GEMINI_API_KEY (see .env.example)
+Open your app (the **Code** tab in the Claude desktop app, **Codex** in the
+ChatGPT desktop app, or a new conversation in Antigravity) and send:
+
+```text
+I want to install LangSlice. Read this and follow the steps: https://raw.githubusercontent.com/greenpolo/LangSlice/main/docs/agents/install.md
 ```
 
-From the source instead: download and extract it, open a terminal in the
-folder with `environment.yml`, and run `conda env create -f environment.yml`.
-On Windows, run the commands in Miniforge Prompt. Python 3.11 is required.
-Atlases are downloaded by BrainGlobe on first use into the user's
-`.brainglobe` folder. The environment includes the deformable engine
-(FireANTs on torch) and the MCP server. On Windows with an NVIDIA GPU, install
-PyTorch's CUDA build as the
+On Windows, the Claude desktop app's **Code** tab needs
+[Git for Windows](https://git-scm.com/downloads/win) first.
+
+### Option 2: Install it yourself
+
+**1. Create the conda environment.** Install
+[Miniforge](https://conda-forge.org/download/) if you do not have conda.
+Download LangSlice (`git clone https://github.com/greenpolo/LangSlice.git`, or
+download and unzip
+[the source archive](https://github.com/greenpolo/LangSlice/archive/refs/heads/main.zip))
+into a folder you keep. Open a terminal in that folder (on Windows, **Miniforge
+Prompt**) and run:
+
+```bash
+conda env create -f environment.yml
+```
+
+On Windows with an NVIDIA GPU, install PyTorch's CUDA build as the
 [installation guide](https://langslice.readthedocs.io/en/latest/getting-started/install.html)
 shows.
 
-## Use LangSlice
+**2. Add the LangSlice plugin to your app.** The
+[installation guide](https://langslice.readthedocs.io/en/latest/getting-started/install.html#connect-your-ai-app)
+shows where to click in each desktop app, with screenshots. If you also
+installed your app's command-line tool (`claude`, `agy` or `codex`), run:
 
-- **[Getting started](https://langslice.readthedocs.io/en/latest/getting-started/install.html):** install LangSlice,
-  connect the AI app you already use (Codex, Antigravity or Claude Code) and
-  [register a brain](https://github.com/greenpolo/LangSlice/blob/main/docs/register.md).
-- **[Agents, CLI and MCP](https://github.com/greenpolo/LangSlice/blob/main/docs/agents/index.md):** Claude Code, Antigravity or Codex
-  through `langslice job`, Claude Desktop through MCP, or the built-in agent with
-  `langslice linear run sections/`.
+```bash
+# Claude Code
+claude plugin marketplace add greenpolo/LangSlice
+claude plugin install langslice@langslice
+
+# Antigravity CLI
+agy plugin install https://github.com/greenpolo/LangSlice/tree/main/connectors/antigravity
+
+# Codex CLI
+codex plugin marketplace add greenpolo/LangSlice
+codex plugin add langslice@langslice
+```
+
+**3. Finish in the app.** In a new conversation, send **Set up LangSlice.**,
+allow the changes it asks for, then quit the app and open it again.
+
+## Register a brain
+
+Put one brain's section images in a folder, start a new conversation in your
+app, and say what to register and what you know:
+
+```text
+Register the brain in /data/brains/M04. Coronal sections, Allen mouse atlas. The images are 0.65 µm per pixel. The sections are 40 µm thick and every sixth one was kept.
+```
+
+Then check every section's overlay: the agent can be wrong.
+[Register a brain](https://langslice.readthedocs.io/en/latest/register.html)
+covers what to prepare, how to check and correct a result, and the files you
+get.
+
+## More
+
 - **[ABBA](https://github.com/greenpolo/LangSlice/blob/main/docs/abba.md):** export a registration as an ABBA project
   and open it with ABBA's Load State.
+- **[For agents](https://github.com/greenpolo/LangSlice/blob/main/docs/agents/index.md):** the job commands and the MCP
+  server an agent in Claude Code, Antigravity or Codex drives.
 - **[Python](https://github.com/greenpolo/LangSlice/blob/main/docs/developers/library.md):** coding agents can open a job and write their
   own workflows using the same tools.
 

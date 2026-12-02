@@ -121,6 +121,6 @@ small synthetic brain (`tests/test_smoke.py`); it pins no pixel and no
 wording. Picture changes are reviewed by looking at them. Image correctness
 requires inspecting raw output and fitted anatomy, not only metrics.
 
-[Agent traces](../agents/builtin.md#logs-and-credentials) record calls and results.
+[Agent traces](builtin.md#logs-and-credentials) record calls and results.
 `LANGSLICE_ADK_CAPTURE_REQUESTS_DIR` additionally writes redacted ADK request
 captures. Credentials belong to user settings, not job or ABBA project files.
