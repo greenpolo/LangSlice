@@ -48,7 +48,8 @@ sections go by their short names (`s28` for
 `hbp-00173_262_902_1322__s28.png`), which every tool accepts. A fit answered
 without pictures says what it wrote and that nobody has looked at it, and none
 of its numbers: a transform cannot tell a fit that landed from one millimetres
-off. `settings` keep only what LangSlice chose for the call (`nissl` resolved
+off. `mark_damage` does not repeat the agent's note, a message every row of a reply would repeat is said once, and
+`settings` keep only what LangSlice chose for the call (`nissl` resolved
 to `template`). `status` names each section's transform and warp by their kind
 (`elastix`, `fireants_syn`), and says a position's source only while it is
 still `initial`. The full answer is saved in the job folder's `logs/replies/`,
