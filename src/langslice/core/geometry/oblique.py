@@ -37,7 +37,12 @@ from scipy.spatial.transform import Rotation
 
 from langslice.core.atlas.disk_cache import cached_volume
 from langslice.core.atlas.load import orient_slice_for_display
-from langslice.core.space import Plane, atlas_space_context, slice_axis_index
+from langslice.core.space import (
+    Plane,
+    atlas_space_context,
+    shown_transposed,
+    slice_axis_index,
+)
 
 
 def plane_axes(atlas: Any, plane: Plane = "coronal") -> tuple[int, int, int]:
@@ -285,7 +290,7 @@ def plane_index_coordinates(
         pitch_deg,
         yaw_deg,
     )
-    if plane in {"sagittal", "horizontal"}:
+    if shown_transposed(plane):
         coords = np.swapaxes(coords, 1, 2)
     return np.ascontiguousarray(coords)
 
@@ -322,7 +327,7 @@ def plane_index_affine(
     origin = (
         centre - (shape[row_axis] - 1) / 2.0 * step_row - (shape[col_axis] - 1) / 2.0 * step_col
     )
-    if plane in {"sagittal", "horizontal"}:
+    if shown_transposed(plane):
         step_row, step_col = step_col, step_row
     return np.column_stack([step_row, step_col, origin])
 

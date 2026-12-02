@@ -60,7 +60,12 @@ Windows.
 
 ### Old job folders
 
-A job folder of `state.json` format 5 or 6 opens as the current format (7).
+A job folder of `state.json` format 5, 6 or 7 opens as the current format (8),
+unless its stack is horizontal: format 8 lays a horizontal plane with the
+midline down the picture (anterior up, the hemispheres left and right), and a
+horizontal registration written in the older layout, with the
+anterior-posterior axis across, is refused with a message that says to start a
+new job.
 From format 5, every
 section gets a `position_source` (`input` when the job's `inputs.positions`
 names it, else `written`); a section history line without a position leaves
@@ -72,7 +77,7 @@ settings `nonlinear.provider`, `nonlinear.image_model` and
 `sections/<name>/border_trace/` are left as they are. When a section held a
 trace or the settings named an image model, the open says so in one progress
 line. An open that writes (the agent CLI, the library, MCP,
-`Job.open`) writes `state.json` again at format 7 once, and logs a `migrated`
+`Job.open`) writes `state.json` again at format 8 once, and logs a `migrated`
 event; a dry run (`--dry-run`) changes nothing on disk. A `job.json` of
 format 1 is read as format 2, by the same rule for its settings and without
 its `image_model` entry, and is at format 2 the next time `job.json` is
@@ -361,7 +366,7 @@ follow the job through it.
 | `kind` | When | Other fields |
 |---|---|---|
 | `open` | the job is opened (`Job.open`: created or resumed) | `resumed` |
-| `migrated` | a job folder of state format 5 or 6 was written again at format 7 ([old job folders](#old-job-folders)) | `migrations` (the steps that ran: `state_5_to_6`, `state_6_to_7`) |
+| `migrated` | a job folder of state format 5, 6 or 7 was written again at format 8 ([old job folders](#old-job-folders)) | `migrations` (the steps that ran: `state_5_to_6`, `state_6_to_7`, `state_7_to_8`) |
 | `plugins` | the tool plugins' record in `job.json` changed | `plugins` |
 | `script_write` | a script's `job.context` write landed | `property`, `sections`, `notes`, `argv0`, `call` |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |

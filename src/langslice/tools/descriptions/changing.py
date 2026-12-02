@@ -102,9 +102,9 @@ show them):""",
 - sagittal: pitch puts the left edge at a larger position than the
   right edge; yaw puts the bottom edge at a larger position than the
   top edge.
-- horizontal: pitch puts the right edge at a larger position than the
-  left edge; yaw puts the top edge at a larger position than the
-  bottom edge.""",
+- horizontal: pitch puts the bottom edge at a larger position than the
+  top edge; yaw puts the left edge at a larger position than the
+  right edge.""",
         "Negative angles move the edges the opposite way.",
     ),
     arguments={

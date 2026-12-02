@@ -17,6 +17,7 @@ import numpy as np
 
 from langslice.core.plugins import ToolError
 from langslice.core.refusal import RefusalCode
+from langslice.core.space import shown_transposed
 from langslice.core.stack.section import Section
 from langslice.plugins.reads import Reads, Records
 from langslice.tools.stale import section_inputs
@@ -525,7 +526,7 @@ def _plane_frame(atlas: Any, placement: Any) -> dict[str, Any]:
     centre[col_axis] = (shape[col_axis] - 1) / 2.0 * res[col_axis]
     unit = np.eye(3)
     d_row, d_col = rotation @ unit[row_axis], rotation @ unit[col_axis]
-    if placement.plane == "coronal":
+    if not shown_transposed(placement.plane):
         dx, dy = d_col, d_row
         px = [float(res[col_axis]), float(res[row_axis])]
         size = [shape[row_axis], shape[col_axis]]

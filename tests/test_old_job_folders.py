@@ -117,7 +117,7 @@ def test_a_traced_job_opens_without_its_trace_and_says_so_once(images: Path) -> 
     assert held["spec"]["enabled"] == before["spec"].get("enabled", [])
     events = (folder / "logs" / "events.jsonl").read_text(encoding="utf-8").splitlines()
     migrated = [json.loads(line) for line in events if '"migrated"' in line]
-    assert [event["migrations"] for event in migrated] == [["state_6_to_7"]]
+    assert [event["migrations"] for event in migrated] == [["state_6_to_7", "state_7_to_8"]]
     again: list[str] = []
     with langslice.open_job(folder, emit=again.append) as job:
         assert job.status()["status"] == "ok"

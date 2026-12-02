@@ -12,6 +12,7 @@ from PIL import Image
 from langslice.core.space import (
     Plane,
     atlas_space_context,
+    shown_transposed,
     slice_axis_index,
 )
 
@@ -126,11 +127,11 @@ def _normalize_to_uint8(arr: np.ndarray) -> np.ndarray:
 def orient_slice_for_display(slice_2d: np.ndarray, plane: Plane) -> np.ndarray:
     """Orient atlas slices for visual comparison with histology images.
 
-    For sagittal and horizontal slices the raw axis order is awkward for
-    overlaying onto histology; swap the in-plane axes so the AP axis lies
-    horizontally in the resulting image.
+    A sagittal slice has its in-plane axes exchanged so the AP axis lies
+    across the image (:func:`langslice.core.space.shown_transposed`); a
+    coronal and a horizontal slice keep the midline down the image.
     """
-    if plane in {"sagittal", "horizontal"}:
+    if shown_transposed(plane):
         return np.swapaxes(slice_2d, 0, 1)
     return slice_2d
 

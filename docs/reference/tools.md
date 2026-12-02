@@ -156,8 +156,8 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
   A region may be named with one half of the brain, `"CTX:left"`. The halves
   come from the atlas midline carried through the section's placement, never
   from the tissue, so a mirrored placement swaps them. Where the midline runs
-  closer to horizontal on the picture (a horizontal section shown with the
-  anterior-posterior axis across), the halves are `top` and `bottom`. A
+  closer to horizontal on the picture (a placement turned a quarter), the
+  halves are `top` and `bottom`. A
   sagittal plane lies in one hemisphere and has no sides (`PRECONDITION`).
   Naming the pair a picture does not have is refused (`PRECONDITION`), the
   message naming the pair to use; a side on a midline at 45 degrees is
@@ -735,6 +735,12 @@ deformation of each section it moves. The reply lists the positions
 | `cutting_angles` | unchanged | `{"pitch_deg": number, "yaw_deg": number}`: one plane for the whole stack. |
 | `view` | true | Return a positioning picture of the written sections. |
 
+A picture shows a coronal plane dorsal up and a horizontal plane nose up, each
+with the atlas midline down the picture and the hemispheres left and right of
+it; a sagittal plane lies with the anterior-posterior axis across. A
+horizontal section scanned with its long axis across starts a quarter turn
+from its atlas plane: `interactive_transform`'s `rotate_quarter` turns it.
+
 How a positive angle tilts the plane, with the edges as the pictures show
 them (a negative angle tilts it the other way):
 
@@ -742,7 +748,7 @@ them (a negative angle tilts it the other way):
 |---|---|---|
 | coronal | the top edge (than the bottom) | the right edge (than the left) |
 | sagittal | the left edge (than the right) | the bottom edge (than the top) |
-| horizontal | the right edge (than the left) | the top edge (than the bottom) |
+| horizontal | the bottom edge (than the top) | the left edge (than the right) |
 
 An edge D mm from the picture's centre moves about D x tan(angle) mm along
 the slicing axis: 10 degrees moves an edge 4 mm from the centre about 0.7 mm.

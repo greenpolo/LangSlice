@@ -26,7 +26,7 @@ anatomical left. They are derived, never guessed from the tissue:
    index gradient into the section frame. When the midline is closer to
    vertical there, the halves are ``left`` and ``right`` (the half toward
    smaller section x is the left); when it is closer to horizontal, as on a
-   horizontal section shown with the AP axis across, they are ``top`` and
+   section turned a quarter against its atlas plane, they are ``top`` and
    ``bottom`` (the half toward smaller section y is the top). A mirrored
    placement thus swaps the halves, as it swaps the tissue.
 

@@ -8,6 +8,29 @@ Plane = Literal["coronal", "sagittal", "horizontal"]
 PLANES: tuple[Plane, ...] = ("coronal", "sagittal", "horizontal")
 
 
+def shown_transposed(plane: Plane) -> bool:
+    """Tell whether a plane is shown with its two in-plane atlas axes exchanged.
+
+    A plane cut flat off the volume has the lower atlas axis down its rows.
+    That shows a coronal plane dorsal up with the midline down the picture,
+    and a horizontal plane nose up with the midline down the picture, the
+    hemispheres mirrored left and right. A sagittal plane would stand on its
+    nose, so its axes are exchanged and it lies with the anterior-posterior
+    axis across. Every reader of a plane's layout asks here.
+
+    Parameters
+    ----------
+    plane
+        The cutting plane.
+
+    Returns
+    -------
+    bool
+        True for a sagittal plane.
+    """
+    return plane == "sagittal"
+
+
 def as_plane(text: str) -> Plane:
     """Return *text* as a cutting plane, checked once where it comes in.
 
