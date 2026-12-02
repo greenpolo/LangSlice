@@ -2,8 +2,9 @@
 
 One entry point, :func:`atlas_section`, so the sections the agent looks at, the
 sections a fit is measured against and the sections a preview overlays are the
-same pixels. When the angles are 0/0 this is the flat voxel-grid slice;
-otherwise the plane is resampled obliquely. *angles* is the ``(pitch, yaw)`` to
+same pixels. A plane with angles 0/0 at a position on a voxel plane is that
+voxel plane; any other is resampled
+(:class:`langslice.core.atlas.load.VoxelPlaneRule`). *angles* is the ``(pitch, yaw)`` to
 draw at: a section's own (``Section.angles``) for a picture of that section,
 ``Stack.view_angles`` for one without a section; None reads
 ``Stack.stack_angles``, which refuses a stack whose sections differ

@@ -19,15 +19,15 @@ nine numbers. LangSlice's placement is also nine: the plane's normal (pitch,
 yaw), its position along the normal axis, and the full in-plane affine (six
 numbers, so anisotropic scale and shear survive). Every map whose plane is
 within :data:`MAX_TILT_DEG` of the job's section plane is therefore
-represented exactly, with three exceptions the result reports rather than
-hides:
+represented exactly, a flat plane (both angles 0) at a position between
+voxel planes included: the plane a position names is continuous along the
+normal axis at every angle
+(:func:`langslice.core.atlas.load.plane_normal_index`), so the position a file
+holds is the position read and the plane drawn. Two exceptions:
 
-- a FLAT plane (both angles 0) is drawn by LangSlice at the nearest voxel of
-  the normal axis (:func:`langslice.core.atlas.load.position_mm_to_index`), so
-  a position between voxels is kept as given but drawn up to half a voxel away
-  (``out_of_plane_um``);
 - an angle smaller than :data:`ANGLE_EPSILON_DEG` is read as 0 (the rounding
-  of a written file), which makes the plane flat (above);
+  of a written file); the plane it leaves is within that angle of the file's
+  (``out_of_plane_um`` reports the distance);
 - flip and quarter turn are not in the map at all (the six numbers can hold
   any of the eight): unless the caller fixes them (*orientation*), they are
   chosen so the six numbers are unmirrored and turn the least
@@ -139,8 +139,9 @@ class RecoveredPlacement:
     section is drawn at, at ``render_um_per_px`` (``file_um_per_px`` times the
     render's shrink): stored with that calibration they reproduce the map.
     ``out_of_plane_um`` is the largest distance, over the image's four corners,
-    between the given map and the plane LangSlice draws (the flat-plane voxel
-    snap; zero up to rounding otherwise); ``in_plane_error_px`` the largest
+    between the given map and the plane LangSlice draws (zero up to rounding
+    on the map's own plane; what was projected away on a plane the caller
+    fixed); ``in_plane_error_px`` the largest
     in-plane disagreement at the corners after the round trip, in file pixels.
     ``in_plane`` is the six numbers read as rotation, scales and shear on the
     render's pixel frame
@@ -217,11 +218,12 @@ def placement_from_pixel_map(
     whose six numbers are unmirrored and turn least (``|rotation| <= 45``
     degrees on the render's pixel frame; on an exact tie the smaller quarter
     turn, unflipped first). ``ValueError`` for a degenerate map, a plane of
-    another orientation, or a position the atlas cannot draw.
+    another orientation, or a flat plane whose position is outside the
+    volume (:func:`langslice.core.atlas.load.plane_normal_index`).
 
     *at* ``(position_mm, pitch_deg, yaw_deg)`` fixes the plane the section is
     drawn on instead of the map's own: the in-plane numbers are then the map
-    projected onto that plane (least squares, as for a snapped flat plane),
+    projected onto that plane (least squares),
     and ``out_of_plane_um`` says how far the given map lies from it.
     """
     matrix = np.asarray(pixel_to_atlas_um, dtype=np.float64)
