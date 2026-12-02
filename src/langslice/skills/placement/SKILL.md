@@ -76,6 +76,39 @@ Small angles are hard to tell from noise. An angle earns its place when the
 borders fit both hemispheres better with it than without; small yaws that flip
 sign from pass to pass are noise. Example: `examples/angle_before_after.jpg`.
 
+- **One end of the stack disagreeing is rarely an angle.** The cutting angles
+  belong to the whole stack. When the sections at one end sit off the atlas
+  at angles the rest fit well, look first at those sections' own positions
+  and in-plane starts. In one hemisphere stack, runs that flattened the pitch
+  to suit the twelve ventral sections lost the fit of the other twenty-four
+  and still left the ventral ones off; the people who registered that brain
+  used one plane for all of it.
+- **One hemisphere.** With one hemisphere in the picture there is no
+  left-right difference to read, so yaw is poorly determined and trades
+  against depth. In that stack the plane search's yaw for single sections ran
+  from -22 to +16 degrees with no steady sign, while its pitch on the
+  well-covered sections agreed from pass to pass and rows marked
+  `at_search_edge` did not. QUINT's authors say the same of single-hemisphere
+  sections (Yates et al. 2019).
+
+## Partial and cropped scans
+
+A scan can show part of a section: one hemisphere, a block with the hindbrain
+cut away, or a field that stops short of the tissue's edge. Each section
+starts with its picture centred on the atlas plane, which is right only when
+the scan is centred on the whole section. A field that covers less, or sits
+to one side, starts at the right size in the wrong place, and a fit refines
+its start; it does not search for one (`registration-playbook`).
+
+When some scans cover a smaller field than their neighbours (their pixel
+sizes or the tissue's share of the picture change along the stack), those
+sections need an in-plane start of their own: mark what the scan lacks
+(`damage-and-masks`), move the section onto its anatomy with
+`interactive_transform`, look, then fit. In the hemisphere stack above, the
+ventral scans covered a shorter field than the rest. A run that left them
+centred ended with them 2 to 3 mm off along the section and reported them as
+close; the run that set each one by hand came nearest.
+
 ## Mirrored sections
 
 A section mounted mirrored fits at the opposite yaw sign: the plane search on
