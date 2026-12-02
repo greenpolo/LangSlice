@@ -72,6 +72,12 @@ medulla read wrong on their own, so sections from the middle of the stack give
 a steadier answer. Either search can land short of the true angle in one pass:
 search again from the written angles until consecutive passes agree.
 
+`emlddmm_plane` fits the whole stack as one volume, so it suits a dense,
+evenly spaced series of whole sections and takes minutes. Passes that agree
+are evidence only when the angle moved to get there: on one sparse
+hemisphere stack it came back within half a degree of wherever it started,
+from starts ten degrees apart, which says nothing about the angle.
+
 Small angles are hard to tell from noise. An angle earns its place when the
 borders fit both hemispheres better with it than without; small yaws that flip
 sign from pass to pass are noise. Example: `examples/angle_before_after.jpg`.
