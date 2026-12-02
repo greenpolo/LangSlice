@@ -205,6 +205,18 @@ positions_mm above a millimetre ruler, the sections below it in
 order of position, each joined by a line to its position. A long
 stack is split into several pictures, none shrunk.""",
         ),
+        "resolution": Argument(
+            int,
+            REQUIRED,
+            """\
+The long edge of each picture in pixels: you choose it for
+every call, there is no default. A larger picture shows finer anatomy
+and takes more of your context, about four times as much for twice the
+edge; a zoom is drawn as large as the picture it is cut from. A section
+picture is never drawn larger than its source, an atlas plane at most
+four times larger.""",
+            offered=Offered.SIZE_CHOSEN,
+        ),
         "sections": Argument(
             list[str],
             [],
@@ -256,15 +268,6 @@ section in "overlay".""",
             """\
 "applied" draws each section with its deformation, "none" with
 its linear placement only.""",
-        ),
-        "resolution": Argument(
-            int,
-            0,
-            """\
-The long edge of each picture in pixels; 0 is the
-default size. A section picture is never drawn larger than its
-source, an atlas plane at most four times larger.""",
-            offered=Offered.SIZE_CHOSEN,
         ),
         "layers": Argument(
             list[str],
