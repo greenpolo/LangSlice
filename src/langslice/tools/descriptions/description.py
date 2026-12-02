@@ -157,6 +157,18 @@ class Argument:
     offered: Offered = Offered.ALWAYS
 
 
+PICTURE_SIZE = Argument(
+    int,
+    0,
+    """The long edge of each picture in pixels; 0 is the
+default size. A larger picture shows finer anatomy and takes more of
+your context, about four times as much for twice the edge. A section
+picture is never drawn larger than its source, an atlas plane at most
+four times larger.""",
+    offered=Offered.SIZE_CHOSEN,
+)
+
+
 @dataclass(frozen=True)
 class ToolDescription:
     """One tool's description as data (see the module text)."""

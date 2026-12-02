@@ -22,7 +22,7 @@ from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.job.pictures import PICTURE_FILE, PictureRecord
 from langslice.tools.looking.atlas import REGIONS_RENDERER, redraw_regions
-from langslice.tools.looking.look import save_pictures
+from langslice.tools.looking.look import requested_edge, save_pictures
 from langslice.tools.run import as_list
 
 if TYPE_CHECKING:
@@ -48,7 +48,7 @@ class Zoomed:
 
 
 def zoom_tool(
-    run: Run, box: Sequence[float], picture: int, *, region: str = ""
+    run: Run, box: Sequence[float], picture: int, *, region: str = "", resolution: int = 0
 ) -> dict[str, object]:
     """Draw a box of an earlier picture again; return the ``zoom`` reply.
 
@@ -56,7 +56,7 @@ def zoom_tool(
     ----------
     run
         The run the tool is called in.
-    box, picture, region
+    box, picture, region, resolution
         The declared arguments as the model sent them
         (``tools/descriptions/looking.py``).
 
@@ -71,12 +71,17 @@ def zoom_tool(
         number = int(picture or 0) or None
     except (TypeError, ValueError):
         raise Refused(RefusalCode.BAD_ARGUMENT, "picture is a picture number.") from None
-    done = zoom_picture(run.job, run.workspace, as_list(box), picture=number, region=region)
+    edge, note = requested_edge(run, resolution)
+    done = zoom_picture(
+        run.job, run.workspace, as_list(box), picture=number, region=region, size=edge
+    )
     reply: dict[str, object] = {
         "status": "ok",
         "picture": done.picture,
         "redrawn": done.redrawn,
     }
+    if note:
+        reply["resolution_note"] = note
     if done.sheet is not None:
         reply["sheet"] = done.sheet
         reply["box"] = done.box
@@ -171,6 +176,7 @@ def zoom_picture(
     box: Sequence[float] = (),
     picture: int | None = None,
     region: str = "",
+    size: int | None = None,
 ) -> Zoomed:
     """*box* (``[x0, y0, x1, y1]``, pixels of picture *picture* above its
     caption band) drawn again at more detail, saved as a picture of its own
@@ -237,6 +243,7 @@ def zoom_picture(
                 state=job.state,
                 store=job.deformations,
                 picture=saved,
+                size=size,
                 region=region,
                 extra=EXTRA_REDRAWERS,
             )

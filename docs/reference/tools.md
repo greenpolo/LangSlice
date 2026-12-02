@@ -299,7 +299,7 @@ the sheets with their tiles and `tiled` the pictures they tile.
 ### `zoom`
 
 Draws a pixel box, or one atlas region, of an earlier picture again at the
-size of the picture. Writes nothing. A section or overlay picture is read
+size of the picture, or at `resolution`. Writes nothing. A section or overlay picture is read
 again from the original image file, at the file's own resolution. A
 positioning picture is drawn from the working copies (the file reduced to at
 most 3072 pixels). Every zoom carries a dashed green grid labelled with the
@@ -311,6 +311,7 @@ coordinates of a further zoom and of a landmark endpoint.
 | `box` | none | `[x0, y0, x1, y1]` pixels of the picture. |
 | `picture` | 0 (newest picture that is not a zoom) | The picture's number. |
 | `region` | none | One atlas region on an overlay: crops to it with a small margin and draws only its border. Give `box` or `region`, not both. |
+| `resolution` | 0 (the picture's size) | Long edge in pixels. Offered only when the job's [`image_resolution`](settings.md#pictures) is `auto`. |
 
 A zoom of a picture whose sections have changed since draws them as they
 were and says `stale`.
