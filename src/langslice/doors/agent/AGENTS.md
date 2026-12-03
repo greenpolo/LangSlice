@@ -15,29 +15,19 @@ that reading.
 ## Lean harness
 
 Tools return data, no interpretation in any payload. The job statement carries
-the job, the facts, the tools by name, the constraints and a short Method per
-task that is on, holding facts and first principles only, never an order of
-steps. Approved by Nash 2026-10-22, with his principles in his words: "more
-visible structure = good, more visual similarity = good". The Method says:
-
-- place each section on its own evidence and compare before writing; review the
-  whole stack and re-check both sides of a gap before reporting a break;
-- fitting algorithms refine a placement that is already close and do not
-  correct a large offset;
-- inspect each fit against surviving internal anatomy and keep only changes that
-  improve it; undo a deformable fit that does not;
-- every fit leaves the marked damage regions out;
-- a fit compares one section image with one atlas image and does best when both
-  show as much internal structure as possible and look alike; no fixed recipe.
-
-With more than one deformable method in the job, none is the default, each
-suits different sections, each builds on the section's current registration so
-methods can be chained, and one line each says what they are
-(`tools.descriptions.statement.DEFORMABLE_METHODS`, the methods' own papers'
-claims; Nash approved the wording 2026-10-21). Which to try, in what order, is
-the model's choice. Still out of the statement: rules of thumb, failure-mode
-warnings and region names (the same text runs against every atlas, species and
-plane). Each tool's description is the only place it is described.
+what a good registration is and how a person judges it (every visible structure
+of a section on its atlas region, judged by looking at the atlas borders over
+the section), the job, a short "How to work" that holds for every run, the
+facts no tool call shows sooner, and the rules `submit` enforces. "How to work"
+says, after Nash (2026-12-03): looking is the only test of correctness; a
+distinct structure the section shows and the atlas at its place does not means
+the position or the cutting angle is wrong, to be fixed before fitting further;
+care on positions and angles first pays off, since changing them clears the
+fits on top; methods that cannot handle missing tissue need it marked with
+`mark_damage`. Which tools to use, in what order, is the model's choice. Still
+out of the statement: tool lists and descriptions, rules of thumb and region
+names (the same text runs against every atlas, species and plane). Each tool's
+description is the only place it is described.
 `position.playbook` (`--position-playbook`) adds a step-by-step positioning
 method; it is guidance, not enforcement.
 
