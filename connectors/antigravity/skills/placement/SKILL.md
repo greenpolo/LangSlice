@@ -12,10 +12,6 @@ That is placement: the section's orientation, its position along the slicing
 axis, the stack's cutting angles (pitch and yaw), and where it starts within
 its plane. Every later fit builds on it, and no fit repairs it.
 
-The numbers below come from repeated runs on one stack unless they say
-otherwise: 36 horizontal sections of one rat hemisphere, registered by its
-authors on a single plane.
-
 ## Turn the section onto its plane first
 
 The opening pictures show each section with its atlas plane. A coronal and a
@@ -35,14 +31,15 @@ shows only at different depths, the tilt that brings both into one plane is
 the cutting angle. `grep_atlas_view` draws the atlas at trial angles
 (`cutting_angles`) with chosen regions outlined, and writes nothing.
 
-Example: `examples/angle_from_anatomy.jpg`. The fourth section of the stack
-shows the hippocampus as a ring and the first of the striatum ahead of it.
-The flat atlas at that depth has the hippocampus alone; with the front tilted
-13 degrees deeper it has both, as the section does. The authors registered
-the stack at 13 degrees.
+Example: `examples/angle_from_anatomy.jpg`, on a mouse atlas cut
+horizontally. Flat, the plane at one depth has the hippocampal formation
+alone; with the front tilted 10 degrees deeper the striatum has come into
+the same plane ahead of it. A section that shows both at once was cut nearer
+the second plane, and the tilt at which the atlas first shows both, at the
+depth the hippocampus gives, is the angle to write.
 
-Without this check the angle was close to a guess. Four runs given no advice
-wrote pitches of -7, -10, -11 and -12.5 degrees for this one stack.
+Without such a check the angle was close to a guess: runs given no advice
+wrote pitches several degrees apart for one and the same stack.
 
 ### What the searches add
 
@@ -50,13 +47,13 @@ wrote pitches of -7, -10, -11 and -12.5 degrees for this one stack.
 `emlddmm_plane` fits the whole stack as one volume, suits a dense, evenly
 spaced series of whole sections, and takes minutes.
 
-- **Agreement between passes is not the answer.** On this stack the search
-  gave the well-covered sections -11 to -12.5 degrees pass after pass. Two
-  runs wrote -11 because two passes agreed; the two-structure check above
-  reads 13.
+- **Agreement between passes is not the answer.** A search can return the
+  same pitch pass after pass and still land a couple of degrees short of the
+  plane the stack's own structures give; runs that stopped when two passes
+  agreed wrote that shorter angle.
 - **Rows at the edge of the search say little.** Rows marked
-  `at_search_edge`, and the sections with the least tissue, scattered from
-  -24 to +14 degrees of pitch.
+  `at_search_edge`, and the sections with the least tissue, scattered over
+  tens of degrees.
 - **Sections from the middle of a whole-brain stack read steadier** than the
   olfactory bulbs or the caudal medulla.
 
@@ -64,8 +61,8 @@ spaced series of whole sections, and takes minutes.
 
 With one hemisphere in the picture there is no left-right difference to read,
 so yaw is poorly determined and trades against depth. Single-section yaws on
-this stack spread over more than forty degrees with no steady sign, so a yaw
-written from one of them is a guess. QUINT's authors say the same of
+a one-hemisphere stack spread over tens of degrees with no steady sign, so a
+yaw written from one of them is a guess. QUINT's authors say the same of
 single-hemisphere sections (Yates et al. 2019). On whole sections a yaw earns
 its place when the borders fit both hemispheres better with it than without.
 Example: `examples/angle_before_after.jpg`.
@@ -75,8 +72,8 @@ Example: `examples/angle_before_after.jpg`.
 The cutting angles belong to the whole stack. When the sections at one end
 sit off the atlas at angles the rest fit well, the cause found so far has
 been those sections' own positions or starts within the plane. Runs that
-flattened the pitch to suit the twelve ventral sections of this stack lost
-the fit of the other twenty-four and still left the ventral ones off.
+changed the stack's pitch to suit the sections at one end lost the fit of
+all the others and still left that end off.
 
 ## Depth along the stack
 
@@ -84,16 +81,16 @@ An evenly cut series falls on one line: position against section number,
 whose slope is the spacing. Two landmarks, one near each end, are enough to
 draw that line, and too few to test it.
 
-- **The far end is the weak anchor.** Every run that spaced this stack
-  evenly between its first and last landmarks wrote 0.22 to 0.24 mm per
-  section where the authors have 0.21: the last landmark lay in the sections
-  hardest to read. Over 36 sections that is half a millimetre and more.
+- **The far end is the weak anchor.** Runs that spaced a stack evenly
+  between its first and last landmarks came out about a tenth too wide where
+  one of those landmarks lay in the sections hardest to read. Over a few
+  dozen sections that is half a millimetre and more.
 - **A landmark in the middle tests the line.** Draw the atlas at the depth
   the line gives a mid-stack section, with a fast-changing structure
   outlined, and see whether the section shows it (`grep_atlas_view`). The
-  run that checked the anterior commissure mid-stack and rewrote its depths
-  stayed within half a millimetre of the authors' depths down the whole
-  stack. Example: `examples/compare_sheet.jpg`.
+  run that checked a mid-stack landmark and rewrote its depths stayed within
+  half a millimetre of the reference depths down the whole stack. Example:
+  `examples/compare_sheet.jpg`.
 - **Fast-changing landmarks, by level:**
   - forebrain: anterior commissure, lateral ventricles, corpus callosum,
     hippocampus
@@ -117,13 +114,14 @@ the scan is centred on the whole section. A field that covers less, or sits
 to one side, starts at the right size in the wrong place, and a fit refines
 its start; it does not search for one.
 
-The twelve ventral scans of this stack cover a shorter field than the rest
-(their pixel sizes differ too). The runs that moved each of them along the
-brain's long axis by hand, up to a few millimetres
-(`interactive_transform`), looked, and then fitted ended a median 0.7 to 0.8
-mm from the authors. The runs that only moved them onto the hemisphere, and
-left their place along the long axis at the centre, ended 2.5 mm off and
-reported them as close.
+Scans whose field differs from their neighbours' show it in the stack: a
+different pixel size, or tissue that fills a different share of the picture.
+On a stack where some scans covered a shorter field than the rest, the runs
+that moved each of those sections onto its own anatomy by hand
+(`interactive_transform`), in both directions of the plane, looked, and then
+fitted ended within a millimetre of the reference. The runs that left them
+where the centring put them along one direction ended several times further
+off, and reported them as close.
 
 Mark what the scan lacks first (`damage-and-masks`): an unmarked missing
 hemisphere pulls the fit towards it.
