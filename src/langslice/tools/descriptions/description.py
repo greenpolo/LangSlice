@@ -162,11 +162,7 @@ PICTURE_SIZE_NAME = "resolution"
 PICTURE_SIZE = Argument(
     int,
     0,
-    """The long edge of each picture in pixels; 0 is the
-default size. A larger picture shows finer anatomy and takes more of
-your context, about four times as much for twice the edge. A section
-picture is never drawn larger than its source, an atlas plane at most
-four times larger.""",
+    "Long edge px (0=default).",
     offered=Offered.SIZE_CHOSEN,
 )
 
