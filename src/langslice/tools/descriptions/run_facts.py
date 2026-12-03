@@ -47,7 +47,7 @@ RANGE = (
 )
 INTERVAL = "- Section interval: {interval:.3f} mm centre to centre{thickness}."
 THICKNESS = ", sections {:.3f} mm thick"
-NO_INTERVAL = "- Section interval: not given."
+THICKNESS_ONLY = "- Section thickness: {:.3f} mm."
 STACK_ANGLES = "- Cutting angles: pitch {pitch:.2f} deg, yaw {yaw:.2f} deg, as supplied."
 STARTING_ANGLES = (
     "- Cutting angles: pitch {pitch:.2f} deg, yaw {yaw:.2f} deg, a starting "
@@ -85,12 +85,8 @@ TRANSFORMS_GIVEN = (
 )
 ORIENTATION_GIVEN = "- The orientation shown is fixed; transforms are not part of this run."
 CANVAS = (
-    "- Sections are drawn at their true physical size, from their pixel "
-    "size; a scale of 1.0 keeps it."
-)
-FRAME = (
-    "- In-plane transforms: x runs right and y down, shifts are millimetres, "
-    "and rotation and scale act about the picture's centre."
+    "- Sections are drawn at their physical size from their pixel size (scale "
+    "1.0); a reply says so when a section has none."
 )
 TRANSFORM_CAP = "- Each transform tool call takes at most {cap} {sections}."
 HEMISPHERE_CUE = "- What marks a hemisphere, from the user: {cue}"
@@ -103,11 +99,9 @@ CHANNELS_PER_SECTION = "- Raw channels of each section's file: {names}."
 def section_images(on: ToolsOn, opening: str) -> str:
     """The fact on the section images, with *opening* saying how
     ``preprocessed`` was made."""
-    made = on.say("make_image", " and those made with make_image")
+    made = on.say("make_image", " make_image makes others.")
     return (
-        f"- Section images: the raw channels{made}. `preprocessed`, the "
-        f"default, was made when the job opened: {opening}. A fit reads "
-        "exactly the image a picture of it shows."
+        f"- The default section image `preprocessed` was made when the job opened: {opening}.{made}"
     )
 
 
@@ -201,7 +195,7 @@ def run_facts(
     axis = PLANE_AXIS_LABEL.get(state.plane, "AP")
     facts = [
         RANGE.format(axis=axis, low=low, high=high, low_end=axis_ends[0], high_end=axis_ends[1]),
-        _interval_fact(state),
+        *_interval_fact(state),
         _angles_fact(state, spec.tools_on, supplied=bool(spec.inputs.get("angles"))),
         *_section_facts(spec, state),
         *_change_facts(spec),
@@ -212,11 +206,13 @@ def run_facts(
     return facts
 
 
-def _interval_fact(state: Stack) -> str:
+def _interval_fact(state: Stack) -> list[str]:
     if state.interval_mm is None:
-        return NO_INTERVAL
+        if state.thickness_mm is None:
+            return []
+        return [THICKNESS_ONLY.format(state.thickness_mm)]
     thickness = "" if state.thickness_mm is None else THICKNESS.format(state.thickness_mm)
-    return INTERVAL.format(interval=state.interval_mm, thickness=thickness)
+    return [INTERVAL.format(interval=state.interval_mm, thickness=thickness)]
 
 
 def _angles_fact(state: Stack, on: ToolsOn, *, supplied: bool) -> str:
@@ -265,7 +261,7 @@ def _change_facts(spec: JobSpec) -> list[str]:
 def _transform_facts(spec: JobSpec) -> list[str]:
     frozen_everywhere = freeze.everywhere(spec.frozen)
     mirrors = not spec.off("interactive_transform") and "orientation" not in frozen_everywhere
-    facts: list[str] = [CANVAS, FRAME]
+    facts: list[str] = [CANVAS]
     cap = spec.transform.max_parallel
     if cap < MAX_PARALLEL_TRANSFORMS:
         sections = "section" if cap == 1 else "sections"

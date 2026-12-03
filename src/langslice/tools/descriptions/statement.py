@@ -39,7 +39,6 @@ from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.job.gates import (
-    INTERVAL_BREAK_MIN_RATIO,
     STRICT_INTERVAL_TOLERANCE,
 )
 from langslice.job.settings import frozen as freeze
@@ -87,14 +86,17 @@ Constraints:
 
 GOAL = (
     "The goal is that every visible structure of each section lies on its "
-    "region in the atlas: the section's outline on the atlas outline, and its "
-    "distinct internal structures (cell layers, fibre tracts, ventricles, "
-    "dense nuclei) on theirs. A person will judge your work by exactly that, "
-    "looking at the atlas borders drawn over each section."
+    "region in the atlas: the section's outline on the atlas outline, and "
+    "every distinct internal structure (cell layers, fibre tracts, ventricles, "
+    "dense nuclei) on its own atlas region. A person will judge your work by "
+    "exactly that, looking at the atlas borders drawn over each section."
 )
 
 JOB_ANGLES = "give the stack its cutting angles"
-JOB_POSITIONS = "place each section along the slicing axis and give the stack its cutting angles"
+JOB_POSITIONS = "place each section along the slicing axis"
+JOB_POSITIONS_AND_ANGLES = (
+    "place each section along the slicing axis and give the stack its cutting angles"
+)
 JOB_TRANSFORM = "align each section in plane"
 JOB_ORIENTATION = "turn or mirror each section that is {turned}"
 JOB_TRANSFORM_AND_ORIENTATION = (
@@ -117,10 +119,6 @@ STRICT_SPACING = (
     "- Every consecutive spacing must be within {tolerance:.0%} of "
     "{interval:.3f} mm, and no interval break may be reported."
 )
-BREAK_RULE = (
-    "- An interval break is accepted only where your spacing there exceeds "
-    "{ratio:g}x the stack's median spacing."
-)
 SUBMIT_TRANSFORMS = "- `submit` is refused unless every section carries a transform."
 SUBMIT_DEFORMATIONS = (
     "- `submit` is refused unless every section carries a deformation at its current placement."
@@ -130,25 +128,36 @@ NO_LIMITS = (
     "the registration counts."
 )
 
-LOOK = (
-    "- Looking is the only test of correctness: at the section, at the atlas, "
-    "and above all at the atlas borders drawn over the section. Look often "
-    "and zoom on the internal structures. Judge every change by its picture, "
-    "never by its numbers."
-)
+
+def look(on: ToolsOn) -> str:
+    """The first working principle: looking is the test, for the tools *on* has."""
+    zoom = on.say("zoom", " and zoom on the internal structures")
+    return (
+        "- Looking is the only test of correctness: at the section, at the "
+        "atlas, and above all at the atlas borders drawn over the section. "
+        f"Look often{zoom}. Judge every change by its picture, never by a "
+        "fit's numbers."
+    )
+
+
 WRONG_PLANE = (
     "- A distinct structure the section shows and the atlas at its place does "
     "not (or the reverse) means the section's position or the cutting angle "
-    "is wrong. Fix that before fitting further: a fit refines a placement "
-    "that is already close and cannot repair a wrong plane."
+    "is wrong."
+)
+BEFORE_FITTING = (
+    " Fix that before fitting further: a fit refines a placement that is "
+    "already close and cannot repair a wrong plane."
 )
 PLANE_FIRST = (
     "- Care spent on positions and cutting angles first pays off: changing "
-    "either later clears the fits made on top of them."
+    "either later clears the section's deformation and leaves its in-plane "
+    "transform fitted to the old plane."
 )
 DAMAGE = (
-    "- Some fitting methods cannot handle missing or damaged tissue: mark what "
-    "a section has lost with `mark_damage`, and every fit leaves it out."
+    "- Some fitting methods cannot handle missing or damaged tissue: mark the "
+    "atlas regions a section has lost with `mark_damage`, and every fit leaves "
+    "them out."
 )
 NARRATE = (
     "- Before each step, write one short plain sentence on what you are about "
@@ -291,9 +300,21 @@ def job_statement(
         lines += ["", *opening]
     lines += user_notes_lines(notes)
     lines += review
-    if any(section.position_source != INITIAL for section in facts.state.in_order()):
+    if not _untouched(facts.state):
         lines += ["", status_and_notes(facts.state)]
     return "\n".join(lines)
+
+
+def _untouched(state: Stack) -> bool:
+    """Return whether no section has been placed, aligned or marked yet: the
+    status table would only repeat the placeholder positions then."""
+    return all(
+        section.position_source == INITIAL
+        and section.transform is None
+        and section.deformation is None
+        and not section.damaged_regions
+        for section in state.in_order()
+    )
 
 
 def build_job_statement(facts: StatementFacts) -> str:
@@ -358,7 +379,8 @@ def _writes_positions(spec: JobSpec) -> bool:
 def _job(spec: JobSpec) -> list[str]:
     jobs: list[str] = []
     if _writes_positions(spec):
-        jobs.append(JOB_POSITIONS)
+        angles_frozen = "angles" in freeze.everywhere(spec.frozen)
+        jobs.append(JOB_POSITIONS if angles_frozen else JOB_POSITIONS_AND_ANGLES)
     elif spec.has("position"):
         jobs.append(JOB_ANGLES)
     if spec.has("transform"):
@@ -383,11 +405,10 @@ def _transform_job(spec: JobSpec) -> str:
 def _position_constraints(spec: JobSpec, state: Stack) -> list[str]:
     if not _writes_positions(spec):
         return []
-    if spec.position.strict_interval:
-        interval = state.interval_mm
-        spacing = STRICT_SPACING.format(tolerance=STRICT_INTERVAL_TOLERANCE, interval=interval)
-    else:
-        spacing = BREAK_RULE.format(ratio=INTERVAL_BREAK_MIN_RATIO)
+    if not spec.position.strict_interval:
+        return [SUBMIT_POSITIONS]
+    interval = state.interval_mm
+    spacing = STRICT_SPACING.format(tolerance=STRICT_INTERVAL_TOLERANCE, interval=interval)
     return [SUBMIT_POSITIONS, spacing]
 
 
@@ -411,9 +432,12 @@ def _deformation_constraints(spec: JobSpec, names: Collection[str]) -> list[str]
 
 
 def _method(spec: JobSpec, names: Collection[str]) -> list[str]:
-    method = [LOOK]
-    if spec.has("position") and (spec.has("transform") or spec.has("nonlinear")):
-        method += [WRONG_PLANE, PLANE_FIRST]
+    method = [look(spec.tools_on)]
+    fits = spec.has("transform") or spec.has("nonlinear")
+    if spec.has("position"):
+        method.append(WRONG_PLANE + (BEFORE_FITTING if fits else ""))
+    if spec.has("position") and fits:
+        method.append(PLANE_FIRST)
     if _writes_positions(spec) and spec.position.playbook:
         method += playbook(spec.tools_on)
     if "mark_damage" in names:

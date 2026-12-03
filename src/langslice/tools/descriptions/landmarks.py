@@ -37,8 +37,7 @@ def _landmarks_body(on: ToolsOn) -> str:
 
 SET_LANDMARKS = ToolDescription(
     summary=(
-        "Add, update, or delete corresponding landmark pairs for a section. "
-        "Does not apply a warp."
+        "Add, update, or delete corresponding landmark pairs for a section. Does not apply a warp."
     ),
     body=(_landmarks_body,),
     arguments={

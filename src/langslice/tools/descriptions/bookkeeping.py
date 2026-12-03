@@ -50,8 +50,7 @@ REDO = ToolDescription(
 
 RESTORE_REGISTRATION = ToolDescription(
     summary=(
-        "List or restore earlier per-section registrations "
-        "(orientation, transform, deformation)."
+        "List or restore earlier per-section registrations (orientation, transform, deformation)."
     ),
     body=(
         "Restores individual sections to numbered history entries without touching others. "
