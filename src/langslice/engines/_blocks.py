@@ -121,7 +121,7 @@ CHANNEL_SCALE = ChannelScale()
 
 def cell_image_words(on: ToolsOn) -> str:
     """Where an image of the user's cell maps comes from, for a fit's extra_images text."""
-    return on.say("make_image", ", such as an image make_image made from the cell maps (cells)")
+    return on.say("make_image", " (e.g. cell maps from make_image)")
 
 
 def extra_tuple(section_image: str, given: Sequence[str] | None) -> tuple[str, ...]:

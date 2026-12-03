@@ -19,11 +19,6 @@ from langslice.job.folder.layout import JobLayout, read_job_file
 from langslice.job.review import read_comments, revised
 from langslice.job.settings.tool_table import is_off
 
-OPENING_SHOWS = (
-    "They show every section in strips, in the stack's current order, each "
-    "labelled, with the atlas at its current position beneath it at the same "
-    "scale."
-)
 OPENING_PAGES = (
     "Opening pictures: read every page with show_stack(page=1) through "
     "show_stack(page={pages}) before any write. "
@@ -161,7 +156,7 @@ def opening_for_mcp(pages: int) -> list[str]:
         The paragraph, as statement lines.
     """
     first = OPENING_PAGE if pages == 1 else OPENING_PAGES.format(pages=pages)
-    return [first + OPENING_SHOWS]
+    return [first.rstrip()]
 
 
 def review_lines(layout: JobLayout, state: Stack, switched_off: Collection[str]) -> list[str]:

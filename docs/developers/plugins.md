@@ -460,10 +460,7 @@ Every GPU fit on the machine, these engines' and `fireants_syn`'s, takes a slot 
 A tool that works on several sections runs them at once with `map_sections(step, items, threads_each)`: `step` of each item, in order, on as many threads as the machine's cores divided by the threads one step keeps busy (`LANGSLICE_CPU_CORES` sets the core count; `1` runs them in turn), each in a copy of the caller's context so its pictures are kept; the first error is raised once every step has finished. GPU fits inside the steps still take the queue in turn, so what runs beside them is each section's reading, preparation and pictures. `stalign_plane_search` searches its sections this way, on the CPU. Threads help only where the work releases Python's lock (numpy, OpenCV, torch); a library that holds it (ITK's Python wrapping, SimpleITK) runs in worker processes instead (`langslice.core.hardware`).
 
 Each engine's description opens with what the method is and where it comes from (its paper),
-as `fireants_syn`'s does. A job with more than one deformable method (`fireants_syn` and any of
-these) has a Method in its job statement that says none is the default, asks the agent to try
-more than one on each section and keep the one whose borders best follow the anatomy, and
-says in one line what each method present is.
+as `fireants_syn`'s does; the job statement does not describe the engines.
 
 ## Layers
 

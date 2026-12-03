@@ -9,7 +9,7 @@ plugin's tool is asked the same way as a native one.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Iterable
 from dataclasses import dataclass
 
 from langslice.job.settings.tool_table import is_off
@@ -25,17 +25,9 @@ class ToolsOn:
         """Whether the tool *name* is on."""
         return not is_off(self.off, name)
 
-    def has_any(self, names: Collection[str]) -> bool:
-        """Whether at least one tool of *names* is on."""
-        return any(self.has(name) for name in names)
-
     def say(self, name: str, text: str, otherwise: str = "") -> str:
         """*text* when the tool *name* is on, else *otherwise*."""
         return text if self.has(name) else otherwise
-
-    def say_any(self, names: Collection[str], text: str, otherwise: str = "") -> str:
-        """*text* when at least one tool of *names* is on, else *otherwise*."""
-        return text if self.has_any(names) else otherwise
 
     def listed(self, items: Iterable[tuple[str | None, str]], last: str = "and") -> str:
         """The items whose tool is on, as "a, b and c" (*last* ``"or"``: "a, b

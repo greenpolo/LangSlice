@@ -213,9 +213,9 @@ def test_the_tool_texts_say_what_the_agent_had_to_guess() -> None:
     from langslice.tools.descriptions.render import declaration
 
     looked = declaration("look")
-    assert "number (`id`)" in looked.doc
-    assert "below 1 brightens" in str(
+    assert "pictures are numbered" in looked.doc
+    assert "<1 brightens" in str(
         declaration("make_image").doc + str(declaration("make_image").arguments)
     )
-    assert "deformation_cleared" in declaration("interactive_transform").doc
-    assert "a mark takes effect at the next fit" in declaration("mark_damage").doc
+    assert "clears deformation" in declaration("interactive_transform").doc
+    assert "take effect on the next fit" in declaration("mark_damage").doc

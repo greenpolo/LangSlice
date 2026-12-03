@@ -30,7 +30,9 @@ Use the environment's `Scripts/langslice.exe` on Windows.
 
 Create a job with `langslice job FOLDER init`, then launch the host's agent
 with `langslice job FOLDER launch --role register`'s `result.prompt`, which
-names the folder and holds the job statement. The agent calls
+names the folder and holds the job statement (with the status table once
+any section has a position of its own; before that every position is a
+placeholder and the table says nothing). The agent calls
 `start_job(image_folder="/absolute/path/to/FOLDER")`; its reply says only that
 the job is open, its section count and the pages of its opening (the server's
 instructions are one short text, the same for every job). The agent must read every `show_stack(page=...)` page before writing.
