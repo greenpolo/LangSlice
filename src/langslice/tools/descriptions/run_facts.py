@@ -153,7 +153,9 @@ ATLAS_IMAGES = "- Atlas images: {images}."
 DEFAULT_NISSL = " The fits' default `{nissl}` is `{image}` on this atlas."
 ATLAS_DESCRIBED = "- The atlas as BrainGlobe describes it: {description}"
 PICTURE_SIZE = (
-    "- Picture size is yours to choose: `resolution`, {low} to {high} pixels on the long edge."
+    "- Picture size is yours to choose: `resolution`, {low} to {high} pixels "
+    "on the long edge. A picture twice as wide shows finer anatomy and costs "
+    "about four times the context."
 )
 BORROWED = (
     "- `{borrowed}`: the Nissl template of {atlas} (the Blue Brain averaged "
