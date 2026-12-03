@@ -37,14 +37,15 @@ def _look_numbers(on: ToolsOn) -> str:
             ("set_landmarks", "set_landmarks"),
         ]
     )
-    return f"Pictures are numbered for {users}." if users else ""
+    numbered = f"; pictures are numbered for {users}" if users else ""
+    return f"Captions state positions, angles, scale, and section image{numbered}."
 
 
 def _look_registrations(on: ToolsOn) -> str:
     lists = on.say("restore_registration", " (restore_registration lists them)")
     return (
-        f"{{filename: num}} preview on section/overlay without writing{lists}; "
-        "empty sections draws only these."
+        "{filename: num} previews earlier registrations on section/overlay without "
+        f"writing{lists}; omit sections to draw only these."
     )
 
 
@@ -56,7 +57,7 @@ def _look_sheet(on: ToolsOn) -> str:
 def _zoom_body(on: ToolsOn) -> str:
     landmarks = on.say("set_landmarks", " and set_landmarks endpoints")
     return (
-        "Re-reads original file (working copy for positioning) inside box, keeping saved state "
+        "Re-reads original file (working copy for positioning) at that picture's saved state "
         "(flagged stale if stack changed). Dashed green grid prints whole-picture px coordinates, "
         f"valid in further zoom boxes{landmarks}."
     )
@@ -205,7 +206,7 @@ ZOOM = ToolDescription(
         ),
         "resolution": PICTURE_SIZE,
     },
-    returns="One picture; redrawn=false if cut/upscaled without extra detail.",
+    returns="One picture; redrawn=false if cropped from saved image without extra detail.",
     slots={
         "sheet_tiles": PerCap(
             capped="",
@@ -235,8 +236,8 @@ MAKE_IMAGE = ToolDescription(
     summary="Make, replace, or delete a named grayscale section image (from images or cell maps).",
     body=(
         "Order: N4, CLAHE, weighted blend (mid-gray mean), contrast, gamma, invert; "
-        "fits read saved files verbatim. With cells, rasterizes Gaussian cell density instead; "
-        "fitting on a cell channel makes counting it by region circular. Undoable.",
+        "a fit reads the exact image look draws. With cells, rasterizes Gaussian cell density "
+        "instead of section images. Undoable.",
     ),
     arguments={
         "name": Argument(
@@ -357,7 +358,7 @@ GREP_ATLAS_VIEW = ToolDescription(
         "cutting_angles": Argument(
             CuttingAngles,
             {},
-            "Preview tilt (omitted key keeps stack's). Writes nothing.",
+            "Preview tilt (omitted key keeps stack's).",
         ),
         "resolution": PICTURE_SIZE,
     },

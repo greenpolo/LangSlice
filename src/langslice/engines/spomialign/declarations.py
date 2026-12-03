@@ -14,20 +14,19 @@ def spomialign_description(on: ToolsOn) -> str:
             "Register sections to the atlas with SPOmiAlign, on their current registration.",
             "",
             "SPOmiAlign (Wang et al. 2026) matches points across modalities with RoMa (DINOv2 "
-            "dense matcher), without intensity comparison or iteration (seconds/call). Refines "
-            "current placement (no scratch search); reads section as 8-bit RGB against "
-            "dark-on-white brightfield Nissl. Excludes marked damage and masks (<0.5) by "
-            "dropping matches there (estimates no mask). One undoable write.",
+            "dense matcher), without intensity comparison or iteration (seconds/call). Reads "
+            "section as 8-bit RGB against dark-on-white brightfield Nissl. Drops matches in "
+            "marked damage or mask (<0.5). One undoable write.",
             "",
             "Args:",
             "  sections: 1-20 filenames.",
             '  fit: "transform" (affine, or rigid), "warp" (smoothed match warp on current '
             f'registration{landmark_kept}), or "both" (affine then warp). "transform"/"both" '
-            "refused if holding a deformation.",
-            '  rigid: Rotation+shift only (fit="transform" only).',
+            "refused on deformed sections.",
+            '  rigid: Fit rotation and shift only (fit="transform" only).',
             "  section_image: Section image name.",
-            '  atlas_image: Atlas image ("nissl"->template fallback).',
-            '  mask: Mask name (drops matches <0.5) or "none".',
+            "  atlas_image: Atlas image name.",
+            '  mask: Mask name or "none".',
             "  smoothness_um: Gaussian sigma in atlas um smoothing warp displacement; larger "
             "bends broader regions.",
             "  matches: Top matched pairs used.",

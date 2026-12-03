@@ -43,6 +43,7 @@ from langslice.job.gates import (
 )
 from langslice.job.settings import frozen as freeze
 from langslice.job.settings.spec import JobSpec
+from langslice.job.settings.tool_table import positions_on
 from langslice.job.settings.tools_on import ToolsOn
 from langslice.tools.descriptions.description import AGENT_DOOR
 from langslice.tools.descriptions.door_text import (
@@ -141,9 +142,8 @@ def look(on: ToolsOn) -> str:
 
 
 WRONG_PLANE = (
-    "- A distinct structure the section shows and the atlas at its place does "
-    "not (or the reverse) means the section's position or the cutting angle "
-    "is wrong."
+    "- If the section shows a distinct structure that the atlas at its place "
+    "does not (or vice versa), the section's position or cutting angle is wrong."
 )
 BEFORE_FITTING = (
     " Fix that before fitting further: a fit refines a placement that is "
@@ -306,9 +306,10 @@ def job_statement(
 
 
 def _untouched(state: Stack) -> bool:
-    """Return whether no section has been placed, aligned or marked yet: the
-    status table would only repeat the placeholder positions then."""
-    return all(
+    """Return whether no section has been placed, aligned or marked yet and no
+    run notes were added: the status table would only repeat placeholder
+    positions then."""
+    return all(note.startswith("ingest:") for note in state.notes) and all(
         section.position_source == INITIAL
         and section.transform is None
         and section.deformation is None
@@ -434,9 +435,9 @@ def _deformation_constraints(spec: JobSpec, names: Collection[str]) -> list[str]
 def _method(spec: JobSpec, names: Collection[str]) -> list[str]:
     method = [look(spec.tools_on)]
     fits = spec.has("transform") or spec.has("nonlinear")
-    if spec.has("position"):
+    if positions_on(spec):
         method.append(WRONG_PLANE + (BEFORE_FITTING if fits else ""))
-    if spec.has("position") and fits:
+    if positions_on(spec) and fits:
         method.append(PLANE_FIRST)
     if _writes_positions(spec) and spec.position.playbook:
         method += playbook(spec.tools_on)

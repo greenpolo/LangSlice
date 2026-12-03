@@ -54,7 +54,7 @@ RESTORE_REGISTRATION = ToolDescription(
     ),
     body=(
         "Restores individual sections to numbered history entries without touching others. "
-        "Refuses a deformation fitted at another position/angles until restored there. "
+        "Refuses a deformation fitted at another plane until the section is back on it. "
         "Preview without writing via look(registrations=...). One undoable write.",
     ),
     arguments={

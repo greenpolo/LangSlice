@@ -22,32 +22,32 @@ def stack_description(on: ToolsOn) -> str:
             "scale/shear, and per-section rigid motion, with block contrast matching and EM "
             "tissue/background/artifact sorting; built for dense, evenly spaced series. Keeps "
             "positions/angles fixed. No centring step: atlas outline must already overlap "
-            f"tissue. Refines current registration{landmark_kept}; excludes marked damage; "
-            f"saves EM sorting{mask_from_sorting}.",
+            f"tissue. Refines current registration{landmark_kept}; saves EM "
+            f"sorting{mask_from_sorting}.",
             "",
             "Deformed or transform-frozen sections keep their transform (rigid motion folded "
             "into deformation); unwritable sections still constrain the stack. Asynchronous: "
-            "returns work ID; running sections refuse writes until landing (one undo step, <=4 "
-            "overlays in notice).",
+            "returns work ID; running sections refuse writes until the job lands (one undo "
+            "step).",
             "",
             "Args:",
             "  sections: 2+ filenames (empty=all with position and transform).",
             "  slot_um: Required slicing-axis grid spacing in um (e.g. thickness or ~half "
-            "interval); sections snap <=0.5 slot, no shared slots; refused if over memory "
-            "(suggests spacing).",
+            "interval); sections snap by <=0.5 slot with no shared slots; refuses if over "
+            "memory and suggests a spacing.",
             "  section_image: Section image (0-1 gray).",
             f"  extra_images: Additional section images alongside section_image{cell_images} "
             "(scaled 0-1).",
-            '  atlas_image: Atlas image ("nissl"->template fallback).',
+            "  atlas_image: Atlas image name.",
             '  mask: Shared mask name (soft pixel weights) or "none".',
             "  kernel_um: 3-D velocity smoothing kernel width in um (emlddmm's a, across "
             "sections too).",
             '  fit: "transform" (rigid + shared scale/shear), "warp" (3-D warp only), or "both".',
             "  warp_freedom: Warp flexibility (larger bends more).",
             "  iterations: Steps at 200 um scale (100 and 50 um use 1/2 and 1/4).",
-            "  sorting: Optional EM starts (0-1): match_sd, background_sd, artifact_sd, "
-            'background_mean, artifact_mean (no "method"/"artifact").',
-            "  view: Attach <=4 overlays to notice.",
+            "  sorting: EM initial values (0-1 brightness): match_sd, background_sd, "
+            'artifact_sd, background_mean, artifact_mean (no "method" or "artifact").',
+            "  view: Attach up to 4 overlays to notice.",
         )
     )
 
@@ -85,9 +85,9 @@ def plane_description(on: ToolsOn) -> str:
             "  slot_um: Required slicing-axis grid spacing in um (e.g. thickness or ~half "
             "interval).",
             "  section_image: Section image (0-1 gray).",
-            '  atlas_image: Atlas image ("nissl"->template fallback).',
+            "  atlas_image: Atlas image name.",
             "  iterations: Steps at 200 um scale (100 and 50 um use 1/2 and 1/4).",
-            "  view: Return <=4 overlays at found plane (not written).",
+            "  view: Return up to 4 overlays at found plane (not written).",
         )
     )
 

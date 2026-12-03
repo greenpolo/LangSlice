@@ -30,10 +30,10 @@ MASK_ARGUMENT = 'Mask name (ignores <0.5) or "none".'
 def _elastix_body(on: ToolsOn) -> str:
     warp = on.say("fireants_syn", " or fit a warp")
     return (
-        "Refines current placement (identity if unset) by intensity matching; does not search "
-        "from scratch or mirror. Scales 1st-99th percentiles inside atlas outline to 0-1. "
-        f"Excludes marked damage. Refused if holding a deformation (undo first{warp}). "
-        "Too-small restrict_to regions are skipped without writing. One undoable write."
+        "Refines each section's current transform (from identity if unset) by intensity matching; "
+        "does not search from scratch or mirror. Normalizes both images' 1st-99th percentiles "
+        f"inside atlas outline to 0-1. Refuses deformed sections (undo first{warp}). Too-small "
+        "restrict_to regions are skipped without writing. One undoable write."
     )
 
 
@@ -43,10 +43,9 @@ def _syn_body(on: ToolsOn) -> str:
         " Displacements >${landmark_move} need landmarks first.",
     )
     return (
-        "ANTs SyN (Avants et al. 2008) on GPU via FireANTs (Jena et al. 2026). Builds on current "
-        "registration (needs position and transform). Scales 1st-99th percentiles inside atlas "
-        f"outline to 0-1. Excludes marked damage.{landmarks} One undoable write; later "
-        "placement/transform changes clear it."
+        "ANTs SyN (Avants et al. 2008) on GPU via FireANTs (Jena et al. 2026). Builds on each "
+        "section's current registration (requires position and transform). Normalizes both "
+        f"images' 1st-99th percentiles inside atlas outline to 0-1.{landmarks} One undoable write."
     )
 
 
@@ -73,7 +72,7 @@ ELASTIX_AFFINE = ToolDescription(
         "atlas_image": Argument(
             str,
             "nissl",
-            'Atlas image ("nissl"->template fallback).',
+            "Atlas image name.",
         ),
         "mask": Argument(
             str,
@@ -123,7 +122,7 @@ FIREANTS_SYN = ToolDescription(
         "atlas_image": Argument(
             str,
             "nissl",
-            'Atlas image ("nissl"->template fallback).',
+            "Atlas image name.",
         ),
         "mask": Argument(
             str,
@@ -134,8 +133,8 @@ FIREANTS_SYN = ToolDescription(
         "smoothness_um": Argument(
             float,
             80.0,
-            "Update-field Gaussian sigma in um (mouse scale, auto-scaled to brain; "
-            "total field 1/4). Larger bends less.",
+            "Update-field smoothing sigma in um (adult-mouse scale, auto-scaled to brain; "
+            "total field uses 1/4). Larger bends less.",
         ),
         "metric": Argument(
             FitMetric,
@@ -150,7 +149,7 @@ FIREANTS_SYN = ToolDescription(
         "detail": Argument(
             FitDetail,
             "standard",
-            'Grid/iteration level ("fine"=10 um mouse-scale; finer is slower).',
+            'Resolution/iteration level ("fine" = 10 um mouse-scale grid; finer is slower).',
         ),
         "view": Argument(
             bool,

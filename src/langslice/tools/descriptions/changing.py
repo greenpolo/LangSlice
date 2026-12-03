@@ -29,20 +29,19 @@ MaskSource = Literal["em", "fit"]
 def _position_rules(on: ToolsOn) -> str:
     try_tilt = on.say("grep_atlas_view", " Preview angles with grep_atlas_view.")
     return (
-        "Positions are atlas mm (clamped); stack order follows positions. Changing position/angles "
-        "clears affected deformations. Cutting angles apply stack-wide and must be written alone "
-        f"or with all sections' positions (partial sections + angles refused).{try_tilt} "
-        "One undoable write."
+        "Positions are atlas mm (clamped); stack order follows positions. Cutting angles apply "
+        "stack-wide and must be written alone or with all sections' positions (partial sections "
+        f"+ angles refused).{try_tilt} One undoable write."
     )
 
 
 def _mark_damage_body(on: ToolsOn) -> str:
     landmarks = on.say("landmark_triangulation", " (use landmarks for displaced pieces)")
     return (
-        "Excluded automatically by all fits; moves with registration. Mark only large "
-        "missing/folded regions (never fitted); not small tears, holes, low contrast, or intact "
-        f"shifted tissue{landmarks}. Takes effect on next fit (leaves current registration "
-        "unchanged). One undoable write."
+        "Marks move with registration and take effect on the next fit (leaving current transform "
+        "and deformation unchanged). Mark only large missing or folded regions (never fitted); "
+        f"not small tears, holes, low contrast, or intact shifted tissue{landmarks}. "
+        "One undoable write."
     )
 
 
@@ -61,7 +60,7 @@ POSITION_SECTIONS = ToolDescription(
         "sections": Argument(
             list[SectionPosition],
             [],
-            "[{id, position_mm}] list.",
+            "Sections and target positions in mm.",
             offered=Offered.POSITIONING,
         ),
         "cutting_angles": Argument(
@@ -83,8 +82,8 @@ INTERACTIVE_TRANSFORM = ToolDescription(
     summary="Set sections' orientation and in-plane transform by hand.",
     body=(
         "Values are absolute; omitted keys keep current values (identity if unset). "
-        "Applies rotate_quarter before flip; changing orientation rebuilds transform on new "
-        "orientation. Any change clears deformation. One undoable write; image files are never "
+        "Applies rotate_quarter before flip; changing orientation preserves other transform "
+        "values. Any change clears deformation. One undoable write; image files are never "
         "modified.",
     ),
     arguments={
@@ -92,10 +91,10 @@ INTERACTIVE_TRANSFORM = ToolDescription(
             list[SectionTransform],
             REQUIRED,
             "${count} objects (each section once): flip (L-R mirror), rotate_quarter "
-            "(0/90/180/270 deg CCW), rotation_deg (CCW about canvas centre), scale_x/scale_y "
-            "(1.0=calibrated), shear (horizontal slant before rotation, scale_x units per "
-            "distance below centre), translate_x_mm (right), translate_y_mm (down). Moves tissue "
-            "on fixed atlas (larger scale draws tissue larger relative to borders).",
+            "(0/90/180/270 deg CCW), rotation_deg (CCW) and scale_x/scale_y about canvas centre, "
+            "shear (horizontal slant before rotation, scale_x units per distance below centre), "
+            "translate_x_mm (right), translate_y_mm (down). Moves tissue on fixed atlas (larger "
+            "scale draws tissue larger relative to borders).",
         ),
         "view": Argument(
             bool,
@@ -137,8 +136,8 @@ MAKE_MASK = ToolDescription(
     summary="Make, replace, or delete a per-pixel section mask (0-1 weights; fits ignore <0.5).",
     body=(
         "Sorts each section's pixels into tissue/artifact/background at current registration "
-        "(separate from atlas damage marks). Survives moves/fits; turning or flipping makes fits "
-        "refuse it until remade. Undoable.",
+        "(separate from atlas damage marks). Stays valid across moves and fits; turning or "
+        "flipping invalidates it until remade. Undoable.",
     ),
     arguments={
         "name": Argument(
@@ -165,13 +164,13 @@ MAKE_MASK = ToolDescription(
         "atlas_image": Argument(
             str,
             "nissl",
-            'Atlas image ("nissl"->template fallback; "em" only).',
+            'Atlas image name ("em" only).',
         ),
         "sorting": Argument(
             dict[str, float],
             {},
-            "Optional EM starts (0-1): match_sd, background_sd, artifact_sd, background_mean, "
-            'artifact_mean ("em" only).',
+            "EM initial values (0-1 brightness): match_sd, background_sd, artifact_sd, "
+            'background_mean, artifact_mean ("em" only).',
         ),
         "delete": Argument(
             bool,

@@ -29,8 +29,8 @@ def _landmarks_body(on: ToolsOn) -> str:
         f"fractions/atlas coords).{grid} Warped overlay points map back to the section. Refuses "
         "gutter/out-of-image/off-atlas points (off-atlas refusal gives nearest valid point). "
         'Atlas-only pictures require look(mode="atlas", sections=[section]). Plane changes flag '
-        "atlas endpoints stale. Equal endpoints on an overlay anchor tissue in place. Empty "
-        "pairs+delete lists pairs without writing. One undoable write; run "
+        "atlas endpoints stale. Equal endpoints on an overlay anchor tissue in place. Omit both "
+        "pairs and delete to list current pairs without writing. One undoable write; run "
         "landmark_triangulation to apply."
     )
 
@@ -49,8 +49,7 @@ SET_LANDMARKS = ToolDescription(
         "pairs": Argument(
             list[LandmarkPair],
             [],
-            "New: {atlas, section}. Update: add id + either/both endpoints (omitted stays). "
-            "Max 4 with view=true.",
+            "New pairs omit id; updates include id and any changed endpoint. Max 4 with view=true.",
         ),
         "delete": Argument(
             list[str],
@@ -73,7 +72,7 @@ LANDMARK_TRIANGULATION = ToolDescription(
         "VisuAlign Delaunay mesh over section points + 4 fixed corners 10% outside image; "
         "composes onto current deformation (re-running replaces this landmark step). Needs >=3 "
         "pairs and linear placement; refuses repeated section points, zero-area triangles, and "
-        "stale atlas planes. Place anchor pairs (equal endpoints) on aligned tissue to keep moves "
+        "stale atlas planes. Anchor aligned tissue with equal-endpoint pairs so moves stay "
         "local. Folded triangles are applied and outlined in magenta. Editing pairs never warps "
         "until re-run. Undoable.",
     ),

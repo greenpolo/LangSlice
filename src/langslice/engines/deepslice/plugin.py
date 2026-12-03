@@ -138,7 +138,6 @@ FOLDER_ORDER: list[str] = []
 def _deepslice_description(on: ToolsOn) -> str:
     rough_transform = on.say("elastix_affine", ", and rough in-plane transform")
     orient_first = on.say("interactive_transform", "Orient sections first so angle votes agree. ")
-    transform_clears = on.say("elastix_affine", "/transform")
     damage_named = on.say("mark_damage", " (mark_damage)")
     parts = on.listed(
         [
@@ -154,9 +153,9 @@ def _deepslice_description(on: ToolsOn) -> str:
             "",
             f"Predicts position, pitch, yaw{rough_transform} per section from oriented images "
             "alone (whole coronal mouse sections only; does not read the atlas), then votes one "
-            f"stack cutting angle (mid-brain sections weigh most). {orient_first}Writes parts in "
-            f"write as one undo step (changing position/angles{transform_clears} clears affected "
-            "deformations). Frozen fields answer FROZEN; empty write proposes only.",
+            f"stack cutting angle (mid-brain sections weigh most). {orient_first}Writes the parts "
+            "listed in write as one undo step (clears affected deformations; frozen properties "
+            "answer FROZEN).",
             "",
             "Args:",
             "  sections: Filenames to run (empty=all); angle vote and spacing use these.",
@@ -164,9 +163,9 @@ def _deepslice_description(on: ToolsOn) -> str:
             "spaces evenly using job interval or DeepSlice estimate. Empty keeps independent "
             "predictions.",
             "  bad_sections: Filenames excluded from angle vote and spacing (damaged, hemisected, "
-            "outside atlas; still placed from neighbours when ordered). Omitted=marked damage"
-            f"{damage_named}; []=none.",
-            f"  write: List of {parts}. Omitted=all writable; []=propose only.",
+            "outside atlas; still placed from neighbours when ordered). Omit to exclude marked "
+            f"damage{damage_named}; [] excludes none.",
+            f"  write: List of {parts}. Omit for all writable parts; [] proposes without writing.",
             "  view: Return positioning picture of written or proposed sections.",
         )
     )
