@@ -70,6 +70,52 @@ def _first_gpu() -> tuple[str | None, float]:
     return name, total / GIB
 
 
+def memory_gib() -> float | None:
+    """The machine's physical memory in GiB; None when the system does not say."""
+    if sys.platform == "win32":
+        import ctypes
+
+        class MemoryStatus(ctypes.Structure):
+            """``MEMORYSTATUSEX`` of the Windows API."""
+
+            _fields_ = [
+                ("length", ctypes.c_ulong),
+                ("memory_load", ctypes.c_ulong),
+                ("total_physical", ctypes.c_ulonglong),
+                ("available_physical", ctypes.c_ulonglong),
+                ("total_page_file", ctypes.c_ulonglong),
+                ("available_page_file", ctypes.c_ulonglong),
+                ("total_virtual", ctypes.c_ulonglong),
+                ("available_virtual", ctypes.c_ulonglong),
+                ("available_extended_virtual", ctypes.c_ulonglong),
+            ]
+
+        status = MemoryStatus()
+        status.length = ctypes.sizeof(MemoryStatus)
+        if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return None
+        return status.total_physical / GIB
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / GIB
+    except (AttributeError, OSError, ValueError):
+        return None
+
+
+def machine_words() -> str:
+    """The machine as an agent is told it: cores, memory and the first GPU
+    PyTorch can use (its name and memory), or that GPU code runs on the CPU."""
+    parts = [f"{cpu_cores()} CPU cores"]
+    memory = memory_gib()
+    if memory is not None:
+        parts.append(f"{memory:.0f} GB of memory")
+    name, gpu_gib = _first_gpu()
+    if name is None:
+        parts.append("no GPU that PyTorch can use, so GPU code runs on the CPU")
+    else:
+        parts.append(f"one GPU, the {name}, with {gpu_gib:.0f} GB")
+    return ", ".join(parts[:-1]) + " and " + parts[-1]
+
+
 def section_workers(tasks: int, threads_each: int) -> int:
     """Divide the cores among sections.
 

@@ -117,7 +117,22 @@ function PromptForm({ data, form, setForm }: { data: Data; form: Form; setForm: 
           </div>
         </Step>
 
-        <Step n={6} title="What you already know">
+        <Step n={6} title="How the agent works">
+          <div className="tasks" role="radiogroup" aria-label="How the agent works">
+            {data.agent_ways.map(way => {
+              const on = form.agent === way.name;
+              return (
+                <label key={way.name} className={'task' + (on ? ' on' : '')}>
+                  <input type="radio" name="agent-way" className="native" checked={on} onChange={() => up({ agent: way.name })} />
+                  <span className="task-head"><Tick /><span className="task-label">{way.label}</span></span>
+                  <span className="task-about">{way.about}</span>
+                </label>
+              );
+            })}
+          </div>
+        </Step>
+
+        <Step n={7} title="What you already know">
           <div className="checks">
             <Check checked={form.ordered} onChange={on => up({ ordered: on })}>The file names sort in the order the sections were cut</Check>
             <Check checked={!!form.keep.angles} disabled={!form.tasks.includes(data.keep.angles)} help="Applies when placing along the atlas."
@@ -132,7 +147,7 @@ function PromptForm({ data, form, setForm }: { data: Data; form: Form; setForm: 
           </Field>
         </Step>
 
-        <Step n={7} title="Notes for the agent">
+        <Step n={8} title="Notes for the agent">
           <div className="field">
             <textarea className="input" rows={3} spellCheck={false} autoComplete="off" aria-label="Notes for the agent"
               placeholder="e.g. Injection in the right hemisphere; the olfactory bulbs were removed."
@@ -142,7 +157,7 @@ function PromptForm({ data, form, setForm }: { data: Data; form: Form; setForm: 
         </Step>
 
         {!abba && (
-          <Step n={8} title="Where you’ll use the results">
+          <Step n={9} title="Where you’ll use the results">
             <div className="checks">
               {data.integrations.map(program => (
                 <Check key={program.name} checked={form.integrations.includes(program.name)} onChange={on => up({

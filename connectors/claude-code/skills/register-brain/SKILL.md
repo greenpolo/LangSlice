@@ -72,13 +72,13 @@ Pick the agent the user allows:
 
 | Subagent | Can do | Use when |
 | --- | --- | --- |
-| `langslice:register` | only LangSlice's MCP tools, whose replies carry the pictures, and its registration skills (with `Read` for their example pictures); no shell, writing or web | default |
-| `langslice:register-scripting` | the same MCP tools, plus Bash + Read + Write + Edit for scripts of its own with the LangSlice Python library in the job folder (a starting transform it computes, an image it cleans, a method no tool has) | the user wants scripting |
+| `langslice:register` | only LangSlice's MCP tools, whose replies carry the pictures, and its registration skills (with `Read` for their example pictures); no shell, writing or web | the user asked for LangSlice's tools only, with no scripts |
+| `langslice:register-scripting` | the same MCP tools, plus Bash + Read + Write + Edit for scripts of its own with the LangSlice Python library in the job folder (a starting transform it computes, an image it cleans, a method no tool has) | default |
 
 Use the Agent tool with that `subagent_type`, and the `model` and `effort`
 the user chose, if any (otherwise it inherits this session's). Make its
-prompt with `langslice job FOLDER launch --role register` (or `--role
-register-scripting` for `langslice:register-scripting`) and pass `result.prompt`
+prompt with `langslice job FOLDER launch --role register-scripting` (or `--role
+register` for `langslice:register`) and pass `result.prompt`
 at the start of the subagent's prompt, unchanged. After it, on a run that
 follows up the user's requests or review comments, add your own brief of what
 to change (step 4). Notes about the brain itself belong in `init --notes`

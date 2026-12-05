@@ -22,6 +22,9 @@ page what the choices are, so nothing in the form is written by hand twice:
   it writes is the one ``init`` reads;
 - the programs the person may use the results in (``INTEGRATIONS``), which
   the message names for the main agent only, never in the command;
+- how the registration agent works (``AGENT_WAYS``): with scripts of its own
+  beside LangSlice's tools, the default, or with the tools alone; the message
+  tells the main agent, whose ``register-brain`` skill picks the subagent;
 - a job's own settings, to start the form from: a job prepared in ABBA, or
   any job folder with a ``job.json``.
 
@@ -88,6 +91,47 @@ INTEGRATIONS: tuple[Integration, ...] = (
     Integration(name="verso", label="VERSO", words="VERSO"),
     Integration(name="dmc-brainmap", label="DMC-BrainMap", words="DMC-BrainMap"),
 )
+
+
+@dataclass(frozen=True)
+class AgentWay:
+    """A way the registration agent may work, as the form offers it.
+
+    ``words`` is the sentence the message gives the main agent, whose
+    ``register-brain`` skill launches the matching subagent.
+    """
+
+    name: str
+    label: str
+    about: str
+    words: str
+
+
+AGENT_WAYS: tuple[AgentWay, ...] = (
+    AgentWay(
+        name="scripting",
+        label="Scripts and LangSlice's tools (recommended)",
+        about=(
+            "The agent also writes and runs its own Python with LangSlice's library: its own "
+            "searches over many sections and starting points, run on LangSlice's engines. "
+            "Needs an agent app that gives it a shell."
+        ),
+        words=(
+            "Let the registration agent write and run its own scripts with LangSlice's "
+            "library, beside its tools."
+        ),
+    ),
+    AgentWay(
+        name="tools",
+        label="LangSlice's tools only",
+        about=(
+            "The agent calls LangSlice's tools one at a time and runs no code of its own: for "
+            "an agent app without a shell, or when no code may run on this computer."
+        ),
+        words="Keep the registration agent to LangSlice's tools, with no scripts of its own.",
+    ),
+)
+DEFAULT_AGENT_WAY = AGENT_WAYS[0].name
 
 
 def species(name: str) -> str:
@@ -185,6 +229,7 @@ def payload() -> dict[str, Any]:
         "planes": list(PLANES),
         "flags": flag_names(),
         "integrations": [asdict(program) for program in INTEGRATIONS],
+        "agent_ways": [asdict(way) for way in AGENT_WAYS],
     }
 
 
