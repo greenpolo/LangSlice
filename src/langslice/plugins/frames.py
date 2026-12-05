@@ -240,7 +240,7 @@ class Frames:
             planes[asked] = planes[kind]
             resolved_names[asked] = kind
         placed = self._grids.placed(record) if record.transform else None
-        plane_frame = _plane_frame(workspace.atlas, placement)
+        frame_of_plane = plane_frame(workspace.atlas, placement)
         margin_mm = float(EXCLUSION_MARGIN_MM * brain_scale(workspace.atlas))
         applied = None
         if record.deformation:
@@ -260,7 +260,7 @@ class Frames:
             excluded = regions_mask(
                 workspace.atlas, labels, marked, placement_left(workspace.atlas, placement, marked)
             )
-            spacing_mm = float(np.mean(plane_frame["px_um"])) / 1000.0
+            spacing_mm = float(np.mean(frame_of_plane["px_um"])) / 1000.0
             zone = dilate(excluded, margin_mm / spacing_mm)
         wanted = "preprocessed" if stain and image is None else image
         known = self._reads.image_names(record.id)
@@ -290,7 +290,7 @@ class Frames:
             image=np.asarray(oriented),
             atlas=planes,
             atlas_to_section=np.asarray(placement.atlas_to_section, dtype=np.float64),
-            plane=plane_frame,
+            plane=frame_of_plane,
             position_mm=float(placement.position_mm),
             angles=(float(placement.pitch_deg), float(placement.yaw_deg)),
             placed_atlas_to_section=placed,
@@ -412,7 +412,7 @@ class Frames:
             position_mm=values[0],
             angles=(values[1], values[2]),
             atlas=planes,
-            plane=_plane_frame(workspace.atlas, placement),
+            plane=plane_frame(workspace.atlas, placement),
         )
 
     def atlas_volume(self, kind: str = "template") -> np.ndarray:
@@ -502,7 +502,7 @@ class Frames:
         return function(self._run.job, self._run.workspace, name, values, frame=frame)
 
 
-def _plane_frame(atlas: Any, placement: Any) -> dict[str, Any]:
+def plane_frame(atlas: Any, placement: Any) -> dict[str, Any]:
     """The native atlas plane's frame in atlas micrometres (``center_um``,
     ``dx``, ``dy``: the display column and row directions, ``px_um``,
     ``shape``, ``resolution_um``; ``native_to_um``: 3x3 from a native pixel
