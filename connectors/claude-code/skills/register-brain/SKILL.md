@@ -44,7 +44,10 @@ message leaves a real choice open, and use what they mention:
   channel's name, what it marks, and its tables or label masks; `langslice job
   FOLDER schema init` gives the form).
 - Notes about the brain (a tear, a damaged section): `--notes`.
-- Which subagent (step 3).
+- How the agent works: code mode, the default (LangSlice's tools and scripts
+  of its own), or tool mode, LangSlice's tools alone (`--agent-mode tools`),
+  for a user who wants no code run or a fixed set of steps. The mode decides
+  the subagent (step 3).
 
 `init` takes the job flags `langslice job FOLDER schema init` lists (each with its
 help, default and choices), among them `--notes TEXT` (the user's notes,
@@ -68,17 +71,16 @@ before starting over.
 
 ## 3. Launch exactly one registration subagent
 
-Pick the agent the user allows:
+Launch the subagent that `launch` names (`result.role`), the one the job's agent mode allows:
 
 | Subagent | Can do | Use when |
 | --- | --- | --- |
-| `langslice:register` | only LangSlice's MCP tools, whose replies carry the pictures, and its registration skills (with `Read` for their example pictures); no shell, writing or web | the user asked for LangSlice's tools only, with no scripts |
-| `langslice:register-scripting` | the same MCP tools, plus Bash + Read + Write + Edit for scripts of its own with the LangSlice Python library in the job folder (a starting transform it computes, an image it cleans, a method no tool has) | default |
+| `langslice:register` | only LangSlice's MCP tools, whose replies carry the pictures, and its registration skills (with `Read` for their example pictures); no shell, writing or web | the job is in tool mode (`init --agent-mode tools`): `launch` gives `role` `register` |
+| `langslice:register-scripting` | the same MCP tools, plus Bash + Read + Write + Edit for scripts of its own with the LangSlice Python library in the job folder (a starting transform it computes, an image it cleans, a method no tool has) | the job is in code mode, the default: `launch` gives `role` `register-scripting` |
 
 Use the Agent tool with that `subagent_type`, and the `model` and `effort`
 the user chose, if any (otherwise it inherits this session's). Make its
-prompt with `langslice job FOLDER launch --role register-scripting` (or `--role
-register` for `langslice:register`) and pass `result.prompt`
+prompt with `langslice job FOLDER launch` and pass `result.prompt`
 at the start of the subagent's prompt, unchanged. After it, on a run that
 follows up the user's requests or review comments, add your own brief of what
 to change (step 4). Notes about the brain itself belong in `init --notes`

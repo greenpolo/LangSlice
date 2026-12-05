@@ -127,7 +127,7 @@ One registration job: the sections in `{images}` placed in a BrainGlobe atlas.
 Written by LangSlice {langslice.__version__} from its code; regenerated on open, so do not edit it.
 
 A registering agent's job is the message that launched it, made by
-`langslice job {layout.folder} launch --role register` (or `register-scripting`).
+`langslice job {layout.folder} launch` (its `result.role` names the subagent).
 
 ## Files: settings, state and derived outputs
 - `state.json`: THE TRUTH. Order, positions, flips, transforms and the applied
@@ -162,8 +162,8 @@ millimetres along the slicing axis.
 
 ## Command line (JSON on stdout: ok, result, artifacts, warnings, next)
 For the session that sets a job up and checks it, not for registering:
-`langslice job {layout.folder} COMMAND`: `init` (`schema init`: its flags), `launch --role
-register|register-scripting`, `status`, {export_command}`env`, `python SCRIPT`.
+`langslice job {layout.folder} COMMAND`: `init` (`schema init`: its flags), `launch
+[--role register|register-scripting]`, `status`, {export_command}`env`, `python SCRIPT`.
 Exit codes: 0 ok, 2 bad arguments, 3 refused by the job (`error.code`, `error.message`), 4 internal.
 
 ## Tools

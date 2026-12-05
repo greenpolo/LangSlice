@@ -69,11 +69,13 @@ JOB_COMMANDS: dict[str, str] = {
     "init": "Create the job for a folder of section images (the job flags of "
     "`langslice linear run`, plus --notes TEXT and --viewer claude|codex|openai; "
     "a job already in the folder is continued).",
-    "launch --role register|register-scripting": "The exact prompt that launches a "
-    "registration subagent (`result.prompt`): pass it unchanged as the subagent's "
-    "whole prompt. `register` is the subagent with the MCP tools alone, "
-    "`register-scripting` the one with a shell for scripts of its own as "
-    "well (its launch makes the job's Python environment); the prompt is "
+    "launch [--role register|register-scripting]": "The exact prompt that launches a "
+    "registration subagent (`result.prompt`), and which subagent (`result.role`): pass "
+    "the prompt unchanged as that subagent's whole prompt. Without --role, the job's "
+    "agent mode decides: `register-scripting` in code mode (the default), the "
+    "subagent with a shell for scripts of its own as well (its launch makes the "
+    "job's Python environment), `register` in tool mode, the MCP tools alone; the "
+    "prompt is "
     "also saved in logs/launches/. Run it again "
     "for each launch: it reflects the job as it stands.",
     "runs [ID]": "The background runs (newest first), or one run: running, finished "

@@ -12,7 +12,7 @@ export type Tool = {
 };
 export type Atlas = { name: string; about: string; species: string };
 export type Integration = { name: string; label: string; words: string };
-export type AgentWay = { name: string; label: string; about: string; words: string };
+export type AgentWay = { name: string; label: string; about: string };
 export type Abba = {
   atlas?: string; registered?: string[]; existing_warp?: string[];
   sections?: Record<string, string>;

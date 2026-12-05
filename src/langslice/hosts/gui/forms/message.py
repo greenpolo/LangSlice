@@ -362,6 +362,8 @@ class _Run:
             out.append(
                 ("inputs.cells", json.dumps(cells, separators=(",", ":"), ensure_ascii=False))
             )
+        if form.agent != generator.DEFAULT_AGENT_WAY:
+            out.append(("agent_mode", form.agent))
         if form.ordered:
             out.append(("facts", ORDERED))
         if not _blank(form.notes):
@@ -463,6 +465,7 @@ def start_form(saved: generator.Prefill | None) -> dict[str, Any]:
         abba=asdict(saved.abba) if saved.abba is not None else None,
         frozen=dict(saved.frozen),
         cells=[CellRow.model_validate(row) for row in saved.cells],
+        agent=saved.agent,
     )
     return form.model_dump(by_alias=True)
 
@@ -489,8 +492,7 @@ def evaluate(form: Form) -> Made:
     if stops:
         return Made("", stops, notes, tools)
     command, quoted = run.command()
-    way = run.agent_way()
-    lines = [REQUEST, way["words"]] if way is not None else [REQUEST]
+    lines = [REQUEST]
     if missing := run.left_out():
         lines.append(
             f"The command leaves out {_join_words(missing)}: choose "

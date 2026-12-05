@@ -43,12 +43,14 @@ from langslice.doors.jobs import (
     find,
     read_spec,
 )
+from langslice.doors.mcp.kernel import Kernel
 from langslice.doors.mcp.pages import (
     describe_blocks,
     opening_pages,
     result_blocks,
     save_page,
 )
+from langslice.doors.mcp.python_tools import PYTHON_TOOLS, code_tools, job_kernel
 from langslice.doors.reference_card import write_card
 from langslice.doors.stdio import protocol_input
 from langslice.doors.tools.toolbox import build_tools
@@ -117,6 +119,7 @@ class Session:
     trace: HostTrace | None
     notes: str = ""
     pages: list[list[ContentBlock]] = field(default_factory=list)
+    kernel: Kernel | None = None
 
     @property
     def spec(self) -> JobSpec:
@@ -128,8 +131,10 @@ class Session:
 
     def close(self) -> None:
         """Let the job go: its pictures written (:func:`langslice.doors.jobs.close_job`,
-        as every door ends a job). When another job replaces it and when the
-        server stops."""
+        as every door ends a job), its kernel stopped. When another job
+        replaces it and when the server stops."""
+        if self.kernel is not None:
+            self.kernel.close()
         try:
             close_job(self.job)
         except Exception:
@@ -338,6 +343,8 @@ def build_server(
     *,
     atlas_loader: Callable[[str], Any] | None = None,
     sessions: dict[str, Session] | None = None,
+    kernel_python: str = "",
+    kernel_atlas_loader: str = "",
 ) -> LangSliceServer:
     """The server. *spec_for* turns a folder into this server's job spec,
     for a folder without a job (:func:`open_folder`).
@@ -348,7 +355,10 @@ def build_server(
     names the folder and the tools appear then. *atlas_loader* is for tests
     and offline hosts, as in the engine.
     *sessions* holds the open job under ``"job"`` (the caller closes it when
-    the server stops: :func:`serve`).
+    the server stops: :func:`serve`). A job in code mode (``agent_mode``) also
+    gets the ``python`` tools over a kernel of its own
+    (:mod:`langslice.doors.mcp.python_tools`); *kernel_python* and
+    *kernel_atlas_loader* are that kernel's interpreter and atlas (tests).
     """
     server = LangSliceServer(SERVER_NAME, instructions=INSTRUCTIONS)
     current: dict[str, Session] = {} if sessions is None else sessions
@@ -357,13 +367,16 @@ def build_server(
         """List the session's tools: the verbs the registry gives its spec
         (``session.box.tools``, declared by
         :mod:`langslice.tools.descriptions.render`),
-        then the door's own ``show_stack``."""
+        then the door's own ``show_stack``, and in code mode the ``python`` tools."""
         old = current.get("job")
         if old is not None:
             old.close()
             server.remove_tool("show_stack")
             for name in old.box.names:
                 server.remove_tool(name)
+            if old.kernel is not None:
+                for name in PYTHON_TOOLS:
+                    server.remove_tool(name)
         for tool in session.box.tools:
             server.add_tool(
                 host_tool(session, tool),
@@ -388,6 +401,19 @@ def build_server(
         server.add_tool(
             show_stack, structured_output=False, annotations=ToolAnnotations(readOnlyHint=True)
         )
+        if session.spec.agent_mode == "code":
+            session.kernel = job_kernel(
+                session.job.folder, python=kernel_python, atlas_loader=kernel_atlas_loader
+            )
+
+            def traced(name: str, args: dict[str, Any], blocks: list[ContentBlock]) -> None:
+                if session.trace is not None:
+                    session.trace.write(
+                        "tool_result", name=name, args=args, content=describe_blocks(blocks)
+                    )
+
+            for tool in code_tools(session.kernel, traced):
+                server.add_tool(tool, structured_output=False)
         current["job"] = session
 
     async def start_job(
