@@ -110,9 +110,10 @@ class AgentWay:
 AGENT_WAYS: tuple[AgentWay, ...] = (
     AgentWay(
         name="scripting",
-        label="Scripts and LangSlice's tools (recommended)",
+        label="Code mode (scripting, recommended)",
         about=(
-            "The agent also writes and runs its own Python with LangSlice's library: its own "
+            "The agent uses LangSlice's tools and also writes and runs its own Python with "
+            "LangSlice's library: its own "
             "searches over many sections and starting points, run on LangSlice's engines. "
             "Needs an agent app that gives it a shell."
         ),
@@ -123,7 +124,7 @@ AGENT_WAYS: tuple[AgentWay, ...] = (
     ),
     AgentWay(
         name="tools",
-        label="LangSlice's tools only",
+        label="Tool mode",
         about=(
             "The agent calls LangSlice's tools one at a time and runs no code of its own: for "
             "an agent app without a shell, or when no code may run on this computer."

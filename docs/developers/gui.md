@@ -225,10 +225,12 @@ blank, the agent decides or asks you about.
   job's `--cells` ([settings](../reference/settings.md#cell-maps)).
 - **What to do.** Place along the atlas, align in the plane, warp to fit
   (the job's tasks; the first two are on to start with).
-- **How the agent works.** *Scripts and LangSlice's tools* (recommended, chosen
-  to start with): the registration agent also writes and runs its own Python
-  with LangSlice's library, which needs an agent app that gives it a shell.
-  *LangSlice's tools only*: it calls the tools and runs no code of its own.
+- **How the agent works.** *Code mode (scripting, recommended)*, chosen to
+  start with: the registration agent uses LangSlice's tools and also writes
+  and runs its own Python with LangSlice's library, which needs an agent app
+  that gives it a shell. *Tool mode*: it calls LangSlice's tools and runs no
+  code of its own. The tool switches under *Advanced* limit LangSlice's tools
+  in either mode; in code mode they do not limit code the agent writes.
   The message's request says which; the agent app's `register-brain` skill
   launches the matching agent (`register-scripting` or `register`).
 - **What you already know.** That the file names sort in cutting order; that

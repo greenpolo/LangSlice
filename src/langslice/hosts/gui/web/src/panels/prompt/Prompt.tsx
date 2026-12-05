@@ -170,6 +170,7 @@ function PromptForm({ data, form, setForm }: { data: Data; form: Form; setForm: 
         )}
 
         <Disclosure className="step advanced" summary={<span className="step-title">Advanced: the tools the registration agent may use</span>}>
+          {form.agent === 'scripting' && <p className="help">In code mode these switches limit LangSlice’s tools, not code the agent writes for itself.</p>}
           <Tools data={data} form={form} made={made} up={up} />
         </Disclosure>
       </div>
