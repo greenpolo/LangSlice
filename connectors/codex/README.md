@@ -87,8 +87,8 @@ checking and import/export; each agent file has the same fixed
 (`langslice job <folder> launch --role register`, or `register-scripting`),
 which the main session passes on unchanged. Ask Codex
 to spawn the agent by name, for example "have register register the job in
-/data/M04". `register` is the default; `register_scripting` is for a user who
-wants the agent to write scripts.
+/data/M04". `register_scripting` is the default; `register` is for a user who
+wants LangSlice's tools only, with no scripts.
 
 - `register` starts with `start_job(image_folder=<folder>)`, named in its
   launch message (which holds LangSlice's job statement), reads every

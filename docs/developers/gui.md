@@ -225,6 +225,14 @@ blank, the agent decides or asks you about.
   job's `--cells` ([settings](../reference/settings.md#cell-maps)).
 - **What to do.** Place along the atlas, align in the plane, warp to fit
   (the job's tasks; the first two are on to start with).
+- **How the agent works.** *Code mode (scripting, recommended)*, chosen to
+  start with: the registration agent uses LangSlice's tools and also writes
+  and runs its own Python with LangSlice's library, which needs an agent app
+  that gives it a shell. *Tool mode*: it calls LangSlice's tools and runs no
+  code of its own. The tool switches under *Advanced* limit LangSlice's tools
+  in either mode; in code mode they do not limit code the agent writes.
+  The message's request says which; the agent app's `register-brain` skill
+  launches the matching agent (`register-scripting` or `register`).
 - **What you already know.** That the file names sort in cutting order; that
   the sections were cut straight (the cutting plane stays untilted); that
   every section is the right way up and unmirrored (no flips or quarter
@@ -255,7 +263,7 @@ you type and is shown whole, and **Copy** puts it on the clipboard. It is a shor
 command, holding only what you set:
 
 ````text
-Please register my brain sections with LangSlice, following its register-brain skill: create the job with the init command below, then launch the registration and check the result. The command leaves out the pixel size (when the image files do not record it): choose it yourself, or ask me when the images do not tell you. When the registration is done, prepare the results for the QUINT tools (PyNutil, QuickNII, VisuAlign) and DMC-BrainMap. The command is quoted for bash; if your shell is another, quote it for yours.
+Please register my brain sections with LangSlice, following its register-brain skill: create the job with the init command below, then launch the registration and check the result. Let the registration agent write and run its own scripts with LangSlice's library, beside its tools. The command leaves out the pixel size (when the image files do not record it): choose it yourself, or ask me when the images do not tell you. When the registration is done, prepare the results for the QUINT tools (PyNutil, QuickNII, VisuAlign) and DMC-BrainMap. The command is quoted for bash; if your shell is another, quote it for yours.
 
 ```bash
 langslice job /data/brain1 init \

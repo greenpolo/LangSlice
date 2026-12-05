@@ -58,6 +58,12 @@ SCRIPT_PICTURES = (
     "- A script's pictures are files (a method's reply lists them under "
     "`artifacts`): open them with your file tool to see them."
 )
+SCRIPT_MACHINE = (
+    "- This computer has {machine}. LangSlice's fits share the GPU through a "
+    "queue of slots; GPU work of your own takes a slot when it runs inside "
+    "`with langslice.plugin_api.gpu_turn(device):`, so it waits its turn "
+    "instead of crowding the fits."
+)
 SCRIPT_FILES = (
     "- Keep your scripts in `{folder}/scripts/` and your other files in "
     "`{folder}/scratch/`; `{folder}/AGENTS.md` describes the job folder's "
@@ -70,6 +76,7 @@ SCRIPTING = "\n".join(
         SCRIPT_LIBRARY,
         SCRIPT_SHARED,
         SCRIPT_PICTURES,
+        SCRIPT_MACHINE,
         SCRIPT_FILES,
     )
 )

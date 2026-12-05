@@ -113,6 +113,7 @@ class Form(BaseModel):
     frozen: dict[str, Any] = {}
     integrations: list[str] = []
     cells: list[CellRow] = []
+    agent: str = generator.DEFAULT_AGENT_WAY
 
     def cell_entries(self) -> list[dict[str, Any]]:
         """The job's ``inputs.cells``: one entry per channel the form names."""
@@ -148,7 +149,16 @@ def _choices() -> dict[str, Any]:
     data = generator.payload()
     return {
         key: data[key]
-        for key in ("tasks", "tools", "task_writers", "keep", "frozen_off", "flags", "integrations")
+        for key in (
+            "tasks",
+            "tools",
+            "task_writers",
+            "keep",
+            "frozen_off",
+            "flags",
+            "integrations",
+            "agent_ways",
+        )
     }
 
 
@@ -279,6 +289,8 @@ class _Run:
         if not form.abba and size and not (DECIMAL.match(size) and float(size) > 0):
             out.append("Pixel size is a number of micrometres per pixel, above 0.")
         out.extend(_cell_problems(form))
+        if self.agent_way() is None:
+            out.append("Choose how the registration agent works.")
         off = {*self.off_names(), *self.starts_off()}
         for task in self.run_tasks:
             writers: list[str] = self.data["task_writers"].get(task, [])
@@ -380,6 +392,11 @@ class _Run:
         quoted = any(word[:1] in ("'", '"') for line in words for word in line)
         return "langslice job " + " \\\n  ".join(" ".join(line) for line in words), quoted
 
+    def agent_way(self) -> dict[str, str] | None:
+        """The form's way of working (``generator.AGENT_WAYS``), or None for an unknown one."""
+        ways: list[dict[str, str]] = self.data["agent_ways"]
+        return next((way for way in ways if way["name"] == self.form.agent), None)
+
     def integration_words(self) -> list[str]:
         if self.form.abba:
             return []
@@ -472,7 +489,8 @@ def evaluate(form: Form) -> Made:
     if stops:
         return Made("", stops, notes, tools)
     command, quoted = run.command()
-    lines = [REQUEST]
+    way = run.agent_way()
+    lines = [REQUEST, way["words"]] if way is not None else [REQUEST]
     if missing := run.left_out():
         lines.append(
             f"The command leaves out {_join_words(missing)}: choose "

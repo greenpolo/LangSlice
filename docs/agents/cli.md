@@ -49,6 +49,8 @@ the job's own Python environment (`launch` makes `env/` when it is missing),
 the command that installs a package into it, how a script opens the job
 (`langslice.open_job`: every tool as a method, `job.context` for a method of
 its own), that the tools and the scripts see each other's writes, and where
+the machine (cores, memory and the GPU, and that GPU code of its own runs
+inside `langslice.plugin_api.gpu_turn` to share the GPU queue) and where
 its files go (`scripts/`, `scratch/`). Run `launch` again for each launch: it
 reflects the job as it stands. The `register` subagent's system prompt is
 the built-in agent's fixed text, the same for every job; `register-scripting`'s
