@@ -10,7 +10,7 @@ the caller's, each returning a proposal that is not written.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -30,6 +30,7 @@ from langslice.plugins.reads import Records
 from langslice.tools.changing import warps
 
 if TYPE_CHECKING:
+    from langslice.core.fits.plane_search import SearchSettings
     from langslice.tools.run import Run
 
 
@@ -64,6 +65,7 @@ class Fits:
         self._grids = grids
         self._frames = frames
         self._proposals = proposals
+        self._search_volumes: dict[tuple[str, float], np.ndarray] = {}
 
     def write_frame(
         self,
@@ -532,6 +534,222 @@ class Fits:
             "missing": list(result.missing),
             "unmatched": list(result.unmatched),
         }
+
+    def _search_volume(self, kind: str, blur_um: float) -> np.ndarray:
+        """The atlas image *kind* as the plane search reads it: blurred by
+        *blur_um*, scaled to its brain's 1st..99th percentile, kept per kind
+        and blur for the context's later calls."""
+        from scipy import ndimage
+
+        key = (kind, blur_um)
+        held = self._search_volumes.get(key)
+        if held is not None:
+            return held
+        atlas = self._run.workspace.atlas
+        volume = np.asarray(self._frames.atlas_volume(kind), dtype=np.float32)
+        sigma = [blur_um / float(size) for size in atlas.resolution]
+        if blur_um > 0:
+            volume = ndimage.gaussian_filter(volume, sigma)
+        signal = volume[volume > 0]
+        low, high = np.percentile(signal, [1, 99]) if signal.size else (0.0, 1.0)
+        scaled = np.clip((volume - float(low)) / max(float(high - low), 1e-6), 0.0, 1.0)
+        self._search_volumes[key] = scaled.astype(np.float32)
+        return self._search_volumes[key]
+
+    def search_planes(
+        self,
+        section: object,
+        planes: Sequence[Sequence[float]],
+        *,
+        starts: Sequence[Any] | None = None,
+        offsets_mm: Sequence[Sequence[float]] | None = None,
+        rotations_deg: Sequence[float] = (-10.0, 0.0, 10.0),
+        section_image: str = "preprocessed",
+        atlas_image: str = "nissl",
+        step_um: float = 70.0,
+        blur_um: float = 40.0,
+        size_ratio: float = 1.0,
+        settings: SearchSettings | None = None,
+    ) -> PlaneSearch:
+        """Score many atlas planes for the section in one batched call, on the
+        GPU when there is one (taking a slot of the machine's GPU queue), else
+        on the CPU; nothing is written (:mod:`langslice.core.fits.plane_search`).
+
+        *planes* are ``(position_mm, pitch_deg, yaw_deg)`` triples. From each
+        of several starting poses the section's affine map onto each plane is
+        refined to the mutual information between *section_image* and
+        *atlas_image* (``"nissl"``: the atlas's Nissl image where it has one,
+        else its template), with penalties on shear, unequal axis scaling and a
+        change of scale (*settings*, a
+        :class:`~langslice.core.fits.plane_search.SearchSettings`). The
+        starting poses are *starts* (2x3 maps from the fit grid,
+        :attr:`FitFrame.image`, to native atlas-plane pixels), or the
+        section's current map turned by each of *rotations_deg* about its
+        grid's centre and moved by each ``(x, y)`` of *offsets_mm* along the
+        plane (default: -3 to 3 mm in steps of 1.5 on both axes). The section
+        is read every *step_um*, background included; the atlas image is
+        blurred by *blur_um* first (kept for the next call). The section's size
+        is held near its calibrated size times *size_ratio* (the tissue's size
+        over the atlas brain's: below 1 for a section that shrank).
+
+        Returns a :class:`PlaneSearch`: a row per plane in the order given with
+        its score, its mutual information and its refined map. To keep one,
+        write its position and angles first (``job.position_sections``), then
+        its map (``ctx.proposals.transform_from_matrix(section, row.map)`` and
+        ``ctx.writes.set_transforms``)."""
+        from langslice.core.atlas.images import resolve_image
+        from langslice.core.fits.deformable.geometry import Placement
+        from langslice.core.fits.deformable.gpu_queue import gpu_turn
+        from langslice.core.fits.plane_search import search, section_points
+        from langslice.plugins.frames import plane_frame
+
+        rows = [tuple(float(value) for value in plane) for plane in planes]
+        if not rows or any(len(row) != 3 or not np.isfinite(row).all() for row in rows):
+            raise ToolError(
+                RefusalCode.BAD_ARGUMENT,
+                "planes is a list of (position_mm, pitch_deg, yaw_deg) triples of finite numbers",
+            )
+        low_mm, high_mm = self._run.workspace.position_range
+        outside = [row[0] for row in rows if not low_mm <= row[0] <= high_mm]
+        if outside:
+            raise ToolError(
+                RefusalCode.BAD_ARGUMENT,
+                f"positions run from {low_mm:.3f} to {high_mm:.3f} mm on this atlas; "
+                f"{outside[0]:.3f} is outside",
+            )
+        record = self._records.get(section)
+        frame = self._frames.fit_frame(record.id, atlas=(), image=section_image)
+        if frame.section_image is None:
+            raise ToolError(RefusalCode.NOT_FOUND, f"{record.id} has no image {section_image!r}")
+        atlas = self._run.workspace.atlas
+        volume = self._search_volume(resolve_image(atlas, atlas_image), float(blur_um))
+        native_px_um = float(np.mean(frame.plane["px_um"]))
+        to_section = np.asarray(
+            frame.placed_atlas_to_section
+            if frame.placed_atlas_to_section is not None
+            else frame.atlas_to_section,
+            dtype=np.float64,
+        )
+        fit_px_um = native_px_um / float(np.sqrt(abs(np.linalg.det(to_section[:2, :2]))))
+        picture = Image.fromarray(np.asarray(frame.section_image, dtype=np.uint8))
+        grey = np.asarray(picture.convert("L"), dtype=np.float32)
+        points = section_points(grey, fit_px_um=fit_px_um, step_um=float(step_um))
+        if starts is None:
+            current = np.linalg.inv(to_section)[:2]
+            centre = np.array([grey.shape[1] / 2.0, grey.shape[0] / 2.0])
+            steps = (-3.0, -1.5, 0.0, 1.5, 3.0)
+            offsets = offsets_mm or [(x, y) for x in steps for y in steps]
+            starts = [
+                _turned_and_moved(current, centre, angle, offset, 1000.0 / native_px_um)
+                for angle in rotations_deg
+                for offset in offsets
+            ]
+        maps = [np.asarray(start, dtype=np.float64).reshape(2, 3) for start in starts]
+        on = [
+            np.asarray(
+                plane_frame(
+                    atlas,
+                    Placement(
+                        atlas_name=str(self._run.state.atlas),
+                        position_mm=row[0],
+                        plane=self._run.state.plane,
+                        pitch_deg=row[1],
+                        yaw_deg=row[2],
+                        atlas_to_section=np.eye(3),
+                        section_mm_per_px=1.0,
+                    ),
+                )["native_to_um"],
+                dtype=np.float64,
+            )
+            for row in rows
+        ]
+        device = _search_device()
+        with gpu_turn(device):
+            scored = search(
+                points,
+                on,
+                volume,
+                [float(value) for value in atlas.resolution],
+                maps,
+                native_px_um=native_px_um,
+                reference_scale=fit_px_um / native_px_um * float(size_ratio),
+                device=device,
+                settings=settings,
+            )
+        return PlaneSearch(
+            section=record.id,
+            rows=[
+                PlaneRow(
+                    position_mm=row[0],
+                    pitch_deg=row[1],
+                    yaw_deg=row[2],
+                    score=float(scored.scores[index]),
+                    information=float(scored.information[index]),
+                    map=scored.maps[index],
+                    start=int(scored.starts[index]),
+                )
+                for index, row in enumerate(rows)
+            ],
+            starts=len(maps),
+            points=len(points.values),
+            device=device,
+        )
+
+
+def _search_device() -> str:
+    import torch
+
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
+def _turned_and_moved(
+    current: np.ndarray,
+    centre: np.ndarray,
+    angle_deg: float,
+    offset_mm: Sequence[float],
+    px_per_mm: float,
+) -> np.ndarray:
+    """*current* (2x3, fit grid to native pixels) turned by *angle_deg* about the
+    fit-grid point *centre* and moved by *offset_mm* along the native plane."""
+    turn = np.radians(float(angle_deg))
+    rotation = np.array([[np.cos(turn), -np.sin(turn)], [np.sin(turn), np.cos(turn)]])
+    about = np.eye(3)
+    about[:2, :2] = rotation
+    about[:2, 2] = centre - rotation @ centre
+    moved = np.vstack([current, [0.0, 0.0, 1.0]]) @ about
+    moved[:2, 2] += np.asarray(offset_mm, dtype=np.float64) * px_per_mm
+    return moved[:2]
+
+
+@dataclass(frozen=True)
+class PlaneRow:
+    """One candidate plane of :meth:`Fits.search_planes`: the plane, its score
+    (mutual information less the penalties), its mutual information, its
+    refined map (2x3, fit grid to native plane pixels) and the start it came
+    from."""
+
+    position_mm: float
+    pitch_deg: float
+    yaw_deg: float
+    score: float
+    information: float
+    map: np.ndarray
+    start: int
+
+
+@dataclass(frozen=True)
+class PlaneSearch:
+    """What :meth:`Fits.search_planes` found for one section."""
+
+    section: str
+    rows: list[PlaneRow]
+    starts: int
+    points: int
+    device: str
+
+    def best(self) -> PlaneRow:
+        """The row with the highest score."""
+        return max(self.rows, key=lambda row: row.score)
 
 
 def _check_images(fixed: str, atlas: str) -> None:

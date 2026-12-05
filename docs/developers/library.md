@@ -251,6 +251,23 @@ plane each lies. `c.frames.region_at(id, xy, frame="file")` gives `{"id", "acron
 `c.frames.atlas_volume(kind)` is a whole atlas volume (`annotation` or an atlas
 image), read only.
 
+`c.fits.search_planes(id, planes, starts=None, offsets_mm=None,
+rotations_deg=(-10, 0, 10), section_image="preprocessed", atlas_image="nissl",
+step_um=70.0, blur_um=40.0, size_ratio=1.0, settings=None)` scores many atlas
+planes for one section in one batched call, on the GPU (taking a slot of the
+machine's GPU queue) or the CPU, and writes nothing. `planes` are
+`(position_mm, pitch_deg, yaw_deg)` triples. From each starting pose (the
+section's current map turned by each of `rotations_deg` and moved by each
+`(x, y)` of `offsets_mm`, -3 to 3 mm in steps of 1.5 by default; or `starts`,
+2x3 maps from the fit grid to native plane pixels) an affine map onto each
+plane is refined by mutual information between the section image and the
+blurred atlas image, held near a rotation at the section's calibrated size
+times `size_ratio`. It returns a `PlaneSearch`: one row per plane with its
+`score`, `information` and refined `map`; `best()` is the top row. To keep one,
+write its position and angles, then `c.proposals.transform_from_matrix(id,
+row.map)` through `c.writes.set_transforms`. A score compares planes for one
+section; on its own it is not a depth to trust, so check the plane by looking.
+
 ### The native engines with settings of your own
 
 `c.fits.fit_fireants(id, restrict_to=(), exclude=(), section_image="preprocessed",
