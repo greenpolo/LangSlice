@@ -10,9 +10,8 @@ the API; ``PLUGIN_API_VERSION`` changes when they do incompatibly.
 """
 
 from langslice.core.failures import ENGINE_FAILURES
-from langslice.core.fits.deformable.gpu_queue import gpu_turn, out_of_memory
 from langslice.core.fits.deformation import flag_words
-from langslice.core.hardware import map_sections
+from langslice.core.hardware import gpu_turn, map_sections, out_of_memory
 from langslice.core.plugins import (
     PLUGIN_API_VERSION,
     Layer,
