@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import Executor
 from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -404,7 +404,7 @@ def _sources_of(record: Section, recipe: Mapping[str, object]) -> str:
 class _InProcesses:
     """N4 in worker processes (:data:`images.Enhance`)."""
 
-    pool: ProcessPoolExecutor | None
+    pool: Executor | None
 
     def __call__(self, planes: list[np.ndarray]) -> list[np.ndarray]:
         return map_processes(images.n4_plane, planes, self.pool)

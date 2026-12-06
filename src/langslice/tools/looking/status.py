@@ -51,7 +51,9 @@ def status_tool(run: Run) -> dict[str, object]:
     dict
         The status rows, the cutting angles and interval breaks, the raw
         channels, the section images, the background work running (when
-        any) and what the run lets the agent change.
+        any: this process's, and another process's on this job under
+        ``background_running_elsewhere``) and what the run lets the agent
+        change.
     """
     job = run.job
     reply: dict[str, object] = {"status": "ok", **run.rows()}
@@ -60,6 +62,9 @@ def status_tool(run: Run) -> dict[str, object]:
     running = [work.summary() for work in job.background.running()]
     if running:
         reply["background_running"] = running
+    elsewhere = [work.summary() for work in job.background.elsewhere()]
+    if elsewhere:
+        reply["background_running_elsewhere"] = elsewhere
     reply["can_change"] = can_change(run)
     return reply
 
