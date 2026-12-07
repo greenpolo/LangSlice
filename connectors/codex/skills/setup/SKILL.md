@@ -105,15 +105,15 @@ ends with the folder (or the folder was already on Path).
 ## 3. Copy the agents and the rules
 
 The plugin folder is two levels above the folder of this `SKILL.md`
-(`skills/setup/` sits inside it). It holds `agents/register.toml`,
-`agents/register_scripting.toml` and `rules/langslice.rules`.
+(`skills/setup/` sits inside it). It holds `agents/register.toml` and
+`rules/langslice.rules`.
 
 macOS and Linux:
 
 ```bash
 PLUGIN="<plugin folder>"
 mkdir -p ~/.codex/agents ~/.codex/rules
-cp "$PLUGIN/agents/register.toml" "$PLUGIN/agents/register_scripting.toml" ~/.codex/agents/
+cp "$PLUGIN/agents/register.toml" ~/.codex/agents/
 cp "$PLUGIN/rules/langslice.rules" ~/.codex/rules/
 ```
 
@@ -122,7 +122,7 @@ Windows (PowerShell):
 ```powershell
 $plugin = "<plugin folder>"
 New-Item -ItemType Directory -Force "$HOME\.codex\agents", "$HOME\.codex\rules" | Out-Null
-Copy-Item -Force "$plugin\agents\register.toml", "$plugin\agents\register_scripting.toml" "$HOME\.codex\agents\"
+Copy-Item -Force "$plugin\agents\register.toml" "$HOME\.codex\agents\"
 Copy-Item -Force "$plugin\rules\langslice.rules" "$HOME\.codex\rules\"
 ```
 

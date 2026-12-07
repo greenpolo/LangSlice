@@ -27,7 +27,7 @@ as JSON. `langslice job FOLDER schema init` lists the initialization flags.
 | Command | What it does |
 |---|---|
 | `init` | Create the job for a folder of section images, or continue the one there |
-| `launch [--role register\|register-scripting]` | The message that launches a registration agent, and which agent |
+| `launch` | The message that launches the registration agent |
 | `status` | The job's sections, their positions, transforms and deformations, and whether it is submitted |
 | `export_maps` | Write the job's maps (and `cells_ccf.csv` when the job has cell maps), the QuickNII and VisuAlign files and their PNGs, from its present state |
 | `runs [ID]`, `wait [ID]` | A long call's background run |
@@ -39,14 +39,11 @@ as JSON. `langslice job FOLDER schema init` lists the initialization flags.
 A registering agent's instructions are never in a command's output it reads
 itself: they are the message that launched it. `langslice job FOLDER launch`
 prints that message as `result.prompt` and the agent it is for as
-`result.role`: `register-scripting` for a job in code mode (`agent_mode`, the
-default), `register` for one in tool mode, which refuses `--role
-register-scripting`. It saves the exact text in `logs/launches/<six-digit number>_<role>.md`; the
+`result.role`, `register`, the one registering agent: the MCP tools and a
+shell. It saves the exact text in `logs/launches/<six-digit number>_<role>.md`; the
 main session passes it unchanged as the registration subagent's whole prompt.
-`register` (the agent with the MCP tools alone) gets one line naming the job
-folder and `start_job`, then the job statement worded for MCP.
-`register-scripting` (the agent with the MCP tools and a shell) gets the same
-message with a paragraph on scripts after the opening's: the interpreter of
+It is one line naming the job folder and `start_job`, then the job statement
+worded for MCP, with a paragraph on scripts after the opening's: the interpreter of
 the job's own Python environment (`launch` makes `env/` when it is missing),
 the command that installs a package into it, how a script opens the job
 (`langslice.open_job`: every tool as a method; for a method of its own, the
@@ -55,8 +52,7 @@ the machine (cores, memory and the GPU, and that GPU code of its own runs
 inside `langslice.plugin_api.gpu_turn` to share the GPU queue) and where
 its files go (`scripts/`, `scratch/`). Run `launch` again for each launch: it
 reflects the job as it stands. The `register` subagent's system prompt is
-the built-in agent's fixed text, the same for every job; `register-scripting`'s
-is the same text with its scripts added.
+the built-in agent's fixed text with its scripts added, the same for every job.
 
 Every job has the in-tree engines' tools (STalign, SPOmiAlign, emlddmm;
 DeepSlice with `init --enabled deepslice_place`) after the others in `schema`, `TOOLS.md` and the
@@ -210,6 +206,5 @@ connector:
 
 | Role | Tools |
 |---|---|
-| `register` | LangSlice's MCP tools only, no shell (in code mode, those include the `python` tools, [settings](../reference/settings.md#agent-mode)). The Claude Code and Antigravity plugins ship the MCP server; for Codex the plugin's `setup` skill writes it into Codex's `config.toml` with `[features] mcp_tool_list_changed = true`, so the job's tools appear after `start_job`. The server holds one job at a time: one `register` per session |
-| `register-scripting` (`register_scripting` in Codex) | LangSlice's MCP tools, and a shell and file tools for scripts of its own with the [Python library](../developers/library.md), run with the job's own Python |
+| `register` | LangSlice's MCP tools, and a shell and file tools for scripts of its own with the [Python library](../developers/library.md), run with the job's own Python. The Claude Code and Antigravity plugins ship the MCP server; for Codex the plugin's `setup` skill writes it into Codex's `config.toml` with `[features] mcp_tool_list_changed = true`, so the job's tools appear after `start_job`. The server holds one job at a time: one `register` per session |
 

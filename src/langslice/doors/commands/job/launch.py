@@ -1,4 +1,4 @@
-"""``langslice job FOLDER launch [--role register|register-scripting]``: the launch prompt.
+"""``langslice job FOLDER launch``: the launch prompt.
 
 A registering agent's job is the message that launched it. The main session
 (the user's app) runs this command and passes ``result.prompt`` unchanged as
@@ -6,18 +6,16 @@ the registration subagent's whole prompt; the subagent's system prompt is
 :data:`langslice.tools.descriptions.statement.SYSTEM_PROMPT`, the same
 for every job.
 
-* ``register`` (the MCP subagent): one line naming the job folder and
-  ``start_job``, then the job statement worded for the MCP door, built by
-  :func:`langslice.doors.mcp.server.mcp_statement` from the job opened as the
-  MCP server opens it, so the server and this command cannot drift.
-* ``register-scripting`` (the MCP subagent with a shell): the same message
-  with a paragraph on scripts after its opening's
-  (:func:`langslice.tools.descriptions.door_text.scripting_lines`): the
-  interpreter of the job's own Python environment, made now when it is
-  missing, the command that installs a package into it, the library and
-  where the agent's files go. It registers with the MCP tools and with
-  scripts of its own; ``langslice job`` runs no registration tool
-  (:data:`langslice.doors.commands.job.catalog.CLI_VERBS`).
+There is one registering agent, ``register``: the MCP tools and a shell.
+Its prompt is one line naming the job folder and ``start_job``, then the job
+statement worded for the MCP door, built by
+:func:`langslice.doors.mcp.server.mcp_statement` from the job opened as the
+MCP server opens it, so the server and this command cannot drift, with a
+paragraph on scripts after its opening's (``door_text.SCRIPTING``): the
+interpreter of the job's own Python environment, made now when it is
+missing, the command that installs a package into it, the library and where
+the agent's files go. ``langslice job`` runs no registration tool
+(:data:`langslice.doors.commands.job.catalog.CLI_VERBS`).
 
 The exact text is saved in ``logs/launches/<six-digit number>_<role>.md``;
 ``langslice session-end`` compares the subagent's first message with those
@@ -40,8 +38,7 @@ from langslice.tools.descriptions.door_text import (
     SCRIPTING,
 )
 
-ROLES = ("register", "register-scripting")
-MODE_ROLES = {"code": "register-scripting", "tools": "register"}
+ROLE = "register"
 
 _NUMBERED = re.compile(r"^(\d{6})_")
 
@@ -88,14 +85,14 @@ def role_line(folder: str) -> str:
     )
 
 
-def scripting_prompt(
+def register_prompt(
     job_folder: Path,
     *,
     atlas_loader: Callable[[str], object] | None = None,
 ) -> str:
-    """Return the ``register-scripting`` prompt for a job.
+    """Return the prompt that launches the registering agent on a job.
 
-    It is the ``register`` prompt with the paragraph on scripts after its
+    It is the MCP job statement with the paragraph on scripts after its
     opening's. The job's own Python environment is made first when it is
     missing, so the interpreter the prompt names is there to run.
 
@@ -131,9 +128,9 @@ def scripting_prompt(
 
 
 def mcp_prompt(job_folder: Path, atlas_loader: Any = None, *, scripting: str = "") -> str:
-    """The ``register`` prompt for the job in *job_folder*; the MCP package is
-    needed (``ImportError`` when it is missing). *scripting*: the paragraph
-    on scripts (:func:`scripting_prompt`)."""
+    """The MCP part of the prompt for the job in *job_folder*; the MCP package
+    is needed (``ImportError`` when it is missing). *scripting*: the paragraph
+    on scripts (:func:`register_prompt`)."""
     from langslice.doors.mcp.server import mcp_statement, open_folder
 
     def no_job(path: str) -> Any:

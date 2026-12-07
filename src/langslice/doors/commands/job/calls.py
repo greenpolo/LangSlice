@@ -897,40 +897,27 @@ def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
 
 
 def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
-    """``launch [--role register|register-scripting]``: the exact prompt that
-    launches a registration subagent, saved in ``logs/launches/``
-    (:mod:`langslice.doors.commands.job.launch`). Without ``--role``, the job's
-    agent mode's subagent; a job in tool mode refuses the scripting one."""
+    """``launch``: the exact prompt that launches the registering agent, saved
+    in ``logs/launches/`` (:mod:`langslice.doors.commands.job.launch`)."""
     from langslice.doors.commands.job import launch as launches
-    from langslice.doors.jobs import NoJob, find, read_spec
+    from langslice.doors.jobs import NoJob, find
     from langslice.job.folder.layout import JobLayout
 
-    asked = flag_parser("launch").parse_args(rest).role
+    flag_parser("launch").parse_args(rest)
     try:
         layout = JobLayout(find(folder))
     except NoJob as exc:
         return Envelope.failure(RefusalCode.NOT_FOUND, str(exc))
-    mode = read_spec(layout.folder).agent_mode
-    role = asked or launches.MODE_ROLES[mode]
-    if mode == "tools" and role == "register-scripting":
-        return Envelope.failure(
-            RefusalCode.BAD_ARGUMENT,
-            "This job is in tool mode (agent_mode tools): launch the register subagent, or "
-            "make the job again with --agent-mode code for a scripting one.",
-            exit=EXIT_REFUSED,
-        )
+    role = launches.ROLE
     try:
-        if role == "register":
-            prompt = launches.mcp_prompt(layout.folder, atlas_loader)
-        else:
-            prompt = launches.scripting_prompt(
-                layout.folder,
-                atlas_loader=cast("Callable[[str], object] | None", atlas_loader),
-            )
+        prompt = launches.register_prompt(
+            layout.folder,
+            atlas_loader=cast("Callable[[str], object] | None", atlas_loader),
+        )
     except ImportError as exc:
         return Envelope.failure(
             RefusalCode.ENGINE_UNAVAILABLE,
-            f"The {role} role needs the `mcp` package ({exc}); install it in LangSlice's "
+            f"The {role} prompt needs the `mcp` package ({exc}); install it in LangSlice's "
             "environment (pip install mcp).",
         )
     except (FileNotFoundError, ValueError) as exc:

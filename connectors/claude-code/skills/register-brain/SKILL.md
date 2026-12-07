@@ -44,10 +44,6 @@ message leaves a real choice open, and use what they mention:
   channel's name, what it marks, and its tables or label masks; `langslice job
   FOLDER schema init` gives the form).
 - Notes about the brain (a tear, a damaged section): `--notes`.
-- How the agent works: code mode, the default (LangSlice's tools and scripts
-  of its own), or tool mode, LangSlice's tools alone (`--agent-mode tools`),
-  for a user who wants no code run or a fixed set of steps. The mode decides
-  the subagent (step 3).
 
 `init` takes the job flags `langslice job FOLDER schema init` lists (each with its
 help, default and choices), among them `--notes TEXT` (the user's notes,
@@ -71,12 +67,7 @@ before starting over.
 
 ## 3. Launch exactly one registration subagent
 
-Launch the subagent that `launch` names (`result.role`), the one the job's agent mode allows:
-
-| Subagent | Can do | Use when |
-| --- | --- | --- |
-| `langslice:register` | only LangSlice's MCP tools, whose replies carry the pictures, and its registration skills (with `Read` for their example pictures); no shell, writing or web | the job is in tool mode (`init --agent-mode tools`): `launch` gives `role` `register` |
-| `langslice:register-scripting` | the same MCP tools, plus Bash + Read + Write + Edit for scripts of its own with the LangSlice Python library in the job folder (a starting transform it computes, an image it cleans, a method no tool has) | the job is in code mode, the default: `launch` gives `role` `register-scripting` |
+Launch the `langslice:register` subagent (`launch` gives `role` `register`). It has LangSlice's MCP tools, plus Bash + Read + Write + Edit for scripts of its own with the LangSlice Python library in the job folder (a starting transform it computes, an image it cleans, a method no tool has).
 
 Use the Agent tool with that `subagent_type`, and the `model` and `effort`
 the user chose, if any (otherwise it inherits this session's). Make its
@@ -88,7 +79,7 @@ to change (step 4). Notes about the brain itself belong in `init --notes`
 Run `launch` again for each launch: it reflects the job as it stands. Do not
 give the subagent any other task. Run one subagent per job at a time. The
 plugin's MCP server holds one job at a time for this session, so run one
-registration subagent at a time, of either kind; brains registered side by
+registration subagent at a time; brains registered side by
 side each need a Claude Code session of their own.
 
 LangSlice's MCP tools are the subagent's. `langslice job` is yours: it sets the job up and checks
@@ -98,7 +89,7 @@ When the subagent finishes, the plugin copies its transcript into
 `FOLDER/trace/`.
 
 Shell restriction: a plugin subagent cannot limit Bash to one command. If the
-user wants `langslice:register-scripting` to run only the job's own Python,
+user wants `langslice:register` to run only the job's own Python,
 tell them to add the permission rules from the plugin README to their
 settings before launching.
 

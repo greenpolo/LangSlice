@@ -113,7 +113,6 @@ class Form(BaseModel):
     frozen: dict[str, Any] = {}
     integrations: list[str] = []
     cells: list[CellRow] = []
-    agent: str = generator.DEFAULT_AGENT_WAY
 
     def cell_entries(self) -> list[dict[str, Any]]:
         """The job's ``inputs.cells``: one entry per channel the form names."""
@@ -157,7 +156,6 @@ def _choices() -> dict[str, Any]:
             "frozen_off",
             "flags",
             "integrations",
-            "agent_ways",
         )
     }
 
@@ -289,8 +287,6 @@ class _Run:
         if not form.abba and size and not (DECIMAL.match(size) and float(size) > 0):
             out.append("Pixel size is a number of micrometres per pixel, above 0.")
         out.extend(_cell_problems(form))
-        if self.agent_way() is None:
-            out.append("Choose how the registration agent works.")
         off = {*self.off_names(), *self.starts_off()}
         for task in self.run_tasks:
             writers: list[str] = self.data["task_writers"].get(task, [])
@@ -362,8 +358,6 @@ class _Run:
             out.append(
                 ("inputs.cells", json.dumps(cells, separators=(",", ":"), ensure_ascii=False))
             )
-        if form.agent != generator.DEFAULT_AGENT_WAY:
-            out.append(("agent_mode", form.agent))
         if form.ordered:
             out.append(("facts", ORDERED))
         if not _blank(form.notes):
@@ -393,11 +387,6 @@ class _Run:
         words.extend([flags[path], shell_quote(value)] for path, value in self.settings())
         quoted = any(word[:1] in ("'", '"') for line in words for word in line)
         return "langslice job " + " \\\n  ".join(" ".join(line) for line in words), quoted
-
-    def agent_way(self) -> dict[str, str] | None:
-        """The form's way of working (``generator.AGENT_WAYS``), or None for an unknown one."""
-        ways: list[dict[str, str]] = self.data["agent_ways"]
-        return next((way for way in ways if way["name"] == self.form.agent), None)
 
     def integration_words(self) -> list[str]:
         if self.form.abba:
@@ -465,7 +454,6 @@ def start_form(saved: generator.Prefill | None) -> dict[str, Any]:
         abba=asdict(saved.abba) if saved.abba is not None else None,
         frozen=dict(saved.frozen),
         cells=[CellRow.model_validate(row) for row in saved.cells],
-        agent=saved.agent,
     )
     return form.model_dump(by_alias=True)
 

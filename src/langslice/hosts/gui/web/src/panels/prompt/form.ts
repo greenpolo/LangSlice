@@ -12,7 +12,6 @@ export type Tool = {
 };
 export type Atlas = { name: string; about: string; species: string };
 export type Integration = { name: string; label: string; words: string };
-export type AgentWay = { name: string; label: string; about: string };
 export type Abba = {
   atlas?: string; registered?: string[]; existing_warp?: string[];
   sections?: Record<string, string>;
@@ -22,7 +21,7 @@ export type Form = {
   pixelSize: string; tasks: string[]; off: string[]; on: string[]; ordered: boolean;
   damaged: string; keep: Record<string, boolean>; notes: string;
   abba: Abba | null; keepRegistrations: boolean;
-  frozen: Record<string, unknown>; integrations: string[]; cells: CellRow[]; agent: string;
+  frozen: Record<string, unknown>; integrations: string[]; cells: CellRow[];
 };
 // One channel of cell maps (the job's inputs.cells entry the server makes from it).
 export type CellRow = {
@@ -36,7 +35,7 @@ export function cellRow(): CellRow {
 export type Data = {
   tasks: Task[]; groups: Group[]; tools: Tool[]; keep: Record<string, string>; atlases: Atlas[];
   species: string[]; default_atlas: string; planes: string[];
-  integrations: Integration[]; agent_ways: AgentWay[]; form: Form;
+  integrations: Integration[]; form: Form;
 };
 export type ToolStand = { present: boolean; held: boolean; on: boolean };
 export type Made = {

@@ -16,11 +16,10 @@ from typing import Any
 from langslice.core.refusal import RefusalCode
 from langslice.doors.commands.flags import FlagGroup, add_flags, flag_rows
 from langslice.doors.commands.job.envelope import Envelope
-from langslice.doors.commands.job.launch import ROLES
 
 FLAG_GROUPS: dict[str, tuple[FlagGroup, ...]] = {
     "init": ("job", "resume", "init"),
-    "launch": ("launch",),
+    "launch": (),
     "wait": ("wait",),
 }
 
@@ -51,8 +50,6 @@ def choices_of(command: str) -> Mapping[str, Sequence[str]]:
 
     if command == "init":
         return {"--viewer": sorted(VIEWER_LIMITS)}
-    if command == "launch":
-        return {"--role": list(ROLES)}
     return {}
 
 

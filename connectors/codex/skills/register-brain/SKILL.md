@@ -44,10 +44,6 @@ message leaves a real choice open, and use what they mention:
   channel's name, what it marks, and its tables or label masks; `langslice job
   FOLDER schema init` gives the form).
 - Notes about the brain (a tear, a damaged section): `--notes`.
-- How the agent works: code mode, the default (LangSlice's tools and scripts
-  of its own), or tool mode, LangSlice's tools alone (`--agent-mode tools`),
-  for a user who wants no code run or a fixed set of steps. The mode decides
-  the subagent (step 3).
 
 `init` takes the job flags `langslice job FOLDER schema init` lists (each with its
 help, default and choices), among them `--notes TEXT` (the user's notes,
@@ -71,12 +67,7 @@ before starting over.
 
 ## 3. Launch exactly one registration subagent
 
-Launch the subagent that `launch` names (`result.role`), the one the job's agent mode allows:
-
-| Subagent | Can do | Use when |
-| --- | --- | --- |
-| `register` | LangSlice's MCP tools only, no shell; the pictures come in the tool replies | the job is in tool mode (`init --agent-mode tools`): `launch` gives `role` `register` |
-| `register_scripting` | the same MCP tools, plus the shell for scripts of its own with the LangSlice Python library in the job folder (a starting transform it computes, an image it cleans, a method no tool has) | the job is in code mode, the default: `launch` gives `role` `register-scripting` |
+Launch the `register` subagent (`launch` gives `role` `register`). It has LangSlice's MCP tools, plus the shell for scripts of its own with the LangSlice Python library in the job folder (a starting transform it computes, an image it cleans, a method no tool has).
 
 Ask Codex to spawn that custom agent by name. Make its request
 with `langslice job FOLDER launch` and pass `result.prompt` as the
@@ -90,7 +81,7 @@ job). `langslice job` is yours, not the subagent's: it sets the job up and
 checks it (`init`, `launch`, `status`, `export_maps`) and runs no
 registration tool.
 
-Both agents need the LangSlice MCP server in Codex's `config.toml`; if no
+The agent needs the LangSlice MCP server in Codex's `config.toml`; if no
 `langslice` MCP tools are listed, follow the `setup` skill and stop. If the
 user wants the agent limited further, "Sandboxing, and the gaps" in
 `connectors/codex/README.md` says what each agent can still do and how the
