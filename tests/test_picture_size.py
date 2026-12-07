@@ -60,7 +60,7 @@ def test_every_tool_that_draws_takes_the_one_size_where_the_job_offers_it() -> N
         parameter = offered.signature.parameters.get(PICTURE_SIZE_NAME)
         assert parameter is not None, name
         assert parameter.default == PICTURE_SIZE.default, name
-        assert "long edge" in offered.arguments[PICTURE_SIZE_NAME], name
+        assert "long edge" in offered.arguments[PICTURE_SIZE_NAME].lower(), name
         assert PICTURE_SIZE_NAME not in declaration(name, fixed).signature.parameters, name
     for name in set(enabled(spec, scripting=False)) - set(drawing) - OPENING_STRIP:
         assert PICTURE_SIZE_NAME not in declaration(name, sized).signature.parameters, name

@@ -40,32 +40,18 @@ PLANE_AXIS_LABEL: dict[str, str] = {
     "horizontal": "DV",
 }
 
-SECTIONS = "- {count} sections, {plane} plane, atlas {atlas} ({species})."
 RANGE = (
-    "- Valid {axis} range: {low:.2f}-{high:.2f} mm along the slicing axis, "
-    "measured from the origin edge of the atlas volume ({low:.2f} mm is its "
-    "first section, {high:.2f} mm its last)."
+    "- Positions are {axis} millimetres along the slicing axis, {low:.2f} to "
+    "{high:.2f}: {low:.2f} is the {low_end} edge of the atlas, and positions "
+    "increase toward {high_end}."
 )
-AXIS_ENDS = (
-    "- {low:.2f} mm is the {low_end} edge of the volume; positions increase toward {high_end}."
-)
-PROTOCOL = (
-    "- Cutting protocol: nominal section interval {interval}, section thickness {thickness}. "
-)
-INTERVAL = "{:.3f} mm center-to-center"
-THICKNESS = "{:.3f} mm"
-NOT_SUPPLIED = "not supplied"
-PROTOCOL_KNOWN = "These are protocol values; spacing may vary where sections are missing."
-PROTOCOL_UNKNOWN = (
-    "Infer positions and spacing from anatomy. Estimate missing protocol "
-    "values where the evidence supports them, and record estimates or "
-    "unresolved uncertainty in your notes. Spacing may vary where sections "
-    "are missing."
-)
-STACK_ANGLES = "- Stack-wide cutting angles: pitch {pitch:.2f} deg, yaw {yaw:.2f} deg."
+INTERVAL = "- Section interval: {interval:.3f} mm centre to centre{thickness}."
+THICKNESS = ", sections {:.3f} mm thick"
+THICKNESS_ONLY = "- Section thickness: {:.3f} mm."
+STACK_ANGLES = "- Cutting angles: pitch {pitch:.2f} deg, yaw {yaw:.2f} deg, as supplied."
 STARTING_ANGLES = (
-    "- Stack-wide cutting angles as set now: pitch {pitch:.2f} deg, yaw {yaw:.2f} deg; "
-    "a starting setting, not a measurement of this brain."
+    "- Cutting angles: pitch {pitch:.2f} deg, yaw {yaw:.2f} deg, a starting "
+    "setting, not a measurement of this brain."
 )
 
 
@@ -78,66 +64,44 @@ def mixed_angles(on: ToolsOn) -> str:
     )
 
 
+ALL_INITIAL = (
+    "- The starting positions are placeholders, spaced evenly in filename "
+    "order: they are not estimates of where the sections are."
+)
 INITIAL_POSITIONS = (
-    "- {initial} of {count} sections are still at their initial position, "
-    "as ABBA places a new stack: the first section at the job's start, each "
-    "next one a spacing further (position_source `initial` in status). "
-    "Nobody has checked these positions."
+    "- {initial} of {count} sections are still at their placeholder starting "
+    "position (position_source `initial` in status)."
 )
-SET_POSITIONS = (
-    "- Every section's position was supplied or written (position_source "
-    "`input` or `written` in status)."
-)
+SET_POSITIONS = "- Every section's position was supplied or written."
 DAMAGED = "- Sections with marked damage regions: {sections}."
 NOTED = (
     "- The user noted damage on these sections (damage_note in status; no "
     "regions are marked from it): {sections}."
 )
 
-POSITIONS_WRITTEN = (
-    "- The stack's order follows the positions: writing positions renumbers "
-    "the sections, so use filenames to name them."
-)
 POSITIONS_GIVEN = "- The positions shown are given; this run does not change them."
 TRANSFORMS_GIVEN = (
     "- Existing linear transforms are supplied and fixed for this run, orientation included."
 )
 ORIENTATION_GIVEN = "- The orientation shown is fixed; transforms are not part of this run."
 CANVAS = (
-    "- Alignment canvas: each section is drawn at its TRUE physical size "
-    "from its pixel size (read from the file, or given by the host; without "
-    "one the section image's width is mapped onto the atlas plane's width "
-    "and the tool payload says uncalibrated), and the atlas at its voxel "
-    "size; scale 1.0 is the section's calibrated size."
-)
-FRAME = (
-    "- Transform frame: rotation and scales act about the pivot (the canvas "
-    "centre unless the section's transform holds another), x runs right and "
-    "y runs down, shifts are millimetres."
+    "- Sections are drawn at their physical size from their pixel size (scale "
+    "1.0); a reply says so when a section has none."
 )
 TRANSFORM_CAP = "- Each transform tool call takes at most {cap} {sections}."
 HEMISPHERE_CUE = "- What marks a hemisphere, from the user: {cue}"
 USER_FACT = "- {fact}"
 
-RAW_CHANNELS = (
-    "the planes of each section's file as read; the names come from the "
-    "file or the host and may not say which is the stain"
-)
-CHANNELS_SHARED = "- Raw image channels of every section ({raw}): {names}."
-CHANNELS_PER_SECTION = "- Raw image channels per section ({raw}): {names}."
+CHANNELS_SHARED = "- Raw channels of every section's file: {names}."
+CHANNELS_PER_SECTION = "- Raw channels of each section's file: {names}."
 
 
 def section_images(on: ToolsOn, opening: str) -> str:
     """The fact on the section images, with *opening* saying how
     ``preprocessed`` was made."""
-    files = on.say("list_files", ", list_files shows their files under sections/<name>/images/")
-    made = on.say("make_image", ", and the images made from them with make_image")
+    made = on.say("make_image", " make_image makes others.")
     return (
-        f"- Section images (status lists them{files}): the raw channels of each "
-        f"file{made}. "
-        f"`preprocessed` was made when the job opened: {opening}. Every "
-        "fit reads a section image "
-        "by name, and a picture of it is exactly what they read."
+        f"- The default section image `preprocessed` was made when the job opened: {opening}.{made}"
     )
 
 
@@ -185,17 +149,14 @@ def cell_facts(channels: Sequence[CellChannel], on: ToolsOn) -> list[str]:
     ]
 
 
-SPARSE_SIGNAL = (
-    "- A channel whose signal is sparse (a tracer, a reporter) shows little "
-    "of the anatomy the atlas draws."
-)
 ATLAS_IMAGES = "- Atlas images: {images}."
 DEFAULT_NISSL = " The fits' default `{nissl}` is `{image}` on this atlas."
-PICTURE_SIZE = (
-    "- Picture size is yours to choose: `resolution`, on the tools that take it, "
-    "runs from {low} to {high} pixels."
-)
 ATLAS_DESCRIBED = "- The atlas as BrainGlobe describes it: {description}"
+PICTURE_SIZE = (
+    "- Picture size is yours to choose: `resolution`, {low} to {high} pixels "
+    "on the long edge. A picture twice as wide shows finer anatomy and costs "
+    "about four times the context."
+)
 BORROWED = (
     "- `{borrowed}`: the Nissl template of {atlas} (the Blue Brain averaged "
     "Nissl, registered to the CCFv3 annotation), resampled onto this atlas's "
@@ -210,7 +171,6 @@ def run_facts(
     spec: JobSpec,
     state: Stack,
     *,
-    species: str,
     position_range: tuple[float, float],
     axis_ends: tuple[str, str],
 ) -> list[str]:
@@ -222,8 +182,6 @@ def run_facts(
         The job's settings.
     state
         The stack as the run starts.
-    species
-        The atlas's species, as BrainGlobe names it.
     position_range
         The lowest and highest atlas position, in millimetres.
     axis_ends
@@ -238,15 +196,8 @@ def run_facts(
     low, high = position_range
     axis = PLANE_AXIS_LABEL.get(state.plane, "AP")
     facts = [
-        SECTIONS.format(
-            count=len(state.slices),
-            plane=state.plane,
-            atlas=state.atlas,
-            species=species,
-        ),
-        RANGE.format(axis=axis, low=low, high=high),
-        AXIS_ENDS.format(low=low, low_end=axis_ends[0], high_end=axis_ends[1]),
-        _protocol_fact(state),
+        RANGE.format(axis=axis, low=low, high=high, low_end=axis_ends[0], high_end=axis_ends[1]),
+        *_interval_fact(state),
         _angles_fact(state, spec.tools_on, supplied=bool(spec.inputs.get("angles"))),
         *_section_facts(spec, state),
         *_change_facts(spec),
@@ -257,16 +208,13 @@ def run_facts(
     return facts
 
 
-def _protocol_fact(state: Stack) -> str:
-    interval = NOT_SUPPLIED
-    if state.interval_mm is not None:
-        interval = INTERVAL.format(state.interval_mm)
-    thickness = NOT_SUPPLIED
-    if state.thickness_mm is not None:
-        thickness = THICKNESS.format(state.thickness_mm)
-    known = state.interval_mm is not None and state.thickness_mm is not None
-    tail = PROTOCOL_KNOWN if known else PROTOCOL_UNKNOWN
-    return PROTOCOL.format(interval=interval, thickness=thickness) + tail
+def _interval_fact(state: Stack) -> list[str]:
+    if state.interval_mm is None:
+        if state.thickness_mm is None:
+            return []
+        return [THICKNESS_ONLY.format(state.thickness_mm)]
+    thickness = "" if state.thickness_mm is None else THICKNESS.format(state.thickness_mm)
+    return [INTERVAL.format(interval=state.interval_mm, thickness=thickness)]
 
 
 def _angles_fact(state: Stack, on: ToolsOn, *, supplied: bool) -> str:
@@ -283,7 +231,9 @@ def _section_facts(spec: JobSpec, state: Stack) -> list[str]:
     ordered = state.in_order()
     initial = [s for s in ordered if s.position_source == INITIAL]
     facts = [SET_POSITIONS]
-    if initial:
+    if len(initial) == len(ordered):
+        facts = [ALL_INITIAL]
+    elif initial:
         facts = [INITIAL_POSITIONS.format(initial=len(initial), count=len(ordered))]
     damaged = [s.id for s in ordered if s.damaged]
     if damaged:
@@ -302,7 +252,7 @@ def _change_facts(spec: JobSpec) -> list[str]:
     frozen_everywhere = freeze.everywhere(spec.frozen)
     facts = [POSITIONS_GIVEN]
     if spec.has("position") and "position" not in frozen_everywhere:
-        facts = [POSITIONS_WRITTEN]
+        facts = []
     if spec.has("transform"):
         return facts
     if spec.has("nonlinear"):
@@ -313,7 +263,7 @@ def _change_facts(spec: JobSpec) -> list[str]:
 def _transform_facts(spec: JobSpec) -> list[str]:
     frozen_everywhere = freeze.everywhere(spec.frozen)
     mirrors = not spec.off("interactive_transform") and "orientation" not in frozen_everywhere
-    facts: list[str] = [CANVAS, FRAME]
+    facts: list[str] = [CANVAS]
     cap = spec.transform.max_parallel
     if cap < MAX_PARALLEL_TRANSFORMS:
         sections = "section" if cap == 1 else "sections"
@@ -360,16 +310,15 @@ def channel_facts(
     facts: list[str] = []
     if isinstance(channels, list) and channels:
         names = ", ".join(channels)
-        facts.append(CHANNELS_SHARED.format(raw=RAW_CHANNELS, names=names))
+        facts.append(CHANNELS_SHARED.format(names=names))
     elif isinstance(channels, dict) and channels:
         names = "; ".join(f"{name}: {', '.join(listed)}" for name, listed in channels.items())
-        facts.append(CHANNELS_PER_SECTION.format(raw=RAW_CHANNELS, names=names))
+        facts.append(CHANNELS_PER_SECTION.format(names=names))
 
     settings = spec.image_settings()
     opening = opening_words(opening_source(settings))
     if opening:
         facts.append(section_images(on, opening))
-        facts.append(SPARSE_SIGNAL)
     facts += cell_facts(settings.cell_channels, on)
     images = [name for name in atlas_channels or () if name not in (BORDERS, NISSL)]
     if images:

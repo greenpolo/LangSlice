@@ -1,33 +1,23 @@
 """The job statement every door gives a registration agent, in one place.
 
-The statement reports; the model reasons. Each tool is described once, by
-its own description (:mod:`~langslice.tools.descriptions.render`); the
-statement names the tools and describes none, except the deformable methods
-when a job has more than one (:data:`DEFORMABLE_METHODS`: what each
-published method is, so that none reads as the default). It gives no rules
-of thumb and no warnings about failure modes. The "Method:" section per
-task that is on holds facts and first principles only, never an order of
-steps; ``position.playbook`` replaces the positioning lines with a
-step-by-step method for models that do not find one on their own. It names
-no region, no landmark and no absolute position: the same text runs
-against every BrainGlobe atlas, species and plane.
+The statement frames the work and reports what the agent cannot see for
+itself. It says what a good registration is and how it is judged
+(:data:`GOAL`), the few working principles that hold for every run ("How to
+work:"), the facts of this run that no tool call shows sooner, and the rules
+``submit`` enforces. Each tool is described once, by its own description
+(:mod:`~langslice.tools.descriptions.render`): the statement neither lists
+nor describes the tools. ``position.playbook`` adds a step-by-step
+positioning method for models that do not find one on their own. It names
+no region, no landmark and no absolute position: the same text runs against
+every BrainGlobe atlas, species and plane.
 
-:data:`STATEMENT` is the whole statement with its slots; each slot is
-filled from the templates below it, chosen by the run's
-:class:`StatementFacts`, its run facts by
+:data:`STATEMENT` is the whole statement with its slots, its run facts from
 :mod:`~langslice.tools.descriptions.run_facts`. Every door says the same
 statement (:func:`job_statement`) and adds only what it must say
-differently (:mod:`~langslice.tools.descriptions.door_text`):
-
-=========  ==========================================================
-door       after the statement
-=========  ==========================================================
-``agent``  the user's notes; the opening pictures and the status table
-           follow as their own parts of the first message
-``mcp``    the ``show_stack`` pages to read, the
-           user's notes, the status table (also the prompt
-           ``langslice job FOLDER launch`` prints)
-=========  ==========================================================
+differently (:mod:`~langslice.tools.descriptions.door_text`): the ADK agent
+the user's notes, with the opening pictures and the status table as parts
+of their own; MCP the ``show_stack`` pages to read and the user's notes
+(also the prompt ``langslice job FOLDER launch`` prints).
 
 The ADK agent's system prompt is :data:`SYSTEM_PROMPT`, the same for every
 job. A line that names a tool is built for the tools the job has on
@@ -45,14 +35,15 @@ from langslice.core.atlas.images import default_image
 from langslice.core.pictures.opening import DEFAULT_IMAGE_LIMIT
 from langslice.core.pictures.options import available_atlas_channels
 from langslice.core.pictures.sizes import AUTO_RESOLUTION
+from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.job.gates import (
-    INTERVAL_BREAK_MIN_RATIO,
     STRICT_INTERVAL_TOLERANCE,
 )
 from langslice.job.settings import frozen as freeze
 from langslice.job.settings.spec import JobSpec
+from langslice.job.settings.tool_table import positions_on
 from langslice.job.settings.tools_on import ToolsOn
 from langslice.tools.descriptions.description import AGENT_DOOR
 from langslice.tools.descriptions.door_text import (
@@ -78,76 +69,43 @@ SYSTEM_PROMPT = (
 )
 
 STATEMENT = """\
-You are an expert neuroanatomist working on a stack of {count} {plane} \
-histology sections against the {atlas} ({species}) reference atlas.
+You are an expert neuroanatomist registering {count} {plane} histology \
+sections of one brain to the {atlas} atlas ({species}).
+
+{goal}
 
 Your job: {job}.{task_notes}
+
+How to work:
+{method}
 
 Run facts:
 {facts}
 
-Tools (each one's own description says what it does and returns): {tools}.
-
 Constraints:
-{constraints}{method}
+{constraints}"""
 
-Work with the tools, then call `submit`."""
-
-DEFORMABLE_METHODS: dict[str, str] = {
-    "fireants_syn": (
-        "ANTs SyN (Avants et al. 2008), the standard symmetric diffeomorphic "
-        "registration in neuroimaging, run on the GPU by FireANTs. It matches "
-        "brightness (mutual information or local correlation) and optionally "
-        "edges, takes masks, and `restrict_to` refines single regions."
-    ),
-    "stalign_lddmm": (
-        "STalign (Clifton et al. 2023), LDDMM built to align single-cell "
-        "spatial transcriptomics and histology to the Allen CCF. It fits a "
-        "contrast map between the two images and sorts every pixel into "
-        "tissue, background or artifact itself, so partial sections and "
-        "debris count less."
-    ),
-    "spomialign": (
-        "SPOmiAlign (Wang et al. 2026), built to align spatial-omics sections "
-        "across modalities. It matches points with RoMa, a pretrained dense "
-        "feature matcher, instead of comparing brightness, so it needs only "
-        "shared tissue shape and structure, not similar staining; seconds per "
-        "call. Its authors report it degrades when the two images share "
-        "little tissue and in repetitive or ambiguous tissue."
-    ),
-    "emlddmm_stack": (
-        "emlddmm (Tward et al. 2025), built to bring whole-brain series of "
-        "any modality into the Allen CCF. It fits one smooth 3-D warp of the "
-        "atlas to the whole stack, with each section's own mounting, and "
-        "sorts out missing tissue and artifacts itself. It suits dense, "
-        "evenly spaced series and gives placements that agree across the "
-        "stack; it makes no single-section bends."
-    ),
-}
-
-JOB_ANGLES = "give the stack its cutting angles, checked against the atlas"
-JOB_POSITIONS = (
-    "give every section its own position in millimetres along the slicing "
-    "axis, each one inspected and checked against the atlas, damaged "
-    "sections included, and report, by filename, each section after a gap "
-    "where you conclude the interval between neighbouring sections is "
-    "genuinely broken"
+GOAL = (
+    "The goal is that every visible structure of each section lies on its "
+    "region in the atlas: the section's outline on the atlas outline, and "
+    "every distinct internal structure (cell layers, fibre tracts, ventricles, "
+    "dense nuclei) on its own atlas region. A person will judge your work by "
+    "exactly that, looking at the atlas borders drawn over each section."
 )
-JOB_TRANSFORM = "give every section one in-plane transform onto its atlas section"
-JOB_ORIENTATION = "correct the orientation of any section that is {turned}"
+
+JOB_ANGLES = "give the stack its cutting angles"
+JOB_POSITIONS = "place each section along the slicing axis"
+JOB_POSITIONS_AND_ANGLES = (
+    "place each section along the slicing axis and give the stack its cutting angles"
+)
+JOB_TRANSFORM = "align each section in plane"
+JOB_ORIENTATION = "turn or mirror each section that is {turned}"
 JOB_TRANSFORM_AND_ORIENTATION = (
-    "give every section one in-plane transform onto its atlas section, "
-    "correcting the orientation of any section that is {turned}"
+    "align each section in plane, turning or mirroring any section that is {turned}"
 )
-MIRRORED_OR_TURNED = "mirrored or turned"
-JOB_EVERY_DEFORMATION = (
-    "give every section a deformation onto the atlas, on top of its linear "
-    "placement, with the section's stain as the evidence"
-)
-JOB_SOME_DEFORMATIONS = (
-    "give a section a deformation onto the atlas where it improves on its "
-    "linear placement, with the section's stain as the evidence"
-)
+MIRRORED_OR_TURNED = "turned or mirrored"
+JOB_EVERY_DEFORMATION = "warp every section onto the atlas on top of its linear alignment"
+JOB_SOME_DEFORMATIONS = "warp a section onto the atlas where that improves on its linear alignment"
 JOB_REVIEW = "review the stack"
 
 TASK_NOTE_TITLES: dict[str, str] = {
@@ -157,46 +115,57 @@ TASK_NOTE_TITLES: dict[str, str] = {
 }
 TASK_NOTES = "{title} notes from the user:"
 
-TOOLS = "`{name}`"
-
-SUBMIT_POSITIONS = (
-    "- `submit` is refused while any section is still at its initial "
-    "position: every section needs a position of its own, damaged sections "
-    "included."
-)
+SUBMIT_POSITIONS = "- `submit` is refused while any section is still at its starting position."
 STRICT_SPACING = (
     "- Every consecutive spacing must be within {tolerance:.0%} of "
     "{interval:.3f} mm, and no interval break may be reported."
 )
-BREAK_RULE = (
-    "- A reported interval break is accepted only at a section whose "
-    "interval from the section before it, in the positions you wrote, "
-    "exceeds {ratio:g}x the stack's median written spacing."
-)
-SUBMIT_TRANSFORMS = (
-    "- `submit` is refused unless every section carries a transform, damaged sections included."
-)
-DAMAGED_TRANSFORM = (
-    "- A damaged section (one with marked regions) still needs a transform "
-    "made for its surviving anatomy: set it {ways}. Inspect each overlay "
-    "against the surviving internal anatomy before submitting."
-)
-BY_HAND = "by hand with `interactive_transform`"
-BY_ELASTIX = "with `elastix_affine`, which leaves the marked regions out of the fit"
-OR_FIT = ", or fit it "
+SUBMIT_TRANSFORMS = "- `submit` is refused unless every section carries a transform."
 SUBMIT_DEFORMATIONS = (
-    "- `submit` is refused unless every section carries a deformation "
-    "applied at its current placement, damaged sections included; the user "
-    "requires one on every section."
+    "- `submit` is refused unless every section carries a deformation at its current placement."
 )
-DATA_ONLY = "- Corrections are recorded as data; the user's image files are never modified."
 NO_LIMITS = (
-    "- LangSlice sets no limit on tokens, time or tool calls. Quality is the "
-    "absolute priority: this run may be evaluated on the quality of its "
-    "registration alone, without regard to the time or tokens it spends."
+    "- There is no limit on time, tokens or tool calls: only the quality of "
+    "the registration counts."
 )
 
-METHOD = "Method:"
+
+def look(on: ToolsOn) -> str:
+    """The first working principle: looking is the test, for the tools *on* has."""
+    zoom = on.say("zoom", " and zoom on the internal structures")
+    return (
+        "- Looking is the only test of correctness: at the section, at the "
+        "atlas, and above all at the atlas borders drawn over the section. "
+        f"Look often{zoom}. Judge every change by its picture, never by a "
+        "fit's numbers."
+    )
+
+
+WRONG_PLANE = (
+    "- If the section shows a distinct structure that the atlas at its place "
+    "does not (or vice versa), the section's position or cutting angle is wrong."
+)
+BEFORE_FITTING = (
+    " Fix that before fitting further: a fit refines a placement that is "
+    "already close and cannot repair a wrong plane."
+)
+PLANE_FIRST = (
+    "- Care spent on positions and cutting angles first pays off: changing "
+    "either later clears the section's deformation and leaves its in-plane "
+    "transform fitted to the old plane."
+)
+DAMAGE = (
+    "- Some fitting methods cannot handle missing or damaged tissue: mark the "
+    "atlas regions a section has lost with `mark_damage`, and every fit leaves "
+    "them out."
+)
+NARRATE = (
+    "- Before each step, write one short plain sentence on what you are about "
+    "to do, to which sections and why, without tool names or arguments; for "
+    "example: \"I'm moving the hindbrain sections 0.2 mm back because their "
+    'fourth ventricle matches the atlas further back." A scientist who does '
+    "not know the tools follows the run by these sentences."
+)
 
 
 def playbook(on: ToolsOn) -> list[str]:
@@ -220,71 +189,6 @@ def playbook(on: ToolsOn) -> list[str]:
         "interval break. Complete the enabled alignment and deformation tasks "
         "before submitting.",
     ]
-
-
-PLACING = (
-    "- Place each section on its own evidence: compare it against candidate "
-    "atlas positions before writing, and do not let the nominal interval "
-    "stand in for a look.",
-    "- After writing, review the whole stack against the atlas, watch for "
-    "spacings that differ from their neighbours, and re-check the sections "
-    "on either side of any gap before reporting an interval break.",
-    "- Submit when the work is complete; address any missing requirements it returns.",
-)
-
-
-def revisit_positions(on: ToolsOn) -> str:
-    """The bullet saying positions can be revisited, for the tools *on* has."""
-    zooms = on.say("zoom", "zooms or ")
-    return (
-        f"- Positions can be revisited throughout registration. If {zooms}"
-        "repeated looks suggest that a section's placement is wrong, return "
-        "to atlas comparisons and re-place it, even after beginning linear or "
-        "nonlinear alignment."
-    )
-
-
-FITS_REFINE = (
-    "- Fitting algorithms refine a placement that is already close; they do "
-    "not correct a large offset."
-)
-INSPECT_OVERLAY = (
-    "- After each {fit}manual adjustment, inspect the returned "
-    "overlay against surviving internal anatomy. Refine each slice's "
-    "alignment, damaged slices included, until no further improvement is "
-    "possible with the available transforms. Keep changes only if they "
-    "improve the alignment."
-)
-DAMAGE_LEFT_OUT = (
-    "- Every fit leaves the regions marked with `mark_damage` out of the "
-    "atlas, so that the regions a damaged section still has drive its fits."
-)
-INSPECT_FIT = (
-    "- Inspect each fit's borders against the section's internal "
-    "anatomy; undo a fit that does not improve the alignment."
-)
-METHODS_CHAINED = (
-    "- Several published deformable methods are available; none is the "
-    "default, and each suits different sections. Each fit builds on the "
-    "section's current registration, so methods can be chained."
-)
-DEFORMABLE_METHOD = "  - `{name}`: {what}"
-NARRATE = (
-    "- Before each step (one tool call, or several made for one reason), "
-    "write one short sentence in plain words saying what you are about to "
-    "do, to which sections, and why; for example: \"I'm moving the hindbrain "
-    "sections 0.2 mm back because their fourth ventricle matches the atlas "
-    'further back." A scientist who does not know the tools follows the '
-    "run by these sentences, so leave out tool names, arguments and file "
-    "paths."
-)
-FIT_REPLY = "- A fit's reply names the section image, atlas image and mask it used."
-FIT_IMAGES = (
-    "- A fit compares one section image with one atlas image. It does best "
-    "when both show as much internal structure as possible (layers, nuclei, "
-    "fibre tracts, ventricle walls) and when the two look alike. Choose, "
-    "make and look at images by that principle; there is no fixed recipe."
-)
 
 
 @dataclass(frozen=True)
@@ -396,8 +300,22 @@ def job_statement(
         lines += ["", *opening]
     lines += user_notes_lines(notes)
     lines += review
-    lines += ["", status_and_notes(facts.state)]
+    if not _untouched(facts.state):
+        lines += ["", status_and_notes(facts.state)]
     return "\n".join(lines)
+
+
+def _untouched(state: Stack) -> bool:
+    """Return whether no section has been placed, aligned or marked yet and no
+    run notes were added: the status table would only repeat placeholder
+    positions then."""
+    return all(note.startswith("ingest:") for note in state.notes) and all(
+        section.position_source == INITIAL
+        and section.transform is None
+        and section.deformation is None
+        and not section.damaged_regions
+        for section in state.in_order()
+    )
 
 
 def build_job_statement(facts: StatementFacts) -> str:
@@ -420,7 +338,6 @@ def build_job_statement(facts: StatementFacts) -> str:
         *run_facts(
             spec,
             state,
-            species=facts.species,
             position_range=facts.position_range,
             axis_ends=facts.axis_ends,
         ),
@@ -436,25 +353,21 @@ def build_job_statement(facts: StatementFacts) -> str:
     ]
     constraints = [
         *_position_constraints(spec, state),
-        *_transform_constraints(spec, names),
+        *_transform_constraints(spec),
         *_deformation_constraints(spec, names),
-        DATA_ONLY,
         NO_LIMITS,
     ]
-    method = _method(spec, names)
-    if method:
-        method = ["", METHOD, *method]
     return STATEMENT.format(
         count=len(state.slices),
         plane=state.plane,
         atlas=state.atlas,
         species=facts.species,
-        job="; ".join(_job(spec, names)) or JOB_REVIEW,
+        goal=GOAL,
+        job="; ".join(_job(spec)) or JOB_REVIEW,
         task_notes=_block(task_notes(spec)),
+        method="\n".join(_method(spec, names)),
         facts="\n".join(shown),
-        tools=", ".join(TOOLS.format(name=name) for name in names),
         constraints="\n".join(constraints),
-        method=_block(method),
     )
 
 
@@ -464,10 +377,11 @@ def _writes_positions(spec: JobSpec) -> bool:
     return spec.has("position") and "position" not in frozen_everywhere
 
 
-def _job(spec: JobSpec, names: Collection[str]) -> list[str]:
+def _job(spec: JobSpec) -> list[str]:
     jobs: list[str] = []
     if _writes_positions(spec):
-        jobs.append(JOB_POSITIONS)
+        angles_frozen = "angles" in freeze.everywhere(spec.frozen)
+        jobs.append(JOB_POSITIONS if angles_frozen else JOB_POSITIONS_AND_ANGLES)
     elif spec.has("position"):
         jobs.append(JOB_ANGLES)
     if spec.has("transform"):
@@ -492,32 +406,18 @@ def _transform_job(spec: JobSpec) -> str:
 def _position_constraints(spec: JobSpec, state: Stack) -> list[str]:
     if not _writes_positions(spec):
         return []
-    if spec.position.strict_interval:
-        interval = state.interval_mm
-        spacing = STRICT_SPACING.format(tolerance=STRICT_INTERVAL_TOLERANCE, interval=interval)
-    else:
-        spacing = BREAK_RULE.format(ratio=INTERVAL_BREAK_MIN_RATIO)
+    if not spec.position.strict_interval:
+        return [SUBMIT_POSITIONS]
+    interval = state.interval_mm
+    spacing = STRICT_SPACING.format(tolerance=STRICT_INTERVAL_TOLERANCE, interval=interval)
     return [SUBMIT_POSITIONS, spacing]
 
 
-def _transform_constraints(spec: JobSpec, names: Collection[str]) -> list[str]:
+def _transform_constraints(spec: JobSpec) -> list[str]:
     frozen_everywhere = freeze.everywhere(spec.frozen)
     if not spec.has("transform") or "affine" in frozen_everywhere:
         return []
-    ways = [
-        way
-        for name, way in (
-            ("interactive_transform", BY_HAND),
-            ("elastix_affine", BY_ELASTIX),
-        )
-        if name in names
-    ]
-    if not ways:
-        return [SUBMIT_TRANSFORMS]
-    return [
-        SUBMIT_TRANSFORMS,
-        DAMAGED_TRANSFORM.format(ways=OR_FIT.join(ways)),
-    ]
+    return [SUBMIT_TRANSFORMS]
 
 
 def _deformation_constraints(spec: JobSpec, names: Collection[str]) -> list[str]:
@@ -533,44 +433,17 @@ def _deformation_constraints(spec: JobSpec, names: Collection[str]) -> list[str]
 
 
 def _method(spec: JobSpec, names: Collection[str]) -> list[str]:
-    method = _positioning_method(spec)
-    fits = [name for name in ("elastix_affine", *DEFORMABLE_METHODS) if name in names]
-    if spec.has("transform") and fits:
-        method.append(FITS_REFINE)
-    if spec.has("transform") and not spec.off("interactive_transform"):
-        fit = "automatic fit or " if fits else ""
-        method.append(INSPECT_OVERLAY.format(fit=fit))
-    if spec.has("nonlinear"):
-        method += _deformation_method(names)
-    if "elastix_affine" in names or "fireants_syn" in names:
-        method += [FIT_REPLY, FIT_IMAGES]
-    method.append(NARRATE)
-    return method
-
-
-def _positioning_method(spec: JobSpec) -> list[str]:
-    if not _writes_positions(spec):
-        return []
-    on = spec.tools_on
-    method: list[str] = list(PLACING)
-    if spec.position.playbook:
-        method = playbook(on)
-    if spec.has("transform") or spec.has("nonlinear"):
-        method.append(revisit_positions(on))
-    return method
-
-
-def _deformation_method(names: Collection[str]) -> list[str]:
-    method: list[str] = []
+    method = [look(spec.tools_on)]
+    fits = spec.has("transform") or spec.has("nonlinear")
+    if positions_on(spec):
+        method.append(WRONG_PLANE + (BEFORE_FITTING if fits else ""))
+    if positions_on(spec) and fits:
+        method.append(PLANE_FIRST)
+    if _writes_positions(spec) and spec.position.playbook:
+        method += playbook(spec.tools_on)
     if "mark_damage" in names:
-        method.append(DAMAGE_LEFT_OUT)
-    method.append(INSPECT_FIT)
-    engines = [name for name in DEFORMABLE_METHODS if name in names]
-    if len(engines) > 1:
-        method.append(METHODS_CHAINED)
-        method += [
-            DEFORMABLE_METHOD.format(name=name, what=DEFORMABLE_METHODS[name]) for name in engines
-        ]
+        method.append(DAMAGE)
+    method.append(NARRATE)
     return method
 
 

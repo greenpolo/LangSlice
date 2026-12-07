@@ -24,116 +24,56 @@ from langslice.tools.descriptions.landmarks import LANDMARK_MOVE_UM
 FitMetric = Literal["mutual_information", "local_correlation"]
 FitDetail = Literal["coarse", "standard", "fine"]
 
-MASK_ARGUMENT = """\
-"none" compares every pixel of the section, or the
-name of a mask of that section made with make_mask: pixels with
-a weight under 0.5 are left out."""
+MASK_ARGUMENT = 'Mask name (ignores <0.5) or "none".'
 
 
-def _elastix_refines(on: ToolsOn) -> str:
-    warp = on.say("fireants_syn", ", or fit a warp on it")
-    return f"""\
-For a few sections at a time. Elastix refines each section's current
-placement (from the identity when it has no transform) by matching a
-section image against an atlas image, inner anatomy included. It
-adjusts from where the
-section is and does not search from scratch: it moves a section by
-small amounts and does not turn it over. The section's marked damage
-regions are left out of the atlas automatically. A section that holds a
-deformation is refused: undo the deformation
-first{warp}. Each fit is written as the
-section's transform, one undoable write for the call."""
+def _elastix_body(on: ToolsOn) -> str:
+    warp = on.say("fireants_syn", " or fit a warp")
+    return (
+        "Refines each section's current transform (from identity if unset) by intensity matching; "
+        "does not search from scratch or mirror. Normalizes both images' 1st-99th percentiles "
+        f"inside atlas outline to 0-1. Refuses deformed sections (undo first{warp}). Too-small "
+        "restrict_to regions are skipped without writing. One undoable write."
+    )
 
 
-def _elastix_small_region(on: ToolsOn) -> str:
-    manual = on.say("interactive_transform", " or interactive_transform")
-    return f"""\
-A region too small for elastix is skipped; use
-a larger region{manual}. No fit is written for it."""
-
-
-def _match_section_image(on: ToolsOn) -> str:
-    made = on.say("make_image", ", or an image made with make_image")
-    return f'The section image to match, by name: "preprocessed", a raw channel{made}.'
-
-
-def _syn_bends(on: ToolsOn) -> str:
+def _syn_body(on: ToolsOn) -> str:
     landmarks = on.say(
         "landmark_triangulation",
-        " SyN does not move a piece displaced more than ${landmark_move} from its place;"
-        " landmarks do.",
+        " Displacements >${landmark_move} need landmarks first.",
     )
-    return f"""\
-SyN bends the atlas onto a section image of each section, starting
-from the section's current registration (its linear placement, and its
-deformation when it has one), so each fit builds on the one before;
-undo goes back. `restrict_to` refines single regions on top of the
-current fit.{landmarks} The section's marked damage regions are left out of
-the atlas automatically. Needs a position and a transform. Applied as the
-section's deformation, one undoable write; a later change to the
-section's position, orientation, cutting angles or transform clears it."""
-
-
-def _syn_returns(on: ToolsOn) -> str:
-    beyond = on.say("landmark_triangulation", ", measured beyond any landmark warp")
-    return f"""\
-Per section the displacement (median and max, mm, over the placed atlas),
-the fold fraction and plausibility flags (tissue folded, regions
-vanished or folded over themselves; displacement outsized
-for the section{beyond}); the
-`inputs` it used (section image, atlas image as resolved, mask, damage
-regions left out, intensity scaling) and `estimated` (null: SyN sorts
-no pixels itself); and a
-picture of each section under its new registration with the atlas borders on it. With
-restrict_to, those regions' borders are drawn thick and the others faint, and the
-picture is zoomed to them when they cover a small part of the
-section."""
+    return (
+        "ANTs SyN (Avants et al. 2008) on GPU via FireANTs (Jena et al. 2026). Builds on each "
+        "section's current registration (requires position and transform). Normalizes both "
+        f"images' 1st-99th percentiles inside atlas outline to 0-1.{landmarks} One undoable write."
+    )
 
 
 ELASTIX_AFFINE = ToolDescription(
-    summary=("Fit sections' in-plane affine transforms automatically with elastix."),
-    body=(
-        _elastix_refines,
-        """\
-Use restrict_to when a few clearly recognizable, surviving regions
-provide better registration evidence than the whole section. Those
-regions guide a whole-section affine transform. Review the wider
-overlay afterward as well.""",
-        _elastix_small_region,
-        """\
-Both images are scaled from their 1st to 99th percentile inside the
-atlas outline to 0-1. The reply names the section image, atlas image and mask
-each fit used.""",
-    ),
+    summary="Fit sections' in-plane affine transforms with Elastix.",
+    body=(_elastix_body,),
     arguments={
         "sections": Argument(
             list[str],
             REQUIRED,
-            "${count} filenames (the extension may be left off).",
+            "${count} filenames.",
         ),
         "restrict_to": Argument(
             list[str],
             [],
-            """\
-Regions to fit by (acronyms, names or ids, descendants
-included; "CTX:left" or "CTX:right" for one hemisphere of the
-animal): only the
-atlas within ${neighbourhood} of them, against the tissue the fit lays
-there. Only the ANTs and Elastix fits take it. Empty fits by
-every region.""",
+            'Regions ("X:left"/"X:right" = one hemisphere '
+            "of the animal) driving whole-section affine within "
+            "${neighbourhood}; empty=all.",
         ),
         "section_image": Argument(
             str,
             "preprocessed",
-            _match_section_image,
+            "Section image name.",
         ),
         "atlas_image": Argument(
             str,
             "nissl",
-            """\
-One of the atlas's images, by name (the job statement lists
-them and says what each is), or "nissl", the atlas's Nissl image
-where it has one, else its template.""",
+            "Atlas image name.",
         ),
         "mask": Argument(
             str,
@@ -144,85 +84,47 @@ where it has one, else its template.""",
         "edges": Argument(
             bool,
             True,
-            """\
-True also matches the edges (the gradient magnitude) of both
-images, as a second term of equal weight.""",
+            "Match gradient edges too.",
         ),
         "view": Argument(
             bool,
             True,
-            "True returns the picture described below; false returns none.",
+            "Return overlays.",
             offered=Offered.VIEW_CHOSEN,
         ),
         "resolution": PICTURE_SIZE,
     },
-    returns="""\
-Per section the transform (rotation_deg, scale_x,
-scale_y, shear, translate_x_mm, translate_y_mm about the canvas
-centre); the `inputs` it used (section image, atlas image as
-resolved, mask, damage regions left out, intensity scaling); and a
-picture of each fitted section
-under its new transform with the atlas borders on it. With
-restrict_to, those regions' borders are drawn thick and the others
-faint, and the picture is zoomed to them when they cover a small
-part of the section.""",
     slots={
-        "count": PerCap(capped="One to four", uncapped="One or more"),
+        "count": PerCap(capped="1-4", uncapped="1+"),
         "neighbourhood": Distance(DEFAULT_NEIGHBOURHOOD_UM, "{} um"),
     },
 )
 
 FIREANTS_SYN = ToolDescription(
-    summary=("Fit the atlas onto sections with FireANTs SyN, on their current registration."),
-    body=(
-        """\
-This is ANTs SyN (symmetric normalization; Avants et al. 2008, Medical Image
-Analysis), the most widely used diffeomorphic registration in neuroimaging,
-run by FireANTs (Jena et al. 2026, Nature Communications), which keeps SyN's
-model and runs its optimisation on the GPU.""",
-        _syn_bends,
-        """\
-Use restrict_to when a few clearly recognizable, surviving regions
-provide better registration evidence than the whole section, to refine
-the existing registration locally. Review the wider overlay afterward
-as well.""",
-        """\
-Both images are scaled from their 1st to 99th percentile inside the
-atlas outline to 0-1. The step size and the number of iterations at each
-scale are fixed. The reply names the section image, atlas image and mask each
-fit used.""",
-    ),
+    summary="Fit a diffeomorphic warp of the atlas onto sections with FireANTs SyN.",
+    body=(_syn_body,),
     arguments={
         "sections": Argument(
             list[str],
             REQUIRED,
-            """\
-One to twenty filenames (the extension may be left off), fitted
-at once.""",
+            "1-20 filenames.",
         ),
         "restrict_to": Argument(
             list[str],
             [],
-            """\
-Regions to fit by (acronyms, names or ids, descendants
-included; "CTX:left" or "CTX:right" for one hemisphere of the
-animal): the atlas and
-the section are both cut to the regions' neighbourhood and the
-displacement fades to nothing beyond it. Only the ANTs and
-Elastix fits take it. Empty fits by every region.""",
+            'Regions ("X:left"/"X:right" = one hemisphere '
+            "of the animal) for local warp fading to 0 beyond "
+            "neighbourhood; empty=all.",
         ),
         "section_image": Argument(
             str,
             "preprocessed",
-            _match_section_image,
+            "Section image name.",
         ),
         "atlas_image": Argument(
             str,
             "nissl",
-            """\
-One of the atlas's images, by name (the job statement lists
-them and says what each is), or "nissl", the atlas's Nissl image
-where it has one, else its template.""",
+            "Atlas image name.",
         ),
         "mask": Argument(
             str,
@@ -233,45 +135,34 @@ where it has one, else its template.""",
         "smoothness_um": Argument(
             float,
             80.0,
-            """\
-The warp's smoothness scale in micrometres, as for an
-adult mouse brain (a larger or smaller brain scales it): the
-width over which each update of the displacement field is
-smoothed, the whole field a quarter of that. Larger bends less.""",
+            "Update-field smoothing sigma in um (adult-mouse scale, auto-scaled to brain; "
+            "total field uses 1/4). Larger bends less.",
         ),
         "metric": Argument(
             FitMetric,
             "mutual_information",
-            """\
-"mutual_information" or "local_correlation": how the two
-images are compared.""",
+            "Similarity metric.",
         ),
         "edges": Argument(
             bool,
             True,
-            """\
-True also matches the edges (the gradient magnitude) of both
-images, as a second term of equal weight.""",
+            "Match gradient edges too.",
         ),
         "detail": Argument(
             FitDetail,
             "standard",
-            """\
-"coarse", "standard" or "fine": the resolution the fit works
-at (fine: 10 um for an adult mouse brain) and the iterations it
-takes; finer is slower.""",
+            'Resolution/iteration level ("fine" = 10 um mouse-scale grid; finer is slower).',
         ),
         "view": Argument(
             bool,
             True,
-            "True returns the picture described below; false returns none.",
+            "Return overlays.",
             offered=Offered.VIEW_CHOSEN,
         ),
         "resolution": PICTURE_SIZE,
     },
-    returns=_syn_returns,
     slots={
-        "landmark_move": Distance(LANDMARK_MOVE_UM, "about {} um", mouse_words="about\n400 um"),
+        "landmark_move": Distance(LANDMARK_MOVE_UM, "~{} um"),
     },
 )
 
