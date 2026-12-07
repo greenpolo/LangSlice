@@ -60,7 +60,11 @@ SCRIPT_LIBRARY = (
     "`job.write([proposal, ...])` writes proposals as one undo step and "
     "refuses one whose section changed since it was computed. `job.context` "
     "holds the rest (`help(job.context)`: a section image you computed, an "
-    "outside engine's files). "
+    "outside engine's files). `langslice.similarity` has mutual "
+    "information, the correlation ratio and mask overlap, on arrays or "
+    "tensors, over many candidates at once: a score may rank candidates to "
+    "look at and never chooses a fit, the picture decides (these scores "
+    "often fail on histology against an MRI-like template). "
     "What you compute counts once it is written into the job this way or "
     "through a tool."
 )
