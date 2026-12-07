@@ -1,6 +1,6 @@
 """The building blocks a script composes its own method from.
 
-A script reaches atlas planes and regions through ``job.context.frames``,
+A script reaches the atlas (``job.atlas``) and a section (``job.section``),
 puts the atlas on a section's grid at any candidate plane, reads a proposal
 as a pixel map, and looks at candidates on one sheet. These tests hold that
 the pieces agree with each other and with the job's own tools, and that a
@@ -26,33 +26,48 @@ from tests.synthetic_job import POSITIONS, synthetic_job
 SECTION = "s0.png"
 
 
-def test_a_script_reaches_planes_and_regions_through_its_frames() -> None:
+def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        frames = job.context.frames
-        frame = frames.fit_frame(SECTION)
+        atlas, section = job.atlas, job.section("s0")
+        assert section.id == SECTION and [held.id for held in job.sections] == list(POSITIONS)
+        assert section.position_mm == POSITIONS[SECTION] and section.affine is None
+        assert atlas.name and atlas.slicing == "coronal" and len(atlas.shape) == 3
+        assert "template" in atlas.images and atlas.volume("annotation").shape == atlas.shape
+        assert [row["acronym"] for row in atlas.find("ctx")] == ["CTX"]
+        assert atlas.placement_of([1.0, 0.0, 0.0], [100.0, 0.0, 0.0])["position_mm"] == 0.1
+        assert section.image_names and section.raster().array.ndim == 3
+        assert section.digest() == job.section(SECTION).digest()
+        assert np.array_equal(
+            section.plane.sample("annotation"), atlas.planes(0.1).sample("annotation")
+        )
+        frame = section.frame()
+        points = section.to_atlas_um([[10.0, 10.0]])
+        assert points.shape == (1, 3)
+        with pytest.raises(ToolError, match="grid is one of"):
+            section.to_atlas_um([[10.0, 10.0]], grid="canvas")
         assert isinstance(frame.plane, AtlasPlanes) and frame.plane.batch_shape == ()
         assert float(frame.plane.position_mm) == frame.position_mm
         assert np.array_equal(frame.plane.sample("annotation"), frame.atlas["annotation"])
         assert np.array_equal(frame.plane.sample("template"), frame.atlas["template"])
-        held = frames.planes(sections=list(POSITIONS))
+        held = atlas.planes(sections=list(POSITIONS))
         assert held.batch_shape == (3,)
         assert np.allclose(held.position_mm, list(POSITIONS.values()))
         assert np.array_equal(held[0].sample("annotation"), frame.atlas["annotation"])
         depths = np.array([0.1, 0.15, 0.2])
-        table = frames.planes(depths[:, None], pitch_deg=np.array([0.0, 3.0])[None, :])
-        regions = frames.regions(["CTX", "CTX:left", "STR"])
+        table = atlas.planes(depths[:, None], pitch_deg=np.array([0.0, 3.0])[None, :])
+        regions = atlas.regions(["CTX", "CTX:left", "STR"])
         assert isinstance(regions, Regions)
         areas = table.areas_mm2(regions)
         assert areas.shape == (3, 2, 3) and (areas[..., 1] < areas[..., 0]).all()
         with pytest.raises(ToolError) as unknown:
-            frames.regions(["Nope"])
+            atlas.regions(["Nope"])
         assert unknown.value.code == RefusalCode.NOT_FOUND
         with pytest.raises(ToolError) as sided:
-            frames.regions(["CTX:port"])
+            atlas.regions(["CTX:port"])
         assert sided.value.code == RefusalCode.BAD_ARGUMENT
         for wrong in ({}, {"position_mm": 0.1, "sections": [SECTION]}, {"position_mm": np.nan}):
             with pytest.raises(ToolError) as refused:
-                frames.planes(**wrong)
+                atlas.planes(**wrong)
             assert refused.value.code == RefusalCode.BAD_ARGUMENT
 
 
@@ -60,7 +75,7 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> No
     with synthetic_job(positions=POSITIONS) as job:
         assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
         context = job.context
-        frame = context.frames.fit_frame(SECTION)
+        frame = job.section(SECTION).frame()
         height, width = frame.image.shape[:2]
         stored = np.linalg.inv(frame.placed_atlas_to_section)
         here = frame.native_xy()
@@ -86,7 +101,7 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> No
         candidate = POSITIONS[SECTION] + 0.05
         elsewhere = context.fits.fit_elastix(SECTION, position_mm=candidate)
         assert elsewhere.matrix.shape == (2, 3) and np.isfinite(elsewhere.matrix).all()
-        plane = context.frames.planes(candidate)
+        plane = job.atlas.planes(candidate)
         assert plane.sample("template", xy=frame.native_xy(elsewhere.matrix)).shape == (
             height,
             width,
@@ -98,7 +113,7 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> No
 def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
-        pictures = job.context.pictures
+        pictures = job.pictures
         before = job.status()["rows"]
         candidates = [POSITIONS[SECTION] + step for step in (0.0, 0.05)]
         tiles = [

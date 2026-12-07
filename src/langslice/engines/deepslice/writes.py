@@ -138,7 +138,7 @@ def proposed(
     for row in rows:
         if row.final is None or row.refused is not None:
             continue
-        angles = stack if stack else context.reads.section(row.id).angles
+        angles = stack if stack else context.section(row.id).angles
         planes[row.id] = (row.final.position_mm, angles)
     return Written(params=in_plane_params(context, run, planes))
 
@@ -229,7 +229,7 @@ def _write_transforms(
     """Write each in-plane transform, read at the plane it now holds."""
     planes: dict[str, Plane] = {}
     for row in rows:
-        here = context.reads.section(row.id)
+        here = context.section(row.id)
         if row.refused is None:
             planes[row.id] = (here.position_mm, here.angles)
     params = in_plane_params(context, run, planes)

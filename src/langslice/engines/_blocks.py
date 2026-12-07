@@ -73,8 +73,8 @@ def frame_for(
 ) -> FitFrame:
     """The section's fit frame with *section_image* (a section image by name), the further
     section images *extra_images* (``FitFrame.channels``) and *atlas_image*."""
-    frame = ctx.frames.fit_frame(
-        sid, atlas=(atlas_image, "annotation"), image=section_image, channels=extra_images
+    frame = ctx.section(sid).frame(
+        atlas=(atlas_image, "annotation"), image=section_image, channels=extra_images
     )
     atlas_plane(frame, atlas_image)
     return frame
@@ -158,7 +158,7 @@ def section_mask(ctx: ToolContext, sid: str, mask: str) -> MaskView | None:
     ``"none"``."""
     if mask == "none":
         return None
-    return ctx.reads.mask(sid, mask)
+    return ctx.section(sid).mask(mask)
 
 
 def refuse_mask(tool: str, mask: str, why: str) -> None:
@@ -210,7 +210,7 @@ def inputs_block(
             "earlier_registration": bool(mask.earlier_registration),
         },
         "damage": {
-            "regions": list(ctx.reads.section(frame.id).damaged_regions),
+            "regions": list(ctx.section(frame.id).damaged_regions),
             "margin_mm": frame.damage_margin_mm,
             "side": "atlas",
         },

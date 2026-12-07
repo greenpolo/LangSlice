@@ -71,7 +71,7 @@ no other tool's text names it.
 | `view` | the positioning picture | false |
 
 - **Input**: each section as the agent oriented it (quarter turn, then flip), the delivered
-  pixels, no preprocessing (`section_raster(raw=True)`). The answer is read back with
+  pixels, no preprocessing (`ctx.section(id).raster(raw=True)`). The answer is read back with
   `read_registration(registered_on="oriented")`, so the six in-plane numbers are for the
   oriented render.
 - **Interval sign**. With `order` anterior first, DeepSlice's depth falls along the index,

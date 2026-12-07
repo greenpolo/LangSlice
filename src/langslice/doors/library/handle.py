@@ -49,6 +49,7 @@ Nothing here loads the agent framework or a model client.
 
 from __future__ import annotations
 
+import dataclasses
 import functools
 import inspect
 import logging
@@ -63,6 +64,9 @@ from langslice.doors.jobs import Opened, open_folder
 from langslice.doors.library.replies import Reply, library_reply
 from langslice.doors.library.script_context import ScriptContext
 from langslice.job.settings.spec import JobSpec
+from langslice.plugins.atlas import Atlas
+from langslice.plugins.pictures import Pictures
+from langslice.plugins.section import Section
 from langslice.tools.bookkeeping.abba_export import AbbaExported, export_abba
 from langslice.tools.bookkeeping.dmc_export import (
     DmcExported,
@@ -71,14 +75,20 @@ from langslice.tools.bookkeeping.dmc_export import (
 
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionMaps
-    from langslice.core.stack.stack import Stack
-    from langslice.core.workspace import Workspace
-    from langslice.job.job import Job
 
 logger = logging.getLogger(__name__)
 
 
 _OPEN: dict[int, weakref.ref[Opened]] = {}
+_BEHIND: weakref.WeakKeyDictionary[JobHandle, Opened] = weakref.WeakKeyDictionary()
+
+
+def opened_behind(handle: JobHandle) -> Opened:
+    """The open job behind a script's *handle* (its ``Job``, its workspace,
+    its state), for LangSlice's own doors and tests. A script works through
+    the handle: what is behind it is not part of the library, and changing
+    the state there goes around the job's undo steps."""
+    return _BEHIND[handle]
 
 
 @functools.cache
@@ -125,17 +135,22 @@ class JobHandle:
     ``reply["pictures"]``. A refusal is a
     reply too: check ``reply["status"]`` and ``reply["error"]``.
 
+    The job's things, for a method of your own (indexed below, each with
+    its own ``help``): :attr:`atlas` (planes through it at any depths and
+    angles, regions by name, its volumes), :attr:`sections` and
+    :meth:`section` (one section's facts, images, fit grid, atlas plane and
+    points) and :attr:`pictures` (a proposal drawn, several pictures on one
+    sheet, a picture saved).
+
     The handle's own methods: :meth:`wait` (background fits land),
     :meth:`close`, :meth:`section_maps` (a section's atlas coordinates and labels
     as arrays), :meth:`export_stack`, :meth:`export_abba`,
     :meth:`export_dmc_brainmap`; and :attr:`verbs`, :attr:`folder`,
-    :attr:`state` (the stack, read only), :attr:`job`, :attr:`workspace` (atlas
-    and section files), :attr:`imported`.
+    :attr:`imported`.
 
-    A method of your own (your own affine, warp field, section image, or a
-    picture of a proposal that writes nothing) goes in through :attr:`context`:
-    ``help(job.context)`` and ``help(job.context.reads)``, ``.frames``,
-    ``.proposals``, ``.fits``, ``.writes``, ``.pictures``.
+    Writing a result of your own (your own affine, warp field or section
+    image) goes through :attr:`context`: ``help(job.context)`` and
+    ``help(job.context.proposals)``, ``.fits``, ``.writes``.
 
     The job folder's ``AGENTS.md`` describes its files; ``help(langslice)`` lists
     the rest of the library.
@@ -145,6 +160,7 @@ class JobHandle:
         self._opened = opened
         self._imported = imported
         self._context: ScriptContext | None = None
+        _BEHIND[self] = opened
         _track(opened)
 
     @property
@@ -192,21 +208,35 @@ class JobHandle:
         return self._imported
 
     @property
-    def job(self) -> Job:
-        """The job itself (:class:`langslice.job.job.Job`: state, undo, gates)."""
-        return self._opened.job
+    def atlas(self) -> Atlas:
+        """The job's atlas (:class:`~langslice.plugins.atlas.Atlas`): its
+        facts, planes through it at any positions and cutting angles
+        (``job.atlas.planes``), regions by name (``job.atlas.regions``,
+        ``job.atlas.find``) and its volumes."""
+        return self.context.atlas
 
     @property
-    def state(self) -> Stack:
-        """The stack as it stands
-        (:class:`langslice.core.stack.stack.Stack`);
-        read it, write through the verbs."""
-        return self._opened.job.state
+    def sections(self) -> list[Section]:
+        """Every section as it stands now, in stack order
+        (:class:`~langslice.plugins.section.Section`)."""
+        return self.context.sections
+
+    def section(self, name: object) -> Section:
+        """One section as it stands now, by filename (the extension may be
+        left off): its facts (position, angles, pixel size, transform) and
+        what reads its images, its fit grid (``.frame()``), its atlas plane
+        (``.plane``) and its points
+        (:class:`~langslice.plugins.section.Section`). Ask again after a
+        write: a section's facts are as of when it was asked for."""
+        return self.context.section(name)
 
     @property
-    def workspace(self) -> Workspace:
-        """The atlas and the section files (:class:`langslice.core.workspace.Workspace`)."""
-        return self._opened.ctx
+    def pictures(self) -> Pictures:
+        """Pictures of your own (:class:`~langslice.plugins.pictures.Pictures`):
+        a section's overlay with a proposal drawn, several pictures tiled
+        into one sheet, a picture saved in the job for you to open, a saved
+        picture's pixels in atlas micrometres."""
+        return self.context.pictures
 
     def section_maps(self, section: str, *, full_resolution: bool = False) -> SectionMaps:
         """One section's maps in memory, written nowhere: the arrays
@@ -342,7 +372,7 @@ class JobHandle:
         self.close()
 
     def __repr__(self) -> str:
-        return f"<langslice job {self.folder} ({len(self.state.slices)} sections)>"
+        return f"<langslice job {self.folder} ({len(self._opened.job.state.slices)} sections)>"
 
 
 def _method(opened: Opened, tool: Callable[..., Any]) -> Callable[..., Reply]:
@@ -380,6 +410,54 @@ def tool_index(tools: Mapping[str, Callable[..., Any]], groups: Mapping[str, str
     return "\n".join(lines)
 
 
+NOUNS: tuple[tuple[str, type], ...] = (
+    ("job.atlas", Atlas),
+    ("job.section(name), and each of job.sections", Section),
+    ("job.pictures", Pictures),
+)
+
+
+def first_sentence(member: object) -> str:
+    """The first sentence of *member*'s docstring, on one line."""
+    opening = (inspect.getdoc(member) or "").split("\n\n", 1)[0]
+    return " ".join(opening.split()).split(". ", 1)[0].rstrip(".") + "."
+
+
+def shown_signature(function: Callable[..., Any]) -> str:
+    """*function*'s arguments as a caller writes them: no ``self``, the
+    defaults kept, the annotations left to its own ``help``."""
+    signature = inspect.signature(function)
+    kept = [
+        parameter.replace(annotation=inspect.Parameter.empty)
+        for name, parameter in signature.parameters.items()
+        if name != "self"
+    ]
+    return str(signature.replace(parameters=kept, return_annotation=inspect.Signature.empty))
+
+
+def noun_index() -> str:
+    """The job's things a script builds its own method from (the atlas, a
+    section, the pictures), each member with its arguments and the first
+    sentence of what it does: the head of ``help(job)``'s index, made from
+    the classes so it never lags behind them."""
+    lines = ["The job's things:"]
+    for label, owner in NOUNS:
+        lines.extend(["", f"{label}:"])
+        if dataclasses.is_dataclass(owner):
+            facts = [
+                item.name for item in dataclasses.fields(owner) if not item.name.startswith("_")
+            ]
+            lines.append(f"- facts: {', '.join(facts)}")
+        for name, member in vars(owner).items():
+            if name.startswith("_"):
+                continue
+            if isinstance(member, property):
+                lines.append(f"- .{name}: {first_sentence(member)}")
+            elif inspect.isfunction(member):
+                lines.append(f"- .{name}{shown_signature(member)}: {first_sentence(member)}")
+    return "\n".join(lines)
+
+
 def job_handle(opened: Opened, imported: dict[str, Any] | None = None) -> JobHandle:
     """A :class:`JobHandle` of a class made for this job, whose tools are its
     own methods and whose docstring lists them, so ``help(job)``, ``dir(job)``
@@ -388,12 +466,18 @@ def job_handle(opened: Opened, imported: dict[str, Any] | None = None) -> JobHan
 
     tools = {tool.__name__: _method(opened, tool) for tool in opened.tools().tools}
     groups = {name: verb.group for name, verb in verbs_for(opened.spec).items()}
+    own_names = sorted(name for name in tools if name in vars(JobHandle))
+    if own_names:
+        raise ValueError(
+            f"A tool cannot be named {', '.join(own_names)}: the job handle has a member "
+            "of that name. Rename the tool."
+        )
     guide = inspect.cleandoc(JobHandle.__doc__ or "")
     own = type(
         JobHandle.__name__,
         (JobHandle,),
         {
-            "__doc__": f"{guide}\n\n{tool_index(tools, groups)}\n",
+            "__doc__": f"{guide}\n\n{noun_index()}\n\n{tool_index(tools, groups)}\n",
             "__module__": JobHandle.__module__,
             **{name: staticmethod(method) for name, method in tools.items()},
         },

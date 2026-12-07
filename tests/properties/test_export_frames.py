@@ -38,6 +38,7 @@ from langslice.core.exports.quint import (
 from langslice.core.maps import itk
 from langslice.core.maps.abba_world import abba_placement, atlas_um_to_world, rotations
 from langslice.core.maps.section_maps import section_frame
+from langslice.doors.library.handle import opened_behind
 from tests.synthetic_job import POSITIONS, synthetic_job
 
 SECTIONS = list(POSITIONS)
@@ -529,7 +530,11 @@ def test_an_abba_project_places_every_pixel_where_the_maps_do(
             apart_in_atlas = np.linalg.norm(atlas_um[:, None] - atlas_um[None], axis=-1) / 1000.0
             apart_in_abba = np.linalg.norm(world[:, None, :2] - world[None, :, :2], axis=-1)
             assert np.allclose(apart_in_abba, apart_in_atlas, atol=1e-6)
-            frame = section_frame(job.state, job.workspace, job.state.by_id(name))
+            frame = section_frame(
+                opened_behind(job).job.state,
+                opened_behind(job).ctx,
+                opened_behind(job).job.state.by_id(name),
+            )
             held = abba_placement(frame, *rotations(*cut))
             assert np.allclose(held.native_to_world @ frame.file_to_native(), held.file_to_world)
             assert np.allclose(held.affine_mm[:2, :2], affine[:2, :2])
@@ -580,7 +585,7 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
     section = SECTIONS[1]
     with placed_job() as job:
         place(job, [4.0, 6.0, 8.0], cut, [{}, turn, {}])
-        fit = job.context.frames.fit_frame(section)
+        fit = job.context.section(section).frame()
         height, width = fit.image.shape[:2]
         cols, rows = np.meshgrid(np.arange(width, dtype=float), np.arange(height, dtype=float))
         points = np.stack([cols, rows, np.ones_like(cols)], axis=-1)
@@ -591,9 +596,9 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
             [{"id": section, "map": native.astype(np.float32), "note": "bump"}]
         )
         assert section in stored.written, stored
-        record = job.state.by_id(section)
-        frame = section_frame(job.state, job.workspace, record)
-        warp = applied_record(job.job, job.state, record)
+        record = opened_behind(job).job.state.by_id(section)
+        frame = section_frame(opened_behind(job).job.state, opened_behind(job).ctx, record)
+        warp = applied_record(opened_behind(job).job, opened_behind(job).job.state, record)
         placed = abba_placement(frame, *rotations(*cut))
         marks = world_landmarks(
             frame, warp, placed.file_to_world, placed.native_to_world, max_points=most

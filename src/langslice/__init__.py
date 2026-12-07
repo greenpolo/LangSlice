@@ -13,29 +13,23 @@ framework loaded::
 
 Where everything is:
 
-- ``help(job)``: the job's tools, grouped, each a method with the agent
-  tool's name and arguments (``help(job.look)``), and the handle's own
-  methods: ``wait``, ``close``, ``section_maps``, ``export_stack``,
-  ``export_abba``, ``export_dmc_brainmap``.
-- ``help(job.context)``: a method of your own written into the job (your own
-  affine, warp field or section image, a picture of a proposal that writes
-  nothing), in six
-  parts, each with its own ``help``: ``reads`` (sections, atlas, images,
-  masks), ``frames`` (fit grid, atlas planes and regions, points to atlas
-  micrometres),
-  ``proposals`` (a transform or deformation as LangSlice stores it),
-  ``fits`` (FireANTs, elastix, an outside engine's ITK files), ``writes``
-  and ``pictures`` (a proposal drawn, several pictures on one sheet, a
-  picture saved).
+- ``help(job)``: the job's things and its tools. The things, for a method of
+  your own: ``job.atlas`` (planes through the atlas at any depths and angles,
+  regions by name, its volumes), ``job.sections`` and ``job.section(name)``
+  (a section's facts, images, fit grid, atlas plane and points) and
+  ``job.pictures`` (a proposal drawn, several pictures on one sheet, a
+  picture saved). The tools, grouped, each a method with the agent tool's
+  name and arguments (``help(job.look)``). The handle's own methods:
+  ``wait``, ``close``, ``section_maps``, ``export_stack``, ``export_abba``,
+  ``export_dmc_brainmap``.
+- ``help(job.context)``: writing a result of your own into the job (your own
+  affine, warp field or section image), in its parts: ``proposals`` (a
+  transform or deformation as LangSlice stores it), ``fits`` (FireANTs,
+  elastix, an outside engine's ITK files) and ``writes``.
 - :func:`open_job`, :func:`create_job` (:mod:`langslice.doors.library.handle`):
   open a job, or make one from a folder of sections.
-- :func:`coordinate_map` (:mod:`langslice.core.pictures.layers`): a saved
-  picture's pixels in atlas micrometres, ``(rows, cols, 3)`` float32, the
-  atlas's own axis order, voxel ``i``'s centre at ``i * resolution``.
-- :func:`load_atlas` (:mod:`langslice.core.atlas.load`): a cached BrainGlobe
-  atlas.
-- :mod:`langslice.plugin_api`: the types the context parts return, and how to
-  add a tool of your own to a job.
+- :mod:`langslice.plugin_api`: the types these give back, and how to add a
+  tool of your own to a job.
 - The job folder's ``AGENTS.md``: its files (``state.json`` is the truth,
   the rest is derived) and its coordinates.
 
@@ -51,23 +45,17 @@ from typing import TYPE_CHECKING, Any
 __version__ = "0.2.1"
 __all__ = [
     "__version__",
-    "coordinate_map",
     "create_job",
-    "load_atlas",
     "open_job",
 ]
 
 if TYPE_CHECKING:
-    from langslice.core.atlas.load import load_atlas as load_atlas
-    from langslice.core.pictures.layers import coordinate_map as coordinate_map
     from langslice.doors.library.handle import create_job as create_job
     from langslice.doors.library.handle import open_job as open_job
 
 _PUBLIC = {
     "open_job": ("langslice.doors.library.handle", "open_job"),
     "create_job": ("langslice.doors.library.handle", "create_job"),
-    "coordinate_map": ("langslice.core.pictures.layers", "coordinate_map"),
-    "load_atlas": ("langslice.core.atlas.load", "load_atlas"),
 }
 
 

@@ -35,7 +35,7 @@ from langslice.core.refusal import RefusalCode
 from langslice.core.stack.affine import StoredAffine
 from langslice.plugins.caller import Call
 from langslice.plugins.proposals import DeformationProposal, Proposals, TransformProposal
-from langslice.plugins.reads import Records
+from langslice.plugins.section import Records
 
 if TYPE_CHECKING:
     from langslice.tools.run import Run
@@ -472,6 +472,29 @@ class Pictures:
         else:
             self._drawn.put(tiled.image, held)
         return tiled.image
+
+    def atlas_um(self, picture: SavedPicture | str | Path) -> np.ndarray:
+        """Every pixel of a saved *picture* in atlas micrometres, ``(rows,
+        cols, 3)`` float32: the three channels are the atlas axes in the
+        atlas's own order, voxel ``i``'s centre at ``i * resolution``; NaN
+        where the picture shows no atlas plane (its caption band).
+        *picture* is a :class:`SavedPicture`, or the path of a saved
+        picture's ``view.json`` or of its folder (a tool reply's
+        ``artifacts`` list them). ``ToolError`` ``NOT_FOUND`` for a path with
+        no ``view.json``, ``PRECONDITION`` for a picture that shows no
+        placement."""
+        from langslice.core.pictures.layers import coordinate_map
+        from langslice.job.pictures import VIEW_FILE
+
+        where = Path(picture.path if isinstance(picture, SavedPicture) else picture)
+        if where.name != VIEW_FILE:
+            where = (where if where.is_dir() else where.parent) / VIEW_FILE
+        if not where.is_file():
+            raise ToolError(RefusalCode.NOT_FOUND, f"no saved picture at {where}")
+        try:
+            return coordinate_map(where)
+        except ValueError as exc:
+            raise ToolError(RefusalCode.PRECONDITION, str(exc)) from exc
 
     def show(
         self,

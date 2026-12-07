@@ -40,7 +40,7 @@ class _PlaneCall:
 def _search_section(call: _PlaneCall, name: str) -> ToolResult:
     """Search one section's plane: its row and picture; save its record."""
     ctx = call.ctx
-    view_of = ctx.reads.section(name)
+    view_of = ctx.section(name)
     sid = view_of.id
     frame, _plane_image, resolved = section_frame(ctx, sid, call.atlas_image, call.section_image)
     inputs = _blocks.inputs_block(
@@ -70,7 +70,7 @@ def _search_section(call: _PlaneCall, name: str) -> ToolResult:
     middle = [(gh - 1) / 2 * um, (gw - 1) / 2 * um]
     centre = basis @ np.array([0.0, *middle, 1.0])
     normal = np.cross(basis[:3, 2], basis[:3, 1])
-    plane = ctx.frames.angles_from_plane(normal.tolist(), centre[:3].tolist())
+    plane = ctx.atlas.placement_of(normal.tolist(), centre[:3].tolist())
     saved = {"found": plane, "prefit": result.prefit, "device": result.device}
     (call.folder / sid / "plane.json").write_text(
         json.dumps(saved, indent=1, default=float), encoding="utf-8", newline="\n"
@@ -145,7 +145,7 @@ def plane_search_tool(
         ctx,
         machine,
         _blocks.call_folder(ctx, "plane"),
-        ctx.reads.atlas().name,
+        ctx.atlas.name,
         section_image,
         atlas_image,
         view,

@@ -9,7 +9,7 @@ the caller's, each returning a proposal that is not written.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
 from functools import partial
 from pathlib import Path
@@ -20,14 +20,13 @@ from PIL import Image
 
 from langslice.core.plugins import ToolError
 from langslice.core.refusal import RefusalCode
-from langslice.plugins.frames import Frames, Grids
 from langslice.plugins.proposals import (
     DeformationProposal,
     Proposals,
     TransformProposal,
     is_invertible,
 )
-from langslice.plugins.reads import Records
+from langslice.plugins.section import Grids, Records, Section
 from langslice.tools.changing import warps
 
 if TYPE_CHECKING:
@@ -51,19 +50,24 @@ class Fits:
         How a section is found by filename.
     grids
         The fit grids of the context's sections.
-    frames
-        The context's atlas frames.
+    section
+        How the context gives a section by filename.
     proposals
         The context's proposals.
     """
 
     def __init__(
-        self, run: Run, records: Records, grids: Grids, frames: Frames, proposals: Proposals
+        self,
+        run: Run,
+        records: Records,
+        grids: Grids,
+        section: Callable[[object], Section],
+        proposals: Proposals,
     ) -> None:
         self._run = run
         self._records = records
         self._grids = grids
-        self._frames = frames
+        self._section = section
         self._proposals = proposals
 
     def write_frame(
@@ -99,7 +103,7 @@ class Fits:
                 f"format is one of {', '.join(IMAGE_FORMATS)}; got {format!r}",
             )
         record = self._records.get(section)
-        f = self._frames.fit_frame(record.id, stain=True)
+        f = self._section(record.id).frame(stain=True)
         height, width = f.image.shape[:2]
         placed = (
             f.placed_atlas_to_section
@@ -278,7 +282,7 @@ class Fits:
         (``mutual_information`` / ``local_correlation``), *edges*, *detail*
         (``coarse`` / ``standard`` / ``fine``); *exclude* adds regions to
         leave out. *mask*: ``"none"`` or the NAME of a mask of the section
-        (``make_mask`` made it; ``ctx.reads.mask`` reads one): its weights at or above
+        (``make_mask`` made it; ``ctx.section(...).mask`` reads one): its weights at or above
         0.5 are compared, the others left out. An array is refused
         (``BAD_ARGUMENT``): make the mask with ``make_mask`` so the job holds it.
         *start* ``linear`` fits from the linear placement, ``current`` on
@@ -485,7 +489,7 @@ class Fits:
         *registered_on* is the image the file's entries were made on:
         ``"file"`` (default) the image file as stored, ``"oriented"`` the
         section as its orientation turns and flips it, which is what a method
-        sees when the plugin hands it ``ctx.reads.section_raster``; the six numbers
+        sees when the plugin hands it ``ctx.section(...).raster``; the six numbers
         are for the oriented render either way."""
         from langslice.job.imports.placements import import_placements
 

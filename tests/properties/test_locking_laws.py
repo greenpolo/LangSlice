@@ -27,6 +27,7 @@ import langslice
 import langslice.job.job as job_module
 from langslice.core import hardware
 from langslice.core.hardware import GPU_SLOTS_VARIABLE
+from langslice.doors.library.handle import opened_behind
 from langslice.job.background import DONE, FAILED, Landed
 from langslice.job.folder.lock import FolderLock, JobBusy
 from tests.synthetic_job import POSITIONS, synthetic_job
@@ -344,7 +345,7 @@ def test_a_read_answers_while_another_writer_holds_the_lock(
                 rows.extend(second.status()["rows"])
                 done.set()
 
-            with first.job.writing():
+            with opened_behind(first).job.writing():
                 wrote = first.position_sections(
                     sections=[{"id": section, "position_mm": place}], view=False
                 )
@@ -444,7 +445,7 @@ def test_a_result_computed_from_a_changed_section_is_refused_stale(
         synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as job,
         langslice.open_job(job.folder) as other,
     ):
-        read_as = job.context.reads.section_inputs(section)
+        read_as = job.context.section(section).digest()
         held = inputs(job, section)
         for step in script:
             if step[0] == "undo":
@@ -481,7 +482,7 @@ def test_background_work_lands_once_and_is_noticed_once(
     holds that lock; it finishes done or failed as its landing did, and its
     notice is handed out once."""
     with synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as handle:
-        job = handle.job
+        job = opened_behind(handle).job
         go = threading.Event()
         landings: list[int] = []
 

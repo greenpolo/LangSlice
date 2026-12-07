@@ -20,16 +20,15 @@ import langslice
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import PlaneSides, Region, Regions
 from langslice.core.stack.part import Shape
-from langslice.plugins.frames import FitFrame
 from langslice.plugins.pictures import SavedPicture
 from langslice.plugins.proposals import TransformProposal
-from langslice.plugins.reads import AffineView, AtlasView, LayerRef, SectionRaster, SectionView
+from langslice.plugins.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
 from langslice.tools.descriptions.door_text import opening_for_mcp
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
 
 SOURCE = Path(__file__).resolve().parents[1] / "src" / "langslice"
 VENDORED = SOURCE / "_vendor"
-RETURNED_TO_SCRIPTS = (SectionView, AtlasView, AffineView, LayerRef, SectionRaster, FitFrame)
+RETURNED_TO_SCRIPTS = (Section, AffineView, LayerRef, SectionRaster, FitFrame)
 COPY_CALLS = {"replace", "dataclasses.replace"}
 
 
@@ -98,7 +97,7 @@ def test_every_object_a_script_gets_back_documents_its_fields() -> None:
             TransformProposal,
         )
         for field in dataclasses.fields(cls)
-        if field.name not in (inspect.getdoc(cls) or "")
+        if not field.name.startswith("_") and field.name not in (inspect.getdoc(cls) or "")
     ]
     assert not missing, "Say what each field holds in its class docstring:\n" + "\n".join(missing)
 
@@ -132,9 +131,9 @@ def test_a_script_sees_a_section_under_an_earlier_deformed_registration(images: 
         fitted = job.elastix_affine(sections=[section])
         assert fitted["status"] == "ok", fitted
         context = job.context
-        raster = context.reads.section_raster(section)
+        raster = context.section(section).raster()
         assert raster.um_per_px is not None
-        frame = context.frames.fit_frame(section)
+        frame = context.section(section).frame()
         warped = context.writes.set_deformations(
             [{"id": section, "map": identity_map(frame), "note": "identity"}]
         )
