@@ -26,4 +26,12 @@ vendored whole as ``langslice._vendor.stalign`` and
 ``langslice._vendor.emlddmm``, on torch. Every one of these packages is a
 dependency of LangSlice; an engine that fails to import is a failed call
 (``FIT_FAILED``), never a failure at load time.
+
+The engines a script calls are functions here, returning proposals over
+several sections and candidate planes without writing
+(:mod:`langslice.engines.fits`): :func:`elastix` and :func:`fireants`.
 """
+
+from langslice.engines.fits import elastix, fireants
+
+__all__ = ["elastix", "fireants"]
