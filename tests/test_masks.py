@@ -77,3 +77,27 @@ def test_a_region_mask_on_the_section_and_on_the_atlas_cover_the_same_anatomy() 
         with pytest.raises(Refused) as elsewhere:
             painted.on(other)
         assert elsewhere.value.code == RefusalCode.PRECONDITION
+
+
+def test_a_fit_takes_a_scripts_section_mask_and_atlas_mask() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        section = job.section(SECTION)
+        width, height = section.fit_size
+        plain = section.fit("elastix_affine")
+        left_half = [[0, 0], [width / 2, 0], [width / 2, height], [0, height]]
+        masked = section.fit("elastix_affine", mask=SectionMask.from_polygon(section, left_half))
+        assert not np.allclose(plain.matrix, masked.matrix)
+        rows, cols = section.plane.grid_shape
+        painted = AtlasMask.from_brush(
+            section, [[cols / 2, rows / 2]], radius_um=0.25 * cols * min(section.plane.px_um)
+        )
+        atlas_masked = section.fit("elastix_affine", atlas_mask=painted)
+        assert not np.allclose(plain.matrix, atlas_masked.matrix)
+        other = job.section("s1.png")
+        with pytest.raises(Refused) as foreign:
+            other.fit("elastix_affine", mask=SectionMask.empty(section))
+        assert foreign.value.code == RefusalCode.BAD_ARGUMENT
+        with pytest.raises(Refused) as wrong:
+            section.fit("elastix_affine", mask=np.zeros((height, width)))
+        assert wrong.value.code == RefusalCode.BAD_ARGUMENT

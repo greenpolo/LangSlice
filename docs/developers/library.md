@@ -413,19 +413,24 @@ making one writes nothing.
 - `job.pictures.masks(section, mask, atlas_mask)` draws the section with its
   mask hatched beside its atlas plane with the atlas mask hatched, so the
   two can be painted until they match; `job.pictures.show` saves it.
+- `section.fit(engine, mask=section_mask, atlas_mask=atlas_mask, ...)` runs
+  a native engine with them: the section mask's pixels are left out of the
+  fixed image and the atlas mask's regions and painted pixels out of the
+  moving one, with the fit's own brain-scaled margin around them.
 
 ### The native engines with settings of your own
 
 `section.fit(engine, restrict_to=(), exclude=(), section_image="preprocessed",
-atlas_image="nissl", mask="none", edges=True, marked=True, note="",
-smoothness_um=None, metric=None, detail=None, start=None, position_mm=None,
-angles=None)` runs a native engine, named as its tool is, and returns a
+atlas_image="nissl", mask="none", atlas_mask=None, edges=True, marked=True,
+note="", smoothness_um=None, metric=None, detail=None, start=None,
+position_mm=None, angles=None)` runs a native engine, named as its tool is, and returns a
 proposal NOT written. The settings are that tool's, by its names and with its
 defaults (`restrict_to` fits those regions' neighbourhood only; `exclude` adds
-regions to leave out). `mask` is `"none"` or the NAME of a mask of the section
+regions to leave out). `mask` is `"none"`, the NAME of a mask of the section
 that `make_mask` made (`job.section(id).mask(name)` reads one: `NOT_FOUND`,
-`STALE_INPUT`); an array is refused (`BAD_ARGUMENT`, make the mask with
-`make_mask` so the job holds it). `marked=False` keeps the section's marked
+`STALE_INPUT`), or a `SectionMask`; `atlas_mask` is an `AtlasMask` (see
+Masks above); a plain array is refused (`BAD_ARGUMENT`: make it a
+`SectionMask` with `SectionMask.from_array`). `marked=False` keeps the section's marked
 damage regions in the fit. A setting the engine does not take, or another
 engine's name, is `BAD_ARGUMENT`.
 

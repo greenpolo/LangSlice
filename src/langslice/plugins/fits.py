@@ -21,18 +21,41 @@ if TYPE_CHECKING:
     from langslice.plugins.section import Reach
 
 
-def _mask_name(mask: Any) -> str:
-    """*mask* as a fit takes it: ``"none"`` or a mask's name. An array (a
-    script's own weights) is refused: a mask a fit reads is one the job holds
-    (``make_mask``), so every door leaves the same trace."""
+SCRIPT_MASK = "script"
+
+
+def _section_mask(mask: Any, record: SectionRecord) -> tuple[str, np.ndarray | None]:
+    """*mask* as a fit takes it: ``("none" or a saved mask's name, None)``, or
+    a :class:`~langslice.plugins.masks.SectionMask` of the script's as
+    ``("script", its weights)``. Anything else is ``BAD_ARGUMENT``."""
+    from langslice.plugins.masks import SectionMask
+
+    if isinstance(mask, SectionMask):
+        if mask.section_id != record.id:
+            raise Refused(
+                RefusalCode.BAD_ARGUMENT,
+                f"the mask belongs to {mask.section_id}, not {record.id}",
+            )
+        return SCRIPT_MASK, np.asarray(mask.weights, dtype=np.float32)
     if isinstance(mask, str):
-        return mask.strip() or "none"
+        return mask.strip() or "none", None
     raise Refused(
         RefusalCode.BAD_ARGUMENT,
-        "mask is 'none' or the NAME of one of the section's "
-        "masks; an array is not taken (a fit reads only a mask "
-        "the job holds).",
+        "mask is 'none', the name of one of the section's masks, or a SectionMask",
     )
+
+
+def _atlas_left_out(reach: Reach, record: SectionRecord, atlas_mask: Any) -> np.ndarray | None:
+    """A script's :class:`~langslice.plugins.masks.AtlasMask` as the native
+    plane pixels a fit leaves out (its margin is the fit's own); None for none."""
+    from langslice.plugins.masks import AtlasMask
+    from langslice.plugins.section import section_of
+
+    if atlas_mask is None:
+        return None
+    if not isinstance(atlas_mask, AtlasMask):
+        raise Refused(RefusalCode.BAD_ARGUMENT, "atlas_mask is an AtlasMask or None")
+    return atlas_mask.on(section_of(reach, record), margin=False)
 
 
 def _fireants(
@@ -43,7 +66,8 @@ def _fireants(
     exclude: Sequence[str] = (),
     section_image: str = "preprocessed",
     atlas_image: str = "nissl",
-    mask: str = "none",
+    mask: Any = "none",
+    atlas_mask: Any = None,
     smoothness_um: float = 80.0,
     metric: str = "mutual_information",
     edges: bool = True,
@@ -59,7 +83,8 @@ def _fireants(
     from langslice.tools.fitting import deformable, fit_regions
 
     workspace = reach.run.workspace
-    label = _mask_name(mask)
+    label, weights = _section_mask(mask, record)
+    left_out_pixels = _atlas_left_out(reach, record, atlas_mask)
     if str(metric) not in deformable.METRICS:
         raise Refused(
             RefusalCode.BAD_ARGUMENT,
@@ -95,6 +120,8 @@ def _fireants(
         mask=label,
         marked=bool(marked),
         section_image=str(section_image),
+        weights=weights,
+        atlas_excluded=left_out_pixels,
     )
     native_xy = np.stack(composed_native_grid(fitted, 1), axis=-1).astype(np.float64)
     settings = {
@@ -139,7 +166,8 @@ def _elastix(
     exclude: Sequence[str] = (),
     section_image: str = "preprocessed",
     atlas_image: str = "nissl",
-    mask: str = "none",
+    mask: Any = "none",
+    atlas_mask: Any = None,
     edges: bool = True,
     marked: bool = True,
     note: str = "",
@@ -151,7 +179,7 @@ def _elastix(
     given, and return its transform as a proposal at that plane."""
     from langslice.tools.fitting.affine_fit import elastix_fit
 
-    label = _mask_name(mask)
+    label, weights = _section_mask(mask, record)
     fitted = elastix_fit(
         reach.run.job,
         reach.run.workspace,
@@ -165,6 +193,8 @@ def _elastix(
         edges=bool(edges),
         position_mm=position_mm,
         angles=angles,
+        weights=weights,
+        atlas_excluded=_atlas_left_out(reach, record, atlas_mask),
     )
     read = fitted.inputs
     resolved, inputs = atlas_image, None
@@ -206,7 +236,7 @@ def fit_proposal(
     exclude: Sequence[str],
     section_image: str,
     atlas_image: str,
-    mask: str,
+    mask: Any,
     edges: bool,
     marked: bool,
     note: str,
@@ -216,6 +246,7 @@ def fit_proposal(
     start: str | None,
     position_mm: float | None,
     angles: Sequence[float] | None,
+    atlas_mask: Any = None,
 ) -> Proposal:
     """Run the native *engine* on *record* and return its result as a
     proposal with the digest of the section as the fit found it
@@ -232,6 +263,7 @@ def fit_proposal(
             section_image=section_image,
             atlas_image=atlas_image,
             mask=mask,
+            atlas_mask=atlas_mask,
             edges=edges,
             marked=marked,
             note=note,
@@ -249,6 +281,7 @@ def fit_proposal(
             section_image=section_image,
             atlas_image=atlas_image,
             mask=mask,
+            atlas_mask=atlas_mask,
             smoothness_um=80.0 if smoothness_um is None else float(smoothness_um),
             metric=metric or "mutual_information",
             edges=edges,

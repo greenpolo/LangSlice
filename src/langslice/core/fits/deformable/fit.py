@@ -215,6 +215,7 @@ def prepare_fit(
     lines: np.ndarray | None = None,
     previous: DeformableRecord | None = None,
     section_weights: np.ndarray | None = None,
+    atlas_excluded: np.ndarray | None = None,
 ) -> PreparedFit:
     """Build the working-grid images and masks for one candidate.
 
@@ -226,7 +227,9 @@ def prepare_fit(
     :func:`langslice.core.sections.masks.section_weights`) are thresholded at
     :data:`~langslice.core.fits.deformable.masks.EM_MATCH_THRESHOLD` and ANDed
     into the fixed mask; None compares every pixel
-    the footprint covers.
+    the footprint covers. *atlas_excluded* (bool, the native atlas plane's
+    ``(rows, cols)``: pixels a script painted out of the atlas) is left out
+    as the excluded regions are, their margin and all.
     """
     width, height = section_image.size
     if settings.section_image == "lines" or settings.labels == "model":
@@ -246,6 +249,13 @@ def prepare_fit(
     )
     excluded = excluding.whole_ids
     excluded_native = excluding.mask(native, sides) if settings.exclude else None
+    if atlas_excluded is not None:
+        painted = np.asarray(atlas_excluded, dtype=bool)
+        if painted.shape != np.shape(native):
+            raise ValueError(
+                f"the atlas mask is {painted.shape}; the native plane is {np.shape(native)}"
+            )
+        excluded_native = painted if excluded_native is None else excluded_native | painted
     ventricles = ventricle_ids(atlas)
     offset = _previous_offset(grid, previous)
     excluded_w = (

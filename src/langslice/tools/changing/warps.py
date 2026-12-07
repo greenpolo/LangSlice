@@ -64,6 +64,8 @@ def fit_record(
     mask: str = "none",
     marked: bool = True,
     section_image: str = images_.PREPROCESSED,
+    weights: Any = None,
+    atlas_excluded: Any = None,
 ) -> deformation.DeformableRecord:
     """One FireANTs SyN fit of the section with *settings* (a
     :class:`~langslice.core.fits.deformable.settings.FitSettings`: a stain fit,
@@ -79,7 +81,10 @@ def fit_record(
     narrow the
     section mask (:func:`langslice.core.fits.deformable.fit.prepare_fit`);
     *marked* adds the section's marked damage regions to the settings'
-    ``exclude``, as every native fit leaves them out.
+    ``exclude``, as every native fit leaves them out. *weights* (the fit
+    grid's, a script's section mask) take *mask*'s place, and
+    *atlas_excluded* is atlas left out on the native plane (a script's atlas
+    mask).
 
     Refused: ``NOT_FOUND``, ``ENGINE_UNAVAILABLE``, ``BAD_ARGUMENT`` (settings
     that are not a FireANTs stain fit, a start that is neither), ``PRECONDITION``
@@ -103,7 +108,8 @@ def fit_record(
         raise Refused(RefusalCode.BAD_ARGUMENT, message="start is 'linear' or 'current'.")
     refuse_without_engine()
     label = str(mask or ops_masks.NO_MASK).strip()
-    weights = ops_masks.section_weights(job, record, label)
+    if weights is None:
+        weights = ops_masks.section_weights(job, record, label)
     try:
         grid = deformation.fit_grid(job.state, workspace, record)
     except (ValueError, OSError) as exc:
@@ -132,6 +138,7 @@ def fit_record(
             settings,
             previous=previous,
             section_weights=weights,
+            atlas_excluded=atlas_excluded,
         )
         with engine_output(job.engine_log, f"FireANTs fit of {record.id}"):
             outcome = run_prepared(prepared)
