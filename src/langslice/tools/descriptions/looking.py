@@ -201,7 +201,8 @@ ZOOM = ToolDescription(
         "region": Argument(
             str,
             "",
-            'Atlas acronym/id (descendants included; "X:left"/"X:right" = one hemisphere of the animal). '
+            'Atlas acronym/id (descendants included; "X:left"/"X:right" = one hemisphere '
+            "of the animal). "
             "Overlay only; draws only its border.",
         ),
         "resolution": PICTURE_SIZE,
@@ -348,7 +349,8 @@ GREP_ATLAS_VIEW = ToolDescription(
         "regions": Argument(
             list[str],
             REQUIRED,
-            'Acronyms/names/ids (descendants included; "X:left"/"X:right" = one hemisphere of the animal).',
+            'Acronyms/names/ids (descendants included; "X:left"/"X:right" = one hemisphere '
+            "of the animal).",
         ),
         "positions_mm": Argument(
             list[float],

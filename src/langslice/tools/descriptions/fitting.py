@@ -61,7 +61,8 @@ ELASTIX_AFFINE = ToolDescription(
         "restrict_to": Argument(
             list[str],
             [],
-            'Regions ("X:left"/"X:right" = one hemisphere of the animal) driving whole-section affine within '
+            'Regions ("X:left"/"X:right" = one hemisphere '
+            "of the animal) driving whole-section affine within "
             "${neighbourhood}; empty=all.",
         ),
         "section_image": Argument(
@@ -111,7 +112,8 @@ FIREANTS_SYN = ToolDescription(
         "restrict_to": Argument(
             list[str],
             [],
-            'Regions ("X:left"/"X:right" = one hemisphere of the animal) for local warp fading to 0 beyond '
+            'Regions ("X:left"/"X:right" = one hemisphere '
+            "of the animal) for local warp fading to 0 beyond "
             "neighbourhood; empty=all.",
         ),
         "section_image": Argument(

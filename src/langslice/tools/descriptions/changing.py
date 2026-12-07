@@ -119,7 +119,8 @@ MARK_DAMAGE = ToolDescription(
         "regions": Argument(
             list[str],
             REQUIRED,
-            'Acronyms/names/ids (descendants included; "X:left"/"X:right" = one hemisphere of the animal). '
+            'Acronyms/names/ids (descendants included; "X:left"/"X:right" = one hemisphere '
+            "of the animal). "
             "Replaces marks; empty clears.",
         ),
         "note": Argument(
