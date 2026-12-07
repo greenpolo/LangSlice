@@ -29,22 +29,24 @@ class ScriptContext(ToolContext):
     a sheet of candidates) as a numbered picture of the job; nothing of the
     registration is written by it.
 
-    The calls are in parts (``help(c.reads)``...): ``c.reads`` (sections, atlas,
-    images, masks), ``c.frames`` (fit frame, atlas planes, points), ``c.proposals``
-    (a transform or a deformation as LangSlice stores it, not written), ``c.fits``
-    (an outside engine's files, the native engines, registration files),
-    ``c.writes`` and ``c.pictures``.
+    The job's things are on the handle and here alike (``help(job)`` indexes
+    them): ``job.atlas`` (planes, regions, volumes), ``job.section("<file>")``
+    (its facts, images, fit frame, points) and ``job.pictures``. The calls that
+    make and write a result are in parts (``help(c.proposals)``...):
+    ``c.proposals`` (a transform or a deformation as LangSlice stores it, not
+    written), ``c.fits`` (an outside engine's files, the native engines,
+    registration files) and ``c.writes``.
 
     How (``c = job.context``; ``docs/developers/library.md``, "Your own method", has a
     worked example):
 
-    - ``f = c.frames.fit_frame("<file>", stain=True)``: ``f.image`` the section on
+    - ``f = job.section("<file>").frame(stain=True)``: ``f.image`` the section on
       the fit grid (H, W, 3), ``f.stain`` its ``preprocessed`` image (what the
       native fits read by default; ``image="<name>"`` gives another section image
       as ``f.section_image``), ``f.atlas["template"]`` / ``["annotation"]`` the
       atlas plane on its native grid, ``f.placed_atlas_to_section`` 3x3 native
       atlas px -> fit-grid px (the current placement).
-    - Take ``d = c.reads.section_inputs("<file>")`` before computing and pass
+    - Take ``d = job.section("<file>").digest()`` before computing and pass
       ``expect={"<file>": d}`` to the write: a section changed meanwhile is
       that row's ``STALE_INPUT``, nothing written for it.
     - An affine: ``c.writes.set_transforms([c.proposals.transform_from_matrix("<file>", M,
@@ -59,16 +61,17 @@ class ScriptContext(ToolContext):
     - An outside engine: ``c.fits.write_frame("<file>", "scratch/frame")`` writes
       its inputs, ``c.fits.map_from_itk`` / ``c.fits.transform_from_itk`` read its
       answer (an ITK/ANTs field or transform file).
-    - Points: ``c.frames.to_atlas_um``, ``c.frames.from_atlas_um``, ``c.frames.region_at``;
+    - Points, on a ``job.section("<file>")``: ``to_atlas_um``, ``from_atlas_um``,
+      ``region_at``;
       atlas planes anywhere, one or many at once (sample ids, images or regions on
-      them, on the CPU or a GPU; areas per plane): ``c.frames.planes``; regions by
-      name: ``c.frames.regions``; the whole volume: ``c.frames.atlas_volume``.
+      them, on the CPU or a GPU; areas per plane): ``job.atlas.planes``; regions by
+      name: ``job.atlas.regions``; the whole volume: ``job.atlas.volume``.
     - The native engines with settings of your own: ``c.fits.fit_fireants``,
       ``c.fits.fit_elastix`` (proposals; written by ``set_*``).
     - An image of your own for the fits and pictures: ``c.writes.add_image("<file>",
-      "<name>", array, note="...")``, array ``(H, W)`` = ``c.reads.working_grid("<file>")``
-      in the image file's orientation, computed from ``c.reads.raw_plane("<file>",
-      "red")`` or ``c.reads.working_rgb("<file>")`` (never from ``section_raster``,
+      "<name>", array, note="...")``, array ``(H, W)`` = ``job.section("<file>").working_grid``
+      in the image file's orientation, computed from ``job.section("<file>").raw_plane(
+      "red")`` or ``job.section("<file>").working_rgb()`` (never from ``raster()``,
       which is turned as the section is), uint8 or 0-1 floats; then
       ``section_image="<name>"`` in any fit.
     - Marks of your own on the pictures: ``c.writes.add_layer`` (a

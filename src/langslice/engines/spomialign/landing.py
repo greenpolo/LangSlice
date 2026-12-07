@@ -34,7 +34,7 @@ from langslice.engines.spomialign.settings import (
 from langslice.plugin_api import (
     FitFrame,
     RefusalCode,
-    SectionView,
+    Section,
     ToolContext,
     ToolError,
     ToolResult,
@@ -179,7 +179,7 @@ def _files(here: Path, pair: Pair, got: engine.EngineAnswer, settings: Mapping[s
     _pairs_picture(pair, used, dropped, here / "matches.png")
 
 
-def _refusal(view_of: SectionView, frame: FitFrame, mode: str) -> dict[str, object] | None:
+def _refusal(view_of: Section, frame: FitFrame, mode: str) -> dict[str, object] | None:
     """Why the engine *mode* cannot start on this section, before the engine runs."""
     sid = view_of.id
     frozen = [prop for prop in WRITES[mode] if prop in view_of.frozen]
@@ -322,7 +322,7 @@ def _read_sections(
     rows: list[dict[str, object]] = []
     ready: list[_Ready] = []
     for name in sections:
-        view_of = ctx.reads.section(name)
+        view_of = ctx.section(name)
         frame = _blocks.frame_for(ctx, view_of.id, call.atlas_image, call.section_image)
         plane_image, resolved = _blocks.atlas_plane(frame, call.atlas_image)
         refused = _refusal(view_of, frame, call.mode)
@@ -347,7 +347,7 @@ def _read_sections(
             mask=held,
             brightness=BRIGHTNESS,
         )
-        digest = ctx.reads.section_inputs(view_of.id, deformation=on_grid)
+        digest = ctx.section(view_of.id).digest(deformation=on_grid)
         ready.append(_Ready(view_of.id, frame, pair, digest, inputs, resolved))
     return rows, ready
 

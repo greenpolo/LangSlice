@@ -355,11 +355,11 @@ the picture's `size`. A
 placement picture and an `fireants_syn` picture carry
 `labels.tif` (the atlas id under every pixel below the caption, no tissue
 rule), `borders.png` and a frame in `view.json`.
-`langslice.coordinate_map(".../view.json")` gives every pixel's atlas
+In a script, `job.pictures.atlas_um(".../view.json")` gives every pixel's atlas
 micrometres. The frame of a deformable-fit picture names its deformation record (`deformation`, relative
 to the job folder) and, when it shows the deformation, says in `residual`
 how the record's grid was resized (`grid_size`) and cropped (`box`) to the
-picture; `coordinate_map` resamples the record so and applies its field.
+picture; `atlas_um` resamples the record so and applies its field.
 A picture an earlier LangSlice saved with a `residual.tif` beside it
 (float32, `(2, rows, cols)`, `(d_row, d_col)` in picture pixels), which its
 frame's `residual` names, is read from that file. A picture a script saves (`pictures.show`) is tool

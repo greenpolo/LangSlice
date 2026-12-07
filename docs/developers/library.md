@@ -118,15 +118,19 @@ unmatched, missing or refused sections and warnings. See
 
 A method of the script's own (an affine from a feature matcher, a
 displacement field from SimpleITK, an outside engine's answer) goes into the
-job through `job.context`. It is the context a [tool plugin](plugins.md#toolcontext)'s
-handler gets, handed to the script, in the same parts: `c.reads`
-(`section_raster`, `section_inputs`, ...), `c.frames` (`fit_frame`,
-`planes`, `regions`, `to_atlas_um`, ...), `c.proposals` (`transform_from_matrix`,
+job from the job's own things. It reads through `job.atlas` (`planes`,
+`regions`, `find`, `volume`), `job.sections` and `job.section(name)` (a
+section's facts, `frame`, `raster`, `digest`, `plane`, `to_atlas_um`, ...) and
+draws with `job.pictures` (`overlay_picture`, `sheet`, `show`); `help(job)`
+indexes all three with their arguments. It writes through `job.context`, the
+context a [tool plugin](plugins.md#toolcontext)'s handler gets, which holds the
+same things (`c.atlas`, `c.section(name)`, `c.pictures`) and the parts that
+make and write a result: `c.proposals` (`transform_from_matrix`,
 `deformation_from_map`), `c.fits` (`read_registration`, `map_from_itk`,
-`fit_fireants`, ...), `c.writes` (`set_positions`, `set_transforms`,
-`set_deformations`, `mark_damage`, `add_layer`, `add_image`) and
-`c.pictures`, through the operations the native tools use. `help(job.context)`
-lists them. For a script:
+`fit_fireants`, ...) and `c.writes` (`set_positions`, `set_transforms`,
+`set_deformations`, `mark_damage`, `add_layer`, `add_image`), through the
+operations the native tools use. A section is as it stood when it was asked
+for: ask `job.section(name)` again after a write. For a script:
 
 - each write is recorded as `script`: a transform's `kind`, a deformation's
   step `method` and record engine, and the record's provenance `script`
@@ -135,7 +139,7 @@ lists them. For a script:
 - each outermost write is one undo step; `with job.context.writes.writing():` makes
   several one step;
 - each read first picks up what another writer saved (a running agent, a CLI
-  call), so `section_inputs` digests are taken from the job as it stands;
+  call), so a section's `digest()` is taken from the job as it stands;
 - a write to a property the job freezes, or that a task that is off
   supplies, is that section's row `FROZEN`; a placement write drops the
   deformations it made stale in the same undo step; the job's `disabled` list
@@ -144,7 +148,7 @@ lists them. For a script:
 - `work_dir()` and `start_work()` are refused (`TOOL_OFF`): a script
   keeps its files in `scripts/` and `scratch/` and is its own computation.
 
-A long computation takes `digest = c.reads.section_inputs(id)` first and passes
+A long computation takes `digest = job.section(id).digest()` first and passes
 `expect={id: digest}` to the write: a section whose placement, made images or
 damage changed meanwhile is that row's `STALE_INPUT`, nothing written for it.
 Without `expect=` the write lands on the section as it now stands.
@@ -189,8 +193,8 @@ import numpy as np, cv2, SimpleITK as sitk, langslice
 
 job = langslice.open_job("/scans/brain1")
 c, sid = job.context, "s07.tif"
-digest = c.reads.section_inputs(sid)                # taken before computing: for expect=
-f = c.frames.fit_frame(sid, stain=True)             # the section and its atlas plane
+digest = job.section(sid).digest()                # taken before computing: for expect=
+f = job.section(sid).frame(stain=True)             # the section and its atlas plane
 h, w = f.image.shape[:2]
 placed = f.placed_atlas_to_section                   # 3x3: native atlas px -> fit-grid px (current placement)
 atlas_on_grid = cv2.warpAffine(f.atlas["template"], placed[:2], (w, h), flags=cv2.INTER_LINEAR)
@@ -252,18 +256,18 @@ a transform that is not affine is `BAD_ARGUMENT`. For Elastix, `transformix
 
 ### Points, regions and atlas planes
 
-`c.frames.to_atlas_um(id, xy, frame="file")` takes `(N, 2)` `[x, y]` pixels of the
-image file (`frame="fit"`: of the fit grid) to `(N, 3)` atlas micrometres
+`job.section(id).to_atlas_um(xy, grid="file")` takes `(N, 2)` `[x, y]` pixels of the
+image file (`grid="fit"`: of the fit grid) to `(N, 3)` atlas micrometres
 through the section's current registration, its deformation included (NaN
-outside the atlas). `c.frames.from_atlas_um(id, xyz_um, frame="file")` goes back,
+outside the atlas). `job.section(id).from_atlas_um(xyz_um, grid="file")` goes back,
 each atlas point projected onto the section's plane and carried through the
-deformation's inverse; `c.frames.plane_distance_um(id, xyz_um)` says how far off the
-plane each lies. `c.frames.region_at(id, xy, frame="file")` gives `{"id", "acronym",
+deformation's inverse; `job.section(id).plane_distance_um(xyz_um)` says how far off the
+plane each lies. `job.section(id).region_at(xy, grid="file")` gives `{"id", "acronym",
 "name"}` under each point, None outside the atlas.
 
-`c.frames.planes(position_mm, pitch_deg=0, yaw_deg=0)` gives atlas planes at any
+`job.atlas.planes(position_mm, pitch_deg=0, yaw_deg=0)` gives atlas planes at any
 placements, one from plain numbers or many from arrays (broadcast against each
-other; every result leads with their shape), and `c.frames.planes(sections=[...])`
+other; every result leads with their shape), and `job.atlas.planes(sections=[...])`
 the planes the sections are placed on now. They are `AtlasPlanes`
 (`help(planes)`), so a script can search positions and angles itself:
 
@@ -281,19 +285,19 @@ the planes the sections are placed on now. They are `AtlasPlanes`
 - `planes.pixel_to_um()` (3x3 on a native `[x, y, 1]`), `planes.points_um(xy)`,
   `planes.px_um` and `planes.grid_shape` say where the planes lie;
   `planes.left_hemisphere()` marks the animal's left.
-- `f.plane` of a `fit_frame` is the section's own plane, and `f.native_xy(M)`
+- `f.plane` of a section's `frame()` is the section's own plane, and `f.native_xy(M)`
   the native pixel under each fit-grid pixel for a candidate map `M` (fit-grid
   pixels to native pixels, as `transform_from_matrix` takes it and a
   `TransformProposal.matrix` gives it; None: the section as it stands), so
   `planes.sample("annotation", xy=f.native_xy(M))` is the atlas on the
   section's grid at any candidate plane.
 
-`c.frames.regions(["CTX:left", "HF"])` resolves region entries (acronyms or
+`job.atlas.regions(["CTX:left", "HF"])` resolves region entries (acronyms or
 ids, descendants included, optionally one hemisphere of the animal) into
 `Regions`: `regions.entries[i].ids`, `regions.mask(labels)` and
 `regions.masks(labels)` on a label map (with `regions.sides_on(planes)` for
 one-sided entries), `regions.merged()` for their union.
-`c.frames.atlas_volume(kind)` is a whole atlas volume (`annotation` or an atlas
+`job.atlas.volume(kind)` is a whole atlas volume (`annotation` or an atlas
 image), read only.
 
 ### The native engines with settings of your own
@@ -305,7 +309,7 @@ marked=True, note="")` runs FireANTs SyN, the engine `fireants_syn` runs, and
 returns a `DeformationProposal` NOT written. Its settings are `fireants_syn`'s,
 by its names and with its defaults (`restrict_to` fits those regions'
 neighbourhood only; `exclude` adds regions to leave out). `mask` is `"none"` or
-the NAME of a mask of the section that `make_mask` made (`c.reads.mask(id, name)`
+the NAME of a mask of the section that `make_mask` made (`job.section(id).mask(name)`
 reads one: `NOT_FOUND`, `STALE_INPUT`); an array is refused (`BAD_ARGUMENT`, make
 the mask with `make_mask` so the job holds it). `start="current"` fits on top
 of the applied deformation and the written step keeps the chain; `marked=False`
@@ -326,8 +330,8 @@ FireANTs call's settings as the deformation step's `settings` (what `status`
 and the registration list show) and in the record's provenance, the engine's
 own numbers in its `engine.native_parameters`, the start and runtime in
 provenance `meta`; the Elastix call's settings under the transform record's
-`fit`. `c.reads.image_names(id)` lists the section images a fit can read, and
-`c.frames.fit_frame(id, image="preprocessed")` gives one of them on the fit grid
+`fit`. `job.section(id).image_names` lists the section images a fit can read, and
+`job.section(id).frame(image="preprocessed")` gives one of them on the fit grid
 (`frame.section_image`, and `frame.section_image_ref`: `{name, kind, file,
 digest}`; `stain=True` is the same for `preprocessed`); `channels=[name, ...]`
 adds further section images on the same grid, gray, under `frame.channels`,
@@ -346,10 +350,10 @@ through `frame.applied_map`), so the written step keeps the section's chain;
 A script hands the fits and the pictures an image it computed (a colour
 deconvolution of a brightfield stain, a cell-density map, an edge map) with
 `c.writes.add_image(id, name, array, note="")`: `array` is `(H, W)` on the section's
-working grid, `c.reads.working_grid(id)`, in the image file's orientation, before the
-section's quarter turn and flip. Compute it from `c.reads.raw_plane(id, name)` (one raw
-channel, `uint8` `(H, W)`) or `c.reads.working_rgb(id)` (the working copy as read,
-`(H, W, 3)`), which are in that frame; never from `c.reads.section_raster(...)`, which
+working grid, `job.section(id).working_grid`, in the image file's orientation, before the
+section's quarter turn and flip. Compute it from `job.section(id).raw_plane(name)` (one raw
+channel, `uint8` `(H, W)`) or `job.section(id).working_rgb()` (the working copy as read,
+`(H, W, 3)`), which are in that frame; never from `job.section(...).raster()`, which
 is turned and flipped as the section is (a flipped section's raster handed back
 would be a mirror image). It is `uint8`, or floats from 0 to 1. The image is saved as `sections/<stem>/images/<name>.png`
 with `note` as its source, one undo step; then `job.look(mode="section",
@@ -359,7 +363,7 @@ sections=[id], images=[name])` draws it and every fit reads it as
 ```python
 from skimage.color import rgb2hed
 
-rgb = c.reads.working_rgb(sid)              # the file's orientation, working size
+rgb = job.section(sid).working_rgb()              # the file's orientation, working size
 hema = rgb2hed(rgb)[..., 0]
 hema = (hema - hema.min()) / (hema.max() - hema.min())
 c.writes.add_image(sid, "hema", hema, note="haematoxylin, skimage rgb2hed")
@@ -379,12 +383,12 @@ write hides it.
 
 A proposal's numbers without writing it: `c.proposals.deformation_from_map(id,
 xy).summary` (displacement, fold fraction, flags), the same numbers a native
-fit's reply carries. The current composed map: `c.frames.fit_frame(id).applied_map`,
+fit's reply carries. The current composed map: `job.section(id).frame().applied_map`,
 `job.section_maps(id)`. Raw and preprocessed rasters at any size:
-`c.reads.section_raster(id, level=, images=["preprocessed"])`, `raw=True`. The
-damage masks every native fit leaves out: `c.frames.fit_frame(id).excluded`,
+`job.section(id).raster(level=, images=["preprocessed"])`, `raw=True`. The
+damage masks every native fit leaves out: `job.section(id).frame().excluded`,
 `.damage_zone`. A registration made elsewhere: `c.fits.read_registration(path)`.
-The atlas object: `job.workspace.atlas`, `langslice.load_atlas(name)`. Run
+The atlas: `job.atlas`. Run
 notes: `job.note(text=...)`.
 
 `read_registration` reads any file the script names: a benchmark that keeps a
@@ -393,7 +397,7 @@ through it, so answer keys are kept out of the job folder.
 
 ## Reading results
 
-`langslice.coordinate_map(view_json)` returns a saved picture's pixel-to-atlas
+`job.pictures.atlas_um(view_json)` returns a saved picture's pixel-to-atlas
 coordinates as a `(rows, cols, 3)` float32 array in atlas micrometres,
 including its deformation.
 
@@ -427,9 +431,9 @@ about 45 um), and returns a
 `langslice.tools.bookkeeping.abba_export.AbbaExported`: `path`, `sections`, `warped`,
 `skipped` and `warp_error_um`; the warps are converted in worker processes,
 so a script calling it runs under `if __name__ == "__main__":`.
-`langslice.load_atlas(name)` loads a cached
-BrainGlobe atlas. The handle exposes `folder`, `imported`
-and, for lower-level work, `job`, `state` and `workspace`.
+The handle exposes `folder`, `imported` and `verbs`; the job's state is
+read through `job.sections`, `job.status()` and the job folder's files, and
+changed through the tools and `job.context.writes`.
 
 [File formats](../reference/file_formats.md) defines the coordinate conventions, map
 arrays and exports. Change a registration through the tools; editing

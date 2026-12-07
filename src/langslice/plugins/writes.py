@@ -23,7 +23,7 @@ from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.part import Written
 from langslice.plugins.caller import Call
 from langslice.plugins.proposals import DeformationProposal, Proposals
-from langslice.plugins.reads import LayerRef, Records, unorient_raster
+from langslice.plugins.section import LayerRef, Records, unorient_raster
 from langslice.tools.refusal import refused_row, section_refusal, unknown_sections
 from langslice.tools.stale import section_inputs, stale_refusal
 
@@ -115,8 +115,8 @@ class Writes:
         script (*note* says how; it is recorded as the image's source): a
         ``(H, W)`` array on the section's working grid in the image FILE's
         orientation, before the section's quarter turn and flip, as
-        ``ctx.reads.raw_plane`` and ``ctx.reads.working_rgb`` give the section
-        (never ``ctx.reads.section_raster``, whose pixels are turned and
+        ``ctx.section(...).raw_plane`` and ``ctx.section(...).working_rgb`` give the section
+        (never ``ctx.section(...).raster``, whose pixels are turned and
         flipped as the section is: a flipped section's raster handed back here
         would be a mirror image); ``uint8``, or floats from 0 to 1. Saved as
         ``sections/<stem>/images/<name>.png``, one undo step; every fit and

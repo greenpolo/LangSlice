@@ -28,8 +28,7 @@ from langslice.core.stack.affine import (
 )
 from langslice.core.stack.deformation import DeformationRef
 from langslice.plugins.caller import Call
-from langslice.plugins.frames import Grids
-from langslice.plugins.reads import Records
+from langslice.plugins.section import Grids, Records
 
 if TYPE_CHECKING:
     from langslice.core.fits.deformation import Grid
@@ -66,7 +65,7 @@ class TransformProposal:
     @property
     def matrix(self) -> np.ndarray:
         """The transform as the 2x3 map from fit-grid pixels
-        (:attr:`FitFrame.image <langslice.plugins.frames.FitFrame>`) to
+        (:attr:`FitFrame.image <langslice.plugins.section.FitFrame>`) to
         native atlas pixels: the form ``transform_from_matrix`` takes, and
         what ``FitFrame.native_xy(matrix)`` takes to put the atlas on the
         section's grid. It holds at the plane the proposal was made at (the

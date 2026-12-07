@@ -30,7 +30,7 @@ from langslice.engines.emlddmm.settings import (
 from langslice.plugin_api import (
     FitFrame,
     RefusalCode,
-    SectionView,
+    Section,
     ToolContext,
     ToolError,
 )
@@ -88,7 +88,7 @@ class _Section:
         The marked damage on the native plane, or None.
     """
 
-    view: SectionView
+    view: Section
     placed: Array
     has_transform: bool
     applied: np.ndarray | None
@@ -180,7 +180,7 @@ class Ask:
     extra_images: tuple[str, ...] = ()
 
 
-def _read_section(ctx: ToolContext, view: SectionView, ask: Ask, section_um: float) -> _Section:
+def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) -> _Section:
     """Read one section: its registration, its plane, its image in [0, 1] area-averaged to the
     stack's pixel, its tissue outline and its damage."""
     sid = view.id
@@ -378,9 +378,7 @@ def _gather(
     out with its reason."""
     left_out: list[dict[str, Any]] = []
     sections: list[_Section] = []
-    for view in (
-        [ctx.reads.section(name) for name in ask.names] if ask.names else ctx.reads.sections()
-    ):
+    for view in [ctx.section(name) for name in ask.names] if ask.names else ctx.sections:
         try:
             if ask.need_transform and view.affine is None:
                 raise ToolError(RefusalCode.PRECONDITION, NEEDS_TRANSFORM)

@@ -24,11 +24,11 @@ from langslice.core.plugins import (
 )
 from langslice.core.refusal import RefusalCode
 from langslice.job.settings.tools_on import ToolsOn
+from langslice.plugins.atlas import Atlas
 from langslice.plugins.context import ToolContext
-from langslice.plugins.frames import FitFrame
 from langslice.plugins.pictures import SavedPicture
 from langslice.plugins.proposals import DeformationProposal, TransformProposal
-from langslice.plugins.reads import AffineView, AtlasView, LayerRef, SectionRaster, SectionView
+from langslice.plugins.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
 from langslice.plugins.writes import WriteResult
 
 __all__ = [
@@ -36,7 +36,7 @@ __all__ = [
     "PLUGIN_API_VERSION",
     "AffineView",
     "AtlasPlanes",
-    "AtlasView",
+    "Atlas",
     "DeformationProposal",
     "FitFrame",
     "Layer",
@@ -46,7 +46,7 @@ __all__ = [
     "Regions",
     "SavedPicture",
     "SectionRaster",
-    "SectionView",
+    "Section",
     "ToolContext",
     "ToolError",
     "ToolResult",

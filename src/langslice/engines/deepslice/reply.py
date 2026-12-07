@@ -23,7 +23,7 @@ from langslice.engines._positioning import clamped_reply, rounded, view_note
 from langslice.engines.deepslice.engine import EngineRun
 from langslice.engines.deepslice.proposal import ProposalRow
 from langslice.engines.deepslice.writes import AnswerPart, PartChoice, Written
-from langslice.plugin_api import SectionView, ToolResult
+from langslice.plugin_api import Section, ToolResult
 
 NO_PIXEL_SIZE = "no transform: the job has no pixel size for this section"
 NO_ORDER = "none: order not given"
@@ -92,7 +92,7 @@ class CallFacts:
         Whether any section's angles are frozen.
     """
 
-    views: Mapping[str, SectionView]
+    views: Mapping[str, Section]
     run_ids: list[str]
     ordered: bool
     bad: dict[str, str]
@@ -268,7 +268,7 @@ def _cells(answer: Answer, row: ProposalRow) -> list[Cell]:
     return cells
 
 
-def _in_plane(written: Written, row: ProposalRow, view: SectionView) -> str:
+def _in_plane(written: Written, row: ProposalRow, view: Section) -> str:
     """Return a row's in-plane change in words, or why there is none."""
     if row.refused:
         return ""

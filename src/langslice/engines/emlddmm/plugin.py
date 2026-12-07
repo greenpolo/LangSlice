@@ -120,7 +120,7 @@ def _stack_tool(
     lattices = [lattice_of(placed) for placed in stack.sections]
     request = build_request(
         options,
-        ctx.reads.atlas().name,
+        ctx.atlas.name,
         stack,
         schedule,
         sorting=Sorting.from_given(sort),
@@ -153,8 +153,7 @@ def _stack_tool(
             for placed in stack.sections
         },
         digests={
-            placed.id: ctx.reads.section_inputs(placed.id, deformation=True)
-            for placed in stack.sections
+            placed.id: ctx.section(placed.id).digest(deformation=True) for placed in stack.sections
         },
         rigid=rigid,
         warp=warp,
@@ -187,7 +186,7 @@ def _plane_tool(
     folder = _blocks.call_folder(ctx, "plane")
     request = build_request(
         options,
-        ctx.reads.atlas().name,
+        ctx.atlas.name,
         stack,
         schedule,
         sorting=Sorting(),

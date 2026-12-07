@@ -298,7 +298,7 @@ class Prepared:
 
 def prepare_section(ctx: ToolContext, call: LddmmCall, name: str) -> Prepared | dict[str, object]:
     """Read one section's frame and images, or the row that says why it cannot be fitted."""
-    section = ctx.reads.section(name)
+    section = ctx.section(name)
     sid = section.id
     if call.fit.refit_transform and section.deformation:
         refusal = ToolError(
@@ -327,7 +327,7 @@ def prepare_section(ctx: ToolContext, call: LddmmCall, name: str) -> Prepared | 
             mask=None,
             brightness=BRIGHTNESS,
         ),
-        digest=ctx.reads.section_inputs(sid, deformation=True),
+        digest=ctx.section(sid).digest(deformation=True),
         target=target,
         source=_source(frame, plane_image, target.um_per_px),
     )
