@@ -58,7 +58,7 @@ installation.
 - A tool of the user's own (`JobSpec.plugins`, `docs/developers/plugins.md`)
   is written against `langslice.plugin_api`, the API the engines use; it
   reads the job through `ctx.atlas`, `ctx.sections` and `ctx.section(name)`,
-  makes changes as `Proposal`s (from a section, or `ctx.fits` for files made
+  makes changes as `Proposal`s (from a section, or `ctx.exchange` for files made
   elsewhere), writes job state only through `ctx.writes`, and writes files
   only under `plugins/<tool>/`.
 - Every write is one undo step and checkpoints `state.json`. `registration.json`,
