@@ -100,7 +100,7 @@ def _axis(n: int, scale: float, um: float) -> np.ndarray:
 
 def _scale_um(frame: FitFrame) -> float:
     """Micrometres per fit-grid pixel at the section's linear scale (atlas micrometres)."""
-    px = float(np.mean(frame.plane["px_um"]))
+    px = float(np.mean(frame.plane.px_um))
     return px / float(np.sqrt(abs(np.linalg.det(placed_matrix(frame)[:2, :2]))))
 
 
@@ -141,7 +141,7 @@ def _source(frame: FitFrame, plane_image: np.ndarray, um: float) -> _Source:
     atlas = np.asarray(plane_image, np.float32).copy()
     if frame.damage_zone is not None:
         atlas[frame.damage_zone] = 0.0
-    px_x, px_y = (float(v) for v in frame.plane["px_um"])
+    px_x, px_y = (float(v) for v in frame.plane.px_um)
     if frame.applied_map is not None:
         applied = np.asarray(frame.applied_map, np.float32)
         image = cv2.remap(

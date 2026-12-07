@@ -142,7 +142,7 @@ class Fits:
             "fit_mm_per_px": float(grid.placement.section_mm_per_px),
             "placed_atlas_to_section": np.asarray(placed).tolist(),
             "atlas_to_section": np.asarray(f.atlas_to_section).tolist(),
-            "native_to_um": f.plane["native_to_um"],
+            "native_to_um": f.plane.pixel_to_um().tolist(),
             "position_mm": f.position_mm,
             "angles": list(f.angles),
             "files": {name: path.name for name, path in written.items()},

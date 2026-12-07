@@ -51,6 +51,7 @@ from PIL import Image
 
 from langslice.core.atlas.borders import atlas_um_per_px
 from langslice.core.atlas.levels import OVERLAY_DEPTH
+from langslice.core.atlas.regions import region_pairs
 from langslice.core.fits.affine import calibrate
 from langslice.core.geometry.pixel_frames import Rendered
 from langslice.core.jsonable import JsonObject, to_jsonable
@@ -405,16 +406,10 @@ def _highlighted(ws: Workspace, request: LookRequest) -> tuple[tuple[str, frozen
     ``(name, ids with descendants)``; :class:`Refused` ``NOT_FOUND``."""
     if not request.highlight:
         return ()
-    from langslice.core.fits.deformable.plane_images import resolve_entries
-
-    names = list(request.highlight)
     try:
-        found = resolve_entries(ws.atlas, names)
+        return region_pairs(ws.atlas, list(request.highlight))
     except ValueError as exc:
         raise Refused(RefusalCode.NOT_FOUND, message=str(exc)) from None
-    return tuple(
-        (name, frozenset(ids)) for name, (_region, _side, ids) in zip(names, found, strict=True)
-    )
 
 
 def _options(

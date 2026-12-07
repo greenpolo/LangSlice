@@ -18,6 +18,7 @@ from PIL import Image
 
 from langslice.core.atlas.borders import atlas_um_per_px
 from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.regions import has_sides, region_pairs
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.atlas.search import (
     GREP_ATLAS_LIMIT,
@@ -357,8 +358,6 @@ def _resolved(
 ) -> list[tuple[str, frozenset[int]]]:
     """``(name as asked, ids with descendants)`` per region. Refused:
     ``BAD_ARGUMENT``, ``PRECONDITION``, ``NOT_FOUND``."""
-    from langslice.core.atlas.sides import has_sides
-    from langslice.core.fits.deformable.plane_images import resolve_entries
     from langslice.core.sections.damage import normalized_entries
 
     if isinstance(regions, (str, bytes)) or not isinstance(regions, Sequence):
@@ -374,7 +373,7 @@ def _resolved(
     if not structure_table(workspace.atlas):
         raise Refused(RefusalCode.PRECONDITION, message="This atlas has no region hierarchy.")
     try:
-        found = resolve_entries(workspace.atlas, names)
+        found = region_pairs(workspace.atlas, names)
     except ValueError as exc:
         raise Refused(RefusalCode.NOT_FOUND, message=str(exc)) from exc
     if state.plane == "sagittal" and has_sides(names):
@@ -383,7 +382,7 @@ def _resolved(
             message="A sagittal section lies within one hemisphere, so a "
             "region cannot be limited to one side.",
         )
-    return [(name, ids) for name, (_region, _side, ids) in zip(names, found, strict=True)]
+    return list(found)
 
 
 def _zoom_pixels(window: Sequence[float], size: tuple[float, float]) -> tuple[float, ...]:
@@ -566,7 +565,7 @@ def draw_regions(
     """The atlas template at each of *positions_mm* (clamped into the atlas
     range), at *angles* ``(pitch_deg, yaw_deg)`` (None: the stack's cutting
     angles, ``Stack.view_angles``), with only the borders of *regions* drawn.
-    A region may name a side (``"CTX:left"``, as the section is displayed).
+    A region may name a hemisphere of the animal (``"CTX:left"``).
 
     Each picture is saved like a ``look`` picture (recipe, caption, number),
     so it can be zoomed. At most ``Job.picture_cap`` (None: all)

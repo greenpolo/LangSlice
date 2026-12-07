@@ -1,8 +1,9 @@
 """The atlas side of a fit: which picture of the atlas plane, and which regions count.
 
-Every atlas image is first built on the native plane grid (exactly
-``annotation_slice``'s pixels at the placement's position, plane and cutting
-angles), with excluded regions blanked to background there, and only then
+Every atlas image is first built on the native plane grid
+(:meth:`langslice.core.fits.deformable.geometry.Placement.on`: the plane at
+the placement's position, plane and cutting angles), with excluded regions
+blanked to background there, and only then
 placed on the section's working grid through the linear placement. Blanking
 before placement is what makes exclusion work the same for every image kind:
 an excluded region's Nissl or template texture is gone, not just its lines.
@@ -14,7 +15,6 @@ borders come from its annotation.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
 from typing import Any
 
 import numpy as np
@@ -23,156 +23,11 @@ from scipy import ndimage as ndi
 from langslice.core.atlas.borders import (
     placed_border_coverage,
 )
-from langslice.core.atlas.images import atlas_images, atlas_volume
 from langslice.core.atlas.levels import MODEL_DEPTH, labels_at
-from langslice.core.atlas.load import voxel_plane, voxel_plane_index
-from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.atlas.sampling import ANNOTATION
-from langslice.core.atlas.tree import structure_table, with_descendants
 from langslice.core.fits.deformable.geometry import Placement, warp_affine
 from langslice.core.fits.deformable.settings import BORDER_IMAGES
 
-VENTRICLE_ACRONYMS = ("VS",)
 INTENSITY_PERCENTILE = 99.5
-
-
-def resolve_structures(atlas: Any, names: Iterable[str | int]) -> frozenset[int]:
-    """Structure ids for acronyms or ids, refusing unknown names."""
-    table = structure_table(atlas)
-    by_acronym = {str(r.get("acronym", "")).lower(): sid for sid, r in table.items()}
-    known_ids = set(table)
-    resolved: set[int] = set()
-    unknown: list[str] = []
-    for name in names:
-        if isinstance(name, (int, np.integer)) or str(name).strip().isdigit():
-            identifier = int(name)
-            if identifier in known_ids:
-                resolved.add(identifier)
-            else:
-                unknown.append(str(name))
-            continue
-        identifier = by_acronym.get(str(name).strip().lower())
-        if identifier is None:
-            unknown.append(str(name))
-        else:
-            resolved.add(identifier)
-    if unknown:
-        raise ValueError("Unknown atlas structures: " + ", ".join(unknown))
-    return frozenset(resolved)
-
-
-def resolve_entries(
-    atlas: Any,
-    entries: Iterable[str | int],
-) -> list[tuple[str, str | None, frozenset[int]]]:
-    """``(region, side, ids with descendants)`` per entry; unknown names or sides refused.
-
-    An entry is an acronym or id, optionally with a side (``"CTX:left"``,
-    :mod:`langslice.core.atlas.sides`).
-    """
-    from langslice.core.atlas.sides import split_side
-
-    parsed = [split_side(entry) for entry in entries]
-    resolve_structures(atlas, [region for region, _side in parsed])
-    return [
-        (region, side, with_descendants(atlas, resolve_structures(atlas, [region])))
-        for region, side in parsed
-    ]
-
-
-def whole_region_ids(atlas: Any, entries: Iterable[str | int]) -> frozenset[int]:
-    """Ids (with descendants) of the entries that name no side: both hemispheres."""
-    return frozenset().union(
-        *(ids for _region, side, ids in resolve_entries(atlas, entries) if side is None)
-    )
-
-
-def regions_mask(
-    atlas: Any,
-    labels: np.ndarray,
-    entries: Iterable[str | int],
-    left: np.ndarray | None = None,
-) -> np.ndarray:
-    """Pixels of *labels* (native plane) covered by *entries*, sides included.
-
-    *left* is the native pixels on the section's displayed left
-    (:func:`langslice.core.atlas.sides.native_left`); needed only when an entry
-    names a side.
-    """
-    from langslice.core.atlas.sides import restrict
-
-    mask = np.zeros(labels.shape, dtype=bool)
-    for _region, side, ids in resolve_entries(atlas, entries):
-        mask |= restrict(np.isin(labels, list(ids)), side, left)
-    return mask
-
-
-def placement_left(
-    atlas: Any,
-    placement: Placement,
-    entries: Iterable[str | int],
-) -> np.ndarray | None:
-    """The placement's displayed-left native pixels, when an entry names a side."""
-    from langslice.core.atlas.sides import has_sides, native_left
-
-    if not has_sides(list(entries)):
-        return None
-    return native_left(
-        atlas,
-        placement.position_mm,
-        placement.plane,
-        placement.pitch_deg,
-        placement.yaw_deg,
-        placement.atlas_to_section,
-    )
-
-
-def ventricle_ids(atlas: Any) -> frozenset[int]:
-    """The ventricular system (``VS`` and descendants); empty when the atlas has no ``VS``."""
-    roots = {
-        sid
-        for sid, r in structure_table(atlas).items()
-        if str(r.get("acronym", "")) in VENTRICLE_ACRONYMS
-    }
-    return with_descendants(atlas, roots)
-
-
-def structure_acronyms(atlas: Any, ids: Iterable[int]) -> dict[int, str]:
-    """Acronym per id (the id itself when the atlas has no record)."""
-    table = {sid: str(r.get("acronym", r["id"])) for sid, r in structure_table(atlas).items()}
-    return {int(i): table.get(int(i), str(int(i))) for i in ids}
-
-
-def native_labels(atlas: Any, placement: Placement) -> np.ndarray:
-    """Leaf annotation ids on the placement's native plane grid."""
-    labels = np.asarray(
-        AtlasPlanes.at(
-            atlas, placement.plane, placement.position_mm, placement.pitch_deg, placement.yaw_deg
-        ).sample(ANNOTATION)
-    )
-    if labels.ndim != 2 or not np.issubdtype(labels.dtype, np.integer):
-        raise ValueError("Atlas annotation must be a two-dimensional integer label map")
-    return labels
-
-
-def native_intensity(atlas: Any, placement: Placement, kind: str) -> np.ndarray:
-    """The atlas image *kind* (one of :func:`langslice.core.atlas.images.atlas_images`)
-    on the native plane grid, float32."""
-    if kind not in atlas_images(atlas):
-        raise ValueError(
-            f"Not an image of this atlas: {kind!r}; its images: {', '.join(atlas_images(atlas))}"
-        )
-    index = voxel_plane_index(
-        atlas, placement.position_mm, placement.plane, placement.pitch_deg, placement.yaw_deg
-    )
-    if index is not None:
-        return np.asarray(
-            voxel_plane(atlas_volume(atlas, kind), atlas, index, placement.plane), dtype=np.float32
-        )
-
-    return AtlasPlanes.at(
-        atlas, placement.plane, placement.position_mm, placement.pitch_deg, placement.yaw_deg
-    ).sample(kind, order=1)
 
 
 def normalize_intensity(image: np.ndarray, region: np.ndarray) -> np.ndarray:
@@ -229,7 +84,7 @@ def placed_atlas_image(
             supersample=BORDER_SUPERSAMPLE,
         )
         return soft_lines(coverage >= BORDER_COVERAGE_THRESHOLD, softening_px)
-    native = native_intensity(atlas, placement, kind)
+    native = placement.on(atlas).sample(kind)
     native = normalize_intensity(native, (labels > 0) & keep)
     native = np.where(keep, native, 0.0).astype(np.float32)
     return warp_affine(native, atlas_to_working, working_size)

@@ -121,7 +121,7 @@ displacement field from SimpleITK, an outside engine's answer) goes into the
 job through `job.context`. It is the context a [tool plugin](plugins.md#toolcontext)'s
 handler gets, handed to the script, in the same parts: `c.reads`
 (`section_raster`, `section_inputs`, ...), `c.frames` (`fit_frame`,
-`atlas_slice`, `to_atlas_um`, ...), `c.proposals` (`transform_from_matrix`,
+`planes`, `regions`, `to_atlas_um`, ...), `c.proposals` (`transform_from_matrix`,
 `deformation_from_map`), `c.fits` (`read_registration`, `map_from_itk`,
 `fit_fireants`, ...), `c.writes` (`set_positions`, `set_transforms`,
 `set_deformations`, `mark_damage`, `add_layer`, `add_image`) and
@@ -244,10 +244,38 @@ deformation's inverse; `c.frames.plane_distance_um(id, xyz_um)` says how far off
 plane each lies. `c.frames.region_at(id, xy, frame="file")` gives `{"id", "acronym",
 "name"}` under each point, None outside the atlas.
 
-`c.frames.atlas_plane(position_mm, pitch_deg=0, yaw_deg=0, kinds=("template",
-"annotation"))` samples the atlas plane at any placement (an `AtlasPlane`:
-`atlas`, the arrays on the native grid, and `plane`, with `native_to_um`, as
-`fit_frame` gives it), so a script can search positions and angles itself.
+`c.frames.planes(position_mm, pitch_deg=0, yaw_deg=0)` gives atlas planes at any
+placements, one from plain numbers or many from arrays (broadcast against each
+other; every result leads with their shape), and `c.frames.planes(sections=[...])`
+the planes the sections are placed on now. They are `AtlasPlanes`
+(`help(planes)`), so a script can search positions and angles itself:
+
+- `planes.sample(what, xy=None, order=1, device="cpu")` reads the atlas on the
+  planes: `"annotation"` (the region ids, exact), an atlas image (`"template"`,
+  `"nissl"`), regions (below), or a volume of your own on the atlas grid. With
+  `xy=None` it reads every pixel of each plane's native grid, `(*planes, rows,
+  columns)`; with native pixels `xy` `(..., 2)` it reads those points on every
+  plane, and with `xy_per_plane=True` each plane has its own `(*planes, ...,
+  2)`. `device="cuda"` does the work on the GPU and takes a slot of the
+  machine's GPU queue for the call; a torch tensor `xy` gives a tensor back,
+  differentiable in `xy`.
+- `planes.areas_mm2(regions)` is each region's area on each plane: a table
+  over depths and angles says where a structure appears and ends.
+- `planes.pixel_to_um()` (3x3 on a native `[x, y, 1]`), `planes.points_um(xy)`,
+  `planes.px_um` and `planes.grid_shape` say where the planes lie;
+  `planes.left_hemisphere()` marks the animal's left.
+- `f.plane` of a `fit_frame` is the section's own plane, and `f.native_xy(M)`
+  the native pixel under each fit-grid pixel for a candidate map `M` (fit-grid
+  pixels to native pixels, as `transform_from_matrix` takes it and a
+  `TransformProposal.matrix` gives it; None: the section as it stands), so
+  `planes.sample("annotation", xy=f.native_xy(M))` is the atlas on the
+  section's grid at any candidate plane.
+
+`c.frames.regions(["CTX:left", "HF"])` resolves region entries (acronyms or
+ids, descendants included, optionally one hemisphere of the animal) into
+`Regions`: `regions.entries[i].ids`, `regions.mask(labels)` and
+`regions.masks(labels)` on a label map (with `regions.sides_on(planes)` for
+one-sided entries), `regions.merged()` for their union.
 `c.frames.atlas_volume(kind)` is a whole atlas volume (`annotation` or an atlas
 image), read only.
 

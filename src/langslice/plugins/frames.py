@@ -1,10 +1,12 @@
 """The atlas frames of a plugin context (``ctx.frames``): a section's plane, any
-plane, points.
+planes, regions, points.
 
 :class:`Frames` gives the fit grid and the atlas plane a
-section is placed on (:class:`FitFrame`), an atlas plane at any placement
-(:class:`AtlasPlane`), the whole atlas volume, and section points carried
-to atlas micrometres and back through the section's registration.
+section is placed on (:class:`FitFrame`), atlas planes at any placements
+(:class:`~langslice.core.atlas.planes.AtlasPlanes`), atlas regions by name
+(:class:`~langslice.core.atlas.regions.Regions`), the whole atlas volume, and
+section points carried to atlas micrometres and back through the section's
+registration.
 """
 
 from __future__ import annotations
@@ -16,9 +18,10 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.regions import Regions, split_side
+from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.plugins import ToolError
 from langslice.core.refusal import RefusalCode
-from langslice.core.space import shown_transposed
 from langslice.core.stack.section import Section
 from langslice.plugins.reads import Reads, Records
 from langslice.tools.stale import section_inputs
@@ -38,9 +41,12 @@ class FitFrame:
     ``annotation`` (region ids) and the atlas's images asked for (``template``
     and any additional reference the BrainGlobe atlas ships, by its name).
     ``atlas_to_section`` (3x3 on ``[x, y, 1]``) maps native atlas pixel centres
-    to ``image`` pixel centres. ``plane`` says where the native plane lies in
-    atlas micrometres: ``center_um``, ``dx``, ``dy`` (the column and row
-    directions), ``px_um``, ``shape`` and ``resolution_um``.
+    to ``image`` pixel centres. ``plane`` is that atlas plane
+    (:class:`~langslice.core.atlas.planes.AtlasPlanes`, one plane):
+    ``plane.pixel_to_um()`` says where its native pixels lie in atlas
+    micrometres, ``plane.px_um`` and ``plane.grid_shape`` its grid, and
+    ``plane.sample(what, xy=frame.native_xy())`` reads the atlas on the
+    section's own grid (:meth:`native_xy`).
     ``placed_atlas_to_section`` is the same map under the section's stored
     in-plane transform (its current linear placement, where an engine that
     refines it starts), None while it has no transform. ``excluded`` is the
@@ -74,7 +80,7 @@ class FitFrame:
     image: np.ndarray
     atlas: dict[str, np.ndarray]
     atlas_to_section: np.ndarray
-    plane: dict[str, Any]
+    plane: AtlasPlanes
     position_mm: float
     angles: tuple[float, float]
     placed_atlas_to_section: np.ndarray | None = None
@@ -90,20 +96,39 @@ class FitFrame:
     channels: dict[str, np.ndarray] = field(default_factory=dict)
     channel_refs: dict[str, dict[str, Any]] = field(default_factory=dict)
 
+    def native_xy(self, matrix: Any = None) -> np.ndarray:
+        """``(H, W, 2)``: the native atlas pixel ``[x, y]`` under each pixel of
+        ``image``, what ``plane.sample(what, xy=...)`` takes to read the atlas
+        on the section's grid (and the map ``deformation_from_map`` takes).
 
-@dataclass(frozen=True)
-class AtlasPlane:
-    """An atlas plane at a placement of your choosing
-    (``ctx.frames.atlas_plane``), on its native grid: ``atlas`` the
-    planes sampled (``annotation`` and the atlas's images asked for), ``plane``
-    where it lies in atlas micrometres (as :attr:`FitFrame.plane`:
-    ``native_to_um``, ``px_um``, ``shape``, ...), at ``position_mm`` and
-    ``angles`` ``(pitch_deg, yaw_deg)``."""
-
-    position_mm: float
-    angles: tuple[float, float]
-    atlas: dict[str, np.ndarray]
-    plane: dict[str, Any]
+        *matrix* is a candidate placement: the 2x3 (or 3x3) map from fit-grid
+        pixels to native pixels, the form ``transform_from_matrix`` takes and
+        :attr:`TransformProposal.matrix
+        <langslice.plugins.proposals.TransformProposal.matrix>` gives. None is
+        the section as it stands: its applied deformation's map when it holds
+        one, else its stored placement (``placed_atlas_to_section``), else the
+        placement without a transform."""
+        height, width = self.image.shape[:2]
+        if matrix is None:
+            if self.applied_map is not None:
+                return np.asarray(self.applied_map, dtype=np.float64)
+            placed = self.placed_atlas_to_section
+            to_native = np.linalg.inv(self.atlas_to_section if placed is None else placed)
+        else:
+            to_native = np.asarray(matrix, dtype=np.float64)
+            if to_native.shape not in ((2, 3), (3, 3)) or not np.isfinite(to_native).all():
+                raise ToolError(
+                    RefusalCode.BAD_ARGUMENT,
+                    "matrix is the 2x3 map from fit-grid pixels to native atlas pixels",
+                )
+        y, x = np.mgrid[0:height, 0:width].astype(np.float64)
+        return np.stack(
+            [
+                to_native[0, 0] * x + to_native[0, 1] * y + to_native[0, 2],
+                to_native[1, 0] * x + to_native[1, 1] * y + to_native[1, 2],
+            ],
+            axis=-1,
+        )
 
 
 class Grids:
@@ -207,12 +232,6 @@ class Frames:
             EXCLUSION_MARGIN_MM,
             dilate,
         )
-        from langslice.core.fits.deformable.plane_images import (
-            native_intensity,
-            native_labels,
-            placement_left,
-            regions_mask,
-        )
         from langslice.core.sections.damage import exclusions
 
         record = self._records.get(section)
@@ -220,9 +239,10 @@ class Frames:
         oriented = grid.image.convert("RGB")
         placement = grid.placement
         workspace = self._run.workspace
+        plane = placement.on(workspace.atlas)
         planes: dict[str, np.ndarray] = {}
         if "annotation" in atlas:
-            planes["annotation"] = np.asarray(native_labels(workspace.atlas, placement))
+            planes["annotation"] = np.asarray(plane.sample(ANNOTATION))
         offered = set(atlas_images(workspace.atlas))
         resolved_names: dict[str, str] = {}
         for asked in atlas:
@@ -235,13 +255,10 @@ class Frames:
             if kind not in offered and asked not in offered:
                 continue
             if kind not in planes:
-                planes[kind] = np.asarray(
-                    native_intensity(workspace.atlas, placement, kind), dtype=np.float32
-                )
+                planes[kind] = np.asarray(plane.sample(kind), dtype=np.float32)
             planes[asked] = planes[kind]
             resolved_names[asked] = kind
         placed = self._grids.placed(record) if record.transform else None
-        plane_frame = _plane_frame(workspace.atlas, placement)
         margin_mm = float(EXCLUSION_MARGIN_MM * brain_scale(workspace.atlas))
         applied = None
         if record.deformation:
@@ -257,11 +274,10 @@ class Frames:
         if marked:
             labels = planes.get("annotation")
             if labels is None:
-                labels = np.asarray(native_labels(workspace.atlas, placement))
-            excluded = regions_mask(
-                workspace.atlas, labels, marked, placement_left(workspace.atlas, placement, marked)
-            )
-            spacing_mm = float(np.mean(plane_frame["px_um"])) / 1000.0
+                labels = np.asarray(plane.sample(ANNOTATION))
+            lost = Regions.of(workspace.atlas, marked)
+            excluded = lost.mask(labels, lost.sides_on(plane, placement.atlas_to_section))
+            spacing_mm = float(np.mean(plane.px_um)) / 1000.0
             zone = dilate(excluded, margin_mm / spacing_mm)
         wanted = "preprocessed" if stain and image is None else image
         known = self._reads.image_names(record.id)
@@ -291,7 +307,7 @@ class Frames:
             image=np.asarray(oriented),
             atlas=planes,
             atlas_to_section=np.asarray(placement.atlas_to_section, dtype=np.float64),
-            plane=plane_frame,
+            plane=plane,
             position_mm=float(placement.position_mm),
             angles=(float(placement.pitch_deg), float(placement.yaw_deg)),
             placed_atlas_to_section=placed,
@@ -317,7 +333,7 @@ class Frames:
     ) -> dict[str, float]:
         """The placement of the plane through *point_um* with normal
         *normal_um* (atlas micrometres, the atlas's axis order, as
-        :attr:`FitFrame.plane` gives a plane): ``position_mm`` (where it crosses
+        ``FitFrame.plane.pixel_to_um()`` gives a plane's points): ``position_mm`` (where it crosses
         the volume's in-plane centre, the stack's position convention),
         ``pitch_deg`` and ``yaw_deg`` (the stack's cutting-angle convention).
         Nothing is written. ``ToolError`` ``BAD_ARGUMENT`` for a plane tilted
@@ -351,70 +367,85 @@ class Frames:
             "yaw_deg": float(yaw),
         }
 
-    def atlas_slice(self, section: object, *, kind: str = "template") -> np.ndarray:
-        """The atlas plane at the section's position and cutting angles, on
-        the native atlas grid (:class:`FitFrame` ``atlas``): *kind* is
-        ``annotation`` or one of the atlas's images."""
-        from langslice.core.atlas.images import atlas_images
-
-        offered = ("annotation", *atlas_images(self._run.workspace.atlas))
-        if kind not in offered:
-            raise ToolError(
-                RefusalCode.BAD_ARGUMENT, f"kind is one of {', '.join(offered)}; got {kind!r}"
-            )
-        frame = self.fit_frame(section, atlas=(kind,))
-        return frame.atlas[kind]
-
-    def atlas_plane(
+    def planes(
         self,
-        position_mm: float,
+        position_mm: Any = None,
         *,
-        pitch_deg: float = 0.0,
-        yaw_deg: float = 0.0,
-        kinds: Sequence[str] = ("template", "annotation"),
-    ) -> AtlasPlane:
-        """The atlas plane at *position_mm* (atlas millimetres along the
-        slicing axis, the stack's convention) and cutting angles *pitch_deg*
-        / *yaw_deg*, whichever section holds it, on the native atlas grid
-        (:class:`AtlasPlane`): ``annotation`` and the atlas's images among
-        *kinds* (a name the atlas does not have is skipped). Nothing is
-        written."""
-        from langslice.core.atlas.images import atlas_images
-        from langslice.core.fits.deformable.geometry import Placement
-        from langslice.core.fits.deformable.plane_images import (
-            native_intensity,
-            native_labels,
-        )
+        pitch_deg: Any = 0.0,
+        yaw_deg: Any = 0.0,
+        sections: Sequence[object] | None = None,
+    ) -> AtlasPlanes:
+        """Planes through the job's atlas, cut as its sections are
+        (:class:`~langslice.core.atlas.planes.AtlasPlanes`): at *position_mm*
+        (atlas millimetres along the slicing axis, the stack's convention) and
+        cutting angles *pitch_deg* / *yaw_deg*, each a number for one plane or
+        arrays (broadcast against each other) for many; or the planes
+        *sections* (filenames) are placed on now. Nothing is written.
 
-        workspace = self._run.workspace
-        values = [float(position_mm), float(pitch_deg), float(yaw_deg)]
-        if not np.isfinite(values).all():
+        What planes give (``help(planes)``): ``planes.sample(what, xy=None,
+        order=1, device="cpu")`` reads ``"annotation"`` (ids), an atlas image
+        (``"template"``, ``"nissl"``), :meth:`regions` (how much of each
+        point each covers) or a volume of your own, on every pixel of the
+        native grid or at native pixels ``xy``, on the CPU or a GPU, with a
+        torch ``xy`` differentiably; ``planes.areas_mm2(regions)`` each
+        region's area per plane; ``planes.pixel_to_um()`` the native pixels in
+        atlas micrometres; ``planes.left_hemisphere()`` the animal's left.
+
+        Three shapes of use::
+
+            depths = np.arange(2.5, 15.0, 0.1)
+            table = c.frames.planes(depths[:, None], pitch_deg=np.array([0, 5, 10])[None, :])
+            mm2 = table.areas_mm2(c.frames.regions(["HF:left", "CPu:left"]))   # (125, 3, 2)
+
+            f = c.frames.fit_frame("s14.png", stain=True)
+            here = c.frames.planes(8.2, pitch_deg=-11)
+            labels = here.sample("annotation", xy=f.native_xy(M))   # the atlas on the section
+
+            many = c.frames.planes(positions, pitch_deg=pitches)    # (B,)
+            values = many.sample("template", xy=xy, xy_per_plane=True, device="cuda")
+
+        ``ToolError`` ``BAD_ARGUMENT`` for values that are not finite, or for
+        both or neither of *position_mm* and *sections*."""
+        atlas, state = self._run.workspace.atlas, self._run.state
+        if (position_mm is None) == (sections is None):
             raise ToolError(
-                RefusalCode.BAD_ARGUMENT, "position_mm, pitch_deg and yaw_deg are finite numbers"
+                RefusalCode.BAD_ARGUMENT, "give position_mm (with the angles) or sections"
             )
-        placement = Placement(
-            atlas_name=str(self._run.state.atlas),
-            position_mm=values[0],
-            plane=self._run.state.plane,
-            pitch_deg=values[1],
-            yaw_deg=values[2],
-            atlas_to_section=np.eye(3),
-            section_mm_per_px=1.0,
-        )
-        planes: dict[str, np.ndarray] = {}
-        if "annotation" in kinds:
-            planes["annotation"] = np.asarray(native_labels(workspace.atlas, placement))
-        for kind in atlas_images(workspace.atlas):
-            if kind in kinds:
-                planes[kind] = np.asarray(
-                    native_intensity(workspace.atlas, placement, kind), dtype=np.float32
-                )
-        return AtlasPlane(
-            position_mm=values[0],
-            angles=(values[1], values[2]),
-            atlas=planes,
-            plane=_plane_frame(workspace.atlas, placement),
-        )
+        try:
+            if sections is None:
+                return AtlasPlanes.at(atlas, state.plane, position_mm, pitch_deg, yaw_deg)
+            records = [self._records.get(section) for section in sections]
+            return AtlasPlanes.at(
+                atlas,
+                state.plane,
+                [record.position_mm for record in records],
+                [record.pitch_deg for record in records],
+                [record.yaw_deg for record in records],
+            )
+        except (TypeError, ValueError) as exc:
+            raise ToolError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+
+    def regions(self, entries: Sequence[str | int]) -> Regions:
+        """Atlas regions by name (:class:`~langslice.core.atlas.regions.Regions`):
+        each of *entries* an acronym or id, descendants included, optionally
+        one hemisphere of the animal (``"CTX:left"``, ``"CTX:right"``).
+        ``regions.entries`` holds each one's ``ids``; ``regions.mask(labels)``
+        and ``regions.masks(labels)`` the pixels of a label map they cover
+        (pass ``regions.sides_on(planes)`` for one-sided entries);
+        ``regions.merged()`` their union as one region;
+        ``planes.sample(regions)`` and ``planes.areas_mm2(regions)`` read them
+        on atlas planes. ``ToolError`` ``NOT_FOUND`` for a name the atlas does
+        not have (``grep_atlas`` searches its names), ``BAD_ARGUMENT`` for an
+        unknown side."""
+        try:
+            for entry in entries:
+                split_side(entry)
+        except ValueError as exc:
+            raise ToolError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+        try:
+            return Regions.of(self._run.workspace.atlas, entries)
+        except ValueError as exc:
+            raise ToolError(RefusalCode.NOT_FOUND, str(exc)) from exc
 
     def atlas_volume(self, kind: str = "template") -> np.ndarray:
         """The atlas's whole volume *kind* (``annotation`` or one of its
@@ -501,53 +532,3 @@ class Frames:
 
     def _points(self, function: Callable[..., Any], name: str, values: Any, frame: str) -> Any:
         return function(self._run.job, self._run.workspace, name, values, frame=frame)
-
-
-def _plane_frame(atlas: Any, placement: Any) -> dict[str, Any]:
-    """The native atlas plane's frame in atlas micrometres (``center_um``,
-    ``dx``, ``dy``: the display column and row directions, ``px_um``,
-    ``shape``, ``resolution_um``; ``native_to_um``: 3x3 from a native pixel
-    centre ``[x, y, 1]`` to its point in atlas micrometres, exactly the plane
-    sampled, voxel centres at index times resolution), the plane
-    :class:`langslice.core.atlas.planes.AtlasPlanes` samples."""
-    from langslice.core.atlas.planes import build_rotation_matrix, plane_axes
-
-    normal_axis, row_axis, col_axis = plane_axes(atlas, placement.plane)
-    rotation = build_rotation_matrix(
-        placement.pitch_deg, placement.yaw_deg, row_axis=row_axis, col_axis=col_axis
-    )
-    res = np.asarray(atlas.resolution, dtype=np.float64)
-    shape = tuple(int(v) for v in np.shape(atlas.annotation))
-    centre = np.zeros(3)
-    centre[normal_axis] = float(placement.position_mm) * 1000.0
-    centre[row_axis] = (shape[row_axis] - 1) / 2.0 * res[row_axis]
-    centre[col_axis] = (shape[col_axis] - 1) / 2.0 * res[col_axis]
-    unit = np.eye(3)
-    d_row, d_col = rotation @ unit[row_axis], rotation @ unit[col_axis]
-    if not shown_transposed(placement.plane):
-        dx, dy = d_col, d_row
-        px = [float(res[col_axis]), float(res[row_axis])]
-        size = [shape[row_axis], shape[col_axis]]
-    else:
-        dx, dy = d_row, d_col
-        px = [float(res[row_axis]), float(res[col_axis])]
-        size = [shape[col_axis], shape[row_axis]]
-
-    to_index = AtlasPlanes.at(
-        atlas,
-        placement.plane,
-        float(placement.position_mm),
-        float(placement.pitch_deg),
-        float(placement.yaw_deg),
-    ).pixel_to_index("row_col")
-    swap = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
-    native_to_um = np.diag(res) @ to_index @ swap
-    return {
-        "center_um": centre.tolist(),
-        "dx": dx.tolist(),
-        "dy": dy.tolist(),
-        "px_um": px,
-        "shape": size,
-        "resolution_um": res.tolist(),
-        "native_to_um": native_to_um.tolist(),
-    }

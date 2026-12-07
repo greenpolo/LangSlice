@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from PIL import Image
 
-from langslice.core.atlas.sides import has_sides
+from langslice.core.atlas.regions import has_sides
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures import drawn as pictures_drawn
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
@@ -102,7 +102,7 @@ def mark_damage(
     ``PRECONDITION`` (a side on a sagittal stack, or a side the
     section's placement does not have: ``left``/``right`` where its midline runs
     horizontally, ``top``/``bottom`` where it runs vertically), and the other
-    side refusals of :func:`langslice.core.atlas.sides.native_left`.
+    side refusals of :func:`langslice.core.atlas.regions.plane_sides`.
     """
     if isinstance(regions, (str, bytes)) or not isinstance(regions, Sequence):
         raise Refused(

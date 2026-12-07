@@ -28,7 +28,6 @@ from langslice.core.atlas.load import (
 from langslice.core.atlas.planes import AtlasPlanes, plane_axes
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.fits.deformable.geometry import Placement
-from langslice.core.fits.deformable.plane_images import native_intensity
 from langslice.core.pictures.atlas_plane import atlas_section, brain_mask, template_picture
 from langslice.core.space import PLANES, Plane
 from tests.deformable_synthetic import SyntheticAtlas
@@ -169,8 +168,8 @@ def test_a_position_a_hair_off_a_voxel_plane_reads_like_the_voxel_plane(
     assert np.allclose(
         AtlasPlanes.at(ATLAS, plane, on).sample(order=1), exact, atol=1e-6 * span, rtol=0
     )
-    on_plane = native_intensity(ATLAS, placement_at(on, plane), "template")
-    off_plane = native_intensity(ATLAS, placement_at(beside, plane), "template")
+    on_plane = placement_at(on, plane).on(ATLAS).sample("template")
+    off_plane = placement_at(beside, plane).on(ATLAS).sample("template")
     assert np.array_equal(on_plane, exact)
     assert np.allclose(off_plane, exact, atol=1e-3 * span, rtol=0)
 

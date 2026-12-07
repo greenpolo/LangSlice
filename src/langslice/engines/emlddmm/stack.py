@@ -195,7 +195,7 @@ def _read_section(ctx: ToolContext, view: SectionView, ask: Ask, section_um: flo
     slide = slide_level(grey)
     unit = 255.0 if grey.max() > GEOMETRY.byte_range else 1.0
     plane = frame.plane
-    px_um = float(np.mean(plane["px_um"])) / float(np.sqrt(abs(np.linalg.det(placed[:2, :2]))))
+    px_um = float(np.mean(plane.px_um)) / float(np.sqrt(abs(np.linalg.det(placed[:2, :2]))))
     outline = placed_outline(frame, (gw, gh))
     planes = [(grey / unit).astype(np.float32), *_blocks.extra_channels(frame, outline)]
     downs = [area_average(plane, section_um / px_um) for plane in planes]
@@ -204,8 +204,11 @@ def _read_section(ctx: ToolContext, view: SectionView, ask: Ask, section_um: flo
     soft = None
     if held is not None:
         soft = area_average(np.asarray(held.weights, np.float32), section_um / px_um)[0]
-    m = np.asarray(plane["native_to_um"], np.float64)
-    centre, dx, dy = (np.asarray(plane[k], np.float64) for k in ("center_um", "dx", "dy"))
+    m = plane.pixel_to_um()
+    px_x, px_y = plane.px_um
+    rows, columns = plane.grid_shape
+    dx, dy = m[:, 0] / px_x, m[:, 1] / px_y
+    centre = m @ np.array([(columns - 1) / 2.0, (rows - 1) / 2.0, 1.0])
     to_plane = np.array([[dx @ m[:, 0], dx @ m[:, 1]], [dy @ m[:, 0], dy @ m[:, 1]]])
     return _Section(
         view=view,
@@ -233,7 +236,7 @@ def _read_section(ctx: ToolContext, view: SectionView, ask: Ask, section_um: flo
         to_plane=to_plane,
         from_plane=np.linalg.inv(to_plane),
         shift_um=np.array([dx @ (m[:, 2] - centre), dy @ (m[:, 2] - centre)]),
-        native_mm=float(np.mean(plane["px_um"])) / UM_PER_MM,
+        native_mm=float(np.mean(plane.px_um)) / UM_PER_MM,
         tissue_native=frame.atlas["annotation"] > 0,
         outline=outline,
         damage=None if frame.damage_zone is None else np.asarray(frame.damage_zone, bool),

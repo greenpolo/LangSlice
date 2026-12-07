@@ -381,7 +381,7 @@ def lddmm_tool(
 def target_to_atlas(frame: FitFrame, um: float) -> np.ndarray:
     """4 x 4: target (z, row um, col um) -> atlas um, through the section's linear placement
     and its plane (z along the unit normal)."""
-    to_um = np.asarray(frame.plane["native_to_um"], np.float64)
+    to_um = frame.plane.pixel_to_um()
     from_grid = np.linalg.inv(placed_matrix(frame))
     m = to_um @ from_grid
     d_row, d_col = m[:, 1] / um, m[:, 0] / um

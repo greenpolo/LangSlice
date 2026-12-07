@@ -155,7 +155,7 @@ def _grid_canvas(
         if weights is None
         else cv2.resize(weights, size, interpolation=cv2.INTER_LINEAR) >= 0.5
     )
-    plane_px = float(np.mean(frame.plane["px_um"]))
+    plane_px = float(np.mean(frame.plane.px_um))
     placed = np.asarray(frame.placed_atlas_to_section, np.float64)
     scale = engine.resize_map((gw, gh), size)
     return _Canvas(
@@ -211,7 +211,7 @@ def _plane_canvas(
         section_keep=section_keep,
         scale=scale,
         to_canvas=scale @ np.linalg.inv(start),
-        um_per_px=float(np.mean(frame.plane["px_um"])) / k,
+        um_per_px=float(np.mean(frame.plane.px_um)) / k,
     )
 
 

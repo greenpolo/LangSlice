@@ -85,7 +85,7 @@ def test_every_reader_of_the_layout_agrees(plane: Plane) -> None:
 
 
 def test_a_horizontal_job_in_the_older_layout_is_refused() -> None:
-    older = {"format_version": STATE_FORMAT_VERSION - 1, "slices": []}
+    older = {"format_version": 7, "slices": []}
     with pytest.raises(ValueError, match="midline down the picture"):
         checkpoint_of({**older, "plane": "horizontal"})
     for plane in ("coronal", "sagittal"):

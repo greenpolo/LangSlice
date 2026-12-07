@@ -39,6 +39,7 @@ import numpy as np
 import tifffile
 
 from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.sampling import ANNOTATION
 
 if TYPE_CHECKING:
     from langslice.core.pictures.canvas import PanelFrame
@@ -279,9 +280,7 @@ def warp_layers(
     native_y = grid_to_native[1, 0] * gx + grid_to_native[1, 1] * gy + grid_to_native[1, 2]
     native = warp.native if warp.native is not None else None
     if native is None:
-        from langslice.core.fits.deformable.plane_images import native_labels
-
-        native = native_labels(atlas, placement)
+        native = placement.on(atlas).sample(ANNOTATION)
     ids = sample_native(np.asarray(native), np.stack([native_x, native_y], axis=-1))
     labels = np.zeros((height, width), dtype=np.uint32)
     labels[band : band + rows, :cols] = ids.astype(np.uint32)

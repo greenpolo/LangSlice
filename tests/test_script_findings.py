@@ -17,8 +17,10 @@ from pathlib import Path
 import numpy as np
 
 import langslice
+from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.regions import PlaneSides, Region, Regions
 from langslice.core.stack.part import Shape
-from langslice.plugins.frames import AtlasPlane, FitFrame
+from langslice.plugins.frames import FitFrame
 from langslice.plugins.reads import AffineView, AtlasView, LayerRef, SectionRaster, SectionView
 from langslice.tools.descriptions.door_text import opening_for_mcp
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
@@ -84,7 +86,7 @@ def test_no_stored_shape_is_copied_as_a_dataclass() -> None:
 def test_every_object_a_script_gets_back_documents_its_fields() -> None:
     missing = [
         f"{cls.__name__}.{field.name}"
-        for cls in (*RETURNED_TO_SCRIPTS, AtlasPlane)
+        for cls in (*RETURNED_TO_SCRIPTS, AtlasPlanes, Regions, Region, PlaneSides)
         for field in dataclasses.fields(cls)
         if field.name not in (inspect.getdoc(cls) or "")
     ]

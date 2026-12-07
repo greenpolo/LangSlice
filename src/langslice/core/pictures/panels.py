@@ -16,6 +16,7 @@ from langslice.core.atlas.borders import (
 )
 from langslice.core.atlas.images import TEMPLATE
 from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.regions import restrict, sides_for, split_side
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.pixel_frames import Rendered
@@ -26,7 +27,6 @@ from langslice.core.pictures.canvas import (
     draw_polys,
     line_coverage,
     region_polys,
-    regions_left,
     resolve_border_color,
     zoom_box,
 )
@@ -132,15 +132,17 @@ def regions_in_plane(
     *position_mm* and *angles* (the stack's when None); a region with a side
     (``"CTX:left"``) counts only that side of the atlas picture, as it is
     drawn."""
-    from langslice.core.atlas.sides import restrict, split_side
-
     if not options.regions:
         return []
     pitch, yaw = plane_angles(state, angles)
     labels = np.asarray(
         AtlasPlanes.at(ctx.atlas, state.plane, position_mm, pitch, yaw).sample(ANNOTATION)
     )
-    left = regions_left(ctx.atlas, options.regions, position_mm, state.plane, pitch, yaw, np.eye(2))
+    left = sides_for(
+        [name for name, _ids in options.regions],
+        AtlasPlanes.at(ctx.atlas, state.plane, position_mm, pitch, yaw),
+        np.eye(2),
+    )
     return [
         name
         for name, ids in options.regions
@@ -271,7 +273,11 @@ def framed_atlas(
     origin = (box[0], box[1])
     region_lines: list[np.ndarray] = []
     if options.regions:
-        left = regions_left(ctx.atlas, options.regions, position_mm, plane, pitch, yaw, np.eye(2))
+        left = sides_for(
+            [name for name, _ids in options.regions],
+            AtlasPlanes.at(ctx.atlas, plane, position_mm, pitch, yaw),
+            np.eye(2),
+        )
         region_lines = region_polys(labels, options.regions, left)
     drawn_polys = context + region_lines
     coverage = (

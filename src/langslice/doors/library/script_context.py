@@ -80,7 +80,9 @@ class ScriptContext(ToolContext):
       its inputs, ``c.fits.map_from_itk`` / ``c.fits.transform_from_itk`` read its
       answer (an ITK/ANTs field or transform file).
     - Points: ``c.frames.to_atlas_um``, ``c.frames.from_atlas_um``, ``c.frames.region_at``;
-      atlas planes anywhere: ``c.frames.atlas_plane``, ``c.frames.atlas_volume``.
+      atlas planes anywhere, one or many at once (sample ids, images or regions on
+      them, on the CPU or a GPU; areas per plane): ``c.frames.planes``; regions by
+      name: ``c.frames.regions``; the whole volume: ``c.frames.atlas_volume``.
     - The native engines with settings of your own: ``c.fits.fit_fireants``,
       ``c.fits.fit_elastix`` (proposals; written by ``set_*``).
     - An image of your own for the fits and pictures: ``c.writes.add_image("<file>",

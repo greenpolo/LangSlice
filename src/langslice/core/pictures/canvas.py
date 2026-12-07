@@ -28,6 +28,7 @@ from langslice.core.atlas.borders import (
 )
 from langslice.core.atlas.levels import OVERLAY_DEPTH
 from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.regions import PlaneSides, restrict, sides_for, split_side
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.geometry.affine import (
     physical_affine_matrix,
@@ -356,45 +357,22 @@ def line_coverage(
 REGION_CONTEXT_ALPHA = 0.35
 
 
-def regions_left(
-    atlas: Any,
-    regions: Any,
-    position_mm: float,
-    plane: Plane,
-    pitch_deg: float,
-    yaw_deg: float,
-    native_to_display: np.ndarray,
-) -> np.ndarray | None:
-    """Native pixels on the picture's left when a region names a side, else None.
-
-    *regions* is ``[(name, ids)]``; *native_to_display* the linear map from the
-    native atlas plane to the frame whose left and right the sides name
-    (:func:`langslice.core.atlas.sides.native_left`).
-    """
-    from langslice.core.atlas.sides import has_sides, native_left
-
-    if not has_sides([name for name, _ids in regions]):
-        return None
-    return native_left(atlas, position_mm, plane, pitch_deg, yaw_deg, native_to_display)
-
-
 def region_polys(
     annotation: np.ndarray,
     regions: Any,
-    left: np.ndarray | None = None,
+    sides: PlaneSides | None = None,
 ) -> list[np.ndarray]:
     """Smoothed outlines of each highlighted region, in atlas-native pixels.
 
     *regions* is ``[(name, ids)]``; each region is traced as the union of its
     ids (the region and its descendants), with the same tracer and smoothing
     as the region outlines. A name with a side (``"CTX:left"``) keeps only
-    that side, *left* being the native pixels on the left (:func:`regions_left`).
+    that side, *sides* being the plane's
+    (:func:`langslice.core.atlas.regions.sides_for`).
     """
-    from langslice.core.atlas.sides import restrict, split_side
-
     polys: list[np.ndarray] = []
     for name, ids in regions:
-        mask = restrict(np.isin(annotation, list(ids)), split_side(name)[1], left)
+        mask = restrict(np.isin(annotation, list(ids)), split_side(name)[1], sides)
         if mask.any():
             polys.extend(region_contours(mask.astype(np.int32)).get(1, []))
     return polys
@@ -800,18 +778,14 @@ def physical_layers(
     sides_note = ""
     if regions:
         linear = _as_3x3(section_matrix)[:2, :2]
-        sides = regions_left(
-            atlas,
-            regions,
-            position_mm,
-            plane,
-            pitch_deg,
-            yaw_deg,
+        sides = sides_for(
+            [name for name, _ids in regions],
+            AtlasPlanes.at(atlas, plane, position_mm, pitch_deg, yaw_deg),
             np.linalg.inv(linear) * geometry.atlas_scale,
         )
         highlighted = region_polys(geometry.annotation, regions, sides)
-        if sides is not None and np.linalg.det(linear) < 0:
-            sides_note = " (the section's sides; this placement mirrors it)"
+        if sides is not None and sides.shown_names is not None and np.linalg.det(linear) < 0:
+            sides_note = " (the picture's halves; this placement mirrors the section)"
     atlas_head = f"atlas {atlas_name}"
 
     def _template_canvas() -> np.ndarray:
