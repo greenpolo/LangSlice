@@ -1,10 +1,11 @@
 """The writes of a plugin context (``ctx.writes``): each one undo step through the
 tools' operations.
 
-:class:`Writes` writes positions, transforms, deformations, damage
-marks, made images and layers through the operations the native tools use,
-refusing a frozen property (``FROZEN``) and a section changed since its
-digest (``STALE_INPUT``), and returns a :class:`WriteResult`.
+:class:`Writes` writes proposals (positions, transforms, deformations), the
+stack's cutting angles, damage marks, made images and layers through the
+operations the native tools use, refusing a frozen property (``FROZEN``) and
+a proposal whose section changed since its digest (``STALE_INPUT``), and
+returns a :class:`WriteResult`.
 """
 
 from __future__ import annotations
@@ -16,29 +17,27 @@ from typing import TYPE_CHECKING, Any, Self, cast
 
 import numpy as np
 
-from langslice.core.jsonable import JsonObject, to_jsonable
+from langslice.core.jsonable import to_jsonable
 from langslice.core.plugins import Layer, ToolError
 from langslice.core.refusal import RefusalCode, Refused
-from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.part import Written
-from langslice.plugins.caller import Call
-from langslice.plugins.proposals import DeformationProposal, Proposals
-from langslice.plugins.section import LayerRef, Records, unorient_raster
+from langslice.plugins.proposal import Proposal, is_stale
+from langslice.plugins.section import LayerRef, Reach, unorient_raster
 from langslice.tools.refusal import refused_row, section_refusal, unknown_sections
-from langslice.tools.stale import section_inputs, stale_refusal
+from langslice.tools.stale import stale_refusal
 
 if TYPE_CHECKING:
-    from langslice.tools.changing.warps import WarpApplied
-    from langslice.tools.run import Run
+    from langslice.tools.changing.warps import MappedWarp, WarpApplied
 
 
 @dataclass
 class WriteResult:
     """What a write did. ``ok`` is False when the call was refused whole
     (``error`` is the code, ``message`` the words; nothing was written);
-    otherwise ``rows`` has one row per section asked, ``status`` ``ok`` or
-    ``error`` with the code (``FROZEN``, ``STALE_INPUT``, ``NOT_FOUND``,
-    ...), and ``written`` the ids written (one undo step)."""
+    otherwise ``rows`` has one row per proposal (or section) asked, in the
+    order given, ``status`` ``ok`` or ``error`` with the code (``FROZEN``,
+    ``STALE_INPUT``, ``NOT_FOUND``, ...), and ``written`` the ids written (one
+    undo step)."""
 
     ok: bool = True
     error: str | None = None
@@ -87,28 +86,22 @@ class WriteResult:
 
 
 class Writes:
-    """Write a section's properties, made images and layers, each one undo step:
-    ``ctx.writes``.
+    """Write proposals, damage marks, made images and layers, each one undo
+    step: ``ctx.writes``.
 
     Parameters
     ----------
-    run
-        The run the call belongs to: its job, workspace and spec.
-    call
-        The call: who it works for, its id and its write bookkeeping.
-    records
-        How a section is found by filename.
-    proposals
-        The context's proposals, which a row given as numbers or a map is
-        turned into.
+    reach
+        How the context reaches its job: the run, the records and the call,
+        which holds who it works for and its write bookkeeping.
     """
 
-    def __init__(self, run: Run, call: Call, records: Records, proposals: Proposals) -> None:
-        self._run = run
-        self._call = call
-        self._caller = call.caller
-        self._records = records
-        self._proposals = proposals
+    def __init__(self, reach: Reach) -> None:
+        self._reach = reach
+        self._run = reach.run
+        self._call = reach.call
+        self._caller = reach.call.caller
+        self._records = reach.records
 
     def add_image(self, section: object, name: str, array: Any, note: str = "") -> dict[str, Any]:
         """Register *array* as the section's made image *name*, made by this
@@ -155,8 +148,8 @@ class Writes:
         too, unless another write landed on the job between two of the
         call's (then they stay separate steps, so undo never takes back
         someone else's write); a script's outermost writes are a step each.
-        A long tool computes first and applies inside, passing ``expect=``
-        to the writes so a section that changed meanwhile is refused."""
+        A long tool computes first and applies inside: a proposal whose
+        section changed since its digest is refused."""
         job = self._run.job
         call = self._call
         outer = call.depth == 0
@@ -220,55 +213,6 @@ class Writes:
             call=self._call.id,
         )
 
-    def _stale(
-        self,
-        ids: Sequence[str],
-        expect: Mapping[str, str] | None,
-    ) -> dict[str, dict[str, Any]]:
-        """The rows of sections whose inputs differ from *expect*."""
-        rows: dict[str, dict[str, Any]] = {}
-        for name in ids:
-            if expect is None or name not in expect:
-                continue
-            record = self._run.state.by_id(name)
-            if record is None:
-                continue
-            now = {
-                section_inputs(self._run.state, record, deformation=flag) for flag in (False, True)
-            }
-            if expect[name] not in now:
-                rows[name] = stale_refusal().payload(section_id=name)
-        return rows
-
-    def _screened(
-        self,
-        rows: Sequence[Mapping[str, Any]],
-        expect: Mapping[str, str] | None,
-        frozen: str | None = None,
-    ) -> list[tuple[Mapping[str, Any], str, dict[str, Any] | None]]:
-        """Each row of a write with the section it names and why it is
-        refused, if it is: a row naming no section (its key is the name it
-        gave), one whose section changed since its digest in *expect*, or,
-        with *frozen* (a property), one whose section freezes that property.
-        The refusal is None for a row that goes on to be written."""
-        job, state = self._run.job, self._run.state
-        found = [state.resolve(row.get("id")) for row in rows]
-        names = [record.id if record is not None else "" for record in found]
-        stale = self._stale([name for name in names if name], expect)
-        out: list[tuple[Mapping[str, Any], str, dict[str, Any] | None]] = []
-        for row, name in zip(rows, names, strict=True):
-            if not name:
-                ref = str(row.get("id"))
-                unknown = unknown_sections(state, [ref]).payload(section_id=ref)
-                out.append((row, ref, unknown))
-            elif name in stale:
-                out.append((row, name, stale[name]))
-            elif frozen is not None and (refusal := section_refusal(job, name, frozen)):
-                out.append((row, name, refusal.payload(section_id=name)))
-            else:
-                out.append((row, name, None))
-        return out
-
     def _cleared(self) -> list[str]:
         """Outside a tool call (a script), the deformations a placement write
         made stale, dropped in its undo step (inside one the tool door does
@@ -277,214 +221,146 @@ class Writes:
             return []
         return self._run.job.clear_stale_deformations()
 
-    def set_positions(
-        self,
-        rows: Sequence[Mapping[str, Any]],
-        *,
-        cutting_angles: Mapping[str, float] | None = None,
-        expect: Mapping[str, str] | None = None,
+    def write(
+        self, proposals: Sequence[Proposal], *, angles: Sequence[float] | None = None
     ) -> WriteResult:
-        """Set positions (``rows``: ``{"id", "position_mm"}``; atlas
-        millimetres, clamped into the atlas range and reported) and, with
-        *cutting_angles* (``{"pitch_deg", "yaw_deg"}``), the stack's angles.
-        The stack then runs in the order of the positions. Needs ``position``
-        (and ``angles``) in the tool's ``writes``."""
+        """Write *proposals* as one undo step: ``job.write``.
+
+        Each proposal is one section's position, in-plane transform or
+        deformation (a section makes them: ``placed_at``, ``transform_from``,
+        ``deformation_from``, ``fit``). The positions are written first
+        (clamped into the atlas range and reported; the stack then runs in the
+        order of the positions), then the transforms, then the deformations
+        (each replaces the section's deformation, or, made on top of it with
+        ``start="current"``, keeps its steps before its own; a later change to
+        the section's placement clears it). *angles* ``(pitch_deg, yaw_deg)``
+        sets the stack's cutting angles with them, one plane for every
+        section: alone, or with every section's position.
+
+        The answer has one row per proposal, in the order given: ``ok``, or
+        why that proposal was not written while the others were:
+        ``STALE_INPUT`` (the section changed since the proposal's digest: its
+        placement, images, damage marks or deformation), ``FROZEN`` (the job
+        freezes that property, or the transform would turn over a section
+        whose orientation is frozen), ``NOT_FOUND``, ``PRECONDITION``. A
+        deformation's row carries the numbers of ``Proposal.summary``. The
+        call is refused whole, nothing written, for angles the job freezes or
+        given with the positions of only some sections. A tool needs
+        ``position``, ``affine``, ``deformation`` and ``angles`` in its
+        ``writes`` for the parts it writes."""
+        given = list(proposals)
+        tilt = None if angles is None else (float(angles[0]), float(angles[1]))
+        properties = [
+            name
+            for name, used in (
+                ("position", any(p.position_mm is not None for p in given)),
+                ("angles", tilt is not None),
+                ("affine", any(p.stored.transform is not None for p in given)),
+                ("deformation", any(p.stored.warp is not None for p in given)),
+            )
+            if used
+        ]
         return self._logged(
-            ["position", *(["angles"] if cutting_angles is not None else [])],
-            lambda: self._set_positions(rows, cutting_angles, expect),
+            properties,
+            lambda: self._write(given, tilt, properties),
+            lambda result: {p.id: p.note for p in given if p.note and p.id in result.written},
         )
 
-    def _set_positions(
+    def _write(
         self,
-        rows: Sequence[Mapping[str, Any]],
-        cutting_angles: Mapping[str, float] | None,
-        expect: Mapping[str, str] | None,
+        proposals: list[Proposal],
+        angles: tuple[float, float] | None,
+        properties: Sequence[str],
     ) -> WriteResult:
-        from langslice.tools.changing import positions
+        from langslice.tools.changing import positions, transforms, warps
 
-        self._require("position", *(["angles"] if cutting_angles is not None else []))
+        self._require(*properties)
         job, workspace = self._run.job, self._run.workspace
-        with self.writing():
-            out: dict[str, dict[str, Any]] = {}
-            todo: list[Mapping[str, Any]] = []
-            for row, key, refusal in self._screened(rows, expect, "position"):
-                if refusal is None:
-                    todo.append(row)
-                else:
-                    out[key] = refusal
-            try:
-                done = (
-                    positions.position_sections(job, workspace, todo, cutting_angles)
-                    if todo or cutting_angles is not None
-                    else None
-                )
-            except Refused as refusal:
-                return WriteResult.refused(refusal)
-            written = [] if done is None else [name for name, _mm in done.written]
-            for name, mm in [] if done is None else done.written:
-                out[name] = {"id": name, "status": "ok", "position_mm": round(float(mm), 4)}
-            for name, asked, used in [] if done is None else done.clamped:
-                out[name]["clamped_from_mm"] = round(float(asked), 4)
-                out[name]["position_mm"] = round(float(used), 4)
-            cleared = self._cleared()
-        reply = WriteResult(written=written, rows=list(out.values()))
-        if done is not None and done.cutting_angles is not None:
-            reply.details["cutting_angles"] = dict(done.cutting_angles)
-        if cleared:
-            reply.details["deformation_cleared"] = cleared
-        return reply
-
-    def set_transforms(
-        self, rows: Sequence[Mapping[str, Any]], *, expect: Mapping[str, str] | None = None
-    ) -> WriteResult:
-        """Set in-plane transforms. A row is ``{"id", "transform": record}``
-        (a :class:`TransformProposal`'s ``record``, or :meth:`TransformProposal.row`)
-        or ``{"id", "params": [six numbers], "note"?}``. A frozen affine, or
-        a transform that would turn over a section whose orientation is
-        frozen, comes back as that section's row (``FROZEN``); the others are
-        written as one undo step. Needs ``affine`` in the tool's ``writes``."""
-
-        def notes(result: WriteResult) -> dict[str, str]:
-            out: dict[str, str] = {}
-            for row in rows:
-                record = self._run.state.resolve(row.get("id"))
-                text = str(row.get("note") or (row.get("transform") or {}).get("note") or "")
-                if record is not None and record.id in result.written and text:
-                    out[record.id] = text
-            return out
-
-        return self._logged(["affine"], lambda: self._set_transforms(rows, expect), notes)
-
-    def _set_transforms(
-        self, rows: Sequence[Mapping[str, Any]], expect: Mapping[str, str] | None
-    ) -> WriteResult:
-        from langslice.tools.changing import transforms
-
-        self._require("affine")
-        job = self._run.job
-        with self.writing():
-            out: dict[str, dict[str, Any]] = {}
-            written: list[str] = []
-            for row, name, refusal in self._screened(rows, expect):
-                if refusal is not None:
-                    out[name] = refusal
-                    continue
-                record = row.get("transform")
-                try:
-                    if record is None:
-                        if "params" not in row:
-                            raise ToolError(
-                                RefusalCode.BAD_ARGUMENT, "a row is {id, transform} or {id, params}"
-                            )
-                        note = str(row.get("note") or "")
-                        stored = self._proposals.transform_from_params(
-                            name, row["params"], note=note
-                        ).affine
-                    else:
-                        stored = StoredAffine.from_json(cast("JsonObject", record))
-                    assert stored is not None
-                    done = transforms.set_transforms(job, {name: stored})
-                except Refused as refusal:
-                    out[name] = refusal.payload(section_id=name)
-                    out[name].pop("ids", None)
-                    continue
-                written += done
-                out[name] = {"id": name, "status": "ok"}
-            cleared = self._cleared()
-        reply = WriteResult(written=written, rows=list(out.values()))
-        if cleared:
-            reply.details["deformation_cleared"] = cleared
-        return reply
-
-    def set_deformations(
-        self, rows: Sequence[Mapping[str, Any]], *, expect: Mapping[str, str] | None = None
-    ) -> WriteResult:
-        """Set deformations. A row is ``{"id", "map": native_xy, "note"?,
-        "meta"?}`` (the full map :meth:`Proposals.deformation_from_map` takes) or
-        ``{"id", "deformation": proposal}`` (:meth:`DeformationProposal.row`).
-        Each is stored as the deformation a native fit applies is (one undo
-        step for the call; a later change to the section's placement clears
-        it): it replaces the section's deformation, or, a proposal made on top
-        of it (``deformation_from_map(start="current")``), keeps its steps
-        before its own. Per section: a frozen deformation
-        is ``FROZEN``, a map that cannot be stored ``BAD_ARGUMENT``, one
-        whose transform cannot be used ``PRECONDITION``, one whose
-        inputs differ from *expect* (or whose placement moved since its
-        proposal was made) ``STALE_INPUT``. A map is converted before the
-        job's write lock is taken, so a long tool holds it only to write.
-        The ok rows carry the numbers ``DeformationProposal.summary`` has.
-        Needs ``deformation`` in the tool's ``writes``."""
-
-        def notes(result: WriteResult) -> dict[str, str]:
-            out: dict[str, str] = {}
-            for row in rows:
-                record = self._run.state.resolve(row.get("id"))
-                held = row.get("deformation")
-                text = str(
-                    row.get("note")
-                    or (held.warp.step.get("note") if isinstance(held, DeformationProposal) else "")
-                    or ""
-                )
-                if record is not None and record.id in result.written and text:
-                    out[record.id] = text
-            return out
-
-        return self._logged(["deformation"], lambda: self._set_deformations(rows, expect), notes)
-
-    def _set_deformations(
-        self, rows: Sequence[Mapping[str, Any]], expect: Mapping[str, str] | None
-    ) -> WriteResult:
-        from langslice.tools.changing import warps
-
-        self._require("deformation")
-        job = self._run.job
-        out: dict[str, dict[str, Any]] = {}
-        proposals: list[DeformationProposal] = []
-        for row, name, refusal in self._screened(rows, None, "deformation"):
-            if refusal is not None:
-                out[name] = refusal
-                continue
-            proposal = row.get("deformation")
-            try:
-                if proposal is None:
-                    if "map" not in row:
-                        raise ToolError(
-                            RefusalCode.BAD_ARGUMENT,
-                            "a row is {id, map, note?, meta?} or {id, deformation}",
-                        )
-                    proposal = self._proposals.deformation_from_map(
-                        name, row["map"], note=str(row.get("note") or ""), meta=row.get("meta")
-                    )
-                elif not isinstance(proposal, DeformationProposal) or proposal.id != name:
-                    raise ToolError(
-                        RefusalCode.BAD_ARGUMENT,
-                        "deformation is this section's DeformationProposal (deformation_from_map)",
-                    )
-            except Refused as refusal:
-                out[name] = refusal.payload(section_id=name)
-                continue
-            out[name] = {"id": name}
-            proposals.append(proposal)
+        rows: list[dict[str, Any]] = [{"id": p.id} for p in proposals]
         written: list[str] = []
+        reply = WriteResult(written=written, rows=rows)
         with self.writing():
-            stale = self._stale([proposal.id for proposal in proposals], expect)
-            out.update(stale)
-            done = warps.apply_warps(
-                job, [proposal.warp for proposal in proposals if proposal.id not in stale]
-            )
-            for applied in done.rows:
-                out[applied.id] = _warp_row(applied)
-            written = list(done.written)
-        return WriteResult(written=written, rows=list(out.values()))
+            state = self._run.state
+            open_rows: list[int] = []
+            for at, proposal in enumerate(proposals):
+                if state.by_id(proposal.id) is None:
+                    rows[at] = unknown_sections(state, [proposal.id]).payload(
+                        section_id=proposal.id
+                    )
+                elif is_stale(self._reach, proposal):
+                    rows[at] = stale_refusal().payload(section_id=proposal.id)
+                else:
+                    open_rows.append(at)
+            placed: list[int] = []
+            for at in open_rows:
+                if proposals[at].position_mm is None:
+                    continue
+                frozen = section_refusal(job, proposals[at].id, "position")
+                if frozen is None:
+                    placed.append(at)
+                else:
+                    rows[at] = frozen.payload(section_id=proposals[at].id)
+            if placed or angles is not None:
+                todo = [
+                    {"id": proposals[at].id, "position_mm": proposals[at].position_mm}
+                    for at in placed
+                ]
+                tilt = None if angles is None else {"pitch_deg": angles[0], "yaw_deg": angles[1]}
+                try:
+                    done = positions.position_sections(job, workspace, todo, tilt)
+                except Refused as refusal:
+                    return WriteResult.refused(refusal)
+                moved = dict(done.written)
+                clamped = {name: (asked, used) for name, asked, used in done.clamped}
+                for at in placed:
+                    name = proposals[at].id
+                    rows[at] = {
+                        "id": name,
+                        "status": "ok",
+                        "position_mm": round(float(moved[name]), 4),
+                    }
+                    if name in clamped:
+                        rows[at]["clamped_from_mm"] = round(float(clamped[name][0]), 4)
+                        rows[at]["position_mm"] = round(float(clamped[name][1]), 4)
+                written += [name for name in moved if name not in written]
+                if done.cutting_angles is not None:
+                    reply.details["angles"] = [
+                        done.cutting_angles["pitch"],
+                        done.cutting_angles["yaw"],
+                    ]
+            for at in open_rows:
+                stored = proposals[at].stored.transform
+                if stored is None or "error" in rows[at]:
+                    continue
+                name = proposals[at].id
+                try:
+                    done_ids = transforms.set_transforms(job, {name: stored})
+                except Refused as refusal:
+                    rows[at] = refusal.payload(section_id=name)
+                    rows[at].pop("ids", None)
+                    continue
+                written += [held for held in done_ids if held not in written]
+                rows[at] = {**rows[at], "id": name, "status": "ok"}
+            bent = [
+                at
+                for at in open_rows
+                if proposals[at].stored.warp is not None and "error" not in rows[at]
+            ]
+            applied = warps.apply_warps(job, [_warp_of(proposals[at]) for at in bent])
+            for at, row in zip(bent, applied.rows, strict=True):
+                rows[at] = {**rows[at], **_warp_row(row)} if row.refusal is None else _warp_row(row)
+            written += [name for name in applied.written if name not in written]
+            cleared = self._cleared() if properties != ["deformation"] else []
+        if cleared:
+            reply.details["deformation_cleared"] = cleared
+        return reply
 
-    def mark_damage(
-        self, rows: Sequence[Mapping[str, Any]], *, expect: Mapping[str, str] | None = None
-    ) -> WriteResult:
+    def mark_damage(self, rows: Sequence[Mapping[str, Any]]) -> WriteResult:
         """Mark atlas regions a section has lost (``rows``: ``{"id", "regions",
         "note"?}``; empty regions clear the marks), as ``mark_damage`` does."""
         return self._logged(
             ["damage"],
-            lambda: self._mark_damage(rows, expect),
+            lambda: self._mark_damage(rows),
             lambda result: {
                 str(row.get("id")): str(row.get("note"))
                 for row in rows
@@ -492,20 +368,22 @@ class Writes:
             },
         )
 
-    def _mark_damage(
-        self, rows: Sequence[Mapping[str, Any]], expect: Mapping[str, str] | None
-    ) -> WriteResult:
+    def _mark_damage(self, rows: Sequence[Mapping[str, Any]]) -> WriteResult:
         from langslice.tools.changing import damage
 
         self._require()
         job, workspace = self._run.job, self._run.workspace
         with self.writing():
+            state = self._run.state
             out: list[dict[str, Any]] = []
             written: list[str] = []
-            for row, name, refusal in self._screened(rows, expect):
-                if refusal is not None:
-                    out.append(refusal)
+            for row in rows:
+                record = state.resolve(row.get("id"))
+                if record is None:
+                    ref = str(row.get("id"))
+                    out.append(unknown_sections(state, [ref]).payload(section_id=ref))
                     continue
+                name = record.id
                 try:
                     done = damage.mark_damage(
                         job,
@@ -585,3 +463,10 @@ def _warp_row(applied: WarpApplied) -> Written:
     row: Written = {"id": applied.id, "status": "ok"}
     row.update(to_jsonable(applied.numbers or {}))
     return row
+
+
+def _warp_of(proposal: Proposal) -> MappedWarp:
+    """Return the deformation *proposal* holds."""
+    warp = proposal.stored.warp
+    assert warp is not None
+    return warp

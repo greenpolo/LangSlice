@@ -17,8 +17,9 @@ import pytest
 from scipy.ndimage import map_coordinates
 
 from langslice.core.atlas.load import voxel_plane
-from langslice.core.atlas.planes import AtlasPlanes, plane_axes
+from langslice.core.atlas.planes import AtlasPlanes, PlaneCut, plane_axes
 from langslice.core.atlas.sampling import ANNOTATION
+from langslice.core.fits.deformable.geometry import STORED_KEYS, Placement
 from langslice.core.space import PLANES, Plane, atlas_space_context
 from tests.deformable_synthetic import SyntheticAtlas
 
@@ -228,3 +229,27 @@ def test_torch_reads_what_the_cpu_reads_and_carries_gradients() -> None:
         assert isinstance(whole, np.ndarray)
         assert np.allclose(whole, planes.sample("template"), atol=1e-4, rtol=0)
         assert np.array_equal(planes.sample(ANNOTATION, device="cuda"), planes.sample(ANNOTATION))
+
+
+def test_a_planes_cut_is_stored_and_put_back_on_the_atlas() -> None:
+    held = atlas()
+    cut = PlaneCut("horizontal", *TILTED)
+    assert cut.angles == TILTED[1:]
+    stored = cut.to_dict()
+    assert stored == {"position_mm": 0.21, "plane": "horizontal", "pitch_deg": 7.0, "yaw_deg": -4.0}
+    assert PlaneCut.from_dict(stored) == cut and hash(PlaneCut.from_dict(stored)) == hash(cut)
+    planes = cut.on(held)
+    direct = AtlasPlanes.at(held, "horizontal", *TILTED).sample()
+    assert np.array_equal(planes.sample("template"), direct)
+    assert planes.cuts == [cut]
+    many = AtlasPlanes.at(held, "coronal", [0.12, 0.2], 5.0)
+    assert many.cuts == [PlaneCut("coronal", 0.12, 5.0), PlaneCut("coronal", 0.2, 5.0)]
+    with pytest.raises(ValueError, match="plane"):
+        PlaneCut.from_dict({**stored, "plane": "oblique"})
+    placement = Placement.from_dict(
+        {**stored, "atlas_name": "varied", "atlas_to_section": np.eye(3), "section_mm_per_px": 0.05}
+    )
+    assert placement.cut == cut and placement.to_dict()["pitch_deg"] == 7.0
+    assert set(placement.to_dict()) == set(STORED_KEYS)
+    with pytest.raises(ValueError, match="Unknown placement key"):
+        Placement.from_dict({**placement.to_dict(), "cut": 1})

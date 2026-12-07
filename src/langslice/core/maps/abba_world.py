@@ -198,7 +198,7 @@ def abba_placement(frame: SectionFrame, rotation_x: float, rotation_y: float) ->
     check_atlas(
         str(facts.get("name", "")),
         str(facts.get("orientation", "")),
-        frame.plane,
+        frame.cut.plane,
     )
     to_world = atlas_um_to_world(rotation_x, rotation_y)
     native_to_um = np.asarray(frame.native_to_um, dtype=np.float64) @ SWAP

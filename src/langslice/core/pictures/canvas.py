@@ -28,7 +28,7 @@ from langslice.core.atlas.borders import (
 )
 from langslice.core.atlas.levels import OVERLAY_DEPTH
 from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.atlas.regions import PlaneSides, restrict, sides_for, split_side
+from langslice.core.atlas.regions import PlaneSides, Regions
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.geometry.affine import (
     physical_affine_matrix,
@@ -359,20 +359,18 @@ REGION_CONTEXT_ALPHA = 0.35
 
 def region_polys(
     annotation: np.ndarray,
-    regions: Any,
+    regions: Regions,
     sides: PlaneSides | None = None,
 ) -> list[np.ndarray]:
     """Smoothed outlines of each highlighted region, in atlas-native pixels.
 
-    *regions* is ``[(name, ids)]``; each region is traced as the union of its
-    ids (the region and its descendants), with the same tracer and smoothing
-    as the region outlines. A name with a side (``"CTX:left"``) keeps only
-    that side, *sides* being the plane's
-    (:func:`langslice.core.atlas.regions.sides_for`).
+    Each region is traced as the union of its ids (the region and its
+    descendants), with the same tracer and smoothing as the region outlines.
+    An entry with a side (``"CTX:left"``) keeps only that side, *sides* being
+    the plane's (:meth:`langslice.core.atlas.regions.Regions.sides_on`).
     """
     polys: list[np.ndarray] = []
-    for name, ids in regions:
-        mask = restrict(np.isin(annotation, list(ids)), split_side(name)[1], sides)
+    for mask in regions.masks(annotation, sides):
         if mask.any():
             polys.extend(region_contours(mask.astype(np.int32)).get(1, []))
     return polys
@@ -678,7 +676,7 @@ def physical_layers(
     pivot_in_section: tuple[float, float] | None = None,
     atlas_picture: Image.Image | None = None,
     atlas_name: str = "template",
-    regions: Any = (),
+    regions: Regions | None = None,
     matrix_label: str = "fitted matrix",
     template_lines: bool = False,
     detail: SectionDetail | None = None,
@@ -778,8 +776,7 @@ def physical_layers(
     sides_note = ""
     if regions:
         linear = _as_3x3(section_matrix)[:2, :2]
-        sides = sides_for(
-            [name for name, _ids in regions],
+        sides = regions.sides_on(
             AtlasPlanes.at(atlas, plane, position_mm, pitch_deg, yaw_deg),
             np.linalg.inv(linear) * geometry.atlas_scale,
         )
@@ -891,7 +888,7 @@ def physical_layers(
         elif factor > 1.05:
             text += f" (canvas pixels enlarged x{factor:.1f})"
     if regions:
-        text += "  regions " + ",".join(str(name) for name, _ids in regions) + sides_note
+        text += "  regions " + ",".join(regions.names) + sides_note
     frame = PanelFrame(
         size=(shape[1], shape[0]),
         content_box=(0, 0, shape[1], shape[0]),

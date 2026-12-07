@@ -1,6 +1,6 @@
 """Points of a section and the atlas, both ways, through the section's registration.
 
-What a script's ``job.context.to_atlas_um`` / ``from_atlas_um`` / ``region_at``
+What a script's ``job.section(name).to_atlas_um`` / ``from_atlas_um`` / ``region_at``
 read: a section's points (pixels of the image file as stored, or of its fit
 grid, ``FitFrame.image``) carried to atlas micrometres through the section's
 current registration, its applied deformation included

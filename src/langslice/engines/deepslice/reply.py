@@ -16,14 +16,12 @@ from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 
-from PIL import Image
-
 from langslice.core.geometry.affine import decompose_affine
 from langslice.engines._positioning import clamped_reply, rounded, view_note
 from langslice.engines.deepslice.engine import EngineRun
 from langslice.engines.deepslice.proposal import ProposalRow
 from langslice.engines.deepslice.writes import AnswerPart, PartChoice, Written
-from langslice.plugin_api import Section, ToolResult
+from langslice.plugin_api import Picture, Section, ToolResult
 
 NO_PIXEL_SIZE = "no transform: the job has no pixel size for this section"
 NO_ORDER = "none: order not given"
@@ -157,7 +155,7 @@ class Answer:
         return rounded(pitch, 2), rounded(yaw, 2)
 
 
-def answered(answer: Answer, pictures: list[Image.Image], *, view_sentence: bool) -> ToolResult:
+def answered(answer: Answer, pictures: list[Picture], *, view_sentence: bool) -> ToolResult:
     """Word a call's reply.
 
     Parameters
@@ -278,7 +276,7 @@ def _in_plane(written: Written, row: ProposalRow, view: Section) -> str:
     width, height = view.file_size
     if view.rotation_deg in (90, 270):
         width, height = height, width
-    current = IDENTITY if view.affine is None else view.affine.matrix
+    current = IDENTITY if view.affine is None else view.affine.params
     return in_plane_change(params, current or IDENTITY, width, height)
 
 

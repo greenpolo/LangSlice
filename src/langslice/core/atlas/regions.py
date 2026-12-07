@@ -32,7 +32,7 @@ A sagittal plane lies within one hemisphere: every side is refused there.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable
 from dataclasses import dataclass
 from typing import Any
 
@@ -317,11 +317,3 @@ def structure_acronyms(atlas: Any, ids: Iterable[int]) -> dict[int, str]:
     """Acronym per id (the id itself when the atlas has no record)."""
     table = {sid: str(r.get("acronym", r["id"])) for sid, r in structure_table(atlas).items()}
     return {int(i): table.get(int(i), str(int(i))) for i in ids}
-
-
-def region_pairs(
-    atlas: Any, entries: Sequence[str | int]
-) -> tuple[tuple[str, frozenset[int]], ...]:
-    """``((entry, ids), ...)`` of *entries*: the form the pictures' options
-    hold their highlighted regions in (``ValueError`` as :meth:`Regions.of`)."""
-    return tuple((region.entry, region.ids) for region in Regions.of(atlas, entries).entries)

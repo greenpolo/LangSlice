@@ -33,6 +33,7 @@ from langslice.engines.spomialign.settings import (
 )
 from langslice.plugin_api import (
     FitFrame,
+    Picture,
     RefusalCode,
     Section,
     ToolContext,
@@ -246,11 +247,9 @@ class _Ready:
     sid
         The section's filename.
     frame
-        Its fit frame.
+        Its fit frame, whose digest is its registration when the call began.
     pair
         The pair SPOmiAlign sees.
-    digest
-        Its registration's digest when the call began.
     inputs
         The ``inputs`` block of its reply.
     resolved
@@ -260,7 +259,6 @@ class _Ready:
     sid: str
     frame: FitFrame
     pair: Pair
-    digest: str
     inputs: dict[str, Any]
     resolved: str
 
@@ -347,8 +345,7 @@ def _read_sections(
             mask=held,
             brightness=BRIGHTNESS,
         )
-        digest = ctx.section(view_of.id).digest(deformation=on_grid)
-        ready.append(_Ready(view_of.id, frame, pair, digest, inputs, resolved))
+        ready.append(_Ready(view_of.id, frame, pair, inputs, resolved))
     return rows, ready
 
 
@@ -359,7 +356,7 @@ def _land(
     section: _Ready,
     got: engine.EngineAnswer,
     wait_s: float,
-) -> tuple[dict[str, object], Image.Image | None]:
+) -> tuple[dict[str, object], Picture | None]:
     """Save one section's files, write its registration and give its row and picture."""
     sid, pair, inputs = section.sid, section.pair, section.inputs
     mode = call.mode
@@ -420,18 +417,20 @@ def _land(
         row["mask_note"] = "approximated by dropping matches"
     if mode != engine.WARP:
         to_native = (pair.from_canvas @ engine.homogeneous(matrix) @ pair.to_canvas)[:2]
-        proposal = ctx.proposals.transform_from_matrix(
-            sid, to_native, note=note, images=(call.section_image,)
+        proposal = ctx.section(sid).transform_from(
+            to_native, note=note, images=(call.section_image,), digest=section.frame.digest
         )
-        written = ctx.writes.set_transforms([proposal.row()], expect={sid: section.digest})
+        written = ctx.writes.write([proposal])
         if sid not in written.written:
             return {**written.rows[0], "id": sid}, None
-        row["transform"] = proposal.knobs
+        turned = proposal.transform
+        knobs = {} if turned is None or turned.knobs is None else turned.knobs
+        row["transform"] = {name: value for name, value in knobs.items() if name != "pivot"}
     if warps and residual is not None:
         native = _full_map(section.frame, pair, matrix, residual)
-        warp = ctx.proposals.deformation_from_map(
-            sid,
+        warp = ctx.section(sid).deformation_from(
             native,
+            digest=section.frame.digest if mode == engine.WARP else None,
             note=note,
             meta={"inputs": inputs, "estimated": None},
             start="current" if pair.on_grid else "linear",
@@ -439,16 +438,12 @@ def _land(
             engine_settings=engine_settings,
             engine_version=ENGINE_VERSION,
         )
-        written = ctx.writes.set_deformations(
-            [warp.row()], expect={sid: section.digest} if mode == engine.WARP else None
-        )
+        written = ctx.writes.write([warp])
         if sid not in written.written:
             return {**written.rows[0], "id": sid}, None
         row.update(warp.summary)
     picture = (
-        ctx.pictures.caption(ctx.pictures.overlay_picture(sid), f"{sid}: {note}")
-        if call.view
-        else None
+        ctx.pictures.caption(ctx.section(sid).overlay(), f"{sid}: {note}") if call.view else None
     )
     return row, picture
 
@@ -483,7 +478,7 @@ def run_call(
         return ToolResult({"rows": rows, "settings": call.settings})
     folder = _blocks.call_folder(ctx, call.mode)
     run = _engine(options, call.mode, call.matches, [section.pair for section in ready])
-    pictures: list[Image.Image] = []
+    pictures: list[Picture] = []
     with ctx.writes.writing():
         for section, got in zip(ready, run.answers, strict=True):
             row, picture = _land(ctx, call, folder, section, got, run.gpu_wait_s)

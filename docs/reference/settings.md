@@ -240,8 +240,8 @@ Common freezes:
   whichever way the section is turned or mirrored.
 
 A refused section is not written; the other sections of a per-section call
-still are (`position_sections` and the library's `set_transforms` refuse the
-whole call). Under a frozen `orientation` a fit keeps the section's
+still are (`position_sections` refuses the whole call; the library's `job.write`
+answers a refused proposal in its own row). Under a frozen `orientation` a fit keeps the section's
 handedness: the sign of its transform's determinant stays that of the
 transform it replaces (positive without one). A frozen `affine` is never
 rewritten: `elastix_affine` refuses it by name, and `interactive_transform`

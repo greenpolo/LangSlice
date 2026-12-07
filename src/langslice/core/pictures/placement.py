@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from PIL import Image
 
+from langslice.core.atlas.planes import PlaneCut
 from langslice.core.fits.affine import calibrate
 from langslice.core.fits.deformable.record import DeformableRecord
 from langslice.core.geometry.affine import (
@@ -66,7 +67,6 @@ from langslice.core.sections.renders import (
     rescale_section_matrix,
     shown_section,
 )
-from langslice.core.space import Plane
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
@@ -91,8 +91,8 @@ class CanvasFrame:
     """Everything one physical picture's canvas is drawn from.
 
     The canvas itself is :func:`langslice.core.pictures.canvas.canvas_geometry`
-    of (``section.size``, ``um_per_px``, the atlas, ``position_mm``, ``plane``,
-    ``pitch_deg``, ``yaw_deg``); the section sits on it under ``params`` (the
+    of (``section.size``, ``um_per_px``, the atlas and ``cut``, the plane it is
+    cut at); the section sits on it under ``params`` (the
     knobs about ``pivot`` / ``pivot_in_section``, or a ready 2x3 on
     ``section``'s frame), then ``warp`` (an applied deformation record)
     resamples it; ``deformation`` is the folder (relative to the job folder)
@@ -105,10 +105,7 @@ class CanvasFrame:
     section_id: str
     section: Image.Image
     um_per_px: float
-    position_mm: float
-    plane: Plane
-    pitch_deg: float
-    yaw_deg: float
+    cut: PlaneCut
     params: dict[str, float] | np.ndarray
     pivot: tuple[float, float] | None
     pivot_in_section: tuple[float, float] | None
@@ -248,10 +245,7 @@ def canvas_layers(
         section_id=record.id,
         section=shown,
         um_per_px=shown_um,
-        position_mm=position,
-        plane=state.plane,
-        pitch_deg=record.pitch_deg,
-        yaw_deg=record.yaw_deg,
+        cut=PlaneCut(state.plane, position, record.pitch_deg, record.yaw_deg),
         params=params,
         pivot=pivot if in_section is None else None,
         pivot_in_section=in_section,

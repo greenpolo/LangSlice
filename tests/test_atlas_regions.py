@@ -19,7 +19,6 @@ from langslice.core.atlas.regions import (
     SIDES,
     Regions,
     plane_sides,
-    region_pairs,
     restrict,
     sides_for,
     split_side,
@@ -48,7 +47,6 @@ def test_an_entry_carries_its_descendants_and_its_side() -> None:
     assert regions.whole_ids == frozenset({VS, VL, STR})
     assert regions.roots == frozenset({VS, CTX, STR})
     assert len(regions) == 3 and "ctx:Right" in repr(regions)
-    assert region_pairs(ATLAS, ["VS"]) == (("VS", frozenset({VS, VL})),)
     assert structure_acronyms(ATLAS, [VL, 999]) == {VL: "VL", 999: "999"}
     member = regions.membership(np.array([0, CTX, STR, VL]))
     assert member.tolist() == [

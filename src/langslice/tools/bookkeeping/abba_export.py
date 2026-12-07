@@ -363,7 +363,7 @@ def export_abba(
             skipped=skipped,
         )
     first = framed[0][1]
-    angles = rotations(first.pitch_deg, first.yaw_deg)
+    angles = rotations(first.cut.pitch_deg, first.cut.yaw_deg)
     prepared: list[_Section] = []
     for entry in framed:
         try:

@@ -74,8 +74,8 @@ another `fit` is refused `BAD_ARGUMENT`.
    - `affine_warp`: its `affine+bspline` default.
 
    None rejects outlier pairs: the dropped homography mode was the only one with RANSAC.
-   The linear part is written through `transform_from_matrix`, the full map through
-   `deformation_from_map`, in one undo step: a warp on a section that holds a deformation
+   The linear part is written through `section.transform_from`, the full map through
+   `section.deformation_from`, in one undo step: a warp on a section that holds a deformation
    with `start="current"`, so the section keeps that deformation's steps before its own and
    the record names it as its parent; the call's `settings`, and the engine's own numbers
    (`engine_settings`: the matcher, the mode, the 1152 x 864 working grid and its

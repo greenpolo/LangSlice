@@ -16,7 +16,6 @@ from langslice.core.atlas.borders import (
 )
 from langslice.core.atlas.images import TEMPLATE
 from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.atlas.regions import restrict, sides_for, split_side
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.pixel_frames import Rendered
@@ -138,16 +137,11 @@ def regions_in_plane(
     labels = np.asarray(
         AtlasPlanes.at(ctx.atlas, state.plane, position_mm, pitch, yaw).sample(ANNOTATION)
     )
-    left = sides_for(
-        [name for name, _ids in options.regions],
-        AtlasPlanes.at(ctx.atlas, state.plane, position_mm, pitch, yaw),
-        np.eye(2),
+    sides = options.regions.sides_on(
+        AtlasPlanes.at(ctx.atlas, state.plane, position_mm, pitch, yaw), np.eye(2)
     )
-    return [
-        name
-        for name, ids in options.regions
-        if restrict(np.isin(labels, list(ids)), split_side(name)[1], left).any()
-    ]
+    present = options.regions.masks(labels, sides)
+    return [name for name, mask in zip(options.regions.names, present, strict=True) if mask.any()]
 
 
 def _crop_fraction(whole: Rendered, zoom: tuple[float, ...]) -> Rendered:
@@ -273,10 +267,8 @@ def framed_atlas(
     origin = (box[0], box[1])
     region_lines: list[np.ndarray] = []
     if options.regions:
-        left = sides_for(
-            [name for name, _ids in options.regions],
-            AtlasPlanes.at(ctx.atlas, plane, position_mm, pitch, yaw),
-            np.eye(2),
+        left = options.regions.sides_on(
+            AtlasPlanes.at(ctx.atlas, plane, position_mm, pitch, yaw), np.eye(2)
         )
         region_lines = region_polys(labels, options.regions, left)
     drawn_polys = context + region_lines
@@ -341,7 +333,7 @@ def atlas_caption(
     name = options.atlas_name()
     extra = "" if name == TEMPLATE else f" {name}"
     if options.regions:
-        extra += " regions " + ",".join(name for name, _ids in options.regions)
+        extra += " regions " + ",".join(options.regions.names)
     return f"atlas {position_mm:.2f} mm{shown}{extra}"
 
 

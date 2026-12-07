@@ -20,9 +20,10 @@ from langslice.doors.library.handle import JobHandle, first_sentence, noun_index
 from langslice.doors.library.script_context import ScriptContext
 from langslice.job.settings.tool_table import tools_for
 from langslice.plugins.atlas import Atlas
-from langslice.plugins.fits import Fits
+from langslice.plugins.exchange import Exchange
+from langslice.plugins.picture import Picture
 from langslice.plugins.pictures import Pictures
-from langslice.plugins.proposals import Proposals
+from langslice.plugins.proposal import Proposal
 from langslice.plugins.section import Section
 from langslice.plugins.writes import Writes
 from langslice.tools.catalog import verbs_for
@@ -33,10 +34,11 @@ SCRIPT_CLASSES = (
     ScriptContext,
     Atlas,
     Section,
-    Proposals,
-    Fits,
+    Proposal,
+    Exchange,
     Writes,
     Pictures,
+    Picture,
 )
 NOUN_NAMES = ("sections", "section", "atlas", "pictures", "write")
 TOOL_NAMES = (*tools_for(), *verbs_for())
@@ -105,8 +107,10 @@ def test_help_of_a_job_indexes_the_atlas_a_section_and_the_pictures(images: Path
         shown = repr(section), repr(job.atlas)
     members = {
         Atlas: ("planes", "regions", "find", "volume", "placement_of", "name", "images"),
-        Section: ("frame", "raster", "digest", "to_atlas_um", "plane", "image_names"),
-        Pictures: ("overlay_picture", "sheet", "show", "atlas_um"),
+        Section: ("frame", "raster", "to_atlas_um", "plane", "image_names", "fit", "overlay"),
+        Proposal: ("at", "matrix", "map", "picture", "summary"),
+        Pictures: ("positioning_picture", "sheet", "show", "saved"),
+        Picture: ("atlas_um",),
     }
     listed = noun_index()
     for owner, names in members.items():
@@ -122,11 +126,11 @@ def test_help_of_a_job_indexes_the_atlas_a_section_and_the_pictures(images: Path
 
 def test_no_tool_takes_the_name_of_one_of_the_jobs_things() -> None:
     """Every tool is a method of the job handle, beside ``job.atlas``,
-    ``job.sections``, ``job.section``, ``job.pictures`` and the write a later
-    step adds: a tool of one of those names would hide it."""
+    ``job.sections``, ``job.section``, ``job.pictures`` and ``job.write``: a
+    tool of one of those names would hide it."""
     taken = sorted(set(NOUN_NAMES) & set(TOOL_NAMES))
     assert not taken, f"these tools hide the job's own things: {taken}"
     owned = {name for name in vars(JobHandle) if not name.startswith("_")}
-    assert set(NOUN_NAMES) - {"write"} <= owned
+    assert set(NOUN_NAMES) <= owned
     hidden = sorted(owned & set(TOOL_NAMES))
     assert not hidden, f"these tools hide the handle's own members: {hidden}"

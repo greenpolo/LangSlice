@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from langslice.core.atlas.planes import PlaneCut
 from langslice.core.fits.deformable.geometry import Placement
 
 CTX, STR, TH, HY, VS, VL = 2, 3, 4, 5, 73, 81
@@ -82,10 +83,7 @@ class SyntheticAtlas:
 def placement() -> Placement:
     return Placement(
         atlas_name=SyntheticAtlas.atlas_name,
-        position_mm=0.1,
-        plane="coronal",
-        pitch_deg=0.0,
-        yaw_deg=0.0,
+        cut=PlaneCut("coronal", 0.1),
         atlas_to_section=ATLAS_TO_SECTION,
         section_mm_per_px=SECTION_MM_PER_PX,
     )
