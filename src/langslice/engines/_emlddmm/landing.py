@@ -169,7 +169,7 @@ class _StackLanding:
         """Run the fit, read it per section, save the files, write and report."""
         call = self.call
         result = run_engine(call.request, call.folder)
-        records = self._records(result)
+        records = self.records(result)
         write_files(
             call.stack,
             result,
@@ -181,7 +181,7 @@ class _StackLanding:
         self._sections_csv(rows)
         return self._report(lctx, result, rows, outcome)
 
-    def _records(self, result: engine.FitResult) -> list[_Record]:
+    def records(self, result: engine.FitResult) -> list[_Record]:
         """Read the fit on each section's own plane."""
         call = self.call
         records = []
@@ -219,7 +219,7 @@ class _StackLanding:
             )
         return records
 
-    def _proposal(self, lctx: ToolContext, record: _Record, *, from_current: bool) -> Proposal:
+    def proposal(self, lctx: ToolContext, record: _Record, *, from_current: bool) -> Proposal:
         """Propose the section's cut of the 3-D warp as its deformation.
 
         On top of what the section held when the call began (*from_current*)
@@ -255,7 +255,7 @@ class _StackLanding:
             if routes[rec.id] == "transform"
         }
         proposals = {
-            rec.id: self._proposal(lctx, rec, from_current=True)
+            rec.id: self.proposal(lctx, rec, from_current=True)
             for rec in records
             if routes[rec.id] == "deformation"
         }
@@ -269,7 +269,7 @@ class _StackLanding:
                         outcome.failed[row["id"]] = row
             for rec in records:
                 if routes[rec.id] == "transform" and call.warp and rec.id not in outcome.failed:
-                    proposals[rec.id] = self._proposal(lctx, rec, from_current=False)
+                    proposals[rec.id] = self.proposal(lctx, rec, from_current=False)
             if proposals:
                 done = lctx.writes.write(list(proposals.values()))
                 for row in done.rows:
@@ -423,6 +423,29 @@ class _StackLanding:
             },
             pictures,
         )
+
+
+def stack_proposals(
+    ctx: ToolContext, call: StackCall
+) -> tuple[list[Proposal], list[tuple[str, Refused]]]:
+    """The stack's fit as one deformation proposal per section, not written,
+    each section's cut of the 3-D warp on top of what it held, and each section
+    that gave none with its refusal: what ``langslice.engines.emlddmm`` returns.
+    Run in this process."""
+    landing = _StackLanding(call)
+    result = run_engine(call.request, call.folder)
+    made: list[Proposal] = []
+    failed = list(call.stack.refused)
+    for record in landing.records(result):
+        if call.routes[record.id] == "deformation":
+            made.append(landing.proposal(ctx, record, from_current=True))
+        else:
+            refusal = Refused(
+                RefusalCode.FROZEN,
+                f"{record.id}'s deformation is frozen in this job: emlddmm proposes none for it",
+            )
+            failed.append((record.id, refusal))
+    return made, failed
 
 
 def start_stack(ctx: ToolContext, call: StackCall) -> ToolResult:

@@ -285,8 +285,8 @@ class Stack:
     ----------
     sections
         The sections in order along the slicing axis.
-    left_out
-        The sections that could not enter, with the reason.
+    refused
+        The sections that could not enter, each with its refusal.
     normal, dx, dy
         The stack's cutting direction and its column and row directions.
     origin_um
@@ -321,7 +321,7 @@ class Stack:
     """
 
     sections: list[Placed]
-    left_out: list[dict[str, Any]]
+    refused: list[tuple[str, Refused]]
     normal: Array
     dx: Array
     dy: Array
@@ -341,6 +341,11 @@ class Stack:
     white_slide: bool
     resolved: str
     section_um: float
+
+    @property
+    def left_out(self) -> list[dict[str, Any]]:
+        """Return the sections that could not enter, as a reply names them."""
+        return _left_out(self.refused)
 
     @property
     def rotation(self) -> Array:
@@ -375,12 +380,17 @@ def _memory_gb(n_slots: int, ny: int, nx: int, dtype: str) -> float:
     return megavoxels * MEMORY.gb_per_megavoxel / (2.0 if dtype == "float32" else 1.0)
 
 
+def _left_out(refused: list[tuple[str, Refused]]) -> list[dict[str, Any]]:
+    """The sections that could not enter, as a reply names them."""
+    return [{"id": sid, "why": exc.code, "message": exc.message} for sid, exc in refused]
+
+
 def _gather(
     ctx: ToolContext, options: Options, ask: Ask
-) -> tuple[list[_Section], list[dict[str, Any]]]:
+) -> tuple[list[_Section], list[tuple[str, Refused]]]:
     """Read every section that can enter the stack; a section that cannot (no placement) is left
     out with its reason."""
-    left_out: list[dict[str, Any]] = []
+    refused: list[tuple[str, Refused]] = []
     sections: list[_Section] = []
     for view in [ctx.section(name) for name in ask.names] if ask.names else ctx.sections:
         try:
@@ -392,7 +402,7 @@ def _gather(
         except Refused as exc:
             if exc.code == RefusalCode.BAD_ARGUMENT:
                 raise
-            left_out.append({"id": view.id, "why": exc.code, "message": exc.message})
+            refused.append((view.id, exc))
             continue
         sections.append(section)
     if len(sections) < 2:
@@ -400,9 +410,9 @@ def _gather(
             RefusalCode.PRECONDITION,
             "emlddmm fits a stack: at least two sections with "
             "positions" + (" and transforms" if ask.need_transform else ""),
-            left_out=left_out,
+            left_out=_left_out(refused),
         )
-    return sections, left_out
+    return sections, refused
 
 
 @dataclass(frozen=True)
@@ -552,7 +562,7 @@ def build_stack(ctx: ToolContext, options: Options, ask: Ask) -> Stack:
     """The stack of the placed sections: geometry, slots, memory check, images on the stack grid."""
     if not ask.slot_um > 0:
         raise Refused(RefusalCode.BAD_ARGUMENT, "slot_um is a positive number of micrometres")
-    gathered, left_out = _gather(ctx, options, ask)
+    gathered, refused = _gather(ctx, options, ask)
     axes = _cutting_axes(gathered)
     centres = np.array([s.centre for s in gathered])
     order = np.argsort(centres @ axes.normal)
@@ -579,7 +589,7 @@ def build_stack(ctx: ToolContext, options: Options, ask: Ask) -> Stack:
         placed.append(Placed(section, off, int(k), float((k * spacing - depths[i]) / cos), tissue))
     return Stack(
         sections=placed,
-        left_out=left_out,
+        refused=refused,
         normal=axes.normal,
         dx=axes.dx,
         dy=axes.dy,

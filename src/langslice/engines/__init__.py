@@ -29,10 +29,10 @@ dependency of LangSlice; an engine that fails to import is a failed call
 
 The engines a script calls are functions here, returning proposals over
 several sections and candidate planes without writing
-(:mod:`langslice.engines.fits`): :func:`elastix`, :func:`fireants` and
-:func:`spomialign`.
+(:mod:`langslice.engines.fits`): :func:`elastix`, :func:`fireants`,
+:func:`spomialign`, :func:`stalign`, :func:`emlddmm` and :func:`deepslice`.
 """
 
-from langslice.engines.fits import elastix, fireants, spomialign
+from langslice.engines.fits import deepslice, elastix, emlddmm, fireants, spomialign, stalign
 
-__all__ = ["elastix", "fireants", "spomialign"]
+__all__ = ["deepslice", "elastix", "emlddmm", "fireants", "spomialign", "stalign"]

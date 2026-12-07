@@ -44,6 +44,7 @@ reply.
 from __future__ import annotations
 
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -90,7 +91,7 @@ from langslice.plugin_api import (
 from langslice.plugins.declared import engine_tool
 
 
-def _stack_tool(
+def stack_call(
     ctx: ToolContext,
     options: Options,
     ask: Ask,
@@ -100,7 +101,11 @@ def _stack_tool(
     iterations: int,
     sorting: dict[str, Any],
     view: bool,
-) -> ToolResult:
+    folder: Path | None = None,
+) -> StackCall:
+    """One ``emlddmm_stack`` call, checked and built: the stack, the engine's
+    request and how each section's result lands; its files go in *folder*
+    (None: the tool's own folder in the job)."""
     if fit not in FITS:
         raise Refused(RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}")
     rigid, warp = fit in ("transform", "both"), fit in ("warp", "both")
@@ -156,9 +161,24 @@ def _stack_tool(
         rigid=rigid,
         warp=warp,
         view=view,
-        folder=_blocks.call_folder(ctx, "stack"),
+        folder=_blocks.call_folder(ctx, "stack") if folder is None else folder,
         note=f"emlddmm stack fit, atlas {stack.resolved}, {len(stack.sections)} sections",
     )
+    return call
+
+
+def _stack_tool(
+    ctx: ToolContext,
+    options: Options,
+    ask: Ask,
+    kernel_um: float,
+    fit: str,
+    warp_freedom: float,
+    iterations: int,
+    sorting: dict[str, Any],
+    view: bool,
+) -> ToolResult:
+    call = stack_call(ctx, options, ask, kernel_um, fit, warp_freedom, iterations, sorting, view)
     return start_stack(ctx, call)
 
 

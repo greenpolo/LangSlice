@@ -33,6 +33,7 @@ index, so the interval it is given is NEGATIVE; the tool passes
 
 from __future__ import annotations
 
+import tempfile
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -42,7 +43,9 @@ from langslice.engines._deepslice import engine, reply, writes
 from langslice.engines._deepslice.engine import EngineRequest
 from langslice.engines._deepslice.network import ENGINE
 from langslice.engines._deepslice.proposal import (
+    Plane,
     ProposalRow,
+    in_plane_params,
     proposal_rows,
     voted_angles,
 )
@@ -63,6 +66,7 @@ from langslice.engines._positioning import (
 from langslice.engines._weights import weights_folder
 from langslice.plugin_api import (
     Picture,
+    Proposal,
     RefusalCode,
     Refused,
     Section,
@@ -298,28 +302,10 @@ def place(context: ToolContext, options: Options, arguments: Arguments) -> ToolR
     choice = _asked(context, views, run_ids, arguments.write)
     bad = _bad_sections(context, run_ids, arguments.bad_sections)
     interval = _job_interval(context)
-    signed = None
-    if ordered and interval:
-        signed = -interval
-
-    weights = engine.fetched_weights(options.weights_folder)
+    signed = -interval if ordered and interval else None
     folder = call_folder(context, "place")
-    images = tuple((section, _write_png(context, section, folder, options)) for section in run_ids)
-    request = EngineRequest(
-        images=images,
-        order=tuple(ordered),
-        bad_sections=tuple(bad),
-        interval_um=signed,
-        ensemble=options.ensemble,
-        weights=weights,
-        out_folder=folder / "engine",
-    )
-    run = engine.run_deepslice(request)
-    engine.save_run(request, run, folder / "out.json")
-
-    rows = proposal_rows(context, run)
-    rows.sort(key=_proposed_order)
-    stack = voted_angles(rows)
+    ran = _ran(context, options, run_ids, ordered, bad, signed, folder)
+    run, rows, stack = ran.run, ran.rows, ran.stack
     if choice.writes:
         written = writes.write(context, run, rows, stack, choice)
     else:
@@ -343,6 +329,97 @@ def place(context: ToolContext, options: Options, arguments: Arguments) -> ToolR
     reply.save_record(answer, settings, folder)
     pictures = _pictures(context, answer, view=arguments.view)
     return reply.answered(answer, pictures, view_sentence=not arguments.view)
+
+
+@dataclass(frozen=True)
+class _Ran:
+    """Hold one DeepSlice run, its rows in proposed order and its voted angles."""
+
+    run: engine.EngineRun
+    rows: list[ProposalRow]
+    stack: tuple[float, float] | None
+
+
+def _ran(
+    context: ToolContext,
+    options: Options,
+    run_ids: list[str],
+    ordered: list[str],
+    bad: Mapping[str, str],
+    signed: float | None,
+    folder: Path,
+) -> _Ran:
+    """Run DeepSlice on *run_ids*, its images and files under *folder*."""
+    weights = engine.fetched_weights(options.weights_folder)
+    images = tuple((section, _write_png(context, section, folder, options)) for section in run_ids)
+    request = EngineRequest(
+        images=images,
+        order=tuple(ordered),
+        bad_sections=tuple(bad),
+        interval_um=signed,
+        ensemble=options.ensemble,
+        weights=weights,
+        out_folder=folder / "engine",
+    )
+    run = engine.run_deepslice(request)
+    engine.save_run(request, run, folder / "out.json")
+    rows = proposal_rows(context, run)
+    rows.sort(key=_proposed_order)
+    return _Ran(run, rows, voted_angles(rows))
+
+
+def proposals(
+    context: ToolContext,
+    options: Options,
+    sections: list[str],
+    order: list[str],
+    bad_sections: list[str] | None,
+) -> tuple[list[Proposal], list[tuple[str, Refused]]]:
+    """DeepSlice's answer for *sections* as proposals not written, and each
+    section it placed nowhere with its refusal: what
+    ``langslice.engines.deepslice`` returns. Each proposal holds at
+    DeepSlice's plane (``at_position_mm``, and the stack's voted angles as
+    ``at_angles``): its in-plane transform read there, or, where the section's
+    affine is frozen or has no pixel size, its position alone. One run over
+    the sections, in this process, its files in a folder deleted after."""
+    arguments = Arguments(
+        sections=list(sections), order=list(order), bad_sections=bad_sections, write=[], view=False
+    )
+    run_ids, ordered = _run_and_order(context, arguments)
+    bad = _bad_sections(context, run_ids, bad_sections)
+    interval = _job_interval(context)
+    signed = -interval if ordered and interval else None
+    with tempfile.TemporaryDirectory(prefix="langslice-deepslice-") as folder:
+        ran = _ran(context, options, run_ids, ordered, bad, signed, Path(folder))
+        planes: dict[str, Plane] = {
+            row.id: (row.final.position_mm, ran.stack or context.section(row.id).angles)
+            for row in ran.rows
+            if row.final is not None and row.refused is None
+        }
+        params = in_plane_params(context, ran.run, planes)
+    made: list[Proposal] = []
+    failed: list[tuple[str, Refused]] = []
+    for row in ran.rows:
+        plane = planes.get(row.id)
+        if plane is None:
+            failed.append(
+                (
+                    row.id,
+                    Refused(
+                        RefusalCode.FIT_FAILED,
+                        f"DeepSlice placed {row.id} nowhere: {row.refused or 'no plane'}",
+                    ),
+                )
+            )
+            continue
+        here = context.section(row.id)
+        numbers = params.get(row.id)
+        if numbers is not None and "affine" not in here.frozen:
+            proposal = here.transform_from(params=numbers, note=writes.TRANSFORM_NOTE)
+        else:
+            proposal = here.placed_at(plane[0])
+        made.append(proposal.at(position_mm=plane[0], angles=plane[1]))
+    return made, failed
 
 
 def _proposed_order(row: ProposalRow) -> tuple[bool, float, str]:
