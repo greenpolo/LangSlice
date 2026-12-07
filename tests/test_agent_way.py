@@ -112,7 +112,11 @@ def test_the_python_tool_keeps_variables_and_returns_what_the_code_drew() -> Non
             drawn = anyio.run(
                 server.call_tool,
                 "python",
-                {"code": "job.look(mode='section', sections=['s0.png'])\nshow(n * [[0.5] * 20])"},
+                {
+                    "code": "import numpy as np\n"
+                    "job.look(mode='section', sections=['s0.png'])\n"
+                    "job.pictures.show(np.full((n, 20), 128, np.uint8))"
+                },
             )
             assert _images(drawn) == 2
             failed = anyio.run(server.call_tool, "python", {"code": "1 / 0"})
