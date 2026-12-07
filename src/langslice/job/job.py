@@ -237,6 +237,7 @@ class Job:
             self.views,
             acting=self.acting,
             workspace=lambda: self.workspace,
+            records=self.layout.work_dir if persist else None,
         )
         self._deformations: deformation.RecordStore | None = None
         self._acting = threading.local()
@@ -678,7 +679,9 @@ class Job:
             return None
         works = list({work.id: work for work in busy.values()}.values())
         running = "; ".join(
-            f"{work.kind} is running on {', '.join(work.sections)} (work {work.id})"
+            f"{work.kind} is running on {', '.join(work.sections)} (work {work.id}"
+            + (f" in process {work.pid}" if work.pid != os.getpid() else "")
+            + ")"
             for work in works
         )
         return Refused(
