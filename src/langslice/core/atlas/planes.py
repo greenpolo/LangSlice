@@ -757,16 +757,20 @@ class AtlasPlanes:
         areas = []
         for placement in self._placements():
             basis = self._basis(*placement)
-            index = self._index_plane(basis, placement)
-            left = self._left_of(self._grid_coords(basis)) if any(regions.sides) else None
-            row = np.empty(len(regions.sides), dtype=np.float64)
-            for column, side in enumerate(regions.sides):
-                held = (
-                    index
-                    if left is None or side is None
-                    else index[left if side == LEFT else ~left]
+            index = np.asarray(self._index_plane(basis, placement))
+            counts: dict[str | None, np.ndarray] = {
+                None: np.bincount(index.ravel(), minlength=len(ids))
+            }
+            if any(regions.sides):
+                left = self._left_of(self._grid_coords(basis))
+                counts[LEFT] = np.bincount(index[left], minlength=len(ids))
+                counts[RIGHT] = counts[None] - counts[LEFT]
+            areas.append(
+                np.array(
+                    [
+                        float(counts[side] @ member[:, column]) * pixel_mm2
+                        for column, side in enumerate(regions.sides)
+                    ]
                 )
-                counts = np.bincount(np.asarray(held).ravel(), minlength=len(ids))
-                row[column] = float(counts @ member[:, column]) * pixel_mm2
-            areas.append(row)
+            )
         return self._batched(areas)
