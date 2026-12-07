@@ -274,6 +274,21 @@ a transform that is not affine is `BAD_ARGUMENT`. For Elastix, `transformix
 
 ### Points, regions and atlas planes
 
+`section.map_points(xy, src=, dst=, proposal=None)` is the one route
+between a section's coordinate frames and the atlas. A frame is one of
+`langslice.core.geometry.frames.Frame` (or its name): `file` (the image file's
+pixels as stored), `working` (the working copy, unoriented), `oriented` (the
+working copy turned and flipped as the section is), `fit` (the fit grid every
+fit uses), `native` (the section's native atlas plane) and `atlas_um` (atlas
+micrometres, the atlas's axis order); a `SectionRaster` stands for its own
+pixels. `xy` is `(..., 2)` pixels, or `(..., 3)` micrometres for `atlas_um`.
+Between the section and the atlas the points go through the section's
+registration, its deformation included, or through `proposal` (at its
+candidate plane when it has one); points off the atlas volume are NaN. From
+the atlas back to the section, a proposal holding a deformation is refused
+(`PRECONDITION`); the section's own registration is inverted, deformation and
+all.
+
 `job.section(id).to_atlas_um(xy, grid="file")` takes `(N, 2)` `[x, y]` pixels of the
 image file (`grid="fit"`: of the fit grid) to `(N, 3)` atlas micrometres
 through the section's current registration, its deformation included (NaN
