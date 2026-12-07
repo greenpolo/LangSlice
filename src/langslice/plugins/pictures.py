@@ -1,27 +1,28 @@
-"""The pictures of a plugin context (``ctx.pictures``): what ``look`` draws, with a
-proposal drawn, several pictures on one sheet, and a script's pictures saved.
+"""The pictures of a plugin context (``ctx.pictures``, ``job.pictures``): what ``look``
+draws with a proposal applied, several pictures on one sheet, and a script's
+pictures saved.
 
-:class:`Pictures` draws a section's overlay and the positioning
-picture as they stand or with a proposal not yet written, captions a
-picture for the agent, tiles pictures into one sheet (:meth:`Pictures.sheet`)
-and, for a script, saves pictures as numbered pictures of the job
-(:meth:`Pictures.show`). A tool's pictures are saved when it returns them;
-nothing here writes the registration.
+:func:`overlay_picture` draws a section's overlay as it stands or with a
+proposal not yet written (``Section.overlay``). :class:`Pictures` draws the
+positioning picture the same way, captions a picture for the agent, tiles
+pictures into one sheet (:meth:`Pictures.sheet`) and, for a script, saves
+pictures as numbered pictures of the job (:meth:`Pictures.show`). A tool's
+pictures are saved when it returns them; nothing here writes the registration.
 """
 
 from __future__ import annotations
 
 import copy
 import weakref
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from PIL import Image
 
-from langslice.core.jsonable import JsonObject, to_jsonable
+from langslice.core.jsonable import to_jsonable
 from langslice.core.pictures.drawn import (
     PictureNote,
     collecting,
@@ -32,13 +33,11 @@ from langslice.core.pictures.drawn import (
 )
 from langslice.core.plugins import SCRIPT_CALLER, ToolError
 from langslice.core.refusal import RefusalCode
-from langslice.core.stack.affine import StoredAffine
-from langslice.plugins.caller import Call
-from langslice.plugins.proposals import DeformationProposal, Proposals, TransformProposal
-from langslice.plugins.section import Records
 
 if TYPE_CHECKING:
-    from langslice.tools.run import Run
+    from langslice.plugins.proposal import Proposal
+    from langslice.plugins.section import Reach
+    from langslice.tools.changing.warps import MappedWarp
 
 PROPOSAL_CAPTION = "proposal: {what} drawn as proposed, NOT written"
 NOT_WRITTEN = "NOT written"
@@ -58,7 +57,7 @@ class SavedPicture:
     image: Image.Image
 
 
-class _Notes:
+class DrawnNotes:
     """What each picture drawn outside a tool call shows, kept by the
     picture's identity (a PIL image compares by its pixels and cannot key a
     mapping) until the picture is dropped."""
@@ -109,185 +108,160 @@ def _no_registration(image: Image.Image) -> None:
         held.extra = {**held.extra, "registrations": {}}
 
 
+def kept(
+    drawn: DrawnNotes,
+    draw: Callable[[], list[Image.Image]],
+    *,
+    proposal: str = "",
+    framed: bool = True,
+) -> list[Image.Image]:
+    """The pictures *draw* makes, with what each shows.
+
+    Inside a tool call the call's own block collects that
+    (:func:`langslice.core.pictures.drawn.collecting`) and the tool door
+    saves the pictures the tool returns. A script is in no tool call: what
+    each picture shows is collected here and kept in *drawn* with the picture,
+    so :meth:`Pictures.show` saves it as the tool door would. A picture of a
+    *proposal* (what it proposes, in words) is marked as showing no
+    registration the section holds; *framed* False drops its frame, for a
+    proposal whose record is not in the job."""
+    if is_collecting():
+        return draw()
+    with collecting() as notes:
+        images = draw()
+    for image in images:
+        held = note_for(image, notes) or PictureNote()
+        if proposal:
+            held.extra = {**held.extra, "registrations": {}}
+            held.recipe = {"renderer": SNAPSHOT_RENDERER, "args": {}, "proposal": proposal}
+        if not framed:
+            held.frame = held.panel = None
+        drawn.put(image, held)
+    return images
+
+
+def overlay_picture(
+    reach: Reach, section: str, proposal: Proposal | None, resolution: int | None
+) -> Image.Image:
+    """The overlay ``look`` draws of *section*, as it stands or with
+    *proposal* applied and not written (``Section.overlay``)."""
+    warped = proposal is not None and proposal.deformation is not None
+    what = ""
+    if proposal is not None:
+        parts = {
+            "transform": proposal.transform,
+            "position_mm": proposal.plane_mm,
+            "angles": proposal.at_angles,
+        }
+        named = [name for name, value in parts.items() if value is not None]
+        what = "deformation" if warped else ", ".join(named) or "nothing"
+    return kept(
+        reach.drawn,
+        lambda: [_overlay(reach, section, proposal, resolution)],
+        proposal=what,
+        framed=not warped,
+    )[0]
+
+
+def _overlay(
+    reach: Reach, section: str, proposal: Proposal | None, resolution: int | None
+) -> Image.Image:
+    from langslice.core.pictures import look as looks
+
+    record = reach.records.get(section)
+    state = reach.run.state
+    store = reach.run.job.deformations
+    if proposal is not None:
+        if proposal.id != record.id:
+            raise ToolError(
+                RefusalCode.BAD_ARGUMENT, f"the proposal is {proposal.id}'s, not {record.id}'s"
+            )
+        state = copy.deepcopy(state)
+        held = state.by_id(record.id)
+        assert held is not None
+        if proposal.deformation is not None:
+            store = _proposal_store(reach, proposal.deformation)
+            held.deformation = proposal.reference()
+        else:
+            if proposal.transform is not None:
+                held.transform = proposal.transform
+            if proposal.plane_mm is not None:
+                held.position_mm = float(proposal.plane_mm)
+            if proposal.at_angles is not None:
+                held.angles = proposal.at_angles
+            held.deformation = None
+        record = held
+    edge = int(resolution) if resolution else None
+    request = looks.LookRequest(mode="overlay", sections=(record.id,), long_edge=edge)
+    drawn = looks.look(reach.run.workspace, state, request, store=store)
+    if proposal is not None:
+        _no_registration(drawn[0].image)
+    return drawn[0].image
+
+
+def _proposal_store(reach: Reach, warp: MappedWarp) -> Any:
+    """A record store that holds *warp*'s record (in memory only) and reads
+    every other from the job's."""
+    from langslice.core.fits.deformation import RecordStore
+
+    held = reach.run.job.deformations
+    store = RecordStore(root=held.root, folder_of=held.folder_of)
+    store.put(warp.key, warp.record)
+    return store
+
+
 class Pictures:
-    """Draw a section's pictures, with a proposal or as they stand:
-    ``ctx.pictures``.
+    """The job's pictures: the positioning picture, captions, several pictures
+    on one sheet, a script's pictures saved (``job.pictures``, ``ctx.pictures``).
 
     Parameters
     ----------
-    run
-        The run the call belongs to: its job, workspace and spec.
-    call
-        The call: who it works for and its id.
-    records
-        How a section is found by filename.
-    proposals
-        The context's proposals, which a map or numbers are turned into.
+    reach
+        How the context reaches its job: the run, the records, the call and
+        what the pictures drawn outside a tool call show.
     """
 
-    def __init__(self, run: Run, call: Call, records: Records, proposals: Proposals) -> None:
-        self._run = run
-        self._call = call
-        self._records = records
-        self._proposals = proposals
-        self._drawn = _Notes()
-
-    def _kept(
-        self,
-        draw: Callable[[], list[Image.Image]],
-        *,
-        proposal: str = "",
-        framed: bool = True,
-    ) -> list[Image.Image]:
-        """The pictures *draw* makes, with what each shows.
-
-        Inside a tool call the call's own block collects that
-        (:func:`langslice.core.pictures.drawn.collecting`) and the tool door
-        saves the pictures the tool returns. A script is in no tool call: what
-        each picture shows is collected here and kept with the picture, so
-        :meth:`show` saves it as the tool door would. A picture of a
-        *proposal* (what it proposes, in words) is marked as showing no
-        registration the section holds; *framed* False drops its frame, for a
-        proposal whose record is not in the job."""
-        if is_collecting():
-            return draw()
-        with collecting() as notes:
-            images = draw()
-        for image in images:
-            held = note_for(image, notes) or PictureNote()
-            if proposal:
-                held.extra = {**held.extra, "registrations": {}}
-                held.recipe = {"renderer": SNAPSHOT_RENDERER, "args": {}, "proposal": proposal}
-            if not framed:
-                held.frame = held.panel = None
-            self._drawn.put(image, held)
-        return images
-
-    def overlay_picture(
-        self,
-        section: object,
-        *,
-        proposal: Mapping[str, Any] | None = None,
-        resolution: int | None = None,
-    ) -> Image.Image:
-        """The overlay ``look`` draws of the section (borders on the section,
-        captioned), as it stands, or with a *proposal* not yet written:
-        ``{"transform": record or params, "position_mm": mm, "angles":
-        (pitch, yaw)}``, any of them, or ``{"deformation": proposal or map}``
-        alone (a :class:`DeformationProposal`, or the map
-        ``ctx.proposals.deformation_from_map`` takes), drawn on the section's current
-        placement. Nothing is saved or written here: a tool returns the
-        picture, a script saves it with :meth:`show` (which says in a caption
-        band that a proposal is not written) or tiles several candidates with
-        :meth:`sheet` first."""
-        warped = (
-            bool(proposal) and cast("Mapping[str, Any]", proposal).get("deformation") is not None
-        )
-        what = ""
-        if proposal:
-            what = (
-                "deformation"
-                if warped
-                else ", ".join(
-                    key
-                    for key in ("transform", "position_mm", "angles")
-                    if proposal.get(key) is not None
-                )
-                or "nothing"
-            )
-        return self._kept(
-            lambda: [self._overlay(section, proposal, resolution)],
-            proposal=what,
-            framed=not warped,
-        )[0]
-
-    def _overlay(
-        self, section: object, proposal: Mapping[str, Any] | None, resolution: int | None
-    ) -> Image.Image:
-        from langslice.core.pictures import look as looks
-
-        record = self._records.get(section)
-        state = self._run.state
-        store = self._run.job.deformations
-        if proposal and proposal.get("deformation") is not None:
-            if set(proposal) - {"deformation"}:
-                raise ToolError(
-                    RefusalCode.BAD_ARGUMENT,
-                    "a deformation proposal is drawn on the "
-                    "section's current placement: give it alone",
-                )
-            warped = proposal["deformation"]
-            if not isinstance(warped, DeformationProposal):
-                warped = self._proposals.deformation_from_map(record.id, warped)
-            elif warped.id != record.id:
-                raise ToolError(
-                    RefusalCode.BAD_ARGUMENT, f"the proposal is {warped.id}'s, not {record.id}'s"
-                )
-            store = self._proposal_store(warped)
-            state = copy.deepcopy(state)
-            held = state.by_id(record.id)
-            assert held is not None
-            held.deformation = warped.reference()
-            record = held
-        elif proposal:
-            state = copy.deepcopy(state)
-            held = state.by_id(record.id)
-            assert held is not None
-            transform = proposal.get("transform")
-            if isinstance(transform, TransformProposal):
-                transform = transform.record
-            elif transform is not None and not isinstance(transform, Mapping):
-                transform = self._proposals.transform_from_params(record.id, transform).affine
-            if isinstance(transform, StoredAffine):
-                held.transform = transform
-                held.deformation = None
-            elif transform is not None:
-                held.transform = StoredAffine.from_json(cast("JsonObject", transform))
-                held.deformation = None
-            if proposal.get("position_mm") is not None:
-                held.position_mm = float(proposal["position_mm"])
-                held.deformation = None
-            if proposal.get("angles") is not None:
-                angles = cast("Sequence[float]", proposal["angles"])
-                held.angles = (float(angles[0]), float(angles[1]))
-                held.deformation = None
-            record = held
-        edge = int(resolution) if resolution else None
-        request = looks.LookRequest(mode="overlay", sections=(record.id,), long_edge=edge)
-        drawn = looks.look(self._run.workspace, state, request, store=store)
-        if proposal:
-            _no_registration(drawn[0].image)
-        return drawn[0].image
+    def __init__(self, reach: Reach) -> None:
+        self._reach = reach
+        self._run = reach.run
+        self._call = reach.call
+        self._records = reach.records
+        self._drawn = reach.drawn
 
     def positioning_picture(
         self,
         ids: Sequence[object],
         *,
-        proposal: Mapping[object, Mapping[str, Any]] | None = None,
+        proposals: Sequence[Proposal] = (),
+        angles: Sequence[float] | None = None,
         resolution: int | None = None,
         part: int | None = None,
     ) -> list[Image.Image]:
         """The positioning picture ``position_sections`` shows (``look`` mode
         ``positioning``: the sections in order beside the atlas planes at
-        their positions, captioned), as it stands, or with a *proposal* not
-        yet written: ``{section: {"position_mm": mm, "angles": (pitch,
-        yaw)}}``, either key, for any of the sections. A proposed picture has
-        a last caption band saying it is not written. A long stack is several
-        pictures (parts of the stack): all are returned, in order, or with
-        *part* (0-based) only that one. Sections without a position are left
-        out of the atlas column as in ``look``. *resolution* is the long edge
-        of each section's tile (None: the job's level). Nothing is saved or
-        written here: a tool returns the pictures, a script saves them with
-        :meth:`show`."""
-        return self._kept(
-            lambda: self._positioning(ids, proposal, resolution, part),
-            proposal="positions and angles" if proposal else "",
+        their positions, captioned), as it stands, or as proposed and not
+        written: with *proposals* each section at the position its proposal
+        gives (its candidate plane's, ``Proposal.at``, else the one it
+        proposes), and with *angles* ``(pitch_deg, yaw_deg)`` the whole stack
+        at those cutting angles. A proposed picture has a last caption band
+        saying it is not written. A long stack is several pictures (parts of
+        the stack): all are returned, in order, or with *part* (0-based) only
+        that one. Sections without a position are left out of the atlas column
+        as in ``look``. *resolution* is the long edge of each section's tile
+        (None: the job's level). Nothing is saved or written here: a tool
+        returns the pictures, a script saves them with :meth:`show`."""
+        proposed = bool(proposals) or angles is not None
+        return kept(
+            self._drawn,
+            lambda: self._positioning(ids, proposals, angles, resolution, part),
+            proposal="positions and angles" if proposed else "",
         )
 
     def _positioning(
         self,
         ids: Sequence[object],
-        proposal: Mapping[object, Mapping[str, Any]] | None,
+        proposals: Sequence[Proposal],
+        angles: Sequence[float] | None,
         resolution: int | None,
         part: int | None,
     ) -> list[Image.Image]:
@@ -296,23 +270,20 @@ class Pictures:
 
         names = [self._records.get(ref).id for ref in ids]
         state = self._run.state
-        if proposal:
+        proposed = bool(proposals) or angles is not None
+        if proposed:
             state = copy.deepcopy(state)
-            for ref, change in proposal.items():
-                held = state.by_id(self._records.get(ref).id)
-                assert held is not None
-                unknown = set(change) - {"position_mm", "angles"}
-                if unknown:
-                    raise ToolError(
-                        RefusalCode.BAD_ARGUMENT,
-                        "a positioning proposal gives position_mm and/or "
-                        f"angles per section; got {sorted(unknown)}",
-                    )
-                if change.get("position_mm") is not None:
-                    held.position_mm = float(change["position_mm"])
-                if change.get("angles") is not None:
-                    angles = cast("Sequence[float]", change["angles"])
+            if angles is not None:
+                for held in state.slices:
                     held.angles = (float(angles[0]), float(angles[1]))
+                    held.deformation = None
+            for proposal in proposals:
+                held = state.by_id(self._records.get(proposal.id).id)
+                assert held is not None
+                if proposal.plane_mm is not None:
+                    held.position_mm = float(proposal.plane_mm)
+                if proposal.at_angles is not None:
+                    held.angles = proposal.at_angles
                 held.deformation = None
         records = [state.by_id(name) for name in names]
         positions = distinct_positions([r.position_mm for r in records if r is not None])
@@ -326,7 +297,7 @@ class Pictures:
         )
         drawn = looks.look(self._run.workspace, state, request, store=self._run.job.deformations)
         images = [picture.image for picture in drawn]
-        if proposal:
+        if proposed:
             for image in images:
                 _no_registration(image)
             images = [
@@ -335,24 +306,14 @@ class Pictures:
             ]
         return images
 
-    def _proposal_store(self, proposal: DeformationProposal) -> Any:
-        """A record store that holds *proposal*'s record (in memory only) and
-        reads every other from the job's."""
-        from langslice.core.fits.deformation import RecordStore
-
-        held = self._run.job.deformations
-        store = RecordStore(root=held.root, folder_of=held.folder_of)
-        store.put(proposal.key, proposal.warp.record)
-        return store
-
     def caption(
         self, image: Image.Image, text: str, *, sections: Sequence[object] = ()
     ) -> Image.Image:
         """*image* with *text* in a caption band below it (pictures reach a
         model as bare attachments: what they show is said in the picture, and in the
         caption its entry in the reply's ``pictures`` carries). The captioned
-        picture shows the sections *image* was drawn of (an
-        :meth:`overlay_picture`'s section), or *sections* (filenames) for a
+        picture shows the sections *image* was drawn of (a
+        ``section.overlay``'s section), or *sections* (filenames) for a
         picture of the caller's own: its saved index line names them and the
         registration each is drawn under, which ``restore_registration``'s
         list reads."""
@@ -411,7 +372,7 @@ class Pictures:
         header with its label: one picture to look at for a section against
         candidate planes, the atlas at several depths, or a stack at a glance.
 
-        *tiles* are pictures (:meth:`overlay_picture`'s, PIL images),
+        *tiles* are pictures (``section.overlay``'s, PIL images),
         :class:`SavedPicture` objects, or arrays (``uint8`` gray or RGB as they
         are, a mask white on black, other numbers stretched); at most
         :data:`langslice.core.pictures.sheet.MAX_TILES`. *labels* names them
@@ -508,7 +469,7 @@ class Pictures:
         :class:`SavedPicture` whose ``path`` opens it and whose ``number``
         ``zoom`` takes.
 
-        A picture this part drew (:meth:`overlay_picture`,
+        A picture drawn here (``section.overlay``,
         :meth:`positioning_picture`, :meth:`sheet`, :meth:`caption`) is saved
         with what it shows, as ``look`` saves its own: its sections, its
         layers and frame for a placement picture, and for a proposal no

@@ -11,7 +11,7 @@ its row of the tool table (``langslice.plugins.declared``).
 
 Each call puts the section on SPOmiAlign's canvas, runs the engine on (atlas
 image, section), and maps the answer back: the linear part through
-``transform_from_matrix``, the full map through ``deformation_from_map``.
+``Section.transform_from``, the full map through ``Section.deformation_from``.
 Canvas: for rigid, affine and affine_warp the atlas plane's grid, upsampled
 to about :data:`CANVAS_EDGE` px, with the section resampled onto it through
 its current transform (as the published user's hand-picked plate and

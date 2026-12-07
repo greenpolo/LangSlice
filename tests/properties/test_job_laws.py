@@ -119,9 +119,7 @@ def test_an_identity_deformation_moves_no_point(turn: dict[str, Any]) -> None:
         cols, rows = np.meshgrid(np.arange(width, dtype=float), np.arange(height, dtype=float))
         points = np.stack([cols, rows, np.ones_like(cols)], axis=-1)
         still = (points @ np.linalg.inv(placed).T)[..., :2].astype(np.float32)
-        written = job.context.writes.set_deformations(
-            [{"id": section, "map": still, "note": "identity"}]
-        )
+        written = job.write([job.section(section).deformation_from(still, note="identity")])
         assert section in written.written, written
         after = np.asarray(job.section_maps(section).coords, dtype=float)
     both = np.isfinite(before) & np.isfinite(after)

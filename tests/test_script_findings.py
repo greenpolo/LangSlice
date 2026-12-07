@@ -21,7 +21,7 @@ from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import PlaneSides, Region, Regions
 from langslice.core.stack.part import Shape
 from langslice.plugins.pictures import SavedPicture
-from langslice.plugins.proposals import TransformProposal
+from langslice.plugins.proposal import Proposal
 from langslice.plugins.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
 from langslice.tools.descriptions.door_text import opening_for_mcp
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
@@ -94,7 +94,7 @@ def test_every_object_a_script_gets_back_documents_its_fields() -> None:
             Region,
             PlaneSides,
             SavedPicture,
-            TransformProposal,
+            Proposal,
         )
         for field in dataclasses.fields(cls)
         if not field.name.startswith("_") and field.name not in (inspect.getdoc(cls) or "")
@@ -134,8 +134,8 @@ def test_a_script_sees_a_section_under_an_earlier_deformed_registration(images: 
         raster = context.section(section).raster()
         assert raster.um_per_px is not None
         frame = context.section(section).frame()
-        warped = context.writes.set_deformations(
-            [{"id": section, "map": identity_map(frame), "note": "identity"}]
+        warped = job.write(
+            [job.section(section).deformation_from(identity_map(frame), note="identity")]
         )
         assert section in warped.written, warped
         held = job.status()["rows"][0]["registration"]
@@ -210,12 +210,11 @@ def test_an_affine_fit_at_a_candidate_plane_writes_nothing(images: Path) -> None
         section = next(iter(POSITIONS))
         before = job.status()["rows"]
         candidate = POSITIONS[section] + 0.05
-        proposal = job.context.fits.fit_elastix(section, position_mm=candidate)
-        picture = job.context.pictures.overlay_picture(
-            section, proposal={"transform": proposal.record, "position_mm": candidate}
-        )
+        proposal = job.section(section).fit("elastix_affine", position_mm=candidate)
+        picture = proposal.picture()
         after = job.status()["rows"]
-    assert proposal.record["fit"]["position_mm"] == candidate
+    assert proposal.transform is not None and proposal.at_position_mm == candidate
+    assert proposal.transform.to_json()["fit"]["position_mm"] == candidate
     assert picture.width > 0
     assert before == after
 

@@ -27,7 +27,7 @@ from langslice.job.settings.tools_on import ToolsOn
 from langslice.plugins.atlas import Atlas
 from langslice.plugins.context import ToolContext
 from langslice.plugins.pictures import SavedPicture
-from langslice.plugins.proposals import DeformationProposal, TransformProposal
+from langslice.plugins.proposal import Proposal
 from langslice.plugins.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
 from langslice.plugins.writes import WriteResult
 
@@ -37,7 +37,6 @@ __all__ = [
     "AffineView",
     "AtlasPlanes",
     "Atlas",
-    "DeformationProposal",
     "FitFrame",
     "Layer",
     "LayerRef",
@@ -52,7 +51,7 @@ __all__ = [
     "ToolResult",
     "ToolSpec",
     "ToolsOn",
-    "TransformProposal",
+    "Proposal",
     "WriteResult",
     "flag_words",
     "gpu_turn",

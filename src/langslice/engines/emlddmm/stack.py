@@ -50,6 +50,8 @@ class _Section:
     ----------
     view
         The section as the job holds it.
+    digest
+        The frame's digest: the section's registration when it was read.
     placed
         The linear placement, native atlas pixels to fit-grid pixels (3 x 3).
     has_transform
@@ -89,6 +91,7 @@ class _Section:
     """
 
     view: Section
+    digest: str
     placed: Array
     has_transform: bool
     applied: np.ndarray | None
@@ -212,6 +215,7 @@ def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) 
     to_plane = np.array([[dx @ m[:, 0], dx @ m[:, 1]], [dy @ m[:, 0], dy @ m[:, 1]]])
     return _Section(
         view=view,
+        digest=frame.digest,
         placed=placed,
         has_transform=frame.placed_atlas_to_section is not None,
         applied=None if frame.applied_map is None else np.asarray(frame.applied_map, np.float32),

@@ -542,17 +542,15 @@ def _proposal_pictures(context: ToolContext, answer: Answer) -> list[Image.Image
     proposed = answer.choice.shown
     with_position = AnswerPart.POSITIONS in proposed
     angles = answer.stack if AnswerPart.ANGLES in proposed else None
-    proposal: dict[object, dict[str, object]] = {}
-    for row in answer.rows:
-        if row.refused is not None:
-            continue
-        plane: dict[str, object] = {}
-        if with_position and row.position_mm is not None:
-            plane["position_mm"] = row.position_mm
-        if angles:
-            plane["angles"] = angles
-        proposal[row.id] = plane
-    return context.pictures.positioning_picture(list(proposal), proposal=proposal)
+    shown = [row for row in answer.rows if row.refused is None]
+    proposals = [
+        context.section(row.id).placed_at(row.position_mm)
+        for row in shown
+        if with_position and row.position_mm is not None
+    ]
+    return context.pictures.positioning_picture(
+        [row.id for row in shown], proposals=proposals, angles=angles or None
+    )
 
 
 def _has_landed(choice: PartChoice, written: Written) -> bool:

@@ -57,6 +57,7 @@ import math
 import os
 import weakref
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import AbstractContextManager
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -66,7 +67,9 @@ from langslice.doors.library.script_context import ScriptContext
 from langslice.job.settings.spec import JobSpec
 from langslice.plugins.atlas import Atlas
 from langslice.plugins.pictures import Pictures
+from langslice.plugins.proposal import Proposal
 from langslice.plugins.section import Section
+from langslice.plugins.writes import WriteResult, Writes
 from langslice.tools.bookkeeping.abba_export import AbbaExported, export_abba
 from langslice.tools.bookkeeping.dmc_export import (
     DmcExported,
@@ -139,8 +142,12 @@ class JobHandle:
     its own ``help``): :attr:`atlas` (planes through it at any depths and
     angles, regions by name, its volumes), :attr:`sections` and
     :meth:`section` (one section's facts, images, fit grid, atlas plane and
-    points) and :attr:`pictures` (a proposal drawn, several pictures on one
-    sheet, a picture saved).
+    points, and the proposals made for it) and :attr:`pictures` (several
+    pictures on one sheet, a picture saved). A result of your own is a
+    proposal a section makes (``job.section(name).transform_from(matrix)``,
+    ``.deformation_from(native_xy)``, ``.placed_at(position_mm)``,
+    ``.fit(engine)``); ``proposal.picture()`` draws it and :meth:`write`
+    writes proposals as one undo step.
 
     The handle's own methods: :meth:`wait` (background fits land),
     :meth:`close`, :meth:`section_maps` (a section's atlas coordinates and labels
@@ -148,9 +155,10 @@ class JobHandle:
     :meth:`export_dmc_brainmap`; and :attr:`verbs`, :attr:`folder`,
     :attr:`imported`.
 
-    Writing a result of your own (your own affine, warp field or section
-    image) goes through :attr:`context`: ``help(job.context)`` and
-    ``help(job.context.proposals)``, ``.fits``, ``.writes``.
+    The rest of what a method of your own uses is on :attr:`context`
+    (``help(job.context)``): ``job.context.writes`` (a section image, a layer
+    or damage marks of your own) and ``job.context.fits`` (the files of an
+    engine outside LangSlice).
 
     The job folder's ``AGENTS.md`` describes its files; ``help(langslice)`` lists
     the rest of the library.
@@ -237,6 +245,25 @@ class JobHandle:
         into one sheet, a picture saved in the job for you to open, a saved
         picture's pixels in atlas micrometres."""
         return self.context.pictures
+
+    def write(
+        self, proposals: Sequence[Proposal], *, angles: Sequence[float] | None = None
+    ) -> WriteResult:
+        """Write *proposals* (each a section's position, transform or
+        deformation, made by ``job.section(name)``) as one undo step, and with
+        *angles* ``(pitch_deg, yaw_deg)`` the stack's cutting angles. The
+        answer (:class:`~langslice.plugins.writes.WriteResult`) has one row
+        per proposal, in order: ``ok``, or why it was not written
+        (``STALE_INPUT`` when its section changed since the proposal was
+        computed, ``FROZEN``, ...); ``help(job.context.writes.write)`` has the
+        rules."""
+        return self.context.writes.write(proposals, angles=angles)
+
+    def writing(self) -> AbstractContextManager[Writes]:
+        """``with job.writing():`` makes the writes inside one undo step
+        (several :meth:`write` calls, a made image and the fit that reads
+        it)."""
+        return self.context.writes.writing()
 
     def section_maps(self, section: str, *, full_resolution: bool = False) -> SectionMaps:
         """One section's maps in memory, written nowhere: the arrays
@@ -413,6 +440,7 @@ def tool_index(tools: Mapping[str, Callable[..., Any]], groups: Mapping[str, str
 NOUNS: tuple[tuple[str, type], ...] = (
     ("job.atlas", Atlas),
     ("job.section(name), and each of job.sections", Section),
+    ("a proposal (a section makes it; job.write writes it)", Proposal),
     ("job.pictures", Pictures),
 )
 

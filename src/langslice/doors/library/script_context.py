@@ -20,7 +20,7 @@ class ScriptContext(ToolContext):
     deformation's ``method`` and engine, the record's provenance ``script``:
     ``call``, ``note``, ``meta``, ``argv0``) and logged as one
     ``script_write`` line each in ``logs/events.jsonl``; each outermost write
-    is one undo step (``with job.context.writes.writing():`` makes several one);
+    is one undo step (``with job.writing():`` makes several one);
     each read picks up what another writer saved first; ``work_dir`` and
     ``start_work`` are refused (``TOOL_OFF``). A script may write
     every property the job does not freeze: the job's ``disabled`` list
@@ -31,11 +31,10 @@ class ScriptContext(ToolContext):
 
     The job's things are on the handle and here alike (``help(job)`` indexes
     them): ``job.atlas`` (planes, regions, volumes), ``job.section("<file>")``
-    (its facts, images, fit frame, points) and ``job.pictures``. The calls that
-    make and write a result are in parts (``help(c.proposals)``...):
-    ``c.proposals`` (a transform or a deformation as LangSlice stores it, not
-    written), ``c.fits`` (an outside engine's files, the native engines,
-    registration files) and ``c.writes``.
+    (its facts, images, fit frame, points, and the proposals made for it),
+    ``job.pictures`` and ``job.write``. The parts here hold the rest:
+    ``c.fits`` (an outside engine's files, registration files) and
+    ``c.writes`` (a made image, a layer, damage marks).
 
     How (``c = job.context``; ``docs/developers/library.md``, "Your own method", has a
     worked example):
@@ -46,18 +45,22 @@ class ScriptContext(ToolContext):
       as ``f.section_image``), ``f.atlas["template"]`` / ``["annotation"]`` the
       atlas plane on its native grid, ``f.placed_atlas_to_section`` 3x3 native
       atlas px -> fit-grid px (the current placement).
-    - Take ``d = job.section("<file>").digest()`` before computing and pass
-      ``expect={"<file>": d}`` to the write: a section changed meanwhile is
-      that row's ``STALE_INPUT``, nothing written for it.
-    - An affine: ``c.writes.set_transforms([c.proposals.transform_from_matrix("<file>", M,
-      note="...").row()], expect=...)``, M the 2x3 map fit-grid px -> native px.
-    - A deformation: ``c.writes.set_deformations([{"id": "<file>", "map": xy,
-      "note": "..."}], expect=...)``, xy a float (H, W, 2) array giving each
-      fit-grid pixel's native atlas (x, y) under the whole map.
-    - Look before writing: ``c.pictures.show(c.pictures.overlay_picture("<file>",
-      proposal={"deformation": xy}))[0].path``; several candidates in one picture:
-      ``c.pictures.show(c.pictures.sheet([picture, ...], labels=[...]))``; the
-      written result: ``job.look(mode="overlay", sections=["<file>"])``.
+    - A result is a proposal the section makes, not written:
+      ``s = job.section("<file>")``; an affine ``p = s.transform_from(M,
+      note="...", digest=f.digest)``, M the 2x3 map fit-grid px -> native px; a
+      deformation ``p = s.deformation_from(xy, note="...", digest=f.digest)``,
+      xy a float (H, W, 2) array giving each fit-grid pixel's native atlas
+      (x, y) under the whole map; a position ``p = s.placed_at(mm)``.
+      ``digest=f.digest`` says which frame it was computed from.
+    - ``job.write([p, ...])`` writes proposals as one undo step and answers one
+      row each: a section changed since its proposal's digest is that row's
+      ``STALE_INPUT``, nothing written for it. ``job.write([...],
+      angles=(pitch_deg, yaw_deg))`` sets the stack's cutting angles.
+    - Look before writing: ``job.pictures.show(p.picture())[0].path``; at a
+      candidate plane ``p.at(position_mm=mm, angles=(pitch, yaw)).picture()``;
+      several candidates in one picture: ``job.pictures.show(job.pictures.sheet(
+      [picture, ...], labels=[...]))``; the written result:
+      ``job.look(mode="overlay", sections=["<file>"])``.
     - An outside engine: ``c.fits.write_frame("<file>", "scratch/frame")`` writes
       its inputs, ``c.fits.map_from_itk`` / ``c.fits.transform_from_itk`` read its
       answer (an ITK/ANTs field or transform file).
@@ -66,8 +69,8 @@ class ScriptContext(ToolContext):
       atlas planes anywhere, one or many at once (sample ids, images or regions on
       them, on the CPU or a GPU; areas per plane): ``job.atlas.planes``; regions by
       name: ``job.atlas.regions``; the whole volume: ``job.atlas.volume``.
-    - The native engines with settings of your own: ``c.fits.fit_fireants``,
-      ``c.fits.fit_elastix`` (proposals; written by ``set_*``).
+    - The native engines with settings of your own, as proposals:
+      ``s.fit("elastix_affine", ...)``, ``s.fit("fireants_syn", ...)``.
     - An image of your own for the fits and pictures: ``c.writes.add_image("<file>",
       "<name>", array, note="...")``, array ``(H, W)`` = ``job.section("<file>").working_grid``
       in the image file's orientation, computed from ``job.section("<file>").raw_plane(

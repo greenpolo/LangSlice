@@ -188,8 +188,9 @@ Keep your own files here, never in /tmp: scripts in `scripts/`, the rest in `scr
 Run a script with the job's own Python, `env/` here (made by `launch --role register-scripting`,
 whose message names its interpreter, or by `langslice job {layout.folder} python
 scripts/NAME.py [ARGS]`; `env install PACKAGE ...` adds packages).
-Your own method reads through `job.atlas`, `job.section(...)` and `job.pictures`, and writes its
-result (an affine, a warp field) through `job.context`: `help(job.context)`.
+Your own method reads through `job.atlas` and `job.section(...)`. Its result (an affine, a
+warp field, a position) is a proposal the section makes (`.transform_from`, `.deformation_from`,
+`.placed_at`): `proposal.picture()` draws it, `job.write([proposal])` writes it (`help(job)`).
 Judge and choose fits by looking at their pictures, never by image-similarity scores (mutual
 information, outline overlap, edge correlation): the fits optimise those, they track border
 placement poorly, the field has turned away from them and so have we (they chose worse fits).

@@ -48,7 +48,7 @@ def default_settings(workspace: Workspace) -> FitSettings:
     """``fireants_syn``'s own settings (a
     :class:`~langslice.core.fits.deformable.settings.FitSettings`:
     Nissl, 80 um smoothness, mutual information and edges, standard detail),
-    the base a script's ``fit_fireants`` changes."""
+    the base a script's ``section.fit("fireants_syn")`` changes."""
     return deformation.Choice(fit_section=images_.PREPROCESSED, fit_atlas="nissl").settings(
         (), (), brain_scale=workspace.brain_scale
     )
