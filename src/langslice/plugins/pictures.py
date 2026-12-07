@@ -391,6 +391,15 @@ class Pictures:
             raise Refused(RefusalCode.INTERNAL, "the zoom drew no picture")
         return made[0]
 
+    def masks(self, section: Any, mask: Any = None, atlas_mask: Any = None) -> Picture:
+        """*section* with its :class:`~langslice.plugins.masks.SectionMask`
+        hatched beside its native atlas plane with its
+        :class:`~langslice.plugins.masks.AtlasMask` hatched, so the two can be
+        seen to match; not saved (:meth:`show` saves it)."""
+        from langslice.plugins.masks import masks_picture
+
+        return masks_picture(section, mask, atlas_mask)
+
     def saved(self, number: int) -> Picture:
         """The job's saved picture *number* (a number a reply's ``pictures``
         or ``tiled`` lists, or ``status`` names), read from its file.

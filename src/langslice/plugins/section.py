@@ -1036,7 +1036,9 @@ class Section:
         )
         return held.to_fit
 
-    def _planes_of(self, proposal: Proposal | None) -> AtlasPlanes:
+    def plane_of(self, proposal: Proposal | None = None) -> AtlasPlanes:
+        """The atlas plane the section lies on: its own, or *proposal*'s
+        candidate plane (or proposed position) when it has one."""
         if proposal is None or (proposal.plane_mm is None and proposal.at_angles is None):
             return self.plane
         record = self._record()
@@ -1084,7 +1086,7 @@ class Section:
         )
 
     def _native_to_um(self, native: np.ndarray, proposal: Proposal | None) -> np.ndarray:
-        planes = self._planes_of(proposal)
+        planes = self.plane_of(proposal)
         to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)
         to_index = np.asarray(planes.pixel_to_index(), dtype=np.float64).reshape(3, 3)
         um = native[:, :1] * to_um[:, 0] + native[:, 1:2] * to_um[:, 1] + to_um[:, 2]
@@ -1096,7 +1098,7 @@ class Section:
 
     def _um_to_native(self, um: np.ndarray, proposal: Proposal | None) -> np.ndarray:
         """Atlas micrometres projected onto the plane, as native pixels."""
-        planes = self._planes_of(proposal)
+        planes = self.plane_of(proposal)
         to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)
         solved = np.linalg.lstsq(to_um[:, :2], (um - to_um[:, 2]).T, rcond=None)[0]
         return np.asarray(solved.T, dtype=np.float64)
