@@ -1,0 +1,8 @@
+Atlas partitions (major_divisions.tsv, summary_structures.tsv per atlas)
+
+From BraiAn (https://codeberg.org/SilvaLab/BraiAn), braian/resources/partitions,
+SPDX-FileCopyrightText: 2024 Carlo Castoldi <carlo.castoldi@outlook.com>
+SPDX-License-Identifier: CC0-1.0
+The kim_mouse_* partitions come from the fork at https://github.com/greenpolo/BraiAn
+(commits 9c43f1b and 8a16651), under the same CC0-1.0 dedication.
+Only these data files are taken from BraiAn; no BraiAn code is included.

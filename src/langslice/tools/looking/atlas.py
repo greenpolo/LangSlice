@@ -18,7 +18,7 @@ from PIL import Image
 
 from langslice.core.atlas.borders import atlas_um_per_px
 from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.atlas.regions import Regions, has_sides
+from langslice.core.atlas.regions import RegionSet, has_sides
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.atlas.search import (
     GREP_ATLAS_LIMIT,
@@ -355,7 +355,7 @@ def _resolved(
     workspace: Workspace,
     state: Stack,
     regions: object,
-) -> Regions:
+) -> RegionSet:
     """The regions as asked, resolved against the atlas. Refused:
     ``BAD_ARGUMENT``, ``PRECONDITION``, ``NOT_FOUND``."""
     from langslice.core.sections.damage import normalized_entries
@@ -372,7 +372,7 @@ def _resolved(
         raise Refused(RefusalCode.BAD_ARGUMENT, message="Name at least one region.")
     if not structure_table(workspace.atlas):
         raise Refused(RefusalCode.PRECONDITION, message="This atlas has no region hierarchy.")
-    found = Regions.of(workspace.atlas, names)
+    found = RegionSet.of(workspace.atlas, names)
     if state.plane == "sagittal" and has_sides(names):
         raise Refused(
             RefusalCode.PRECONDITION,
@@ -391,7 +391,7 @@ def _zoom_pixels(window: Sequence[float], size: tuple[float, float]) -> tuple[fl
 def _region_picture(
     workspace: Workspace,
     state: Stack,
-    regions: Regions,
+    regions: RegionSet,
     position_mm: float,
     long_edge: int,
     angles: Angles,

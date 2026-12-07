@@ -30,7 +30,7 @@ from PIL import Image
 
 from langslice.core.atlas.borders import atlas_um_per_px
 from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.atlas.regions import Regions, sides_for
+from langslice.core.atlas.regions import RegionSet, sides_for
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.fits.inputs import InputsBlock
@@ -120,7 +120,7 @@ def _check_elastix_region(
         return
     placement = prepared.placement
     sides = sides_for(include, placement.on(atlas), placement.atlas_to_section)
-    mask = Regions.of(atlas, include).mask(prepared.native, sides)
+    mask = RegionSet.of(atlas, include).mask(prepared.native, sides)
     if prepared.excluded_mask is not None:
         mask &= ~prepared.excluded_mask
     ys, xs = np.nonzero(mask)

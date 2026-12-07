@@ -27,7 +27,7 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.atlas.regions import Regions
+from langslice.core.atlas.regions import RegionSet
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.pictures.sizes import PICTURE_EDGES
 from langslice.core.plugins import ToolError
@@ -901,7 +901,7 @@ class Section:
             labels = planes.get("annotation")
             if labels is None:
                 labels = np.asarray(plane.sample(ANNOTATION))
-            lost = Regions.of(workspace.atlas, marked)
+            lost = RegionSet.of(workspace.atlas, marked)
             excluded = lost.mask(labels, lost.sides_on(plane, placement.atlas_to_section))
             spacing_mm = float(np.mean(plane.px_um)) / 1000.0
             zone = dilate(excluded, margin_mm / spacing_mm)

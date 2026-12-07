@@ -10,7 +10,7 @@ the API; ``PLUGIN_API_VERSION`` changes when they do incompatibly.
 """
 
 from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.atlas.regions import Regions
+from langslice.core.atlas.regions import RegionSet
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.fits.deformation import flag_words
 from langslice.core.hardware import gpu_turn, map_sections, out_of_memory
@@ -24,7 +24,7 @@ from langslice.core.plugins import (
 )
 from langslice.core.refusal import RefusalCode
 from langslice.job.settings.tools_on import ToolsOn
-from langslice.plugins.atlas import Atlas, Structure
+from langslice.plugins.atlas import Atlas
 from langslice.plugins.context import ToolContext
 from langslice.plugins.picture import Picture
 from langslice.plugins.proposal import Proposal
@@ -42,11 +42,10 @@ __all__ = [
     "LayerRef",
     "PluginError",
     "RefusalCode",
-    "Regions",
+    "RegionSet",
     "Picture",
     "SectionRaster",
     "Section",
-    "Structure",
     "ToolContext",
     "ToolError",
     "ToolResult",

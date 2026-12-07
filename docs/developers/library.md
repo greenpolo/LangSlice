@@ -124,7 +124,7 @@ unmatched, missing or refused sections and warnings. See
 A method of the script's own (an affine from a feature matcher, a
 displacement field from SimpleITK, an outside engine's answer) goes into the
 job from the job's own things. It reads through `job.atlas` (`planes`,
-`regions`, `structure`, `structures_for`, `find`, `volume`), `job.sections`
+`regions`, `find`, `partition`, `volume`), `job.sections`
 and `job.section(name)` (a section's facts, `fit_size`, `fit_um_per_px`,
 `frame`, `raster`, `tissue_mask`, `plane`, `to_atlas_um`, ...); its result is
 a `Proposal` the section makes (`placed_at`, `transform_from`,
@@ -301,7 +301,7 @@ the planes the sections are placed on now. They are `AtlasPlanes`
 - `planes.masks(regions, xy=None, xy_per_plane=False, device="cpu")` and
   `planes.mask(...)` return boolean per-region (`(*planes, R, ...)`) and union
   (`(*planes, ...)`) masks with each entry's hemisphere side applied;
-  `regions` may be a `Regions` object or a sequence of names/ids.
+  `regions` may be a `RegionSet` or a sequence of names/ids.
 - `planes.areas_mm2(regions, device="cpu")` is each region's area on each
   plane (chunked to stay within memory budget on CPU and GPU): a table over
   depths and angles says where a structure appears and ends.
@@ -322,19 +322,34 @@ the planes the sections are placed on now. They are `AtlasPlanes`
 
 `job.atlas.regions(["<acronym>:left", "<acronym2>"])` resolves region entries
 (acronyms or ids, descendants included, optionally one hemisphere of the
-animal) into `Regions`: `regions.ids` is the sorted 1-D `int64` numpy array of
-the union of all structure ids (ready for `np.isin`), each entry in
-`regions.entries` carries its own sorted 1-D `int64` `ids` (and `Regions`
-supports iteration and indexing by index or name), `regions.mask(labels,
-sides=None, left_hemisphere=None)` and `regions.masks(...)` mask a label map,
-and `regions.merged()` combines entries into one region. Unknown names are
-refused (`NOT_FOUND`) with the closest structures in the job's atlas listed.
-`job.atlas.structure(id_or_acronym)` returns a `Structure` (`id`, `acronym`,
-`name`, `parent_id`, `ancestry`, `depth`, `descendant_ids`, `in_section`),
-`job.atlas.structures_for(ids)` batch-resolves ids (skipping `0` and unknown
-ids), and `job.atlas.find(text, section=None, limit=40)` searches structures
-and returns `list[Structure]` (populating `in_section` when `section=` is
-given). `job.atlas.volume(kind)` is a whole atlas volume (`annotation` or an
+animal) into a `RegionSet`, an immutable set of the atlas's regions. Unknown
+names are refused (`NOT_FOUND`) with the closest structures in the job's
+atlas listed. `job.atlas.find(text, section=None, limit=40)` searches the
+regions' ids, acronyms and names (best match first; with `section=`, only
+those its atlas plane shows) and returns a `RegionSet` too, and
+`job.atlas.partition("major_divisions" | "summary_structures")` the partition
+an atlas publishes as data (Allen, Kim and SilvaLab mouse atlases;
+`NOT_FOUND` names them for any other). A `RegionSet`:
+
+- holds `entries` (each with `entry` as given, `name`, `side`, `root`, the
+  id it names, and `ids`, sorted `int64` with descendants), `ids` (their
+  union, ready for `np.isin`), `names`, `acronyms`, `depths`, `colours`, and
+  iterates, indexes by position or name, and answers `in` for a name or an id;
+- walks the hierarchy, each step a new set that keeps each member's side:
+  `children()`, `descendants()`, `parents()`, `ancestors()`, `siblings()`,
+  `leaves()`, `at_depth(n)`;
+- reduces: `cover()` is the minimum tree cover (while every child of a region
+  is a member, the region takes their place), and `partition_of(labels)`
+  replaces each label id of a label map by the member that holds it (0 where
+  none does), so a label plane collapses to the set's regions in one call;
+- filters: `referenced()` keeps the members the annotation volume has voxels
+  of at this atlas's resolution, `present_in(labels)` those a label map shows,
+  `partition(name)` the published partition within the members;
+- combines with `|`, `&` and `-`;
+- masks a label map: `mask(labels, sides=None, left_hemisphere=None)`,
+  `masks(...)`, and `merged()` joins the members into one region.
+
+`job.atlas.volume(kind)` is a whole atlas volume (`annotation` or an
 atlas image), read only.
 
 ### The native engines with settings of your own
