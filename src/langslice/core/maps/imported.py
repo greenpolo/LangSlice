@@ -186,15 +186,6 @@ class RecoveredPlacement:
         }
 
 
-def _native_to_um(
-    atlas: Any, position_mm: float, plane: Plane, pitch: float, yaw: float
-) -> np.ndarray:
-    res = np.asarray(atlas_space_context(atlas).resolution_um, dtype=np.float64)
-    return np.diag(res) @ AtlasPlanes.at(atlas, plane, position_mm, pitch, yaw).pixel_to_index(
-        "row_col"
-    )
-
-
 def placement_from_pixel_map(
     pixel_to_atlas_um: Any,
     *,
@@ -243,7 +234,7 @@ def placement_from_pixel_map(
     position = (
         plane_position_mm(matrix[:, 2], exact_normal, atlas, plane) if at is None else float(at[0])
     )
-    native_to_um = _native_to_um(atlas, position, plane, pitch, yaw)
+    native_to_um = AtlasPlanes.at(atlas, plane, position, pitch, yaw).pixel_to_um("row_col")
 
     basis = native_to_um[:, :2]
     pinv = np.linalg.pinv(basis)

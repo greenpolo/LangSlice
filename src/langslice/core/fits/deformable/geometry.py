@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, cast
 import cv2
 import numpy as np
 
+from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.geometry.affine import pixel_center_map
 from langslice.core.space import Plane
 
@@ -27,7 +28,7 @@ class Placement:
     """A linear placement of an atlas plane on one section image.
 
     ``atlas_to_section`` maps pixel centres of the display-oriented native
-    atlas plane (``langslice.core.atlas.borders.annotation_slice`` at this
+    atlas plane (:meth:`on`: the plane at this
     position, plane and cutting angles; native image axes, no mirror) to pixel
     centres of the section image the fit is given. This is
     ``core.fits.frame``'s ``atlas_to_slice`` and the image tool's
@@ -59,6 +60,10 @@ class Placement:
         if self.plane not in ("coronal", "sagittal", "horizontal"):
             raise ValueError(f"Unknown plane: {self.plane!r}")
         object.__setattr__(self, "atlas_to_section", matrix)
+
+    def on(self, atlas: Any) -> AtlasPlanes:
+        """The plane of *atlas* the placement puts on the section."""
+        return AtlasPlanes.at(atlas, self.plane, self.position_mm, self.pitch_deg, self.yaw_deg)
 
     def to_dict(self) -> dict[str, Any]:
         return {

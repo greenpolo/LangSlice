@@ -363,10 +363,9 @@ def _section_frame(state: Stack, workspace: Workspace, record: Section) -> Secti
         stored_params(record),
     )
     facts = atlas_facts(atlas)
-    index = AtlasPlanes.at(atlas, plane, position, record.pitch_deg, record.yaw_deg).pixel_to_index(
-        "row_col"
-    )
-    to_um = np.diag(facts["resolution_um"]) @ index
+    on_plane = AtlasPlanes.at(atlas, plane, position, record.pitch_deg, record.yaw_deg)
+    index = on_plane.pixel_to_index("row_col")
+    to_um = on_plane.pixel_to_um("row_col")
     return SectionFrame(
         section_id=record.id,
         file_size=file_size,

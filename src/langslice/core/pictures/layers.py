@@ -180,10 +180,8 @@ def frame_record(atlas: Any, note: PictureNote) -> dict[str, Any]:
     if frame is None or panel is None:
         raise ValueError("frame_record needs a placement picture's frame and panel")
     facts = atlas_facts(atlas)
-    index = AtlasPlanes.at(
-        atlas, frame.plane, frame.position_mm, frame.pitch_deg, frame.yaw_deg
-    ).pixel_to_index("row_col")
-    to_um = np.diag(facts["resolution_um"]) @ index @ picture_to_native(panel)
+    plane = AtlasPlanes.at(atlas, frame.plane, frame.position_mm, frame.pitch_deg, frame.yaw_deg)
+    to_um = plane.pixel_to_um("row_col") @ picture_to_native(panel)
     params = frame.params
     placement: dict[str, Any] = (
         {"matrix": np.asarray(params, dtype=np.float64).tolist()}
@@ -266,14 +264,11 @@ def warp_layers(
     rows, cols = record.field_mm.shape[:2]
     band = int(warp.band)
     facts = atlas_facts(atlas)
-    index = AtlasPlanes.at(
-        atlas, placement.plane, placement.position_mm, placement.pitch_deg, placement.yaw_deg
-    ).pixel_to_index("row_col")
     swap = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
     down = np.array([[1.0, 0.0, -band], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
     picture_to_grid = swap @ down
     grid_to_native = np.linalg.inv(np.asarray(placement.atlas_to_section, dtype=np.float64))
-    to_um = np.diag(facts["resolution_um"]) @ index @ swap @ grid_to_native @ picture_to_grid
+    to_um = placement.on(atlas).pixel_to_um() @ grid_to_native @ picture_to_grid
     yy, xx = np.indices((rows, cols), dtype=np.float64)
     shift_x = shift_y = np.zeros((rows, cols))
     if warp.warped:
