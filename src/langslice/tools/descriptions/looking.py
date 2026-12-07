@@ -25,264 +25,136 @@ from langslice.tools.descriptions.description import (
 LookMode = Literal["section", "atlas", "overlay", "positioning"]
 Warp = Literal["applied", "none"]
 
-NONLINEAR_FITS = ("fireants_syn", "landmark_triangulation")
 CELL_FITS = ("stalign_lddmm", "emlddmm_stack", "spomialign")
 CHANNEL_FITS = ("stalign_lddmm", "emlddmm_stack")
 
 
-def _look_intro(on: ToolsOn) -> str:
-    zoom = on.say("zoom", "; zoom takes the number")
-    return f"""\
-The same request draws the same kind of picture at every stage of the
-run: no default depends on the stack's state. Each picture gets a number
-and a caption stating the positions, cutting angles, scale and section
-image it was drawn with{zoom}."""
-
-
-def _look_use(on: ToolsOn) -> str:
-    deformation = on.say_any(NONLINEAR_FITS, " and\ndeformation")
-    return f"""\
-Use positioning mode to compare sections with candidate atlas planes
-along the slicing axis. Use overlays to assess in-plane alignment{deformation} against internal \
-anatomy."""
+def _look_numbers(on: ToolsOn) -> str:
+    users = on.listed(
+        [
+            ("zoom", "zoom"),
+            ("grep_atlas", "grep_atlas"),
+            ("set_landmarks", "set_landmarks"),
+        ]
+    )
+    numbered = f"; pictures are numbered for {users}" if users else ""
+    return f"Captions state positions, angles, scale, and section image{numbered}."
 
 
 def _look_registrations(on: ToolsOn) -> str:
     lists = on.say("restore_registration", " (restore_registration lists them)")
     return (
-        '{filename: number}: on the "section" and "overlay" pictures, each section named is drawn\n'
-        "under that earlier registration of its own, by the number its status\n"
-        f"row gives{lists}.\n"
-        "Nothing is written; the caption says which registration it is and\n"
-        "whether the section holds it. With sections empty, only these\n"
-        "sections are drawn. Empty draws the registration each section\n"
-        "holds."
+        "{filename: num} previews earlier registrations on section/overlay without "
+        f"writing{lists}; omit sections to draw only these."
     )
 
 
 def _look_sheet(on: ToolsOn) -> str:
-    zoom = on.say(
-        "zoom",
-        ",\nand zoom takes a box on a sheet and draws that box of the tile's\nown picture",
+    zoom = on.say("zoom", "; zoom on a sheet zooms that tile's picture")
+    return f"Tile pictures into sheets of up to 16 (each still saved and numbered{zoom})."
+
+
+def _zoom_body(on: ToolsOn) -> str:
+    landmarks = on.say("set_landmarks", " and set_landmarks endpoints")
+    return (
+        "Re-reads original file (working copy for positioning) at that picture's saved state "
+        "(flagged stale if stack changed). Dashed green grid prints whole-picture px coordinates, "
+        f"valid in further zoom boxes{landmarks}."
     )
-    return f"""\
-True also tiles the pictures into sheets of up to 16, each
-tile one picture under its number, a sheet at most as large as
-the largest picture you take. The sheets are what this call
-returns; every picture is saved and numbered as without it{zoom}."""
 
 
-def _zoom_numbers(on: ToolsOn) -> str:
-    landmarks = on.say(
-        "set_landmarks",
-        " and\nof a set_landmarks endpoint, on the zoom or on the whole picture alike",
+def _grep_atlas_body(on: ToolsOn) -> str:
+    zoom = on.say("zoom", ", zoom of overlay")
+    return (
+        "Text only. With points, returns region and ancestry per pixel "
+        f"(requires an atlas-bearing picture: overlay{zoom}, or section-specific atlas; "
+        "section-only refused)."
     )
-    return f"""\
-The new picture is as large as the earlier one, or the size you
-give. In a picture of a
-section or of a section with the atlas on it, the section is read again
-from its original image file at the file's own resolution, only inside
-the box, and drawn with the same section image and atlas
-borders; the caption says when the file holds fewer pixels than the
-picture. A positioning picture's sections are drawn again from their
-working copies (the file reduced to at most 3072 pixels), and the atlas
-from its voxels. The box is drawn as the picture was, even if the stack
-has changed since (the reply then says `stale`). The new picture has its
-own number, so it can be zoomed again. A dashed green grid on it is
-labelled with the pixel numbers of the whole picture the zoom was cut
-from, and those numbers are the coordinates of a further zoom's box{landmarks}."""
-
-
-def _zoom_regions(on: ToolsOn) -> str:
-    nonlinear = on.say_any(NONLINEAR_FITS, " or nonlinear")
-    positions = on.has("position_sections")
-    if on.has_any(NONLINEAR_FITS):
-        more = (
-            ", refine that\nregion nonlinearly, or revisit the section's position"
-            if positions
-            else " or refine that region nonlinearly"
-        )
-    else:
-        more = " or revisit the section's position" if positions else ""
-    return f"""\
-After a linear{nonlinear} fit, use region on its overlay to inspect
-a particular structure closely, with only that region's border shown.
-This can reveal internal mismatches hidden at whole-section scale and
-help you decide whether to adjust the linear alignment{more}."""
-
-
-def _grep_atlas_find(on: ToolsOn) -> str:
-    check = ""
-    if on.has("grep_atlas_view"):
-        damage = on.say("mark_damage", "\nor mark damage")
-        check = f""",
-then use grep_atlas_view to check its shape and location at candidate
-positions. Confirm the region visually before using it to guide a fit{damage}"""
-    return f"When you recognize a structure in the tissue, find its atlas name here{check}."
 
 
 def _grep_atlas_points(on: ToolsOn) -> str:
-    zoom = on.say("zoom", " or a zoom of one")
-    return f"""\
-With points, it also says which atlas region is drawn at given points of
-saved pictures: the region (acronym, name, id) and the regions containing it,
-or that the point is outside the atlas. A picture that draws the atlas gives a
-region: an overlay of a section{zoom}, or an
-atlas picture drawn for a section; a picture of the section alone does not."""
+    grid = on.say("zoom", " (grid numbers on zoom)")
+    return f"<=40 {{picture, x, y}} in whole-picture px from top-left{grid}."
 
 
-def _grep_atlas_points_argument(on: ToolsOn) -> str:
-    zoom = on.say("zoom", " (on a zoom, the numbers its grid prints)")
+def _status_summary(on: ToolsOn) -> str:
+    masks = on.say("make_mask", ", masks")
     return (
-        "Points to look the region up at: {picture, x, y}, at\n"
-        f"most 40, x and y in pixels from the top-left of the whole picture{zoom}."
+        f"Return stack state (sections, transforms, deformations, damage, images{masks}, "
+        "angles, running work, writable tasks). Writes nothing."
     )
 
 
-def _grep_atlas_view_compare(on: ToolsOn) -> str:
-    if not on.has("grep_atlas"):
-        return ""
-    damage = on.say("mark_damage", " or mark damage")
-    return f"""\
-After finding a region with grep_atlas, compare its shape and location
-here with the structure you recognize in the tissue, before using it
-to guide a fit{damage}."""
+def _read_file_body(on: ToolsOn) -> str:
+    zoom = on.say("zoom", " (use zoom with its number)")
+    return f"Image files return their views.jsonl index entry, never pixels{zoom}."
 
 
-def _status_returns(on: ToolsOn) -> str:
-    masks = on.say(
-        "make_mask",
-        ", masks\n(name, source, and whether it was made at an earlier registration)",
+def _review_body(on: ToolsOn) -> str:
+    zoom = on.say("zoom", " for zoom")
+    return (
+        'Comments stay "open" until the section changes ("revised"). Returns overlays with '
+        f"yellow numbered boxes for open comments (plus box_px{zoom})."
     )
-    return f"""\
-One row per section in stack order: filename, position, distance
-to the next placed section, flip and quarter turn, transform (kind,
-rotation_deg, scale_x, scale_y, shear, translate_x_mm, translate_y_mm,
-mirrored), damaged regions and damage note, deformation (the method
-that made it, every step's method, and the settings it was made
-with), the number of the registration it holds{masks}. Also the
-cutting angles, the interval breaks, the raw channels and the section
-images made (each with its recipe, or a script's note, and the
-sections it differs on or exists on), the background work still
-running, and what this run lets you change."""
-
-
-def _read_file_picture(on: ToolsOn) -> str:
-    zoom = on.say("zoom", ": zoom shows it\nagain by that number")
-    return f"""\
-A picture file is answered with its entry in the picture index (its
-number, tool, sections and caption), never its pixels{zoom}."""
-
-
-def _review_returns(on: ToolsOn) -> str:
-    zoom = on.say("zoom", ",\nthe numbers zoom takes")
-    return f"""\
-Every comment: its id, section, the person's words, its box as
-[x0, y0, x1, y1] fractions of the picture and its state; an open one also
-its picture's number and its box in that picture's pixels (box_px{zoom})."""
 
 
 LOOK = ToolDescription(
-    summary="Draw pictures of sections and the atlas. Writes nothing.",
-    body=(
-        _look_intro,
-        _look_use,
-    ),
+    summary="Draw pictures of sections and/or the atlas. Writes nothing.",
+    body=(_look_numbers,),
     arguments={
         "mode": Argument(
             LookMode,
             REQUIRED,
-            """\
-"section": each section alone, as oriented, the whole
-image. "atlas": the atlas plane alone at each of positions_mm,
-at the stack's cutting angles; or, for each section named, at that
-section's own position and cutting angles (positions_mm then
-empty). \
-"overlay": each section under its
-current registration, with the atlas borders and any other
-atlas_layers on it. "positioning": the sections and the \
-atlas
-along the slicing axis as ABBA lays them out: the atlas at
-positions_mm above a millimetre ruler, the sections below it in
-order of position, each joined by a line to its position. A long
-stack is split into several pictures, none shrunk.""",
+            '"section" (oriented whole image), "atlas" (at positions_mm, or named sections\' '
+            'planes), "overlay" (registered section + atlas_layers), "positioning" (atlas above '
+            "mm ruler, sections below).",
         ),
         "sections": Argument(
             list[str],
             [],
-            """\
-Filenames (the extension may be left off); empty is every
-section.""",
+            "Filenames (extension optional; empty=all).",
         ),
         "positions_mm": Argument(
             list[float],
             [],
-            """\
-Atlas positions in millimetres along the slicing axis:
-the planes "atlas" draws (at least one)\
-, and \
-the atlas pictures
-above the ruler in "positioning" (none when empty).""",
+            'Atlas mm along slicing axis ("atlas"/"positioning").',
         ),
         "images": Argument(
             list[str],
             [],
-            """\
-Section images to draw, by name (status lists them): one image
-alone, in gray, or up to 6 raw channels together, each in its own
-colour with automatic contrast. Empty draws `preprocessed`.""",
+            'Image name (gray), or <=6 raw channels (colour); empty="preprocessed".',
         ),
         "atlas_layers": Argument(
             list[str],
             [],
-            """\
-Any of the atlas's images (the job statement lists
-them: "template" and any other reference images the atlas ships,
-by their names) and "borders". Empty is the mode's default: \
-borders in "overlay"\
-,
-\
-template in "atlas" and "positioning".\
- "section" draws no atlas.""",
+            'Atlas images and/or "borders"; empty="borders" (overlay) or "template" '
+            "(atlas/positioning).",
         ),
         "atlas_opacity": Argument(
             float,
             0.5,
-            """\
-0 to 1: how strongly an atlas image shows under the
-section in "overlay".""",
+            '0-1 atlas opacity in "overlay".',
         ),
         "warp": Argument(
             Warp,
             "applied",
-            """\
-"applied" draws each section with its deformation, "none" with
-its linear placement only.""",
+            '"applied" (with deformation) or "none" (linear only).',
         ),
         "resolution": PICTURE_SIZE,
         "layers": Argument(
             list[str],
             [],
-            """\
-Names of the layers left on the sections (status lists them),
-or ["all"], drawn as marks and outlines on the "section" and "overlay" pictures. \
-The reply says which layers
-were drawn. Empty draws none.""",
+            'Layer names (see status) or ["all"], on section/overlay.',
         ),
         "depth": Argument(
             int,
             OVERLAY_DEPTH,
-            """\
-Atlas ontology depth whose region boundaries "borders"
-draws (0 = root, as in BrainGlobe; larger is finer).""",
+            'Atlas ontology depth for "borders" (0=root; larger=finer).',
         ),
         "masks": Argument(
             list[str],
             [],
-            """\
-Names of masks made with make_mask, outlined where
-their weight is 0.5 on the sections drawn, on the "section" and "overlay" pictures. \
-Empty draws none.""",
+            "Mask names outlined at 0.5 on section/overlay.",
             requires="make_mask",
         ),
         "registrations": Argument(
@@ -299,83 +171,46 @@ Empty draws none.""",
         "cutting_angles": Argument(
             CuttingAngles,
             {},
-            """{"pitch_deg": <number>, "yaw_deg": <number>}: draw the
-atlas planes at these cutting angles instead of the stack's, to compare
-a section with planes at other angles before writing any; either left
-out keeps the stack's. Writes nothing. Atlas mode with
-positions_mm only: a section's own picture is at its own plane.""",
+            'Preview tilt for "atlas" with positions_mm only (omitted key keeps stack\'s).',
         ),
     },
     returns="${pictures}",
     slots={
         "pictures": PerCap(
-            capped="""\
-Up to 4 pictures, attached in the order `pictures` lists them, each
-with its number (`id`) and caption. Pictures past 4 are listed under
-`not_shown` with the call that draws them.""",
-            uncapped="""\
-Every picture drawn, in the order `pictures` lists them, each with its
-number (`id`) and caption. With sheet, `pictures` lists the sheets (each
-with its number, caption and its tiles' pictures and boxes) and
-`tiled` the pictures they tile.""",
+            capped="Up to 4 pictures; extras in not_shown.",
+            uncapped="All drawn pictures (with sheet, sheets plus tiled list).",
         ),
     },
 )
 
 ZOOM = ToolDescription(
-    summary=("Zoom into a pixel box or one atlas region of an earlier picture. Writes nothing."),
-    body=(
-        _zoom_numbers,
-        _zoom_regions,
-        """\
-Earlier pictures remain available by number. Reopen or zoom a saved
-overlay to compare an intermediate registration with the current result;
-its saved placement is preserved. Use undo when the latest change makes
-the alignment worse.""",
-    ),
+    summary="Zoom into a pixel box or one atlas region of an earlier picture. Writes nothing.",
+    body=(_zoom_body,),
     arguments={
         "box": Argument(
             list[float],
             [],
-            """\
-[x0, y0, x1, y1] in pixels of that picture as it was shown,
-from its top-left corner (on a zoom, the numbers its grid prints).\
- Give either box or region, not both.""",
+            "[x0, y0, x1, y1] whole-picture px from top-left (grid numbers on a zoom). "
+            "Box or region, not both.",
         ),
         "picture": Argument(
             int,
             0,
-            """\
-The picture's number; 0 is the newest picture that is not
-itself a zoom.${sheet_tiles}""",
+            "Picture number (0=newest non-zoom).${sheet_tiles}",
         ),
         "region": Argument(
             str,
             "",
-            """\
-One atlas acronym or numeric id, descendants included;
-"CTX:left" or "CTX:right" selects one hemisphere of the animal.
-Overlay
-pictures only. Crops to the entire region with a small margin
-and draws only its border, preserving the saved registration
-and section image. An absent region is reported. Leave box
-empty when using region.""",
+            'Atlas acronym/id (descendants included; "X:left"/"X:right" = one hemisphere of the animal). '
+            "Overlay only; draws only its border.",
         ),
         "resolution": PICTURE_SIZE,
     },
-    returns="""\
-One picture with its number, caption, `covers` [x0, y0, x1, y1] (the
-whole picture's pixels it shows) and `content_box` [x0, y0, x1,
-y1], where the drawing lies in the image (a narrow box is padded with
-black beside it, the caption below), and `redrawn`: false when
-the picture could not be drawn again, so the box was cut from the
-saved picture and enlarged, with no more detail than it had.""",
+    returns="One picture; redrawn=false if cropped from saved image without extra detail.",
     slots={
         "sheet_tiles": PerCap(
             capped="",
-            uncapped="""\
- A box on a sheet (look's sheet) falls on one of its
-tiles, and that tile's own picture is zoomed.""",
+            uncapped=" Box on a sheet zooms that tile's picture.",
         ),
     },
 )
@@ -397,336 +232,216 @@ def cell_fit_words(on: ToolsOn) -> str:
     return words + "."
 
 
-def _make_image_cells(on: ToolsOn) -> str:
-    fitted = cell_fit_words(on)
-    return f"""\
-With cells, the image is made from the user's cell maps (the job statement
-lists their channels and what each marks) instead of section images: each
-channel's cell density, a Gaussian of cell_kernel_um around each cell,
-weighted and blended as images are. Make one when a section has a cell table
-and no useful stain, or to use a marker's cells as an anatomical landmark
-(its density outlines the region its cells fill, and only that region).{fitted}
-A fit on a channel's cells pulls the atlas borders onto those cells, so
-counting that channel's cells by region afterwards is circular: fit on
-channels you will not count."""
-
-
 MAKE_IMAGE = ToolDescription(
-    summary=(
-        "Make, replace or delete a named section image, from the section's other images "
-        "or from the user's cell maps."
-    ),
+    summary="Make, replace, or delete a named grayscale section image (from images or cell maps).",
     body=(
-        """\
-A section image is a grayscale picture of a section that look draws and
-the fits read by name: the raw channels of the file, never edited, and the
-images made here, each saved under the job folder
-(sections/<name>/images/<name>.png; status lists them). A fit reads the
-file as it is, so a look at an image is what the fit sees. "preprocessed"
-was made when the job opened; make it again, or make others under new
-names, as the sections need. The steps run in this order on each source:
-n4, CLAHE; then the weighted blend, brightened to a mid-gray
-tissue mean; then contrast, gamma, invert. Undoable.""",
-        _make_image_cells,
+        "Order: N4, CLAHE, weighted blend (mid-gray mean), contrast, gamma, invert; "
+        "a fit reads the exact image look draws. With cells, rasterizes Gaussian cell density "
+        "instead of section images. Undoable.",
     ),
     arguments={
         "name": Argument(
             str,
             REQUIRED,
-            """\
-The image's name (not a raw channel's); an existing name is
-replaced.""",
+            "Name (not a raw channel; replaces existing).",
         ),
         "sections": Argument(
             list[str],
             [],
-            """\
-Filenames (the extension may be left off) of the sections to
-make it for; empty is every section. A later call can remake it for
-some sections alone.""",
+            "Filenames (empty=all; can remake subset).",
         ),
         "weights": Argument(
             dict[str, float],
             {},
-            """\
-The images to blend and their weights, by name: {"dapi": 1},
-{"red": 1}, {"dapi": 1, "gfp": 0.3}, or a made image's name. Empty:
-each raw channel weighted by how much of the tissue it lights.""",
+            "{image: weight}; empty=raw channels by tissue coverage.",
         ),
         "cells": Argument(
             dict[str, float],
             {},
-            """\
-The user's cell channels to make the image from and their weights,
-by channel name: {"nuclei": 1}, {"nuclei": 1, "TH": 2}. Instead of
-weights; takes no n4. Empty: the image is made from section
-images.""",
+            "{cell_channel: weight} instead of weights (no n4).",
         ),
         "cell_kernel_um": Argument(
             float,
             DENSITY.blur_um,
-            """\
-With cells: the standard deviation of the Gaussian drawn around each
-cell, in micrometres, 2 to 1000. The default 60 is STalign's own
-(its rasterize at its defaults); near the cell spacing shows single
-cell layers, wider shows only where cells are dense.""",
+            "Cell Gaussian sigma in um (2-1000).",
         ),
         "clahe_clip": Argument(
             float | None,
             None,
-            """\
-Local contrast enhancement (CLAHE) clip limit, 0 (none) to
-40. Default 4 for an image made from section images, none for one
-made from cells (a density is smooth already; CLAHE makes it
-speckle).""",
+            "0 (off) to 40; null=4 for images, 0 for cells.",
         ),
         "clahe_tiles": Argument(
             int,
             images.DEFAULT_CLAHE_TILES,
-            "CLAHE tiles per side, 1 to 32.",
+            "Tiles/side (1-32).",
         ),
         "n4": Argument(
             bool,
             False,
-            "Correct uneven illumination (N4).",
+            "N4 illumination correction.",
         ),
         "contrast": Argument(
             list[float],
             [],
-            """\
-[low, high], fractions 0 to 1 of the blended image's range,
-stretched to the full range; empty leaves it.""",
+            "[low, high] fractions (0-1) stretched to full range.",
         ),
         "gamma": Argument(
             float,
             0.0,
-            "0.1 to 10: each value (0 to 1) is raised to this power, so below 1 "
-            "brightens the mid-tones and above 1 darkens them; 1 or 0 is linear.",
+            "0.1-10 (<1 brightens, >1 darkens; 0 or 1=linear).",
         ),
         "invert": Argument(
             bool,
             False,
-            "Bright as dark.",
+            "Invert brightness.",
         ),
         "delete": Argument(
             bool,
             False,
-            """\
-True removes the image (from the named sections, or
-everywhere); the other arguments are then ignored.""",
+            'Remove image (ignores other args; "preprocessed" refused).',
         ),
         "view": Argument(
             bool,
             True,
-            "True returns the pictures described below; false returns none.",
+            "Return previews (${sections_shown}).",
             offered=Offered.VIEW_CHOSEN,
         ),
         "resolution": PICTURE_SIZE,
     },
-    returns="""\
-The recipe now in force and the section images there are, and \
-with
-view ${sections_shown}, each drawn as look's "section" mode draws the \
-image.""",
     slots={
         "sections_shown": PerCap(
-            capped="""\
-up to 4 of the sections (spread over the stack when none are
-named)""",
-            uncapped=("each of the sections (the whole stack when none are named)"),
+            capped="up to 4 across stack",
+            uncapped="all sections",
         ),
     },
 )
 
 GREP_ATLAS = ToolDescription(
-    summary=("Look regions up in the atlas hierarchy by acronym, name or id. Text only."),
-    body=(
-        _grep_atlas_find,
-        _grep_atlas_points,
+    summary=(
+        "Look up atlas regions by text/id or at pixel coordinates of saved pictures. "
+        "Writes nothing."
     ),
+    body=(_grep_atlas_body,),
     arguments={
         "query": Argument(
             str,
             "",
-            """\
-Text matched case-insensitively against region acronyms and
-names (substring), or an exact acronym or numeric id;
-empty when only points are given.""",
+            "Substring on acronym/name, exact acronym, or id (empty if only points).",
         ),
         "section": Argument(
             str,
             "",
-            """\
-Optional filename (the extension may be left off) of a
-section with a position; each row then says whether the region
-(or any descendant) appears in the atlas plane at that section's
-placement.""",
+            "Optional filename; flags whether each match appears in its atlas plane.",
         ),
         "points": Argument(
             list[PicturePoint],
             [],
-            _grep_atlas_points_argument,
+            _grep_atlas_points,
         ),
     },
-    returns="""\
-Rows of acronym, id, name, ancestry (root to parent, as acronyms)
-and descendant count, at most 40, with the number left \
-over; and,
-per point, its region and containing regions.""",
+    returns="<=40 matching rows and/or per-point regions.",
 )
 
 GREP_ATLAS_VIEW = ToolDescription(
-    summary=(
-        "Draw the atlas at given positions with chosen regions' borders "
-        "highlighted. Writes nothing."
-    ),
-    body=(
-        """\
-Only the named regions' borders are drawn, at the stack's cutting
-angles or the cutting_angles given. Look highlights no regions; this
-tool does.""",
-        _grep_atlas_view_compare,
-    ),
+    summary="Draw atlas planes with only the named regions' borders highlighted. Writes nothing.",
     arguments={
         "regions": Argument(
             list[str],
             REQUIRED,
-            """\
-Acronyms, names or ids, descendants included; "CTX:left" or
-"CTX:right" names one hemisphere of the animal.""",
+            'Acronyms/names/ids (descendants included; "X:left"/"X:right" = one hemisphere of the animal).',
         ),
         "positions_mm": Argument(
             list[float],
             REQUIRED,
-            """\
-Atlas positions in millimetres along the slicing axis;
-a position outside the atlas is clamped into its range.""",
+            "Atlas mm along slicing axis (clamped).",
         ),
         "cutting_angles": Argument(
             CuttingAngles,
             {},
-            """{"pitch_deg": <number>, "yaw_deg": <number>}: draw the
-atlas planes at these cutting angles instead of the stack's, to compare
-a section with planes at other angles before writing any; either left
-out keeps the stack's. Writes nothing.""",
+            "Preview tilt (omitted key keeps stack's).",
         ),
         "resolution": PICTURE_SIZE,
     },
-    returns="""\
-${pictures}, and per position
-the named regions that have no pixel in that plane.""",
+    returns="${pictures}, plus absent regions per position.",
     slots={
         "pictures": PerCap(
-            capped="Up to 4 pictures with their numbers and captions",
-            uncapped="One picture per position with its number and caption",
+            capped="Up to 4 pictures",
+            uncapped="One picture per position",
         ),
     },
 )
 
 STATUS = ToolDescription(
-    summary=("The stack as it stands, and what this run lets you change. Writes nothing."),
-    returns=_status_returns,
+    summary=_status_summary,
 )
 
 LIST_FILES = ToolDescription(
-    summary="List the files and folders of the job folder. Writes nothing.",
+    summary="List files and folders in the job folder. Writes nothing.",
     body=(
-        """\
-The job folder keeps every picture you were shown, indexed in
-views.jsonl (number, tool, history step, sections, caption), with the
-run notes (state.json), the settings (job.json) and the results.""",
+        "Key files: views.jsonl (picture index), state.json (stack/notes), job.json (settings).",
     ),
     arguments={
         "path": Argument(
             str,
             ".",
-            """\
-A folder inside the job folder, relative to it; "." is the job
-folder itself.""",
+            'Relative folder ("."=job root).',
         ),
         "glob": Argument(
             str,
             "",
-            """\
-Every file below path whose name or path matches this glob
-("*.json", "views/*"; "*" is every file below path). Empty lists
-path itself.""",
+            'Glob filter below path (e.g. "*.json"); empty lists path directly.',
         ),
     },
-    returns="""\
-The entries, folders first, each with its kind and size, at most 200,
-with the number left out.""",
+    returns="<=200 entries (folders first).",
 )
 
 SEARCH_FILES = ToolDescription(
-    summary=("Search the job folder's text files for lines that match. Writes nothing."),
+    summary="Search text files in the job folder. Writes nothing.",
     arguments={
         "query": Argument(
             str,
             REQUIRED,
-            """\
-A regular expression, or plain text when it is not one; upper
-and lower case alike.""",
+            "Regex or plain text, case-insensitive.",
         ),
         "path": Argument(
             str,
             ".",
-            "A folder or file inside the job folder, relative to it.",
+            "Relative folder or file.",
         ),
         "glob": Argument(
             str,
             "",
-            "Only files whose name or path matches this glob.",
+            "Filename/path glob filter.",
         ),
     },
-    returns="""\
-Matches as "file:line: text", at most 60, with the number left out.
-Pictures and binary files are not searched.""",
+    returns='<=60 "file:line: text" matches (skips binary/image files).',
 )
 
 READ_FILE = ToolDescription(
-    summary=("Read a text file of the job folder, with line numbers. Writes nothing."),
-    body=(_read_file_picture,),
+    summary="Read a text file in the job folder with line numbers. Writes nothing.",
+    body=(_read_file_body,),
     arguments={
         "path": Argument(
             str,
             REQUIRED,
-            "The file, relative to the job folder.",
+            "Relative file path.",
         ),
         "offset": Argument(
             int,
             0,
-            "Lines to skip from the start.",
+            "0-based starting line.",
         ),
         "limit": Argument(
             int,
             400,
-            "Lines to show, at most 2000.",
+            "Max lines (<=2000).",
         ),
     },
-    returns="""\
-The lines shown, the file's line count and, when lines remain, the
-offset to continue from.""",
 )
 
 REVIEW_COMMENTS = ToolDescription(
-    summary=(
-        "Read the comments a person left on sections in the LangSlice window. Writes nothing."
-    ),
-    body=(
-        """\
-A person reviewing the registration in the LangSlice window can draw a
-box on the part of a section that looks wrong and write a short comment
-on it. Each comment is open while its section is as it was when the
-person wrote it, and revised once the section has changed since.""",
-        """\
-Each section with open comments comes as a picture of the section under
-its registration with the atlas borders, as the person saw it, every box
-outlined in yellow and labelled with its comment's number. Work on the
-part the box marks: what the comment says is wrong there is the person's
-judgement of the registration.""",
-    ),
-    returns=_review_returns,
+    summary="Read human review comments left in the LangSlice window. Writes nothing.",
+    body=(_review_body,),
 )
 
 DESCRIPTIONS: dict[str, ToolDescription] = {

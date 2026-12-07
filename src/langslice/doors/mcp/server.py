@@ -74,6 +74,12 @@ logger = logging.getLogger(__name__)
 
 SERVER_NAME = "langslice"
 
+START_JOB = (
+    "Open the job named in the message that launched you (its image or job folder) "
+    "and get its tools. Read every show_stack page before writing; no argument "
+    "repeats the reply."
+)
+
 READ_ONLY_TOOLS = frozenset(name for name, verb in VERBS.items() if verb.kind == "read")
 
 INSTRUCTIONS = (
@@ -99,6 +105,26 @@ class LangSliceServer(FastMCP):
     def protocol_server(self) -> Server:
         """Return the protocol server this FastMCP serves."""
         return self._mcp_server
+
+    def drop_schema_titles(self) -> None:
+        """Take the ``title`` pydantic gives every argument and model out of
+        each registered tool's input schema.
+
+        A title restates the argument's name in other capitals ("Positions
+        Mm"); the host sends every schema to the model on every turn, so the
+        titles were about a tenth of what the tools cost it.
+        """
+        for tool in self._tool_manager.list_tools():
+            tool.parameters = untitled(tool.parameters)
+
+
+def untitled(schema: object) -> Any:
+    """Return *schema* without its ``title`` keys, at every depth."""
+    if isinstance(schema, dict):
+        return {key: untitled(value) for key, value in schema.items() if key != "title"}
+    if isinstance(schema, list):
+        return [untitled(value) for value in schema]
+    return schema
 
 
 @dataclass
@@ -414,17 +440,14 @@ def build_server(
 
             for tool in code_tools(session.kernel, traced):
                 server.add_tool(tool, structured_output=False)
+        server.drop_schema_titles()
         current["job"] = session
 
     async def start_job(
         image_folder: str = "",
         ctx: Context[ServerSession, object, object] | None = None,
     ) -> list[ContentBlock]:
-        """Open the job named in the message that launched you: its image_folder (or
-        its job folder). It answers with the job's section count and the pages of
-        its opening, and gives you the job's tools. Read every show_stack page
-        before writing. Omit the argument to repeat that reply.
-        """
+        """:data:`START_JOB`: open the job the launch message names and give its tools."""
         session = current.get("job")
         wanted = os.path.abspath(os.path.expanduser(image_folder)) if image_folder else None
         if wanted is not None and (
@@ -443,7 +466,8 @@ def build_server(
             session.trace.write("briefing", content=describe_blocks(blocks))
         return blocks
 
-    server.add_tool(start_job, structured_output=False)
+    server.add_tool(start_job, description=START_JOB, structured_output=False)
+    server.drop_schema_titles()
     if folder is not None:
         install(open_folder(os.path.abspath(os.path.expanduser(folder)), spec_for, atlas_loader))
     return server
