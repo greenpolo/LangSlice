@@ -26,13 +26,12 @@ import contextlib
 import contextvars
 import functools
 import logging
-import multiprocessing
 import os
 import sys
 import threading
 import time
 from collections.abc import Callable, Generator, Sequence
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import Executor, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 from pathlib import Path
@@ -176,28 +175,23 @@ def map_sections(step: Callable[[_T], _R], items: Sequence[_T], threads_each: in
     return [future.result() for future in futures]
 
 
-def _spawned_pool(
-    workers: int, *, initializer: Callable[[], None] | None = None
-) -> ProcessPoolExecutor | None:
+def _worker_pool(workers: int, *, initializer: Callable[[], None] | None = None) -> Executor | None:
+    from langslice.core.workers import WorkerPool
+
     try:
-        return ProcessPoolExecutor(
-            workers,
-            mp_context=multiprocessing.get_context("spawn"),
-            initializer=initializer,
-        )
-    except (OSError, ValueError, NotImplementedError) as exc:
+        return WorkerPool(workers, initializer=initializer)
+    except OSError as exc:
         logger.warning("no worker processes (%s): working here", exc)
         return None
 
 
 @contextlib.contextmanager
-def process_pool(
-    tasks: int, *, threads_each: int = 1
-) -> Generator[ProcessPoolExecutor | None, None, None]:
+def process_pool(tasks: int, *, threads_each: int = 1) -> Generator[Executor | None, None, None]:
     """Start worker processes for one call's tasks.
 
-    The processes are spawned, so a task is a module-level function and its
-    arguments are pickled; they end with the block.
+    The processes are LangSlice's own workers (:class:`langslice.core.workers.WorkerPool`),
+    so a task is a module-level function and its arguments are pickled; they
+    end with the block.
 
     Parameters
     ----------
@@ -208,12 +202,12 @@ def process_pool(
 
     Yields
     ------
-    ProcessPoolExecutor or None
+    Executor or None
         The pool; None when one process would do, or when processes cannot
         be started here (the caller then runs the tasks itself).
     """
     workers = section_workers(tasks, threads_each)
-    pool = _spawned_pool(workers) if workers > 1 else None
+    pool = _worker_pool(workers) if workers > 1 else None
     if pool is None:
         yield None
         return
@@ -224,7 +218,7 @@ def process_pool(
 def map_processes(
     task: Callable[[_T], _R],
     items: Sequence[_T],
-    pool: ProcessPoolExecutor | None,
+    pool: Executor | None,
 ) -> list[_R]:
     """Run *task* on each item in *pool*'s processes.
 
@@ -252,7 +246,7 @@ def map_processes(
         return [task(item) for item in items]
 
 
-_KEPT_POOLS: dict[str, ProcessPoolExecutor] = {}
+_KEPT_POOLS: dict[str, Executor] = {}
 _KEPT_POOLS_LOCK = threading.Lock()
 
 
@@ -261,7 +255,7 @@ def kept_process_pool(
     *,
     threads_each: int,
     initializer: Callable[[], None] | None = None,
-) -> ProcessPoolExecutor | None:
+) -> Executor | None:
     """Return the process's kept worker pool *name*, starting it on first use.
 
     A kept pool lives as long as the process, so its workers load a slow
@@ -278,7 +272,7 @@ def kept_process_pool(
 
     Returns
     -------
-    ProcessPoolExecutor or None
+    Executor or None
         The pool; None when one worker would do, or when processes cannot be
         started here.
     """
@@ -288,13 +282,13 @@ def kept_process_pool(
     with _KEPT_POOLS_LOCK:
         pool = _KEPT_POOLS.get(name)
         if pool is None:
-            pool = _spawned_pool(workers, initializer=initializer)
+            pool = _worker_pool(workers, initializer=initializer)
             if pool is not None:
                 _KEPT_POOLS[name] = pool
         return pool
 
 
-def drop_process_pool(name: str, pool: ProcessPoolExecutor) -> None:
+def drop_process_pool(name: str, pool: Executor) -> None:
     """Forget the kept pool *name* when it is still *pool* (it broke).
 
     Parameters
@@ -384,6 +378,34 @@ def simpleitk_threader() -> Threader:
     import SimpleITK as sitk
 
     return sitk.ProcessObject
+
+
+def process_alive(pid: int) -> bool:
+    """Whether the process *pid* is running on this machine (signals nothing)."""
+    if pid <= 0:
+        return False
+    if sys.platform == "win32":
+        import ctypes
+
+        query_limited = 0x1000
+        still_active = 259
+        kernel = ctypes.windll.kernel32
+        handle = kernel.OpenProcess(query_limited, False, pid)
+        if not handle:
+            return False
+        code = ctypes.c_ulong()
+        try:
+            ok = kernel.GetExitCodeProcess(handle, ctypes.byref(code))
+        finally:
+            kernel.CloseHandle(handle)
+        return bool(ok) and code.value == still_active
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
 
 
 GPU_SLOTS_VARIABLE = "LANGSLICE_GPU_SLOTS"

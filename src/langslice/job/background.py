@@ -15,6 +15,14 @@ and keeps a notice per finished work until it is asked for:
   such a section is refused, ``BUSY`` (:meth:`langslice.job.job.Job.busy_refusal`);
 - :meth:`BackgroundWork.wait_all` waits for every piece (submit).
 
+**Other processes.** The registry lives in one process, but a job is open in
+several at once (the MCP server, an agent's scripts, a kernel). Each piece of
+work is also recorded as a file under ``logs/work/`` (``<pid>-<id>.json``),
+written when it starts and when it finishes, so :meth:`BackgroundWork.elsewhere`
+reads the work another live process is running: :meth:`BackgroundWork.busy`
+refuses a write to its sections in every process, and status lists it. A
+record of a process that has died counts as nothing running.
+
 The callable is the caller's (an operation's fit), so this module imports
 no operation and no provider.
 
@@ -28,15 +36,19 @@ anything), and the waiting thread runs that work's landing itself.
 from __future__ import annotations
 
 import contextvars
+import json
 import logging
+import os
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from langslice.core.hardware import process_alive
 from langslice.core.pictures.drawn import collecting, note_for
 from langslice.job.folder.lock import FolderLock, LockYielded
 from langslice.job.pictures import ViewStore, view_number
@@ -86,10 +98,14 @@ class Work:
     registrations: dict[str, int] = field(default_factory=dict)
     delivered: bool = False
 
+    pid: int = field(default_factory=os.getpid)
+
     def summary(self) -> dict[str, Any]:
-        """The work as plain data (status, a script's view)."""
+        """The work as plain data (status, a script's view); work of another
+        process names that process."""
         return {
             "id": self.id,
+            **({"process": self.pid} if self.pid != os.getpid() else {}),
             "kind": self.kind,
             "sections": list(self.sections),
             "status": self.status,
@@ -144,7 +160,9 @@ class BackgroundWork:
         *,
         acting: Callable[[str], AbstractContextManager[None]],
         workspace: Callable[[], Workspace | None],
+        records: Path | None = None,
     ) -> None:
+        self._records = records
         self._folder_lock = lock
         self._undo = undo
         self._views = views
@@ -178,6 +196,7 @@ class BackgroundWork:
             )
             entry = _Entry(work=work, land=land)
             self._entries[work.id] = entry
+            self._record(work)
             if self._executor is None:
                 self._executor = ThreadPoolExecutor(
                     max_workers=MAX_WORKERS, thread_name_prefix="background-work"
@@ -198,18 +217,44 @@ class BackgroundWork:
             return [entry.work for entry in self._entries.values()]
 
     def running(self) -> list[Work]:
-        """The work still running, oldest first."""
+        """The work still running in this process, oldest first."""
         return [work for work in self.all() if work.status == RUNNING]
 
+    def elsewhere(self) -> list[Work]:
+        """The work other live processes are running on this job, oldest first
+        (their records under ``logs/work/``)."""
+        if self._records is None or not self._records.is_dir():
+            return []
+        found: list[Work] = []
+        for path in self._records.glob("*.json"):
+            try:
+                held = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            pid = int(held.get("pid", 0))
+            if pid == os.getpid() or held.get("status") != RUNNING or not process_alive(pid):
+                continue
+            found.append(
+                Work(
+                    id=str(held.get("id", "")),
+                    kind=str(held.get("kind", "")),
+                    sections=tuple(str(name) for name in held.get("sections", [])),
+                    started=float(held.get("started", 0.0)),
+                    pid=pid,
+                )
+            )
+        return sorted(found, key=lambda work: work.started)
+
     def busy(self, sections: Iterable[str]) -> dict[str, Work]:
-        """The running work on each of *sections* that has one, by section,
-        leaving out the work whose landing is running on the calling thread
-        (its own writes are what it was started for)."""
+        """The running work on each of *sections* that has one, by section, in
+        this process or another, leaving out the work whose landing is running
+        on the calling thread (its own writes are what it was started for)."""
         landing = getattr(_WORKER, "landing", None)
+        everywhere = [*self.running(), *self.elsewhere()]
         found: dict[str, Work] = {}
         for section in sections:
-            for work in self.running():
-                if section in work.sections and work.id != landing:
+            for work in everywhere:
+                if section in work.sections and (work.id != landing or work.pid != os.getpid()):
                     found[str(section)] = work
                     break
         return found
@@ -375,7 +420,30 @@ class BackgroundWork:
             work.result = dict(landed.result)
             work.finished = time.time()
             work.notice = notice_text(work, landed.text)
+        self._record(work)
         entry.finished.set()
+
+    def _record(self, work: Work) -> None:
+        """Write *work*'s record for other processes; a failure is only logged."""
+        if self._records is None:
+            return
+        path = self._records / f"{work.pid}-{work.id}.json"
+        held = {
+            "id": work.id,
+            "pid": work.pid,
+            "kind": work.kind,
+            "sections": list(work.sections),
+            "status": work.status,
+            "started": work.started,
+            "finished": work.finished,
+        }
+        try:
+            self._records.mkdir(parents=True, exist_ok=True)
+            spare = path.with_suffix(".tmp")
+            spare.write_text(json.dumps(held), encoding="utf-8")
+            os.replace(spare, path)
+        except OSError:
+            logger.warning("Could not record background work %s", work.id, exc_info=True)
 
     def close(self) -> None:
         """Wait for every piece of work, then stop the work threads."""

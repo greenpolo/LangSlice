@@ -26,7 +26,8 @@ without an id. Inside::
                          quicknii.json and visualign.json
     logs/                events.jsonl (opens, plugins, every tool call's
                          tool_start / tool_end on every door), runs/ (the agent
-                         CLI's background runs), calls.jsonl (the agent CLI's calls),
+                         CLI's background runs), work/ (each process's background
+                         work, so every process sees it), calls.jsonl (the agent CLI's calls),
                          calls/ (each call's envelope), launches/ (the exact
                          launch prompts of `langslice job FOLDER launch`)
     trace/               agent transcripts: LangSlice's own agent's trace (also
@@ -74,6 +75,7 @@ VIEWS_DIR = "views"
 VIEWS_INDEX = "views.jsonl"
 EXPORTS_DIR = "exports"
 LOGS_DIR = "logs"
+WORK_DIR = "work"
 SCRIPTS_DIR = "scripts"
 SCRATCH_DIR = "scratch"
 EVENTS_FILE = "events.jsonl"
@@ -441,6 +443,11 @@ class JobLayout:
     @property
     def logs_dir(self) -> Path:
         return self.folder / LOGS_DIR
+
+    @property
+    def work_dir(self) -> Path:
+        """Where each process records its background work (:mod:`langslice.job.background`)."""
+        return self.logs_dir / WORK_DIR
 
     @property
     def launches_dir(self) -> Path:
