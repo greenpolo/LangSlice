@@ -11,6 +11,7 @@ from pathlib import Path
 import pytest
 
 from langslice.core.workers import WorkerPool
+from langslice.doors.library.handle import opened_behind
 
 UNGUARDED = """
 print("script ran")
@@ -57,7 +58,7 @@ def test_background_work_of_another_live_process_is_seen_and_holds_its_sections(
     sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     try:
         with synthetic_job() as handle:
-            job = handle.job
+            job = opened_behind(handle).job
             records = job.layout.work_dir
             records.mkdir(parents=True, exist_ok=True)
             for pid, name in ((sleeper.pid, "w1"), (2**22 + 7, "w2")):
