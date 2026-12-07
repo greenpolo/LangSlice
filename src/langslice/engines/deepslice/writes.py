@@ -1,10 +1,10 @@
 """What a ``deepslice_place`` call writes, as one undo step.
 
-The positions and the stack's angles go first (``set_positions``); the
+The positions and the stack's angles go first (one ``writes.write``); the
 angles are refused whole when any section's are frozen, and the positions
 then land alone. The in-plane transforms go after them, each read at the
-plane its section now holds (``set_transforms``). A proposal writes nothing
-and reads the transforms at the proposed planes.
+plane its section now holds. A proposal writes nothing and reads the
+transforms at the proposed planes.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ from langslice.engines.deepslice.proposal import (
     ProposalRow,
     in_plane_params,
 )
-from langslice.plugin_api import ToolContext, WriteResult
+from langslice.plugin_api import Proposal, ToolContext, ToolError, WriteResult
 
 TRANSFORM_NOTE = "DeepSlice in-plane fit"
 NO_PIXEL_SIZE = "not written (no pixel size)"
@@ -170,19 +170,13 @@ def write(
     Written
         What was written, what was not and why.
     """
-    position_rows: list[dict[str, str | float]] = []
+    placed: list[tuple[str, float]] = []
     if AnswerPart.POSITIONS in choice.parts:
-        position_rows = [
-            {"id": row.id, "position_mm": row.position_mm}
-            for row in rows
-            if row.position_mm is not None
-        ]
-    angles = None
-    if AnswerPart.ANGLES in choice.parts and stack is not None:
-        angles = {"pitch_deg": stack[0], "yaw_deg": stack[1]}
+        placed = [(row.id, row.position_mm) for row in rows if row.position_mm is not None]
+    angles = stack if AnswerPart.ANGLES in choice.parts else None
 
     with context.writes.writing():
-        written = _write_positions(context, position_rows, angles)
+        written = _write_positions(context, placed, angles)
         if AnswerPart.TRANSFORM in choice.parts:
             written = _write_transforms(context, run, rows, written)
     return written
@@ -190,21 +184,22 @@ def write(
 
 def _write_positions(
     context: ToolContext,
-    position_rows: list[dict[str, str | float]],
-    angles: dict[str, float] | None,
+    placed: Sequence[tuple[str, float]],
+    angles: tuple[float, float] | None,
 ) -> Written:
     """Write the positions and the stack's angles, or the positions alone."""
-    if not position_rows and angles is None:
+    if not placed and angles is None:
         return Written()
-    result = context.writes.set_positions(position_rows, cutting_angles=angles)
+    proposals = [context.section(name).placed_at(mm) for name, mm in placed]
+    result = context.writes.write(proposals, angles=angles)
     if result.ok:
-        landed = result.details.get("cutting_angles") is not None
+        landed = result.details.get("angles") is not None
         return _positions_written(result, angles_written=angles is not None and landed)
 
     refused = f"{result.error}: {result.message}"
-    if angles is None or not position_rows:
+    if angles is None or not placed:
         return Written(refused=refused)
-    result = context.writes.set_positions(position_rows)
+    result = context.writes.write(proposals)
     if not result.ok:
         return Written(refused=refused)
     return replace(_positions_written(result, angles_written=False), refused=refused)
@@ -234,15 +229,20 @@ def _write_transforms(
             planes[row.id] = (here.position_mm, here.angles)
     params = in_plane_params(context, run, planes)
     errors = {section: NO_PIXEL_SIZE for section, numbers in params.items() if numbers is None}
-    transform_rows = [
-        {"id": section, "params": list(numbers), "note": TRANSFORM_NOTE}
-        for section, numbers in params.items()
-        if numbers is not None
-    ]
-    if not transform_rows:
+    proposals: list[Proposal] = []
+    for section, numbers in params.items():
+        if numbers is None:
+            continue
+        try:
+            proposals.append(
+                context.section(section).transform_from(params=numbers, note=TRANSFORM_NOTE)
+            )
+        except ToolError as refusal:
+            errors[section] = refusal.code
+    if not proposals:
         return replace(written, params=params, transform_errors=errors)
 
-    done = context.writes.set_transforms(transform_rows)
+    done = context.writes.write(proposals)
     if not done.ok:
         refused = written.refused or f"{done.error}: {done.message}"
         return replace(written, params=params, transform_errors=errors, refused=refused)

@@ -89,10 +89,11 @@ no other tool's text names it.
   transform and clears its deformation; a section with no pixel size has no numbers (the
   row says so); a frozen affine is that row's `FROZEN`. Not special-cased for damaged
   sections.
-- **Writes**: one `with ctx.writes.writing()` block, one undo step. `set_positions` (rows without a
-  frozen position, plus the stack's angles, refused whole when any section's angles are
-  frozen: then the positions still land and the reply says `FROZEN`), then, read after
-  those writes at the plane each section now holds, `set_transforms`. A changed position
+- **Writes**: one `with ctx.writes.writing()` block, one undo step. `ctx.writes.write` with the
+  position proposals (those without a frozen position) and the stack's `angles`, refused
+  whole when any section's angles are frozen: then the positions still land and the reply
+  says `FROZEN`; then, read after those writes at the plane each section now holds, the
+  transform proposals. A changed position
   or angle clears the deformations it moves, as `position_sections` does.
 - **Reply** (no metric or confidence): `written`, `stack` (pitch and yaw now and proposed,
   what became of the angles, the spacing used and whether DeepSlice estimated it, the bad

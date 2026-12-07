@@ -592,8 +592,8 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
         native = (points @ np.linalg.inv(fit.placed_atlas_to_section).T)[..., :2]
         away = (cols - where * width) ** 2 + (rows - where * height) ** 2
         native[..., 0] += push_px * np.exp(-away / (2.0 * (width / 6.0) ** 2))
-        stored = job.context.writes.set_deformations(
-            [{"id": section, "map": native.astype(np.float32), "note": "bump"}]
+        stored = job.write(
+            [job.section(section).deformation_from(native.astype(np.float32), note="bump")]
         )
         assert section in stored.written, stored
         record = opened_behind(job).job.state.by_id(section)

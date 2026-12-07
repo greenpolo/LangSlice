@@ -94,15 +94,12 @@ def _search_section(call: _PlaneCall, name: str) -> ToolResult:
     }
     if not call.view:
         return ToolResult(row)
-    proposal = {
-        "position_mm": plane["position_mm"],
-        "angles": (plane["pitch_deg"], plane["yaw_deg"]),
-    }
+    candidate = ctx.section(sid).placed_at(plane["position_mm"])
     caption = (
         f"{sid}: atlas at the plane STalign found (pitch "
         f"{row['pitch_deg']}, yaw {row['yaw_deg']}), not written"
     )
-    picture = ctx.pictures.overlay_picture(sid, proposal=proposal)
+    picture = candidate.at(angles=(plane["pitch_deg"], plane["yaw_deg"])).picture()
     return ToolResult(row, [ctx.pictures.caption(picture, caption)])
 
 

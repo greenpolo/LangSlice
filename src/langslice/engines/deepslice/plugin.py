@@ -37,8 +37,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image
-
 from langslice.engines._blocks import call_folder
 from langslice.engines._options import known_options
 from langslice.engines._positioning import (
@@ -64,6 +62,7 @@ from langslice.engines.deepslice.writes import (
     Written,
 )
 from langslice.plugin_api import (
+    Picture,
     RefusalCode,
     Section,
     ToolContext,
@@ -522,7 +521,7 @@ def _write_png(context: ToolContext, section: str, folder: Path, options: Option
     return write_png(raster.array, folder, section)
 
 
-def _pictures(context: ToolContext, answer: Answer, *, view: bool) -> list[Image.Image]:
+def _pictures(context: ToolContext, answer: Answer, *, view: bool) -> list[Picture]:
     """Return the positioning pictures, none without ``view``.
 
     The written sections as they now stand; with nothing written, the
@@ -537,22 +536,20 @@ def _pictures(context: ToolContext, answer: Answer, *, view: bool) -> list[Image
     return _proposal_pictures(context, answer)
 
 
-def _proposal_pictures(context: ToolContext, answer: Answer) -> list[Image.Image]:
+def _proposal_pictures(context: ToolContext, answer: Answer) -> list[Picture]:
     """Return the positioning pictures of the proposal, not written."""
     proposed = answer.choice.shown
     with_position = AnswerPart.POSITIONS in proposed
     angles = answer.stack if AnswerPart.ANGLES in proposed else None
-    proposal: dict[object, dict[str, object]] = {}
-    for row in answer.rows:
-        if row.refused is not None:
-            continue
-        plane: dict[str, object] = {}
-        if with_position and row.position_mm is not None:
-            plane["position_mm"] = row.position_mm
-        if angles:
-            plane["angles"] = angles
-        proposal[row.id] = plane
-    return context.pictures.positioning_picture(list(proposal), proposal=proposal)
+    shown = [row for row in answer.rows if row.refused is None]
+    proposals = [
+        context.section(row.id).placed_at(row.position_mm)
+        for row in shown
+        if with_position and row.position_mm is not None
+    ]
+    return context.pictures.positioning_picture(
+        [row.id for row in shown], proposals=proposals, angles=angles or None
+    )
 
 
 def _has_landed(choice: PartChoice, written: Written) -> bool:

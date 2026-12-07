@@ -58,8 +58,9 @@ installation.
 - A tool of the user's own (`JobSpec.plugins`, `docs/developers/plugins.md`)
   is written against `langslice.plugin_api`, the API the engines use; it
   reads the job through `ctx.atlas`, `ctx.sections` and `ctx.section(name)`,
-  writes job state only through `ctx.proposals`, `ctx.fits`, `ctx.writes` and
-  `ctx.pictures`, and writes files only under `plugins/<tool>/`.
+  makes changes as `Proposal`s (from a section, or `ctx.exchange` for files made
+  elsewhere), writes job state only through `ctx.writes`, and writes files
+  only under `plugins/<tool>/`.
 - Every write is one undo step and checkpoints `state.json`. `registration.json`,
   pictures and maps are derived from it and never read back.
 - A refusal is `Refused(code, message, **facts)` with one of the twelve

@@ -29,7 +29,6 @@ import uuid
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, cast
 
-import numpy as np
 from PIL import Image
 
 from langslice.core.jsonable import to_jsonable
@@ -41,6 +40,7 @@ from langslice.job.job import Job
 from langslice.job.settings.tool_table import ENGINES
 from langslice.plugins.caller import Caller
 from langslice.plugins.context import ToolContext
+from langslice.plugins.picture import handed_over
 from langslice.tools.descriptions.description import PICTURE_SIZE_NAME, DescriptionFacts
 from langslice.tools.descriptions.render import (
     arguments_schema,
@@ -58,9 +58,9 @@ PLUGINS_KEY = "plugins"
 
 
 def _picture(item: Any) -> Image.Image | str:
-    if isinstance(item, (Image.Image, str)):
-        return item
-    return Image.fromarray(np.asarray(item))
+    """One item of a handler's pictures for the door: a line of text as it
+    is, a picture's image with what it shows told to the door."""
+    return item if isinstance(item, str) else handed_over(item)
 
 
 def _check_limit(tool: ToolSpec, arguments: Mapping[str, Any]) -> None:

@@ -276,13 +276,11 @@ class Prepared:
     sid
         The section's filename.
     frame
-        Its fit frame.
+        Its fit frame, whose digest is its registration when the call began.
     resolved
         The atlas image that was used.
     inputs
         The ``inputs`` block of its reply.
-    digest
-        Its registration's digest when the call began.
     target, source
         The two images.
     """
@@ -291,7 +289,6 @@ class Prepared:
     frame: FitFrame
     resolved: str
     inputs: dict[str, Any]
-    digest: str
     target: _Target
     source: _Source
 
@@ -327,7 +324,6 @@ def prepare_section(ctx: ToolContext, call: LddmmCall, name: str) -> Prepared | 
             mask=None,
             brightness=BRIGHTNESS,
         ),
-        digest=ctx.section(sid).digest(deformation=True),
         target=target,
         source=_source(frame, plane_image, target.um_per_px),
     )

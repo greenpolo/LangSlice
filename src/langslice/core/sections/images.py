@@ -8,7 +8,7 @@ One noun, two kinds, one namespace per section:
   (:meth:`langslice.core.workspace.Workspace.section_channels`);
 - **made**: an image produced from the section's other images by a recipe
   (``make_image``, :func:`validate_recipe` and :func:`make`) or handed in by a
-  script (``job.context.add_image``), saved as a file
+  script (``job.context.writes.add_image``), saved as a file
   ``sections/<stem>/images/<name>.png`` (8-bit gray, the working copy's size,
   unoriented: the quarter turn and flip are applied where it is drawn) with an
   entry in ``Section.images``

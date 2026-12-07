@@ -94,7 +94,9 @@ class ToolSpec:
 
 @dataclass
 class ToolResult:
-    """What a handler returns: the reply (JSON values) and its pictures."""
+    """What a handler returns: the reply (JSON values) and its pictures
+    (``Picture`` objects as the context draws them, PIL images or arrays of
+    the handler's own, and lines of text between them)."""
 
     reply: dict[str, Any] = field(default_factory=dict)
     pictures: list[Any] = field(default_factory=list)

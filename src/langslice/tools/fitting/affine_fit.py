@@ -451,7 +451,7 @@ def elastix_fit(
     angles: tuple[float, float] | None = None,
 ) -> core_affine.ElastixFit:
     """One Elastix affine of the section from its current placement, written
-    nowhere (a script's ``job.context.fit_elastix``), or with *position_mm*
+    nowhere (a script's ``section.fit("elastix_affine")``), or with *position_mm*
     and *angles* ``(pitch_deg, yaw_deg)`` (None: the section's own) at a
     candidate plane, its in-plane start the section's current transform:
     :class:`langslice.core.fits.affine.ElastixFit` (``params``, the six

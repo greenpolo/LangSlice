@@ -187,10 +187,10 @@ plugin gave them (`engine.native_parameters`, `engine.version`), the
 `note`, `meta`). One a script wrote through the library's `job.context`
 ([your own method](../developers/library.md#your-own-method)) is the same with `script` for
 `plugin:<tool>` and a provenance `script` (`call`, `note`, `meta`, `argv0`: the
-path of the running script); `fit_fireants` gives its call's settings by
+path of the running script); `section.fit("fireants_syn")` gives its call's settings by
 `fireants_syn`'s names and FireANTs' own numbers. A transform written by a
 tool plugin has the `kind` `plugin:<tool>`, by a script `script` (and its
-`note`; from `fit_elastix`, the call's settings under `fit` in `state.json`).
+`note`; from `section.fit("elastix_affine")`, the call's settings under `fit` in `state.json`).
 A `script_write` line in `logs/events.jsonl` (`property`, `sections`, `notes`,
 `argv0`, `call`) marks each write a script landed.
 
@@ -355,7 +355,7 @@ the picture's `size`. A
 placement picture and an `fireants_syn` picture carry
 `labels.tif` (the atlas id under every pixel below the caption, no tissue
 rule), `borders.png` and a frame in `view.json`.
-In a script, `job.pictures.atlas_um(".../view.json")` gives every pixel's atlas
+In a script, a saved picture's `atlas_um()` (`job.pictures.saved(number).atlas_um()`) gives every pixel's atlas
 micrometres. The frame of a deformable-fit picture names its deformation record (`deformation`, relative
 to the job folder) and, when it shows the deformation, says in `residual`
 how the record's grid was resized (`grid_size`) and cropped (`box`) to the

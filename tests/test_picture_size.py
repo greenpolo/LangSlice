@@ -10,12 +10,12 @@ from __future__ import annotations
 
 from pathlib import Path
 from types import SimpleNamespace
-from typing import Any
 
 from PIL import Image
 
 import langslice
 from langslice.core.pictures.sizes import PICTURE_EDGES, asked_edge, picture_edge
+from langslice.doors.library.replies import Reply
 from langslice.doors.tools.toolbox import enabled
 from langslice.job.settings.spec import JobSpec
 from langslice.tools.descriptions.description import (
@@ -44,12 +44,8 @@ def draws(name: str, facts: DescriptionFacts) -> bool:
     return name in ALWAYS_DRAW or "view" in declaration(name, facts).signature.parameters
 
 
-def widths(reply: dict[str, Any]) -> set[int]:
-    files = [
-        Path(entry["path"])
-        for entry in reply["artifacts"]
-        if str(entry.get("path", "")).endswith(".jpg")
-    ]
+def widths(reply: Reply) -> set[int]:
+    files = [picture.path for picture in reply.pictures if picture.path is not None]
     return {Image.open(file).size[0] for file in files}
 
 

@@ -445,7 +445,7 @@ def test_a_result_computed_from_a_changed_section_is_refused_stale(
         synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as job,
         langslice.open_job(job.folder) as other,
     ):
-        read_as = job.context.section(section).digest()
+        read_as = job.section(section).frame().digest
         held = inputs(job, section)
         for step in script:
             if step[0] == "undo":
@@ -454,10 +454,10 @@ def test_a_result_computed_from_a_changed_section_is_refused_stale(
                 assert write(other, step)["status"] == OK
         before = registered(other)
         unchanged = inputs(other, section) == held
-        result = job.context.writes.set_transforms(
-            [{"id": section, "params": [1.0, 0.02, 0.01, -0.02, 1.0, 0.03], "note": "fit"}],
-            expect={section: read_as},
+        fitted = job.section(section).transform_from(
+            params=[1.0, 0.02, 0.01, -0.02, 1.0, 0.03], note="fit", digest=read_as
         )
+        result = job.write([fitted])
         (row,) = result.rows
         if unchanged:
             assert row["status"] == OK and result.written == [section], row
