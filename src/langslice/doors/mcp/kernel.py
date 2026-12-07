@@ -12,9 +12,9 @@ The child (:func:`serve`) opens the job with the library
 piece of code it is sent in one namespace that lasts until a restart: the
 variables of one call are there in the next. A call's reply is what the code
 printed, the value of its last line when that line is an expression, the
-error and its traceback, and the pictures it drew: every picture a ``job``
-method saved during the call (:func:`langslice.job.pictures.captured`) and
-every image the code passed to ``show``.
+error and its traceback, and the pictures it saved: every picture a ``job``
+method saved during the call (:func:`langslice.job.pictures.captured`), its
+own included through ``job.pictures.show``.
 
 The two processes talk over a :mod:`multiprocessing.connection` pipe with
 an authentication key, never over the child's standard streams: the child's
@@ -44,7 +44,6 @@ from typing import Any
 
 AUTH_KEY_VARIABLE = "LANGSLICE_KERNEL_KEY"
 CELL_FILE = "<python>"
-SHOWN_FOLDER = "kernel_pictures"
 
 
 @dataclass(frozen=True)
@@ -119,41 +118,6 @@ def _tail(text: str, limit: int) -> str:
     return f"[{len(text) - limit} earlier characters left out]\n" + text[-limit:]
 
 
-class _Shown:
-    """The ``show`` function of a kernel: saves an image the code made and
-    returns it with the call's pictures."""
-
-    def __init__(self, folder: Path) -> None:
-        self.folder = folder
-        self.paths: list[str] = []
-        self.count = 0
-
-    def __call__(self, image: Any) -> str:
-        """Return *image* with this call's reply: a PIL image, a 2-D or 3-D
-        array (grey, RGB or RGBA; floats from 0 to 1) or the path of an image
-        file. Returns the path of the file the reply shows."""
-        import numpy as np
-        from PIL import Image
-
-        if isinstance(image, (str, os.PathLike)):
-            path = Path(image)
-            if not path.is_file():
-                raise FileNotFoundError(f"show: no image file at {path}")
-            self.paths.append(str(path))
-            return str(path)
-        if not isinstance(image, Image.Image):
-            array = np.asarray(image)
-            if array.dtype.kind == "f":
-                array = np.clip(array, 0.0, 1.0) * 255.0
-            image = Image.fromarray(array.astype(np.uint8))
-        self.folder.mkdir(parents=True, exist_ok=True)
-        self.count += 1
-        path = self.folder / f"{time.strftime('%H%M%S')}_{self.count:04d}.png"
-        image.save(path)
-        self.paths.append(str(path))
-        return str(path)
-
-
 class _Interpreter(code.InteractiveInterpreter):
     """Python's own interactive interpreter, its tracebacks kept instead of
     written to the console: it reports whatever the agent's code raises, as a
@@ -191,7 +155,7 @@ class _Interpreter(code.InteractiveInterpreter):
             sys.displayhook = hook
 
 
-def run_cell(source: str, namespace: dict[str, Any], shown: _Shown) -> CellResult:
+def run_cell(source: str, namespace: dict[str, Any]) -> CellResult:
     """Run *source* in *namespace*; its last line's value is kept when it is an
     expression, as in a notebook."""
     from langslice.job.pictures import artifacts, captured, flush_all
@@ -199,7 +163,6 @@ def run_cell(source: str, namespace: dict[str, Any], shown: _Shown) -> CellResul
     started = time.monotonic()
     printed = io.StringIO()
     interpreter = _Interpreter(namespace)
-    shown.paths = []
     with captured() as saved, redirect_stdout(printed), redirect_stderr(printed):
         interpreter.run(source)
         flush_all()
@@ -209,7 +172,7 @@ def run_cell(source: str, namespace: dict[str, Any], shown: _Shown) -> CellResul
         printed=_tail(printed.getvalue(), LIMITS.output_chars),
         value=interpreter.shown[-1] if interpreter.shown else None,
         error="".join(interpreter.errors) or None,
-        pictures=(*drawn, *shown.paths),
+        pictures=tuple(drawn),
         seconds=round(time.monotonic() - started, 2),
     )
 
@@ -236,12 +199,10 @@ def serve(address: str, folder: str, atlas_loader: str = "") -> None:
     except BaseException as exc:
         connection.send({"ready": False, "error": "".join(traceback.format_exception(exc))})
         raise
-    shown = _Shown(Path(job.folder) / "scratch" / SHOWN_FOLDER)
     namespace: dict[str, Any] = {
         "__name__": "__main__",
         "job": job,
         "langslice": langslice,
-        "show": shown,
     }
     connection.send({"ready": True})
     while True:
@@ -249,7 +210,7 @@ def serve(address: str, folder: str, atlas_loader: str = "") -> None:
             code = connection.recv()
         except EOFError:
             break
-        connection.send(run_cell(str(code), namespace, shown).as_message())
+        connection.send(run_cell(str(code), namespace).as_message())
 
 
 @dataclass

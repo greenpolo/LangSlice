@@ -93,7 +93,7 @@ def code_tools(
         what the code printed, the value of its last line when that line is an
         expression, the error and its traceback, and the pictures the code drew:
         those of `job` methods (look, overlays, fits) and any image passed to
-        `show(image)` (a PIL image, an array or an image file). Code that runs
+        `job.pictures.show(image)` (a picture, a PIL image or an array). Code that runs
         longer than wait_s seconds (at most 600) keeps running: call
         python_wait for its result."""
         outcome = await to_thread.run_sync(kernel.run, code, _wait(wait_s))
