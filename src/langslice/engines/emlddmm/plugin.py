@@ -47,7 +47,6 @@ from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
-from PIL import Image
 
 from langslice.engines import _blocks
 from langslice.engines._sorting import Sorting
@@ -81,6 +80,7 @@ from langslice.engines.emlddmm.settings import (
 )
 from langslice.engines.emlddmm.stack import Ask, build_stack
 from langslice.plugin_api import (
+    Picture,
     RefusalCode,
     ToolContext,
     ToolError,
@@ -237,7 +237,7 @@ def _plane_tool(
             {"proposed_plane": proposal, "sections": rows},
         ),
     )
-    pictures: list[Image.Image] = []
+    pictures: list[Picture] = []
     if view:
         picks = {int(round(v)) for v in np.linspace(0, len(secs) - 1, min(OVERLAYS, len(secs)))}
         for j in sorted(picks):

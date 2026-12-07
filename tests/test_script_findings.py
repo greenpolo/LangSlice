@@ -20,7 +20,7 @@ import langslice
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import PlaneSides, Region, Regions
 from langslice.core.stack.part import Shape
-from langslice.plugins.pictures import SavedPicture
+from langslice.plugins.picture import Picture
 from langslice.plugins.proposal import Proposal
 from langslice.plugins.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
 from langslice.tools.descriptions.door_text import opening_for_mcp
@@ -93,7 +93,7 @@ def test_every_object_a_script_gets_back_documents_its_fields() -> None:
             Regions,
             Region,
             PlaneSides,
-            SavedPicture,
+            Picture,
             Proposal,
         )
         for field in dataclasses.fields(cls)
@@ -214,8 +214,9 @@ def test_an_affine_fit_at_a_candidate_plane_writes_nothing(images: Path) -> None
         picture = proposal.picture()
         after = job.status()["rows"]
     assert proposal.transform is not None and proposal.at_position_mm == candidate
-    assert proposal.transform.to_json()["fit"]["position_mm"] == candidate
-    assert picture.width > 0
+    assert proposal.transform.fit is not None
+    assert proposal.transform.fit["position_mm"] == candidate
+    assert picture.image.width > 0
     assert before == after
 
 

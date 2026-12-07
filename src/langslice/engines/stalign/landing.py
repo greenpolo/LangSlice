@@ -44,6 +44,7 @@ from langslice.engines.stalign.settings import (
 )
 from langslice.plugin_api import (
     FitFrame,
+    Picture,
     Proposal,
     RefusalCode,
     ToolContext,
@@ -55,7 +56,7 @@ from langslice.plugin_api import (
 
 def _sorting_picture(
     ctx: ToolContext, frame: FitFrame, weights: np.ndarray, title: str
-) -> Image.Image | None:
+) -> Picture | None:
     """The section's image with every set-aside patch outlined, beside the weight map
     (white compared, black ignored); None when the sorting set nothing aside (a map of
     all white says nothing, so no panel is drawn)."""
@@ -278,7 +279,7 @@ class _Landing:
             + f"STalign's mismatch record: "
             f"{relative}/energy.csv (plot: {relative}/mismatch.png)."
         )
-        pictures: list[Image.Image] = []
+        pictures: list[Picture] = []
         if self.call.view:
             pictures = [lctx.pictures.caption(lctx.section(sid).overlay(), f"{sid}: {note}")]
             sorting = _sorting_picture(

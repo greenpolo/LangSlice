@@ -22,8 +22,8 @@ A context gives the job's things: ``atlas``
 (:class:`~langslice.plugins.section.Section`: one section's facts, images,
 fit grid and points, and the proposals made for it:
 :class:`~langslice.plugins.proposal.Proposal`, a method's result as LangSlice
-stores it, not written). Its parts hold what is done with them: ``fits``
-(:class:`~langslice.plugins.fits.Fits`: the files of engines and programs
+stores it, not written). Its parts hold what is done with them: ``exchange``
+(:class:`~langslice.plugins.exchange.Exchange`: the files of engines and programs
 outside LangSlice), ``writes`` (:class:`~langslice.plugins.writes.Writes`:
 ``writes.write(proposals)``) and ``pictures``
 (:class:`~langslice.plugins.pictures.Pictures`). The context itself has what
@@ -39,16 +39,14 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
-from PIL import Image
-
 from langslice.core.jsonable import to_jsonable
 from langslice.core.plugins import ToolError, ToolResult
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.plugins.atlas import Atlas
 from langslice.plugins.caller import Call, Caller
-from langslice.plugins.fits import Fits
-from langslice.plugins.pictures import DrawnNotes, Pictures
+from langslice.plugins.exchange import Exchange
+from langslice.plugins.picture import handed_over
+from langslice.plugins.pictures import Pictures
 from langslice.plugins.section import Grids, Reach, Records, Section, section_of
 from langslice.plugins.writes import Writes
 
@@ -80,9 +78,9 @@ class ToolContext:
         self._call = Call(caller, call)
         self._records = Records(run, caller)
         grids = Grids(run, self._records)
-        self._reach = Reach(run, self._records, grids, self._call, DrawnNotes())
+        self._reach = Reach(run, self._records, grids, self._call)
         self.atlas = Atlas(run, self._records)
-        self.fits = Fits(self._reach, self.section)
+        self.exchange = Exchange(self._reach, self.section)
         self.writes = Writes(self._reach)
         self.pictures = Pictures(self._reach)
 
@@ -181,10 +179,7 @@ class ToolContext:
             return Landed(
                 status=DONE,
                 text=str(reply.pop("notice", "") or "done."),
-                pictures=[
-                    item if isinstance(item, Image.Image) else Image.fromarray(np.asarray(item))
-                    for item in result.pictures
-                ],
+                pictures=[handed_over(item) for item in result.pictures],
                 result=to_jsonable(reply),
             )
 

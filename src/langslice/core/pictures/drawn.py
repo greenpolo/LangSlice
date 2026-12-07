@@ -20,7 +20,9 @@ if TYPE_CHECKING:
 @dataclass
 class PictureNote:
     """What one picture shows: its sections, its mode and, for a placement
-    picture, the frame it was drawn in."""
+    picture, the frame it was drawn in. ``saved_as`` is the name the picture
+    was saved under when it already is one of the job's numbered pictures
+    (a door then sends it under that number and does not save it again)."""
 
     sections: tuple[str, ...] = ()
     mode: str | None = None
@@ -31,6 +33,7 @@ class PictureNote:
     warp: WarpNote | None = None
     recipe: dict[str, Any] | None = None
     caption: str | None = None
+    saved_as: str | None = None
 
 
 @dataclass(frozen=True)
@@ -74,12 +77,6 @@ def collecting() -> Iterator[list[tuple[Image.Image, PictureNote]]]:
         _NOTES.reset(token)
 
 
-def is_collecting() -> bool:
-    """Whether a block is collecting picture notes now (:func:`collecting`):
-    outside one, a note is dropped where it is made."""
-    return _NOTES.get() is not None
-
-
 def note(image: Image.Image, **fields: Any) -> Image.Image:
     """Note what *image* shows (:class:`PictureNote` fields, among them
     ``recipe=`` and ``caption=``); returns it."""
@@ -87,6 +84,16 @@ def note(image: Image.Image, **fields: Any) -> Image.Image:
     if notes is not None:
         sections = fields.pop("sections", ())
         notes.append((image, PictureNote(sections=tuple(str(s) for s in sections), **fields)))
+    return image
+
+
+def hand_over(image: Image.Image, held: PictureNote) -> Image.Image:
+    """Note *image* with *held*, a note made earlier and kept with the
+    picture: the block collecting now (the door that sends it) then knows
+    what it shows. Returns *image*."""
+    notes = _NOTES.get()
+    if notes is not None:
+        notes.append((image, held))
     return image
 
 

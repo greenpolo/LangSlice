@@ -40,7 +40,11 @@ def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() 
         assert np.allclose(bent.map, frame.native_xy())
         assert bent.summary["displacement_mm"]["max"] < 0.01 and turned.summary == {}
         assert bent.inverse_consistency_mm and turned.inverse_consistency_mm == {}
-        assert turned.params == tuple(TURNED) and moved.position_mm == 0.23
+        assert turned.transform is not None and turned.transform.params == tuple(TURNED)
+        assert turned.transform.note == "by hand" and turned.deformation is None
+        assert bent.deformation is not None and bent.transform is None
+        assert bent.deformation["steps"][0]["note"] == "as it stands"
+        assert moved.position_mm == 0.23
         assert registered(job) == before
 
         result = job.write([bent, turned, moved])
@@ -52,7 +56,7 @@ def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() 
         assert job.section(THIRD).position_mm == 0.23
         assert job.section(FIRST).deformation is not None
         held = job.section(SECOND).affine
-        assert held is not None and held.kind == "script" and held.matrix == tuple(TURNED)
+        assert held is not None and held.kind == "script" and held.params == tuple(TURNED)
 
         assert job.undo()["status"] == "ok"
         assert registered(job) == before

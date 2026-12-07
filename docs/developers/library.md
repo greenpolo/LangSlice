@@ -14,8 +14,9 @@ with langslice.open_job("/scans/brain1") as job:
     print(job.verbs)
     print(job.status()["rows"])
     reply = job.look(mode="overlay", sections=["s07.tif"])
-    print(reply["pictures"], reply["artifacts"])
-    images = reply.images  # PIL images, in reply order
+    for picture in reply.pictures:  # saved pictures, in reply order
+        print(picture.number, picture.path, picture.caption)
+    image = reply.pictures[0].image  # a PIL image
     detail = job.zoom(region="CA1:left")
 ```
 
@@ -26,9 +27,13 @@ verb's arguments, `job.verbs` their names. `help(langslice)` is the index of
 the rest of the library.
 Sections are named by filename or a unique filename stem.
 
-A reply is a JSON-safe dict: the full tool result plus `artifacts` (saved
-file paths, kinds and picture numbers). `reply.images` is an attribute,
-not a JSON key. Refusals are replies too: check `status` and `error` and,
+A reply is a JSON-safe dict: the full tool result, each entry of its
+`pictures` with the `path` of its file. `reply.pictures` is an attribute, not
+a JSON key: the reply's pictures as `Picture` objects, each saved (`image`,
+the PIL image; `number`, what `zoom` takes; `path`, its `view.jpg`, beside
+which the folder holds its `view.json` and atlas layers; `caption`;
+`atlas_um()`). A sheet's tiles are numbered under `reply["tiled"]`, and
+`job.pictures.saved(number)` gives any saved picture. Refusals are replies too: check `status` and `error` and,
 for batch calls, the individual section results. Pictures are saved before
 the method returns. `look(resolution=N)` is bounded by source pixels, with
 no model-viewer cap.
@@ -49,8 +54,8 @@ Registration requirements still apply. See [tools](../reference/tools.md).
 `stalign_lddmm`, `emlddmm_stack` and a plugin tool that calls
 `start_work` start background work and answer at once. Subsequent replies deliver its completion notice; `job.wait(timeout=None)`
 waits for it and returns what the agent CLI's call returns: `background` (each finished
-work's notice), `work` (id, kind, sections, status), `running`, and the pictures under
-`artifacts` and `images`; leaving the `with` block or calling `close()` waits for
+work's notice), `work` (id, kind, sections, status), `running`, and the work's pictures on
+`reply.pictures`; leaving the `with` block or calling `close()` waits for
 pending work and picture writes. `submit(...)` checks the job and writes
 the QuickNII and VisuAlign exports, not the per-section maps.
 `export_maps(full_resolution=False)` writes the maps of placed sections at
@@ -127,7 +132,7 @@ a `Proposal` the section makes (`placed_at`, `transform_from`,
 (`sheet`, `show`). `help(job)` indexes all of them with their arguments. The
 rest is on `job.context`, the context a [tool plugin](plugins.md#toolcontext)'s
 handler gets, which holds the same things (`c.atlas`, `c.section(name)`,
-`c.pictures`, `c.writes.write`) and two parts: `c.fits` (`write_frame`,
+`c.pictures`, `c.writes.write`) and two parts: `c.exchange` (`write_frame`,
 `map_from_itk`, `transform_from_itk`, `read_registration`) and `c.writes`
 (`mark_damage`, `add_layer`, `add_image`). Every write goes through the
 operations the native tools use. A section is as it stood when it was asked
@@ -168,13 +173,16 @@ candidate plane: its picture, `matrix` and `map` hold there, and a write
 ignores the candidate plane (`section.placed_at(mm)` proposes a position).
 `c.pictures.positioning_picture(ids, proposals=[...], angles=None)` draws the
 positioning picture the same way. None of them saves anything.
-`c.pictures.sheet(tiles, labels=(), title="", long_edge=None)` tiles up to 16
-pictures into one, each under its label: pictures these calls drew, saved
-pictures, PIL images, or arrays (`uint8` as they are, a mask white on black,
-other numbers stretched). `c.pictures.show(pictures, caption="", sections=())`
-saves one picture or several as numbered pictures of the job (tool `script`)
-before it returns: a list of `SavedPicture` (`path` of its `view.jpg`,
-`number`, the picture number `zoom` takes, `caption`, `image`). A proposal's
+Every one of these is a `Picture`, the type a reply's pictures have: one a
+section or a proposal drew is not saved yet (`number` and `path` are None).
+`job.pictures.sheet(tiles, labels=(), title="", long_edge=None)` tiles up to 16
+pictures into one, each under its label: pictures these calls drew, a reply's,
+saved pictures, PIL images, or arrays (`uint8` as they are, a mask white on
+black, other numbers stretched). `job.pictures.show(pictures, caption="",
+sections=())` saves one picture or several as numbered pictures of the job
+(tool `script`) before it returns, and gives them back saved (`path` of its
+`view.jpg`, `number`, the picture number `zoom` takes, `caption`, `image`);
+`job.pictures.caption(picture, text)` adds a caption band. A proposal's
 picture is saved with a caption band saying it is NOT written and with no
 registration; a linear proposal's keeps its layers (`labels.tif`,
 `borders.png`, the frame); a deformation's has none, its record not being in
@@ -219,7 +227,7 @@ reg.SetShrinkFactorsPerLevel([4, 2, 1]); reg.SetSmoothingSigmasPerLevel([2, 1, 0
 reg.SetInitialTransform(sitk.BSplineTransformInitializer(fixed, [8, 8]), inPlace=True)
 reg.SetInterpolator(sitk.sitkLinear)
 found = reg.Execute(fixed, moving)                   # a B-spline: section point -> placed-atlas point
-native_xy = c.fits.map_from_itk(sid, found)         # the full map: fit-grid px -> native atlas px
+native_xy = c.exchange.map_from_itk(sid, found)         # the full map: fit-grid px -> native atlas px
 
 proposal = section.deformation_from(native_xy, note="SimpleITK B-spline, MI", digest=f.digest)
 print(proposal.summary)                              # displacement, fold fraction, flags
@@ -240,7 +248,7 @@ a fixed mask (`reg.SetMetricFixedMask`).
 
 ### An outside engine's files
 
-`c.fits.write_frame(id, folder, format="tif")` writes what an engine outside
+`c.exchange.write_frame(id, folder, format="tif")` writes what an engine outside
 LangSlice registers: on the fit grid `section` (RGB), `stain` (the
 preprocessed channel the native fits read) and `placed_template` /
 `placed_annotation` (the atlas plane drawn there at the section's current
@@ -250,7 +258,7 @@ placement), on the native atlas grid `template` and `annotation`, and
 `nii.gz`, `nii`, `mha` or `nrrd`; every image has spacing 1 and origin 0, so
 an engine's answer is in pixels.
 
-`c.fits.map_from_itk(id, source, fixed="section", atlas="placed", spacing=1.0)`
+`c.exchange.map_from_itk(id, source, fixed="section", atlas="placed", spacing=1.0)`
 reads the answer back as the full map `section.deformation_from` takes: a
 displacement-field image (`.nii.gz`, `.mha`, `.nrrd`), a transform file
 (`.mat`, `.txt`, `.tfm`, `.h5`, as ANTs and ITK write them), a SimpleITK
@@ -258,7 +266,7 @@ transform or vector image, or a `(H, W, 2)` array of `(dx, dy)` pixels. It is
 read in ITK's convention (a fixed point to its moving point); `fixed="atlas"`
 says the engine had the atlas fixed (the map is inverted on the fit grid),
 `atlas="native"` that it registered against `template` rather than
-`placed_template`. `c.fits.transform_from_itk(id, source, ...)` reads an affine
+`placed_template`. `c.exchange.transform_from_itk(id, source, ...)` reads an affine
 (ANTs' `0GenericAffine.mat`, either way round) as a transform proposal;
 a transform that is not affine is `BAD_ARGUMENT`. For Elastix, `transformix
 -def all` writes the deformation field file.
@@ -401,7 +409,7 @@ fit's reply carries. The current composed map: `job.section(id).frame().applied_
 `job.section_maps(id)`. Raw and preprocessed rasters at any size:
 `job.section(id).raster(level=, images=["preprocessed"])`, `raw=True`. The
 damage masks every native fit leaves out: `job.section(id).frame().excluded`,
-`.damage_zone`. A registration made elsewhere: `c.fits.read_registration(path)`.
+`.damage_zone`. A registration made elsewhere: `c.exchange.read_registration(path)`.
 The atlas: `job.atlas`. Run
 notes: `job.note(text=...)`.
 
@@ -411,9 +419,10 @@ through it, so answer keys are kept out of the job folder.
 
 ## Reading results
 
-`job.pictures.atlas_um(view_json)` returns a saved picture's pixel-to-atlas
+`picture.atlas_um()` returns a saved picture's pixel-to-atlas
 coordinates as a `(rows, cols, 3)` float32 array in atlas micrometres,
-including its deformation.
+including its deformation (a reply's picture, one `job.pictures.show` saved,
+or `job.pictures.saved(number)`).
 
 `job.section_maps(section, full_resolution=False)` returns one section's
 maps in memory, writing nothing: the arrays `export_maps` writes, as a

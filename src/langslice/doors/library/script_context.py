@@ -26,14 +26,16 @@ class ScriptContext(ToolContext):
     every property the job does not freeze: the job's ``disabled`` list
     switches tools off and does not gate a script's writes.
     ``pictures.show`` saves a picture of the script's (a proposal's overlay,
-    a sheet of candidates) as a numbered picture of the job; nothing of the
-    registration is written by it.
+    a sheet of candidates) as a numbered picture of the job, tool ``script``;
+    nothing of the registration is written by it. Every picture, a reply's
+    (``reply.pictures``) and one drawn here, is a
+    :class:`~langslice.plugins.picture.Picture`.
 
     The job's things are on the handle and here alike (``help(job)`` indexes
     them): ``job.atlas`` (planes, regions, volumes), ``job.section("<file>")``
     (its facts, images, fit frame, points, and the proposals made for it),
     ``job.pictures`` and ``job.write``. The parts here hold the rest:
-    ``c.fits`` (an outside engine's files, registration files) and
+    ``c.exchange`` (an outside engine's files, registration files) and
     ``c.writes`` (a made image, a layer, damage marks).
 
     How (``c = job.context``; ``docs/developers/library.md``, "Your own method", has a
@@ -61,8 +63,8 @@ class ScriptContext(ToolContext):
       several candidates in one picture: ``job.pictures.show(job.pictures.sheet(
       [picture, ...], labels=[...]))``; the written result:
       ``job.look(mode="overlay", sections=["<file>"])``.
-    - An outside engine: ``c.fits.write_frame("<file>", "scratch/frame")`` writes
-      its inputs, ``c.fits.map_from_itk`` / ``c.fits.transform_from_itk`` read its
+    - An outside engine: ``c.exchange.write_frame("<file>", "scratch/frame")`` writes
+      its inputs, ``c.exchange.map_from_itk`` / ``c.exchange.transform_from_itk`` read its
       answer (an ITK/ANTs field or transform file).
     - Points, on a ``job.section("<file>")``: ``to_atlas_um``, ``from_atlas_um``,
       ``region_at``;

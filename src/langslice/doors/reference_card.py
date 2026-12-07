@@ -178,8 +178,8 @@ with the tools' arguments and some only a script has {example}; `help(job)` list
 one and the handle's own methods, `help(job.NAME)` one's arguments, `help(langslice)`
 the rest of the library. Each returns, once its pictures are
 on disk, a JSON-safe dict: the tool's reply in full (status rows with every field, null
-where unset) plus `artifacts`, the files of its pictures; `reply.images` holds the
-pictures as PIL images.
+where unset); `reply.pictures` holds its pictures, each with `.path` (the file to open),
+`.number` (what `zoom` takes), `.caption` and `.image` (PIL).
 A script's writes and a registration agent's tools share the folder's lock; a long fit
 re-checks each section before it applies (`STALE_INPUT`: run it again for that section).
 The job's atlas is `job.atlas` (planes at any depth and cutting angles, regions by name,

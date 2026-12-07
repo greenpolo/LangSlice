@@ -69,8 +69,9 @@ SCRIPT_SHARED = (
     "other wrote, and every write of either is one undo step."
 )
 SCRIPT_PICTURES = (
-    "- A script's pictures are files (a method's reply lists them under "
-    "`artifacts`): open them with your file tool to see them."
+    "- A script's pictures are files (a method's `reply.pictures` gives each "
+    "one's `.path`, and `job.pictures.show` the ones you draw): open them "
+    "with your file tool to see them."
 )
 SCRIPT_MACHINE = (
     "- This computer has {machine}. LangSlice's fits share the GPU through a "
