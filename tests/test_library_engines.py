@@ -65,3 +65,21 @@ def test_fireants_proposes_a_deformation_per_section() -> None:
         made = engines.fireants(job.section(SECTION), detail="coarse")
         assert len(made) == 1 and not made.failed
         assert made[0].deformation is not None and made[0].map.ndim == 3
+
+
+def test_spomialign_proposes_transforms_without_writing() -> None:
+    import pytest
+
+    from langslice.engines._spomialign.matching import weights_missing
+
+    if weights_missing():
+        pytest.skip("SPOmiAlign's RoMa weights are not downloaded")
+    with synthetic_job(positions=POSITIONS) as job:
+        assert job.elastix_affine(sections=list(POSITIONS))["status"] == "ok"
+        before = job.section(SECTION).affine
+        made = engines.spomialign([job.section(SECTION), job.section("s1.png")])
+        assert len(made) + len(made.failed) == 2
+        assert job.section(SECTION).affine == before
+        assert all(proposal.transform is not None for proposal in made)
+        with pytest.raises(Exception, match="both"):
+            engines.spomialign(job.section(SECTION), fit="both")

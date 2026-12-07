@@ -10,10 +10,10 @@ tools of every job and are declared once, as rows of the tool table
 names each engine by its reference
 (:data:`langslice.job.settings.tool_table.ENGINES`); no job names them::
 
-    langslice.engines.deepslice.plugin:tools
-    langslice.engines.stalign.plugin:tools
-    langslice.engines.spomialign.plugin:tools
-    langslice.engines.emlddmm.plugin:tools
+    langslice.engines._deepslice.plugin:tools
+    langslice.engines._stalign.plugin:tools
+    langslice.engines._spomialign.plugin:tools
+    langslice.engines._emlddmm.plugin:tools
 
 An engine is loaded for a run that has one of its tools;
 ``deepslice_place`` starts off and a job's ``enabled`` switches it on. All
@@ -29,9 +29,10 @@ dependency of LangSlice; an engine that fails to import is a failed call
 
 The engines a script calls are functions here, returning proposals over
 several sections and candidate planes without writing
-(:mod:`langslice.engines.fits`): :func:`elastix` and :func:`fireants`.
+(:mod:`langslice.engines.fits`): :func:`elastix`, :func:`fireants` and
+:func:`spomialign`.
 """
 
-from langslice.engines.fits import elastix, fireants
+from langslice.engines.fits import elastix, fireants, spomialign
 
-__all__ = ["elastix", "fireants"]
+__all__ = ["elastix", "fireants", "spomialign"]

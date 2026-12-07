@@ -193,3 +193,50 @@ def _for(value: Any, section: Section) -> Any:
     if isinstance(value, dict):
         return value.get(section.id)
     return value
+
+
+def spomialign(
+    sections: Any,
+    *,
+    fit: str = "transform",
+    rigid: bool = False,
+    mask: Any = "none",
+    section_image: str = "preprocessed",
+    atlas_image: str = "nissl",
+    smoothness_um: float = 150.0,
+    matches: int = 5000,
+) -> Proposals:
+    """SPOmiAlign (feature matching with RoMa) on each section at its written
+    placement, every section in one model load, as proposals not written:
+    ``fit`` ``transform`` (an affine, or a rigid one with *rigid*) or ``warp``
+    (a deformation on the section's linear placement, or on the deformation it
+    holds). *mask* is a ``SectionMask``, a dict of them by section id, or a
+    saved mask's name; matches outside it are dropped. The rest are the
+    ``spomialign`` tool's settings."""
+    from langslice.engines._spomialign.landing import proposals
+    from langslice.engines._spomialign.settings import Options
+
+    held = _sections(sections)
+    weights = None
+    if not isinstance(mask, str):
+        weights = {
+            section.id: np.asarray(own.weights, dtype=np.float32)
+            for section in held
+            if (own := _for(mask, section)) is not None
+        }
+    made, failed = proposals(
+        held[0].context(),
+        Options.from_config(None),
+        [section.id for section in held],
+        fit=fit,
+        rigid=rigid,
+        section_image=section_image,
+        atlas_image=atlas_image,
+        mask=mask if isinstance(mask, str) else "none",
+        smoothness_um=smoothness_um,
+        matches=matches,
+        weights=weights,
+    )
+    return Proposals(
+        tuple(made), tuple(Failed(name, None, None, refusal) for name, refusal in failed)
+    )

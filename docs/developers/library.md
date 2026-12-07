@@ -434,6 +434,14 @@ holds each candidate that gave none with its refusal, so one bad section never
 loses the rest; `for_section(name)`, `by_section`, `best_per_section(score)`
 (a score ranks candidates to look at; the pictures decide) and `pictures()`
 read it, and `job.write(proposals)` writes a batch.
+`langslice.engines.spomialign(sections, fit="transform", rigid=False,
+mask="none", smoothness_um=150, matches=5000, ...)` matches each section with
+its atlas plane (RoMa, one model load for all of them) and proposes a
+transform (`fit="transform"`, rigid with `rigid=True`) or a deformation
+(`fit="warp"`); `fit="both"` is refused, since its warp holds on the
+transform it fits: propose the transform, write it, then propose the warp.
+The engines' own code is in the private packages `langslice.engines._stalign`,
+`_spomialign`, `_emlddmm` and `_deepslice`.
 
 ### The native engines with settings of your own
 

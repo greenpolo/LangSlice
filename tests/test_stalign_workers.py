@@ -6,7 +6,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
 
-from langslice.engines.stalign import engine
+from langslice.engines._stalign import engine
 
 
 def _request(shift_px: int) -> engine.LddmmRequest:
