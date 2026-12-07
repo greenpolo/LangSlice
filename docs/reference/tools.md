@@ -153,13 +153,13 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
 - **Cutting angles** are pitch and yaw in degrees; 0 and 0 is the atlas's
   flat plane.
 - **Regions** are named by acronym, name or atlas id, descendants included.
-  A region may be named with one hemisphere of the animal, `"CTX:left"` or
-  `"CTX:right"`. The hemispheres come from the atlas's own axes, so they mean
+  A region may be named with one hemisphere of the animal, `"<acronym>:left"` or
+  `"<acronym>:right"`. The hemispheres come from the atlas's own axes, so they mean
   the same on every picture, however a section is turned or mirrored. A half
-  of a section's picture can be named instead: `"CTX:shown_left"` and
-  `"CTX:shown_right"`, or, where the midline runs closer to horizontal on the
-  picture (a placement turned a quarter), `"CTX:shown_top"` and
-  `"CTX:shown_bottom"`. Those halves come from the atlas midline carried
+  of a section's picture can be named instead: `"<acronym>:shown_left"` and
+  `"<acronym>:shown_right"`, or, where the midline runs closer to horizontal on the
+  picture (a placement turned a quarter), `"<acronym>:shown_top"` and
+  `"<acronym>:shown_bottom"`. Those halves come from the atlas midline carried
   through the section's placement, never from the tissue, so a mirrored
   placement swaps them. A
   sagittal plane lies in one hemisphere and has no sides (`PRECONDITION`).
@@ -463,7 +463,7 @@ Writes nothing.
 
 | Argument | Default | What it does |
 |---|---|---|
-| `regions` | (required) | Regions, descendants included; `"CTX:left"` names one hemisphere of the animal. |
+| `regions` | (required) | Regions, descendants included; `"<acronym>:left"` names one hemisphere of the animal. |
 | `positions_mm` | (required) | Positions; one outside the atlas is clamped into its range. |
 | `cutting_angles` | the stack's | `{"pitch_deg": number, "yaw_deg": number}`: draw the planes at these angles instead of the stack's, writing nothing; either left out keeps the stack's. |
 

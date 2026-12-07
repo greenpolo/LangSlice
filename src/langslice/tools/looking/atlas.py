@@ -372,10 +372,7 @@ def _resolved(
         raise Refused(RefusalCode.BAD_ARGUMENT, message="Name at least one region.")
     if not structure_table(workspace.atlas):
         raise Refused(RefusalCode.PRECONDITION, message="This atlas has no region hierarchy.")
-    try:
-        found = Regions.of(workspace.atlas, names)
-    except ValueError as exc:
-        raise Refused(RefusalCode.NOT_FOUND, message=str(exc)) from exc
+    found = Regions.of(workspace.atlas, names)
     if state.plane == "sagittal" and has_sides(names):
         raise Refused(
             RefusalCode.PRECONDITION,
@@ -565,7 +562,7 @@ def draw_regions(
     """The atlas template at each of *positions_mm* (clamped into the atlas
     range), at *angles* ``(pitch_deg, yaw_deg)`` (None: the stack's cutting
     angles, ``Stack.view_angles``), with only the borders of *regions* drawn.
-    A region may name a hemisphere of the animal (``"CTX:left"``).
+    A region may name a hemisphere of the animal (``"<acronym>:left"``).
 
     Each picture is saved like a ``look`` picture (recipe, caption, number),
     so it can be zoomed. At most ``Job.picture_cap`` (None: all)

@@ -16,8 +16,10 @@ import numpy as np
 import pytest
 from scipy.ndimage import map_coordinates
 
+from langslice.core.atlas import planes as planes_module
 from langslice.core.atlas.load import voxel_plane
 from langslice.core.atlas.planes import AtlasPlanes, PlaneCut, plane_axes
+from langslice.core.atlas.regions import Regions
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.fits.deformable.geometry import STORED_KEYS, Placement
 from langslice.core.space import PLANES, Plane, atlas_space_context
@@ -241,9 +243,10 @@ def test_a_planes_cut_is_stored_and_put_back_on_the_atlas() -> None:
     planes = cut.on(held)
     direct = AtlasPlanes.at(held, "horizontal", *TILTED).sample()
     assert np.array_equal(planes.sample("template"), direct)
-    assert planes.cuts == [cut]
+    assert planes.cuts == [cut] and planes.placements() == (cut,)
     many = AtlasPlanes.at(held, "coronal", [0.12, 0.2], 5.0)
     assert many.cuts == [PlaneCut("coronal", 0.12, 5.0), PlaneCut("coronal", 0.2, 5.0)]
+    assert many.placements() == tuple(many.cuts)
     with pytest.raises(ValueError, match="plane"):
         PlaneCut.from_dict({**stored, "plane": "oblique"})
     placement = Placement.from_dict(
@@ -253,3 +256,56 @@ def test_a_planes_cut_is_stored_and_put_back_on_the_atlas() -> None:
     assert set(placement.to_dict()) == set(STORED_KEYS)
     with pytest.raises(ValueError, match="Unknown placement key"):
         Placement.from_dict({**placement.to_dict(), "cut": 1})
+
+
+def test_plane_masks_apply_sides_and_chunked_areas_match_cpu(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    torch = pytest.importorskip("torch")
+    held = SyntheticAtlas()
+    planes = AtlasPlanes.at(held, "coronal", [0.1, 0.14, 0.18], [0.0, 4.0, -3.0], 2.0)
+    names = ["CTX:left", "STR:right", "CTX"]
+    resolved = Regions.of(held, names)
+
+    per_region = planes.masks(names)
+    union = planes.mask(names)
+    assert per_region.dtype == np.bool_ and union.dtype == np.bool_
+    assert per_region.shape == (3, 3, *planes.grid_shape)
+    assert union.shape == (3, *planes.grid_shape)
+    assert np.array_equal(per_region, planes.masks(resolved))
+    assert np.array_equal(union, per_region.any(axis=1))
+    left = planes.left_hemisphere()
+    assert not (per_region[:, 0] & ~left).any()
+    assert not (per_region[:, 1] & left).any()
+    assert np.array_equal(per_region[:, 0], per_region[:, 2] & left)
+
+    empty_masks = planes.masks([])
+    empty_union = planes.mask([])
+    assert empty_masks.shape == (3, 0, *planes.grid_shape) and empty_masks.dtype == np.bool_
+    assert empty_union.shape == (3, *planes.grid_shape) and not empty_union.any()
+
+    xy = scattered(planes, 80)
+    xy_tensor = torch.as_tensor(xy, dtype=torch.float64, device="cpu")
+    t_masks = planes.masks(names, xy=xy_tensor)
+    t_union = planes.mask(names, xy=xy_tensor)
+    assert torch.is_tensor(t_masks) and t_masks.dtype == torch.bool
+    assert torch.is_tensor(t_union) and t_union.dtype == torch.bool
+    assert np.array_equal(t_masks.cpu().numpy(), planes.masks(names, xy=xy))
+    assert np.array_equal(t_union.cpu().numpy(), planes.mask(names, xy=xy))
+
+    with pytest.raises(ValueError, match="picture"):
+        planes.masks(["CTX:shown_left"])
+    with pytest.raises(ValueError, match="picture"):
+        planes.areas_mm2(["CTX:shown_left"])
+
+    cpu_areas = planes.areas_mm2(names)
+    assert cpu_areas.shape == (3, 3)
+    assert np.allclose(cpu_areas, planes.areas_mm2(resolved))
+    assert planes.areas_mm2([]).shape == (3, 0)
+
+    monkeypatch.setattr(planes_module, "DEVICE_CHUNK_POINTS", int(np.prod(planes.grid_shape)))
+    chunked_areas = planes.areas_mm2(names, device="cpu:0")
+    assert np.allclose(chunked_areas, cpu_areas, atol=1e-10)
+    if torch.cuda.is_available():
+        gpu_areas = planes.areas_mm2(names, device="cuda")
+        assert np.allclose(gpu_areas, cpu_areas, atol=1e-10)

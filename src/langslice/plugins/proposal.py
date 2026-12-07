@@ -296,12 +296,20 @@ def matrix_proposal(
     a map that is not six finite numbers or is degenerate."""
     grid = reach.grids.of(record)
     given = np.asarray(matrix, dtype=np.float64)
-    if given.size != 6:
+    if given.shape == (3, 3):
+        if not np.allclose(given[2], [0.0, 0.0, 1.0], atol=1e-9):
+            raise ToolError(
+                RefusalCode.BAD_ARGUMENT,
+                "3x3 matrix must be affine with bottom row [0, 0, 1]",
+            )
+        m = given
+    elif given.size == 6:
+        m = np.vstack([given.reshape(2, 3), [0.0, 0.0, 1.0]])
+    else:
         raise ToolError(
             RefusalCode.BAD_ARGUMENT,
-            "matrix is the 2x3 map from fit-grid pixels to native atlas pixels",
+            "matrix is the 2x3 or 3x3 map from fit-grid pixels to native atlas pixels",
         )
-    m = np.vstack([given.reshape(2, 3), [0.0, 0.0, 1.0]])
     if not is_invertible(m):
         raise ToolError(RefusalCode.BAD_ARGUMENT, "the map is degenerate or not finite")
     step = np.asarray(grid.placement.atlas_to_section, dtype=np.float64) @ m

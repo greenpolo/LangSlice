@@ -366,8 +366,8 @@ def region_polys(
 
     Each region is traced as the union of its ids (the region and its
     descendants), with the same tracer and smoothing as the region outlines.
-    An entry with a side (``"CTX:left"``) keeps only that side, *sides* being
-    the plane's (:meth:`langslice.core.atlas.regions.Regions.sides_on`).
+    An entry with a side (``"<acronym>:left"``) keeps only that side, *sides*
+    being the plane's (:meth:`langslice.core.atlas.regions.Regions.sides_on`).
     """
     polys: list[np.ndarray] = []
     for mask in regions.masks(annotation, sides):

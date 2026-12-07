@@ -191,10 +191,6 @@ scripts/NAME.py [ARGS]`; `env install PACKAGE ...` adds packages).
 Your own method reads through `job.atlas` and `job.section(...)`. Its result (an affine, a
 warp field, a position) is a proposal the section makes (`.transform_from`, `.deformation_from`,
 `.placed_at`): `proposal.picture()` draws it, `job.write([proposal])` writes it (`help(job)`).
-Image-similarity scores (`langslice.similarity`: mutual information, correlation ratio, mask
-overlap) may rank candidates to look at; they never choose a fit: the picture decides. They often
-fail on histology against an MRI-like template (on rat 902, mutual information chose planes 0.3
-to 1 mm off when judged against the authors').
 """
 
 

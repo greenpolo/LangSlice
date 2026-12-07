@@ -30,9 +30,6 @@ Where everything is:
   your own).
 - :func:`open_job`, :func:`create_job` (:mod:`langslice.doors.library.handle`):
   open a job, or make one from a folder of sections.
-- :mod:`langslice.similarity`: ``mutual_information``, ``correlation_ratio``
-  and ``overlap`` on numpy arrays or torch tensors, batched, with masks. A
-  score may rank candidates to look at; the picture decides.
 - :mod:`langslice.plugin_api`: the types these give back, and how to add a
   tool of your own to a job.
 - The job folder's ``AGENTS.md``: its files (``state.json`` is the truth,

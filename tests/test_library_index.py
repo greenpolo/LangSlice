@@ -106,8 +106,29 @@ def test_help_of_a_job_indexes_the_atlas_a_section_and_the_pictures(images: Path
         section = job.section(next(iter(POSITIONS)))
         shown = repr(section), repr(job.atlas)
     members = {
-        Atlas: ("planes", "regions", "find", "volume", "placement_of", "name", "images"),
-        Section: ("frame", "raster", "to_atlas_um", "plane", "image_names", "fit", "overlay"),
+        Atlas: (
+            "planes",
+            "regions",
+            "structure",
+            "structures_for",
+            "find",
+            "volume",
+            "placement_of",
+            "name",
+            "images",
+        ),
+        Section: (
+            "frame",
+            "raster",
+            "tissue_mask",
+            "fit_size",
+            "fit_um_per_px",
+            "to_atlas_um",
+            "plane",
+            "image_names",
+            "fit",
+            "overlay",
+        ),
         Proposal: ("at", "matrix", "map", "picture", "summary"),
         Pictures: ("positioning_picture", "sheet", "show", "saved"),
         Picture: ("atlas_um",),

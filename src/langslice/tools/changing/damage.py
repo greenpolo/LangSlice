@@ -84,8 +84,8 @@ def mark_damage(
 ) -> DamageRegions:
     """Set *section*'s marked regions to *regions*, with *note*; one undo step.
 
-    *regions* are atlas region entries (acronyms or ids, ``"CTX:left"`` for one
-    side), checked against the atlas and stored normalized
+    *regions* are atlas region entries (acronyms or ids, ``"<acronym>:left"``
+    for one side), checked against the atlas and stored normalized
     (:func:`langslice.core.sections.damage.checked_entries`). They replace
     the section's regions; empty clears them and the agent's note. A note the
     host gave stays first, the agent's after it, and clearing leaves the host's

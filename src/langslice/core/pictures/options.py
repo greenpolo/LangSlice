@@ -20,7 +20,7 @@ pictures below):
   Images are drawn under the section at ``atlas_opacity`` (overlay modes) or
   as the atlas picture; two images are added in two colours. No ``borders``
   means no lines.
-- ``atlas_opacity``, ``regions`` (one side allowed, ``"CTX:left"``),
+- ``atlas_opacity``, ``regions`` (one side allowed, ``"<acronym>:left"``),
   ``outlines`` (which lines ``borders`` draws: all or none), ``border_color``,
   ``border_thickness``, ``zoom`` (``[x0, y0, x1, y1]`` pixels of the picture
   the same call returns unzoomed, top-left origin: :func:`zoom_fractions`),

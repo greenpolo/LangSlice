@@ -124,8 +124,9 @@ unmatched, missing or refused sections and warnings. See
 A method of the script's own (an affine from a feature matcher, a
 displacement field from SimpleITK, an outside engine's answer) goes into the
 job from the job's own things. It reads through `job.atlas` (`planes`,
-`regions`, `find`, `volume`), `job.sections` and `job.section(name)` (a
-section's facts, `frame`, `raster`, `plane`, `to_atlas_um`, ...); its result is
+`regions`, `structure`, `structures_for`, `find`, `volume`), `job.sections`
+and `job.section(name)` (a section's facts, `fit_size`, `fit_um_per_px`,
+`frame`, `raster`, `tissue_mask`, `plane`, `to_atlas_um`, ...); its result is
 a `Proposal` the section makes (`placed_at`, `transform_from`,
 `deformation_from`, `fit`), which `proposal.picture()` draws and
 `job.write([proposal, ...])` writes; `job.pictures` tiles and saves pictures
@@ -297,43 +298,44 @@ the planes the sections are placed on now. They are `AtlasPlanes`
   2)`. `device="cuda"` does the work on the GPU and takes a slot of the
   machine's GPU queue for the call; a torch tensor `xy` gives a tensor back,
   differentiable in `xy`.
-- `planes.areas_mm2(regions)` is each region's area on each plane: a table
-  over depths and angles says where a structure appears and ends.
-- `planes.pixel_to_um()` (3x3 on a native `[x, y, 1]`), `planes.points_um(xy)`,
+- `planes.masks(regions, xy=None, xy_per_plane=False, device="cpu")` and
+  `planes.mask(...)` return boolean per-region (`(*planes, R, ...)`) and union
+  (`(*planes, ...)`) masks with each entry's hemisphere side applied;
+  `regions` may be a `Regions` object or a sequence of names/ids.
+- `planes.areas_mm2(regions, device="cpu")` is each region's area on each
+  plane (chunked to stay within memory budget on CPU and GPU): a table over
+  depths and angles says where a structure appears and ends.
+- `planes.placements()` flattens the batch into a tuple of `PlaneCut` values;
+  `planes.pixel_to_um()` (3x3 on a native `[x, y, 1]`), `planes.points_um(xy)`,
   `planes.px_um` and `planes.grid_shape` say where the planes lie;
   `planes.left_hemisphere()` marks the animal's left.
-- `f.plane` of a section's `frame()` is the section's own plane, and `f.native_xy(M)`
-  the native pixel under each fit-grid pixel for a candidate map `M` (fit-grid
-  pixels to native pixels, as `section.transform_from` takes it and a
-  proposal's `matrix` gives it; None: the section as it stands), so
+- `f = section.frame()` carries `f.plane` (the section's own plane),
+  `f.fit_um_per_px`, `f.linear_section_to_atlas` (2x3 fit px -> native atlas
+  px under the current linear placement), `f.identity_section_to_atlas` (2x3
+  unplaced calibrated map), `f.linear_atlas_to_section` (3x3 inverse), and
+  `f.native_xy(M=None, warp="applied", stride=1)` (the native pixel under each
+  fit-grid pixel for a candidate map `M`, or the current applied deformation
+  with `warp="applied"`, or the linear placement alone with `warp="linear"`,
+  optionally subsampled by `stride`), so
   `planes.sample("annotation", xy=f.native_xy(M))` is the atlas on the
   section's grid at any candidate plane.
 
-`langslice.similarity` holds three measures to rank such candidates with,
-each over the trailing sample axes (`sample_dims=2` for images, 1 for a list
-of points), batched over the leading ones, with a `mask`, on numpy arrays or
-torch tensors (a tensor in gives a tensor out, with gradients):
-
-- `mutual_information(a, b, mask=None, bins=32)`, in nats: two images of
-  different contrast, each spread over its own range.
-- `correlation_ratio(values, groups, mask=None)`, 0 to 1: the share of the
-  brightness variance the groups explain; `groups` is integer labels or the
-  `(..., R, rows, columns)` occupancy `planes.sample(regions)` gives.
-- `overlap(a, b, mask=None)`: the Dice overlap of two masks or occupancies.
-
-They are measures only: what to combine, over which candidates and how to
-search is the script's. A score may rank candidates to look at and never
-chooses a fit: the picture decides. These scores often fail on histology
-against an MRI-like template (on rat 902, mutual information chose planes
-0.3 to 1 mm off when judged against the authors').
-
-`job.atlas.regions(["CTX:left", "HF"])` resolves region entries (acronyms or
-ids, descendants included, optionally one hemisphere of the animal) into
-`Regions`: `regions.entries[i].ids`, `regions.mask(labels)` and
-`regions.masks(labels)` on a label map (with `regions.sides_on(planes)` for
-one-sided entries), `regions.merged()` for their union.
-`job.atlas.volume(kind)` is a whole atlas volume (`annotation` or an atlas
-image), read only.
+`job.atlas.regions(["<acronym>:left", "<acronym2>"])` resolves region entries
+(acronyms or ids, descendants included, optionally one hemisphere of the
+animal) into `Regions`: `regions.ids` is the sorted 1-D `int64` numpy array of
+the union of all structure ids (ready for `np.isin`), each entry in
+`regions.entries` carries its own sorted 1-D `int64` `ids` (and `Regions`
+supports iteration and indexing by index or name), `regions.mask(labels,
+sides=None, left_hemisphere=None)` and `regions.masks(...)` mask a label map,
+and `regions.merged()` combines entries into one region. Unknown names are
+refused (`NOT_FOUND`) with the closest structures in the job's atlas listed.
+`job.atlas.structure(id_or_acronym)` returns a `Structure` (`id`, `acronym`,
+`name`, `parent_id`, `ancestry`, `depth`, `descendant_ids`, `in_section`),
+`job.atlas.structures_for(ids)` batch-resolves ids (skipping `0` and unknown
+ids), and `job.atlas.find(text, section=None, limit=40)` searches structures
+and returns `list[Structure]` (populating `in_section` when `section=` is
+given). `job.atlas.volume(kind)` is a whole atlas volume (`annotation` or an
+atlas image), read only.
 
 ### The native engines with settings of your own
 
@@ -389,21 +391,23 @@ through `frame.applied_map`), so the written step keeps the section's chain;
 
 A script hands the fits and the pictures an image it computed (a colour
 deconvolution of a brightfield stain, a cell-density map, an edge map) with
-`c.writes.add_image(id, name, array, note="")`: `array` is `(H, W)` on the section's
-working grid, `job.section(id).working_grid`, in the image file's orientation, before the
-section's quarter turn and flip. Compute it from `job.section(id).raw_plane(name)` (one raw
-channel, `uint8` `(H, W)`) or `job.section(id).working_rgb()` (the working copy as read,
-`(H, W, 3)`), which are in that frame; never from `job.section(...).raster()`, which
-is turned and flipped as the section is (a flipped section's raster handed back
-would be a mirror image). It is `uint8`, or floats from 0 to 1. The image is saved as `sections/<stem>/images/<name>.png`
-with `note` as its source, one undo step; then `job.look(mode="section",
-sections=[id], images=[name])` draws it and every fit reads it as
-`section_image=name`. A haematoxylin channel, for example:
+`c.writes.add_image(id, name, array, note="")`: `array` is `(H, W)` on the
+section's working grid in the image file's orientation, before the section's
+quarter turn and flip. Compute it from
+`job.section(id).raster(name, oriented=False).array[..., 0]` (one channel) or
+`job.section(id).raster(raw=True, oriented=False).array` (the working copy as
+read, `(H, W, 3)`), which are in that frame; never from an oriented `raster()`,
+which is turned and flipped as the section is (a flipped section's oriented
+raster handed back would be a mirror image). It is `uint8`, or floats from 0
+to 1. The image is saved as `sections/<stem>/images/<name>.png` with `note` as
+its source, one undo step; then `job.look(mode="section", sections=[id],
+images=[name])` draws it and every fit reads it as `section_image=name`. A
+haematoxylin channel, for example:
 
 ```python
 from skimage.color import rgb2hed
 
-rgb = job.section(sid).working_rgb()              # the file's orientation, working size
+rgb = job.section(sid).raster(raw=True, oriented=False).array  # file orientation, working size
 hema = rgb2hed(rgb)[..., 0]
 hema = (hema - hema.min()) / (hema.max() - hema.min())
 c.writes.add_image(sid, "hema", hema, note="haematoxylin, skimage rgb2hed")
@@ -422,13 +426,22 @@ write hides it.
 ### Already in reach
 
 A proposal's numbers without writing it: `section.deformation_from(xy).summary`
-(displacement, fold fraction, flags), the same numbers a native
-fit's reply carries. The current composed map: `job.section(id).frame().applied_map`,
-`job.section_maps(id)`. Raw and preprocessed rasters at any size:
-`job.section(id).raster(level=, images=["preprocessed"])`, `raw=True`. The
-damage masks every native fit leaves out: `job.section(id).frame().excluded`,
-`.damage_zone`. A registration made elsewhere: `c.exchange.read_registration(path)`.
-The atlas: `job.atlas`. Run
+(displacement, fold fraction, flags), the same numbers a native fit's reply
+carries. Both `section.transform_from(M, from_grid=raster)` and
+`section.deformation_from(xy, from_grid=raster | "oriented")` accept results
+computed on a `SectionRaster` (or any oriented grid for `deformation_from`)
+and map them onto the fit grid automatically. The current composed map:
+`job.section(id).frame().applied_map`, `job.section_maps(id)`. Raw and
+preprocessed rasters at any physical scale or pixel size:
+`job.section(id).raster(image=None, um_per_px=, long_edge=, level=, raw=False,
+oriented=True)`, returning a `SectionRaster` with exact 3x3 pixel-centre
+matrices `to_file`, `from_file`, `to_fit`, and `from_fit`. Brightfield and
+darkfield tissue segmentation: `job.section(id).tissue_mask(image="preprocessed",
+grid="fit" | "working" | raster, soft=False, threshold=0.5)`. Fit-grid
+dimensions and scale without building a full frame: `section.fit_size`,
+`section.fit_um_per_px`. The damage masks every native fit leaves out:
+`job.section(id).frame().excluded`, `.damage_zone`. A registration made
+elsewhere: `c.exchange.read_registration(path)`. The atlas: `job.atlas`. Run
 notes: `job.note(text=...)`.
 
 `read_registration` reads any file the script names: a benchmark that keeps a

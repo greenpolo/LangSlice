@@ -108,9 +108,10 @@ class Writes:
         script (*note* says how; it is recorded as the image's source): a
         ``(H, W)`` array on the section's working grid in the image FILE's
         orientation, before the section's quarter turn and flip, as
-        ``ctx.section(...).raw_plane`` and ``ctx.section(...).working_rgb`` give the section
-        (never ``ctx.section(...).raster``, whose pixels are turned and
-        flipped as the section is: a flipped section's raster handed back here
+        ``ctx.section(...).raster(name, oriented=False)`` and
+        ``ctx.section(...).raster(raw=True, oriented=False)`` give the section
+        (never an oriented ``raster()``, whose pixels are turned and flipped as
+        the section is: a flipped section's oriented raster handed back here
         would be a mirror image); ``uint8``, or floats from 0 to 1. Saved as
         ``sections/<stem>/images/<name>.png``, one undo step; every fit and
         ``look`` can then read it by name. Returns its entry (``source``,

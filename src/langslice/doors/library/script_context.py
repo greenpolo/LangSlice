@@ -74,9 +74,10 @@ class ScriptContext(ToolContext):
     - The native engines with settings of your own, as proposals:
       ``s.fit("elastix_affine", ...)``, ``s.fit("fireants_syn", ...)``.
     - An image of your own for the fits and pictures: ``c.writes.add_image("<file>",
-      "<name>", array, note="...")``, array ``(H, W)`` = ``job.section("<file>").working_grid``
-      in the image file's orientation, computed from ``job.section("<file>").raw_plane(
-      "red")`` or ``job.section("<file>").working_rgb()`` (never from ``raster()``,
+      "<name>", array, note="...")``, array ``(H, W)`` in the image file's
+      orientation, computed from ``job.section("<file>").raster("red",
+      oriented=False).array[..., 0]`` or ``job.section("<file>").raster(
+      raw=True, oriented=False).array`` (never from an oriented ``raster()``,
       which is turned as the section is), uint8 or 0-1 floats; then
       ``section_image="<name>"`` in any fit.
     - Marks of your own on the pictures: ``c.writes.add_layer`` (a

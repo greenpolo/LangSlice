@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import difflib
 from collections.abc import Iterable, Mapping
 from typing import Any, cast
 
@@ -83,3 +84,57 @@ def grep_structures(
             row["in_section"] = sid in present or any(d in present for d in below.get(sid, []))
         rows.append(row)
     return rows, len(ranked)
+
+
+def suggest_structures(
+    entries: Iterable[Mapping[str, Any]],
+    query: str,
+    *,
+    limit: int = 5,
+) -> list[dict[str, Any]]:
+    """Closest structures to *query* when an exact lookup missed.
+
+    Tries :func:`grep_structures` first (substring/prefix match on acronyms
+    and names), then fuzzy matches on acronyms and full names via
+    :func:`difflib.get_close_matches`, and finally a 2-character prefix
+    fallback for terse acronyms.
+    """
+    materialized = list(entries)
+    rows, _total = grep_structures(materialized, query, limit=limit)
+    if rows:
+        return rows
+    needle = query.strip().lower()
+    if not needle:
+        return []
+    structures = {int(e["id"]): e for e in materialized}
+    by_acronym: dict[str, list[int]] = {}
+    by_name: dict[str, list[int]] = {}
+    for sid, entry in structures.items():
+        by_acronym.setdefault(str(entry["acronym"]).lower(), []).append(sid)
+        by_name.setdefault(str(entry["name"]).lower(), []).append(sid)
+    seen: list[int] = []
+    seen_set: set[int] = set()
+
+    def _add(sid: int) -> None:
+        if sid not in seen_set and len(seen) < limit:
+            seen_set.add(sid)
+            seen.append(sid)
+
+    for match in difflib.get_close_matches(needle, list(by_acronym), n=limit, cutoff=0.45):
+        for sid in by_acronym[match]:
+            _add(sid)
+    for match in difflib.get_close_matches(needle, list(by_name), n=limit, cutoff=0.45):
+        for sid in by_name[match]:
+            _add(sid)
+    if len(seen) < limit and len(needle) >= 2:
+        prefix_rows, _ = grep_structures(materialized, needle[:2], limit=limit)
+        for row in prefix_rows:
+            _add(int(row["id"]))
+    return [
+        {
+            "acronym": str(structures[sid]["acronym"]),
+            "id": sid,
+            "name": str(structures[sid]["name"]),
+        }
+        for sid in seen
+    ]

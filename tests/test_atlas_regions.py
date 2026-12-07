@@ -42,11 +42,26 @@ def test_an_entry_carries_its_descendants_and_its_side() -> None:
     regions = Regions.of(ATLAS, ["VS", "ctx:Right", str(STR)])
     assert regions.names == ("VS", "ctx:Right", str(STR))
     assert regions.sides == (None, "right", None)
-    assert regions.entries[0].ids == frozenset({VS, VL}) == ventricle_ids(ATLAS)
-    assert regions.entries[1].ids == frozenset({CTX}) and regions.entries[1].root == CTX
+    assert isinstance(regions.entries[0].ids, np.ndarray)
+    assert regions.entries[0].ids.dtype == np.int64 and regions.entries[0].ids.ndim == 1
+    assert regions.entries[0].ids.tolist() == sorted(ventricle_ids(ATLAS))
+    assert regions.entries[1].ids.tolist() == [CTX] and regions.entries[1].root == CTX
+    assert isinstance(regions.ids, np.ndarray) and regions.ids.dtype == np.int64
+    assert regions.ids.tolist() == sorted({VS, VL, CTX, STR})
     assert regions.whole_ids == frozenset({VS, VL, STR})
     assert regions.roots == frozenset({VS, CTX, STR})
     assert len(regions) == 3 and "ctx:Right" in repr(regions)
+    assert list(regions) == list(regions.entries)
+    assert regions[0] == regions.entries[0] and regions[0] != regions[1]
+    assert regions["VS"] == regions[0] and regions["ctx:right"] == regions[1]
+    assert regions["ctx"] == regions[1]
+    with pytest.raises(KeyError):
+        _ = regions["missing"]
+    single = Regions.of(ATLAS, "CTX")
+    assert len(single) == 1 and single.ids.tolist() == [CTX]
+    empty = Regions.of(ATLAS, [])
+    assert len(empty) == 0 and empty.ids.size == 0 and empty.ids.dtype == np.int64
+    assert empty.membership(np.array([0, CTX])).shape == (2, 0)
     assert structure_acronyms(ATLAS, [VL, 999]) == {VL: "VL", 999: "999"}
     member = regions.membership(np.array([0, CTX, STR, VL]))
     assert member.tolist() == [
@@ -55,8 +70,13 @@ def test_an_entry_carries_its_descendants_and_its_side() -> None:
         [False, False, True],
         [True, False, False],
     ]
-    with pytest.raises(ValueError, match="Unknown atlas structures: Nope, 12345"):
-        Regions.of(ATLAS, ["CTX", "Nope", "12345:left"])
+    with pytest.raises(Refused) as missing:
+        Regions.of(ATLAS, ["CTX", "CTZ", "12345:left"])
+    assert missing.value.code == RefusalCode.NOT_FOUND
+    assert "Unknown atlas structures: CTZ, 12345" in str(missing.value)
+    assert "Closest structures:" in str(missing.value) and "CTX" in str(missing.value)
+    assert missing.value.facts["unknown"] == ["CTZ", "12345"]
+    assert any("CTX" in item for item in missing.value.facts["suggestions"]["CTZ"])
     with pytest.raises(ValueError, match="Unknown side"):
         Regions.of(ATLAS, ["CTX:port"])
     assert split_side(" CTX : Shown_Left ") == ("CTX", "shown_left")
@@ -73,6 +93,14 @@ def test_left_and_right_are_the_animals_hemispheres_on_a_tilted_plane() -> None:
     assert not (left & right).any() and np.array_equal(left | right, both)
     assert np.array_equal(left, both & TILTED.left_hemisphere())
     assert np.array_equal(regions.mask(labels, sides), both)
+    assert np.array_equal(
+        regions.masks(labels, left_hemisphere=TILTED.left_hemisphere()),
+        np.stack([left, right, both]),
+    )
+    assert np.array_equal(
+        Regions.of(ATLAS, ["CTX:left"]).mask(labels, left_hemisphere=TILTED.left_hemisphere()),
+        left,
+    )
     for placement in (UPRIGHT, MIRROR, QUARTER):
         placed = sides_for(regions.names, TILTED, placement)
         assert placed is not None
@@ -82,7 +110,9 @@ def test_left_and_right_are_the_animals_hemispheres_on_a_tilted_plane() -> None:
     areas = TILTED.areas_mm2(regions)
     assert np.isclose(areas[0] + areas[1], areas[2]) and areas[0] > 0
     merged = Regions.of(ATLAS, ["CTX:left", "STR:left"]).merged("forebrain")
-    assert merged.names == ("forebrain:left",) and merged.entries[0].ids == frozenset({CTX, STR})
+    assert merged.names == ("forebrain:left",)
+    assert merged.entries[0].ids.tolist() == sorted([CTX, STR])
+    assert merged.ids.tolist() == sorted([CTX, STR])
     with pytest.raises(ValueError, match="same side"):
         regions.merged()
 
