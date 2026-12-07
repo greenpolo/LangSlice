@@ -6,7 +6,7 @@ oriented onto the :data:`~langslice.core.sections.renders.PREVIEW_LONG_EDGE`
 render, the six stored numbers placing the native atlas plane there through
 :func:`langslice.core.fits.frame.linear_placement_matrix`, the plane taken to
 BrainGlobe micrometres by
-:func:`langslice.core.geometry.oblique.plane_index_affine`). Given one
+:meth:`langslice.core.atlas.planes.AtlasPlanes.pixel_to_index`). Given one
 section's exact map from its image file's pixels ``[row, col, 1]`` to atlas
 micrometres (what ``registration.json`` stores, and what a QuickNII anchoring
 is once converted to micrometres by the job layer,
@@ -47,16 +47,12 @@ from typing import Any
 
 import numpy as np
 
+from langslice.core.atlas.planes import AtlasPlanes, build_rotation_matrix, plane_axes
 from langslice.core.fits.frame import linear_placement_matrix
 from langslice.core.geometry.affine import (
     decompose_affine,
     normalized_affine,
     pixel_center_map,
-)
-from langslice.core.geometry.oblique import (
-    build_rotation_matrix,
-    plane_axes,
-    plane_index_affine,
 )
 from langslice.core.maps.section_maps import (
     SWAP,
@@ -82,10 +78,10 @@ def implied_pixel_size_um(pixel_to_atlas_um: Any) -> float:
 def plane_angles(normal: np.ndarray, atlas: Any, plane: Plane) -> tuple[float, float]:
     """``(pitch_deg, yaw_deg)`` of the plane whose PHYSICAL normal (atlas axis
     order) is *normal*: the inverse of the basis
-    :func:`langslice.core.geometry.oblique.build_rotation_matrix` builds (pitch
+    :func:`langslice.core.atlas.planes.build_rotation_matrix` builds (pitch
     about
     the column axis first, then yaw about the row axis), in
-    :mod:`langslice.core.geometry.oblique`'s convention. ``ValueError`` beyond
+    :mod:`langslice.core.atlas.planes`'s convention. ``ValueError`` beyond
     :data:`MAX_TILT_DEG`."""
     normal_axis, row_axis, col_axis = plane_axes(atlas, plane)
     unit = np.asarray(normal, dtype=np.float64)
@@ -116,7 +112,7 @@ def plane_position_mm(origin_um: np.ndarray, normal: np.ndarray, atlas: Any, pla
     """The position (atlas-native mm along the normal axis) at which the plane
     through *origin_um* with physical *normal* crosses the volume's in-plane
     centre, the point
-    :func:`langslice.core.geometry.oblique.plane_index_affine`'s
+    :meth:`langslice.core.atlas.planes.AtlasPlanes.pixel_to_index`'s
     plane passes through."""
     normal_axis, row_axis, col_axis = plane_axes(atlas, plane)
     context = atlas_space_context(atlas)
@@ -190,13 +186,6 @@ class RecoveredPlacement:
         }
 
 
-def _native_to_um(
-    atlas: Any, position_mm: float, plane: Plane, pitch: float, yaw: float
-) -> np.ndarray:
-    res = np.asarray(atlas_space_context(atlas).resolution_um, dtype=np.float64)
-    return np.diag(res) @ plane_index_affine(atlas, position_mm, plane, pitch, yaw)
-
-
 def placement_from_pixel_map(
     pixel_to_atlas_um: Any,
     *,
@@ -245,7 +234,7 @@ def placement_from_pixel_map(
     position = (
         plane_position_mm(matrix[:, 2], exact_normal, atlas, plane) if at is None else float(at[0])
     )
-    native_to_um = _native_to_um(atlas, position, plane, pitch, yaw)
+    native_to_um = AtlasPlanes.at(atlas, plane, position, pitch, yaw).pixel_to_um("row_col")
 
     basis = native_to_um[:, :2]
     pinv = np.linalg.pinv(basis)

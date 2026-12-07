@@ -10,16 +10,31 @@ in millimetres, which do not change between the two grids.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import cv2
 import numpy as np
 
+from langslice.core.atlas.planes import AtlasPlanes, PlaneCut
 from langslice.core.geometry.affine import pixel_center_map
-from langslice.core.space import Plane
+from langslice.core.space import PLANES
 
 if TYPE_CHECKING:
     from langslice.core.fits.frame import LinearRegistrationInput
+
+
+STORED_KEYS = frozenset(
+    {
+        "atlas_name",
+        "position_mm",
+        "plane",
+        "pitch_deg",
+        "yaw_deg",
+        "atlas_to_section",
+        "section_mm_per_px",
+        "source",
+    }
+)
 
 
 @dataclass(frozen=True)
@@ -27,7 +42,7 @@ class Placement:
     """A linear placement of an atlas plane on one section image.
 
     ``atlas_to_section`` maps pixel centres of the display-oriented native
-    atlas plane (``langslice.core.atlas.borders.annotation_slice`` at this
+    atlas plane (:meth:`on`: the plane at this
     position, plane and cutting angles; native image axes, no mirror) to pixel
     centres of the section image the fit is given. This is
     ``core.fits.frame``'s ``atlas_to_slice`` and the image tool's
@@ -35,10 +50,7 @@ class Placement:
     """
 
     atlas_name: str
-    position_mm: float
-    plane: Plane
-    pitch_deg: float
-    yaw_deg: float
+    cut: PlaneCut
     atlas_to_section: np.ndarray
     section_mm_per_px: float
     source: str = "supplied"
@@ -56,17 +68,18 @@ class Placement:
             raise ValueError("atlas_to_section must be a finite invertible 3x3 affine")
         if not (np.isfinite(self.section_mm_per_px) and self.section_mm_per_px > 0):
             raise ValueError("section_mm_per_px must be positive and finite")
-        if self.plane not in ("coronal", "sagittal", "horizontal"):
-            raise ValueError(f"Unknown plane: {self.plane!r}")
+        if self.cut.plane not in PLANES:
+            raise ValueError(f"Unknown plane: {self.cut.plane!r}")
         object.__setattr__(self, "atlas_to_section", matrix)
+
+    def on(self, atlas: Any) -> AtlasPlanes:
+        """The plane of *atlas* the placement puts on the section."""
+        return self.cut.on(atlas)
 
     def to_dict(self) -> dict[str, Any]:
         return {
             "atlas_name": self.atlas_name,
-            "position_mm": float(self.position_mm),
-            "plane": self.plane,
-            "pitch_deg": float(self.pitch_deg),
-            "yaw_deg": float(self.yaw_deg),
+            **self.cut.to_dict(),
             "atlas_to_section": self.atlas_to_section.tolist(),
             "section_mm_per_px": float(self.section_mm_per_px),
             "source": self.source,
@@ -74,15 +87,12 @@ class Placement:
 
     @classmethod
     def from_dict(cls, value: dict[str, Any]) -> Placement:
-        unknown = sorted(set(value) - set(cls.__dataclass_fields__))
+        unknown = sorted(set(value) - STORED_KEYS)
         if unknown:
             raise ValueError(f"Unknown placement key(s) {unknown}")
         return cls(
             atlas_name=str(value["atlas_name"]),
-            position_mm=float(value["position_mm"]),
-            plane=cast(Plane, value["plane"]),
-            pitch_deg=float(value["pitch_deg"]),
-            yaw_deg=float(value["yaw_deg"]),
+            cut=PlaneCut.from_dict(value),
             atlas_to_section=np.asarray(value["atlas_to_section"], dtype=np.float64),
             section_mm_per_px=float(value["section_mm_per_px"]),
             source=str(value.get("source", "supplied")),
@@ -97,10 +107,7 @@ def placement_from_handoff(prepared: LinearRegistrationInput) -> Placement:
     """
     return Placement(
         atlas_name=prepared.atlas_name,
-        position_mm=prepared.position_mm,
-        plane=prepared.plane,
-        pitch_deg=prepared.pitch_deg,
-        yaw_deg=prepared.yaw_deg,
+        cut=PlaneCut(prepared.plane, prepared.position_mm, prepared.pitch_deg, prepared.yaw_deg),
         atlas_to_section=prepared.atlas_to_slice,
         section_mm_per_px=float(prepared.metadata["section_um_per_px"]) / 1000.0,
         source=str(prepared.metadata.get("source", "linear_state")),

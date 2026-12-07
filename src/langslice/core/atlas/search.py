@@ -7,7 +7,8 @@ from typing import Any, cast
 
 import numpy as np
 
-from langslice.core.atlas.borders import annotation_slice
+from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.atlas.tree import ancestry, descendants, path
 from langslice.core.space import Plane
 
@@ -23,8 +24,8 @@ def plane_structure_ids(
     """Annotation ids present in the atlas plane at a placement and *angles*
     (``(pitch, yaw)``: the section's own)."""
     pitch, yaw = angles
-    labels = annotation_slice(
-        ctx.atlas, position_mm, plane=cast(Plane, state.plane), pitch_deg=pitch, yaw_deg=yaw
+    labels = AtlasPlanes.at(ctx.atlas, cast(Plane, state.plane), position_mm, pitch, yaw).sample(
+        ANNOTATION
     )
     return {int(v) for v in np.unique(labels)}
 

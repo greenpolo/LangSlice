@@ -75,7 +75,7 @@ def linear_placement_matrix(
     """``(atlas_to_slice, geometry)``: the linear placement as one matrix.
 
     *atlas_to_slice* (3x3) maps native atlas-plane pixel centres ``[x, y, 1]``
-    (the plane :func:`langslice.core.atlas.borders.annotation_slice` draws at
+    (the plane :class:`langslice.core.atlas.planes.AtlasPlanes` samples at
     *position_mm*, *plane* and the cutting angles) onto pixel centres of the
     oriented section render of *image_size* that the six stored numbers
     *params* are normalized against, at *um_per_px* (the render's). The one

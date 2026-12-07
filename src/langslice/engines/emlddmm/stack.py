@@ -30,7 +30,7 @@ from langslice.engines.emlddmm.settings import (
 from langslice.plugin_api import (
     FitFrame,
     RefusalCode,
-    SectionView,
+    Section,
     ToolContext,
     ToolError,
 )
@@ -50,6 +50,8 @@ class _Section:
     ----------
     view
         The section as the job holds it.
+    digest
+        The frame's digest: the section's registration when it was read.
     placed
         The linear placement, native atlas pixels to fit-grid pixels (3 x 3).
     has_transform
@@ -88,7 +90,8 @@ class _Section:
         The marked damage on the native plane, or None.
     """
 
-    view: SectionView
+    view: Section
+    digest: str
     placed: Array
     has_transform: bool
     applied: np.ndarray | None
@@ -180,7 +183,7 @@ class Ask:
     extra_images: tuple[str, ...] = ()
 
 
-def _read_section(ctx: ToolContext, view: SectionView, ask: Ask, section_um: float) -> _Section:
+def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) -> _Section:
     """Read one section: its registration, its plane, its image in [0, 1] area-averaged to the
     stack's pixel, its tissue outline and its damage."""
     sid = view.id
@@ -195,7 +198,7 @@ def _read_section(ctx: ToolContext, view: SectionView, ask: Ask, section_um: flo
     slide = slide_level(grey)
     unit = 255.0 if grey.max() > GEOMETRY.byte_range else 1.0
     plane = frame.plane
-    px_um = float(np.mean(plane["px_um"])) / float(np.sqrt(abs(np.linalg.det(placed[:2, :2]))))
+    px_um = float(np.mean(plane.px_um)) / float(np.sqrt(abs(np.linalg.det(placed[:2, :2]))))
     outline = placed_outline(frame, (gw, gh))
     planes = [(grey / unit).astype(np.float32), *_blocks.extra_channels(frame, outline)]
     downs = [area_average(plane, section_um / px_um) for plane in planes]
@@ -204,11 +207,15 @@ def _read_section(ctx: ToolContext, view: SectionView, ask: Ask, section_um: flo
     soft = None
     if held is not None:
         soft = area_average(np.asarray(held.weights, np.float32), section_um / px_um)[0]
-    m = np.asarray(plane["native_to_um"], np.float64)
-    centre, dx, dy = (np.asarray(plane[k], np.float64) for k in ("center_um", "dx", "dy"))
+    m = plane.pixel_to_um()
+    px_x, px_y = plane.px_um
+    rows, columns = plane.grid_shape
+    dx, dy = m[:, 0] / px_x, m[:, 1] / px_y
+    centre = m @ np.array([(columns - 1) / 2.0, (rows - 1) / 2.0, 1.0])
     to_plane = np.array([[dx @ m[:, 0], dx @ m[:, 1]], [dy @ m[:, 0], dy @ m[:, 1]]])
     return _Section(
         view=view,
+        digest=frame.digest,
         placed=placed,
         has_transform=frame.placed_atlas_to_section is not None,
         applied=None if frame.applied_map is None else np.asarray(frame.applied_map, np.float32),
@@ -233,7 +240,7 @@ def _read_section(ctx: ToolContext, view: SectionView, ask: Ask, section_um: flo
         to_plane=to_plane,
         from_plane=np.linalg.inv(to_plane),
         shift_um=np.array([dx @ (m[:, 2] - centre), dy @ (m[:, 2] - centre)]),
-        native_mm=float(np.mean(plane["px_um"])) / UM_PER_MM,
+        native_mm=float(np.mean(plane.px_um)) / UM_PER_MM,
         tissue_native=frame.atlas["annotation"] > 0,
         outline=outline,
         damage=None if frame.damage_zone is None else np.asarray(frame.damage_zone, bool),
@@ -375,9 +382,7 @@ def _gather(
     out with its reason."""
     left_out: list[dict[str, Any]] = []
     sections: list[_Section] = []
-    for view in (
-        [ctx.reads.section(name) for name in ask.names] if ask.names else ctx.reads.sections()
-    ):
+    for view in [ctx.section(name) for name in ask.names] if ask.names else ctx.sections:
         try:
             if ask.need_transform and view.affine is None:
                 raise ToolError(RefusalCode.PRECONDITION, NEEDS_TRANSFORM)

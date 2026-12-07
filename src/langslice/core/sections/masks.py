@@ -40,6 +40,7 @@ import numpy as np
 
 from langslice.core.atlas.brain_size import brain_scale
 from langslice.core.atlas.images import resolve_image
+from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.fits.deformable.geometry import WorkingGrid, sample_native
 from langslice.core.fits.deformable.masks import (
     EM_MATCH_THRESHOLD,
@@ -49,8 +50,6 @@ from langslice.core.fits.deformable.masks import (
     em_weights,
 )
 from langslice.core.fits.deformable.plane_images import (
-    native_intensity,
-    native_labels,
     normalize_intensity,
 )
 from langslice.core.fits.deformable.render import composed_native_grid
@@ -197,8 +196,8 @@ def em_sorting(
     if section.shape != (height, width):
         section = cv2.resize(section, (width, height), interpolation=cv2.INTER_AREA)
 
-    labels = native_labels(ws.atlas, placement)
-    native = normalize_intensity(native_intensity(ws.atlas, placement, resolved), labels > 0)
+    labels = placement.on(ws.atlas).sample(ANNOTATION)
+    native = normalize_intensity(placement.on(ws.atlas).sample(resolved), labels > 0)
     held = store.current(state, record)
     if held is not None and tuple(held.section_size) == (width, height):
         nx, ny = composed_native_grid(held, 1)

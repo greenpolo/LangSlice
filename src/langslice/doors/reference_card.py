@@ -153,7 +153,7 @@ Maps and pictures are derived, never read back: editing one changes no registrat
 ## Pictures and coordinates
 Each picture folder holds `view.jpg` (what was shown), `view.json` (its frame) and, for a section
 on its atlas, `labels.tif` (uint32 atlas ids per pixel) and `borders.png` (the drawn borders).
-`langslice.coordinate_map("<picture>/view.json")`: every
+`job.pictures.atlas_um("<picture>/view.json")` in a script: every
 pixel's atlas position, (rows, cols, 3) float32. Coordinates are BrainGlobe atlas micrometres in
 the atlas's own axis order (its orientation string; packaged atlases are `asr`: 0 anterior to
 posterior, 1 superior to inferior, 2 right to left), voxel i's centre at i * resolution. Pixels
@@ -178,19 +178,23 @@ with the tools' arguments and some only a script has {example}; `help(job)` list
 one and the handle's own methods, `help(job.NAME)` one's arguments, `help(langslice)`
 the rest of the library. Each returns, once its pictures are
 on disk, a JSON-safe dict: the tool's reply in full (status rows with every field, null
-where unset) plus `artifacts`, the files of its pictures; `reply.images` holds the
-pictures as PIL images.
+where unset); `reply.pictures` holds its pictures, each with `.path` (the file to open),
+`.number` (what `zoom` takes), `.caption` and `.image` (PIL).
 A script's writes and a registration agent's tools share the folder's lock; a long fit
 re-checks each section before it applies (`STALE_INPUT`: run it again for that section).
-Atlases: `langslice.load_atlas("allen_mouse_25um")`.
+The job's atlas is `job.atlas` (planes at any depth and cutting angles, regions by name,
+its volumes) and a section is `job.section("<file>")`; `help(job)` indexes both.
 Keep your own files here, never in /tmp: scripts in `scripts/`, the rest in `scratch/`.
 Run a script with the job's own Python, `env/` here (made by `launch --role register-scripting`,
 whose message names its interpreter, or by `langslice job {layout.folder} python
 scripts/NAME.py [ARGS]`; `env install PACKAGE ...` adds packages).
-Your own method (an affine, a warp field) goes in through `job.context`: `help(job.context)`.
-Judge and choose fits by looking at their pictures, never by image-similarity scores (mutual
-information, outline overlap, edge correlation): the fits optimise those, they track border
-placement poorly, the field has turned away from them and so have we (they chose worse fits).
+Your own method reads through `job.atlas` and `job.section(...)`. Its result (an affine, a
+warp field, a position) is a proposal the section makes (`.transform_from`, `.deformation_from`,
+`.placed_at`): `proposal.picture()` draws it, `job.write([proposal])` writes it (`help(job)`).
+Image-similarity scores (`langslice.similarity`: mutual information, correlation ratio, mask
+overlap) may rank candidates to look at; they never choose a fit: the picture decides. They often
+fail on histology against an MRI-like template (on rat 902, mutual information chose planes 0.3
+to 1 mm off when judged against the authors').
 """
 
 

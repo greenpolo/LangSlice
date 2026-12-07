@@ -15,12 +15,8 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
-from langslice.core.atlas.sides import has_sides, split_side
+from langslice.core.atlas.regions import Regions, has_sides, split_side
 from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.fits.deformable.plane_images import (
-    regions_mask,
-    resolve_entries,
-)
 from langslice.core.pictures.placement import stage
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.sections.damage import normalized_entries
@@ -51,7 +47,7 @@ def region_entries(workspace: Workspace, state: Stack, entries: Any) -> tuple[st
         raise Refused(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
     if names:
         try:
-            resolve_entries(workspace.atlas, names)
+            Regions.of(workspace.atlas, names)
         except ValueError as exc:
             raise Refused(RefusalCode.NOT_FOUND, message=str(exc)) from exc
         if state.plane == "sagittal" and has_sides(names):
@@ -95,7 +91,7 @@ def region_box(
     try:
         names = [split_side(name)[0] for name in regions]
         geometry = stage(workspace, state, record, dict(KNOB_DEFAULTS), "canvas").geometry
-        mask = regions_mask(workspace.atlas, geometry.annotation, names)
+        mask = Regions.of(workspace.atlas, names).mask(geometry.annotation)
     except (Refused, *IMAGE_FAILURES) as exc:
         logger.warning("region box failed for %s: %s", record.id, exc)
         return None

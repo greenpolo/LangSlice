@@ -25,7 +25,7 @@ from langslice.engines.emlddmm.settings import (
 from langslice.engines.emlddmm.stack import Placed, Stack
 from langslice.plugin_api import (
     RefusalCode,
-    SectionView,
+    Section,
     ToolContext,
     ToolError,
 )
@@ -176,7 +176,7 @@ def weights_on_grid(stack: Stack, placed: Placed, stack_weights: np.ndarray) -> 
     return np.clip(got, 0.0, 1.0).astype(np.float16)
 
 
-def route_of(view: SectionView, *, rigid: bool, warp: bool) -> str:
+def route_of(view: Section, *, rigid: bool, warp: bool) -> str:
     """How one section's result is written: ``transform`` (its transform, then the warp on top),
     ``deformation`` (the rigid change folded into its deformation) or ``none``."""
     free_a, free_d = "affine" not in view.frozen, "deformation" not in view.frozen
@@ -187,7 +187,7 @@ def route_of(view: SectionView, *, rigid: bool, warp: bool) -> str:
 
 def atlas_extent_um(ctx: ToolContext) -> tuple[float, float, float]:
     """The job's atlas volume's extent, um per axis."""
-    atlas = ctx.reads.atlas()
+    atlas = ctx.atlas
     extent = [float(n) * float(r) for n, r in zip(atlas.shape, atlas.resolution_um, strict=True)]
     return extent[0], extent[1], extent[2]
 
@@ -249,11 +249,11 @@ class _FoundPlane:
 
 def found_plane(ctx: ToolContext, stack: Stack, result: engine.FitResult) -> _FoundPlane:
     """Read the found plane of every section from the fit's affine."""
-    atlas = ctx.reads.atlas()
+    atlas = ctx.atlas
     centre = (np.asarray(atlas.shape, float) - 1) / 2.0 * np.asarray(atlas.resolution_um)
     inverse = np.linalg.inv(result.affine)
     found = [
-        ctx.frames.angles_from_plane(
+        ctx.atlas.placement_of(
             result.affine[0, :3].tolist(),
             ((inverse @ np.array([z, 0.0, 0.0, 1.0]))[:3] + centre).tolist(),
         )

@@ -9,7 +9,7 @@ atlas, the one every picture and fit uses: the six stored numbers are placed by
 :data:`~langslice.core.sections.renders.PREVIEW_LONG_EDGE` working frame (the
 frame they are normalized against), the native atlas plane is mapped to
 BrainGlobe micrometres by
-:func:`langslice.core.geometry.oblique.plane_index_affine` times the resolution
+:meth:`langslice.core.atlas.planes.AtlasPlanes.pixel_to_index` times the resolution
 (as :func:`langslice.core.pictures.layers.frame_record` does for a picture),
 and an applied deformation is the record's own field and placement
 (:class:`langslice.core.fits.deformable.record.DeformableRecord`), composed
@@ -51,12 +51,12 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
+from langslice.core.atlas.planes import AtlasPlanes, PlaneCut
 from langslice.core.fits.deformable.fields import remap_field
 from langslice.core.fits.frame import linear_placement_matrix
 from langslice.core.geometry.affine import IDENTITY_PARAMS, pixel_center_map
 from langslice.core.sections.reading import prepared_size, working_size
 from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
-from langslice.core.space import Plane
 
 if TYPE_CHECKING:
     from langslice.core.fits.deformable.record import DeformableRecord
@@ -136,10 +136,7 @@ class SectionFrame:
     render_um_per_px: float
     file_um_per_px: float
     calibration_source: str
-    position_mm: float
-    plane: Plane
-    pitch_deg: float
-    yaw_deg: float
+    cut: PlaneCut
     rotation_deg: int
     flip: bool
     file_to_render: np.ndarray
@@ -326,7 +323,6 @@ def render_sizes(workspace: Workspace, section_id: str) -> RenderSizes:
 
 
 def _section_frame(state: Stack, workspace: Workspace, record: Section) -> SectionFrame:
-    from langslice.core.geometry.oblique import plane_index_affine
     from langslice.core.pictures.layers import atlas_facts
 
     sizes = render_sizes(workspace, record.id)
@@ -363,8 +359,9 @@ def _section_frame(state: Stack, workspace: Workspace, record: Section) -> Secti
         stored_params(record),
     )
     facts = atlas_facts(atlas)
-    index = plane_index_affine(atlas, position, plane, record.pitch_deg, record.yaw_deg)
-    to_um = np.diag(facts["resolution_um"]) @ index
+    on_plane = AtlasPlanes.at(atlas, plane, position, record.pitch_deg, record.yaw_deg)
+    index = on_plane.pixel_to_index("row_col")
+    to_um = on_plane.pixel_to_um("row_col")
     return SectionFrame(
         section_id=record.id,
         file_size=file_size,
@@ -374,10 +371,7 @@ def _section_frame(state: Stack, workspace: Workspace, record: Section) -> Secti
         render_um_per_px=float(render_um),
         file_um_per_px=float(file_um),
         calibration_source=str(source or ""),
-        position_mm=position,
-        plane=state.plane,
-        pitch_deg=record.pitch_deg,
-        yaw_deg=record.yaw_deg,
+        cut=PlaneCut(state.plane, position, record.pitch_deg, record.yaw_deg),
         rotation_deg=rotation,
         flip=bool(record.flip),
         file_to_render=file_to_render,

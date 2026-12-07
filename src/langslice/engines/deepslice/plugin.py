@@ -37,8 +37,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image
-
 from langslice.engines._blocks import call_folder
 from langslice.engines._options import known_options
 from langslice.engines._positioning import (
@@ -64,8 +62,9 @@ from langslice.engines.deepslice.writes import (
     Written,
 )
 from langslice.plugin_api import (
+    Picture,
     RefusalCode,
-    SectionView,
+    Section,
     ToolContext,
     ToolError,
     ToolResult,
@@ -343,7 +342,7 @@ def place(context: ToolContext, options: Options, arguments: Arguments) -> ToolR
         ``ENGINE_UNAVAILABLE`` without its weights; ``BAD_ARGUMENT``
         for arguments that cannot run; ``FIT_FAILED`` when DeepSlice fails.
     """
-    views = {section.id: section for section in context.reads.sections()}
+    views = {section.id: section for section in context.sections}
     run_ids, ordered = _run_and_order(context, arguments)
     choice = _asked(context, views, run_ids, arguments.write)
     bad = _bad_sections(context, run_ids, arguments.bad_sections)
@@ -402,13 +401,13 @@ def _proposed_order(row: ProposalRow) -> tuple[bool, float, str]:
 
 def _run_and_order(context: ToolContext, arguments: Arguments) -> tuple[list[str], list[str]]:
     """Return the section ids run and the cutting order as ids."""
-    run = [section.id for section in context.reads.sections()]
+    run = [section.id for section in context.sections]
     if arguments.sections:
-        run = [context.reads.section(name).id for name in arguments.sections]
+        run = [context.section(name).id for name in arguments.sections]
     if len(set(run)) != len(run):
         raise ToolError(RefusalCode.BAD_ARGUMENT, "a section is named twice in sections")
 
-    ordered = [context.reads.section(name).id for name in arguments.order]
+    ordered = [context.section(name).id for name in arguments.order]
     repeated = len(set(ordered)) != len(ordered)
     if ordered and (repeated or set(ordered) != set(run)):
         raise ToolError(
@@ -424,7 +423,7 @@ def _run_and_order(context: ToolContext, arguments: Arguments) -> tuple[list[str
 def _bad_sections(context: ToolContext, run: list[str], names: list[str] | None) -> dict[str, str]:
     """Return the bad sections and why: those named, else the marked."""
     if names is None:
-        bad = {section: MARKED for section in run if context.reads.section(section).damaged_regions}
+        bad = {section: MARKED for section in run if context.section(section).damaged_regions}
     else:
         bad = _named_bad(context, run, names)
     if len(bad) >= len(run):
@@ -437,7 +436,7 @@ def _bad_sections(context: ToolContext, run: list[str], names: list[str] | None)
 
 def _named_bad(context: ToolContext, run: list[str], names: list[str]) -> dict[str, str]:
     """Return the bad sections a call names, each run."""
-    named = [context.reads.section(name).id for name in names]
+    named = [context.section(name).id for name in names]
     outside = [section for section in named if section not in run]
     if outside:
         raise ToolError(
@@ -449,7 +448,7 @@ def _named_bad(context: ToolContext, run: list[str], names: list[str]) -> dict[s
 
 def _asked(
     context: ToolContext,
-    views: Mapping[str, SectionView],
+    views: Mapping[str, Section],
     run: Sequence[str],
     write: list[str] | None,
 ) -> PartChoice:
@@ -474,7 +473,7 @@ def _asked(
 
 def _writable(
     available: list[AnswerPart],
-    views: Mapping[str, SectionView],
+    views: Mapping[str, Section],
     run: Sequence[str],
 ) -> list[AnswerPart]:
     """Return the parts some section run lets the agent write."""
@@ -507,7 +506,7 @@ def is_transform_available(context: ToolContext) -> bool:
     switched_off = frozenset(str(name) for name in context.spec.get("disabled", ()))
     if not ToolsOn(switched_off).has("elastix_affine"):
         return False
-    return not all("affine" in view.frozen for view in context.reads.sections())
+    return not all("affine" in view.frozen for view in context.sections)
 
 
 def _job_interval(context: ToolContext) -> float | None:
@@ -518,11 +517,11 @@ def _job_interval(context: ToolContext) -> float | None:
 
 def _write_png(context: ToolContext, section: str, folder: Path, options: Options) -> Path:
     """Write a section as the agent oriented it, its delivered pixels."""
-    raster = context.reads.section_raster(section, level=options.long_edge, raw=True)
+    raster = context.section(section).raster(level=options.long_edge, raw=True)
     return write_png(raster.array, folder, section)
 
 
-def _pictures(context: ToolContext, answer: Answer, *, view: bool) -> list[Image.Image]:
+def _pictures(context: ToolContext, answer: Answer, *, view: bool) -> list[Picture]:
     """Return the positioning pictures, none without ``view``.
 
     The written sections as they now stand; with nothing written, the
@@ -537,22 +536,20 @@ def _pictures(context: ToolContext, answer: Answer, *, view: bool) -> list[Image
     return _proposal_pictures(context, answer)
 
 
-def _proposal_pictures(context: ToolContext, answer: Answer) -> list[Image.Image]:
+def _proposal_pictures(context: ToolContext, answer: Answer) -> list[Picture]:
     """Return the positioning pictures of the proposal, not written."""
     proposed = answer.choice.shown
     with_position = AnswerPart.POSITIONS in proposed
     angles = answer.stack if AnswerPart.ANGLES in proposed else None
-    proposal: dict[object, dict[str, object]] = {}
-    for row in answer.rows:
-        if row.refused is not None:
-            continue
-        plane: dict[str, object] = {}
-        if with_position and row.position_mm is not None:
-            plane["position_mm"] = row.position_mm
-        if angles:
-            plane["angles"] = angles
-        proposal[row.id] = plane
-    return context.pictures.positioning_picture(list(proposal), proposal=proposal)
+    shown = [row for row in answer.rows if row.refused is None]
+    proposals = [
+        context.section(row.id).placed_at(row.position_mm)
+        for row in shown
+        if with_position and row.position_mm is not None
+    ]
+    return context.pictures.positioning_picture(
+        [row.id for row in shown], proposals=proposals, angles=angles or None
+    )
 
 
 def _has_landed(choice: PartChoice, written: Written) -> bool:

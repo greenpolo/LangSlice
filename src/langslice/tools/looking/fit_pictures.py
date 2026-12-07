@@ -61,7 +61,7 @@ def draw_fits(
     thickness = validate_border_thickness(options.border_thickness)
     style = pictures_deformation.Style(
         zoom=() if options.full_view else tuple(options.zoom),
-        highlight=tuple(name for name, _ids in options.regions),
+        highlight=() if options.regions is None else options.regions.names,
         marked=(),
         outlines=options.layer,
         color=(255, 255, 0),

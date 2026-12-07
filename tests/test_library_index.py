@@ -4,7 +4,7 @@ A coding agent learns the library by calling ``help(langslice)``,
 ``help(job)`` and ``help(job.context)``. These tests hold that every tool of
 a job is a method ``help(job)`` lists with its arguments, and that every
 public name a script reaches (the package, the job handle, the context and
-its six parts, :mod:`langslice.plugin_api`) says what it does in a
+its parts, :mod:`langslice.plugin_api`) says what it does in a
 docstring.
 """
 
@@ -16,17 +16,32 @@ from pathlib import Path
 
 import langslice
 import langslice.plugin_api as plugin_api
-from langslice.doors.library.handle import JobHandle
+from langslice.doors.library.handle import JobHandle, first_sentence, noun_index
 from langslice.doors.library.script_context import ScriptContext
-from langslice.plugins.fits import Fits
-from langslice.plugins.frames import Frames
+from langslice.job.settings.tool_table import tools_for
+from langslice.plugins.atlas import Atlas
+from langslice.plugins.exchange import Exchange
+from langslice.plugins.picture import Picture
 from langslice.plugins.pictures import Pictures
-from langslice.plugins.proposals import Proposals
-from langslice.plugins.reads import Reads
+from langslice.plugins.proposal import Proposal
+from langslice.plugins.section import Section
 from langslice.plugins.writes import Writes
+from langslice.tools.catalog import verbs_for
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
 
-SCRIPT_CLASSES = (JobHandle, ScriptContext, Reads, Frames, Proposals, Fits, Writes, Pictures)
+SCRIPT_CLASSES = (
+    JobHandle,
+    ScriptContext,
+    Atlas,
+    Section,
+    Proposal,
+    Exchange,
+    Writes,
+    Pictures,
+    Picture,
+)
+NOUN_NAMES = ("sections", "section", "atlas", "pictures", "write")
+TOOL_NAMES = (*tools_for(), *verbs_for())
 
 
 def undocumented_members(owner: type) -> list[str]:
@@ -81,3 +96,41 @@ def test_help_of_a_job_lists_every_tool_with_its_arguments(images: Path) -> None
     assert not unlisted, f"help(job)'s index leaves out {unlisted}"
     assert not unsigned, f"help(job) shows no signature for {unsigned}"
     assert not undocumented, f"these tools have no docstring: {undocumented}"
+
+
+def test_help_of_a_job_indexes_the_atlas_a_section_and_the_pictures(images: Path) -> None:
+    with langslice.create_job(
+        images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM, preprocess="none"
+    ) as job:
+        text = pydoc.render_doc(job, renderer=pydoc.plaintext)
+        section = job.section(next(iter(POSITIONS)))
+        shown = repr(section), repr(job.atlas)
+    members = {
+        Atlas: ("planes", "regions", "find", "volume", "placement_of", "name", "images"),
+        Section: ("frame", "raster", "to_atlas_um", "plane", "image_names", "fit", "overlay"),
+        Proposal: ("at", "matrix", "map", "picture", "summary"),
+        Pictures: ("positioning_picture", "sheet", "show", "saved"),
+        Picture: ("atlas_um",),
+    }
+    listed = noun_index()
+    for owner, names in members.items():
+        for name in names:
+            assert f"- .{name}" in listed, f"the index leaves out {name}"
+            assert first_sentence(getattr(owner, name)) in listed
+    assert "- facts: id, index, file_size" in listed and "self" not in listed
+    assert "- .volume(kind='template')" in listed
+    assert all(line.strip() in text for line in listed.splitlines()[:6])
+    assert "mm pitch" in shown[0] and "um/px" in shown[0]
+    assert "shape" in shown[1] and "template" in shown[1]
+
+
+def test_no_tool_takes_the_name_of_one_of_the_jobs_things() -> None:
+    """Every tool is a method of the job handle, beside ``job.atlas``,
+    ``job.sections``, ``job.section``, ``job.pictures`` and ``job.write``: a
+    tool of one of those names would hide it."""
+    taken = sorted(set(NOUN_NAMES) & set(TOOL_NAMES))
+    assert not taken, f"these tools hide the job's own things: {taken}"
+    owned = {name for name in vars(JobHandle) if not name.startswith("_")}
+    assert set(NOUN_NAMES) <= owned
+    hidden = sorted(owned & set(TOOL_NAMES))
+    assert not hidden, f"these tools hide the handle's own members: {hidden}"

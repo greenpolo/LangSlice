@@ -25,7 +25,7 @@ from langslice.engines.emlddmm.run import (
 from langslice.engines.emlddmm.settings import ENGINE_VERSION, GETS, OVERLAYS, Array, Options
 from langslice.engines.emlddmm.stack import Placed, Stack
 from langslice.plugin_api import (
-    DeformationProposal,
+    Proposal,
     RefusalCode,
     ToolContext,
     ToolError,
@@ -220,17 +220,20 @@ class _StackLanding:
             )
         return records
 
-    def _proposal(
-        self, lctx: ToolContext, record: _Record, *, from_current: bool
-    ) -> DeformationProposal:
-        """Propose the section's cut of the 3-D warp as its deformation."""
+    def _proposal(self, lctx: ToolContext, record: _Record, *, from_current: bool) -> Proposal:
+        """Propose the section's cut of the 3-D warp as its deformation.
+
+        On top of what the section held when the call began (*from_current*)
+        the proposal keeps that moment's digest; after the call's own
+        transform it is the section as it now stands.
+        """
         call = self.call
         section = record.placed.section
         sid = record.id
         current = from_current and section.applied is not None
-        return lctx.proposals.deformation_from_map(
-            sid,
+        return lctx.section(sid).deformation_from(
             expand(record.native, *section.size),
+            digest=call.digests[sid] if from_current else None,
             note=call.note,
             meta={"inputs": section.inputs, "estimated": record.estimated},
             weights=record.weights,
@@ -246,9 +249,9 @@ class _StackLanding:
         routes, digests = call.routes, call.digests
         outcome = _Outcome()
         transforms = {
-            rec.id: lctx.proposals.transform_from_matrix(
-                rec.id, rec.matrix, note=call.note, images=call.images
-            ).row()
+            rec.id: lctx.section(rec.id).transform_from(
+                rec.matrix, note=call.note, images=call.images, digest=digests[rec.id]
+            )
             for rec in records
             if routes[rec.id] == "transform"
         }
@@ -259,9 +262,7 @@ class _StackLanding:
         }
         with lctx.writes.writing():
             if transforms:
-                done = lctx.writes.set_transforms(
-                    list(transforms.values()), expect={sid: digests[sid] for sid in transforms}
-                )
+                done = lctx.writes.write(list(transforms.values()))
                 for row in done.rows:
                     if row.get("status") == "ok":
                         outcome.written[row["id"]] = "transform"
@@ -271,10 +272,7 @@ class _StackLanding:
                 if routes[rec.id] == "transform" and call.warp and rec.id not in outcome.failed:
                     proposals[rec.id] = self._proposal(lctx, rec, from_current=False)
             if proposals:
-                done = lctx.writes.set_deformations(
-                    [p.row() for p in proposals.values()],
-                    expect={sid: digests[sid] for sid in proposals if routes[sid] == "deformation"},
-                )
+                done = lctx.writes.write(list(proposals.values()))
                 for row in done.rows:
                     if row.get("status") == "ok":
                         outcome.summaries[row["id"]] = proposals[row["id"]].summary
@@ -402,7 +400,7 @@ class _StackLanding:
         pictures = (
             [
                 lctx.pictures.caption(
-                    lctx.pictures.overlay_picture(r.record.id), f"{r.record.id}: after emlddmm"
+                    lctx.section(r.record.id).overlay(), f"{r.record.id}: after emlddmm"
                 )
                 for r in shown
             ]

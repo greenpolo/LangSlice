@@ -38,6 +38,8 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 import tifffile
 
+from langslice.core.atlas.sampling import ANNOTATION
+
 if TYPE_CHECKING:
     from langslice.core.pictures.canvas import PanelFrame
 
@@ -173,16 +175,13 @@ def atlas_facts(atlas: Any) -> dict[str, Any]:
 
 def frame_record(atlas: Any, note: PictureNote) -> dict[str, Any]:
     """The frame of a placement picture as plain JSON (see the module text)."""
-    from langslice.core.geometry.oblique import plane_index_affine
 
     frame, panel = note.frame, note.panel
     if frame is None or panel is None:
         raise ValueError("frame_record needs a placement picture's frame and panel")
     facts = atlas_facts(atlas)
-    index = plane_index_affine(
-        atlas, frame.position_mm, frame.plane, frame.pitch_deg, frame.yaw_deg
-    )
-    to_um = np.diag(facts["resolution_um"]) @ index @ picture_to_native(panel)
+    plane = frame.cut.on(atlas)
+    to_um = plane.pixel_to_um("row_col") @ picture_to_native(panel)
     params = frame.params
     placement: dict[str, Any] = (
         {"matrix": np.asarray(params, dtype=np.float64).tolist()}
@@ -197,10 +196,10 @@ def frame_record(atlas: Any, note: PictureNote) -> dict[str, Any]:
         "format_version": FRAME_FORMAT_VERSION,
         "atlas": facts,
         "plane": {
-            "name": frame.plane,
-            "position_mm": float(frame.position_mm),
-            "pitch_deg": float(frame.pitch_deg),
-            "yaw_deg": float(frame.yaw_deg),
+            "name": frame.cut.plane,
+            "position_mm": float(frame.cut.position_mm),
+            "pitch_deg": float(frame.cut.pitch_deg),
+            "yaw_deg": float(frame.cut.yaw_deg),
         },
         "picture_size": [int(v) for v in panel.size],
         "content_box": [int(v) for v in panel.content_box],
@@ -255,7 +254,6 @@ def warp_layers(
     """
     from langslice.core.fits.deformable.geometry import sample_native
     from langslice.core.fits.deformable.render import drawn_border_coverage
-    from langslice.core.geometry.oblique import plane_index_affine
 
     warp = note.warp
     if warp is None:
@@ -266,14 +264,11 @@ def warp_layers(
     rows, cols = record.field_mm.shape[:2]
     band = int(warp.band)
     facts = atlas_facts(atlas)
-    index = plane_index_affine(
-        atlas, placement.position_mm, placement.plane, placement.pitch_deg, placement.yaw_deg
-    )
     swap = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
     down = np.array([[1.0, 0.0, -band], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
     picture_to_grid = swap @ down
     grid_to_native = np.linalg.inv(np.asarray(placement.atlas_to_section, dtype=np.float64))
-    to_um = np.diag(facts["resolution_um"]) @ index @ swap @ grid_to_native @ picture_to_grid
+    to_um = placement.on(atlas).pixel_to_um() @ grid_to_native @ picture_to_grid
     yy, xx = np.indices((rows, cols), dtype=np.float64)
     shift_x = shift_y = np.zeros((rows, cols))
     if warp.warped:
@@ -284,9 +279,7 @@ def warp_layers(
     native_y = grid_to_native[1, 0] * gx + grid_to_native[1, 1] * gy + grid_to_native[1, 2]
     native = warp.native if warp.native is not None else None
     if native is None:
-        from langslice.core.fits.deformable.plane_images import native_labels
-
-        native = native_labels(atlas, placement)
+        native = placement.on(atlas).sample(ANNOTATION)
     ids = sample_native(np.asarray(native), np.stack([native_x, native_y], axis=-1))
     labels = np.zeros((height, width), dtype=np.uint32)
     labels[band : band + rows, :cols] = ids.astype(np.uint32)
@@ -310,10 +303,10 @@ def warp_layers(
         "format_version": FRAME_FORMAT_VERSION,
         "atlas": facts,
         "plane": {
-            "name": placement.plane,
-            "position_mm": float(placement.position_mm),
-            "pitch_deg": float(placement.pitch_deg),
-            "yaw_deg": float(placement.yaw_deg),
+            "name": placement.cut.plane,
+            "position_mm": float(placement.cut.position_mm),
+            "pitch_deg": float(placement.cut.pitch_deg),
+            "yaw_deg": float(placement.cut.yaw_deg),
         },
         "picture_size": [width, height],
         "content_box": [0, band, cols, band + rows],

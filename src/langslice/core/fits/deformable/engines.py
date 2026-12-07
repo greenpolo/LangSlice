@@ -44,13 +44,6 @@ import numpy as np
 if TYPE_CHECKING:
     from itk import Image, ParameterObject
 
-from langslice.core.fits.deformable.gpu_queue import (
-    OOM_RETRIES,
-    OOM_WAIT_S,
-    gpu_turn,
-    on_gpu,
-    out_of_memory,
-)
 from langslice.core.fits.deformable.settings import (
     DETAIL,
     ELASTIX_STAIN_METRIC,
@@ -59,10 +52,15 @@ from langslice.core.fits.deformable.settings import (
     Metric,
 )
 from langslice.core.hardware import (
+    OOM_RETRIES,
+    OOM_WAIT_S,
     cpu_cores,
     drop_process_pool,
     global_threads,
+    gpu_turn,
     kept_process_pool,
+    on_gpu,
+    out_of_memory,
 )
 from langslice.core.outside import untyped
 

@@ -18,26 +18,19 @@ import pytest
 from hypothesis import HealthCheck, given, settings
 from hypothesis import strategies as st
 
-from langslice.core.atlas.borders import annotation_slice
 from langslice.core.atlas.load import (
     VOXEL_PLANE_RULE,
     get_position_range_mm,
-    get_reference_slice,
-    get_root_mask,
     plane_normal_index,
     voxel_plane,
     voxel_plane_index,
 )
-from langslice.core.atlas.planes import atlas_section
+from langslice.core.atlas.planes import AtlasPlanes, PlaneCut, plane_axes
+from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.fits.deformable.geometry import Placement
-from langslice.core.fits.deformable.plane_images import native_intensity
-from langslice.core.geometry.oblique import (
-    plane_axes,
-    plane_index_affine,
-    plane_index_coordinates,
-    sample_oblique_plane,
-)
+from langslice.core.pictures.atlas_plane import atlas_section, brain_mask, template_picture
 from langslice.core.space import PLANES, Plane
+from langslice.doors.library.handle import opened_behind
 from tests.deformable_synthetic import SyntheticAtlas
 from tests.synthetic_job import POSITIONS, synthetic_job
 
@@ -82,10 +75,7 @@ def placement_at(position_mm: float, plane: Plane) -> Placement:
     """A flat placement of the atlas plane at *position_mm* on itself."""
     return Placement(
         atlas_name=ATLAS.atlas_name,
-        position_mm=position_mm,
-        plane=plane,
-        pitch_deg=0.0,
-        yaw_deg=0.0,
+        cut=PlaneCut(plane, position_mm),
         atlas_to_section=np.eye(3),
         section_mm_per_px=0.05,
     )
@@ -100,14 +90,17 @@ def test_a_flat_planes_coordinates_are_the_limit_of_a_tilted_planes(
     slicing plane, and the plane sits at ``position_mm / resolution``."""
     position = position_at(plane, fraction)
     tilt = (pitch_sign * VANISHING_ANGLE_DEG, yaw_sign * VANISHING_ANGLE_DEG)
-    flat = plane_index_affine(ATLAS, position, plane, 0.0, 0.0)
+    flat = AtlasPlanes.at(ATLAS, plane, position, 0.0, 0.0).pixel_to_index("row_col")
     assert np.allclose(
-        flat, plane_index_affine(ATLAS, position, plane, *tilt), atol=LIMIT_TOLERANCE_VOXELS, rtol=0
+        flat,
+        AtlasPlanes.at(ATLAS, plane, position, tilt[0], tilt[1]).pixel_to_index("row_col"),
+        atol=LIMIT_TOLERANCE_VOXELS,
+        rtol=0,
     )
-    grid = plane_index_coordinates(ATLAS, position, plane, 0.0, 0.0)
+    grid = AtlasPlanes.at(ATLAS, plane, position, 0.0, 0.0).index_grid()
     assert np.allclose(
         grid,
-        plane_index_coordinates(ATLAS, position, plane, *tilt),
+        AtlasPlanes.at(ATLAS, plane, position, tilt[0], tilt[1]).index_grid(),
         atol=LIMIT_TOLERANCE_VOXELS,
         rtol=0,
     )
@@ -128,15 +121,17 @@ def test_a_flat_planes_pictures_are_the_limit_of_a_tilted_planes(
     truncates)."""
     position = position_at(plane, fraction)
     tilt = sign * VANISHING_ANGLE_DEG
-    flat = get_reference_slice(ATLAS, position, plane=plane)
-    tilted = get_reference_slice(ATLAS, position, plane=plane, pitch_deg=tilt)
+    flat = template_picture(AtlasPlanes.at(ATLAS, plane, position))
+    tilted = template_picture(AtlasPlanes.at(ATLAS, plane, position, tilt))
     assert np.abs(grey(flat) - grey(tilted)).max() <= ONE_GREY_LEVEL
-    labels = annotation_slice(ATLAS, position, plane=plane)
-    assert np.array_equal(labels, annotation_slice(ATLAS, position, plane=plane, yaw_deg=tilt))
+    labels = AtlasPlanes.at(ATLAS, plane, position).sample(ANNOTATION)
+    assert np.array_equal(
+        labels, AtlasPlanes.at(ATLAS, plane, position, 0.0, tilt).sample(ANNOTATION)
+    )
     size = (labels.shape[1], labels.shape[0])
     assert np.array_equal(
-        get_root_mask(ATLAS, position, size, plane=plane),
-        get_root_mask(ATLAS, position, size, plane=plane, pitch_deg=tilt),
+        brain_mask(AtlasPlanes.at(ATLAS, plane, position), size),
+        brain_mask(AtlasPlanes.at(ATLAS, plane, position, tilt), size),
     )
 
 
@@ -157,21 +152,22 @@ def test_a_position_a_hair_off_a_voxel_plane_reads_like_the_voxel_plane(
     assert voxel_plane_index(ATLAS, beside, plane) is None
     assert (
         np.abs(
-            grey(get_reference_slice(ATLAS, on, plane=plane))
-            - grey(get_reference_slice(ATLAS, beside, plane=plane))
+            grey(template_picture(AtlasPlanes.at(ATLAS, plane, on)))
+            - grey(template_picture(AtlasPlanes.at(ATLAS, plane, beside)))
         ).max()
         <= ONE_GREY_LEVEL
     )
     assert np.array_equal(
-        annotation_slice(ATLAS, on, plane=plane), annotation_slice(ATLAS, beside, plane=plane)
+        AtlasPlanes.at(ATLAS, plane, on).sample(ANNOTATION),
+        AtlasPlanes.at(ATLAS, plane, beside).sample(ANNOTATION),
     )
     exact = voxel_plane(np.asarray(ATLAS.template), ATLAS, index, plane)
     span = float(np.abs(exact).max() + 1.0)
     assert np.allclose(
-        sample_oblique_plane(ATLAS, on, plane, order=1), exact, atol=1e-6 * span, rtol=0
+        AtlasPlanes.at(ATLAS, plane, on).sample(order=1), exact, atol=1e-6 * span, rtol=0
     )
-    on_plane = native_intensity(ATLAS, placement_at(on, plane), "template")
-    off_plane = native_intensity(ATLAS, placement_at(beside, plane), "template")
+    on_plane = placement_at(on, plane).on(ATLAS).sample("template")
+    off_plane = placement_at(beside, plane).on(ATLAS).sample("template")
     assert np.array_equal(on_plane, exact)
     assert np.allclose(off_plane, exact, atol=1e-3 * span, rtol=0)
 
@@ -190,10 +186,10 @@ def test_a_flat_plane_between_voxel_planes_lies_between_them(
     below = voxel_plane(volume, ATLAS, index, plane).astype(np.float64)
     above = voxel_plane(volume, ATLAS, index + 1, plane).astype(np.float64)
     mixed = (1.0 - part) * below + part * above
-    sampled = sample_oblique_plane(ATLAS, position, plane, order=1)
+    sampled = AtlasPlanes.at(ATLAS, plane, position).sample(order=1)
     assert np.allclose(sampled, mixed, atol=1e-3 * float(mixed.max() + 1.0), rtol=0)
     assert np.array_equal(
-        annotation_slice(ATLAS, position, plane=plane),
+        AtlasPlanes.at(ATLAS, plane, position).sample(ANNOTATION),
         voxel_plane(np.asarray(ATLAS.annotation), ATLAS, index, plane),
     )
 
@@ -209,15 +205,15 @@ def test_a_flat_plane_outside_the_volume_is_refused(
     index = -voxels_out if before else count - 1 + voxels_out
     position = index * resolution_mm(plane)
     for read in (
-        lambda: plane_index_affine(ATLAS, position, plane),
-        lambda: plane_index_coordinates(ATLAS, position, plane),
-        lambda: annotation_slice(ATLAS, position, plane=plane),
-        lambda: get_reference_slice(ATLAS, position, plane=plane),
+        lambda: AtlasPlanes.at(ATLAS, plane, position).pixel_to_index("row_col"),
+        lambda: AtlasPlanes.at(ATLAS, plane, position).index_grid(),
+        lambda: AtlasPlanes.at(ATLAS, plane, position).sample(ANNOTATION),
+        lambda: template_picture(AtlasPlanes.at(ATLAS, plane, position)),
     ):
         with pytest.raises(ValueError, match="out of range"):
             read()
     edge = (-0.49 if before else count - 1 + 0.49) * resolution_mm(plane)
-    assert plane_index_affine(ATLAS, edge, plane).shape == (3, 3)
+    assert AtlasPlanes.at(ATLAS, plane, edge).pixel_to_index("row_col").shape == (3, 3)
 
 
 class ChangingAtlas(SyntheticAtlas):
@@ -239,7 +235,7 @@ def test_a_cached_plane_is_the_plane_of_its_own_position() -> None:
     one after the other, in either order, gives each its own picture from the
     job's plane cache, and none is the nearest voxel plane's."""
     with synthetic_job(ChangingAtlas(), tasks=["position", "transform"]) as job:
-        workspace, state = job.workspace, job.state
+        workspace, state = opened_behind(job).ctx, opened_behind(job).job.state
         first = [grey(atlas_section(workspace, state, mm)) for mm in OFF_GRID_MM]
         again = [grey(atlas_section(workspace, state, mm)) for mm in reversed(OFF_GRID_MM)][::-1]
         for one, other in zip(first, again, strict=True):
@@ -248,7 +244,7 @@ def test_a_cached_plane_is_the_plane_of_its_own_position() -> None:
         assert not np.array_equal(first[0], grey(atlas_section(workspace, state, 0.1)))
     for mm in OFF_GRID_MM:
         assert np.array_equal(
-            plane_index_coordinates(ATLAS, mm, "coronal")[0], np.full((120, 160), mm / 0.05)
+            AtlasPlanes.at(ATLAS, "coronal", mm).index_grid()[0], np.full((120, 160), mm / 0.05)
         )
 
 

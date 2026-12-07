@@ -100,7 +100,7 @@ def _axis(n: int, scale: float, um: float) -> np.ndarray:
 
 def _scale_um(frame: FitFrame) -> float:
     """Micrometres per fit-grid pixel at the section's linear scale (atlas micrometres)."""
-    px = float(np.mean(frame.plane["px_um"]))
+    px = float(np.mean(frame.plane.px_um))
     return px / float(np.sqrt(abs(np.linalg.det(placed_matrix(frame)[:2, :2]))))
 
 
@@ -141,7 +141,7 @@ def _source(frame: FitFrame, plane_image: np.ndarray, um: float) -> _Source:
     atlas = np.asarray(plane_image, np.float32).copy()
     if frame.damage_zone is not None:
         atlas[frame.damage_zone] = 0.0
-    px_x, px_y = (float(v) for v in frame.plane["px_um"])
+    px_x, px_y = (float(v) for v in frame.plane.px_um)
     if frame.applied_map is not None:
         applied = np.asarray(frame.applied_map, np.float32)
         image = cv2.remap(
@@ -276,13 +276,11 @@ class Prepared:
     sid
         The section's filename.
     frame
-        Its fit frame.
+        Its fit frame, whose digest is its registration when the call began.
     resolved
         The atlas image that was used.
     inputs
         The ``inputs`` block of its reply.
-    digest
-        Its registration's digest when the call began.
     target, source
         The two images.
     """
@@ -291,14 +289,13 @@ class Prepared:
     frame: FitFrame
     resolved: str
     inputs: dict[str, Any]
-    digest: str
     target: _Target
     source: _Source
 
 
 def prepare_section(ctx: ToolContext, call: LddmmCall, name: str) -> Prepared | dict[str, object]:
     """Read one section's frame and images, or the row that says why it cannot be fitted."""
-    section = ctx.reads.section(name)
+    section = ctx.section(name)
     sid = section.id
     if call.fit.refit_transform and section.deformation:
         refusal = ToolError(
@@ -327,7 +324,6 @@ def prepare_section(ctx: ToolContext, call: LddmmCall, name: str) -> Prepared | 
             mask=None,
             brightness=BRIGHTNESS,
         ),
-        digest=ctx.reads.section_inputs(sid, deformation=True),
         target=target,
         source=_source(frame, plane_image, target.um_per_px),
     )

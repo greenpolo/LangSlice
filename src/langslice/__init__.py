@@ -9,30 +9,32 @@ framework loaded::
     help(job)                                   # every tool of this job
     job.status()                                # a tool, as a method
     reply = job.look(mode="overlay", sections=["s01.tif"])
-    reply["artifacts"]                          # the picture files
+    reply.pictures[0].path                      # a picture's file
 
 Where everything is:
 
-- ``help(job)``: the job's tools, grouped, each a method with the agent
-  tool's name and arguments (``help(job.look)``), and the handle's own
-  methods: ``wait``, ``close``, ``section_maps``, ``export_stack``,
-  ``export_abba``, ``export_dmc_brainmap``.
-- ``help(job.context)``: a method of your own written into the job (your own
-  affine, warp field or section image, a preview that writes nothing), in six
-  parts, each with its own ``help``: ``reads`` (sections, atlas, images,
-  masks), ``frames`` (fit grid, atlas planes, points to atlas micrometres),
-  ``proposals`` (a transform or deformation as LangSlice stores it),
-  ``fits`` (FireANTs, elastix, an outside engine's ITK files), ``writes``
-  and ``pictures``.
+- ``help(job)``: the job's things and its tools. The things, for a method of
+  your own: ``job.atlas`` (planes through the atlas at any depths and angles,
+  regions by name, its volumes), ``job.sections`` and ``job.section(name)``
+  (a section's facts, images, fit grid, atlas plane and points, and the
+  proposals it makes: a transform, a deformation or a position of your own,
+  not written), ``job.write`` (proposals written as one undo step) and
+  ``job.pictures`` (several pictures on one sheet, a picture saved). The
+  tools, grouped, each a method with the agent tool's
+  name and arguments (``help(job.look)``). The handle's own methods:
+  ``wait``, ``close``, ``section_maps``, ``export_stack``, ``export_abba``,
+  ``export_dmc_brainmap``.
+- ``help(job.context)``: the rest a method of your own uses, in its parts:
+  ``exchange`` (an outside engine's ITK files, a registration file made
+  elsewhere) and ``writes`` (a section image, a layer or damage marks of
+  your own).
 - :func:`open_job`, :func:`create_job` (:mod:`langslice.doors.library.handle`):
   open a job, or make one from a folder of sections.
-- :func:`coordinate_map` (:mod:`langslice.core.pictures.layers`): a saved
-  picture's pixels in atlas micrometres, ``(rows, cols, 3)`` float32, the
-  atlas's own axis order, voxel ``i``'s centre at ``i * resolution``.
-- :func:`load_atlas` (:mod:`langslice.core.atlas.load`): a cached BrainGlobe
-  atlas.
-- :mod:`langslice.plugin_api`: the types the context parts return, and how to
-  add a tool of your own to a job.
+- :mod:`langslice.similarity`: ``mutual_information``, ``correlation_ratio``
+  and ``overlap`` on numpy arrays or torch tensors, batched, with masks. A
+  score may rank candidates to look at; the picture decides.
+- :mod:`langslice.plugin_api`: the types these give back, and how to add a
+  tool of your own to a job.
 - The job folder's ``AGENTS.md``: its files (``state.json`` is the truth,
   the rest is derived) and its coordinates.
 
@@ -48,23 +50,17 @@ from typing import TYPE_CHECKING, Any
 __version__ = "0.2.1"
 __all__ = [
     "__version__",
-    "coordinate_map",
     "create_job",
-    "load_atlas",
     "open_job",
 ]
 
 if TYPE_CHECKING:
-    from langslice.core.atlas.load import load_atlas as load_atlas
-    from langslice.core.pictures.layers import coordinate_map as coordinate_map
     from langslice.doors.library.handle import create_job as create_job
     from langslice.doors.library.handle import open_job as open_job
 
 _PUBLIC = {
     "open_job": ("langslice.doors.library.handle", "open_job"),
     "create_job": ("langslice.doors.library.handle", "create_job"),
-    "coordinate_map": ("langslice.core.pictures.layers", "coordinate_map"),
-    "load_atlas": ("langslice.core.atlas.load", "load_atlas"),
 }
 
 

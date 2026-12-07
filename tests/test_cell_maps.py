@@ -21,6 +21,7 @@ from langslice.core.sections.cells import (
     match_files,
     section_cells,
 )
+from langslice.doors.library.handle import opened_behind
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
 
 CELLS_PER_SECTION = 60
@@ -150,7 +151,7 @@ def test_every_file_shape_reads_to_the_same_pixels(images: Path) -> None:
         tasks=["transform"],
         inputs={"cells": entries},
     ) as job:
-        ws = job.job.workspace
+        ws = opened_behind(job).job.workspace
         ids = list(POSITIONS)
         channels = {channel.name: channel for channel in ws.settings.cell_channels}
         xenium = section_cells(ws, channels["xenium"], name, ids)
@@ -216,9 +217,11 @@ def test_stalign_fits_a_cell_image_as_a_further_channel(images: Path) -> None:
         assert [held["name"] for held in row["inputs"]["extra_images"]] == ["density"]
         landed = job.wait()
         assert landed["status"] == "ok", landed
-        section = job.job.state.by_id("s1.png")
+        section = opened_behind(job).job.state.by_id("s1.png")
         assert section is not None
-        assert fitting_channels(section, job.job.workspace.settings.cell_channels) == ["nuclei"]
+        assert fitting_channels(
+            section, opened_behind(job).job.workspace.settings.cell_channels
+        ) == ["nuclei"]
         refused = job.stalign_lddmm(
             sections=["s1.png"], section_image="density", extra_images=["density"]
         )
@@ -241,9 +244,9 @@ def test_emlddmm_fits_a_cell_image_as_a_further_channel(images: Path) -> None:
         assert started["status"] == "ok", started
         landed = job.wait()
         assert landed["status"] == "ok", landed
-        channels = job.job.workspace.settings.cell_channels
+        channels = opened_behind(job).job.workspace.settings.cell_channels
         for name in POSITIONS:
-            section = job.job.state.by_id(name)
+            section = opened_behind(job).job.state.by_id(name)
             assert section is not None
             assert fitting_channels(section, channels) == ["nuclei"], name
 

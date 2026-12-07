@@ -17,7 +17,9 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.atlas.borders import atlas_um_per_px
-from langslice.core.atlas.planes import atlas_section
+from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.regions import Regions, has_sides
+from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.atlas.search import (
     GREP_ATLAS_LIMIT,
     grep_structures,
@@ -26,6 +28,7 @@ from langslice.core.atlas.search import (
 from langslice.core.atlas.tree import ancestry, path, structure_table
 from langslice.core.pictures import look as looks
 from langslice.core.pictures import zoom as zooms
+from langslice.core.pictures.atlas_plane import atlas_section
 from langslice.core.pictures.captions import (
     angles_label,
     caption,
@@ -153,16 +156,15 @@ def _label_layer(job: Job, record: Any) -> Any:
 def plane_annotation(workspace: Workspace, plane: dict[str, Any]) -> np.ndarray:
     """The annotation slice of a section's atlas *plane* (``position_mm``,
     ``plane``, optional ``angles``: ``landmarks.plane_context``), in atlas-native pixels."""
-    from langslice.core.atlas.borders import annotation_slice
 
     angles = plane.get("angles") or [0, 0]
-    return annotation_slice(
+    return AtlasPlanes.at(
         workspace.atlas,
+        plane["plane"],
         float(plane["position_mm"]),
-        plane=plane["plane"],
-        pitch_deg=float(angles[0]),
-        yaw_deg=float(angles[1]),
-    )
+        float(angles[0]),
+        float(angles[1]),
+    ).sample(ANNOTATION)
 
 
 def label_at(annotation: np.ndarray, native_xy: Sequence[float] | np.ndarray) -> int | None:
@@ -353,11 +355,9 @@ def _resolved(
     workspace: Workspace,
     state: Stack,
     regions: object,
-) -> list[tuple[str, frozenset[int]]]:
-    """``(name as asked, ids with descendants)`` per region. Refused:
+) -> Regions:
+    """The regions as asked, resolved against the atlas. Refused:
     ``BAD_ARGUMENT``, ``PRECONDITION``, ``NOT_FOUND``."""
-    from langslice.core.atlas.sides import has_sides
-    from langslice.core.fits.deformable.plane_images import resolve_entries
     from langslice.core.sections.damage import normalized_entries
 
     if isinstance(regions, (str, bytes)) or not isinstance(regions, Sequence):
@@ -373,7 +373,7 @@ def _resolved(
     if not structure_table(workspace.atlas):
         raise Refused(RefusalCode.PRECONDITION, message="This atlas has no region hierarchy.")
     try:
-        found = resolve_entries(workspace.atlas, names)
+        found = Regions.of(workspace.atlas, names)
     except ValueError as exc:
         raise Refused(RefusalCode.NOT_FOUND, message=str(exc)) from exc
     if state.plane == "sagittal" and has_sides(names):
@@ -382,7 +382,7 @@ def _resolved(
             message="A sagittal section lies within one hemisphere, so a "
             "region cannot be limited to one side.",
         )
-    return [(name, ids) for name, (_region, _side, ids) in zip(names, found, strict=True)]
+    return found
 
 
 def _zoom_pixels(window: Sequence[float], size: tuple[float, float]) -> tuple[float, ...]:
@@ -394,7 +394,7 @@ def _zoom_pixels(window: Sequence[float], size: tuple[float, float]) -> tuple[fl
 def _region_picture(
     workspace: Workspace,
     state: Stack,
-    regions: list[tuple[str, frozenset[int]]],
+    regions: Regions,
     position_mm: float,
     long_edge: int,
     angles: Angles,
@@ -408,7 +408,7 @@ def _region_picture(
     unzoomed picture) when given."""
     options = replace(
         default_options("template", atlas_channels=("template",), long_edge=long_edge),
-        regions=tuple(regions),
+        regions=regions,
     )
     voxel = atlas_um_per_px(workspace.atlas)
     if base is None or base_um is None:
@@ -426,7 +426,7 @@ def _region_picture(
     else:
         picture = framed_atlas(workspace, state, position_mm, options, angles=angles)
         um = base_um
-    names = ", ".join(name for name, _ids in regions)
+    names = ", ".join(regions.names)
     median = state.drawn_at_median(angles)
     plane = (
         view_angles_label(angles, median=True)
@@ -442,7 +442,7 @@ def _region_picture(
     )
     args = {
         "mode": "atlas",
-        "regions": [name for name, _ids in regions],
+        "regions": list(regions.names),
         "positions_mm": [float(position_mm)],
         "long_edge": int(long_edge),
         "zoom": [float(v) for v in window],
@@ -565,7 +565,7 @@ def draw_regions(
     """The atlas template at each of *positions_mm* (clamped into the atlas
     range), at *angles* ``(pitch_deg, yaw_deg)`` (None: the stack's cutting
     angles, ``Stack.view_angles``), with only the borders of *regions* drawn.
-    A region may name a side (``"CTX:left"``, as the section is displayed).
+    A region may name a hemisphere of the animal (``"CTX:left"``).
 
     Each picture is saved like a ``look`` picture (recipe, caption, number),
     so it can be zoomed. At most ``Job.picture_cap`` (None: all)
@@ -591,12 +591,12 @@ def draw_regions(
     with collecting() as notes:
         drawn = [_region_picture(workspace, state, resolved, mm, edge, angles) for mm in used]
     shown, rest = split_shown(job, drawn)
-    names = [name for name, _ids in resolved]
+    names = list(resolved.names)
     entries = save_pictures(
         job, workspace, "grep_atlas_view", shown, notes, {"regions": names, "positions_mm": asked}
     )
     options = replace(
-        default_options("template", atlas_channels=("template", "borders")), regions=tuple(resolved)
+        default_options("template", atlas_channels=("template", "borders")), regions=resolved
     )
     absent: dict[str, list[str]] = {}
     for mm in used[: len(shown)]:

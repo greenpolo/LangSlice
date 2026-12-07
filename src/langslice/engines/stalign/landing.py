@@ -43,8 +43,9 @@ from langslice.engines.stalign.settings import (
     Result,
 )
 from langslice.plugin_api import (
-    DeformationProposal,
     FitFrame,
+    Picture,
+    Proposal,
     RefusalCode,
     ToolContext,
     ToolError,
@@ -55,7 +56,7 @@ from langslice.plugin_api import (
 
 def _sorting_picture(
     ctx: ToolContext, frame: FitFrame, weights: np.ndarray, title: str
-) -> Image.Image | None:
+) -> Picture | None:
     """The section's image with every set-aside patch outlined, beside the weight map
     (white compared, black ignored); None when the sorting set nothing aside (a map of
     all white says nothing, so no panel is drawn)."""
@@ -207,10 +208,10 @@ class _Landing:
         affine = self.call.fit.refit_transform
         meta = {"inputs": section.inputs, "estimated": estimated}
 
-        def proposal() -> DeformationProposal:
-            return lctx.proposals.deformation_from_map(
-                sid,
+        def proposal(digest: str | None) -> Proposal:
+            return lctx.section(sid).deformation_from(
                 native,
+                digest=digest,
                 note=note,
                 meta=meta,
                 weights=weights,
@@ -220,15 +221,13 @@ class _Landing:
                 engine_version=ENGINE_VERSION,
             )
 
-        warp = None if affine else proposal()
+        warp = None if affine else proposal(section.frame.digest)
         with lctx.writes.writing():
             if affine:
                 self._write_transform(lctx, result, note)
             if warp is None:
-                warp = proposal()
-            done = lctx.writes.set_deformations(
-                [warp.row()], expect=None if affine else {sid: section.digest}
-            )
+                warp = proposal(None)
+            done = lctx.writes.write([warp])
             if sid not in done.written:
                 raise done.refusal(sid)
         return warp.summary
@@ -241,13 +240,13 @@ class _Landing:
         um = section.target.um_per_px
         a_xy = SWAP @ result.affine @ SWAP
         placed = np.diag([1 / um, 1 / um, 1.0]) @ a_xy @ np.diag([px_x, px_y, 1.0])
-        proposal = lctx.proposals.transform_from_matrix(
-            sid,
+        proposal = lctx.section(sid).transform_from(
             np.linalg.inv(placed)[:2],
             note=note,
             images=(self.call.section_image, *self.call.extra_images),
+            digest=section.frame.digest,
         )
-        done = lctx.writes.set_transforms([proposal.row()], expect={sid: section.digest})
+        done = lctx.writes.write([proposal])
         if sid not in done.written:
             raise done.refusal(sid)
 
@@ -280,9 +279,9 @@ class _Landing:
             + f"STalign's mismatch record: "
             f"{relative}/energy.csv (plot: {relative}/mismatch.png)."
         )
-        pictures: list[Image.Image] = []
+        pictures: list[Picture] = []
         if self.call.view:
-            pictures = [lctx.pictures.caption(lctx.pictures.overlay_picture(sid), f"{sid}: {note}")]
+            pictures = [lctx.pictures.caption(lctx.section(sid).overlay(), f"{sid}: {note}")]
             sorting = _sorting_picture(
                 lctx,
                 self.section.frame,
@@ -381,7 +380,7 @@ def lddmm_tool(
 def target_to_atlas(frame: FitFrame, um: float) -> np.ndarray:
     """4 x 4: target (z, row um, col um) -> atlas um, through the section's linear placement
     and its plane (z along the unit normal)."""
-    to_um = np.asarray(frame.plane["native_to_um"], np.float64)
+    to_um = frame.plane.pixel_to_um()
     from_grid = np.linalg.inv(placed_matrix(frame))
     m = to_um @ from_grid
     d_row, d_col = m[:, 1] / um, m[:, 0] / um

@@ -8,7 +8,6 @@ from functools import lru_cache
 from typing import Protocol, cast
 
 import numpy as np
-from PIL import Image
 
 from langslice.core.space import (
     Plane,
@@ -94,7 +93,7 @@ class VoxelPlaneRule:
     index is within ``tolerance_voxels`` of a whole number lies on a voxel
     plane, and its pixels are that voxel plane's, read with
     :func:`numpy.take`; every other plane is sampled
-    (:mod:`langslice.core.geometry.oblique`: an image interpolated, the
+    (:mod:`langslice.core.atlas.planes`: an image interpolated, the
     annotation by nearest label). The tolerance only absorbs floating point
     (``0.15 / 0.05`` is not exactly 3): a millionth of a voxel moves an
     interpolated image by about a millionth of the difference between two
@@ -168,18 +167,6 @@ def get_position_range_mm(atlas: _AtlasLike, *, plane: Plane = "coronal") -> tup
     return 0.0, (n_slices - 1) * res_mm
 
 
-def _normalize_to_uint8(arr: np.ndarray) -> np.ndarray:
-    """Normalize array to uint8 [0, 255]."""
-    if arr.size == 0:
-        return arr.astype(np.uint8)
-
-    arr_float = arr.astype(np.float32, copy=False)
-    max_val = float(np.max(arr_float))
-    if max_val <= 0:
-        return np.zeros(arr.shape, dtype=np.uint8)
-    return np.clip((arr_float / max_val) * 255.0, 0, 255).astype(np.uint8)
-
-
 def orient_slice_for_display(slice_2d: np.ndarray, plane: Plane) -> np.ndarray:
     """Orient atlas slices for visual comparison with histology images.
 
@@ -190,78 +177,3 @@ def orient_slice_for_display(slice_2d: np.ndarray, plane: Plane) -> np.ndarray:
     if shown_transposed(plane):
         return np.swapaxes(slice_2d, 0, 1)
     return slice_2d
-
-
-def get_reference_slice(
-    atlas: _AtlasLike,
-    position_mm: float,
-    *,
-    plane: Plane = "coronal",
-    pitch_deg: float = 0.0,
-    yaw_deg: float = 0.0,
-) -> Image.Image:
-    """The template on the plane at *position_mm* as a grayscale PIL image,
-    stretched to its own brightest value.
-
-    A plane on a voxel plane is read off the grid; any other is resliced with
-    a cubic spline (:class:`VoxelPlaneRule`). A resliced plane that touches no
-    template voxel above zero (its linear reslice is zero everywhere) is
-    black, as the empty voxel planes around it are: the spline leaves rounding
-    noise there, which the stretch would otherwise show at full brightness.
-    """
-    index = voxel_plane_index(atlas, position_mm, plane, pitch_deg, yaw_deg)
-    if index is None:
-        from langslice.core.geometry.oblique import sample_oblique_plane
-
-        values = sample_oblique_plane(
-            atlas, position_mm, plane, pitch_deg, yaw_deg, volume="template", order=3
-        )
-        touched = sample_oblique_plane(
-            atlas, position_mm, plane, pitch_deg, yaw_deg, volume="template", order=1
-        )
-        if not (touched > 0).any():
-            values = np.zeros_like(values)
-    else:
-        values = voxel_plane(np.asarray(atlas.template), atlas, index, plane)
-    return Image.fromarray(_normalize_to_uint8(values), mode="L")
-
-
-def get_root_mask(
-    atlas: _AtlasLike,
-    position_mm: float,
-    target_size: tuple[int, int],
-    *,
-    plane: Plane = "coronal",
-    pitch_deg: float = 0.0,
-    yaw_deg: float = 0.0,
-) -> np.ndarray:
-    """Binary tissue silhouette of the atlas at *position_mm*, at *target_size*.
-
-    Pixels with a non-zero annotation id are opaque (255), the out-of-tissue
-    background (annotation == 0) transparent (0). Resized NEAREST so the mask
-    stays binary — bilinear interpolation would leave a halo around the brain
-    silhouette.
-
-    Args:
-        atlas: BrainGlobe-style atlas exposing ``.annotation``.
-        position_mm: AP/ML/DV position (per *plane*) at which to slice.
-        target_size: ``(width, height)`` of the desired mask.
-        plane: Slicing plane, resolved the same way as every other accessor
-            here so the slab axis lines up across the pipeline.
-        pitch_deg, yaw_deg: Cutting angles. A plane off the voxel planes
-            (:class:`VoxelPlaneRule`) is sampled by nearest label
-            (:func:`langslice.core.geometry.oblique.sample_oblique_annotation`),
-            the plane every picture of the section shows.
-    """
-    index = voxel_plane_index(atlas, position_mm, plane, pitch_deg, yaw_deg)
-    if index is None:
-        from langslice.core.geometry.oblique import sample_oblique_annotation
-
-        labels = sample_oblique_annotation(atlas, position_mm, plane, pitch_deg, yaw_deg)
-    else:
-        labels = voxel_plane(np.asarray(atlas.annotation), atlas, index, plane)
-    mask = (labels != 0).astype(np.uint8) * 255
-    mask_img = Image.fromarray(mask, mode="L").resize(
-        target_size, resample=Image.Resampling.NEAREST
-    )
-    return np.asarray(mask_img, dtype=np.uint8)

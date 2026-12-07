@@ -28,7 +28,10 @@ from typing import Any, cast
 import numpy as np
 from PIL import Image
 
-from langslice.core.atlas.borders import annotation_slice, atlas_um_per_px
+from langslice.core.atlas.borders import atlas_um_per_px
+from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.regions import Regions, sides_for
+from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.fits.inputs import InputsBlock
 from langslice.core.geometry.affine import (
@@ -60,19 +63,15 @@ def calibrate(
 
     The file's tags or the host answer first (``"file"`` / ``"host"``). With
     neither, the section image's width is mapped onto the width of the atlas
-    plane (``annotation_slice``) at the section's position and angles,
+    plane's native grid at the section's position and angles,
     reported as ``"uncalibrated"``.
     """
     known, source = canvas_um_per_px(ctx, record, long_edge=PREVIEW_LONG_EDGE)
     if known is not None:
         return known, source
-    plane = annotation_slice(
-        ctx.atlas,
-        record.position_mm,
-        plane=state.plane,
-        pitch_deg=record.pitch_deg,
-        yaw_deg=record.yaw_deg,
-    )
+    plane = AtlasPlanes.at(
+        ctx.atlas, state.plane, record.position_mm, record.pitch_deg, record.yaw_deg
+    ).sample(ANNOTATION)
     return plane.shape[1] * atlas_um_per_px(ctx.atlas) / float(section.width), "uncalibrated"
 
 
@@ -119,13 +118,9 @@ def _check_elastix_region(
 ) -> None:
     if not include:
         return
-    from langslice.core.fits.deformable.plane_images import (
-        placement_left,
-        regions_mask,
-    )
-
-    left = placement_left(atlas, prepared.placement, include)
-    mask = regions_mask(atlas, prepared.native, include, left)
+    placement = prepared.placement
+    sides = sides_for(include, placement.on(atlas), placement.atlas_to_section)
+    mask = Regions.of(atlas, include).mask(prepared.native, sides)
     if prepared.excluded_mask is not None:
         mask &= ~prepared.excluded_mask
     ys, xs = np.nonzero(mask)

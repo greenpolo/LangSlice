@@ -92,7 +92,7 @@ SECTION_VIEWS_DIR = "views"
 REGISTRATION_FILE = "registration.json"
 REVIEW_FILE = "review.json"
 
-JOB_FORMAT_VERSION = 2
+JOB_FORMAT_VERSION = 3
 FORMAT_KEY = "format_version"
 
 
@@ -568,11 +568,70 @@ class JobLayout:
             pass
 
 
+PICTURE_HALVES = {
+    "left": "shown_left",
+    "right": "shown_right",
+    "top": "shown_top",
+    "bottom": "shown_bottom",
+}
+
+
+def entries_2_to_3(entries: Any) -> Any:
+    """Return a format-2 list of region entries as format 3.
+
+    Up to format 2 (state format 8) a side named a half of the section's
+    picture: ``left``, ``right``, ``top`` or ``bottom``. From format 3,
+    ``left`` and ``right`` are the animal's hemispheres and a half of the
+    picture is ``shown_left``, ``shown_right``, ``shown_top`` or
+    ``shown_bottom``. An old entry keeps its meaning under its new name.
+
+    Parameters
+    ----------
+    entries
+        The entries as written; anything but a list is returned as it is.
+
+    Returns
+    -------
+    list or the value given
+    """
+    if not isinstance(entries, list):
+        return entries
+    renamed: list[Any] = []
+    for entry in entries:
+        region, colon, side = str(entry).rpartition(":")
+        half = PICTURE_HALVES.get(side.strip().lower())
+        renamed.append(f"{region}:{half}" if colon and half else entry)
+    return renamed
+
+
+def settings_2_to_3(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a format-2 job's settings as format 3: the sides of
+    ``inputs.damaged_regions`` renamed (:func:`entries_2_to_3`).
+
+    Parameters
+    ----------
+    spec
+        The settings as written at format 2; not changed.
+
+    Returns
+    -------
+    dict
+    """
+    settings = dict(spec)
+    inputs = settings.get("inputs")
+    if isinstance(inputs, Mapping) and isinstance(inputs.get("damaged_regions"), Mapping):
+        marks = {name: entries_2_to_3(held) for name, held in inputs["damaged_regions"].items()}
+        settings["inputs"] = {**inputs, "damaged_regions": marks}
+    return settings
+
+
 def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
     """``job.json``, or None when the folder has none.
 
-    A format-1 file is returned as format 2: its settings without the image
-    model (:func:`settings_1_to_2`) and without the image model's profile.
+    An older file is returned at the current format: a format-1 file's
+    settings without the image model (:func:`settings_1_to_2`) and without the
+    image model's profile, a format-2 file's region sides renamed
+    (:func:`settings_2_to_3`).
     Nothing is written. Raises ``ValueError`` for a folder written by a newer
     LangSlice: it is refused, never guessed at.
     """
@@ -590,11 +649,13 @@ def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
             f"This job folder was written by a newer LangSlice (format {version}; this "
             f"version reads up to {JOB_FORMAT_VERSION}). Update LangSlice to open it."
         )
-    if version < JOB_FORMAT_VERSION:
+    if version < 2:
         data = {key: value for key, value in data.items() if key != FORMAT_1.profile_key}
         if isinstance(data.get("spec"), Mapping):
             data["spec"] = settings_1_to_2(data["spec"])
-        data[FORMAT_KEY] = JOB_FORMAT_VERSION
+    if version < 3 and isinstance(data.get("spec"), Mapping):
+        data["spec"] = settings_2_to_3(data["spec"])
+    data[FORMAT_KEY] = JOB_FORMAT_VERSION
     return data
 
 

@@ -47,7 +47,6 @@ from collections.abc import Mapping
 from typing import Any
 
 import numpy as np
-from PIL import Image
 
 from langslice.engines import _blocks
 from langslice.engines._sorting import Sorting
@@ -81,6 +80,7 @@ from langslice.engines.emlddmm.settings import (
 )
 from langslice.engines.emlddmm.stack import Ask, build_stack
 from langslice.plugin_api import (
+    Picture,
     RefusalCode,
     ToolContext,
     ToolError,
@@ -120,7 +120,7 @@ def _stack_tool(
     lattices = [lattice_of(placed) for placed in stack.sections]
     request = build_request(
         options,
-        ctx.reads.atlas().name,
+        ctx.atlas.name,
         stack,
         schedule,
         sorting=Sorting.from_given(sort),
@@ -152,10 +152,7 @@ def _stack_tool(
             placed.id: route_of(placed.section.view, rigid=rigid, warp=warp)
             for placed in stack.sections
         },
-        digests={
-            placed.id: ctx.reads.section_inputs(placed.id, deformation=True)
-            for placed in stack.sections
-        },
+        digests={placed.id: placed.section.digest for placed in stack.sections},
         rigid=rigid,
         warp=warp,
         view=view,
@@ -187,7 +184,7 @@ def _plane_tool(
     folder = _blocks.call_folder(ctx, "plane")
     request = build_request(
         options,
-        ctx.reads.atlas().name,
+        ctx.atlas.name,
         stack,
         schedule,
         sorting=Sorting(),
@@ -240,7 +237,7 @@ def _plane_tool(
             {"proposed_plane": proposal, "sections": rows},
         ),
     )
-    pictures: list[Image.Image] = []
+    pictures: list[Picture] = []
     if view:
         picks = {int(round(v)) for v in np.linspace(0, len(secs) - 1, min(OVERLAYS, len(secs)))}
         for j in sorted(picks):
@@ -249,13 +246,8 @@ def _plane_tool(
                 f"{rows[j]['id']}: atlas at the plane emlddmm found (pitch {plane.pitch_deg:.2f}, "
                 f"yaw {plane.yaw_deg:.2f}), not written"
             )
-            overlay = ctx.pictures.overlay_picture(
-                str(rows[j]["id"]),
-                proposal={
-                    "position_mm": found["position_mm"],
-                    "angles": (plane.pitch_deg, plane.yaw_deg),
-                },
-            )
+            candidate = ctx.section(str(rows[j]["id"])).placed_at(found["position_mm"])
+            overlay = candidate.at(angles=(plane.pitch_deg, plane.yaw_deg)).picture()
             pictures.append(ctx.pictures.caption(overlay, caption))
     moved = (plane.pitch_deg - pitch0, plane.yaw_deg - yaw0)
     return ToolResult(

@@ -70,7 +70,7 @@ DEFAULT_NEIGHBOURHOOD_UM = 300.0
 class FitSettings:
     """One candidate's choices. ``exclude`` names regions (BrainGlobe acronyms
     or ids) left out of the fit with all their descendants; an entry may name
-    one side only (``"CTX:left"``, :mod:`langslice.core.atlas.sides`), as may a
+    one side only (``"CTX:left"``, :mod:`langslice.core.atlas.regions`), as may a
     ``structures`` entry."""
 
     engine: Engine = "fireants"

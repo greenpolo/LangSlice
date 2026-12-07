@@ -9,21 +9,23 @@ data in LangSlice's documented units and frames; writes go through the same
 operations the native tools use (``tools.positions``, ``tools.transforms``,
 ``tools.deformable``, ``tools.damage``), so every write is one undo step that
 checkpoints the state and rewrites ``registration.json``, frozen properties are
-refused (``FROZEN``), and a section that changed since a digest was taken is
-refused (``STALE_INPUT``). A tool declared ``read`` cannot write; a ``write``
+refused (``FROZEN``), and a proposal whose section changed since its digest
+was taken is refused (``STALE_INPUT``). A tool declared ``read`` cannot write; a ``write``
 tool writes the section properties named in its
 :attr:`~langslice.core.plugins.ToolSpec.writes` only; a script writes any
 property the job does not freeze. A plugin's files go under
 :meth:`ToolContext.work_dir` and nowhere else.
 
-A context holds its parts as named attributes, each a plain class that is
-given what it needs: ``reads`` (:class:`~langslice.plugins.reads.Reads`: the
-job's sections, atlas and images), ``frames``
-(:class:`~langslice.plugins.frames.Frames`: atlas planes and points),
-``proposals`` (:class:`~langslice.plugins.proposals.Proposals`: a method's
-result as LangSlice stores it), ``fits`` (:class:`~langslice.plugins.fits.Fits`:
-outside files and the native engines), ``writes``
-(:class:`~langslice.plugins.writes.Writes`) and ``pictures``
+A context gives the job's things: ``atlas``
+(:class:`~langslice.plugins.atlas.Atlas`: its planes, regions and volumes),
+``sections`` and ``section(name)``
+(:class:`~langslice.plugins.section.Section`: one section's facts, images,
+fit grid and points, and the proposals made for it:
+:class:`~langslice.plugins.proposal.Proposal`, a method's result as LangSlice
+stores it, not written). Its parts hold what is done with them: ``exchange``
+(:class:`~langslice.plugins.exchange.Exchange`: the files of engines and programs
+outside LangSlice), ``writes`` (:class:`~langslice.plugins.writes.Writes`:
+``writes.write(proposals)``) and ``pictures``
 (:class:`~langslice.plugins.pictures.Pictures`). The context itself has what
 is about the call: ``tool``, ``spec``, ``job_dir``, ``call``, ``work_dir``,
 ``task_on`` and ``start_work``.
@@ -37,18 +39,15 @@ from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
-from PIL import Image
-
 from langslice.core.jsonable import to_jsonable
 from langslice.core.plugins import ToolError, ToolResult
 from langslice.core.refusal import RefusalCode, Refused
+from langslice.plugins.atlas import Atlas
 from langslice.plugins.caller import Call, Caller
-from langslice.plugins.fits import Fits
-from langslice.plugins.frames import Frames, Grids
+from langslice.plugins.exchange import Exchange
+from langslice.plugins.picture import handed_over
 from langslice.plugins.pictures import Pictures
-from langslice.plugins.proposals import Proposals
-from langslice.plugins.reads import Reads, Records
+from langslice.plugins.section import Grids, Reach, Records, Section, section_of
 from langslice.plugins.writes import Writes
 
 if TYPE_CHECKING:
@@ -79,12 +78,25 @@ class ToolContext:
         self._call = Call(caller, call)
         self._records = Records(run, caller)
         grids = Grids(run, self._records)
-        self.reads = Reads(run, self._records)
-        self.frames = Frames(run, self._records, grids, self.reads)
-        self.proposals = Proposals(run, self._call, self._records, grids)
-        self.fits = Fits(run, self._records, grids, self.frames, self.proposals)
-        self.writes = Writes(run, self._call, self._records, self.proposals)
-        self.pictures = Pictures(run, self._records, self.proposals)
+        self._reach = Reach(run, self._records, grids, self._call)
+        self.atlas = Atlas(run, self._records)
+        self.exchange = Exchange(self._reach, self.section)
+        self.writes = Writes(self._reach)
+        self.pictures = Pictures(self._reach)
+
+    @property
+    def sections(self) -> list[Section]:
+        """Every section of the job as it stands now, in stack order
+        (:class:`~langslice.plugins.section.Section`)."""
+        self._records.fresh()
+        return [section_of(self._reach, record) for record in self._run.state.in_order()]
+
+    def section(self, name: object) -> Section:
+        """One section as it stands now, by filename (the extension may be
+        left off): its facts, and what reads its images, its fit grid, its
+        atlas plane and its points (:class:`~langslice.plugins.section.Section`).
+        ``NOT_FOUND`` for a name the job does not hold."""
+        return section_of(self._reach, self._records.get(name))
 
     @property
     def call(self) -> str:
@@ -133,8 +145,9 @@ class ToolContext:
 
         On a work thread ``land(ctx)`` computes and writes through *ctx*, a
         context of its own for the same tool (``with ctx.writes.writing():`` makes
-        its writes one undo step; pass ``expect=`` digests taken at the
-        start, as a long tool does). Its :class:`ToolResult` is the work's
+        its writes one undo step; make its proposals with the ``digest`` of
+        the frames read at the start, as a long tool does, so a section that
+        changed meanwhile is refused). Its :class:`ToolResult` is the work's
         notice: ``reply["notice"]`` (one paragraph) its text, the reply its
         result and the pictures saved and numbered with the job's. A
         :class:`ToolError` or :class:`Refused` it raises fails the work with
@@ -147,7 +160,7 @@ class ToolContext:
 
         if not self._caller.background:
             raise _not_for_scripts(
-                "a script runs its own computation: compute, then write with expect="
+                "a script runs its own computation: compute, then write its proposals"
             )
         job = self._run.job
         ids = [self._records.get(section).id for section in sections]
@@ -166,10 +179,7 @@ class ToolContext:
             return Landed(
                 status=DONE,
                 text=str(reply.pop("notice", "") or "done."),
-                pictures=[
-                    item if isinstance(item, Image.Image) else Image.fromarray(np.asarray(item))
-                    for item in result.pictures
-                ],
+                pictures=[handed_over(item) for item in result.pictures],
                 result=to_jsonable(reply),
             )
 

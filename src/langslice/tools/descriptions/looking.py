@@ -354,7 +354,8 @@ itself a zoom.${sheet_tiles}""",
             "",
             """\
 One atlas acronym or numeric id, descendants included;
-"CTX:left" or "CTX:right" selects one displayed side. Overlay
+"CTX:left" or "CTX:right" selects one hemisphere of the animal.
+Overlay
 pictures only. Crops to the entire region with a small margin
 and draws only its border, preserving the saved registration
 and section image. An absent region is reported. Leave box
@@ -592,7 +593,7 @@ tool does.""",
             REQUIRED,
             """\
 Acronyms, names or ids, descendants included; "CTX:left" or
-"CTX:right" names one side, as the pictures show it.""",
+"CTX:right" names one hemisphere of the animal.""",
         ),
         "positions_mm": Argument(
             list[float],

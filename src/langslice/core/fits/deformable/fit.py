@@ -33,7 +33,8 @@ from scipy import ndimage as ndi
 
 from langslice.core.atlas.brain_size import brain_scale
 from langslice.core.atlas.levels import MODEL_DEPTH, labels_at
-from langslice.core.atlas.sides import split_side
+from langslice.core.atlas.regions import Regions, sides_for, structure_acronyms, ventricle_ids
+from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.fits.deformable.engines import (
     FIT_THREADS,
@@ -65,15 +66,8 @@ from langslice.core.fits.deformable.masks import (
 )
 from langslice.core.fits.deformable.ome_warp import at_storage_precision
 from langslice.core.fits.deformable.plane_images import (
-    native_labels,
     placed_atlas_image,
-    placement_left,
-    regions_mask,
-    resolve_structures,
     soft_lines,
-    structure_acronyms,
-    ventricle_ids,
-    whole_region_ids,
 )
 from langslice.core.fits.deformable.record import (
     DeformableRecord,
@@ -89,7 +83,6 @@ from langslice.core.fits.deformable.settings import (
     LINE_SOFTENING_UM,
     FitSettings,
 )
-from langslice.core.geometry.oblique import plane_index_coordinates
 from langslice.core.hardware import gpu_slots
 from langslice.core.space import atlas_space_context
 
@@ -195,17 +188,10 @@ def _native_coords(
 
 
 def _atlas_meta(atlas: Any, placement: Placement, native: np.ndarray) -> dict[str, Any]:
-    coords = plane_index_coordinates(
-        atlas,
-        placement.position_mm,
-        placement.plane,
-        placement.pitch_deg,
-        placement.yaw_deg,
-    )
-    origin = coords[:, 0, 0]
-    if coords.shape[1] < 2 or coords.shape[2] < 2:
+    plane = placement.on(atlas)
+    if min(plane.grid_shape) < 2:
         raise ValueError("Atlas plane is too small to fit")
-    matrix = np.stack([coords[:, 0, 1] - origin, coords[:, 1, 0] - origin, origin], axis=1)
+    matrix = plane.pixel_to_index()
     context = atlas_space_context(atlas)
     return {
         "atlas_name": str(getattr(atlas, "atlas_name", placement.atlas_name)),
@@ -253,11 +239,13 @@ def prepare_fit(
     )
     spacing = float(np.mean(grid.spacing_mm))
     atlas_to_working = grid.section_to_working @ placement.atlas_to_section
-    left = placement_left(atlas, placement, (*settings.exclude, *settings.structures))
-    excluded = whole_region_ids(atlas, settings.exclude)
-    excluded_native = (
-        regions_mask(atlas, native, settings.exclude, left) if settings.exclude else None
+    excluding = Regions.of(atlas, settings.exclude)
+    choosing = Regions.of(atlas, settings.structures)
+    sides = sides_for(
+        (*settings.exclude, *settings.structures), placement.on(atlas), placement.atlas_to_section
     )
+    excluded = excluding.whole_ids
+    excluded_native = excluding.mask(native, sides) if settings.exclude else None
     ventricles = ventricle_ids(atlas)
     offset = _previous_offset(grid, previous)
     excluded_w = (
@@ -310,7 +298,7 @@ def prepare_fit(
     neighbourhood: np.ndarray | None = None
     step_weight: np.ndarray | None = None
     if settings.structures:
-        chosen = regions_mask(atlas, native, settings.structures, left)
+        chosen = choosing.mask(native, sides)
         in_reach = sample_native(chosen, working_coords) & kept
         if not in_reach.any():
             raise ValueError("None of the chosen structures is present at this placement")
@@ -318,9 +306,7 @@ def prepare_fit(
         neighbourhood = dilate(in_reach, settings.neighbourhood_um / 1000.0 / spacing)
         fixed_mask &= neighbourhood
         moving_mask &= neighbourhood
-        details["structures"] = sorted(
-            resolve_structures(atlas, [split_side(entry)[0] for entry in settings.structures])
-        )
+        details["structures"] = sorted(choosing.roots)
         details["neighbourhood_um"] = settings.neighbourhood_um
         taper_mm = RESTRICTED_TAPER_MM * scale
         step_weight = _taper_weight(
@@ -575,7 +561,7 @@ def _placed_atlas(
     grid = WorkingGrid.for_section(
         size, placement.section_mm_per_px, DETAIL[detail].working_um * scale / 1000
     )
-    native = native_labels(atlas, placement)
+    native = placement.on(atlas).sample(ANNOTATION)
     atlas_to_working = grid.section_to_working @ placement.atlas_to_section
     working_coords = _native_coords(
         atlas_to_working, _previous_offset(grid, previous), (grid.size[1], grid.size[0])
