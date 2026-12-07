@@ -5,6 +5,7 @@ from __future__ import annotations
 import csv
 import json
 from collections.abc import Callable, Mapping
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
@@ -100,7 +101,7 @@ def run_engine(call: Callable[[], Result], folder: Path) -> Result:
     folder.mkdir(parents=True, exist_ok=True)
     try:
         return call()
-    except ENGINE_FAILURES as exc:
+    except (*ENGINE_FAILURES, BrokenProcessPool) as exc:
         failure = f"{type(exc).__name__}: {exc}"
         raise ToolError(RefusalCode.FIT_FAILED, f"STalign failed: {failure}") from exc
 

@@ -1,4 +1,4 @@
-"""Call STalign 2.0 in LangSlice's process, for the plugin (``plugin.py``).
+"""Call STalign 2.0 in LangSlice's worker processes, for the plugin (``plugin.py``).
 
 STalign 2.0.0 (JEFworks-Lab main 8a84bf1f, GPL-3.0) is vendored as
 ``langslice._vendor.stalign`` (its pure-torch engine; the optional C++ engine
@@ -21,18 +21,30 @@ Two calls, each a frozen request and a frozen result:
 
 Both run on the CPU for the plane search; the 2-D fit runs on the GPU at
 float32 when the settings choose one, else on the CPU at float64.
+
+Each call runs in a worker process of its own (:data:`STALIGN_POOL`, a kept
+:class:`~langslice.core.workers.WorkerPool`), one call per worker at a time.
+STalign sets torch's process-wide thread count inside every fit; two fits on
+threads of one process changed it under each other and crashed the process
+with an access violation, which took an MCP server down mid-call. In a worker
+a fit has its process to itself, and a crash fails that fit alone
+(``BrokenProcessPool``) while the pool is started again for the next. Where
+no worker can be started the calls run here, one at a time.
 """
 
 from __future__ import annotations
 
 import importlib
+import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Literal, Protocol, cast, overload
+from typing import TYPE_CHECKING, Literal, Protocol, TypeVar, cast, overload
 
 import numpy as np
 
+from langslice.core.hardware import drop_process_pool, kept_process_pool
 from langslice.engines._atlas_average import averaged_image
 from langslice.engines._devices import CPU, on_gpu, resolve_device
 from langslice.engines._sorting import Sorting
@@ -42,6 +54,10 @@ if TYPE_CHECKING:
     import torch
 
 PACKAGE = "langslice._vendor.stalign"
+STALIGN_POOL = "stalign"
+_Q = TypeVar("_Q")
+_R = TypeVar("_R")
+_HERE_ALONE = threading.Lock()
 QUERY_CHUNK = 1 << 20
 BACKWARD = "b"
 
@@ -345,6 +361,56 @@ class _Precision:
 
 
 def run_lddmm(request: LddmmRequest) -> LddmmResult:
+    """Run STalign's 2-D fit in a worker (:func:`_in_worker`): :func:`fit_lddmm`.
+
+    Parameters
+    ----------
+    request
+        The images, the start and the settings.
+
+    Returns
+    -------
+    LddmmResult
+        :func:`fit_lddmm`'s result.
+    """
+    return _in_worker(fit_lddmm, request, request.machine.threads)
+
+
+def run_plane_search(request: PlaneRequest) -> PlaneResult:
+    """Run STalign's plane search in a worker (:func:`_in_worker`): :func:`search_plane`.
+
+    Parameters
+    ----------
+    request
+        The atlas image, the section image, the start and the settings.
+
+    Returns
+    -------
+    PlaneResult
+        :func:`search_plane`'s result.
+    """
+    return _in_worker(search_plane, request, request.machine.threads)
+
+
+def _in_worker(task: Callable[[_Q], _R], request: _Q, threads: int) -> _R:
+    """Run *task* on *request* in the kept STalign pool, or here, alone, without one.
+
+    A worker that dies fails this call (``BrokenProcessPool``) and the pool is
+    dropped, so the next call starts a fresh one; the call is not run here
+    instead, where the same crash would take the caller's process down.
+    """
+    pool = kept_process_pool(STALIGN_POOL, threads_each=threads)
+    if pool is None:
+        with _HERE_ALONE:
+            return task(request)
+    try:
+        return pool.submit(task, request).result()
+    except BrokenProcessPool:
+        drop_process_pool(STALIGN_POOL, pool)
+        raise
+
+
+def fit_lddmm(request: LddmmRequest) -> LddmmResult:
     """Run STalign's 2-D fit and sample its map at the query points.
 
     Parameters
@@ -405,7 +471,7 @@ def run_lddmm(request: LddmmRequest) -> LddmmResult:
     )
 
 
-def run_plane_search(request: PlaneRequest) -> PlaneResult:
+def search_plane(request: PlaneRequest) -> PlaneResult:
     """Run STalign's 3-D plane search and its refinement, no warp.
 
     Parameters
