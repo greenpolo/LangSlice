@@ -9,7 +9,7 @@ atlas, the one every picture and fit uses: the six stored numbers are placed by
 :data:`~langslice.core.sections.renders.PREVIEW_LONG_EDGE` working frame (the
 frame they are normalized against), the native atlas plane is mapped to
 BrainGlobe micrometres by
-:func:`langslice.core.geometry.oblique.plane_index_affine` times the resolution
+:meth:`langslice.core.atlas.planes.AtlasPlanes.pixel_to_index` times the resolution
 (as :func:`langslice.core.pictures.layers.frame_record` does for a picture),
 and an applied deformation is the record's own field and placement
 (:class:`langslice.core.fits.deformable.record.DeformableRecord`), composed
@@ -51,6 +51,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
+from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.fits.deformable.fields import remap_field
 from langslice.core.fits.frame import linear_placement_matrix
 from langslice.core.geometry.affine import IDENTITY_PARAMS, pixel_center_map
@@ -326,7 +327,6 @@ def render_sizes(workspace: Workspace, section_id: str) -> RenderSizes:
 
 
 def _section_frame(state: Stack, workspace: Workspace, record: Section) -> SectionFrame:
-    from langslice.core.geometry.oblique import plane_index_affine
     from langslice.core.pictures.layers import atlas_facts
 
     sizes = render_sizes(workspace, record.id)
@@ -363,8 +363,9 @@ def _section_frame(state: Stack, workspace: Workspace, record: Section) -> Secti
         stored_params(record),
     )
     facts = atlas_facts(atlas)
-    index = plane_index_affine(atlas, position, plane, record.pitch_deg, record.yaw_deg)
-    to_um = np.diag(facts["resolution_um"]) @ index
+    on_plane = AtlasPlanes.at(atlas, plane, position, record.pitch_deg, record.yaw_deg)
+    index = on_plane.pixel_to_index("row_col")
+    to_um = on_plane.pixel_to_um("row_col")
     return SectionFrame(
         section_id=record.id,
         file_size=file_size,

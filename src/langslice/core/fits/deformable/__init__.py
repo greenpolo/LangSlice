@@ -18,7 +18,6 @@ from langslice.core.fits.deformable.geometry import (
     Placement,
     placement_from_handoff,
 )
-from langslice.core.fits.deformable.plane_images import ventricle_ids
 from langslice.core.fits.deformable.record import DeformableRecord, diagnose
 from langslice.core.fits.deformable.render import (
     draw_warped_borders,
@@ -43,7 +42,6 @@ __all__ = [
     "prepare_fit",
     "prepare_warp",
     "resampled_record",
-    "ventricle_ids",
     "warp_from_native_map",
     "warp_section_image",
     "warp_source_points",

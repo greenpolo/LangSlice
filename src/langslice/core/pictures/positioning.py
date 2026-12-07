@@ -41,7 +41,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from langslice.core.atlas.borders import atlas_um_per_px
-from langslice.core.atlas.planes import atlas_section
+from langslice.core.pictures.atlas_plane import atlas_section
 from langslice.core.pictures.canvas import zoom_box
 from langslice.core.pictures.captions import caption, font, view_angles_label
 from langslice.core.pictures.opening import CLAUDE_MAX_IMAGE_EDGE, tile_label

@@ -1,6 +1,6 @@
 """Pictures as message images: the one place core pictures become ``types.Part``.
 
-The core (:mod:`langslice.core`, :mod:`langslice.core.atlas.planes`,
+The core (:mod:`langslice.core`, :mod:`langslice.core.pictures.atlas_plane`,
 :mod:`langslice.core.pictures.opening`) draws plain PIL images, captions burned
 in, and the opening as a sequence of texts and strips. The tools
 (:mod:`langslice.tools.pipeline`) return those plain pictures and texts

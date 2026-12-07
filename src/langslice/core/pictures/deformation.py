@@ -9,14 +9,13 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.fits.deformable import (
     DeformableRecord,
     draw_warped_borders,
     resampled_record,
 )
 from langslice.core.fits.deformable.plane_images import (
-    native_intensity,
-    native_labels,
     normalize_intensity,
 )
 from langslice.core.fits.deformable.render import composed_native_grid
@@ -84,7 +83,7 @@ def picture(
         base = _blend_atlas(
             ctx, base, small if warped else _unwarped(small), kinds, style.atlas_opacity
         )
-    native = native_labels(ctx.atlas, record.placement)
+    native = record.placement.on(ctx.atlas).sample(ANNOTATION)
     drawn = draw_warped_borders(
         base,
         small,
@@ -146,11 +145,11 @@ def _blend_atlas(
     (:func:`langslice.core.sections.channels.channel_colors`), as everywhere
     else.
     """
-    labels = native_labels(ctx.atlas, record.placement)
+    labels = record.placement.on(ctx.atlas).sample(ANNOTATION)
     nx, ny = composed_native_grid(record, 1)
 
     def pulled(kind: str) -> np.ndarray:
-        native = native_intensity(ctx.atlas, record.placement, kind)
+        native = record.placement.on(ctx.atlas).sample(kind)
         native = normalize_intensity(native, labels > 0)
         return cv2.remap(
             native.astype(np.float32),

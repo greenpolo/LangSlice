@@ -57,7 +57,7 @@ which the vendored `_result` adds.
   only (`LDDMM_3D_to_slice(niter=0, prefit=True)`: 27 trial planes, the best refined), from the
   section's current placement, against the BrainGlobe volume at 50 um (`../_atlas_average.py`,
   kept in the core's atlas cache). Gives each section's pitch, yaw and position in the stack's
-  convention (`ctx.frames.angles_from_plane`), `at_search_edge`, the sections grouped by the
+  convention (`ctx.atlas.placement_of`), `at_search_edge`, the sections grouped by the
   sign of their yaw (a mirrored section reverses it; how small a yaw still tells its sign
   depends on the stack, so no threshold is set), the
   middle pitch and yaw magnitude. Writes nothing: the agent writes what it keeps with

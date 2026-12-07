@@ -214,7 +214,8 @@ MARK_DAMAGE = ToolDescription(
             REQUIRED,
             """\
 Acronyms, names or ids, descendants included; "CTX:left" or
-"CTX:right" names one side, as the pictures show the section.
+"CTX:right" names one hemisphere of the animal, wherever the
+pictures show it.
 They replace the section's marked regions; empty clears them.""",
         ),
         "note": Argument(

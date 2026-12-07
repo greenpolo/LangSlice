@@ -116,7 +116,8 @@ each fit used.""",
             [],
             """\
 Regions to fit by (acronyms, names or ids, descendants
-included; "CTX:left" or "CTX:right" for one side): only the
+included; "CTX:left" or "CTX:right" for one hemisphere of the
+animal): only the
 atlas within ${neighbourhood} of them, against the tissue the fit lays
 there. Only the ANTs and Elastix fits take it. Empty fits by
 every region.""",
@@ -204,7 +205,8 @@ at once.""",
             [],
             """\
 Regions to fit by (acronyms, names or ids, descendants
-included; "CTX:left" or "CTX:right" for one side): the atlas and
+included; "CTX:left" or "CTX:right" for one hemisphere of the
+animal): the atlas and
 the section are both cut to the regions' neighbourhood and the
 displacement fades to nothing beyond it. Only the ANTs and
 Elastix fits take it. Empty fits by every region.""",

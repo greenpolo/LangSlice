@@ -52,9 +52,9 @@ def tools() -> list[ToolSpec]:
 ```
 
 `langslice.plugin_api` is the one import path; `PLUGIN_API_VERSION` (2) changes
-when the names in it change incompatibly. The context's calls are in parts:
-`ctx.reads`, `ctx.frames`, `ctx.proposals`, `ctx.fits`, `ctx.writes` and
-`ctx.pictures`. Besides the context and the
+when the names in it change incompatibly. The context gives the job's things (`ctx.atlas`,
+`ctx.sections`, `ctx.section(name)`) and its parts: `ctx.proposals`, `ctx.fits`,
+`ctx.writes` and `ctx.pictures`. Besides the context and the
 records, it holds `flag_words` (below), the GPU queue, `gpu_turn` and
 `out_of_memory` (below), and `map_sections` (below). A module may set its own
 `PLUGIN_API_VERSION`, and a `ToolSpec` has `api_version`; a plugin written for
@@ -126,9 +126,12 @@ with and what it means, or a code of the plugin's own.
 
 ## `ToolContext`
 
-One per call; a handler must not keep it. It holds its calls in six parts, each
-a plain object of its own: `ctx.reads` (the job's sections, atlas and section
-images), `ctx.frames` (the fit grid, atlas planes, points), `ctx.proposals` (a
+One per call; a handler must not keep it. It gives the job's things: `ctx.atlas` (the
+atlas: its planes, regions and volumes) and `ctx.sections` / `ctx.section(name)`
+(a `Section`: its facts as they stood when it was asked for, and methods that
+read its images, its fit grid, its atlas plane and its points as they stand
+when called). Its calls that make and write a result are in four parts, each a
+plain object of its own: `ctx.proposals` (a
 method's result as the transform or deformation LangSlice stores), `ctx.fits`
 (an outside engine's files and the native engines, and registration files made
 elsewhere), `ctx.writes` and `ctx.pictures`. A script gets the same context as
@@ -144,23 +147,22 @@ refused (`TOOL_OFF`).
 
 | Call | Gives |
 |---|---|
-| `ctx.reads.sections()`, `ctx.reads.section(id)` | `SectionView`: `id`, `index`, `file_size`, `pixel_size_um`, `pixel_size_source`, `position_mm`, `angles`, `flip`, `rotation_deg`, `affine` (`kind`, the six normalized numbers `matrix`, `knobs`, `mirrored`), `deformation`, `damaged_regions`, `damage_note`, `layers`, `frozen` |
-| `ctx.reads.channels(id)` | The names of the section's raw channels in file order (`red`, `green`, `blue` or `gray` for a colour file; the host's names or `ch1`, `ch2`... for a multi-page file) |
-| `ctx.reads.image_names(id)` | Every section image of the section ([section images](../reference/tools.md#make_image)): its raw channels, then `preprocessed` and the images made since; what `images=[name]`, `fit_frame(image=)` and every fit's `section_image` take |
-| `ctx.reads.working_grid(id)` | `(H, W)` of the section's working grid, in the file's orientation: the shape a made image has (`add_image`) |
-| `ctx.reads.raw_plane(id, name)`, `ctx.reads.working_rgb(id)` | One raw channel (`uint8` `(H, W)`) or the working copy as read (`(H, W, 3)`), in the image file's orientation, before the section's quarter turn and flip: the frame `add_image` takes (`section_raster` is turned as the section is) |
-| `ctx.reads.section_raster(id, level=, images=, raw=False)` | `SectionRaster`: `array` (the section as its orientation sets it, RGB `uint8`, reduced to `level`: a long edge in pixels or `low` / `medium` / `high` / `auto`) with its frame: see [what a raster shows](#what-a-raster-shows) for what `images` and `raw` give; `to_section_px(xy)` and `from_section_px(xy)` convert `[x, y]` between the array's pixels and `section_px`, `mask_to_section_px(raster)` turns a raster computed on the array into the file's orientation |
-| `ctx.reads.section_image(id, ...)` | Only the `array` of `section_raster` (same arguments). **Its pixels are not `section_px`** (see [frames](#frames)) |
-| `ctx.reads.atlas()` | `AtlasView`: `name`, `resolution_um`, `orientation`, `species`, `plane`, `shape` |
-| `ctx.frames.fit_frame(id, atlas=, image=, stain=, channels=)` | `FitFrame`: the section on its fit grid (`image`: its `preprocessed` image; `section_image` and `section_image_ref` (`{name, kind, file, digest}`, what a fit reply's `inputs.section_image` names) for `image=`, any name `ctx.reads.image_names(id)` lists; `stain=True` is `image="preprocessed"`; `channels` and `channel_refs` for `channels=[name, ...]`, further section images on the same grid (gray, by name) for an engine that fits several at once), `"nissl"` in `atlas=` the atlas's Nissl plane (under both names), the atlas plane at its position and angles on the native atlas grid (`atlas["template"]`, `["annotation"]`, and any other of the atlas's images asked for with `atlas=`, by its BrainGlobe name), `atlas_to_section` (3x3: native atlas pixels to fit-grid pixels with no in-plane transform), `placed_atlas_to_section` (the same map under the section's stored transform, its current linear placement; None without a transform), `excluded` (the native plane's pixels of the section's marked damage regions, sides included, which every native fit leaves out; None when none are marked), `damage_zone` (`excluded` widened by the margin the native fits also leave out of their comparison, 0.1 mm scaled to the atlas's brain size), `stain` with `stain=True` (the section's `preprocessed` image on the grid of `image`, the picture the native fits read by default), `applied_map` (the native atlas pixel of every fit-grid pixel through the section's current registration, its deformation included, `(H, W, 2)` as `deformation_from_map` takes it: where an engine that builds on a landmark warp or an earlier fit starts; None without a deformation), `plane` (the plane in atlas micrometres: `center_um`, `dx`, `dy`, `px_um`, `shape`, and `native_to_um`, the 3x3 taking a native pixel centre `[x, y, 1]` to its atlas micrometres, voxel centres at index times resolution), `id`, `position_mm` and `angles` (the placement the plane was cut at), `damage_margin_mm` (the margin that widens `excluded` into `damage_zone`), `atlas_resolved` (each atlas image name asked for and the image it was read as) and `atlas_image_note` (the same in words; None otherwise) |
-| `ctx.frames.atlas_slice(id, kind=)` | One of those atlas planes |
-| `ctx.reads.mask(id, name)` | A section's mask by name as a `MaskView` (`weights` float `(H, W)`, `kind`, `params`, `left_out`; `NOT_FOUND`, `STALE_INPUT`) |
-| `ctx.reads.section_inputs(id, deformation=False)` | A digest of what a computation on the section reads (placement, its made images' digests, damage marks; with `deformation=True` the deformation too); for [`expect=`](#long-tools-and-stale_input) |
+| `ctx.sections`, `ctx.section(id)` | `Section`: `id`, `index`, `file_size`, `pixel_size_um`, `pixel_size_source`, `position_mm`, `angles`, `flip`, `rotation_deg`, `affine` (`kind`, the six normalized numbers `matrix`, `knobs`, `mirrored`), `deformation`, `damaged_regions`, `damage_note`, `layers`, `frozen` |
+| `ctx.section(id).channels` | The names of the section's raw channels in file order (`red`, `green`, `blue` or `gray` for a colour file; the host's names or `ch1`, `ch2`... for a multi-page file) |
+| `ctx.section(id).image_names` | Every section image of the section ([section images](../reference/tools.md#make_image)): its raw channels, then `preprocessed` and the images made since; what `images=[name]`, `fit_frame(image=)` and every fit's `section_image` take |
+| `ctx.section(id).working_grid` | `(H, W)` of the section's working grid, in the file's orientation: the shape a made image has (`add_image`) |
+| `ctx.section(id).raw_plane(name)`, `ctx.section(id).working_rgb()` | One raw channel (`uint8` `(H, W)`) or the working copy as read (`(H, W, 3)`), in the image file's orientation, before the section's quarter turn and flip: the frame `add_image` takes (`raster()` is turned as the section is) |
+| `ctx.section(id).raster(level=, images=, raw=False)` | `SectionRaster`: `array` (the section as its orientation sets it, RGB `uint8`, reduced to `level`: a long edge in pixels or `low` / `medium` / `high` / `auto`) with its frame: see [what a raster shows](#what-a-raster-shows) for what `images` and `raw` give; `to_section_px(xy)` and `from_section_px(xy)` convert `[x, y]` between the array's pixels and `section_px`, `mask_to_section_px(raster)` turns a raster computed on the array into the file's orientation |
+| `ctx.atlas` | `Atlas`: `name`, `resolution_um`, `orientation`, `species`, `slicing` (the plane the sections are cut along), `shape`, `images`; `find(text)` searches its region names |
+| `ctx.section(id).frame(atlas=, image=, stain=, channels=)` | `FitFrame`: the section on its fit grid (`image`: its `preprocessed` image; `section_image` and `section_image_ref` (`{name, kind, file, digest}`, what a fit reply's `inputs.section_image` names) for `image=`, any name `ctx.section(id).image_names` lists; `stain=True` is `image="preprocessed"`; `channels` and `channel_refs` for `channels=[name, ...]`, further section images on the same grid (gray, by name) for an engine that fits several at once), `"nissl"` in `atlas=` the atlas's Nissl plane (under both names), the atlas plane at its position and angles on the native atlas grid (`atlas["template"]`, `["annotation"]`, and any other of the atlas's images asked for with `atlas=`, by its BrainGlobe name), `atlas_to_section` (3x3: native atlas pixels to fit-grid pixels with no in-plane transform), `placed_atlas_to_section` (the same map under the section's stored transform, its current linear placement; None without a transform), `excluded` (the native plane's pixels of the section's marked damage regions, sides included, which every native fit leaves out; None when none are marked), `damage_zone` (`excluded` widened by the margin the native fits also leave out of their comparison, 0.1 mm scaled to the atlas's brain size), `stain` with `stain=True` (the section's `preprocessed` image on the grid of `image`, the picture the native fits read by default), `applied_map` (the native atlas pixel of every fit-grid pixel through the section's current registration, its deformation included, `(H, W, 2)` as `deformation_from_map` takes it: where an engine that builds on a landmark warp or an earlier fit starts; None without a deformation), `plane` (the plane as an `AtlasPlanes` of one: `plane.pixel_to_um()` is the 3x3 taking a native pixel centre `[x, y, 1]` to its atlas micrometres, `plane.px_um` and `plane.grid_shape` its grid, `plane.sample(what, xy=frame.native_xy())` the atlas on the fit grid), `id`, `position_mm` and `angles` (the placement the plane was cut at), `damage_margin_mm` (the margin that widens `excluded` into `damage_zone`), `atlas_resolved` (each atlas image name asked for and the image it was read as) and `atlas_image_note` (the same in words; None otherwise) |
+| `ctx.section(id).mask(name)` | A section's mask by name as a `MaskView` (`weights` float `(H, W)`, `kind`, `params`, `left_out`; `NOT_FOUND`, `STALE_INPUT`) |
+| `ctx.section(id).digest(deformation=False)` | A digest of what a computation on the section reads (placement, its made images' digests, damage marks; with `deformation=True` the deformation too); for [`expect=`](#long-tools-and-stale_input) |
 | `ctx.fits.read_registration(path, sections=(), at=None, registered_on="file")` | A registration file made elsewhere (QuickNII, VisuAlign, DeepSlice, `registration.json`) as `placements`, nothing written; see [reading a registration](#reading-a-registration) |
-| `ctx.reads.layers(id)` | The layers the section shows |
-| `ctx.frames.atlas_plane(position_mm, pitch_deg=0, yaw_deg=0, kinds=)` | `AtlasPlane`: the atlas plane at any position and angles, on its native grid (`atlas`, `plane` as `fit_frame` gives them) |
-| `ctx.frames.atlas_volume(kind)` | A whole atlas volume (`annotation` or one of the atlas's images), read only |
-| `ctx.frames.to_atlas_um(id, xy, frame="file")`, `ctx.frames.from_atlas_um(id, xyz_um, frame="file")`, `ctx.frames.plane_distance_um(id, xyz_um)`, `ctx.frames.region_at(id, xy, frame="file")` | Section points (`[x, y]` pixels of the file, or `frame="fit"` of the fit grid) to atlas micrometres through the current registration, its deformation included, and back (projected onto the section's plane, through the deformation's inverse); how far atlas points lie off the plane; the region (`id`, `acronym`, `name`) under each point |
+| `ctx.section(id).layer_refs()` | The layers the section shows |
+| `ctx.atlas.planes(position_mm, pitch_deg=0, yaw_deg=0, sections=None)` | `AtlasPlanes`: atlas planes at any positions and angles (numbers for one, arrays for many), or the planes `sections` are placed on. `planes.sample(what, xy=None, order=1, device="cpu")` reads ids, an image, regions or a volume of your own on the native grid or at native pixels, on the CPU or a GPU; `planes.areas_mm2(regions)`, `planes.pixel_to_um()`, `planes.left_hemisphere()` |
+| `ctx.atlas.regions(entries)` | `Regions`: entries (acronym or id, descendants included, `"CTX:left"` for one hemisphere of the animal) resolved against the atlas: `entries[i].ids`, `mask(labels, sides)`, `masks`, `merged()`, `sides_on(planes)` |
+| `ctx.atlas.volume(kind)` | A whole atlas volume (`annotation` or one of the atlas's images), read only |
+| `ctx.section(id).to_atlas_um(xy, grid="file")`, `ctx.section(id).from_atlas_um(xyz_um, grid="file")`, `ctx.section(id).plane_distance_um(xyz_um)`, `ctx.section(id).region_at(xy, grid="file")` | Section points (`[x, y]` pixels of the file, or `grid="fit"` of the fit grid) to atlas micrometres through the current registration, its deformation included, and back (projected onto the section's plane, through the deformation's inverse); how far atlas points lie off the plane; the region (`id`, `acronym`, `name`) under each point |
 
 **Converting.** `ctx.proposals.transform_from_matrix(id, matrix)` takes the 2x3 map from
 the fit grid's pixels to native atlas pixels that registration engines return
@@ -172,9 +174,9 @@ numbers `[a, b, tx, c, d, ty]`. Both take `images=`, the section images the meth
 read, stored with the transform (`fit_images`) so an export can tell which
 cell maps a placement was fitted on. `proposal.row()` is a row for `set_transforms`.
 
-`ctx.frames.angles_from_plane(normal_um, point_um)` takes a plane in atlas
+`ctx.atlas.placement_of(normal_um, point_um)` takes a plane in atlas
 micrometres (a normal and a point on it, the atlas's axis order, as
-`fit_frame.plane` gives one: its normal is `dx` x `dy`) and gives the
+a frame's `plane.pixel_to_um()` gives a plane's points: its normal is the cross product of the first two columns) and gives the
 placement that says it in the stack's conventions: `position_mm` (where the
 plane crosses the volume's in-plane centre), `pitch_deg` and `yaw_deg`.
 Nothing is written; a plane tilted past what a cutting angle can say is
@@ -231,7 +233,7 @@ record's provenance.
 | `ctx.writes.set_deformations(rows, expect=None)` | rows `{"id", "map", "note"?, "meta"?}` (the map `deformation_from_map` takes) or `{"id", "deformation"}` (a `DeformationProposal`); each replaces the section's deformation, or, made with `start="current"`, builds on it; ok rows carry the proposal's `summary` | `deformation` |
 | `ctx.writes.mark_damage(rows, expect=None)` | rows `{"id", "regions", "note"?}`, as `mark_damage` | any write tool |
 | `ctx.writes.add_layer(id, layer)` | a [layer](#layers) | any write tool |
-| `ctx.writes.add_image(id, name, array, note="")` | a made [section image](../reference/tools.md#make_image): `array` `(H, W)` on the working grid (`ctx.reads.working_grid(id)`) in the file's orientation (computed from `raw_plane` or `working_rgb`), `uint8` or floats from 0 to 1, saved as `sections/<stem>/images/<name>.png` with `note` as its source; returns its entry (`source`, `file`, `digest`); a raw channel's name, another shape or values is `BAD_ARGUMENT` | any write tool |
+| `ctx.writes.add_image(id, name, array, note="")` | a made [section image](../reference/tools.md#make_image): `array` `(H, W)` on the working grid (`ctx.section(id).working_grid`) in the file's orientation (computed from `raw_plane` or `working_rgb`), `uint8` or floats from 0 to 1, saved as `sections/<stem>/images/<name>.png` with `note` as its source; returns its entry (`source`, `file`, `digest`); a raw channel's name, another shape or values is `BAD_ARGUMENT` | any write tool |
 
 A write returns a `WriteResult`: `ok` is false when the call was refused whole
 (`error`, `message`); otherwise `rows` has one row per section asked
@@ -273,11 +275,11 @@ PIL images, one per part of a long stack (`part=` picks one, 0-based; the
 caption says which part). With `proposal={id: {"position_mm": mm, "angles":
 (pitch, yaw)}}` (either key, any of the sections) it is drawn at the proposed
 positions and angles, ordered by them, and carries one more caption band, `proposal: ...
-NOT written`; the job is not touched. `ctx.pictures.caption(image, text)`.
+NOT written`; the job is not touched. `ctx.pictures.caption(image, text)`. `ctx.pictures.sheet(tiles, labels=(), title="", long_edge=None)` tiles up to 16 pictures (these, saved pictures, PIL images or arrays) into one, each under its label, for the tool to return. A tool returns its pictures and the tool door saves them; `ctx.pictures.show(pictures)` is how a script saves its own (`SavedPicture`: `path`, `number`, `caption`, `image`) and is refused in a tool (`TOOL_OFF`).
 
 ### What a raster shows
 
-`section_raster` is always the section as its orientation sets it (quarter
+`raster()` is always the section as its orientation sets it (quarter
 turn, then flip) and reduced to `level`. What the pixels are depends on
 `images` and `raw`:
 
@@ -314,10 +316,10 @@ and returns `{"placements", "refused": {id: reason}, "missing": [id],
 | `out_of_plane_um` | How far the file's map lies off the plane it was read on (about 0 on the file's own plane) |
 
 `registered_on="oriented"` says the file's entries were made on the section as its
-orientation turns and flips it (the image `section_raster` gives a method), not on the
+orientation turns and flips it (the image `raster()` gives a method), not on the
 image file as stored: the entry's width, height and fractions then refer to the oriented
 image, and the numbers come out for the same orientation the section holds. A tool that
-hands an engine `section_raster` and reads its answer back uses it; with the default
+hands an engine `raster()` and reads its answer back uses it; with the default
 `"file"` an engine's answer about a flipped or turned section would come back with the
 flip in its numbers.
 
@@ -344,7 +346,7 @@ the deformation, and `undo` takes the whole block back.
 
 A tool declared `long=True` runs beside the agent's other calls, not under the
 job's write lock: the state is brought up to date once at its start. It reads
-`ctx.reads.section_inputs(id)` for each section first, computes (an engine can take
+`ctx.section(id).digest()` for each section first, computes (an engine can take
 minutes while the agent or other commands keep working), then writes with
 `expect={id: digest}` (for a deformation, the digest without
 `deformation=True` covers the placement the map was computed on; with it,
@@ -484,7 +486,7 @@ replaces the earlier one.
 
 `section_px` is `[x, y]` pixels of the section's image file as stored: full
 size, not turned, not flipped (pixel centres at integers; `(0, 0)` is the
-centre of the first pixel). The array `ctx.reads.section_image` / `section_raster`
+centre of the first pixel). The array `ctx.section(id).raster()`
 returns is **not** in that frame: it is reduced, turned by the section's quarter
 turn and flipped as its orientation sets it. A point found in that array must go
 through `raster.to_section_px(...)` before it is a `Layer.points` or
@@ -492,22 +494,22 @@ through `raster.to_section_px(...)` before it is a `Layer.points` or
 scalar raster covers the whole file whatever its size, so it needs no scaling
 but must be in the file's orientation; `frame` is required to say which it is:
 `frame="section_px"` for a raster already in the file's orientation, or
-`frame="oriented"` for one computed on the array of `section_raster`, which
+`frame="oriented"` for one computed on the array of `raster()`, which
 `add_layer` turns into the file's orientation. `atlas_um` coordinates are `[x, y, z]`
 BrainGlobe micrometres in the atlas's axis order. The file formats are in
 [file formats](../reference/file_formats.md#plugin-layers).
 
-The **fit grid** is `ctx.frames.fit_frame(id).image`: the section turned and flipped
+The **fit grid** is `ctx.section(id).frame().image`: the section turned and flipped
 as its orientation sets it, at the size LangSlice's fits run at (a long edge of
 1536 pixels, never larger than the file), pixel centres at integers. **Native
 atlas pixels** are `[x, y]` pixels of the atlas plane at the section's
-position and cutting angles (`fit_frame(id).atlas`, `plane` says where it lies
+position and cutting angles (the frame's `atlas`; `plane`, an `AtlasPlanes` of one, says where it lies
 in atlas micrometres). `atlas_to_section` and `placed_atlas_to_section` map
 native atlas pixels to fit-grid pixels; `transform_from_matrix` and
 `deformation_from_map` take maps the other way. The fit grid is a resize of
 the 512-pixel working frame the stored transform is normalized against,
 pixel centre onto pixel centre, so `placed_atlas_to_section` with
-`plane["native_to_um"]` gives exactly the atlas micrometres `to_atlas_um`,
+`plane.pixel_to_um()` gives exactly the atlas micrometres `to_atlas_um`,
 the maps and `registration.json` give.
 
 `look` takes `layers=[names]` (or `["all"]`) for modes `section` and `overlay`

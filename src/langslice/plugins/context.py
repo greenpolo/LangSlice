@@ -16,12 +16,13 @@ tool writes the section properties named in its
 property the job does not freeze. A plugin's files go under
 :meth:`ToolContext.work_dir` and nowhere else.
 
-A context holds its parts as named attributes, each a plain class that is
-given what it needs: ``reads`` (:class:`~langslice.plugins.reads.Reads`: the
-job's sections, atlas and images), ``frames``
-(:class:`~langslice.plugins.frames.Frames`: atlas planes and points),
-``proposals`` (:class:`~langslice.plugins.proposals.Proposals`: a method's
-result as LangSlice stores it), ``fits`` (:class:`~langslice.plugins.fits.Fits`:
+A context gives the job's things: ``atlas``
+(:class:`~langslice.plugins.atlas.Atlas`: its planes, regions and volumes),
+``sections`` and ``section(name)``
+(:class:`~langslice.plugins.section.Section`: one section's facts, images,
+fit grid and points). Its parts hold what is done with them: ``proposals``
+(:class:`~langslice.plugins.proposals.Proposals`: a method's result as
+LangSlice stores it), ``fits`` (:class:`~langslice.plugins.fits.Fits`:
 outside files and the native engines), ``writes``
 (:class:`~langslice.plugins.writes.Writes`) and ``pictures``
 (:class:`~langslice.plugins.pictures.Pictures`). The context itself has what
@@ -43,12 +44,12 @@ from PIL import Image
 from langslice.core.jsonable import to_jsonable
 from langslice.core.plugins import ToolError, ToolResult
 from langslice.core.refusal import RefusalCode, Refused
+from langslice.plugins.atlas import Atlas
 from langslice.plugins.caller import Call, Caller
 from langslice.plugins.fits import Fits
-from langslice.plugins.frames import Frames, Grids
 from langslice.plugins.pictures import Pictures
 from langslice.plugins.proposals import Proposals
-from langslice.plugins.reads import Reads, Records
+from langslice.plugins.section import Grids, Reach, Records, Section, section_of
 from langslice.plugins.writes import Writes
 
 if TYPE_CHECKING:
@@ -79,12 +80,26 @@ class ToolContext:
         self._call = Call(caller, call)
         self._records = Records(run, caller)
         grids = Grids(run, self._records)
-        self.reads = Reads(run, self._records)
-        self.frames = Frames(run, self._records, grids, self.reads)
+        self._reach = Reach(run, self._records, grids)
+        self.atlas = Atlas(run, self._records)
         self.proposals = Proposals(run, self._call, self._records, grids)
-        self.fits = Fits(run, self._records, grids, self.frames, self.proposals)
+        self.fits = Fits(run, self._records, grids, self.section, self.proposals)
         self.writes = Writes(run, self._call, self._records, self.proposals)
-        self.pictures = Pictures(run, self._records, self.proposals)
+        self.pictures = Pictures(run, self._call, self._records, self.proposals)
+
+    @property
+    def sections(self) -> list[Section]:
+        """Every section of the job as it stands now, in stack order
+        (:class:`~langslice.plugins.section.Section`)."""
+        self._records.fresh()
+        return [section_of(self._reach, record) for record in self._run.state.in_order()]
+
+    def section(self, name: object) -> Section:
+        """One section as it stands now, by filename (the extension may be
+        left off): its facts, and what reads its images, its fit grid, its
+        atlas plane and its points (:class:`~langslice.plugins.section.Section`).
+        ``NOT_FOUND`` for a name the job does not hold."""
+        return section_of(self._reach, self._records.get(name))
 
     @property
     def call(self) -> str:

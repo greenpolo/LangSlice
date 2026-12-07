@@ -37,12 +37,9 @@ from langslice.core.atlas.borders import (
     supersampled_positions,
 )
 from langslice.core.atlas.levels import OVERLAY_DEPTH, labels_at
+from langslice.core.atlas.regions import Regions, sides_for
+from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.fits.deformable.fields import remap_field
-from langslice.core.fits.deformable.plane_images import (
-    native_labels,
-    placement_left,
-    regions_mask,
-)
 from langslice.core.fits.deformable.record import DeformableRecord
 
 BORDER_SMOOTHING_PX = 1.4
@@ -101,17 +98,12 @@ def warped_border_layers(
     s = int(supersample)
     width_px = float(width_px) + float(extra_px)
     width, height = record.section_size
-    leaf = native if native is not None else native_labels(atlas, record.placement)
+    placement = record.placement
+    leaf = native if native is not None else placement.on(atlas).sample(ANNOTATION)
     highlight, marked = list(highlight), list(marked)
-    left = placement_left(atlas, record.placement, (*highlight, *marked))
-    flagged = (
-        regions_mask(atlas, leaf, highlight, left)
-        if highlight
-        else np.zeros(leaf.shape, dtype=bool)
-    )
-    flagged_marks = (
-        regions_mask(atlas, leaf, marked, left) if marked else np.zeros(leaf.shape, dtype=bool)
-    )
+    sides = sides_for((*highlight, *marked), placement.on(atlas), placement.atlas_to_section)
+    flagged = Regions.of(atlas, highlight).mask(leaf, sides)
+    flagged_marks = Regions.of(atlas, marked).mask(leaf, sides)
     big = leaf.astype(np.int64)
     level = labels_at(leaf, atlas, depth).astype(np.int64)
     grouped = np.where(flagged_marks, big * 4 + 3, np.where(flagged, big * 4 + 1, level * 4))

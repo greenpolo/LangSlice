@@ -25,8 +25,9 @@ from hypothesis import strategies as st
 
 import langslice
 import langslice.job.job as job_module
-from langslice.core.fits.deformable import gpu_queue
+from langslice.core import hardware
 from langslice.core.hardware import GPU_SLOTS_VARIABLE
+from langslice.doors.library.handle import opened_behind
 from langslice.job.background import DONE, FAILED, Landed
 from langslice.job.folder.lock import FolderLock, JobBusy
 from tests.synthetic_job import POSITIONS, synthetic_job
@@ -92,8 +93,8 @@ def gpu_queue_of(slots: int) -> Iterator[None]:
     """The GPU queue with *slots* slots, on lock files in a folder of its own."""
     with (
         tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root,
-        mock.patch.object(gpu_queue, "GPU_LOCK", Path(root) / "gpu.lock"),
-        mock.patch.object(gpu_queue, "GPU_SLOT_POLL_S", QUICK_POLL_S),
+        mock.patch.object(hardware, "GPU_LOCK", Path(root) / "gpu.lock"),
+        mock.patch.object(hardware, "GPU_SLOT_POLL_S", QUICK_POLL_S),
         mock.patch.dict("os.environ", {GPU_SLOTS_VARIABLE: str(slots)}),
     ):
         yield
@@ -119,7 +120,7 @@ def test_the_gpu_queue_holds_as_many_fits_as_it_has_slots(
 
     def fit(who: int) -> None:
         try:
-            with gpu_queue.gpu_turn("cuda:0") as turn:
+            with hardware.gpu_turn("cuda:0") as turn:
                 assert turn.waited_s >= 0.0
                 crowd.enter(who)
                 leave[who].wait(WAIT_S)
@@ -134,7 +135,7 @@ def test_the_gpu_queue_holds_as_many_fits_as_it_has_slots(
         waiting = set(range(len(fails)))
         while waiting:
             assert crowd.settles_at(min(slots, len(waiting)))
-            with gpu_queue.gpu_turn("cpu") as beside:
+            with hardware.gpu_turn("cpu") as beside:
                 assert beside.waited_s == 0.0
             goes = next(who for who in order if who in crowd.inside)
             leave[goes].set()
@@ -145,7 +146,7 @@ def test_the_gpu_queue_holds_as_many_fits_as_it_has_slots(
         together = threading.Barrier(slots)
 
         def fit_beside_the_others() -> None:
-            with gpu_queue.gpu_turn("cuda"):
+            with hardware.gpu_turn("cuda"):
                 together.wait(WAIT_S)
 
         again = started([fit_beside_the_others] * slots)
@@ -344,7 +345,7 @@ def test_a_read_answers_while_another_writer_holds_the_lock(
                 rows.extend(second.status()["rows"])
                 done.set()
 
-            with first.job.writing():
+            with opened_behind(first).job.writing():
                 wrote = first.position_sections(
                     sections=[{"id": section, "position_mm": place}], view=False
                 )
@@ -444,7 +445,7 @@ def test_a_result_computed_from_a_changed_section_is_refused_stale(
         synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as job,
         langslice.open_job(job.folder) as other,
     ):
-        read_as = job.context.reads.section_inputs(section)
+        read_as = job.context.section(section).digest()
         held = inputs(job, section)
         for step in script:
             if step[0] == "undo":
@@ -481,7 +482,7 @@ def test_background_work_lands_once_and_is_noticed_once(
     holds that lock; it finishes done or failed as its landing did, and its
     notice is handed out once."""
     with synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as handle:
-        job = handle.job
+        job = opened_behind(handle).job
         go = threading.Event()
         landings: list[int] = []
 

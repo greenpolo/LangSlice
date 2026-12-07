@@ -17,8 +17,8 @@ import numpy as np
 import pytest
 import sympy
 
+from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.geometry.affine import pixel_center_map, pixel_fraction_map
-from langslice.core.geometry.oblique import plane_index_affine
 from tests.deformable_synthetic import SyntheticAtlas
 
 FIRST = sympy.symbols("w h", positive=True)
@@ -76,7 +76,7 @@ def test_the_plane_of_a_position_is_continuous_in_the_cutting_angles() -> None:
     stored position and its atlas coordinates agree on a flat stack too.
     Proof level: numeric, one position."""
     atlas = SyntheticAtlas()
-    flat = plane_index_affine(atlas, 0.124, "coronal", 0.0, 0.0)
-    barely_tilted = plane_index_affine(atlas, 0.124, "coronal", 1e-9, 0.0)
+    flat = AtlasPlanes.at(atlas, "coronal", 0.124, 0.0, 0.0).pixel_to_index("row_col")
+    barely_tilted = AtlasPlanes.at(atlas, "coronal", 0.124, 1e-9, 0.0).pixel_to_index("row_col")
     assert np.allclose(flat, barely_tilted, atol=1e-6)
     assert flat[0, 2] == pytest.approx(2.48)

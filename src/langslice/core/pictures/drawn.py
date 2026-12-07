@@ -74,6 +74,12 @@ def collecting() -> Iterator[list[tuple[Image.Image, PictureNote]]]:
         _NOTES.reset(token)
 
 
+def is_collecting() -> bool:
+    """Whether a block is collecting picture notes now (:func:`collecting`):
+    outside one, a note is dropped where it is made."""
+    return _NOTES.get() is not None
+
+
 def note(image: Image.Image, **fields: Any) -> Image.Image:
     """Note what *image* shows (:class:`PictureNote` fields, among them
     ``recipe=`` and ``caption=``); returns it."""

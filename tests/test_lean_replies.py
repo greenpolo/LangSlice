@@ -161,7 +161,7 @@ def test_status_names_transform_and_warp_by_kind() -> None:
         "position_source": "written",
         "delta_to_next_mm": 0.2,
         "damaged": True,
-        "damaged_regions": ["Brain:bottom"],
+        "damaged_regions": ["Brain:left"],
         "transform": {
             "kind": "elastix",
             "rotation_deg": 4.8,
@@ -179,7 +179,7 @@ def test_status_names_transform_and_warp_by_kind() -> None:
             "id": "s28",
             "position_mm": 10.21,
             "delta_to_next_mm": 0.2,
-            "damaged_regions": ["Brain:bottom"],
+            "damaged_regions": ["Brain:left"],
             "transform": "elastix",
             "deformation": "fireants_syn",
             "registration": 6,

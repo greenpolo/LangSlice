@@ -113,7 +113,7 @@ def test_an_identity_deformation_moves_no_point(turn: dict[str, Any]) -> None:
         moved = job.interactive_transform(sections=[{"id": section, **turn}], view=False)
         assert moved["status"] == OK, moved
         before = np.asarray(job.section_maps(section).coords, dtype=float)
-        frame = job.context.frames.fit_frame(section)
+        frame = job.context.section(section).frame()
         placed = frame.placed_atlas_to_section
         height, width = frame.image.shape[:2]
         cols, rows = np.meshgrid(np.arange(width, dtype=float), np.arange(height, dtype=float))

@@ -9,8 +9,9 @@ deformation the job would store (:class:`TransformProposal`,
 from __future__ import annotations
 
 import copy
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from functools import partial
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -27,8 +28,7 @@ from langslice.core.stack.affine import (
 )
 from langslice.core.stack.deformation import DeformationRef
 from langslice.plugins.caller import Call
-from langslice.plugins.frames import Grids
-from langslice.plugins.reads import Records
+from langslice.plugins.section import Grids, Records
 
 if TYPE_CHECKING:
     from langslice.core.fits.deformation import Grid
@@ -38,10 +38,15 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class TransformProposal:
-    """A transform a method found, in the forms LangSlice stores it:
-    ``params`` are the six normalized numbers, ``knobs`` the same transform as
+    """A transform a method found for the section ``id`` (its filename), in
+    the forms LangSlice stores it: ``params`` are the six normalized numbers,
+    ``knobs`` the same transform as
     ``interactive_transform`` takes it about ``pivot``, ``record`` the stored
-    record. :meth:`row` is a row for ``ctx.writes.set_transforms``."""
+    record, ``mirrored`` whether it mirrors the section, ``calibration`` the
+    section's pixel size and where it came from, ``affine`` the record as
+    LangSlice holds it, and ``to_native`` what :attr:`matrix` asks.
+    :meth:`row` is a row for ``ctx.writes.set_transforms``; :attr:`matrix` is
+    the transform as a pixel map."""
 
     id: str
     params: tuple[float, ...]
@@ -51,9 +56,24 @@ class TransformProposal:
     calibration: dict[str, Any]
     record: dict[str, Any]
     affine: StoredAffine | None = field(default=None, repr=False, compare=False)
+    to_native: Callable[[], np.ndarray] | None = field(default=None, repr=False, compare=False)
 
     def row(self) -> dict[str, Any]:
+        """The proposal as a row for ``ctx.writes.set_transforms``."""
         return {"id": self.id, "transform": self.record}
+
+    @property
+    def matrix(self) -> np.ndarray:
+        """The transform as the 2x3 map from fit-grid pixels
+        (:attr:`FitFrame.image <langslice.plugins.section.FitFrame>`) to
+        native atlas pixels: the form ``transform_from_matrix`` takes, and
+        what ``FitFrame.native_xy(matrix)`` takes to put the atlas on the
+        section's grid. It holds at the plane the proposal was made at (the
+        candidate plane of a ``fit_elastix(position_mm=, angles=)``), and is
+        worked out when read, from the section as it then stands."""
+        if self.to_native is None:
+            raise ValueError("this proposal was not made by a context: it has no pixel map")
+        return self.to_native()
 
 
 @dataclass(frozen=True)
@@ -142,6 +162,42 @@ class Proposals:
         params = cast("Grid", grid).params_after(IDENTITY_PARAMS, step)
         return self.transform_from_params(record.id, params, note=note, images=images)
 
+    def matrix_for(
+        self,
+        section: object,
+        params: Sequence[float],
+        *,
+        position_mm: float | None = None,
+        angles: Sequence[float] | None = None,
+    ) -> np.ndarray:
+        """The six normalized numbers *params* as the 2x3 map from the
+        section's fit-grid pixels to native atlas pixels
+        (:attr:`TransformProposal.matrix`), at the section's plane or at a
+        candidate *position_mm* and *angles* ``(pitch_deg, yaw_deg)``.
+        ``ToolError`` ``PRECONDITION`` when the section cannot be placed."""
+        from langslice.core.fits import deformation
+
+        record = self._records.get(section)
+        state = self._run.state
+        if position_mm is not None or angles is not None:
+            state = copy.deepcopy(state)
+            held = state.by_id(record.id)
+            assert held is not None
+            if position_mm is not None:
+                held.position_mm = float(position_mm)
+            if angles is not None:
+                held.angles = (float(angles[0]), float(angles[1]))
+            held.deformation = None
+            record = held
+        try:
+            grid = deformation.fit_grid(
+                state, self._run.workspace, record, params=[float(v) for v in params]
+            )
+        except ValueError as exc:
+            raise ToolError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
+        placed = np.asarray(grid.placement.atlas_to_section, dtype=np.float64)
+        return np.linalg.inv(placed)[:2]
+
     def transform_from_params(
         self,
         section: object,
@@ -229,6 +285,7 @@ class Proposals:
             calibration=calibration,
             record=affine.to_json(),
             affine=affine,
+            to_native=partial(self.matrix_for, record.id, tuple(values)),
         )
 
     def deformation_from_map(
