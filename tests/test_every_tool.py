@@ -106,6 +106,7 @@ def fits() -> list[Call]:
         ("stalign_plane_search", {"sections": [FIRST], "view": False}, OK),
         ("stalign_lddmm", {"sections": [FIRST], "iterations": 30, "view": False}, OK),
         ("emlddmm_plane", {"sections": SECTIONS, "slot_um": 50.0, "iterations": 5}, OK),
+        ("wait", {}, OK),
         ("emlddmm_stack", {"sections": SECTIONS, "slot_um": 50.0, "iterations": 5}, OK),
     ]
 
