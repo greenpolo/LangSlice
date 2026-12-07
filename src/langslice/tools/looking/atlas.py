@@ -17,7 +17,8 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.atlas.borders import atlas_um_per_px
-from langslice.core.atlas.planes import atlas_section
+from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.atlas.search import (
     GREP_ATLAS_LIMIT,
     grep_structures,
@@ -26,6 +27,7 @@ from langslice.core.atlas.search import (
 from langslice.core.atlas.tree import ancestry, path, structure_table
 from langslice.core.pictures import look as looks
 from langslice.core.pictures import zoom as zooms
+from langslice.core.pictures.atlas_plane import atlas_section
 from langslice.core.pictures.captions import (
     angles_label,
     caption,
@@ -153,16 +155,15 @@ def _label_layer(job: Job, record: Any) -> Any:
 def plane_annotation(workspace: Workspace, plane: dict[str, Any]) -> np.ndarray:
     """The annotation slice of a section's atlas *plane* (``position_mm``,
     ``plane``, optional ``angles``: ``landmarks.plane_context``), in atlas-native pixels."""
-    from langslice.core.atlas.borders import annotation_slice
 
     angles = plane.get("angles") or [0, 0]
-    return annotation_slice(
+    return AtlasPlanes.at(
         workspace.atlas,
+        plane["plane"],
         float(plane["position_mm"]),
-        plane=plane["plane"],
-        pitch_deg=float(angles[0]),
-        yaw_deg=float(angles[1]),
-    )
+        float(angles[0]),
+        float(angles[1]),
+    ).sample(ANNOTATION)
 
 
 def label_at(annotation: np.ndarray, native_xy: Sequence[float] | np.ndarray) -> int | None:

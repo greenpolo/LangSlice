@@ -21,12 +21,13 @@ import numpy as np
 from scipy import ndimage as ndi
 
 from langslice.core.atlas.borders import (
-    annotation_slice,
     placed_border_coverage,
 )
 from langslice.core.atlas.images import atlas_images, atlas_volume
 from langslice.core.atlas.levels import MODEL_DEPTH, labels_at
 from langslice.core.atlas.load import voxel_plane, voxel_plane_index
+from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.atlas.tree import structure_table, with_descendants
 from langslice.core.fits.deformable.geometry import Placement, warp_affine
 from langslice.core.fits.deformable.settings import BORDER_IMAGES
@@ -145,13 +146,9 @@ def structure_acronyms(atlas: Any, ids: Iterable[int]) -> dict[int, str]:
 def native_labels(atlas: Any, placement: Placement) -> np.ndarray:
     """Leaf annotation ids on the placement's native plane grid."""
     labels = np.asarray(
-        annotation_slice(
-            atlas,
-            placement.position_mm,
-            plane=placement.plane,
-            pitch_deg=placement.pitch_deg,
-            yaw_deg=placement.yaw_deg,
-        )
+        AtlasPlanes.at(
+            atlas, placement.plane, placement.position_mm, placement.pitch_deg, placement.yaw_deg
+        ).sample(ANNOTATION)
     )
     if labels.ndim != 2 or not np.issubdtype(labels.dtype, np.integer):
         raise ValueError("Atlas annotation must be a two-dimensional integer label map")
@@ -172,17 +169,10 @@ def native_intensity(atlas: Any, placement: Placement, kind: str) -> np.ndarray:
         return np.asarray(
             voxel_plane(atlas_volume(atlas, kind), atlas, index, placement.plane), dtype=np.float32
         )
-    from langslice.core.geometry.oblique import sample_oblique_plane
 
-    return sample_oblique_plane(
-        atlas,
-        placement.position_mm,
-        placement.plane,
-        placement.pitch_deg,
-        placement.yaw_deg,
-        volume=kind,
-        order=1,
-    )
+    return AtlasPlanes.at(
+        atlas, placement.plane, placement.position_mm, placement.pitch_deg, placement.yaw_deg
+    ).sample(kind, order=1)
 
 
 def normalize_intensity(image: np.ndarray, region: np.ndarray) -> np.ndarray:

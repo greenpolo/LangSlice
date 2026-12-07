@@ -16,11 +16,7 @@ import numpy as np
 import pytest
 
 from langslice.core.atlas.load import orient_slice_for_display
-from langslice.core.geometry.oblique import (
-    plane_axes,
-    plane_index_affine,
-    plane_index_coordinates,
-)
+from langslice.core.atlas.planes import AtlasPlanes, plane_axes
 from langslice.core.space import PLANES, Plane, atlas_space_context, shown_transposed
 from langslice.job.state_file import STATE_FORMAT_VERSION, checkpoint_of
 
@@ -51,7 +47,7 @@ def axis_named(name: str) -> int:
 
 @pytest.mark.parametrize("plane", PLANES)
 def test_each_plane_lies_as_its_pictures_say(plane: Plane) -> None:
-    coords = plane_index_coordinates(atlas(), 0.1, plane)
+    coords = AtlasPlanes.at(atlas(), plane, 0.1).index_grid()
     across, down = axis_named(ACROSS[plane]), axis_named(DOWN[plane])
     assert coords.shape[1:] == (SHAPE[down], SHAPE[across])
     assert np.allclose(np.diff(coords[across], axis=1), 1.0)
@@ -62,7 +58,7 @@ def test_each_plane_lies_as_its_pictures_say(plane: Plane) -> None:
 def test_the_midline_runs_down_a_coronal_and_a_horizontal_picture() -> None:
     midline = axis_named("ml")
     for plane in ("coronal", "horizontal"):
-        coords = plane_index_coordinates(atlas(), 0.1, plane)
+        coords = AtlasPlanes.at(atlas(), plane, 0.1).index_grid()
         assert np.ptp(coords[midline], axis=0).max() == 0.0, plane
     assert shown_transposed("sagittal")
     assert not shown_transposed("coronal")
@@ -70,7 +66,7 @@ def test_the_midline_runs_down_a_coronal_and_a_horizontal_picture() -> None:
 
 
 def test_a_horizontal_picture_has_the_nose_up() -> None:
-    coords = plane_index_coordinates(atlas(), 0.1, "horizontal")
+    coords = AtlasPlanes.at(atlas(), "horizontal", 0.1).index_grid()
     ap = coords[axis_named("ap")]
     assert ap[0, 0] < ap[-1, 0]
 
@@ -78,8 +74,8 @@ def test_a_horizontal_picture_has_the_nose_up() -> None:
 @pytest.mark.parametrize("plane", PLANES)
 def test_every_reader_of_the_layout_agrees(plane: Plane) -> None:
     held = atlas()
-    coords = plane_index_coordinates(held, 0.1, plane)
-    index = plane_index_affine(held, 0.1, plane)
+    coords = AtlasPlanes.at(held, plane, 0.1).index_grid()
+    index = AtlasPlanes.at(held, plane, 0.1).pixel_to_index("row_col")
     rows, cols = coords.shape[1:]
     for row, col in ((0, 0), (rows - 1, 0), (0, cols - 1), (rows - 1, cols - 1)):
         assert np.allclose(index @ np.array([row, col, 1.0]), coords[:, row, col])

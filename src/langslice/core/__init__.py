@@ -14,9 +14,10 @@ Never the job layer (:mod:`langslice.job`), the tools
 (:mod:`langslice.tools`), a door (:mod:`langslice.doors`), a host, a provider,
 or ``google.*``, ``litellm``, ``openai``.
 
-Sub-packages: :mod:`.atlas` (BrainGlobe access), :mod:`.sections` (section
+Sub-packages: :mod:`.atlas` (BrainGlobe access, atlas planes and their
+sampling), :mod:`.sections` (section
 files: channels, images, masks, damage, renders), :mod:`.stack` (the stack
-state and its JSON), :mod:`.geometry` (affine maps, oblique plane sampling,
+state and its JSON), :mod:`.geometry` (affine maps,
 triangulation), :mod:`.fits` (the affine fit, deformations, landmarks, the
 deformable fit), :mod:`.maps` (section
 maps and the ABBA, ITK and imported forms), :mod:`.pictures` (every picture

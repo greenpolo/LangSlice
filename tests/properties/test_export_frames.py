@@ -23,6 +23,7 @@ import SimpleITK as sitk
 from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
+from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.exports.dmc_brainmap import dmc_depth, dmc_frame, dmc_placement
 from langslice.core.exports.quint import (
     AnchoringVector,
@@ -34,7 +35,6 @@ from langslice.core.exports.quint import (
     quicknii_points_to_atlas_um,
     to_target_grid,
 )
-from langslice.core.geometry.oblique import plane_index_affine
 from langslice.core.maps import itk
 from langslice.core.maps.abba_world import abba_placement, atlas_um_to_world, rotations
 from langslice.core.maps.section_maps import section_frame
@@ -152,7 +152,7 @@ def plane_map(
     """A file pixel ``[row, col, 1]`` to atlas micrometres for an image of
     *size* at *um* per pixel, centred on the stand-in's coronal plane at the
     position and cutting angles and turned by *turn* degrees in it."""
-    native = plane_index_affine(ALLEN, position_mm, "coronal", cut[0], cut[1])
+    native = AtlasPlanes.at(ALLEN, "coronal", position_mm, cut[0], cut[1]).pixel_to_index("row_col")
     scale = um / ALLEN.resolution[0]
     cos, sin = scale * math.cos(math.radians(turn)), scale * math.sin(math.radians(turn))
     linear = np.array([[cos, -sin], [sin, cos]])

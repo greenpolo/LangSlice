@@ -28,7 +28,9 @@ from typing import Any, cast
 import numpy as np
 from PIL import Image
 
-from langslice.core.atlas.borders import annotation_slice, atlas_um_per_px
+from langslice.core.atlas.borders import atlas_um_per_px
+from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.fits.inputs import InputsBlock
 from langslice.core.geometry.affine import (
@@ -66,13 +68,9 @@ def calibrate(
     known, source = canvas_um_per_px(ctx, record, long_edge=PREVIEW_LONG_EDGE)
     if known is not None:
         return known, source
-    plane = annotation_slice(
-        ctx.atlas,
-        record.position_mm,
-        plane=state.plane,
-        pitch_deg=record.pitch_deg,
-        yaw_deg=record.yaw_deg,
-    )
+    plane = AtlasPlanes.at(
+        ctx.atlas, state.plane, record.position_mm, record.pitch_deg, record.yaw_deg
+    ).sample(ANNOTATION)
     return plane.shape[1] * atlas_um_per_px(ctx.atlas) / float(section.width), "uncalibrated"
 
 

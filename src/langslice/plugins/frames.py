@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.plugins import ToolError
 from langslice.core.refusal import RefusalCode
 from langslice.core.space import shown_transposed
@@ -508,11 +509,8 @@ def _plane_frame(atlas: Any, placement: Any) -> dict[str, Any]:
     ``shape``, ``resolution_um``; ``native_to_um``: 3x3 from a native pixel
     centre ``[x, y, 1]`` to its point in atlas micrometres, exactly the plane
     sampled, voxel centres at index times resolution), the plane
-    :func:`langslice.core.geometry.oblique.sample_oblique_plane` samples."""
-    from langslice.core.geometry.oblique import (
-        build_rotation_matrix,
-        plane_axes,
-    )
+    :class:`langslice.core.atlas.planes.AtlasPlanes` samples."""
+    from langslice.core.atlas.planes import build_rotation_matrix, plane_axes
 
     normal_axis, row_axis, col_axis = plane_axes(atlas, placement.plane)
     rotation = build_rotation_matrix(
@@ -534,15 +532,14 @@ def _plane_frame(atlas: Any, placement: Any) -> dict[str, Any]:
         dx, dy = d_row, d_col
         px = [float(res[row_axis]), float(res[col_axis])]
         size = [shape[col_axis], shape[row_axis]]
-    from langslice.core.geometry.oblique import plane_index_affine
 
-    to_index = plane_index_affine(
+    to_index = AtlasPlanes.at(
         atlas,
-        float(placement.position_mm),
         placement.plane,
+        float(placement.position_mm),
         float(placement.pitch_deg),
         float(placement.yaw_deg),
-    )
+    ).pixel_to_index("row_col")
     swap = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
     native_to_um = np.diag(res) @ to_index @ swap
     return {

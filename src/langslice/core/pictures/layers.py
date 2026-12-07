@@ -38,6 +38,8 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 import tifffile
 
+from langslice.core.atlas.planes import AtlasPlanes
+
 if TYPE_CHECKING:
     from langslice.core.pictures.canvas import PanelFrame
 
@@ -173,15 +175,14 @@ def atlas_facts(atlas: Any) -> dict[str, Any]:
 
 def frame_record(atlas: Any, note: PictureNote) -> dict[str, Any]:
     """The frame of a placement picture as plain JSON (see the module text)."""
-    from langslice.core.geometry.oblique import plane_index_affine
 
     frame, panel = note.frame, note.panel
     if frame is None or panel is None:
         raise ValueError("frame_record needs a placement picture's frame and panel")
     facts = atlas_facts(atlas)
-    index = plane_index_affine(
-        atlas, frame.position_mm, frame.plane, frame.pitch_deg, frame.yaw_deg
-    )
+    index = AtlasPlanes.at(
+        atlas, frame.plane, frame.position_mm, frame.pitch_deg, frame.yaw_deg
+    ).pixel_to_index("row_col")
     to_um = np.diag(facts["resolution_um"]) @ index @ picture_to_native(panel)
     params = frame.params
     placement: dict[str, Any] = (
@@ -255,7 +256,6 @@ def warp_layers(
     """
     from langslice.core.fits.deformable.geometry import sample_native
     from langslice.core.fits.deformable.render import drawn_border_coverage
-    from langslice.core.geometry.oblique import plane_index_affine
 
     warp = note.warp
     if warp is None:
@@ -266,9 +266,9 @@ def warp_layers(
     rows, cols = record.field_mm.shape[:2]
     band = int(warp.band)
     facts = atlas_facts(atlas)
-    index = plane_index_affine(
-        atlas, placement.position_mm, placement.plane, placement.pitch_deg, placement.yaw_deg
-    )
+    index = AtlasPlanes.at(
+        atlas, placement.plane, placement.position_mm, placement.pitch_deg, placement.yaw_deg
+    ).pixel_to_index("row_col")
     swap = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
     down = np.array([[1.0, 0.0, -band], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
     picture_to_grid = swap @ down

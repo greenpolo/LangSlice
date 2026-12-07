@@ -25,8 +25,8 @@ from typing import Any
 from PIL import Image
 
 from langslice.core.atlas.borders import atlas_um_per_px
-from langslice.core.atlas.planes import atlas_section
 from langslice.core.fits.affine import calibrate
+from langslice.core.pictures.atlas_plane import atlas_section
 from langslice.core.sections.images import Look
 from langslice.core.sections.renders import (
     PREVIEW_LONG_EDGE,

@@ -33,6 +33,7 @@ from scipy import ndimage as ndi
 
 from langslice.core.atlas.brain_size import brain_scale
 from langslice.core.atlas.levels import MODEL_DEPTH, labels_at
+from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.sides import split_side
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.fits.deformable.engines import (
@@ -89,7 +90,6 @@ from langslice.core.fits.deformable.settings import (
     LINE_SOFTENING_UM,
     FitSettings,
 )
-from langslice.core.geometry.oblique import plane_index_coordinates
 from langslice.core.hardware import gpu_slots
 from langslice.core.space import atlas_space_context
 
@@ -195,13 +195,9 @@ def _native_coords(
 
 
 def _atlas_meta(atlas: Any, placement: Placement, native: np.ndarray) -> dict[str, Any]:
-    coords = plane_index_coordinates(
-        atlas,
-        placement.position_mm,
-        placement.plane,
-        placement.pitch_deg,
-        placement.yaw_deg,
-    )
+    coords = AtlasPlanes.at(
+        atlas, placement.plane, placement.position_mm, placement.pitch_deg, placement.yaw_deg
+    ).index_grid()
     origin = coords[:, 0, 0]
     if coords.shape[1] < 2 or coords.shape[2] < 2:
         raise ValueError("Atlas plane is too small to fit")

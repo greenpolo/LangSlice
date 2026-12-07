@@ -51,10 +51,10 @@ from PIL import Image
 
 from langslice.core.atlas.borders import atlas_um_per_px
 from langslice.core.atlas.levels import OVERLAY_DEPTH
-from langslice.core.atlas.planes import atlas_section
 from langslice.core.fits.affine import calibrate
 from langslice.core.geometry.pixel_frames import Rendered
 from langslice.core.jsonable import JsonObject, to_jsonable
+from langslice.core.pictures.atlas_plane import atlas_section
 from langslice.core.pictures.canvas import AUTO_BORDER_COLOR
 from langslice.core.pictures.captions import (
     angles_label,
