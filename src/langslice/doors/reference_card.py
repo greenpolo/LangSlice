@@ -178,8 +178,8 @@ with the tools' arguments and some only a script has {example}; `help(job)` list
 one and the handle's own methods, `help(job.NAME)` one's arguments, `help(langslice)`
 the rest of the library. Each returns, once its pictures are
 on disk, a JSON-safe dict: the tool's reply in full (status rows with every field, null
-where unset) plus `artifacts`, the files of its pictures; `reply.images` holds the
-pictures as PIL images.
+where unset); `reply.pictures` holds its pictures, each with `.path` (the file to open),
+`.number` (what `zoom` takes), `.caption` and `.image` (PIL).
 A script's writes and a registration agent's tools share the folder's lock; a long fit
 re-checks each section before it applies (`STALE_INPUT`: run it again for that section).
 The job's atlas is `job.atlas` (planes at any depth and cutting angles, regions by name,
@@ -191,9 +191,10 @@ scripts/NAME.py [ARGS]`; `env install PACKAGE ...` adds packages).
 Your own method reads through `job.atlas` and `job.section(...)`. Its result (an affine, a
 warp field, a position) is a proposal the section makes (`.transform_from`, `.deformation_from`,
 `.placed_at`): `proposal.picture()` draws it, `job.write([proposal])` writes it (`help(job)`).
-Judge and choose fits by looking at their pictures, never by image-similarity scores (mutual
-information, outline overlap, edge correlation): the fits optimise those, they track border
-placement poorly, the field has turned away from them and so have we (they chose worse fits).
+Image-similarity scores (`langslice.similarity`: mutual information, correlation ratio, mask
+overlap) may rank candidates to look at; they never choose a fit: the picture decides. They often
+fail on histology against an MRI-like template (on rat 902, mutual information chose planes 0.3
+to 1 mm off when judged against the authors').
 """
 
 

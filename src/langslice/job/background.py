@@ -357,7 +357,7 @@ class BackgroundWork:
         held = [note_for(image, notes) for image in drawn]
         entry.work.captions = [str(note.caption or "") if note is not None else "" for note in held]
         try:
-            names = self._views.save(
+            names = self._views.save_new(
                 tool=entry.work.kind,
                 pictures=list(zip(drawn, held, strict=True)),
                 arguments={"work": entry.work.id, "sections": list(entry.work.sections)},

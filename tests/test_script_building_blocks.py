@@ -20,7 +20,8 @@ from langslice.core.atlas.regions import Regions
 from langslice.core.pictures.sheet import MAX_TILES
 from langslice.core.plugins import ToolError
 from langslice.core.refusal import RefusalCode
-from langslice.plugins.pictures import NOT_WRITTEN, SavedPicture, array_tile
+from langslice.plugins.picture import Picture, array_tile
+from langslice.plugins.pictures import NOT_WRITTEN
 from tests.synthetic_job import POSITIONS, synthetic_job
 
 SECTION = "s0.png"
@@ -87,8 +88,10 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> No
         assert np.allclose(proposal.matrix, moved, atol=1e-6)
         assert np.allclose(frame.native_xy(proposal.matrix), here + [3.0, 0.0], atol=1e-6)
         assert np.allclose(proposal.map, here + [3.0, 0.0], atol=1e-6)
-        again = section.transform_from(params=proposal.params)
-        assert np.allclose(again.matrix, proposal.matrix) and again.knobs == proposal.knobs
+        turned = proposal.transform
+        assert turned is not None and turned.params is not None and turned.note == "shifted"
+        again = section.transform_from(params=turned.params, note="shifted")
+        assert np.allclose(again.matrix, proposal.matrix) and again.transform == turned
         on_section = frame.plane.sample("annotation", xy=here)
         assert on_section.shape == (height, width)
         inside = frame.atlas["annotation"] > 0
@@ -120,9 +123,10 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         section = job.section(SECTION)
         tiles = [section.placed_at(mm).picture() for mm in candidates]
         sheet = pictures.sheet(tiles, labels=[f"{mm:.2f} mm" for mm in candidates], title="depths")
-        assert sheet.width >= max(tile.width for tile in tiles) * 0.5
+        assert all(tile.number is None and tile.path is None for tile in tiles)
+        assert sheet.image.width >= max(tile.image.width for tile in tiles) * 0.5
         saved = pictures.show(sheet)
-        assert len(saved) == 1 and isinstance(saved[0], SavedPicture)
+        assert len(saved) == 1 and isinstance(saved[0], Picture)
         assert saved[0].path.is_file() and saved[0].number > 0
         assert NOT_WRITTEN in saved[0].caption and "0.15 mm" in saved[0].caption
         view = json.loads((saved[0].path.parent / "view.json").read_text(encoding="utf-8"))
@@ -138,7 +142,17 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         standing = pictures.show(section.overlay())[0]
         assert NOT_WRITTEN not in standing.caption
         looked = job.look(mode="overlay", sections=[SECTION])
-        assert standing.image.size == looked.images[0].size
+        assert standing.image.size == looked.pictures[0].image.size
+        assert looked.pictures[0].number == looked["pictures"][0]["id"]
+        assert looked["pictures"][0]["path"] == str(looked.pictures[0].path)
+        assert pictures.show(standing) == [standing]
+        where = standing.atlas_um()
+        assert where.shape == (standing.image.height, standing.image.width, 3)
+        assert np.allclose(where, looked.pictures[0].atlas_um(), equal_nan=True)
+        again = pictures.saved(standing.number)
+        assert again.path == standing.path and again.image.size == standing.image.size
+        with pytest.raises(ToolError, match="not saved"):
+            section.overlay().atlas_um()
 
         both = pictures.show([alone.image, standing.image])
         assert len(both) == 2 and both[1].number == both[0].number + 1

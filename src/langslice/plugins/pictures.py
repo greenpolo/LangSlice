@@ -1,38 +1,39 @@
 """The pictures of a plugin context (``ctx.pictures``, ``job.pictures``): what ``look``
-draws with a proposal applied, several pictures on one sheet, and a script's
-pictures saved.
+draws with a proposal applied, several pictures on one sheet, and pictures
+saved.
 
-:func:`overlay_picture` draws a section's overlay as it stands or with a
-proposal not yet written (``Section.overlay``). :class:`Pictures` draws the
-positioning picture the same way, captions a picture for the agent, tiles
-pictures into one sheet (:meth:`Pictures.sheet`) and, for a script, saves
-pictures as numbered pictures of the job (:meth:`Pictures.show`). A tool's
-pictures are saved when it returns them; nothing here writes the registration.
+Every picture here is a :class:`~langslice.plugins.picture.Picture`, which
+keeps what it shows with its image. :func:`overlay_picture` draws a section's
+overlay as it stands or with a proposal not yet written (``Section.overlay``).
+:class:`Pictures` draws the positioning picture the same way, captions a
+picture for the agent, tiles pictures into one sheet (:meth:`Pictures.sheet`)
+and saves pictures as numbered pictures of the job at once
+(:meth:`Pictures.show`). A tool's pictures are saved when it returns them;
+nothing here writes the registration.
 """
 
 from __future__ import annotations
 
 import copy
-import weakref
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
-from pathlib import Path
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
 from PIL import Image
 
 from langslice.core.jsonable import to_jsonable
-from langslice.core.pictures.drawn import (
-    PictureNote,
-    collecting,
-    is_collecting,
-    note,
-    note_for,
-    note_of,
-)
-from langslice.core.plugins import SCRIPT_CALLER, ToolError
+from langslice.core.pictures.drawn import PictureNote, collecting, note_for, note_of
+from langslice.core.plugins import ToolError
 from langslice.core.refusal import RefusalCode
+from langslice.plugins.picture import (
+    Picture,
+    as_picture,
+    drawn,
+    handed_over,
+    saved,
+    saved_picture,
+)
+from langslice.plugins.proposal import drawn_reference
 
 if TYPE_CHECKING:
     from langslice.plugins.proposal import Proposal
@@ -42,61 +43,6 @@ if TYPE_CHECKING:
 PROPOSAL_CAPTION = "proposal: {what} drawn as proposed, NOT written"
 NOT_WRITTEN = "NOT written"
 SNAPSHOT_RENDERER = "transport_snapshot"
-ARRAY_PERCENTILE = 99.5
-
-
-@dataclass(frozen=True)
-class SavedPicture:
-    """A picture a script saved in the job folder (:meth:`Pictures.show`):
-    ``path`` (its ``view.jpg``, absolute), ``number`` (its picture number,
-    what ``zoom``'s ``picture`` takes), ``caption`` and the ``image`` (PIL)."""
-
-    path: Path
-    number: int
-    caption: str
-    image: Image.Image
-
-
-class DrawnNotes:
-    """What each picture drawn outside a tool call shows, kept by the
-    picture's identity (a PIL image compares by its pixels and cannot key a
-    mapping) until the picture is dropped."""
-
-    def __init__(self) -> None:
-        self._held: dict[int, tuple[weakref.ref[Image.Image], PictureNote]] = {}
-
-    def put(self, image: Image.Image, held: PictureNote) -> None:
-        key = id(image)
-
-        def drop(_gone: object) -> None:
-            self._held.pop(key, None)
-
-        self._held[key] = (weakref.ref(image, drop), held)
-
-    def get(self, image: Image.Image) -> PictureNote | None:
-        held = self._held.get(id(image))
-        return held[1] if held is not None and held[0]() is image else None
-
-
-def array_tile(array: np.ndarray) -> Image.Image:
-    """An array as a picture to tile: ``uint8`` as it is (gray or RGB), a
-    mask white on black, any other numbers stretched from 0 to their
-    :data:`ARRAY_PERCENTILE` percentile above zero."""
-    values = np.asarray(array)
-    if values.ndim not in (2, 3) or (values.ndim == 3 and values.shape[2] != 3):
-        raise ToolError(RefusalCode.BAD_ARGUMENT, "an array to tile is (H, W) or (H, W, 3) uint8")
-    if values.dtype == np.bool_:
-        values = values.astype(np.uint8) * 255
-    elif values.dtype != np.uint8:
-        numbers = np.nan_to_num(values.astype(np.float32))
-        above = numbers[numbers > 0]
-        top = float(np.percentile(above, ARRAY_PERCENTILE)) if above.size else 0.0
-        values = (
-            (np.clip(numbers / top, 0.0, 1.0) * 255.0).astype(np.uint8)
-            if top > 0
-            else np.zeros(numbers.shape, dtype=np.uint8)
-        )
-    return Image.fromarray(values).convert("RGB")
 
 
 def _no_registration(image: Image.Image) -> None:
@@ -108,27 +54,23 @@ def _no_registration(image: Image.Image) -> None:
         held.extra = {**held.extra, "registrations": {}}
 
 
-def kept(
-    drawn: DrawnNotes,
+def pictures_of(
     draw: Callable[[], list[Image.Image]],
     *,
     proposal: str = "",
     framed: bool = True,
-) -> list[Image.Image]:
-    """The pictures *draw* makes, with what each shows.
+) -> list[Picture]:
+    """The pictures *draw* makes, each with what it shows.
 
-    Inside a tool call the call's own block collects that
-    (:func:`langslice.core.pictures.drawn.collecting`) and the tool door
-    saves the pictures the tool returns. A script is in no tool call: what
-    each picture shows is collected here and kept in *drawn* with the picture,
-    so :meth:`Pictures.show` saves it as the tool door would. A picture of a
-    *proposal* (what it proposes, in words) is marked as showing no
-    registration the section holds; *framed* False drops its frame, for a
+    What the core notes about each image while it is drawn
+    (:func:`langslice.core.pictures.drawn.collecting`) is kept with the
+    picture, so a tool's door and :meth:`Pictures.show` save it alike. A
+    picture of a *proposal* (what it proposes, in words) is marked as showing
+    no registration the section holds; *framed* False drops its frame, for a
     proposal whose record is not in the job."""
-    if is_collecting():
-        return draw()
     with collecting() as notes:
         images = draw()
+    made: list[Picture] = []
     for image in images:
         held = note_for(image, notes) or PictureNote()
         if proposal:
@@ -136,16 +78,40 @@ def kept(
             held.recipe = {"renderer": SNAPSHOT_RENDERER, "args": {}, "proposal": proposal}
         if not framed:
             held.frame = held.panel = None
-        drawn.put(image, held)
-    return images
+        made.append(drawn(image, held))
+    return made
+
+
+def captioned(picture: Picture, text: str, sections: Sequence[object] = ()) -> Picture:
+    """*picture* with *text* in a caption band below it, keeping what it
+    shows: its frame on the taller picture, its own caption after *text*,
+    and *sections* (filenames) in place of its own when given."""
+    from langslice.core.pictures.captions import caption
+
+    image = caption(picture.image, text)
+    held = picture.shows
+    named = tuple(str(name) for name in sections)
+    if held is None:
+        told = PictureNote(sections=named, mode="plugin" if named else None, caption=text)
+    else:
+        told = replace(
+            held,
+            sections=named or held.sections,
+            mode=held.mode or ("plugin" if named or held.sections else None),
+            panel=None if held.panel is None else replace(held.panel, size=image.size),
+            caption=f"{text}: {held.caption}" if held.caption else text,
+            extra=dict(held.extra),
+            saved_as=None,
+        )
+    return drawn(image, told)
 
 
 def overlay_picture(
     reach: Reach, section: str, proposal: Proposal | None, resolution: int | None
-) -> Image.Image:
+) -> Picture:
     """The overlay ``look`` draws of *section*, as it stands or with
     *proposal* applied and not written (``Section.overlay``)."""
-    warped = proposal is not None and proposal.deformation is not None
+    warped = proposal is not None and proposal.stored.warp is not None
     what = ""
     if proposal is not None:
         parts = {
@@ -155,8 +121,7 @@ def overlay_picture(
         }
         named = [name for name, value in parts.items() if value is not None]
         what = "deformation" if warped else ", ".join(named) or "nothing"
-    return kept(
-        reach.drawn,
+    return pictures_of(
         lambda: [_overlay(reach, section, proposal, resolution)],
         proposal=what,
         framed=not warped,
@@ -179,12 +144,13 @@ def _overlay(
         state = copy.deepcopy(state)
         held = state.by_id(record.id)
         assert held is not None
-        if proposal.deformation is not None:
-            store = _proposal_store(reach, proposal.deformation)
-            held.deformation = proposal.reference()
+        warp, transform = proposal.stored.warp, proposal.stored.transform
+        if warp is not None:
+            store = _proposal_store(reach, warp)
+            held.deformation = drawn_reference(warp)
         else:
-            if proposal.transform is not None:
-                held.transform = proposal.transform
+            if transform is not None:
+                held.transform = transform
             if proposal.plane_mm is not None:
                 held.position_mm = float(proposal.plane_mm)
             if proposal.at_angles is not None:
@@ -193,10 +159,10 @@ def _overlay(
         record = held
     edge = int(resolution) if resolution else None
     request = looks.LookRequest(mode="overlay", sections=(record.id,), long_edge=edge)
-    drawn = looks.look(reach.run.workspace, state, request, store=store)
+    looked = looks.look(reach.run.workspace, state, request, store=store)
     if proposal is not None:
-        _no_registration(drawn[0].image)
-    return drawn[0].image
+        _no_registration(looked[0].image)
+    return looked[0].image
 
 
 def _proposal_store(reach: Reach, warp: MappedWarp) -> Any:
@@ -210,23 +176,28 @@ def _proposal_store(reach: Reach, warp: MappedWarp) -> Any:
     return store
 
 
+def _several(pictures: Any) -> list[Any]:
+    """*pictures* as a list: one picture, PIL image or array alone, or each
+    of several."""
+    if isinstance(pictures, (Picture, Image.Image)) or hasattr(pictures, "shape"):
+        return [pictures]
+    return list(pictures)
+
+
 class Pictures:
     """The job's pictures: the positioning picture, captions, several pictures
-    on one sheet, a script's pictures saved (``job.pictures``, ``ctx.pictures``).
+    on one sheet, pictures saved at once (``job.pictures``, ``ctx.pictures``).
 
     Parameters
     ----------
     reach
-        How the context reaches its job: the run, the records, the call and
-        what the pictures drawn outside a tool call show.
+        How the context reaches its job: the run, the records and the call.
     """
 
     def __init__(self, reach: Reach) -> None:
-        self._reach = reach
         self._run = reach.run
         self._call = reach.call
         self._records = reach.records
-        self._drawn = reach.drawn
 
     def positioning_picture(
         self,
@@ -236,7 +207,7 @@ class Pictures:
         angles: Sequence[float] | None = None,
         resolution: int | None = None,
         part: int | None = None,
-    ) -> list[Image.Image]:
+    ) -> list[Picture]:
         """The positioning picture ``position_sections`` shows (``look`` mode
         ``positioning``: the sections in order beside the atlas planes at
         their positions, captioned), as it stands, or as proposed and not
@@ -249,13 +220,16 @@ class Pictures:
         that one. Sections without a position are left out of the atlas column
         as in ``look``. *resolution* is the long edge of each section's tile
         (None: the job's level). Nothing is saved or written here: a tool
-        returns the pictures, a script saves them with :meth:`show`."""
+        returns the pictures, :meth:`show` saves them at once."""
         proposed = bool(proposals) or angles is not None
-        return kept(
-            self._drawn,
+        made = pictures_of(
             lambda: self._positioning(ids, proposals, angles, resolution, part),
             proposal="positions and angles" if proposed else "",
         )
+        if not proposed:
+            return made
+        said = PROPOSAL_CAPTION.format(what="positions and angles")
+        return [captioned(picture, said) for picture in made]
 
     def _positioning(
         self,
@@ -295,70 +269,24 @@ class Pictures:
             long_edge=edge,
             part=part,
         )
-        drawn = looks.look(self._run.workspace, state, request, store=self._run.job.deformations)
-        images = [picture.image for picture in drawn]
+        looked = looks.look(self._run.workspace, state, request, store=self._run.job.deformations)
+        images = [picture.image for picture in looked]
         if proposed:
             for image in images:
                 _no_registration(image)
-            images = [
-                self.caption(image, PROPOSAL_CAPTION.format(what="positions and angles"))
-                for image in images
-            ]
         return images
 
-    def caption(
-        self, image: Image.Image, text: str, *, sections: Sequence[object] = ()
-    ) -> Image.Image:
-        """*image* with *text* in a caption band below it (pictures reach a
-        model as bare attachments: what they show is said in the picture, and in the
-        caption its entry in the reply's ``pictures`` carries). The captioned
-        picture shows the sections *image* was drawn of (a
-        ``section.overlay``'s section), or *sections* (filenames) for a
-        picture of the caller's own: its saved index line names them and the
-        registration each is drawn under, which ``restore_registration``'s
-        list reads."""
-        from langslice.core.pictures.captions import caption
-        from langslice.core.pictures.drawn import annotate
-
-        if not is_collecting():
-            return self._captioned(image, text, sections)
-        drawn = note_of(image)
-        shown = tuple(str(name) for name in sections) or (
-            tuple(drawn.sections) if drawn is not None else ()
-        )
-        fields: dict[str, Any] = {"caption": text}
-        if shown:
-            fields["sections"] = shown
-            fields["mode"] = drawn.mode if drawn is not None and drawn.mode else "plugin"
-        captioned = annotate(caption(image, text), **fields)
-        if drawn is not None and "registrations" in drawn.extra:
-            held = note_of(captioned)
-            if held is not None:
-                held.extra["registrations"] = dict(drawn.extra["registrations"])
-        return captioned
-
-    def _captioned(self, image: Image.Image, text: str, sections: Sequence[object]) -> Image.Image:
-        """:meth:`caption` for a script's picture: the captioned picture keeps
-        what *image* shows (its frame on the taller picture, its own caption
-        after *text*)."""
-        from langslice.core.pictures.captions import caption
-
-        captioned = caption(image, text)
-        drawn = self._drawn.get(image)
-        named = tuple(str(name) for name in sections)
-        if drawn is None:
-            held = PictureNote(sections=named, mode="plugin" if named else None, caption=text)
-        else:
-            held = replace(
-                drawn,
-                sections=named or drawn.sections,
-                mode=drawn.mode or ("plugin" if named or drawn.sections else None),
-                panel=None if drawn.panel is None else replace(drawn.panel, size=captioned.size),
-                caption=f"{text}: {drawn.caption}" if drawn.caption else text,
-                extra=dict(drawn.extra),
-            )
-        self._drawn.put(captioned, held)
-        return captioned
+    def caption(self, picture: Any, text: str, *, sections: Sequence[object] = ()) -> Picture:
+        """*picture* (a :class:`~langslice.plugins.picture.Picture`, or a PIL
+        image or array of your own) with *text* in a caption band below it:
+        pictures reach a model as bare attachments, so what one shows is said
+        in the picture, and in the caption its entry in the reply's
+        ``pictures`` carries. The captioned picture keeps what *picture*
+        shows (a ``section.overlay``'s section, frame and layers), or shows
+        *sections* (filenames) for a picture of the caller's own: its saved
+        index line names them and the registration each is drawn under, which
+        ``restore_registration``'s list reads."""
+        return captioned(as_picture(picture), text, sections)
 
     def sheet(
         self,
@@ -367,22 +295,22 @@ class Pictures:
         labels: Sequence[str] = (),
         title: str = "",
         long_edge: int | None = None,
-    ) -> Image.Image:
+    ) -> Picture:
         """Several pictures tiled into one, each scaled down whole under a
         header with its label: one picture to look at for a section against
         candidate planes, the atlas at several depths, or a stack at a glance.
 
-        *tiles* are pictures (``section.overlay``'s, PIL images),
-        :class:`SavedPicture` objects, or arrays (``uint8`` gray or RGB as they
-        are, a mask white on black, other numbers stretched); at most
+        *tiles* are pictures (``section.overlay``'s, a reply's, saved ones),
+        PIL images, or arrays (``uint8`` gray or RGB as they are, a mask
+        white on black, other numbers stretched); at most
         :data:`langslice.core.pictures.sheet.MAX_TILES`. *labels* names them
         in order; *title* captions the sheet; *long_edge* bounds it (None:
         the largest picture this job shows). A sheet whose tiles are all
         saved pictures keeps their numbers, so a ``zoom`` box on it is a zoom
         on the picture under the box at its full detail; any other sheet is
         zoomed as the pixels it has. A sheet that holds a proposal's picture
-        says in its caption that proposals are not written. Nothing is saved here: a tool returns
-        the sheet, a script saves it with :meth:`show`.
+        says in its caption that proposals are not written. Nothing is saved
+        here: a tool returns the sheet, :meth:`show` saves it at once.
         ``ToolError`` ``BAD_ARGUMENT`` for no tiles or too many."""
         from langslice.core.pictures import sheet as sheets
 
@@ -398,14 +326,12 @@ class Pictures:
         proposed = False
         for place, tile in enumerate(tiles):
             label = names[place] if place < len(names) else ""
-            if isinstance(tile, SavedPicture):
-                made.append(sheets.Tile(tile.image, tile.number, label))
-                continue
-            image = tile if isinstance(tile, Image.Image) else array_tile(tile)
-            drawn = note_of(image) if is_collecting() else self._drawn.get(image)
-            sections.update(dict.fromkeys(drawn.sections if drawn is not None else ()))
-            proposed = proposed or (drawn is not None and drawn.extra.get("registrations") == {})
-            made.append(sheets.Tile(image, None, label))
+            picture = as_picture(tile)
+            held = picture.shows
+            if picture.number is None and held is not None:
+                sections.update(dict.fromkeys(held.sections))
+                proposed = proposed or held.extra.get("registrations") == {}
+            made.append(sheets.Tile(picture.image, picture.number, label))
         edge = int(long_edge) if long_edge else int(self._run.box.max_view_edge)
         heading = title or f"sheet of {len(made)} pictures"
         if proposed:
@@ -414,94 +340,73 @@ class Pictures:
         said = f"{heading}: each picture scaled to {tiled.scale:.2f} of its size"
         if any(names):
             said += ": " + "; ".join(name for name in names if name)
-        held = PictureNote(
-            sections=tuple(sections),
-            mode=sheets.RENDERER,
-            recipe=sheets.recipe(tiled) if all(t.number is not None for t in made) else None,
-            caption=said,
-            extra={"registrations": {}} if proposed else {},
+        return drawn(
+            tiled.image,
+            PictureNote(
+                sections=tuple(sections),
+                mode=sheets.RENDERER,
+                recipe=sheets.recipe(tiled) if all(t.number is not None for t in made) else None,
+                caption=said,
+                extra={"registrations": {}} if proposed else {},
+            ),
         )
-        if is_collecting():
-            note(
-                tiled.image,
-                sections=held.sections,
-                mode=held.mode,
-                recipe=held.recipe,
-                caption=held.caption,
-                extra=dict(held.extra),
-            )
-        else:
-            self._drawn.put(tiled.image, held)
-        return tiled.image
 
-    def atlas_um(self, picture: SavedPicture | str | Path) -> np.ndarray:
-        """Every pixel of a saved *picture* in atlas micrometres, ``(rows,
-        cols, 3)`` float32: the three channels are the atlas axes in the
-        atlas's own order, voxel ``i``'s centre at ``i * resolution``; NaN
-        where the picture shows no atlas plane (its caption band).
-        *picture* is a :class:`SavedPicture`, or the path of a saved
-        picture's ``view.json`` or of its folder (a tool reply's
-        ``artifacts`` list them). ``ToolError`` ``NOT_FOUND`` for a path with
-        no ``view.json``, ``PRECONDITION`` for a picture that shows no
-        placement."""
-        from langslice.core.pictures.layers import coordinate_map
-        from langslice.job.pictures import VIEW_FILE
-
-        where = Path(picture.path if isinstance(picture, SavedPicture) else picture)
-        if where.name != VIEW_FILE:
-            where = (where if where.is_dir() else where.parent) / VIEW_FILE
-        if not where.is_file():
-            raise ToolError(RefusalCode.NOT_FOUND, f"no saved picture at {where}")
-        try:
-            return coordinate_map(where)
-        except ValueError as exc:
-            raise ToolError(RefusalCode.PRECONDITION, str(exc)) from exc
+    def saved(self, number: int) -> Picture:
+        """The job's saved picture *number* (a number a reply's ``pictures``
+        or ``tiled`` lists, or ``status`` names), read from its file.
+        ``ToolError`` ``NOT_FOUND`` for a number the job has no picture of."""
+        self._records.fresh()
+        return saved_picture(self._run.job, number)
 
     def show(
         self,
-        pictures: Image.Image | Sequence[Image.Image],
+        pictures: Any,
         *,
         caption: str = "",
         sections: Sequence[object] = (),
-    ) -> list[SavedPicture]:
-        """Save a script's *pictures* (one, or several) as numbered pictures
-        of the job, tool ``script``, written before this returns: each a
-        :class:`SavedPicture` whose ``path`` opens it and whose ``number``
-        ``zoom`` takes.
+    ) -> list[Picture]:
+        """Save *pictures* (one, or several; a picture, a PIL image or an
+        array each) as numbered pictures of the job, written before this
+        returns: each comes back saved, its ``path`` the file to open and its
+        ``number`` what ``zoom`` takes.
 
-        A picture drawn here (``section.overlay``,
+        A picture drawn by the job (``section.overlay``,
         :meth:`positioning_picture`, :meth:`sheet`, :meth:`caption`) is saved
         with what it shows, as ``look`` saves its own: its sections, its
         layers and frame for a placement picture, and for a proposal no
         registration and a caption band saying it is NOT written. *caption*
         adds a caption band to each first; *sections* (filenames) says which
-        sections a picture of your own shows. A tool does not call this
-        (``TOOL_OFF``): it returns its pictures and the tool door saves them
-        with its reply."""
-        from langslice.job.pictures import PICTURE_FILE, captured
+        sections a picture of your own shows. A picture that is saved already
+        comes back as it is.
 
-        if not self._call.caller.is_script:
-            raise ToolError(
-                RefusalCode.TOOL_OFF,
-                "a tool returns its pictures in its ToolResult; they are saved and "
-                "numbered with its reply",
-            )
-        given = [pictures] if isinstance(pictures, Image.Image) else list(pictures)
-        ready: list[Image.Image] = []
-        for image in given:
+        A script's pictures are saved as the tool ``script``. A tool's are
+        saved under the tool's name; one it also returns in its
+        ``ToolResult`` reaches the model under the number it has here and is
+        not saved a second time, and one it does not return stays a picture
+        of the job the model was not sent."""
+        from langslice.job.pictures import captured
+
+        given = [as_picture(item) for item in _several(pictures)]
+        ready: list[Picture] = []
+        for picture in given:
+            if picture.number is not None:
+                ready.append(picture)
+                continue
             if caption:
-                image = self.caption(image, caption, sections=sections)
+                picture = captioned(picture, caption, sections)
             elif sections:
-                known = self._drawn.get(image) or PictureNote(mode="plugin")
-                self._drawn.put(image, replace(known, sections=tuple(str(s) for s in sections)))
-            drawn = self._drawn.get(image)
-            proposed = (
-                None if drawn is None or drawn.recipe is None else drawn.recipe.get("proposal")
-            )
-            if proposed and NOT_WRITTEN not in (drawn.caption or "" if drawn else ""):
-                image = self.caption(image, PROPOSAL_CAPTION.format(what=proposed))
-            ready.append(image)
-        notes = [self._drawn.get(image) for image in ready]
+                held = picture.shows or PictureNote(mode="plugin")
+                named = tuple(str(name) for name in sections)
+                picture = drawn(picture.image, replace(held, sections=named))
+            held = picture.shows
+            proposed = None if held is None or held.recipe is None else held.recipe.get("proposal")
+            if proposed and NOT_WRITTEN not in picture.caption:
+                picture = captioned(picture, PROPOSAL_CAPTION.format(what=proposed))
+            ready.append(picture)
+        fresh = [picture for picture in ready if picture.number is None]
+        if not fresh:
+            return ready
+        notes = [picture.shows for picture in fresh]
         proposals = [
             held.recipe["proposal"]
             for held in notes
@@ -515,31 +420,17 @@ class Pictures:
         if proposals:
             arguments["proposal"] = proposals[0]
         job, workspace = self._run.job, self._run.workspace
-        with captured() as saved:
-            with job.views.shown(SCRIPT_CALLER, atlas_of=lambda: workspace.atlas) as shown:
-                for image, held in zip(ready, notes, strict=True):
-                    if held is not None:
-                        note(
-                            image,
-                            sections=held.sections,
-                            mode=held.mode,
-                            frame=held.frame,
-                            panel=held.panel,
-                            deformation=held.deformation,
-                            extra=dict(held.extra),
-                            warp=held.warp,
-                            recipe=held.recipe,
-                            caption=held.caption,
-                        )
-                shown.show(ready, arguments=to_jsonable(arguments), call_id=self._call.id)
+        with captured() as queued:
+            with job.views.shown(self._call.caller.name, atlas_of=lambda: workspace.atlas) as shown:
+                images = [handed_over(picture) for picture in fresh]
+                shown.show(images, arguments=to_jsonable(arguments), call_id=self._call.id)
         job.views.flush()
-        captions = [*shown.captions, *([None] * len(ready))]
+        captions = [*shown.captions, *([None] * len(fresh))]
+        folders = {item.name: item.folder for item in queued}
+        landed = iter(
+            saved(picture, name, folders[name], captions[place])
+            for place, (picture, name) in enumerate(zip(fresh, shown.names, strict=False))
+        )
         return [
-            SavedPicture(
-                path=item.folder / PICTURE_FILE,
-                number=item.seq,
-                caption=str(captions[place] or ""),
-                image=image,
-            )
-            for place, (item, image) in enumerate(zip(saved, ready, strict=False))
+            picture if picture.number is not None else next(landed, picture) for picture in ready
         ]

@@ -26,15 +26,25 @@ from langslice.core.stack.affine import (
     fit_images_read,
 )
 from langslice.core.stack.deformation import DeformationRef
+from langslice.plugins.section import AffineView, affine_view
 from langslice.tools.stale import section_inputs
 
 if TYPE_CHECKING:
-    from PIL import Image
-
     from langslice.core.fits.deformation import Grid
     from langslice.core.stack.section import Section as SectionRecord
+    from langslice.plugins.picture import Picture
     from langslice.plugins.section import Reach
     from langslice.tools.changing.warps import MappedWarp
+
+
+@dataclass(frozen=True)
+class Stored:
+    """What a :class:`Proposal` holds as the job would store it: the
+    in-plane ``transform``, and the deformation as a record not saved yet
+    (``warp``); each None when the proposal has none."""
+
+    transform: StoredAffine | None = None
+    warp: MappedWarp | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True)
@@ -58,68 +68,70 @@ class Proposal:
     position_mm
         The position proposed, atlas millimetres from the anterior edge; None
         when the proposal moves nothing along the slicing axis.
-    transform
-        The in-plane transform proposed, as the job stores it; None without
-        one.
-    deformation
-        The deformation proposed, as the record the job would save (its
-        numbers are :attr:`summary`, its pixel map :attr:`map`); None without
-        one.
     at_position_mm, at_angles
         A candidate plane the proposal is drawn and read at (:meth:`at`),
         millimetres and ``(pitch_deg, yaw_deg)``; None for the section's own.
         A write ignores them.
+
+    stored
+        The transform and the deformation as the job would store them:
+        LangSlice's own records, which a write and a picture read. A script
+        reads :attr:`transform` and :attr:`deformation`.
+
+    :attr:`transform` and :attr:`deformation` give what the proposal holds
+    as a section gives its own (``section.affine``, ``section.deformation``).
     """
 
     id: str
     digest: str
     _at: Reach = field(repr=False, compare=False)
     position_mm: float | None = None
-    transform: StoredAffine | None = None
-    deformation: MappedWarp | None = field(default=None, repr=False, compare=False)
+    stored: Stored = field(default_factory=lambda: Stored(), repr=False)
     at_position_mm: float | None = None
     at_angles: tuple[float, float] | None = None
     _native_xy: np.ndarray | None = field(default=None, repr=False, compare=False)
 
     @property
-    def params(self) -> tuple[float, ...] | None:
-        """The transform's six normalized numbers ``[a, b, tx, c, d, ty]`` on
-        the section as its orientation sets it; None without a transform."""
-        return None if self.transform is None else tuple(float(v) for v in self.transform.params)
+    def transform(self) -> AffineView | None:
+        """The in-plane transform proposed, as ``section.affine`` gives a
+        section's: its ``params`` (the six normalized numbers), ``knobs``,
+        ``mirrored``, ``note`` and, from a native fit, the ``fit`` it ran at;
+        None without one."""
+        return None if self.stored.transform is None else affine_view(self.stored.transform)
 
     @property
-    def knobs(self) -> dict[str, Any] | None:
-        """The transform as ``interactive_transform`` takes it (rotation,
-        scales, millimetre shifts, shear), about the section's stored pivot
-        (else the canvas centre); None without a transform."""
-        if self.transform is None or self.transform.physical is None:
+    def deformation(self) -> dict[str, Any] | None:
+        """The deformation proposed, as ``section.deformation`` will give it
+        once written: its ``key`` and its one step (``steps``); its numbers
+        are :attr:`summary` and its pixel map :attr:`map`. None without
+        one."""
+        if self.stored.warp is None:
             return None
-        held = self.transform.physical.to_json()
-        return {name: value for name, value in held.items() if name != "pivot"}
+        return {"key": self.stored.warp.key, "steps": [copy.deepcopy(dict(self.stored.warp.step))]}
 
     @property
     def summary(self) -> dict[str, Any]:
         """The deformation's numbers (``displacement_mm`` max and median over
         the placed atlas footprint, in millimetres, ``fold_fraction``,
         ``flags``); empty without a deformation."""
-        return {} if self.deformation is None else copy.deepcopy(self.deformation.numbers)
+        return {} if self.stored.warp is None else copy.deepcopy(self.stored.warp.numbers)
 
     @property
     def inverse_consistency_mm(self) -> dict[str, float]:
         """How far the deformation and the inverse LangSlice computed for it
         disagree, in millimetres (``max``, ``median``); empty without a
         deformation."""
-        if self.deformation is None:
+        if self.stored.warp is None:
             return {}
-        held = self.deformation.record.diagnostics.get("inverse_consistency_mm") or {}
+        held = self.stored.warp.record.diagnostics.get("inverse_consistency_mm") or {}
         return {name: round(float(value), 4) for name, value in held.items()}
 
     @property
     def note(self) -> str:
         """The note the proposal's transform or deformation carries."""
-        if self.deformation is not None:
-            return str(self.deformation.step.get("note") or "")
-        return "" if self.transform is None else str(self.transform.note or "")
+        if self.stored.warp is not None:
+            return str(self.stored.warp.step.get("note") or "")
+        return "" if self.stored.transform is None else str(self.stored.transform.note or "")
 
     def at(
         self, *, position_mm: float | None = None, angles: Sequence[float] | None = None
@@ -129,7 +141,7 @@ class Proposal:
         :meth:`picture` then use in place of the section's own. It proposes no
         position: a write ignores the candidate plane
         (``section.placed_at(position_mm)`` proposes a position)."""
-        if self.deformation is not None:
+        if self.stored.warp is not None:
             raise ToolError(
                 RefusalCode.BAD_ARGUMENT,
                 "a deformation holds on the placement it was made on: it has no candidate plane",
@@ -157,7 +169,7 @@ class Proposal:
         proposed (else the section's), and is worked out when read."""
         reach = self._at
         record = reach.records.get(self.id)
-        held = self.transform or record.transform
+        held = self.stored.transform or record.transform
         params = list(IDENTITY_PARAMS) if held is None else [float(v) for v in held.params]
         return placement_matrix(
             reach, record, params, position_mm=self.plane_mm, angles=self.at_angles
@@ -184,30 +196,19 @@ class Proposal:
             axis=-1,
         )
 
-    def picture(self, *, resolution: int | None = None) -> Image.Image:
+    def picture(self, *, resolution: int | None = None) -> Picture:
         """The overlay ``look`` draws of the section with the proposal applied
         (``section.overlay(proposal)``): nothing is saved or written."""
         from langslice.plugins.pictures import overlay_picture
 
         return overlay_picture(self._at, self.id, self, resolution)
 
-    def reference(self) -> DeformationRef | None:
-        """Return the deformation a section holds while the proposal is drawn.
 
-        Returns
-        -------
-        DeformationRef | None
-            Its key, the linear placement it sits on and its one step, with
-            no record folder since it is not saved; None without a
-            deformation.
-        """
-        if self.deformation is None:
-            return None
-        return DeformationRef(
-            key=self.deformation.key,
-            linear_key=self.deformation.linear_key,
-            steps=(dict(self.deformation.step),),
-        )
+def drawn_reference(warp: MappedWarp) -> DeformationRef:
+    """Return the deformation a section holds while a proposal's *warp* is
+    drawn: its key, the linear placement it sits on and its one step, with no
+    record folder since it is not saved."""
+    return DeformationRef(key=warp.key, linear_key=warp.linear_key, steps=(dict(warp.step),))
 
 
 DEGENERATE_DET = 1e-9
@@ -385,7 +386,7 @@ def params_proposal(
         id=record.id,
         digest=digest_now(reach, record) if digest is None else str(digest),
         _at=reach,
-        transform=affine,
+        stored=Stored(transform=affine),
     )
 
 
@@ -446,6 +447,6 @@ def map_proposal(
         id=record.id,
         digest=taken,
         _at=reach,
-        deformation=warp,
+        stored=Stored(warp=warp),
         _native_xy=np.asarray(native_xy),
     )

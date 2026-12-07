@@ -33,6 +33,7 @@ from langslice.engines.spomialign.settings import (
 )
 from langslice.plugin_api import (
     FitFrame,
+    Picture,
     RefusalCode,
     Section,
     ToolContext,
@@ -355,7 +356,7 @@ def _land(
     section: _Ready,
     got: engine.EngineAnswer,
     wait_s: float,
-) -> tuple[dict[str, object], Image.Image | None]:
+) -> tuple[dict[str, object], Picture | None]:
     """Save one section's files, write its registration and give its row and picture."""
     sid, pair, inputs = section.sid, section.pair, section.inputs
     mode = call.mode
@@ -422,7 +423,9 @@ def _land(
         written = ctx.writes.write([proposal])
         if sid not in written.written:
             return {**written.rows[0], "id": sid}, None
-        row["transform"] = proposal.knobs
+        turned = proposal.transform
+        knobs = {} if turned is None or turned.knobs is None else turned.knobs
+        row["transform"] = {name: value for name, value in knobs.items() if name != "pivot"}
     if warps and residual is not None:
         native = _full_map(section.frame, pair, matrix, residual)
         warp = ctx.section(sid).deformation_from(
@@ -475,7 +478,7 @@ def run_call(
         return ToolResult({"rows": rows, "settings": call.settings})
     folder = _blocks.call_folder(ctx, call.mode)
     run = _engine(options, call.mode, call.matches, [section.pair for section in ready])
-    pictures: list[Image.Image] = []
+    pictures: list[Picture] = []
     with ctx.writes.writing():
         for section, got in zip(ready, run.answers, strict=True):
             row, picture = _land(ctx, call, folder, section, got, run.gpu_wait_s)

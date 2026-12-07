@@ -9,7 +9,7 @@ framework loaded::
     help(job)                                   # every tool of this job
     job.status()                                # a tool, as a method
     reply = job.look(mode="overlay", sections=["s01.tif"])
-    reply["artifacts"]                          # the picture files
+    reply.pictures[0].path                      # a picture's file
 
 Where everything is:
 
@@ -25,11 +25,14 @@ Where everything is:
   ``wait``, ``close``, ``section_maps``, ``export_stack``, ``export_abba``,
   ``export_dmc_brainmap``.
 - ``help(job.context)``: the rest a method of your own uses, in its parts:
-  ``fits`` (an outside engine's ITK files, a registration file made
+  ``exchange`` (an outside engine's ITK files, a registration file made
   elsewhere) and ``writes`` (a section image, a layer or damage marks of
   your own).
 - :func:`open_job`, :func:`create_job` (:mod:`langslice.doors.library.handle`):
   open a job, or make one from a folder of sections.
+- :mod:`langslice.similarity`: ``mutual_information``, ``correlation_ratio``
+  and ``overlap`` on numpy arrays or torch tensors, batched, with masks. A
+  score may rank candidates to look at; the picture decides.
 - :mod:`langslice.plugin_api`: the types these give back, and how to add a
   tool of your own to a job.
 - The job folder's ``AGENTS.md``: its files (``state.json`` is the truth,

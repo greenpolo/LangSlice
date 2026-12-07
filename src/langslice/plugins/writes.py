@@ -255,8 +255,8 @@ class Writes:
             for name, used in (
                 ("position", any(p.position_mm is not None for p in given)),
                 ("angles", tilt is not None),
-                ("affine", any(p.transform is not None for p in given)),
-                ("deformation", any(p.deformation is not None for p in given)),
+                ("affine", any(p.stored.transform is not None for p in given)),
+                ("deformation", any(p.stored.warp is not None for p in given)),
             )
             if used
         ]
@@ -329,7 +329,7 @@ class Writes:
                         done.cutting_angles["yaw"],
                     ]
             for at in open_rows:
-                stored = proposals[at].transform
+                stored = proposals[at].stored.transform
                 if stored is None or "error" in rows[at]:
                     continue
                 name = proposals[at].id
@@ -344,7 +344,7 @@ class Writes:
             bent = [
                 at
                 for at in open_rows
-                if proposals[at].deformation is not None and "error" not in rows[at]
+                if proposals[at].stored.warp is not None and "error" not in rows[at]
             ]
             applied = warps.apply_warps(job, [_warp_of(proposals[at]) for at in bent])
             for at, row in zip(bent, applied.rows, strict=True):
@@ -467,5 +467,6 @@ def _warp_row(applied: WarpApplied) -> Written:
 
 def _warp_of(proposal: Proposal) -> MappedWarp:
     """Return the deformation *proposal* holds."""
-    assert proposal.deformation is not None
-    return proposal.deformation
+    warp = proposal.stored.warp
+    assert warp is not None
+    return warp

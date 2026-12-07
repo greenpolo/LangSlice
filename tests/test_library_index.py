@@ -20,7 +20,8 @@ from langslice.doors.library.handle import JobHandle, first_sentence, noun_index
 from langslice.doors.library.script_context import ScriptContext
 from langslice.job.settings.tool_table import tools_for
 from langslice.plugins.atlas import Atlas
-from langslice.plugins.fits import Fits
+from langslice.plugins.exchange import Exchange
+from langslice.plugins.picture import Picture
 from langslice.plugins.pictures import Pictures
 from langslice.plugins.proposal import Proposal
 from langslice.plugins.section import Section
@@ -34,9 +35,10 @@ SCRIPT_CLASSES = (
     Atlas,
     Section,
     Proposal,
-    Fits,
+    Exchange,
     Writes,
     Pictures,
+    Picture,
 )
 NOUN_NAMES = ("sections", "section", "atlas", "pictures", "write")
 TOOL_NAMES = (*tools_for(), *verbs_for())
@@ -107,7 +109,8 @@ def test_help_of_a_job_indexes_the_atlas_a_section_and_the_pictures(images: Path
         Atlas: ("planes", "regions", "find", "volume", "placement_of", "name", "images"),
         Section: ("frame", "raster", "to_atlas_um", "plane", "image_names", "fit", "overlay"),
         Proposal: ("at", "matrix", "map", "picture", "summary"),
-        Pictures: ("positioning_picture", "sheet", "show", "atlas_um"),
+        Pictures: ("positioning_picture", "sheet", "show", "saved"),
+        Picture: ("atlas_um",),
     }
     listed = noun_index()
     for owner, names in members.items():

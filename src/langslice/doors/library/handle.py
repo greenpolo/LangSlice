@@ -9,17 +9,17 @@ verbs the agent tools and the CLI offer, by the same names and arguments
     job = langslice.open_job("/data/brain1")       # the job folder or its images
     job.status()["rows"]
     reply = job.position_sections(sections=[{"id": "s01.tif", "position_mm": 5.2}])
-    reply["artifacts"]                              # the pictures' files
-    reply.images                                    # the pictures, as PIL images
+    reply.pictures                                  # its pictures: .image, .number, .path
 
 Each method returns the tool's reply as a plain, JSON-safe dict
 (:class:`Reply`): the result the agent CLI gives under ``result`` (whole,
 not shortened), every status row with every field (null where absent), and
-under ``artifacts`` the files of its pictures, saved in the job folder with
-their layers as every door saves them, as the CLI lists them (``path``,
-``kind``, ``index``, ``label``). A method returns once its pictures are on
-disk; the pictures themselves, as PIL images, are on the reply's
-``images`` attribute (not a key). ``look``'s ``resolution`` takes any size from
+each entry of its ``pictures`` with the ``path`` of its file. The pictures
+are saved in the job folder with their layers as every door saves them, and
+a method returns once they are on disk; the pictures themselves are on the
+reply's ``pictures`` attribute (not a key), each a
+:class:`~langslice.plugins.picture.Picture` (``image``, ``number``, ``path``,
+``caption``). ``look``'s ``resolution`` takes any size from
 128 px to the source's own pixels. Writes go through the job: one undo step each,
 checkpointed, and picked up by an agent working on the same folder
 (``Job.sync``), whose writes this handle picks up before each call.
@@ -41,8 +41,7 @@ open job closed for it at exit, while threads can still start
 A method of the script's own goes into the job through :attr:`JobHandle.context`
 (:class:`ScriptContext`): the context a tool plugin's handler gets
 (:class:`langslice.plugins.context.ToolContext`), its writes recorded as
-``script``, each outermost write one undo step, every read synced first, and
-two pictures of its own: a proposal drawn and saved, not written.
+``script``, each outermost write one undo step, every read synced first.
 
 Nothing here loads the agent framework or a model client.
 """
@@ -66,6 +65,7 @@ from langslice.doors.library.replies import Reply, library_reply
 from langslice.doors.library.script_context import ScriptContext
 from langslice.job.settings.spec import JobSpec
 from langslice.plugins.atlas import Atlas
+from langslice.plugins.picture import Picture
 from langslice.plugins.pictures import Pictures
 from langslice.plugins.proposal import Proposal
 from langslice.plugins.section import Section
@@ -128,14 +128,12 @@ class JobHandle:
     Tools: every tool this job's settings have is a method, with the same name
     and arguments as the agent's tool (listed below, ``help(job.look)`` for one).
     Each returns a :class:`~langslice.doors.library.replies.Reply`: the tool's
-    reply as a JSON-safe dict, ``reply["artifacts"]`` the picture files (open them
-    to see them), ``reply.images`` the pictures as PIL images. An artifact is
-    ``{path, kind, index}``; its ``kind`` is ``view`` (the JPEG to open),
-    ``tile`` (a sheet's tile), ``view_json`` (the picture's frame), ``labels``
-    or ``borders`` (its atlas layers), ``index`` the picture's place among
-    the call's pictures and ``label`` (on a ``view`` or ``tile``) what it
-    shows; the picture number ``zoom`` takes is ``id`` in
-    ``reply["pictures"]``. A refusal is a
+    reply as a JSON-safe dict, with its pictures on ``reply.pictures``: each a
+    :class:`~langslice.plugins.picture.Picture`, saved (``path`` is the file
+    to open, ``number`` what ``zoom`` takes, ``image`` the PIL image,
+    ``caption`` what it says; the folder beside ``path`` holds its
+    ``view.json`` and atlas layers). The tiles of a sheet are numbered under
+    ``reply["tiled"]``: ``job.pictures.saved(number)`` gives one. A refusal is a
     reply too: check ``reply["status"]`` and ``reply["error"]``.
 
     The job's things, for a method of your own (indexed below, each with
@@ -157,7 +155,7 @@ class JobHandle:
 
     The rest of what a method of your own uses is on :attr:`context`
     (``help(job.context)``): ``job.context.writes`` (a section image, a layer
-    or damage marks of your own) and ``job.context.fits`` (the files of an
+    or damage marks of your own) and ``job.context.exchange`` (the files of an
     engine outside LangSlice).
 
     The job folder's ``AGENTS.md`` describes its files; ``help(langslice)`` lists
@@ -371,7 +369,7 @@ class JobHandle:
         ``artifacts`` and ``images``. Work that finished meanwhile is delivered
         once, here or at the head of the next reply. *timeout* seconds (None: as
         long as it takes) leave work still running listed under ``running``."""
-        from langslice.tools.pipeline import with_notices, work_pictures
+        from langslice.tools.pipeline import with_notices
 
         job = self._opened.job
         job.background.wait_all(timeout)
@@ -382,9 +380,7 @@ class JobHandle:
         reply.setdefault("background", [])
         reply["work"] = [work.summary() for work in done]
         reply["running"] = [work.id for work in job.background.running()]
-        out = library_reply("wait", reply, [])
-        out["artifacts"] = work_pictures(job, reply, start=0)
-        return out
+        return library_reply(job, reply)
 
     def close(self) -> None:
         """Finish the job's background work: its
@@ -405,17 +401,14 @@ class JobHandle:
 def _method(opened: Opened, tool: Callable[..., Any]) -> Callable[..., Reply]:
     """The tool *tool* as a method of a script's handle: the tool's call, then
     its pictures written, then its reply for a script (:func:`library_reply`)."""
-    from langslice.job.pictures import captured
 
     job = opened.job
-    name = tool.__name__
 
     @functools.wraps(tool)
     def method(*args: Any, **kwargs: Any) -> Reply:
-        with captured() as saved:
-            reply = tool(*args, **kwargs)
+        reply = tool(*args, **kwargs)
         job.views.flush()
-        return library_reply(name, reply, saved)
+        return library_reply(job, reply)
 
     return method
 
@@ -442,6 +435,7 @@ NOUNS: tuple[tuple[str, type], ...] = (
     ("job.section(name), and each of job.sections", Section),
     ("a proposal (a section makes it; job.write writes it)", Proposal),
     ("job.pictures", Pictures),
+    ("a picture (a section, a proposal or job.pictures draws it; a reply carries them)", Picture),
 )
 
 
@@ -473,7 +467,9 @@ def noun_index() -> str:
         lines.extend(["", f"{label}:"])
         if dataclasses.is_dataclass(owner):
             facts = [
-                item.name for item in dataclasses.fields(owner) if not item.name.startswith("_")
+                item.name
+                for item in dataclasses.fields(owner)
+                if item.repr and not item.name.startswith("_")
             ]
             lines.append(f"- facts: {', '.join(facts)}")
         for name, member in vars(owner).items():

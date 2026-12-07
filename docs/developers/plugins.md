@@ -54,7 +54,7 @@ def tools() -> list[ToolSpec]:
 `langslice.plugin_api` is the one import path; `PLUGIN_API_VERSION` (2) changes
 when the names in it change incompatibly. The context gives the job's things (`ctx.atlas`,
 `ctx.sections`, `ctx.section(name)`, whose results are `Proposal`s) and its parts:
-`ctx.fits`, `ctx.writes` and `ctx.pictures`. Besides the context and the
+`ctx.exchange`, `ctx.writes` and `ctx.pictures`. Besides the context and the
 records, it holds `flag_words` (below), the GPU queue, `gpu_turn` and
 `out_of_memory` (below), and `map_sections` (below). A module may set its own
 `PLUGIN_API_VERSION`, and a `ToolSpec` has `api_version`; a plugin written for
@@ -107,10 +107,13 @@ line.
 
 A handler returns `ToolResult(reply, pictures)`. `reply` is a dict of JSON
 values; the tool's reply is `{"status": "ok", **reply}` (a handler may set
-`status`). `pictures` are PIL images (or arrays) with their captions burned in
-(`ctx.pictures.caption(image, text)`); they are sent with the reply and saved in the job
+`status`). `pictures` are `Picture` objects, as the context draws them
+(`ctx.section(id).overlay()`, `proposal.picture()`, `ctx.pictures`), or PIL images
+or arrays of the handler's own, with their captions burned in
+(`ctx.pictures.caption(picture, text)`); they are sent with the reply and saved in the job
 folder, numbered, like every picture a tool shows, so `zoom` and `read_file`
-reach them. A captioned `ctx.section(id).overlay()` keeps the section it shows,
+reach them. A `Picture` keeps what it shows with its image (the section, its frame
+and layers), through a caption too,
 and `ctx.pictures.caption(image, text, sections=[id])` names the sections a picture of
 the handler's own shows: the saved picture then records the registration each
 section holds, so `restore_registration`'s list names it among the pictures the
@@ -133,7 +136,7 @@ read its images, its fit grid, its atlas plane and its points as they stand
 when called). A section also makes the results for it: a `Proposal` is a
 method's result as the position, transform or deformation LangSlice stores,
 not written, with the digest of the section it was computed from. The rest is
-in three parts, each a plain object of its own: `ctx.fits` (an outside
+in three parts, each a plain object of its own: `ctx.exchange` (an outside
 engine's files, and registration files made elsewhere), `ctx.writes`
 (`ctx.writes.write(proposals)`, and marks, images and layers) and
 `ctx.pictures`. A script gets the same context as
@@ -149,7 +152,7 @@ refused (`TOOL_OFF`).
 
 | Call | Gives |
 |---|---|
-| `ctx.sections`, `ctx.section(id)` | `Section`: `id`, `index`, `file_size`, `pixel_size_um`, `pixel_size_source`, `position_mm`, `angles`, `flip`, `rotation_deg`, `affine` (`kind`, the six normalized numbers `matrix`, `knobs`, `mirrored`), `deformation`, `damaged_regions`, `damage_note`, `layers`, `frozen` |
+| `ctx.sections`, `ctx.section(id)` | `Section`: `id`, `index`, `file_size`, `pixel_size_um`, `pixel_size_source`, `position_mm`, `angles`, `flip`, `rotation_deg`, `affine` (`kind`, the six normalized numbers `params`, `knobs`, `mirrored`, `note`, `fit`), `deformation`, `damaged_regions`, `damage_note`, `layers`, `frozen` |
 | `ctx.section(id).channels` | The names of the section's raw channels in file order (`red`, `green`, `blue` or `gray` for a colour file; the host's names or `ch1`, `ch2`... for a multi-page file) |
 | `ctx.section(id).image_names` | Every section image of the section ([section images](../reference/tools.md#make_image)): its raw channels, then `preprocessed` and the images made since; what `images=[name]`, `fit_frame(image=)` and every fit's `section_image` take |
 | `ctx.section(id).working_grid` | `(H, W)` of the section's working grid, in the file's orientation: the shape a made image has (`add_image`) |
@@ -158,7 +161,7 @@ refused (`TOOL_OFF`).
 | `ctx.atlas` | `Atlas`: `name`, `resolution_um`, `orientation`, `species`, `slicing` (the plane the sections are cut along), `shape`, `images`; `find(text)` searches its region names |
 | `ctx.section(id).frame(atlas=, image=, stain=, channels=)` | `FitFrame`: the section on its fit grid (`image`: its `preprocessed` image; `section_image` and `section_image_ref` (`{name, kind, file, digest}`, what a fit reply's `inputs.section_image` names) for `image=`, any name `ctx.section(id).image_names` lists; `stain=True` is `image="preprocessed"`; `channels` and `channel_refs` for `channels=[name, ...]`, further section images on the same grid (gray, by name) for an engine that fits several at once), `"nissl"` in `atlas=` the atlas's Nissl plane (under both names), the atlas plane at its position and angles on the native atlas grid (`atlas["template"]`, `["annotation"]`, and any other of the atlas's images asked for with `atlas=`, by its BrainGlobe name), `atlas_to_section` (3x3: native atlas pixels to fit-grid pixels with no in-plane transform), `placed_atlas_to_section` (the same map under the section's stored transform, its current linear placement; None without a transform), `excluded` (the native plane's pixels of the section's marked damage regions, sides included, which every native fit leaves out; None when none are marked), `damage_zone` (`excluded` widened by the margin the native fits also leave out of their comparison, 0.1 mm scaled to the atlas's brain size), `stain` with `stain=True` (the section's `preprocessed` image on the grid of `image`, the picture the native fits read by default), `applied_map` (the native atlas pixel of every fit-grid pixel through the section's current registration, its deformation included, `(H, W, 2)` as `deformation_from` takes it: where an engine that builds on a landmark warp or an earlier fit starts; None without a deformation), `plane` (the plane as an `AtlasPlanes` of one: `plane.pixel_to_um()` is the 3x3 taking a native pixel centre `[x, y, 1]` to its atlas micrometres, `plane.px_um` and `plane.grid_shape` its grid, `plane.sample(what, xy=frame.native_xy())` the atlas on the fit grid), `id`, `position_mm` and `angles` (the placement the plane was cut at), `damage_margin_mm` (the margin that widens `excluded` into `damage_zone`), `atlas_resolved` (each atlas image name asked for and the image it was read as), `atlas_image_note` (the same in words; None otherwise) and `digest` (the digest of the section as the frame read it, which a proposal made with `digest=frame.digest` carries) |
 | `ctx.section(id).mask(name)` | A section's mask by name as a `MaskView` (`weights` float `(H, W)`, `kind`, `params`, `left_out`; `NOT_FOUND`, `STALE_INPUT`) |
-| `ctx.fits.read_registration(path, sections=(), at=None, registered_on="file")` | A registration file made elsewhere (QuickNII, VisuAlign, DeepSlice, `registration.json`) as `placements`, nothing written; see [reading a registration](#reading-a-registration) |
+| `ctx.exchange.read_registration(path, sections=(), at=None, registered_on="file")` | A registration file made elsewhere (QuickNII, VisuAlign, DeepSlice, `registration.json`) as `placements`, nothing written; see [reading a registration](#reading-a-registration) |
 | `ctx.section(id).layer_refs()` | The layers the section shows |
 | `ctx.atlas.planes(position_mm, pitch_deg=0, yaw_deg=0, sections=None)` | `AtlasPlanes`: atlas planes at any positions and angles (numbers for one, arrays for many), or the planes `sections` are placed on. `planes.sample(what, xy=None, order=1, device="cpu")` reads ids, an image, regions or a volume of your own on the native grid or at native pixels, on the CPU or a GPU; `planes.areas_mm2(regions)`, `planes.pixel_to_um()`, `planes.left_hemisphere()` |
 | `ctx.atlas.regions(entries)` | `Regions`: entries (acronym or id, descendants included, `"CTX:left"` for one hemisphere of the animal) resolved against the atlas: `entries[i].ids`, `mask(labels, sides)`, `masks`, `merged()`, `sides_on(planes)` |
@@ -168,7 +171,7 @@ refused (`TOOL_OFF`).
 **Proposing.** `ctx.section(id).transform_from(matrix)` takes the 2x3 map from
 the fit grid's pixels to native atlas pixels that registration engines return
 and gives a `Proposal`: the transform as an Elastix fit would store it
-(`proposal.transform`; `proposal.params`, and `proposal.knobs`, what
+(`proposal.transform`, as `section.affine` gives a section's: its `params`, and its `knobs`, what
 `interactive_transform` takes about the section's pivot), refining the
 section's current placement. `ctx.section(id).transform_from(params=params)`
 does the same for six normalized numbers `[a, b, tx, c, d, ty]`. Both take
@@ -191,13 +194,13 @@ plane crosses the volume's in-plane centre), `pitch_deg` and `yaw_deg`.
 Nothing is written; a plane tilted past what a cutting angle can say is
 `BAD_ARGUMENT`.
 
-`ctx.fits.write_frame(id, folder, format="tif")` writes an outside engine's
+`ctx.exchange.write_frame(id, folder, format="tif")` writes an outside engine's
 inputs (the section, its preprocessed channel and the atlas plane placed on
 the fit grid, the atlas plane on its native grid, `frame.json`; spacing 1,
-origin 0); `ctx.fits.map_from_itk(id, source, fixed="section", atlas="placed")`
+origin 0); `ctx.exchange.map_from_itk(id, source, fixed="section", atlas="placed")`
 reads its answer (an ITK/ANTs displacement field or transform file, a
 SimpleITK object, an array of pixel displacements) as the full map
-`deformation_from` takes, and `ctx.fits.transform_from_itk(...)` an affine as a
+`deformation_from` takes, and `ctx.exchange.transform_from_itk(...)` an affine as a
 proposal ([an outside engine's files](library.md#an-outside-engines-files)).
 `ctx.section(id).fit("fireants_syn", restrict_to=, exclude=, section_image=,
 atlas_image=, mask=, smoothness_um=, metric=, edges=, detail=, start=, marked=)` and
@@ -282,7 +285,7 @@ PIL images, one per part of a long stack (`part=` picks one, 0-based; the
 caption says which part). With `proposals` (each section at the position its
 proposal gives) or `angles=(pitch, yaw)` (the whole stack at those cutting
 angles) it is drawn as proposed, ordered by the proposed positions, and carries one more caption band, `proposal: ...
-NOT written`; the job is not touched. `ctx.pictures.caption(image, text)`. `ctx.pictures.sheet(tiles, labels=(), title="", long_edge=None)` tiles up to 16 pictures (these, saved pictures, PIL images or arrays) into one, each under its label, for the tool to return. A tool returns its pictures and the tool door saves them; `ctx.pictures.show(pictures)` is how a script saves its own (`SavedPicture`: `path`, `number`, `caption`, `image`) and is refused in a tool (`TOOL_OFF`).
+NOT written`; the job is not touched. `ctx.pictures.caption(image, text)`. `ctx.pictures.sheet(tiles, labels=(), title="", long_edge=None)` tiles up to 16 pictures (these, saved pictures, PIL images or arrays) into one, each under its label, for the tool to return. Each of these gives a `Picture` (`image`, `caption`, and once saved `number` and `path`). A tool returns its pictures and the tool door saves them with the reply. `ctx.pictures.show(pictures)` saves pictures at once, for a script (as the tool `script`) and for a tool (under its own name), and gives them back saved: a tool that needs a picture's number or file before it answers calls it, a saved picture it then returns reaches the model under that number and is not saved again, and one it does not return stays a picture of the job the model was not sent. `ctx.pictures.saved(number)` gives any saved picture of the job, and `picture.atlas_um()` a saved picture's pixels in atlas micrometres.
 
 ### What a raster shows
 
@@ -308,7 +311,7 @@ or a smaller `level` is resampled with Lanczos.
 
 ### Reading a registration
 
-`ctx.fits.read_registration(path, sections=(), at=None, registered_on="file")` reads a file from QuickNII,
+`ctx.exchange.read_registration(path, sections=(), at=None, registered_on="file")` reads a file from QuickNII,
 VisuAlign, DeepSlice or `registration.json` for the job's sections (default all)
 and returns `{"placements", "refused": {id: reason}, "missing": [id],
 "unmatched": [names in the file]}`. It writes nothing. A placement:
@@ -338,7 +341,7 @@ discarded. `params` are only right for the plane they were read at, so a tool
 that writes a registration's placement and transform together does it as:
 
 ```python
-read = ctx.fits.read_registration(path, at=planes)        # planes = the final placement per section
+read = ctx.exchange.read_registration(path, at=planes)        # planes = the final placement per section
 with ctx.writes.writing():                                    # one undo step
     placed = [ctx.section(r["id"]).placed_at(r["position_mm"]) for r in read["placements"]]
     ctx.writes.write(placed, angles=(p, y))

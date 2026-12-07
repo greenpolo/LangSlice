@@ -39,7 +39,8 @@ from langslice.tools.refusal import unknown_sections
 from langslice.tools.stale import section_inputs
 
 if TYPE_CHECKING:
-    from langslice.plugins.pictures import DrawnNotes
+    from langslice.core.stack.affine import StoredAffine
+    from langslice.plugins.picture import Picture
     from langslice.plugins.proposal import Proposal
     from langslice.tools.run import Run
 
@@ -52,14 +53,31 @@ class AffineView:
     ``plugin:<tool>``...), the six normalized numbers ``[a, b, tx, c, d, ty]``
     (``docs/reference/file_formats.md``), the knobs they are in (``rotation_deg``,
     ``scale_x``, ``scale_y``, ``shear``, ``translate_x_mm``, ``translate_y_mm``,
-    ``pivot``), and whether it mirrors the section: ``kind``, ``matrix``
+    ``pivot``), and whether it mirrors the section: ``kind``, ``params``
     (None when it holds no numbers), ``knobs`` (None when it was not made
-    from them) and ``mirrored``."""
+    from them) and ``mirrored``; ``note`` is its maker's note and ``fit`` the
+    settings a script's native fit ran at (None for any other transform)."""
 
     kind: str | None
-    matrix: tuple[float, ...] | None
+    params: tuple[float, ...] | None
     knobs: dict[str, Any] | None
     mirrored: bool | None
+    note: str = ""
+    fit: dict[str, Any] | None = None
+
+
+def affine_view(transform: StoredAffine) -> AffineView:
+    """*transform*, a stored in-plane transform, as a caller gets it."""
+    held = transform.to_json()
+    fit = held.get("fit")
+    return AffineView(
+        kind=transform.kind,
+        params=tuple(float(v) for v in transform.params) if transform.params else None,
+        knobs=None if transform.physical is None else dict(transform.physical.to_json()),
+        mirrored=transform.mirrored,
+        note=str(transform.note or ""),
+        fit=copy.deepcopy(dict(fit)) if isinstance(fit, dict) else None,
+    )
 
 
 @dataclass(frozen=True)
@@ -347,14 +365,13 @@ class Grids:
 class Reach:
     """How a :class:`Section` reaches the job it belongs to: the ``run`` (its
     job, workspace and spec), the ``records`` that find a section by filename,
-    the fit ``grids`` of the context, the ``call`` its results are recorded
-    under and what the pictures ``drawn`` outside a tool call show."""
+    the fit ``grids`` of the context and the ``call`` its results are recorded
+    under."""
 
     run: Run
     records: Records
     grids: Grids
     call: Call
-    drawn: DrawnNotes
 
 
 @dataclass(frozen=True)
@@ -977,16 +994,15 @@ class Section:
 
     def overlay(
         self, proposal: Proposal | None = None, *, resolution: int | None = None
-    ) -> Image.Image:
+    ) -> Picture:
         """The overlay ``look`` draws of the section (the atlas borders on the
         section, captioned), as it stands, or with *proposal* applied and not
         written: its position or candidate plane, its transform, or its
         deformation on the section's current placement. *resolution* is the
         picture's long edge (None: the job's level). Nothing is saved or
-        written here: a tool returns the picture, a script saves it with
-        ``job.pictures.show`` (which says in a caption band that a proposal is
-        not written) or tiles several candidates with ``job.pictures.sheet``
-        first."""
+        written here: a tool returns the picture, ``job.pictures.show`` saves
+        it at once (saying in a caption band that a proposal is not written),
+        and ``job.pictures.sheet`` tiles several candidates into one first."""
         from langslice.plugins.pictures import overlay_picture
 
         return overlay_picture(self._at, self.id, proposal, resolution)
@@ -1004,19 +1020,7 @@ def section_of(reach: Reach, record: SectionRecord) -> Section:
 
     run = reach.run
     workspace = run.workspace
-    transform = record.transform
-    affine = None
-    if transform is not None:
-        params = transform.params
-        knobs = None
-        if transform.physical is not None:
-            knobs = transform.physical.to_json()
-        affine = AffineView(
-            kind=transform.kind,
-            matrix=tuple(float(v) for v in params) if params else None,
-            knobs=knobs,
-            mirrored=transform.mirrored,
-        )
+    affine = None if record.transform is None else affine_view(record.transform)
     size = render_sizes(workspace, record.id).file_size
     pixel_size, source = workspace.calibration(record.id)
     held = None if record.deformation is None else record.deformation.to_json()

@@ -37,8 +37,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from PIL import Image
-
 from langslice.engines._blocks import call_folder
 from langslice.engines._options import known_options
 from langslice.engines._positioning import (
@@ -64,6 +62,7 @@ from langslice.engines.deepslice.writes import (
     Written,
 )
 from langslice.plugin_api import (
+    Picture,
     RefusalCode,
     Section,
     ToolContext,
@@ -522,7 +521,7 @@ def _write_png(context: ToolContext, section: str, folder: Path, options: Option
     return write_png(raster.array, folder, section)
 
 
-def _pictures(context: ToolContext, answer: Answer, *, view: bool) -> list[Image.Image]:
+def _pictures(context: ToolContext, answer: Answer, *, view: bool) -> list[Picture]:
     """Return the positioning pictures, none without ``view``.
 
     The written sections as they now stand; with nothing written, the
@@ -537,7 +536,7 @@ def _pictures(context: ToolContext, answer: Answer, *, view: bool) -> list[Image
     return _proposal_pictures(context, answer)
 
 
-def _proposal_pictures(context: ToolContext, answer: Answer) -> list[Image.Image]:
+def _proposal_pictures(context: ToolContext, answer: Answer) -> list[Picture]:
     """Return the positioning pictures of the proposal, not written."""
     proposed = answer.choice.shown
     with_position = AnswerPart.POSITIONS in proposed

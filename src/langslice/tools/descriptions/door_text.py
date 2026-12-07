@@ -60,7 +60,11 @@ SCRIPT_LIBRARY = (
     "`job.write([proposal, ...])` writes proposals as one undo step and "
     "refuses one whose section changed since it was computed. `job.context` "
     "holds the rest (`help(job.context)`: a section image you computed, an "
-    "outside engine's files). "
+    "outside engine's files). `langslice.similarity` has mutual "
+    "information, the correlation ratio and mask overlap, on arrays or "
+    "tensors, over many candidates at once: a score may rank candidates to "
+    "look at and never chooses a fit, the picture decides (these scores "
+    "often fail on histology against an MRI-like template). "
     "What you compute counts once it is written into the job this way or "
     "through a tool."
 )
@@ -69,8 +73,9 @@ SCRIPT_SHARED = (
     "other wrote, and every write of either is one undo step."
 )
 SCRIPT_PICTURES = (
-    "- A script's pictures are files (a method's reply lists them under "
-    "`artifacts`): open them with your file tool to see them."
+    "- A script's pictures are files (a method's `reply.pictures` gives each "
+    "one's `.path`, and `job.pictures.show` the ones you draw): open them "
+    "with your file tool to see them."
 )
 SCRIPT_MACHINE = (
     "- This computer has {machine}. LangSlice's fits share the GPU through a "

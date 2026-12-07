@@ -26,7 +26,7 @@ from langslice.core.refusal import RefusalCode
 from langslice.job.settings.tools_on import ToolsOn
 from langslice.plugins.atlas import Atlas
 from langslice.plugins.context import ToolContext
-from langslice.plugins.pictures import SavedPicture
+from langslice.plugins.picture import Picture
 from langslice.plugins.proposal import Proposal
 from langslice.plugins.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
 from langslice.plugins.writes import WriteResult
@@ -43,7 +43,7 @@ __all__ = [
     "PluginError",
     "RefusalCode",
     "Regions",
-    "SavedPicture",
+    "Picture",
     "SectionRaster",
     "Section",
     "ToolContext",

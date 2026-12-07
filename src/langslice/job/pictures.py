@@ -190,6 +190,12 @@ def artifacts(saved: Iterable[Saved], tool: str) -> tuple[list[dict[str, Any]], 
     return listed, warnings
 
 
+def _saved_as(note: PictureNote | None) -> str | None:
+    """The name a picture is already saved under, from its note; None for a
+    picture not saved yet."""
+    return None if note is None else note.saved_as
+
+
 def has_frame(note: PictureNote | None) -> bool:
     """Whether a picture's note carries a frame its layers are drawn from: a
     placement picture's canvas, or a deformable-fit picture's record."""
@@ -462,6 +468,25 @@ class ViewStore:
                 threading.Thread(target=self._work, name="langslice-views", daemon=True).start()
         return [item.name for item in items]
 
+    def save_new(
+        self,
+        *,
+        tool: str,
+        pictures: list[tuple[Image.Image | bytes, PictureNote | None]],
+        arguments: Any = None,
+        call_id: str | None = None,
+        atlas: Any = None,
+    ) -> list[str]:
+        """Queue the pictures of one call that are not saved yet
+        (:meth:`save`) and return every picture's name, in order: a picture
+        whose note says it already is one of the job's (``saved_as``) keeps
+        that name and is not saved a second time."""
+        fresh = [(image, held) for image, held in pictures if _saved_as(held) is None]
+        made = iter(
+            self.save(tool=tool, pictures=fresh, arguments=arguments, call_id=call_id, atlas=atlas)
+        )
+        return [_saved_as(held) or next(made) for _image, held in pictures]
+
     def _registrations(self, note: PictureNote | None) -> dict[str, int] | None:
         """The registration each section of a picture is drawn under: the
         note's ``extra["registrations"]`` (a picture of a registration the
@@ -539,7 +564,7 @@ class ViewStore:
         noted = [(picture, note_for(picture, notes)) for picture in call.pictures]
         placed = any(has_frame(held) for _p, held in noted)
         try:
-            call.names = self.save(
+            call.names = self.save_new(
                 tool=tool,
                 pictures=list(noted),
                 arguments=call.arguments,
