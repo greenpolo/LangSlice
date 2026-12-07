@@ -30,8 +30,7 @@ from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.pictures.sizes import PICTURE_EDGES
-from langslice.core.plugins import ToolError
-from langslice.core.refusal import RefusalCode
+from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.stack.section import Section as SectionRecord
 from langslice.job.settings import frozen as freeze
 from langslice.plugins.caller import Call, Caller
@@ -325,12 +324,12 @@ class FitFrame:
         taking every *stride*-th row and column (``>= 1``).
         """
         if warp not in ("applied", "linear"):
-            raise ToolError(
+            raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 f"warp is 'applied' or 'linear'; got {warp!r}",
             )
         if isinstance(stride, bool) or not isinstance(stride, int) or stride < 1:
-            raise ToolError(
+            raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 f"stride must be a positive integer; got {stride!r}",
             )
@@ -342,7 +341,7 @@ class FitFrame:
         else:
             to_native = np.asarray(matrix, dtype=np.float64)
             if to_native.shape not in ((2, 3), (3, 3)) or not np.isfinite(to_native).all():
-                raise ToolError(
+                raise Refused(
                     RefusalCode.BAD_ARGUMENT,
                     "matrix is the 2x3 map from fit-grid pixels to native atlas pixels",
                 )
@@ -424,7 +423,7 @@ class Grids:
                     self._run.state, self._run.workspace, record, params=list(IDENTITY_PARAMS)
                 )
             except ValueError as exc:
-                raise ToolError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
+                raise Refused(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
         return self._made[key]
 
     def placed(self, record: SectionRecord) -> np.ndarray:
@@ -438,7 +437,7 @@ class Grids:
         try:
             grid = deformation.fit_grid(self._run.state, self._run.workspace, record)
         except ValueError as exc:
-            raise ToolError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
+            raise Refused(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
         return np.asarray(grid.placement.atlas_to_section, dtype=np.float64)
 
 
@@ -616,7 +615,7 @@ class Section:
         workspace = self._at.run.workspace
         known = self.image_names
         if image not in known:
-            raise ToolError(
+            raise Refused(
                 RefusalCode.NOT_FOUND,
                 f"{record.id} has no section image {image!r}; its images: {', '.join(known)}",
             )
@@ -625,7 +624,7 @@ class Section:
             or not isinstance(threshold, (int, float))
             or not np.isfinite(threshold)
         ):
-            raise ToolError(
+            raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 f"threshold must be a finite number; got {threshold!r}",
             )
@@ -637,7 +636,7 @@ class Section:
             pil_image = Image.fromarray(image_plane(workspace, record, image))
         elif isinstance(grid, SectionRaster):
             if grid.id != record.id:
-                raise ToolError(
+                raise Refused(
                     RefusalCode.BAD_ARGUMENT,
                     f"grid belongs to section {grid.id!r}, not {record.id!r}",
                 )
@@ -650,7 +649,7 @@ class Section:
             if pil_image.size != (target_w, target_h):
                 pil_image = pil_image.resize((target_w, target_h), Image.Resampling.BILINEAR)
         else:
-            raise ToolError(
+            raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 f"grid is 'fit', 'working' or a SectionRaster; got {grid!r}",
             )
@@ -663,7 +662,7 @@ class Section:
         """The section's mask *name* (``make_mask`` made it) as a
         :class:`langslice.core.sections.masks.MaskView`: ``weights`` (float
         ``(H, W)`` on the fit grid, 0 to 1), ``kind`` (``em`` / ``fit``),
-        ``params`` and ``left_out``. ``ToolError`` ``NOT_FOUND`` for a name the
+        ``params`` and ``left_out``. ``Refused`` ``NOT_FOUND`` for a name the
         section does not hold, ``STALE_INPUT`` when the section changed since
         the mask was made."""
         from langslice.tools.changing import masks as ops_masks
@@ -671,7 +670,7 @@ class Section:
         record = self._record()
         view = ops_masks.read(self._at.run.job, record, str(name))
         if view.stale:
-            raise ToolError(
+            raise Refused(
                 RefusalCode.STALE_INPUT,
                 ops_masks.stale_mask(self._at.run.job, record.id, str(name)),
             )
@@ -713,10 +712,10 @@ class Section:
         record = self._record()
         workspace = self._at.run.workspace
         if image is not None and images is not None:
-            raise ToolError(RefusalCode.BAD_ARGUMENT, "give image or images, not both")
+            raise Refused(RefusalCode.BAD_ARGUMENT, "give image or images, not both")
         size_args = sum(arg is not None for arg in (level, long_edge, um_per_px))
         if size_args > 1:
-            raise ToolError(
+            raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 "give at most one of level, long_edge and um_per_px",
             )
@@ -729,32 +728,32 @@ class Section:
                 or not np.isfinite(um_per_px)
                 or float(um_per_px) <= 0
             ):
-                raise ToolError(
+                raise Refused(
                     RefusalCode.BAD_ARGUMENT,
                     f"um_per_px must be a positive finite number; got {um_per_px!r}",
                 )
             if pixel_size is None:
-                raise ToolError(
+                raise Refused(
                     RefusalCode.PRECONDITION,
                     f"{record.id} has no pixel_size_um; pass long_edge or level instead",
                 )
             edge = max(1, round(max(file_size) * float(pixel_size) / float(um_per_px)))
         elif long_edge is not None:
             if isinstance(long_edge, bool) or not isinstance(long_edge, int) or long_edge < 1:
-                raise ToolError(
+                raise Refused(
                     RefusalCode.BAD_ARGUMENT,
                     f"long_edge must be a positive integer; got {long_edge!r}",
                 )
             edge = int(long_edge)
         elif level is not None:
             if isinstance(level, bool):
-                raise ToolError(
+                raise Refused(
                     RefusalCode.BAD_ARGUMENT,
                     f"level is a pixel size or one of {', '.join(PICTURE_EDGES)}; got {level!r}",
                 )
             if isinstance(level, int):
                 if level < 1:
-                    raise ToolError(
+                    raise Refused(
                         RefusalCode.BAD_ARGUMENT,
                         f"level must be a positive integer; got {level!r}",
                     )
@@ -764,7 +763,7 @@ class Section:
             elif level in PICTURE_EDGES:
                 edge = PICTURE_EDGES[level][1]
             else:
-                raise ToolError(
+                raise Refused(
                     RefusalCode.BAD_ARGUMENT,
                     f"level is a pixel size or one of {', '.join(PICTURE_EDGES)}; got {level!r}",
                 )
@@ -777,7 +776,7 @@ class Section:
         known = self.image_names
         unknown = [name for name in names if name not in known]
         if unknown:
-            raise ToolError(
+            raise Refused(
                 RefusalCode.NOT_FOUND,
                 f"{record.id} has no section image "
                 f"{', '.join(map(repr, unknown))}; its images: {', '.join(known)}",
@@ -785,7 +784,7 @@ class Section:
         look: Any = None
         if raw:
             if len(names) > 1 or (names and kind_of(workspace, record, names[0]) != "raw"):
-                raise ToolError(
+                raise Refused(
                     RefusalCode.BAD_ARGUMENT,
                     "raw takes no image (the file as it is) or one raw channel name",
                 )
@@ -794,7 +793,7 @@ class Section:
             look = {"image": names[0]}
         elif names:
             if any(kind_of(workspace, record, name) != "raw" for name in names):
-                raise ToolError(
+                raise Refused(
                     RefusalCode.BAD_ARGUMENT,
                     "several images are drawn together only when all are raw channels",
                 )
@@ -802,7 +801,7 @@ class Section:
         try:
             rendered = render_slice(workspace, record, long_edge=edge, look=look)
         except ValueError as exc:
-            raise ToolError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+            raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
         if not oriented:
             rendered = unorient(rendered, int(record.rotation_deg), bool(record.flip))
         return SectionRaster(
@@ -848,7 +847,7 @@ class Section:
         asked for and under the image's own; a name the atlas does not have is
         skipped. *image* adds that section image on the grid: a raw channel,
         ``"preprocessed"`` or another made image (:attr:`image_names`);
-        ``ToolError`` ``NOT_FOUND`` for another. *stain* True is
+        ``Refused`` ``NOT_FOUND`` for another. *stain* True is
         ``image="preprocessed"`` and also fills ``stain``. *channels* adds
         further section images on the grid, by name, the same way."""
         from langslice.core.atlas.brain_size import brain_scale
@@ -912,7 +911,7 @@ class Section:
             from langslice.core.sections.images import read_image
 
             if name not in known:
-                raise ToolError(
+                raise Refused(
                     RefusalCode.NOT_FOUND,
                     f"{record.id} has no section image {name!r}; its images: {', '.join(known)}",
                     images=list(known),
@@ -1054,13 +1053,13 @@ class Section:
         from langslice.plugins.proposal import matrix_proposal, params_proposal
 
         if (matrix is None) == (params is None):
-            raise ToolError(
+            raise Refused(
                 RefusalCode.BAD_ARGUMENT, "give matrix (2x3, fit px to native px) or params (six)"
             )
         record = self._record()
         if params is not None:
             if from_grid != "fit":
-                raise ToolError(
+                raise Refused(
                     RefusalCode.BAD_ARGUMENT,
                     "from_grid applies to matrix, not params",
                 )
@@ -1071,14 +1070,14 @@ class Section:
         if from_grid != "fit":
             if isinstance(from_grid, SectionRaster):
                 if from_grid.id != record.id:
-                    raise ToolError(
+                    raise Refused(
                         RefusalCode.BAD_ARGUMENT,
                         f"from_grid belongs to section {from_grid.id!r}, not {record.id!r}",
                     )
                 given = np.asarray(matrix, dtype=np.float64)
                 if given.shape == (3, 3):
                     if not np.allclose(given[2], [0.0, 0.0, 1.0], atol=1e-9):
-                        raise ToolError(
+                        raise Refused(
                             RefusalCode.BAD_ARGUMENT,
                             "3x3 matrix must be affine with bottom row [0, 0, 1]",
                         )
@@ -1086,19 +1085,19 @@ class Section:
                 elif given.size == 6:
                     m3 = np.vstack([given.reshape(2, 3), [0.0, 0.0, 1.0]])
                 else:
-                    raise ToolError(
+                    raise Refused(
                         RefusalCode.BAD_ARGUMENT,
                         "matrix is the 2x3 or 3x3 map from raster pixels to native atlas pixels",
                     )
                 fit_matrix = (m3 @ from_grid.from_fit)[:2]
             elif from_grid == "oriented":
-                raise ToolError(
+                raise Refused(
                     RefusalCode.BAD_ARGUMENT,
                     "from_grid='oriented' needs a SectionRaster for transform_from "
                     "(a bare matrix has no grid shape); pass from_grid=raster",
                 )
             else:
-                raise ToolError(
+                raise Refused(
                     RefusalCode.BAD_ARGUMENT,
                     f"from_grid is 'fit' or a SectionRaster; got {from_grid!r}",
                 )
@@ -1190,12 +1189,12 @@ class Section:
 
         if isinstance(from_grid, SectionRaster):
             if from_grid.id != record.id:
-                raise ToolError(
+                raise Refused(
                     RefusalCode.BAD_ARGUMENT,
                     f"from_grid belongs to section {from_grid.id!r}, not {record.id!r}",
                 )
         elif from_grid != "oriented":
-            raise ToolError(
+            raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 f"from_grid is 'fit', 'oriented' or a SectionRaster; got {from_grid!r}",
             )
@@ -1206,17 +1205,17 @@ class Section:
             or not np.issubdtype(arr.dtype, np.floating)
             or not np.isfinite(arr).all()
         ):
-            raise ToolError(
+            raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 "native_xy is a finite float (H, W, 2) array of native atlas [x, y] pixels",
             )
         rh, rw = int(arr.shape[0]), int(arr.shape[1])
         if rh < 1 or rw < 1:
-            raise ToolError(RefusalCode.BAD_ARGUMENT, "native_xy must be non-empty")
+            raise Refused(RefusalCode.BAD_ARGUMENT, "native_xy must be non-empty")
         if isinstance(from_grid, SectionRaster):
             expected = (int(from_grid.array.shape[0]), int(from_grid.array.shape[1]))
             if (rh, rw) != expected:
-                raise ToolError(
+                raise Refused(
                     RefusalCode.BAD_ARGUMENT,
                     f"native_xy shape {(rh, rw)} does not match from_grid raster shape {expected}",
                 )
@@ -1328,7 +1327,7 @@ class Section:
 
     def _points(self, function: Callable[..., Any], values: Any, grid: str) -> Any:
         if grid not in GRIDS:
-            raise ToolError(RefusalCode.BAD_ARGUMENT, f"grid is one of {list(GRIDS)}; got {grid!r}")
+            raise Refused(RefusalCode.BAD_ARGUMENT, f"grid is one of {list(GRIDS)}; got {grid!r}")
         self._at.records.fresh()
         return function(self._at.run.job, self._at.run.workspace, self.id, values, frame=grid)
 

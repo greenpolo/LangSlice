@@ -20,7 +20,7 @@ from langslice.engines.deepslice.proposal import (
     ProposalRow,
     in_plane_params,
 )
-from langslice.plugin_api import Proposal, ToolContext, ToolError, WriteResult
+from langslice.plugin_api import Proposal, Refused, ToolContext, WriteResult
 
 TRANSFORM_NOTE = "DeepSlice in-plane fit"
 NO_PIXEL_SIZE = "not written (no pixel size)"
@@ -237,7 +237,7 @@ def _write_transforms(
             proposals.append(
                 context.section(section).transform_from(params=numbers, note=TRANSFORM_NOTE)
             )
-        except ToolError as refusal:
+        except Refused as refusal:
             errors[section] = refusal.code
     if not proposals:
         return replace(written, params=params, transform_errors=errors)

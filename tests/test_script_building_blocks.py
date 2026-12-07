@@ -18,8 +18,7 @@ from PIL import Image
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.pictures.sheet import MAX_TILES
-from langslice.core.plugins import ToolError
-from langslice.core.refusal import RefusalCode
+from langslice.core.refusal import RefusalCode, Refused
 from langslice.plugins.picture import Picture, array_tile
 from langslice.plugins.pictures import NOT_WRITTEN
 from tests.synthetic_job import POSITIONS, synthetic_job
@@ -52,11 +51,11 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         assert atlas.regions("VS").partition_of(labels).tolist() == [
             [0, int(atlas.regions("VS").entries[0].root)]
         ]
-        with pytest.raises(ToolError) as bad_structure:
+        with pytest.raises(Refused) as bad_structure:
             atlas.regions("ctz")
         assert bad_structure.value.code == RefusalCode.NOT_FOUND
         assert "CTX" in str(bad_structure.value)
-        with pytest.raises(ToolError) as no_partition:
+        with pytest.raises(Refused) as no_partition:
             atlas.partition("summary_structures")
         assert no_partition.value.code == RefusalCode.NOT_FOUND
         assert "allen_mouse_25um" in str(no_partition.value)
@@ -74,7 +73,7 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         frame = section.frame()
         points = section.to_atlas_um([[10.0, 10.0]])
         assert points.shape == (1, 3)
-        with pytest.raises(ToolError, match="grid is one of"):
+        with pytest.raises(Refused, match="grid is one of"):
             section.to_atlas_um([[10.0, 10.0]], grid="canvas")
         assert isinstance(frame.plane, AtlasPlanes) and frame.plane.batch_shape == ()
         assert float(frame.plane.position_mm) == frame.position_mm
@@ -90,14 +89,14 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         assert isinstance(regions, RegionSet)
         areas = table.areas_mm2(regions)
         assert areas.shape == (3, 2, 3) and (areas[..., 1] < areas[..., 0]).all()
-        with pytest.raises(ToolError) as unknown:
+        with pytest.raises(Refused) as unknown:
             atlas.regions(["Nope"])
         assert unknown.value.code == RefusalCode.NOT_FOUND
-        with pytest.raises(ToolError) as sided:
+        with pytest.raises(Refused) as sided:
             atlas.regions(["CTX:port"])
         assert sided.value.code == RefusalCode.BAD_ARGUMENT
         for wrong in ({}, {"position_mm": 0.1, "sections": [SECTION]}, {"position_mm": np.nan}):
-            with pytest.raises(ToolError) as refused:
+            with pytest.raises(Refused) as refused:
                 atlas.planes(**wrong)
             assert refused.value.code == RefusalCode.BAD_ARGUMENT
 
@@ -141,7 +140,7 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> No
             height,
             width,
         )
-        with pytest.raises(ToolError, match="2x3"):
+        with pytest.raises(Refused, match="2x3"):
             frame.native_xy(np.eye(2))
 
 
@@ -182,7 +181,7 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         assert np.allclose(where, looked.pictures[0].atlas_um(), equal_nan=True)
         again = pictures.saved(standing.number)
         assert again.path == standing.path and again.image.size == standing.image.size
-        with pytest.raises(ToolError, match="not saved"):
+        with pytest.raises(Refused, match="not saved"):
             section.overlay().atlas_um()
 
         both = pictures.show([alone.image, standing.image])
@@ -212,9 +211,9 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
             )
         )
         assert moved and all(NOT_WRITTEN in item.caption for item in moved)
-        with pytest.raises(ToolError, match="1 to"):
+        with pytest.raises(Refused, match="1 to"):
             pictures.sheet([own] * (MAX_TILES + 1))
-        with pytest.raises(ToolError, match="uint8"):
+        with pytest.raises(Refused, match="uint8"):
             pictures.sheet([np.zeros((2, 2, 2))])
         assert job.status()["rows"] == before
 
@@ -258,9 +257,9 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
 
         strided = frame.native_xy(stride=2)
         assert np.allclose(strided, frame.native_xy()[::2, ::2])
-        with pytest.raises(ToolError):
+        with pytest.raises(Refused):
             frame.native_xy(warp="bogus")
-        with pytest.raises(ToolError):
+        with pytest.raises(Refused):
             frame.native_xy(stride=0)
 
         r_small = section.raster(long_edge=40)
@@ -283,9 +282,9 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
             atol=1e-9,
         )
         assert r_raw.mask_to_section_px(np.ones((4, 5), dtype=np.uint8)).shape == (4, 5)
-        with pytest.raises(ToolError):
+        with pytest.raises(Refused):
             section.raster(long_edge=40, um_per_px=20.0)
-        with pytest.raises(ToolError):
+        with pytest.raises(Refused):
             section.raster(section.channels[0], images=[section.channels[0]])
 
         tm_fit = section.tissue_mask()
@@ -297,10 +296,10 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
         assert tm_raster.dtype == np.bool_ and tm_raster.shape == r_small.array.shape[:2]
         assert tm_soft.dtype == np.float32 and tm_soft.shape == (fit_h, fit_w)
         assert np.array_equal(tm_fit, tm_soft >= 0.5)
-        with pytest.raises(ToolError) as bad_img:
+        with pytest.raises(Refused) as bad_img:
             section.tissue_mask(image="no_such_image")
         assert bad_img.value.code == RefusalCode.NOT_FOUND
-        with pytest.raises(ToolError) as bad_grid:
+        with pytest.raises(Refused) as bad_grid:
             section.tissue_mask(grid="invalid")
         assert bad_grid.value.code == RefusalCode.BAD_ARGUMENT
 
@@ -313,7 +312,7 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
             assert np.allclose(prop.matrix, moved, atol=1e-6)
         prop3 = section.transform_from(moved_3, digest=frame.digest)
         assert np.allclose(prop3.matrix, moved, atol=1e-6)
-        with pytest.raises(ToolError):
+        with pytest.raises(Refused):
             section.transform_from(moved, from_grid="oriented")
 
         expected_xy = frame.native_xy(moved)
@@ -355,9 +354,9 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
             frame_warped.native_xy(warp="applied")[::2, ::2],
         )
         other_raster = job.section("s1.png").raster(long_edge=40)
-        with pytest.raises(ToolError):
+        with pytest.raises(Refused):
             section.transform_from(moved, from_grid=other_raster)
-        with pytest.raises(ToolError):
+        with pytest.raises(Refused):
             section.deformation_from(small_xy, from_grid=other_raster)
-        with pytest.raises(ToolError):
+        with pytest.raises(Refused):
             section.deformation_from(np.zeros((3, 3, 2)), from_grid=r_small)

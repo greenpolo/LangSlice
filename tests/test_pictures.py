@@ -11,8 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from langslice.core.plugins import ToolError
-from langslice.core.refusal import RefusalCode
+from langslice.core.refusal import RefusalCode, Refused
 from langslice.plugins.picture import Picture
 from tests.synthetic_job import POSITIONS, synthetic_job
 
@@ -34,7 +33,7 @@ def test_a_tool_saves_a_picture_at_once_and_returns_it_under_the_same_number() -
         aside = job.pictures.saved(reply["aside"])
         assert "kept aside" in aside.caption and aside.path is not None
         assert aside.path.parent.name.endswith("show_overlays_overlay")
-        with pytest.raises(ToolError) as refused:
+        with pytest.raises(Refused) as refused:
             job.pictures.saved(late.number + 1)
         assert refused.value.code == RefusalCode.NOT_FOUND
         assert job.zoom(picture=early.number, box=[10, 10, 120, 120])["status"] == "ok"

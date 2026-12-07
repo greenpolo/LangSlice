@@ -18,7 +18,7 @@ import cv2
 import numpy as np
 
 from langslice.core.sections.masks import MaskView
-from langslice.plugin_api import FitFrame, RefusalCode, ToolContext, ToolError, ToolsOn
+from langslice.plugin_api import FitFrame, RefusalCode, Refused, ToolContext, ToolsOn
 
 NISSL = "nissl"
 BORROWED_NISSL = "ccfv3augmented_nissl"
@@ -89,7 +89,7 @@ def atlas_plane(frame: FitFrame, asked: str) -> tuple[np.ndarray, str]:
         named = sorted(name for name in planes if "nissl" in name)
         key = next((name for name in (BORROWED_NISSL, *named, "template") if name in planes), None)
     if key is None:
-        raise ToolError(
+        raise Refused(
             RefusalCode.BAD_ARGUMENT,
             f"the atlas has no image {asked!r}; the job statement lists its images",
         )
@@ -129,7 +129,7 @@ def extra_tuple(section_image: str, given: Sequence[str] | None) -> tuple[str, .
     section image itself."""
     names = tuple(dict.fromkeys(given or ()))
     if section_image in names:
-        raise ToolError(
+        raise Refused(
             RefusalCode.BAD_ARGUMENT,
             f"{section_image!r} is the section image; extra_images names the others",
         )
@@ -145,7 +145,7 @@ def extra_channels(frame: FitFrame, inside: np.ndarray) -> list[np.ndarray]:
         held = values[np.asarray(inside, bool)] if np.any(inside) else values.ravel()
         top = float(np.percentile(held, CHANNEL_SCALE.top_percentile))
         if top < CHANNEL_SCALE.min_level:
-            raise ToolError(
+            raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 f"the section image {name!r} holds nothing inside the section's tissue",
             )
@@ -164,7 +164,7 @@ def section_mask(ctx: ToolContext, sid: str, mask: str) -> MaskView | None:
 def refuse_mask(tool: str, mask: str, why: str) -> None:
     """``BAD_ARGUMENT`` for an engine that takes no section mask."""
     if mask != "none":
-        raise ToolError(
+        raise Refused(
             RefusalCode.BAD_ARGUMENT,
             f'{tool} {why}; mask is "none" for it. Engines '
             f"that take a section mask: {MASK_ENGINES}.",

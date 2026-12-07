@@ -30,7 +30,7 @@ facts behind it; nothing is written for
 it. The core, the job and the tools raise it, and each interface turns it into
 its own answer once: the tool reply `{"status": "error", "error": code, ...}`,
 the agent CLI's envelope with its exit code, the MCP text block, the
-library's reply. A plugin raises the same refusal as `ToolError`. `connectors/` contains code installed in another
+library's reply. A plugin raises the same `Refused`. `connectors/` contains code installed in another
 program: the Claude Desktop, Claude Code, Antigravity and Codex setups.
 
 ## One job through every interface

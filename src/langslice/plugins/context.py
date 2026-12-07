@@ -40,7 +40,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from langslice.core.jsonable import to_jsonable
-from langslice.core.plugins import ToolError, ToolResult
+from langslice.core.plugins import ToolResult
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.plugins.atlas import Atlas
 from langslice.plugins.caller import Call, Caller
@@ -54,8 +54,8 @@ if TYPE_CHECKING:
     from langslice.tools.run import Run
 
 
-def _not_for_scripts(what: str) -> ToolError:
-    return ToolError(RefusalCode.TOOL_OFF, what)
+def _not_for_scripts(what: str) -> Refused:
+    return Refused(RefusalCode.TOOL_OFF, what)
 
 
 class ToolContext:
@@ -150,7 +150,7 @@ class ToolContext:
         changed meanwhile is refused). Its :class:`ToolResult` is the work's
         notice: ``reply["notice"]`` (one paragraph) its text, the reply its
         result and the pictures saved and numbered with the job's. A
-        :class:`ToolError` or :class:`Refused` it raises fails the work with
+        :class:`Refused` or :class:`Refused` it raises fails the work with
         its message. The next tool reply carries the notice
         (``background``); ``status`` lists running work; ``submit`` waits
         for it. While it runs, a write to any of *sections*, by any tool, is

@@ -12,8 +12,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from langslice.core.plugins import ToolError
-from langslice.core.refusal import RefusalCode
+from langslice.core.refusal import RefusalCode, Refused
 from langslice.plugins.pictures import NOT_WRITTEN
 from tests.synthetic_job import POSITIONS, synthetic_job
 
@@ -101,7 +100,7 @@ def test_a_candidate_plane_is_drawn_and_read_but_never_written() -> None:
         assert result.written == [FIRST]
         now = job.section(FIRST)
         assert now.position_mm == POSITIONS[FIRST] and now.angles == section.angles
-        with pytest.raises(ToolError, match="s0.png's"):
+        with pytest.raises(Refused, match="s0.png's"):
             job.section(SECOND).overlay(there)
 
 
@@ -126,15 +125,15 @@ def test_the_stacks_angles_are_written_for_every_section_or_not_at_all() -> None
 def test_a_fit_names_its_engine_and_refuses_what_the_engine_does_not_take() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         section = job.section(FIRST)
-        with pytest.raises(ToolError, match="only elastix_affine takes position_mm"):
+        with pytest.raises(Refused, match="only elastix_affine takes position_mm"):
             section.fit("fireants_syn", position_mm=0.12)
-        with pytest.raises(ToolError, match="only fireants_syn takes detail"):
+        with pytest.raises(Refused, match="only fireants_syn takes detail"):
             section.fit("elastix_affine", detail="fine")
-        with pytest.raises(ToolError, match="elastix_affine.*fireants_syn"):
+        with pytest.raises(Refused, match="elastix_affine.*fireants_syn"):
             section.fit("stalign_lddmm")
-        with pytest.raises(ToolError, match="matrix"):
+        with pytest.raises(Refused, match="matrix"):
             section.transform_from()
         assert job.elastix_affine(sections=[FIRST])["status"] == "ok"
         frame = job.section(FIRST).frame()
-        with pytest.raises(ToolError, match="no candidate plane"):
+        with pytest.raises(Refused, match="no candidate plane"):
             section.deformation_from(frame.native_xy()).at(position_mm=0.2)

@@ -35,9 +35,9 @@ from langslice.plugin_api import (
     FitFrame,
     Picture,
     RefusalCode,
+    Refused,
     Section,
     ToolContext,
-    ToolError,
     ToolResult,
 )
 
@@ -55,7 +55,7 @@ def _engine(options: Options, mode: str, matches: int, pairs: list[Pair]) -> eng
     except ENGINE_FAILURES as error:
         missing = [name for name in matching.weights_missing() if name in absent]
         if missing:
-            raise ToolError(
+            raise Refused(
                 RefusalCode.ENGINE_UNAVAILABLE,
                 "SPOmiAlign's matcher weights are not in torch's "
                 "hub cache and could not be downloaded: "
@@ -63,7 +63,7 @@ def _engine(options: Options, mode: str, matches: int, pairs: list[Pair]) -> eng
                 + ". Use another method, or ask the user to install it.",
             ) from error
         first = str(error).strip().splitlines()[:1] or ["no message"]
-        raise ToolError(
+        raise Refused(
             RefusalCode.FIT_FAILED, f"SPOmiAlign did not run: {type(error).__name__}: {first[0]}"
         ) from error
 
@@ -185,18 +185,18 @@ def _refusal(view_of: Section, frame: FitFrame, mode: str) -> dict[str, object] 
     sid = view_of.id
     frozen = [prop for prop in WRITES[mode] if prop in view_of.frozen]
     if frozen:
-        refusal = ToolError(
+        refusal = Refused(
             RefusalCode.FROZEN, f"the section's {' and '.join(frozen)} may not be changed"
         )
         return {"id": sid, **refusal.payload()}
     if frame.placed_atlas_to_section is None:
-        refusal = ToolError(
+        refusal = Refused(
             RefusalCode.PRECONDITION,
             "SPOmiAlign starts from the section's placement: give it a transform first",
         )
         return {"id": sid, **refusal.payload()}
     if mode != engine.WARP and view_of.deformation:
-        refusal = ToolError(
+        refusal = Refused(
             RefusalCode.PRECONDITION,
             "this fit would write a new transform, which clears the "
             'section\'s deformation; fit "warp" to build on it',
@@ -277,20 +277,20 @@ def _call(
 ) -> _Call:
     """Check a call's arguments and gather them."""
     if fit not in FITS:
-        raise ToolError(RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}")
+        raise Refused(RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}")
     if rigid and fit != "transform":
-        raise ToolError(
+        raise Refused(
             RefusalCode.BAD_ARGUMENT,
             "rigid fits the transform alone: SPOmiAlign's warp "
             "follows an affine or the registration the section holds; give fit "
             '"transform" with rigid, or leave rigid false',
         )
     if not sections:
-        raise ToolError(RefusalCode.BAD_ARGUMENT, "name one to twenty sections")
+        raise Refused(RefusalCode.BAD_ARGUMENT, "name one to twenty sections")
     if int(matches) < MIN_MATCHES:
-        raise ToolError(RefusalCode.BAD_ARGUMENT, f"matches is at least {MIN_MATCHES}")
+        raise Refused(RefusalCode.BAD_ARGUMENT, f"matches is at least {MIN_MATCHES}")
     if not float(smoothness_um) > 0:
-        raise ToolError(RefusalCode.BAD_ARGUMENT, "smoothness_um is above 0")
+        raise Refused(RefusalCode.BAD_ARGUMENT, "smoothness_um is above 0")
     settings = {
         "fit": fit,
         "rigid": bool(rigid),
@@ -385,7 +385,7 @@ def _land(
     warps = mode in (engine.WARP, engine.AFFINE_WARP)
     matrix, residual = got.matrix, got.residual
     if got.error or matrix is None or (warps and residual is None):
-        failed = ToolError(RefusalCode.FIT_FAILED, got.error)
+        failed = Refused(RefusalCode.FIT_FAILED, got.error)
         return {**failed.payload(section_id=sid), "files": relative}, None
     what = mode.replace("_", " and ") if mode != engine.WARP else f"warp on {start}"
     note = (

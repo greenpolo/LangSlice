@@ -17,8 +17,7 @@ import numpy as np
 
 from langslice.core.geometry.affine import IDENTITY_PARAMS
 from langslice.core.jsonable import to_jsonable
-from langslice.core.plugins import ToolError
-from langslice.core.refusal import RefusalCode
+from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.stack.affine import (
     Calibration,
     PhysicalAffine,
@@ -142,7 +141,7 @@ class Proposal:
         position: a write ignores the candidate plane
         (``section.placed_at(position_mm)`` proposes a position)."""
         if self.stored.warp is not None:
-            raise ToolError(
+            raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 "a deformation holds on the placement it was made on: it has no candidate plane",
             )
@@ -242,7 +241,7 @@ def position_proposal(reach: Reach, record: SectionRecord, position_mm: float) -
     """*record* placed at *position_mm*, as a proposal."""
     value = float(position_mm)
     if not np.isfinite(value):
-        raise ToolError(RefusalCode.BAD_ARGUMENT, "position_mm must be finite")
+        raise Refused(RefusalCode.BAD_ARGUMENT, "position_mm must be finite")
     return Proposal(id=record.id, digest=digest_now(reach, record), _at=reach, position_mm=value)
 
 
@@ -256,7 +255,7 @@ def placement_matrix(
 ) -> np.ndarray:
     """The six normalized numbers *params* as the 2x3 map from *record*'s
     fit-grid pixels to native atlas pixels, at its plane or at a candidate
-    *position_mm* and *angles* ``(pitch_deg, yaw_deg)``. ``ToolError``
+    *position_mm* and *angles* ``(pitch_deg, yaw_deg)``. ``Refused``
     ``PRECONDITION`` when the section cannot be placed."""
     from langslice.core.fits import deformation
 
@@ -276,7 +275,7 @@ def placement_matrix(
             state, reach.run.workspace, record, params=[float(v) for v in params]
         )
     except ValueError as exc:
-        raise ToolError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
+        raise Refused(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
     placed = np.asarray(grid.placement.atlas_to_section, dtype=np.float64)
     return np.linalg.inv(placed)[:2]
 
@@ -292,13 +291,13 @@ def matrix_proposal(
 ) -> Proposal:
     """The 2x3 map *matrix* (fit-grid pixels to native atlas pixels) as the
     transform LangSlice stores: a refinement of the section's current
-    placement exactly as an Elastix fit is. ``ToolError`` ``BAD_ARGUMENT`` for
+    placement exactly as an Elastix fit is. ``Refused`` ``BAD_ARGUMENT`` for
     a map that is not six finite numbers or is degenerate."""
     grid = reach.grids.of(record)
     given = np.asarray(matrix, dtype=np.float64)
     if given.shape == (3, 3):
         if not np.allclose(given[2], [0.0, 0.0, 1.0], atol=1e-9):
-            raise ToolError(
+            raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 "3x3 matrix must be affine with bottom row [0, 0, 1]",
             )
@@ -306,12 +305,12 @@ def matrix_proposal(
     elif given.size == 6:
         m = np.vstack([given.reshape(2, 3), [0.0, 0.0, 1.0]])
     else:
-        raise ToolError(
+        raise Refused(
             RefusalCode.BAD_ARGUMENT,
             "matrix is the 2x3 or 3x3 map from fit-grid pixels to native atlas pixels",
         )
     if not is_invertible(m):
-        raise ToolError(RefusalCode.BAD_ARGUMENT, "the map is degenerate or not finite")
+        raise Refused(RefusalCode.BAD_ARGUMENT, "the map is degenerate or not finite")
     step = np.asarray(grid.placement.atlas_to_section, dtype=np.float64) @ m
     params = cast("Grid", grid).params_after(IDENTITY_PARAMS, step)
     return params_proposal(reach, record, params, note=note, images=images, digest=digest)
@@ -340,7 +339,7 @@ def params_proposal(
 
     values = [float(v) for v in params]
     if len(values) != 6 or not np.isfinite(values).all():
-        raise ToolError(
+        raise Refused(
             RefusalCode.BAD_ARGUMENT, "a transform is six finite numbers [a, b, tx, c, d, ty]"
         )
     workspace, state = reach.run.workspace, reach.run.state
@@ -357,7 +356,7 @@ def params_proposal(
             record.yaw_deg,
         )
     except ValueError as exc:
-        raise ToolError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
+        raise Refused(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
     in_section = denormalized_affine(values, rendered.size)
     ox, oy = (float(v) for v in geometry.section_offset)
     shift = np.array([[1.0, 0.0, ox], [0.0, 1.0, oy], [0.0, 0.0, 1.0]])
@@ -427,7 +426,7 @@ def map_proposal(
         plain_meta = to_jsonable(dict(meta or {}), strict=True)
         json.dumps(plain_meta)
     except (TypeError, ValueError) as exc:
-        raise ToolError(RefusalCode.BAD_ARGUMENT, f"meta is JSON values: {exc}") from exc
+        raise Refused(RefusalCode.BAD_ARGUMENT, f"meta is JSON values: {exc}") from exc
     text = str(note or "").strip()
     given = to_jsonable(dict(provenance or {}), strict=True)
     fitted_with = to_jsonable(dict(settings or {}), strict=True)

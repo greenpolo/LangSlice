@@ -10,7 +10,6 @@ from typing import Any
 import numpy as np
 
 from langslice.core.failures import ENGINE_FAILURES
-from langslice.core.refusal import Refused
 from langslice.engines import _blocks
 from langslice.engines.emlddmm import engine
 from langslice.engines.emlddmm.files import FileRecord, write_files
@@ -27,8 +26,8 @@ from langslice.engines.emlddmm.stack import Placed, Stack
 from langslice.plugin_api import (
     Proposal,
     RefusalCode,
+    Refused,
     ToolContext,
-    ToolError,
     ToolResult,
     flag_words,
 )
@@ -438,7 +437,7 @@ def start_stack(ctx: ToolContext, call: StackCall) -> ToolResult:
             else {"error": RefusalCode.ENGINE_UNAVAILABLE, "message": str(exc)}
         )
         details = {k: v for k, v in payload.items() if k not in ("status", "error", "message")}
-        raise ToolError(
+        raise Refused(
             str(payload.get("error")), str(payload.get("message") or exc), **details
         ) from exc
     other = [

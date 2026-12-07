@@ -23,8 +23,7 @@ from PIL import Image
 
 from langslice.core.jsonable import to_jsonable
 from langslice.core.pictures.drawn import PictureNote, collecting, note_for, note_of
-from langslice.core.plugins import ToolError
-from langslice.core.refusal import RefusalCode
+from langslice.core.refusal import RefusalCode, Refused
 from langslice.plugins.picture import (
     Picture,
     as_picture,
@@ -138,7 +137,7 @@ def _overlay(
     store = reach.run.job.deformations
     if proposal is not None:
         if proposal.id != record.id:
-            raise ToolError(
+            raise Refused(
                 RefusalCode.BAD_ARGUMENT, f"the proposal is {proposal.id}'s, not {record.id}'s"
             )
         state = copy.deepcopy(state)
@@ -311,11 +310,11 @@ class Pictures:
         zoomed as the pixels it has. A sheet that holds a proposal's picture
         says in its caption that proposals are not written. Nothing is saved
         here: a tool returns the sheet, :meth:`show` saves it at once.
-        ``ToolError`` ``BAD_ARGUMENT`` for no tiles or too many."""
+        ``Refused`` ``BAD_ARGUMENT`` for no tiles or too many."""
         from langslice.core.pictures import sheet as sheets
 
         if not tiles or len(tiles) > sheets.MAX_TILES:
-            raise ToolError(
+            raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 f"a sheet tiles 1 to {sheets.MAX_TILES} pictures; got {len(tiles)}: "
                 "make several sheets",
@@ -354,7 +353,7 @@ class Pictures:
     def saved(self, number: int) -> Picture:
         """The job's saved picture *number* (a number a reply's ``pictures``
         or ``tiled`` lists, or ``status`` names), read from its file.
-        ``ToolError`` ``NOT_FOUND`` for a number the job has no picture of."""
+        ``Refused`` ``NOT_FOUND`` for a number the job has no picture of."""
         self._records.fresh()
         return saved_picture(self._run.job, number)
 

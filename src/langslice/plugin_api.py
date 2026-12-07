@@ -4,7 +4,7 @@ A plugin adds tools to a job's toolbox. It declares each tool with a
 :class:`ToolSpec` (a stub whose signature, and docstring or ``description``,
 are the tool's declaration, a handler, and what the tool reads and writes) and returns them
 from a factory function; the handler gets a :class:`ToolContext` to read the
-job and to write through; a handler refuses a call with :class:`ToolError`
+job and to write through; a handler refuses a call with :class:`Refused`
 and a :class:`RefusalCode` (or a code of its own). Only the names here are
 the API; ``PLUGIN_API_VERSION`` changes when they do incompatibly.
 """
@@ -18,7 +18,7 @@ from langslice.core.plugins import (
     PLUGIN_API_VERSION,
     Layer,
     PluginError,
-    ToolError,
+    Refused,
     ToolResult,
     ToolSpec,
 )
@@ -47,7 +47,7 @@ __all__ = [
     "SectionRaster",
     "Section",
     "ToolContext",
-    "ToolError",
+    "Refused",
     "ToolResult",
     "ToolSpec",
     "ToolsOn",
