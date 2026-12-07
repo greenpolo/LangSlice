@@ -201,6 +201,23 @@ print(job.pictures.show(sheet)[0].path)
 
 The written result is `job.look(...)`.
 
+`section.adjusted(shift_mm=(x, y), rotate_deg=0, scale=1 | (sx, sy), shear=0,
+start="current")` moves the section's in-plane transform by the knobs
+`interactive_transform` takes, in plain units (millimetres of tissue, degrees
+counter-clockwise on screen, scale factors, the slant `decompose_affine`
+reads), about the section's centre, and returns a proposal not written.
+`start` is what the knobs move: `"current"` (the written transform, the
+identity when there is none), `"identity"` (the knobs are the whole
+transform) or an unwritten transform proposal, so adjustments chain before a
+single `job.write`.
+
+`job.pictures.zoom(picture, box=[x0, y0, x1, y1], region="", long_edge=None)`
+draws a box of a picture again at more detail, as the `zoom` tool does, and
+returns it saved and numbered: `box` is in the picture's pixels above its
+caption band, `region` (an acronym, optionally with a side) zooms on that
+region's whole extent on an overlay instead. `picture` is a `Picture` (saved
+first when it is not) or a saved picture's number.
+
 ### A worked example
 
 A multi-resolution B-spline with mutual information (SimpleITK, a core

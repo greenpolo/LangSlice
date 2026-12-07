@@ -1170,6 +1170,75 @@ class Section:
 
         return position_proposal(self._at, self._record(), position_mm)
 
+    def adjusted(
+        self,
+        *,
+        shift_mm: Sequence[float] = (0.0, 0.0),
+        rotate_deg: float = 0.0,
+        scale: float | Sequence[float] = 1.0,
+        shear: float = 0.0,
+        start: str | Proposal = "current",
+        note: str = "",
+    ) -> Proposal:
+        """The section's in-plane transform moved by knobs in plain units, as
+        a proposal not written: the knobs ``interactive_transform`` takes.
+
+        *shift_mm* ``(x, y)`` moves the section right and down in millimetres
+        of tissue, *rotate_deg* turns it counter-clockwise on screen, *scale*
+        is one factor or ``(sx, sy)`` per axis and *shear* the slant
+        ``decompose_affine`` reads (``0.1`` shifts each row by a tenth of its
+        distance below the centre); rotation, scale and shear are about the
+        section's centre. *start* is what they move: ``"current"`` (the
+        written transform, the identity when there is none), ``"identity"``
+        (the knobs are the whole transform) or an unwritten transform
+        proposal, so adjustments chain without writing. ``BAD_ARGUMENT`` for a
+        start that holds no transform, or a deformation."""
+        from langslice.core.geometry.affine import (
+            IDENTITY_PARAMS,
+            denormalized_affine,
+            normalized_affine,
+            physical_affine_matrix,
+        )
+        from langslice.plugins.proposal import Proposal as Made
+
+        record = self._record()
+        if isinstance(start, Made):
+            held = start.transform
+            if start.stored.warp is not None or held is None or held.params is None:
+                raise Refused(
+                    RefusalCode.BAD_ARGUMENT,
+                    "start is a transform proposal; this one holds no transform",
+                )
+            base = [float(v) for v in held.params]
+        elif start == "identity" or (start == "current" and record.transform is None):
+            base = list(IDENTITY_PARAMS)
+        elif start == "current" and record.transform is not None:
+            base = [float(v) for v in record.transform.params]
+        else:
+            raise Refused(
+                RefusalCode.BAD_ARGUMENT,
+                f"start is 'current', 'identity' or a transform proposal; got {start!r}",
+            )
+        scales = (float(scale), float(scale)) if isinstance(scale, (int, float)) else tuple(scale)
+        shift = tuple(float(v) for v in shift_mm)
+        if len(scales) != 2 or len(shift) != 2 or not all(np.isfinite([*scales, *shift])):
+            raise Refused(RefusalCode.BAD_ARGUMENT, "shift_mm and scale are (x, y) numbers")
+        size = self._at.grids.of(record).image.size
+        knobs = physical_affine_matrix(
+            rotation_deg=float(rotate_deg),
+            scale_x=scales[0],
+            scale_y=scales[1],
+            translate_x_mm=shift[0],
+            translate_y_mm=shift[1],
+            size=(int(size[0]), int(size[1])),
+            um_per_px=self.fit_um_per_px,
+            shear=float(shear),
+        )
+        moved = np.vstack([knobs, [0.0, 0.0, 1.0]]) @ np.vstack(
+            [denormalized_affine(base, size), [0.0, 0.0, 1.0]]
+        )
+        return self.transform_from(params=normalized_affine(moved[:2], size), note=note)
+
     def transform_from(
         self,
         matrix: Any = None,
