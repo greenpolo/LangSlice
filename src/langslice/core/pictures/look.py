@@ -51,7 +51,7 @@ from PIL import Image
 
 from langslice.core.atlas.borders import atlas_um_per_px
 from langslice.core.atlas.levels import OVERLAY_DEPTH
-from langslice.core.atlas.regions import region_pairs
+from langslice.core.atlas.regions import Regions
 from langslice.core.fits.affine import calibrate
 from langslice.core.geometry.pixel_frames import Rendered
 from langslice.core.jsonable import JsonObject, to_jsonable
@@ -401,13 +401,13 @@ def _atlas_layers(ws: Workspace, request: LookRequest) -> tuple[str, ...]:
     return tuple(name for name in allowed if name in layers)
 
 
-def _highlighted(ws: Workspace, request: LookRequest) -> tuple[tuple[str, frozenset[int]], ...]:
-    """The request's highlighted regions as the renderers take them,
-    ``(name, ids with descendants)``; :class:`Refused` ``NOT_FOUND``."""
+def _highlighted(ws: Workspace, request: LookRequest) -> Regions | None:
+    """The request's highlighted regions as the renderers take them (None
+    when it names none); :class:`Refused` ``NOT_FOUND``."""
     if not request.highlight:
-        return ()
+        return None
     try:
-        return region_pairs(ws.atlas, list(request.highlight))
+        return Regions.of(ws.atlas, list(request.highlight))
     except ValueError as exc:
         raise Refused(RefusalCode.NOT_FOUND, message=str(exc)) from None
 
@@ -420,7 +420,7 @@ def _options(
     layers: tuple[str, ...],
     long_edge: int,
     zoom_px: tuple[float, ...] = (),
-    regions: tuple[tuple[str, frozenset[int]], ...] = (),
+    regions: Regions | None = None,
 ) -> DisplayOptions:
     images = [name for name in layers if name != "borders"]
     opacity = (
@@ -738,7 +738,7 @@ def _overlay_picture(
         atlas_words += f"; borders {panel.border_word}"
     if options.regions:
         emphasis = "only" if request.region_only else "drawn thick, the other borders faint"
-        atlas_words += f"; regions {', '.join(name for name, _ids in options.regions)} {emphasis}"
+        atlas_words += f"; regions {', '.join(options.regions.names)} {emphasis}"
     read = panel.from_file
     calibration = placed.row.get("calibration") or {}
     uncalibrated = UNCALIBRATED if calibration.get("source") == "uncalibrated" else ""

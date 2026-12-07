@@ -39,7 +39,7 @@ from __future__ import annotations
 
 import threading
 from collections import OrderedDict
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal, cast
 
@@ -70,6 +70,7 @@ from langslice.core.atlas.sampling import (
 from langslice.core.hardware import gpu_turn
 from langslice.core.space import (
     Plane,
+    as_plane,
     atlas_space_context,
     shown_transposed,
     slice_axis_index,
@@ -120,6 +121,56 @@ def build_rotation_matrix(
 def is_tensor(value: Any) -> bool:
     """Whether *value* is a torch tensor, told without importing torch."""
     return type(value).__module__.split(".")[0] == "torch"
+
+
+@dataclass(frozen=True)
+class PlaneCut:
+    """Where one plane cuts an atlas: the geometry of a placement, without
+    the atlas, so it can be stored and compared.
+
+    Attributes
+    ----------
+    plane
+        The slicing plane: ``coronal``, ``sagittal`` or ``horizontal``.
+    position_mm
+        Atlas millimetres along the slicing axis, where the plane crosses the
+        volume's in-plane centre.
+    pitch_deg, yaw_deg
+        The cutting angles, in the module's convention.
+    """
+
+    plane: Plane
+    position_mm: float
+    pitch_deg: float = 0.0
+    yaw_deg: float = 0.0
+
+    def on(self, atlas: Any) -> AtlasPlanes:
+        """This plane through *atlas* (:class:`AtlasPlanes`, one plane)."""
+        return AtlasPlanes.at(atlas, self.plane, self.position_mm, self.pitch_deg, self.yaw_deg)
+
+    @property
+    def angles(self) -> tuple[float, float]:
+        """``(pitch_deg, yaw_deg)``."""
+        return self.pitch_deg, self.yaw_deg
+
+    def to_dict(self) -> dict[str, Any]:
+        """The cut as the four keys a stored placement holds."""
+        return {
+            "position_mm": float(self.position_mm),
+            "plane": self.plane,
+            "pitch_deg": float(self.pitch_deg),
+            "yaw_deg": float(self.yaw_deg),
+        }
+
+    @classmethod
+    def from_dict(cls, value: Mapping[str, Any]) -> PlaneCut:
+        """The cut :meth:`to_dict` wrote; ``ValueError`` for an unknown plane."""
+        return cls(
+            plane=as_plane(str(value["plane"])),
+            position_mm=float(value["position_mm"]),
+            pitch_deg=float(value["pitch_deg"]),
+            yaw_deg=float(value["yaw_deg"]),
+        )
 
 
 @dataclass(frozen=True)
@@ -214,6 +265,15 @@ class AtlasPlanes:
     def batch_shape(self) -> tuple[int, ...]:
         """The shape of the batch of planes: ``()`` for one plane."""
         return tuple(int(n) for n in self.position_mm.shape)
+
+    @property
+    def cuts(self) -> list[PlaneCut]:
+        """Each plane's geometry without the atlas (:class:`PlaneCut`), the
+        batch flattened in order: what a record stores of a placement."""
+        return [
+            PlaneCut(self.plane, position, pitch, yaw)
+            for position, pitch, yaw in self._placements()
+        ]
 
     @property
     def grid_shape(self) -> tuple[int, int]:

@@ -38,7 +38,6 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 import tifffile
 
-from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.sampling import ANNOTATION
 
 if TYPE_CHECKING:
@@ -181,7 +180,7 @@ def frame_record(atlas: Any, note: PictureNote) -> dict[str, Any]:
     if frame is None or panel is None:
         raise ValueError("frame_record needs a placement picture's frame and panel")
     facts = atlas_facts(atlas)
-    plane = AtlasPlanes.at(atlas, frame.plane, frame.position_mm, frame.pitch_deg, frame.yaw_deg)
+    plane = frame.cut.on(atlas)
     to_um = plane.pixel_to_um("row_col") @ picture_to_native(panel)
     params = frame.params
     placement: dict[str, Any] = (
@@ -197,10 +196,10 @@ def frame_record(atlas: Any, note: PictureNote) -> dict[str, Any]:
         "format_version": FRAME_FORMAT_VERSION,
         "atlas": facts,
         "plane": {
-            "name": frame.plane,
-            "position_mm": float(frame.position_mm),
-            "pitch_deg": float(frame.pitch_deg),
-            "yaw_deg": float(frame.yaw_deg),
+            "name": frame.cut.plane,
+            "position_mm": float(frame.cut.position_mm),
+            "pitch_deg": float(frame.cut.pitch_deg),
+            "yaw_deg": float(frame.cut.yaw_deg),
         },
         "picture_size": [int(v) for v in panel.size],
         "content_box": [int(v) for v in panel.content_box],
@@ -304,10 +303,10 @@ def warp_layers(
         "format_version": FRAME_FORMAT_VERSION,
         "atlas": facts,
         "plane": {
-            "name": placement.plane,
-            "position_mm": float(placement.position_mm),
-            "pitch_deg": float(placement.pitch_deg),
-            "yaw_deg": float(placement.yaw_deg),
+            "name": placement.cut.plane,
+            "position_mm": float(placement.cut.position_mm),
+            "pitch_deg": float(placement.cut.pitch_deg),
+            "yaw_deg": float(placement.cut.yaw_deg),
         },
         "picture_size": [width, height],
         "content_box": [0, band, cols, band + rows],

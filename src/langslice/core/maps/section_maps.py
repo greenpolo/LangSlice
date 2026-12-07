@@ -51,13 +51,12 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
-from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.planes import AtlasPlanes, PlaneCut
 from langslice.core.fits.deformable.fields import remap_field
 from langslice.core.fits.frame import linear_placement_matrix
 from langslice.core.geometry.affine import IDENTITY_PARAMS, pixel_center_map
 from langslice.core.sections.reading import prepared_size, working_size
 from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
-from langslice.core.space import Plane
 
 if TYPE_CHECKING:
     from langslice.core.fits.deformable.record import DeformableRecord
@@ -137,10 +136,7 @@ class SectionFrame:
     render_um_per_px: float
     file_um_per_px: float
     calibration_source: str
-    position_mm: float
-    plane: Plane
-    pitch_deg: float
-    yaw_deg: float
+    cut: PlaneCut
     rotation_deg: int
     flip: bool
     file_to_render: np.ndarray
@@ -375,10 +371,7 @@ def _section_frame(state: Stack, workspace: Workspace, record: Section) -> Secti
         render_um_per_px=float(render_um),
         file_um_per_px=float(file_um),
         calibration_source=str(source or ""),
-        position_mm=position,
-        plane=state.plane,
-        pitch_deg=record.pitch_deg,
-        yaw_deg=record.yaw_deg,
+        cut=PlaneCut(state.plane, position, record.pitch_deg, record.yaw_deg),
         rotation_deg=rotation,
         flip=bool(record.flip),
         file_to_render=file_to_render,

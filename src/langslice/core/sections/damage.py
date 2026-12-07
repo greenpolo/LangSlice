@@ -31,8 +31,6 @@ from langslice.core.atlas.regions import (
     Regions,
     has_sides,
     is_shown,
-    region_pairs,
-    restrict,
     sides_for,
     split_side,
 )
@@ -227,7 +225,7 @@ def marked_area(ws: Workspace, state: Stack, record: Section, panel: PanelFrame)
     entries = list(record.damaged_regions)
     if not entries:
         return np.zeros((height, width), dtype=bool)
-    regions = region_pairs(ws.atlas, entries)
+    regions = Regions.of(ws.atlas, entries)
     native = _native_marks(
         ws,
         panel,
@@ -273,7 +271,7 @@ def _hatched(image: Image.Image, mask: np.ndarray) -> Image.Image:
 def _native_marks(
     ws: Workspace,
     panel: PanelFrame,
-    regions: Sequence[tuple[str, frozenset[int]]],
+    regions: Regions,
     position_mm: float,
     plane: Plane,
     pitch_deg: float,
@@ -284,15 +282,11 @@ def _native_marks(
     for the highlighted outlines."""
     annotation = np.asarray(panel.geometry.annotation)
     linear = np.asarray(panel.section_matrix, dtype=np.float64)[:2, :2]
-    sides = sides_for(
-        [name for name, _ids in regions],
+    sides = regions.sides_on(
         AtlasPlanes.at(ws.atlas, plane, position_mm, pitch_deg, yaw_deg),
         np.linalg.inv(linear) * panel.geometry.atlas_scale,
     )
-    native = np.zeros(annotation.shape[:2], dtype=bool)
-    for name, ids in regions:
-        native |= restrict(np.isin(annotation, list(ids)), split_side(name)[1], sides)
-    return native
+    return regions.mask(annotation, sides)
 
 
 def beside(left: Image.Image, right: Image.Image) -> Image.Image:
@@ -349,7 +343,7 @@ def damage_picture(
     entries = list(record.damaged_regions)
     if not entries:
         raise Refused(RefusalCode.PRECONDITION, "The section has no marked regions.")
-    regions = region_pairs(ws.atlas, entries)
+    regions = Regions.of(ws.atlas, entries)
     base = (
         default_options("overlay")
         if long_edge is None

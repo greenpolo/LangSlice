@@ -25,7 +25,7 @@ from langslice.core.atlas.load import (
     voxel_plane,
     voxel_plane_index,
 )
-from langslice.core.atlas.planes import AtlasPlanes, plane_axes
+from langslice.core.atlas.planes import AtlasPlanes, PlaneCut, plane_axes
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.fits.deformable.geometry import Placement
 from langslice.core.pictures.atlas_plane import atlas_section, brain_mask, template_picture
@@ -75,10 +75,7 @@ def placement_at(position_mm: float, plane: Plane) -> Placement:
     """A flat placement of the atlas plane at *position_mm* on itself."""
     return Placement(
         atlas_name=ATLAS.atlas_name,
-        position_mm=position_mm,
-        plane=plane,
-        pitch_deg=0.0,
-        yaw_deg=0.0,
+        cut=PlaneCut(plane, position_mm),
         atlas_to_section=np.eye(3),
         section_mm_per_px=0.05,
     )
