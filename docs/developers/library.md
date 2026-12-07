@@ -309,6 +309,24 @@ the planes the sections are placed on now. They are `AtlasPlanes`
   `planes.sample("annotation", xy=f.native_xy(M))` is the atlas on the
   section's grid at any candidate plane.
 
+`langslice.similarity` holds three measures to rank such candidates with,
+each over the trailing sample axes (`sample_dims=2` for images, 1 for a list
+of points), batched over the leading ones, with a `mask`, on numpy arrays or
+torch tensors (a tensor in gives a tensor out, with gradients):
+
+- `mutual_information(a, b, mask=None, bins=32)`, in nats: two images of
+  different contrast, each spread over its own range.
+- `correlation_ratio(values, groups, mask=None)`, 0 to 1: the share of the
+  brightness variance the groups explain; `groups` is integer labels or the
+  `(..., R, rows, columns)` occupancy `planes.sample(regions)` gives.
+- `overlap(a, b, mask=None)`: the Dice overlap of two masks or occupancies.
+
+They are measures only: what to combine, over which candidates and how to
+search is the script's. A score may rank candidates to look at and never
+chooses a fit: the picture decides. These scores often fail on histology
+against an MRI-like template (on rat 902, mutual information chose planes
+0.3 to 1 mm off when judged against the authors').
+
 `job.atlas.regions(["CTX:left", "HF"])` resolves region entries (acronyms or
 ids, descendants included, optionally one hemisphere of the animal) into
 `Regions`: `regions.entries[i].ids`, `regions.mask(labels)` and
