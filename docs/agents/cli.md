@@ -27,7 +27,7 @@ as JSON. `langslice job FOLDER schema init` lists the initialization flags.
 | Command | What it does |
 |---|---|
 | `init` | Create the job for a folder of section images, or continue the one there |
-| `launch --role register\|register-scripting` | The message that launches a registration agent |
+| `launch [--role register\|register-scripting]` | The message that launches a registration agent, and which agent |
 | `status` | The job's sections, their positions, transforms and deformations, and whether it is submitted |
 | `export_maps` | Write the job's maps (and `cells_ccf.csv` when the job has cell maps), the QuickNII and VisuAlign files and their PNGs, from its present state |
 | `runs [ID]`, `wait [ID]` | A long call's background run |
@@ -37,9 +37,11 @@ as JSON. `langslice job FOLDER schema init` lists the initialization flags.
 ## Launch prompts
 
 A registering agent's instructions are never in a command's output it reads
-itself: they are the message that launched it. `langslice job FOLDER launch
---role register|register-scripting` prints that message as `result.prompt`
-and saves the exact text in `logs/launches/<six-digit number>_<role>.md`; the
+itself: they are the message that launched it. `langslice job FOLDER launch`
+prints that message as `result.prompt` and the agent it is for as
+`result.role`: `register-scripting` for a job in code mode (`agent_mode`, the
+default), `register` for one in tool mode, which refuses `--role
+register-scripting`. It saves the exact text in `logs/launches/<six-digit number>_<role>.md`; the
 main session passes it unchanged as the registration subagent's whole prompt.
 `register` (the agent with the MCP tools alone) gets one line naming the job
 folder and `start_job`, then the job statement worded for MCP.
@@ -208,6 +210,6 @@ connector:
 
 | Role | Tools |
 |---|---|
-| `register` | LangSlice's MCP tools only, no shell. The Claude Code and Antigravity plugins ship the MCP server; for Codex the plugin's `setup` skill writes it into Codex's `config.toml` with `[features] mcp_tool_list_changed = true`, so the job's tools appear after `start_job`. The server holds one job at a time: one `register` per session |
+| `register` | LangSlice's MCP tools only, no shell (in code mode, those include the `python` tools, [settings](../reference/settings.md#agent-mode)). The Claude Code and Antigravity plugins ship the MCP server; for Codex the plugin's `setup` skill writes it into Codex's `config.toml` with `[features] mcp_tool_list_changed = true`, so the job's tools appear after `start_job`. The server holds one job at a time: one `register` per session |
 | `register-scripting` (`register_scripting` in Codex) | LangSlice's MCP tools, and a shell and file tools for scripts of its own with the [Python library](../developers/library.md), run with the job's own Python |
 

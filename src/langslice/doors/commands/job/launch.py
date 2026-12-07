@@ -1,4 +1,4 @@
-"""``langslice job FOLDER launch --role register|register-scripting``: the launch prompt.
+"""``langslice job FOLDER launch [--role register|register-scripting]``: the launch prompt.
 
 A registering agent's job is the message that launched it. The main session
 (the user's app) runs this command and passes ``result.prompt`` unchanged as
@@ -41,6 +41,7 @@ from langslice.tools.descriptions.door_text import (
 )
 
 ROLES = ("register", "register-scripting")
+MODE_ROLES = {"code": "register-scripting", "tools": "register"}
 
 _NUMBERED = re.compile(r"^(\d{6})_")
 

@@ -890,28 +890,35 @@ def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
             result=result,
             artifacts=artifacts,
             warnings=list((imported or {}).get("warnings") or []),
-            next=[
-                f"langslice job {layout.folder} launch --role register",
-                f"langslice job {layout.folder} launch --role register-scripting",
-            ],
+            next=[f"langslice job {layout.folder} launch"],
         )
     finally:
         opened.close()
 
 
 def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
-    """``launch --role register|register-scripting``: the exact prompt that
+    """``launch [--role register|register-scripting]``: the exact prompt that
     launches a registration subagent, saved in ``logs/launches/``
-    (:mod:`langslice.doors.commands.job.launch`)."""
+    (:mod:`langslice.doors.commands.job.launch`). Without ``--role``, the job's
+    agent mode's subagent; a job in tool mode refuses the scripting one."""
     from langslice.doors.commands.job import launch as launches
-    from langslice.doors.jobs import NoJob, find
+    from langslice.doors.jobs import NoJob, find, read_spec
     from langslice.job.folder.layout import JobLayout
 
-    role = flag_parser("launch").parse_args(rest).role
+    asked = flag_parser("launch").parse_args(rest).role
     try:
         layout = JobLayout(find(folder))
     except NoJob as exc:
         return Envelope.failure(RefusalCode.NOT_FOUND, str(exc))
+    mode = read_spec(layout.folder).agent_mode
+    role = asked or launches.MODE_ROLES[mode]
+    if mode == "tools" and role == "register-scripting":
+        return Envelope.failure(
+            RefusalCode.BAD_ARGUMENT,
+            "This job is in tool mode (agent_mode tools): launch the register subagent, or "
+            "make the job again with --agent-mode code for a scripting one.",
+            exit=EXIT_REFUSED,
+        )
     try:
         if role == "register":
             prompt = launches.mcp_prompt(layout.folder, atlas_loader)

@@ -62,3 +62,9 @@ def synthetic_job(stand_in: Any = None, **kwargs: Any) -> Iterator[Any]:
             folder, pixel_size_um=PIXEL_SIZE_UM, preprocess="none", **kwargs
         ) as job:
             yield job
+
+
+def synthetic_atlas(_name: str) -> SyntheticAtlas:
+    """The synthetic atlas for any atlas name: the loader a kernel's child process
+    imports by reference (``tests.synthetic_job:synthetic_atlas``)."""
+    return SyntheticAtlas()

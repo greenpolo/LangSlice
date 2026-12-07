@@ -44,7 +44,10 @@ message leaves a real choice open, and use what they mention:
   channel's name, what it marks, and its tables or label masks; `langslice job
   FOLDER schema init` gives the form).
 - Notes about the brain (a tear, a damaged section): `--notes`.
-- Which subagent (step 3).
+- How the agent works: code mode, the default (LangSlice's tools and scripts
+  of its own), or tool mode, LangSlice's tools alone (`--agent-mode tools`),
+  for a user who wants no code run or a fixed set of steps. The mode decides
+  the subagent (step 3).
 
 `init` takes the job flags `langslice job FOLDER schema init` lists (each with its
 help, default and choices), among them `--notes TEXT` (the user's notes,
@@ -68,16 +71,15 @@ before starting over.
 
 ## 3. Launch exactly one registration subagent
 
-Pick the agent the user allows:
+Launch the subagent that `launch` names (`result.role`), the one the job's agent mode allows:
 
 | Subagent | Can do | Use when |
 | --- | --- | --- |
-| `register` | LangSlice's MCP tools only, no shell; the pictures come in the tool replies | the user asked for LangSlice's tools only, with no scripts |
-| `register_scripting` | the same MCP tools, plus the shell for scripts of its own with the LangSlice Python library in the job folder (a starting transform it computes, an image it cleans, a method no tool has) | default |
+| `register` | LangSlice's MCP tools only, no shell; the pictures come in the tool replies | the job is in tool mode (`init --agent-mode tools`): `launch` gives `role` `register` |
+| `register_scripting` | the same MCP tools, plus the shell for scripts of its own with the LangSlice Python library in the job folder (a starting transform it computes, an image it cleans, a method no tool has) | the job is in code mode, the default: `launch` gives `role` `register-scripting` |
 
 Ask Codex to spawn that custom agent by name. Make its request
-with `langslice job FOLDER launch --role register-scripting` (or `--role
-register` for `register`) and pass `result.prompt` as the
+with `langslice job FOLDER launch` and pass `result.prompt` as the
 request, unchanged, at its start. After it, on a run that follows up the user's
 requests, add your own brief of what to change. Notes about the brain itself
 belong in `init --notes` (the prompt holds them). Run `launch` again for each

@@ -106,10 +106,10 @@ COMMAND_ONLY: tuple[Flag, ...] = (
         flag="--role",
         dest="role",
         group="launch",
-        required=True,
         metavar="ROLE",
         help="The subagent the prompt launches: register (MCP tools) or "
-        "register-scripting (and scripts)",
+        "register-scripting (and scripts). Default: the job's agent mode's, "
+        "register-scripting in code mode and register in tool mode",
     ),
     Flag(
         flag="--timeout",

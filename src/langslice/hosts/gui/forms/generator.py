@@ -22,9 +22,8 @@ page what the choices are, so nothing in the form is written by hand twice:
   it writes is the one ``init`` reads;
 - the programs the person may use the results in (``INTEGRATIONS``), which
   the message names for the main agent only, never in the command;
-- how the registration agent works (``AGENT_WAYS``): with scripts of its own
-  beside LangSlice's tools, the default, or with the tools alone; the message
-  tells the main agent, whose ``register-brain`` skill picks the subagent;
+- how the registration agent works (``AGENT_WAYS``), the job's ``agent_mode``:
+  code, the default, or tools;
 - a job's own settings, to start the form from: a job prepared in ABBA, or
   any job folder with a ``job.json``.
 
@@ -95,31 +94,23 @@ INTEGRATIONS: tuple[Integration, ...] = (
 
 @dataclass(frozen=True)
 class AgentWay:
-    """A way the registration agent may work, as the form offers it.
-
-    ``words`` is the sentence the message gives the main agent, whose
-    ``register-brain`` skill launches the matching subagent.
-    """
+    """A way the registration agent may work, as the form offers it: *name* is
+    the job's ``agent_mode``, which ``init`` records and ``launch`` reads to
+    pick the subagent."""
 
     name: str
     label: str
     about: str
-    words: str
 
 
 AGENT_WAYS: tuple[AgentWay, ...] = (
     AgentWay(
-        name="scripting",
+        name="code",
         label="Code mode (scripting, recommended)",
         about=(
             "The agent uses LangSlice's tools and also writes and runs its own Python with "
-            "LangSlice's library: its own "
-            "searches over many sections and starting points, run on LangSlice's engines. "
-            "Needs an agent app that gives it a shell."
-        ),
-        words=(
-            "Let the registration agent write and run its own scripts with LangSlice's "
-            "library, beside its tools."
+            "LangSlice's library: its own searches over many sections and starting points, "
+            "run on LangSlice's engines."
         ),
     ),
     AgentWay(
@@ -127,9 +118,9 @@ AGENT_WAYS: tuple[AgentWay, ...] = (
         label="Tool mode",
         about=(
             "The agent calls LangSlice's tools one at a time and runs no code of its own: for "
-            "an agent app without a shell, or when no code may run on this computer."
+            "experiments that need a fixed set of steps, or when no code may run on this "
+            "computer."
         ),
-        words="Keep the registration agent to LangSlice's tools, with no scripts of its own.",
     ),
 )
 DEFAULT_AGENT_WAY = AGENT_WAYS[0].name
@@ -271,6 +262,7 @@ class Prefill:
     frozen: dict[str, list[str]]
     abba: AbbaBlock | None
     cells: list[dict[str, str]]
+    agent: str
 
 
 @dataclass(frozen=True)
@@ -339,6 +331,7 @@ def prefill(folder: Path) -> Prefill | None:
         frozen=frozen,
         abba=abba,
         cells=cell_rows(cell_channels(spec.inputs.get("cells"))),
+        agent=spec.agent_mode,
     )
 
 

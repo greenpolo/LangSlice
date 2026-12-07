@@ -44,7 +44,10 @@ message leaves a real choice open, and use what they mention:
   channel's name, what it marks, and its tables or label masks; `langslice job
   FOLDER schema init` gives the form).
 - Notes about the brain (a tear, a damaged section): `--notes`.
-- Which subagent (step 3).
+- How the agent works: code mode, the default (LangSlice's tools and scripts
+  of its own), or tool mode, LangSlice's tools alone (`--agent-mode tools`),
+  for a user who wants no code run or a fixed set of steps. The mode decides
+  the subagent (step 3).
 
 `init` takes the job flags `langslice job FOLDER schema init` lists (each with its
 help, default and choices), among them `--notes TEXT` (the user's notes,
@@ -68,16 +71,15 @@ before starting over.
 
 ## 3. Launch exactly one registration subagent
 
-Pick the agent the user allows:
+Launch the subagent that `launch` names (`result.role`), the one the job's agent mode allows:
 
 | Subagent | Can do | Use when |
 | --- | --- | --- |
-| `register` | the LangSlice MCP tools (`call_mcp_tool` on the plugin's `langslice_mcp` server) and view_file, which opens the pictures Antigravity saves from their replies: no shell, no file writes | the user asked for LangSlice's tools only, with no scripts |
-| `register-scripting` | the same MCP tools, plus run_command, write_to_file, replace_file_content and the web for scripts of its own with the LangSlice Python library (a starting transform it computes, an image it cleans, a method no tool has), and packages installed in the job's own environment | default |
+| `register` | the LangSlice MCP tools (`call_mcp_tool` on the plugin's `langslice_mcp` server) and view_file, which opens the pictures Antigravity saves from their replies: no shell, no file writes | the job is in tool mode (`init --agent-mode tools`): `launch` gives `role` `register` |
+| `register-scripting` | the same MCP tools, plus run_command, write_to_file, replace_file_content and the web for scripts of its own with the LangSlice Python library (a starting transform it computes, an image it cleans, a method no tool has), and packages installed in the job's own environment | the job is in code mode, the default: `launch` gives `role` `register-scripting` |
 
 Use `invoke_subagent` with `TypeName` set to that agent's name and
-`Workspace` set to `inherit`. Make its prompt with `langslice job FOLDER launch --role register-scripting` (or `--role
-register` for `register`) and pass `result.prompt` as the
+`Workspace` set to `inherit`. Make its prompt with `langslice job FOLDER launch` and pass `result.prompt` as the
 prompt, unchanged, at its start. After it, on a run that follows up the user's
 requests, add your own brief of what to change. Notes about the brain itself
 belong in `init --notes` (the prompt holds them). Run `launch` again for each
@@ -88,8 +90,7 @@ subagent's: it sets the job up and checks it (`init`, `launch`, `status`,
 
 The model is the user's choice: the agents inherit this session's. Without a
 chat, either agent runs headless, started in the job folder:
-`agy -p "<result.prompt of launch --role register-scripting>" --agent register-scripting --model MODEL --effort LEVEL --output-format stream-json`
-(or `--agent register` with `--role register`).
+`agy -p "<result.prompt of launch>" --agent <result.role> --model MODEL --effort LEVEL --output-format stream-json`.
 
 When the session ends, the plugin copies its transcript into
 `FOLDER/trace/`.

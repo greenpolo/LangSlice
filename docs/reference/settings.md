@@ -53,6 +53,7 @@ and discards its work.
 | [`transform.*`](#transform-settings) | | Hemisphere cue, cutting angles, sections per call, notes |
 | [`nonlinear.*`](#nonlinear-settings) | | Required deformation, notes |
 | [`facts`](#facts) | none | Free-text facts for the agent |
+| [`agent_mode`](#agent-mode) | `code` | Whether the agent may run Python of its own |
 | [`image_resolution`, `preprocess`, `force_view`](#pictures) | `auto`, `auto`, off | The pictures the agent is shown, and the image the fits read |
 | [`model`, `reasoning`, `debrief`](#built-in-agent) | | The built-in agent only |
 | [`image_folder`, `job_dir`, `out`, `resume`](#folders) | | Where things are |
@@ -357,6 +358,22 @@ mark, a mirrored section can be told only from an oblique cutting angle.
 Leave `require_deformation` off unless every section must leave with a
 deformation; off, the agent gives one where it improves on the linear
 placement.
+
+## Agent mode
+
+### `agent_mode`
+
+Default `code`. Flag `--agent-mode code|tools`; library `agent_mode=`.
+
+`code`: the agent has LangSlice's tools and may also run Python of its own on
+the job. Over MCP it gets three more tools, `python`, `python_wait` and
+`python_restart`, which run code in a kernel of its own (a child process
+started with the job's Python, `env/`), with `job` already open; the code's
+output, its last line's value and the pictures it drew come back in the reply.
+A scripting agent with a shell runs scripts with the same library. `tools`:
+LangSlice's tools alone, with no `python` tools; `disabled` and `enabled`
+switch tools in both modes, and in `code` mode they do not limit code the
+agent writes for itself.
 
 ## Pictures
 
