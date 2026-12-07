@@ -18,12 +18,15 @@ Where everything is:
   methods: ``wait``, ``close``, ``section_maps``, ``export_stack``,
   ``export_abba``, ``export_dmc_brainmap``.
 - ``help(job.context)``: a method of your own written into the job (your own
-  affine, warp field or section image, a preview that writes nothing), in six
+  affine, warp field or section image, a picture of a proposal that writes
+  nothing), in six
   parts, each with its own ``help``: ``reads`` (sections, atlas, images,
-  masks), ``frames`` (fit grid, atlas planes, points to atlas micrometres),
+  masks), ``frames`` (fit grid, atlas planes and regions, points to atlas
+  micrometres),
   ``proposals`` (a transform or deformation as LangSlice stores it),
   ``fits`` (FireANTs, elastix, an outside engine's ITK files), ``writes``
-  and ``pictures``.
+  and ``pictures`` (a proposal drawn, several pictures on one sheet, a
+  picture saved).
 - :func:`open_job`, :func:`create_job` (:mod:`langslice.doors.library.handle`):
   open a job, or make one from a folder of sections.
 - :func:`coordinate_map` (:mod:`langslice.core.pictures.layers`): a saved

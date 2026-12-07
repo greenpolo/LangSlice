@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import replace
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -434,7 +435,17 @@ class Fits:
                 "angles": list(record.angles if angles is None else angles),
             },
         }
-        return replace(proposal, record=stored)
+        return replace(
+            proposal,
+            record=stored,
+            to_native=partial(
+                self._proposals.matrix_for,
+                record.id,
+                proposal.params,
+                position_mm=position_mm,
+                angles=angles,
+            ),
+        )
 
     def read_registration(
         self,

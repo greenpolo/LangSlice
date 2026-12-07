@@ -84,7 +84,7 @@ class ToolContext:
         self.proposals = Proposals(run, self._call, self._records, grids)
         self.fits = Fits(run, self._records, grids, self.frames, self.proposals)
         self.writes = Writes(run, self._call, self._records, self.proposals)
-        self.pictures = Pictures(run, self._records, self.proposals)
+        self.pictures = Pictures(run, self._call, self._records, self.proposals)
 
     @property
     def call(self) -> str:

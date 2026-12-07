@@ -362,9 +362,9 @@ how the record's grid was resized (`grid_size`) and cropped (`box`) to the
 picture; `coordinate_map` resamples the record so and applies its field.
 A picture an earlier LangSlice saved with a `residual.tif` beside it
 (float32, `(2, rows, cols)`, `(d_row, d_col)` in picture pixels), which its
-frame's `residual` names, is read from that file. A script's preview of a proposal not written
-(`preview_overlay`, `preview_positioning`) is tool `script`
-(`<number>_script_overlay`, `<number>_script_positioning`), its caption
+frame's `residual` names, is read from that file. A picture a script saves (`pictures.show`) is tool
+`script` (`<number>_script_overlay`, `<number>_script_positioning`,
+`<number>_script_sheet`); one of a proposal not written has its caption
 saying `NOT written`, its recipe a `transport_snapshot` (a zoom crops the
 saved picture); a linear proposal's overlay keeps its layers and frame, a
 deformation proposal's has none.

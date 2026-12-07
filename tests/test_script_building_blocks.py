@@ -1,0 +1,159 @@
+"""The building blocks a script composes its own method from.
+
+A script reaches atlas planes and regions through ``job.context.frames``,
+puts the atlas on a section's grid at any candidate plane, reads a proposal
+as a pixel map, and looks at candidates on one sheet. These tests hold that
+the pieces agree with each other and with the job's own tools, and that a
+script's pictures are saved as ``look`` saves its own.
+"""
+
+from __future__ import annotations
+
+import json
+
+import numpy as np
+import pytest
+from PIL import Image
+
+from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.regions import Regions
+from langslice.core.pictures.sheet import MAX_TILES
+from langslice.core.plugins import ToolError
+from langslice.core.refusal import RefusalCode
+from langslice.plugins.pictures import NOT_WRITTEN, SavedPicture, array_tile
+from tests.synthetic_job import POSITIONS, synthetic_job
+
+SECTION = "s0.png"
+
+
+def test_a_script_reaches_planes_and_regions_through_its_frames() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        frames = job.context.frames
+        frame = frames.fit_frame(SECTION)
+        assert isinstance(frame.plane, AtlasPlanes) and frame.plane.batch_shape == ()
+        assert float(frame.plane.position_mm) == frame.position_mm
+        assert np.array_equal(frame.plane.sample("annotation"), frame.atlas["annotation"])
+        assert np.array_equal(frame.plane.sample("template"), frame.atlas["template"])
+        held = frames.planes(sections=list(POSITIONS))
+        assert held.batch_shape == (3,)
+        assert np.allclose(held.position_mm, list(POSITIONS.values()))
+        assert np.array_equal(held[0].sample("annotation"), frame.atlas["annotation"])
+        depths = np.array([0.1, 0.15, 0.2])
+        table = frames.planes(depths[:, None], pitch_deg=np.array([0.0, 3.0])[None, :])
+        regions = frames.regions(["CTX", "CTX:left", "STR"])
+        assert isinstance(regions, Regions)
+        areas = table.areas_mm2(regions)
+        assert areas.shape == (3, 2, 3) and (areas[..., 1] < areas[..., 0]).all()
+        with pytest.raises(ToolError) as unknown:
+            frames.regions(["Nope"])
+        assert unknown.value.code == RefusalCode.NOT_FOUND
+        with pytest.raises(ToolError) as sided:
+            frames.regions(["CTX:port"])
+        assert sided.value.code == RefusalCode.BAD_ARGUMENT
+        for wrong in ({}, {"position_mm": 0.1, "sections": [SECTION]}, {"position_mm": np.nan}):
+            with pytest.raises(ToolError) as refused:
+                frames.planes(**wrong)
+            assert refused.value.code == RefusalCode.BAD_ARGUMENT
+
+
+def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        context = job.context
+        frame = context.frames.fit_frame(SECTION)
+        height, width = frame.image.shape[:2]
+        stored = np.linalg.inv(frame.placed_atlas_to_section)
+        here = frame.native_xy()
+        assert here.shape == (height, width, 2)
+        corner = stored @ np.array([width - 1.0, height - 1.0, 1.0])
+        assert np.allclose(here[-1, -1], corner[:2])
+        moved = stored[:2].copy()
+        moved[0, 2] += 3.0
+        proposal = context.proposals.transform_from_matrix(SECTION, moved, note="shifted")
+        assert np.allclose(proposal.matrix, moved, atol=1e-6)
+        assert np.allclose(frame.native_xy(proposal.matrix), here + [3.0, 0.0], atol=1e-6)
+        assert np.allclose(context.proposals.matrix_for(SECTION, proposal.params), proposal.matrix)
+        on_section = frame.plane.sample("annotation", xy=here)
+        assert on_section.shape == (height, width)
+        inside = frame.atlas["annotation"] > 0
+        assert (
+            abs(
+                int((on_section > 0).sum())
+                - int(inside.sum()) * abs(np.linalg.det(frame.placed_atlas_to_section[:2, :2]))
+            )
+            < 0.05 * (on_section > 0).sum()
+        )
+        candidate = POSITIONS[SECTION] + 0.05
+        elsewhere = context.fits.fit_elastix(SECTION, position_mm=candidate)
+        assert elsewhere.matrix.shape == (2, 3) and np.isfinite(elsewhere.matrix).all()
+        plane = context.frames.planes(candidate)
+        assert plane.sample("template", xy=frame.native_xy(elsewhere.matrix)).shape == (
+            height,
+            width,
+        )
+        with pytest.raises(ToolError, match="2x3"):
+            frame.native_xy(np.eye(2))
+
+
+def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        pictures = job.context.pictures
+        before = job.status()["rows"]
+        candidates = [POSITIONS[SECTION] + step for step in (0.0, 0.05)]
+        tiles = [
+            pictures.overlay_picture(SECTION, proposal={"position_mm": mm}) for mm in candidates
+        ]
+        sheet = pictures.sheet(tiles, labels=[f"{mm:.2f} mm" for mm in candidates], title="depths")
+        assert sheet.width >= max(tile.width for tile in tiles) * 0.5
+        saved = pictures.show(sheet)
+        assert len(saved) == 1 and isinstance(saved[0], SavedPicture)
+        assert saved[0].path.is_file() and saved[0].number > 0
+        assert NOT_WRITTEN in saved[0].caption and "0.15 mm" in saved[0].caption
+        view = json.loads((saved[0].path.parent / "view.json").read_text(encoding="utf-8"))
+        assert view["tool"] == "script" and view["sections"] == [SECTION]
+        assert view["extra"] == {"registrations": {}}
+        cropped = job.zoom(picture=saved[0].number, box=[10, 10, 120, 120])
+        assert cropped["status"] == "ok", cropped
+
+        alone = pictures.show(pictures.overlay_picture(SECTION, proposal={"position_mm": 0.12}))[0]
+        assert NOT_WRITTEN in alone.caption
+        folder = alone.path.parent
+        assert {"labels.tif", "borders.png", "view.json"} <= {p.name for p in folder.iterdir()}
+        standing = pictures.show(pictures.overlay_picture(SECTION))[0]
+        assert NOT_WRITTEN not in standing.caption
+        looked = job.look(mode="overlay", sections=[SECTION])
+        assert standing.image.size == looked.images[0].size
+
+        both = pictures.show([alone.image, standing.image])
+        assert len(both) == 2 and both[1].number == both[0].number + 1
+        of_saved = pictures.sheet([alone, standing], labels=["proposed", "as it stands"])
+        tiled = pictures.show(of_saved)[0]
+        recipe = json.loads((tiled.path.parent / "view.json").read_text(encoding="utf-8"))["recipe"]
+        assert [tile["picture"] for tile in recipe["tiles"]] == [alone.number, standing.number]
+        assert job.zoom(picture=tiled.number, box=[10, 30, 100, 120])["status"] == "ok"
+
+        own = np.zeros((40, 60), dtype=np.float32)
+        own[10:30, 20:40] = 7.0
+        mine = pictures.show(
+            pictures.sheet([own, own > 0, Image.new("RGB", (60, 40), "red")], labels=["a", "b"]),
+            caption="three of my own",
+            sections=[SECTION],
+        )[0]
+        assert "three of my own" in mine.caption and mine.path.is_file()
+        assert np.asarray(array_tile(own)).max() == 255
+        named = pictures.show(Image.new("RGB", (30, 20)), sections=[SECTION])[0]
+        assert json.loads((named.path.parent / "view.json").read_text(encoding="utf-8"))[
+            "sections"
+        ] == [SECTION]
+        moved = pictures.show(
+            pictures.positioning_picture(
+                list(POSITIONS), proposal={"s1.png": {"position_mm": 0.17}}
+            )
+        )
+        assert moved and all(NOT_WRITTEN in item.caption for item in moved)
+        with pytest.raises(ToolError, match="1 to"):
+            pictures.sheet([own] * (MAX_TILES + 1))
+        with pytest.raises(ToolError, match="uint8"):
+            pictures.sheet([np.zeros((2, 2, 2))])
+        assert job.status()["rows"] == before

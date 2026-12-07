@@ -273,7 +273,7 @@ PIL images, one per part of a long stack (`part=` picks one, 0-based; the
 caption says which part). With `proposal={id: {"position_mm": mm, "angles":
 (pitch, yaw)}}` (either key, any of the sections) it is drawn at the proposed
 positions and angles, ordered by them, and carries one more caption band, `proposal: ...
-NOT written`; the job is not touched. `ctx.pictures.caption(image, text)`.
+NOT written`; the job is not touched. `ctx.pictures.caption(image, text)`. `ctx.pictures.sheet(tiles, labels=(), title="", long_edge=None)` tiles up to 16 pictures (these, saved pictures, PIL images or arrays) into one, each under its label, for the tool to return. A tool returns its pictures and the tool door saves them; `ctx.pictures.show(pictures)` is how a script saves its own (`SavedPicture`: `path`, `number`, `caption`, `image`) and is refused in a tool (`TOOL_OFF`).
 
 ### What a raster shows
 

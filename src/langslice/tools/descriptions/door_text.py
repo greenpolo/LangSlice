@@ -46,7 +46,15 @@ SCRIPT_LIBRARY = (
     "limit on pictures or sections per call, and `job.context` holds the "
     "parts for a method of your own (`help(job.context)`: the section "
     "images and the atlas as arrays, a transform or a deformation of your "
-    "own, a preview that writes nothing, a section image you computed). "
+    "own, a picture of a proposal that writes nothing, a section image you "
+    "computed). Its building blocks: `job.context.frames.planes` gives atlas "
+    "planes at any depths and cutting angles, one or many at once, to sample "
+    "the template, the region ids or named regions on (on the CPU or the GPU) "
+    "and to measure each region's area on; `job.context.frames.regions` "
+    'resolves region names, descendants included, "CTX:left" for one '
+    "hemisphere of the animal; `job.context.pictures.sheet` tiles several "
+    "pictures (a section against candidate planes) into one and "
+    "`job.context.pictures.show` saves it for you to open. "
     "What you compute counts once it is written into the job this way or "
     "through a tool."
 )

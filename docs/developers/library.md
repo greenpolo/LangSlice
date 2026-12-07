@@ -149,18 +149,34 @@ A long computation takes `digest = c.reads.section_inputs(id)` first and passes
 damage changed meanwhile is that row's `STALE_INPUT`, nothing written for it.
 Without `expect=` the write lands on the section as it now stands.
 
-`c.preview_overlay(id, proposal, resolution=None)` draws the overlay `look`
-draws (atlas borders on the section) with a proposal NOT written
-(`{"deformation": map or DeformationProposal}`, or `{"transform": ...,
-"position_mm": ..., "angles": (pitch, yaw)}`) and a caption band saying so,
-and saves it as a numbered picture of the job (tool `script`, mode
-`overlay`) before it returns: a `SavedPicture` (`path` of its `view.jpg`,
-`index`, the picture number `zoom` takes, `caption`, `image`). `zoom` crops
-it from the saved picture. A linear proposal's picture keeps its layers
-(`labels.tif`, `borders.png`, the frame); a deformation's has none, its
-record not being in the job. `c.preview_positioning(proposal, sections=None,
-resolution=None, part=None)` does the same for the positioning picture,
-`{id: {"position_mm", "angles"}}`. The written result is `job.look(...)`.
+`c.pictures.overlay_picture(id, proposal=None, resolution=None)` draws the
+overlay `look` draws (atlas borders on the section), as it stands or with a
+proposal NOT written (`{"deformation": map or DeformationProposal}`, or
+`{"transform": ..., "position_mm": ..., "angles": (pitch, yaw)}`), and
+`c.pictures.positioning_picture(ids, proposal={id: {"position_mm", "angles"}})`
+the positioning picture the same way. Neither saves anything.
+`c.pictures.sheet(tiles, labels=(), title="", long_edge=None)` tiles up to 16
+pictures into one, each under its label: pictures these calls drew, saved
+pictures, PIL images, or arrays (`uint8` as they are, a mask white on black,
+other numbers stretched). `c.pictures.show(pictures, caption="", sections=())`
+saves one picture or several as numbered pictures of the job (tool `script`)
+before it returns: a list of `SavedPicture` (`path` of its `view.jpg`,
+`number`, the picture number `zoom` takes, `caption`, `image`). A proposal's
+picture is saved with a caption band saying it is NOT written and with no
+registration; a linear proposal's keeps its layers (`labels.tif`,
+`borders.png`, the frame); a deformation's has none, its record not being in
+the job. A sheet whose tiles are all saved pictures keeps their numbers, so a
+`zoom` box on it reads the picture under the box at full detail; any other
+sheet is zoomed as the pixels it has. So one section against several
+candidate planes is one picture to open:
+
+```python
+tiles = [c.pictures.overlay_picture(sid, proposal={"position_mm": mm}) for mm in candidates]
+sheet = c.pictures.sheet(tiles, labels=[f"{mm:.2f} mm" for mm in candidates])
+print(c.pictures.show(sheet)[0].path)
+```
+
+The written result is `job.look(...)`.
 
 ### A worked example
 
@@ -191,7 +207,8 @@ reg.SetInterpolator(sitk.sitkLinear)
 found = reg.Execute(fixed, moving)                   # a B-spline: section point -> placed-atlas point
 native_xy = c.fits.map_from_itk(sid, found)         # the full map: fit-grid px -> native atlas px
 
-print(c.preview_overlay(sid, {"deformation": native_xy}).path)        # look before writing
+shown = c.pictures.show(c.pictures.overlay_picture(sid, proposal={"deformation": native_xy}))
+print(shown[0].path)                                 # look before writing
 done = c.writes.set_deformations(
     [{"id": sid, "map": native_xy, "note": "SimpleITK B-spline, MI"}], expect={sid: digest}
 )

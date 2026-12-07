@@ -37,10 +37,11 @@ BACKGROUND = (24, 24, 24)
 
 @dataclass(frozen=True)
 class Tile:
-    """One picture to tile: its image as saved, its number and a short label."""
+    """One picture to tile: its image, its picture number (None for a
+    picture that is not saved) and a short label."""
 
     image: Image.Image
-    number: int
+    number: int | None
     label: str
 
 
@@ -98,9 +99,10 @@ def tile(tiles: Sequence[Tile], long_edge: int, *, title: str) -> Sheet:
             max(1, int(round(picture.image.height * scale))),
         )
         shrunk = picture.image.convert("RGB").resize(size, Image.Resampling.LANCZOS)
-        header = wrap_caption(
-            f"picture {picture.number}  {picture.label}", face, int(round(cell_w * scale)) - 4
-        ).split("\n")[0]
+        named = picture.label
+        if picture.number is not None:
+            named = f"picture {picture.number}  {picture.label}"
+        header = wrap_caption(named, face, int(round(cell_w * scale)) - 4).split("\n")[0]
         draw.text((x0 + 2, y0 + 3), header, fill=(255, 255, 255), font=face)
         top = y0 + HEADER_PX
         sheet.paste(shrunk, (x0, top))

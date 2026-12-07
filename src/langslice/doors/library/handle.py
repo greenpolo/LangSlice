@@ -133,7 +133,7 @@ class JobHandle:
     and section files), :attr:`imported`.
 
     A method of your own (your own affine, warp field, section image, or a
-    preview that writes nothing) goes in through :attr:`context`:
+    picture of a proposal that writes nothing) goes in through :attr:`context`:
     ``help(job.context)`` and ``help(job.context.reads)``, ``.frames``,
     ``.proposals``, ``.fits``, ``.writes``, ``.pictures``.
 
