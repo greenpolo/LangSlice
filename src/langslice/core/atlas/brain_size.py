@@ -69,7 +69,9 @@ def scale_for_volume(volume_mm3: float) -> float:
 
 def brain_scale(atlas: Any) -> float:
     """How many times the adult mouse brain's linear size *atlas*'s brain is
-    (module text): 1.0 for the adult CCFv3 brain. Measured once per atlas."""
+    (module text): 1.0 for the adult CCFv3 brain. Measured once per atlas and
+    kept in the atlas disk cache, so a process that opens a job never reads
+    the whole annotation for it."""
     metadata = getattr(atlas, "metadata", None)
     key = (
         getattr(atlas, "atlas_name", None),
@@ -78,7 +80,10 @@ def brain_scale(atlas: Any) -> float:
         tuple(getattr(atlas, "shape", ()) or ()),
     )
     if key not in _scales:
-        _scales[key] = scale_for_volume(brain_volume_mm3(atlas))
+        measured = cached_volume(
+            atlas, "brain_volume_mm3", lambda: np.array([brain_volume_mm3(atlas)])
+        )
+        _scales[key] = scale_for_volume(float(measured[0]))
     return _scales[key]
 
 

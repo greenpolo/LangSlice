@@ -85,6 +85,7 @@ def ensure(layout: JobLayout) -> bool:
     rebuilt from ``scripts/requirements.txt``."""
     from filelock import FileLock
 
+    compile_bytecode()
     if (env_dir(layout) / READY).exists():
         return False
     layout.logs_dir.mkdir(parents=True, exist_ok=True)
@@ -229,6 +230,42 @@ def _site_packages(folder: Path) -> Path:
     if not found:
         raise OSError(f"No site-packages in {folder}")
     return found[0]
+
+
+def compile_bytecode() -> bool:
+    """Compile the bytecode of LangSlice's environment once per LangSlice
+    build, in a process of its own that outlives this one; True when it was
+    started.
+
+    A coding agent's shell often runs Python with ``PYTHONDONTWRITEBYTECODE``
+    set, so every script compiled LangSlice, torch and BrainGlobe from source
+    again (about two seconds of each script's start). Python still reads
+    bytecode it did not write, so compiling it once ends that for every later
+    script. A file under ``~/.cache/langslice`` names the build compiled; a
+    failure only leaves scripts as slow as before. ``LANGSLICE_COMPILE=off``
+    skips it."""
+    from langslice.core.service import build
+
+    if os.environ.get("LANGSLICE_COMPILE", "on").strip().lower() in ("off", "0", "false"):
+        return False
+
+    mark = Path.home() / ".cache" / "langslice" / f"bytecode-{build()}"
+    if mark.exists():
+        return False
+    package = Path(__file__).resolve().parents[3]
+    try:
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.touch()
+        subprocess.Popen(
+            [sys.executable, "-m", "compileall", "-q", "-j", "0", *_parent_sites(), str(package)],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        )
+    except OSError:
+        return False
+    return True
 
 
 def _parent_sites() -> list[str]:
