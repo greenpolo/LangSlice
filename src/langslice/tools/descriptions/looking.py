@@ -41,12 +41,11 @@ def _look_numbers(on: ToolsOn) -> str:
     return f"Captions state positions, angles, scale, and section image{numbered}."
 
 
-def _look_registrations(on: ToolsOn) -> str:
-    lists = on.say("restore_registration", " (restore_registration lists them)")
-    return (
-        "{filename: num} previews earlier registrations on section/overlay without "
-        f"writing{lists}; omit sections to draw only these."
-    )
+LOOK_REGISTRATIONS = (
+    "{filename: num} previews earlier registrations on section/overlay without "
+    "writing (a script's job.section(name).history lists them); omit sections "
+    "to draw only these."
+)
 
 
 def _look_sheet(on: ToolsOn) -> str:
@@ -160,7 +159,7 @@ LOOK = ToolDescription(
         "registrations": Argument(
             dict[str, int],
             {},
-            _look_registrations,
+            LOOK_REGISTRATIONS,
         ),
         "sheet": Argument(
             bool,

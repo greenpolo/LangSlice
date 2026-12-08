@@ -34,7 +34,6 @@ TOOL_LABELS: dict[str, str] = {
     "note": "Write a line in the run notes",
     "undo": "Take back the last changes",
     "redo": "Put back changes taken back",
-    "restore_registration": "Return a section to an earlier result",
     "submit": "Finish the run",
     "export_maps": "Write the per-section coordinate maps",
     "deepslice_place": "DeepSlice places the series (mouse, coronal)",

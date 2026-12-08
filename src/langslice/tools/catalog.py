@@ -51,7 +51,6 @@ from langslice.tools.changing import (
     images,
     masks,
     positions,
-    registrations,
     transforms,
 )
 from langslice.tools.fitting import affine_fit, deformable
@@ -118,7 +117,6 @@ _FUNCTIONS: dict[str, Callable[..., Any]] = {
     "note": notes.add_note,
     "undo": history.undo,
     "redo": history.redo,
-    "restore_registration": registrations.restore,
     "submit": submit.submit,
     "export_maps": exports.export_maps,
 }

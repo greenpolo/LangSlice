@@ -39,7 +39,6 @@ One table per group. "Off" says whether the tool can be switched off.
 | [`note`](#note) | yes | always | yes | |
 | [`undo`](#undo-and-redo) | yes | always | no | |
 | [`redo`](#undo-and-redo) | yes | always | yes | |
-| [`restore_registration`](#restore_registration) | yes | Linear or Nonlinear on | yes | |
 | [`submit`](#submit) | yes | always | no | |
 | [`export_maps`](#export_maps) | files only | agent CLI and library only | yes | |
 
@@ -79,7 +78,7 @@ Four things decide which tools the agent gets.
 2. **What is frozen.** A tool that writes only properties frozen on every
    section is not offered: `position_sections`, `interactive_transform`,
    `elastix_affine`, `fireants_syn`, `set_landmarks`,
-   `landmark_triangulation`, `restore_registration` and the
+   `landmark_triangulation` and the
    engines' writing tools (`deepslice_place`,
    `stalign_lddmm`, `spomialign`, `emlddmm_stack`), by what they write. See
    [`frozen`](settings.md#frozen).
@@ -101,7 +100,7 @@ A name in a job's `disabled` list is a tool (`zoom`). The valid names are:
 | Name | What it removes |
 |---|---|
 | `zoom`, `make_image`, `grep_atlas`, `grep_atlas_view`, `list_files`, `search_files`, `read_file`, `review_comments`, `note`, `redo` | the tool |
-| `position_sections`, `interactive_transform`, `elastix_affine`, `fireants_syn`, `mark_damage`, `make_mask`, `restore_registration` | the tool, as its task or switch would; with `make_mask` off, the `mask` argument of `elastix_affine` and `fireants_syn` and `look`'s `masks` go too |
+| `position_sections`, `interactive_transform`, `elastix_affine`, `fireants_syn`, `mark_damage`, `make_mask` | the tool, as its task or switch would; with `make_mask` off, the `mask` argument of `elastix_affine` and `fireants_syn` and `look`'s `masks` go too |
 | `set_landmarks`, `landmark_triangulation` | the landmark pair; each needs the other, so both must be switched off together |
 | `export_maps` | the scripting verb |
 
@@ -247,7 +246,7 @@ Draws pictures of sections and the atlas. Writes nothing.
 | `depth` | 6 | Atlas ontology depth whose region boundaries `borders` draws (0 is the root, as in BrainGlobe). |
 | `masks` | none | Masks made with `make_mask`, outlined where their weight is 0.5. |
 | `layers` | none | Layers left by tool plugins or scripts, or `["all"]`. |
-| `registrations` | none | `{filename: number}`: draw a section under an earlier [registration](#restore_registration) of its own, writing nothing. |
+| `registrations` | none | `{filename: number}`: draw a section under an earlier registration of its own (`job.section(name).history`), writing nothing. |
 | `resolution` | 0 (job's size) | Long edge in pixels. Offered only when the job's [`image_resolution`](settings.md#pictures) is `auto`. |
 | `sheet` | false | Tile the pictures into sheets of up to 16. Library only. |
 | `cutting_angles` | the stack's | `{"pitch_deg": number, "yaw_deg": number}`: draw `atlas` mode at `positions_mm` at these angles instead of the stack's, writing nothing; either left out keeps the stack's. Refused with sections or in another mode. |
@@ -635,44 +634,8 @@ is saved and survives a restart.
 touched and the `fields` they changed, then those sections' status rows and the
 remaining depth; with more than one step asked, `steps` (how many were taken)
 and, when fewer, a `message`. Undo returns a section to an earlier fit only
-while nothing else was written since; `restore_registration` returns one
-section alone.
-
-### `restore_registration`
-
-Puts sections back on a registration they
-held before: orientation, transform and deformation together. Each
-registration a section holds gets a number, kept whatever is written after
-it. Undo is one history for the whole job; this tool returns single sections
-to any earlier registration and leaves the others as they are.
-
-| Argument | Default | What it does |
-|---|---|---|
-| `section` | none | List this section's registrations (the tool that made each, when, its transform and deformation, its pictures). Writes nothing. |
-| `sections` | none | `[{"id": filename, "registration": number}]`: put these back, one undo step. |
-| `view` | true | Return each section's overlay. |
-
-A deformation fitted with the section at another position or cutting angles
-is refused (`STALE_INPUT`) until the section is back there.
-
-**In a run when** Linear or Nonlinear is on. **Switch off:**
-`restore_registration`.
-
-**Details.** Each registration is numbered per section
-([`history.jsonl`](file_formats.md#section-history-sectionsnamehistoryjsonl)).
-The section's status row says which it holds (`registration`), and so does
-the reply to the write that left it. The listing gives, per number, the tool
-that made it and when, its `transform`, its `deformation` (`method`, `steps`,
-`settings`), `pictures` (the numbers of the pictures the write that left it
-saved), the one held, and `not_here` for one fitted at another position or
-cutting angles. A section that cannot go back is its own row (`results`) and
-the others are written: `NOT_FOUND` for a number it never held
-(the row lists its numbers), `STALE_INPUT` (above), `FROZEN` for a
-frozen property it would change, `BUSY` while background work runs on
-it. When no section can go back, the first row's code leads the reply. A
-registration held before its section's list began (a job made by an older
-LangSlice) is listed when a write replaces it, or when the tool lists the
-section.
+while nothing else was written since; a script's `job.section(name).undo()`
+returns one section alone ([library](../developers/library.md)).
 
 ### `submit`
 

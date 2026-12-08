@@ -246,13 +246,6 @@ TOOLS: dict[str, ToolDef] = {
         ToolDef("note", "write", "Common"),
         ToolDef("undo", "write", "Common", essential=True),
         ToolDef("redo", "write", "Common"),
-        ToolDef(
-            "restore_registration",
-            "write",
-            "Common",
-            when=_task_on("transform", "nonlinear"),
-            writes=("orientation", "affine", "deformation"),
-        ),
         ToolDef("submit", "write", "Common", essential=True),
         ToolDef("export_maps", "read", "Common", scripting=True, long=True),
         _engine_tool(

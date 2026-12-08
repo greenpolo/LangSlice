@@ -41,8 +41,10 @@ from langslice.tools.stale import section_inputs
 if TYPE_CHECKING:
     from langslice.core.stack.affine import StoredAffine
     from langslice.plugins.context import ToolContext
+    from langslice.plugins.history import Registration
     from langslice.plugins.picture import Picture
     from langslice.plugins.proposal import Proposal
+    from langslice.plugins.writes import WriteResult
     from langslice.tools.run import Run
 
 GRIDS = ("file", "fit")
@@ -1170,6 +1172,29 @@ class Section:
             except KeyError:
                 out.append({"id": int(value), "acronym": None, "name": None})
         return out
+
+    @property
+    def history(self) -> tuple[Registration, ...]:
+        """The registrations written to the section, oldest first
+        (:class:`~langslice.plugins.history.Registration`; ``held`` marks the
+        one it holds). ``job.write([section.history[n]])`` puts one back."""
+        from langslice.plugins.history import history
+
+        return history(self._at.run.job, self.id)
+
+    def undo(self) -> WriteResult:
+        """Put back the registration the section held before its current one,
+        as one write that touches no other section; refused ``NOT_FOUND``
+        when it has none before."""
+        from langslice.plugins.history import previous
+
+        entry = previous(self.history)
+        if entry is None:
+            raise Refused(
+                RefusalCode.NOT_FOUND,
+                f"{self.id} holds its first registration: there is none before it",
+            )
+        return self.context().writes.write([entry])
 
     def placed_at(self, position_mm: float) -> Proposal:
         """The section at *position_mm* (atlas millimetres from the anterior

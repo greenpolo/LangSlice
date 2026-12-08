@@ -285,7 +285,7 @@ class Pictures:
         shows (a ``section.overlay``'s section, frame and layers), or shows
         *sections* (filenames) for a picture of the caller's own: its saved
         index line names them and the registration each is drawn under, which
-        ``restore_registration``'s list reads."""
+        ``section.history`` reads."""
         return captioned(as_picture(picture), text, sections)
 
     def sheet(

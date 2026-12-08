@@ -116,7 +116,7 @@ reach them. A `Picture` keeps what it shows with its image (the section, its fra
 and layers), through a caption too,
 and `ctx.pictures.caption(image, text, sections=[id])` names the sections a picture of
 the handler's own shows: the saved picture then records the registration each
-section holds, so `restore_registration`'s list names it among the pictures the
+section holds, so `section.history` names it among the pictures the
 call's write saved; a picture of a proposal not written records none. Raising `Refused(code, message, **details)` refuses the call with
 `{"status": "error", "error": code, "message": message, **details}` (the
 message says what was attempted, what was found and what to do, as every
@@ -253,8 +253,8 @@ those as reply fields; `result.refusal(id)` is the `Refused` that says why
 one section was not written. A read tool that writes, or a write outside `writes`, is
 refused (`INTERNAL`). The door adds `registration`
 `{section: number}` to the tool's reply for each section whose registration the
-call changed (the number `restore_registration` takes; see
-[writes](../reference/tools.md#restore_registration)), and a background notice ends
+call changed (the `number` of its entry in `section.history`; see
+[the library](library.md)), and a background notice ends
 with it.
 
 A deformation is written as a native fit's is: the record is saved in the

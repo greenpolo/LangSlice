@@ -29,7 +29,7 @@ empty slide.
   unmarked (most of a cortex, the frontal cortex over the olfactory bulbs, one
   hemisphere), the affine shrank the atlas onto what was left and pulled the
   surviving tissue into the gap. Marking afterwards did not undo that affine;
-  putting back the placement from before it (`restore_registration`) and
+  putting back the placement from before it (`job.section(name).undo()`) and
   fitting again did.
 - **Small losses** (a frayed edge, a nick) did not move a fit.
 - **Marking a mostly intact region** took its tissue out of the fit and made

@@ -6,12 +6,9 @@ Each tool's description is data, read as
 
 from __future__ import annotations
 
-from langslice.tools.arguments import SectionRegistration
 from langslice.tools.descriptions.description import (
-    PICTURE_SIZE,
     REQUIRED,
     Argument,
-    Offered,
     ToolDescription,
 )
 
@@ -45,36 +42,6 @@ REDO = ToolDescription(
             1,
             "Undone steps to redo.",
         ),
-    },
-)
-
-RESTORE_REGISTRATION = ToolDescription(
-    summary=(
-        "List or restore earlier per-section registrations (orientation, transform, deformation)."
-    ),
-    body=(
-        "Restores individual sections to numbered history entries without touching others. "
-        "Refuses a deformation fitted at another plane until the section is back on it. "
-        "Preview without writing via look(registrations=...). One undoable write.",
-    ),
-    arguments={
-        "section": Argument(
-            str,
-            "",
-            "Filename to list registrations (writes nothing). Give section or sections.",
-        ),
-        "sections": Argument(
-            list[SectionRegistration],
-            [],
-            "Sections and registration numbers to restore.",
-        ),
-        "view": Argument(
-            bool,
-            True,
-            "Return overlays.",
-            offered=Offered.VIEW_CHOSEN,
-        ),
-        "resolution": PICTURE_SIZE,
     },
 )
 
@@ -132,7 +99,6 @@ DESCRIPTIONS: dict[str, ToolDescription] = {
     "note": NOTE,
     "undo": UNDO,
     "redo": REDO,
-    "restore_registration": RESTORE_REGISTRATION,
     "submit": SUBMIT,
     "export_maps": EXPORT_MAPS,
 }

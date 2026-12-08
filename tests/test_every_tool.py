@@ -93,8 +93,6 @@ def fits() -> list[Call]:
         ("elastix_affine", {"sections": SECTIONS}, OK),
         ("elastix_affine", {"sections": [FIRST], "section_image": "inv", "view": False}, OK),
         ("elastix_affine", {"sections": [FIRST], "restrict_to": ["root"], "view": False}, OK),
-        ("restore_registration", {"sections": [{"id": FIRST, "registration": 1}]}, OK),
-        ("restore_registration", {"sections": [{"id": FIRST, "registration": 99}]}, "NOT_FOUND"),
         ("make_mask", {"name": "tissue", "sections": [FIRST]}, OK),
         ("elastix_affine", {"sections": [FIRST], "mask": "tissue", "view": False}, OK),
         ("look", {"mode": "section", "sections": [FIRST], "masks": ["tissue"]}, OK),

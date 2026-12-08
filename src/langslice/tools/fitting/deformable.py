@@ -61,10 +61,10 @@ from langslice.tools.fitting.fit_regions import (
 from langslice.tools.looking.look import show_result
 from langslice.tools.refusal import (
     NOTHING_FITTED,
+    PUT_BACK,
     check_section_count,
     named_sections,
     nothing_done,
-    put_back_words,
     section_refusal,
 )
 from langslice.tools.run import Run, as_list, drawn_image, pictured
@@ -286,7 +286,7 @@ def fit_deformable(
                         RefusalCode.IO_ERROR,
                         "The section's applied deformation record cannot be read "
                         f"({folder}); it is not replaced by a fit from the "
-                        f"linear placement. {put_back_words(job.spec.tools_on)}",
+                        f"linear placement. {PUT_BACK}",
                     ),
                 )
             )

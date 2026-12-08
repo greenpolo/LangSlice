@@ -78,7 +78,8 @@ small sample of one stain:
 
 Fit a second engine and draw both registrations side by side with
 `look(registrations={"<section>": <n>, ...})`; keep the better with
-`restore_registration`.
+`job.write([job.section(name).history[n]])`, or propose both from the library
+and write only the one you judged better.
 
 ## SPOmiAlign on partial sections
 
@@ -103,5 +104,5 @@ own, so sections often still need a per-section warp after it
 Look at every section a fit wrote, with the picture the fit returns or a
 `look` right after, and zoom on its inner borders. A stack-wide fit writes
 every section at once, so it means looking at every section. Keep a fit only
-where the overlay is better than before it; `restore_registration` puts back
-the one before.
+where the overlay is better than before it; `job.section(name).undo()` puts
+back the one before, on that section alone.

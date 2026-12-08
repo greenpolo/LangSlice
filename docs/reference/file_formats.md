@@ -228,7 +228,7 @@ Every deformation a section held (each fit, landmark application and
 plugin warp; `<key>` the first 24 hex digits of the record's input digest)
 is a folder that stays as long as a line of the section's history names it
 (or names a record whose `parent` chain leads to it), so undo and
-`restore_registration` can return to it. A folder no line names, a fit saved
+a written history entry can return to it. A folder no line names, a fit saved
 and never applied, is deleted after the section's next write. It holds:
 
 - `record.json`, written last (a folder without it is incomplete):
@@ -304,7 +304,7 @@ job folder's lock and never rewritten. A line is the section's row of
 |---|---|
 | `seq` | the line's number in the file, from 1 |
 | `step` | the job's write that appended it (0: the job's opening) |
-| `by` | the tool whose write it was; `script` for a script's own write or an edit of `state.json` from outside; `undo`, `redo` and `restore_registration` for theirs; `host` for a state LangSlice found rather than made (each section's opening line, and the state before a write when no line held it yet) |
+| `by` | the tool whose write it was; `script` for a script's own write or an edit of `state.json` from outside; `undo` and `redo` for theirs; `host` for a state LangSlice found rather than made (each section's opening line, and the state before a write when no line held it yet) |
 | `at` | local time, `YYYY-MM-DD HH:MM:SS` |
 | `registration` | the number of the registration the line holds, or null |
 | `digest` | that registration's identity: a digest of the orientation, the transform and the deformation's record key (null while the section holds none) |
@@ -314,10 +314,10 @@ A section's registration is its orientation (`flip`, `rotation_deg`), its
 `transform` and its `deformation` while that still sits on the same linear
 placement. Each distinct one is numbered per section, from 1, when a write
 changes the section's registration to it (the one it replaced is numbered
-first when it never was), or when `restore_registration` lists the one the
+first when it never was), or when `section.history` lists the one the
 section holds; a later line holding the same one repeats its number. A
 status row's `registration` is the number of the one the section holds.
-`restore_registration` lists the first line of each number: `by` and `at`
+`section.history` lists the first line of each number: `by` and `at`
 are that line's (for a `host` line, `by` is what the content says made it:
 the deformation's last method, else the transform's tool, else `supplied`,
 and `at` is left out), and the pictures its write saved: the `views.jsonl`
