@@ -84,9 +84,18 @@ class AnthropicApiLlm(AnthropicLlm):
         tools,
         tool_choice,
         thinking,
+        *,
+        client=None,
+        transient_message_indices=(),
     ):
         kwargs = super()._build_anthropic_kwargs(
-            llm_request, messages, tools, tool_choice, thinking
+            llm_request,
+            messages,
+            tools,
+            tool_choice,
+            thinking,
+            client=client,
+            transient_message_indices=transient_message_indices,
         )
         effort = self.reasoning_effort
         if effort and "output_config" not in kwargs:

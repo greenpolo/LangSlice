@@ -28,7 +28,7 @@ classifiers = [
 # Python 3.11 only: FireANTs 1.5.0 pins SimpleITK 2.2.1, whose wheels stop at 3.11.
 requires-python = ">=3.11,<3.12"
 dependencies = [
-    "google-genai",
+    "google-genai>=3.8.0",
     "google-adk",
     "pydantic>=2",
     "litellm>=1.83.3",
