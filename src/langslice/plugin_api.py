@@ -12,6 +12,7 @@ the API; ``PLUGIN_API_VERSION`` changes when they do incompatibly.
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.failures import ENGINE_FAILURES
+from langslice.core.fits.deformable.record import map_folds
 from langslice.core.fits.deformation import flag_words
 from langslice.core.hardware import gpu_turn, map_sections, out_of_memory
 from langslice.core.plugins import (
@@ -40,6 +41,7 @@ __all__ = [
     "ENGINE_FAILURES",
     "FitFrame",
     "flag_words",
+    "map_folds",
     "gpu_turn",
     "Layer",
     "LayerRef",

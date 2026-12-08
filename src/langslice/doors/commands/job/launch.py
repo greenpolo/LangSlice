@@ -33,6 +33,7 @@ from typing import Any
 
 from langslice.core.hardware import gpu_slots, machine_words
 from langslice.doors.commands.job import environment
+from langslice.doors.library.reference import write_library
 from langslice.job.folder.layout import JobLayout
 from langslice.tools.descriptions.door_text import (
     SCRIPTING,
@@ -117,6 +118,7 @@ def register_prompt(
     """
     layout = JobLayout(job_folder)
     environment.ensure(layout)
+    write_library(layout.folder)
     python = environment.python_of(environment.env_dir(layout))
     paragraph = SCRIPTING.format(
         folder=layout.folder,

@@ -31,6 +31,7 @@ from langslice.core.atlas.regions import RegionSet
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.geometry.frames import ATLAS_FRAMES, Frame
 from langslice.core.pictures.sizes import PICTURE_EDGES
+from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.stack.section import Section as SectionRecord
 from langslice.job.settings import frozen as freeze
@@ -305,6 +306,7 @@ class FitFrame:
         of ``atlas_to_section``)."""
         return np.asarray(np.linalg.inv(self.atlas_to_section)[:2], dtype=np.float64)
 
+    @plain_numbers
     def native_xy(
         self,
         matrix: Any = None,
@@ -591,6 +593,7 @@ class Section:
         grid = self._at.grids.of(self._record())
         return float(grid.handoff["section_um_per_px"])
 
+    @plain_numbers
     def tissue_mask(
         self,
         *,
@@ -680,6 +683,7 @@ class Section:
             )
         return view
 
+    @plain_numbers
     def raster(
         self,
         image: str | None = None,
@@ -1039,6 +1043,12 @@ class Section:
         )
         return held.to_fit
 
+    @property
+    def reach(self) -> Reach:
+        """What the section's proposals read the job through (a loaded
+        ``Proposals`` batch binds to it)."""
+        return self._at
+
     def context(self) -> ToolContext:
         """The context the section was read through, as a tool's handler gets
         it: what an engine called from a script works in."""
@@ -1203,6 +1213,7 @@ class Section:
             )
         return self.context().writes.write([entry])
 
+    @plain_numbers
     def placed_at(self, position_mm: float) -> Proposal:
         """The section at *position_mm* (atlas millimetres from the anterior
         edge), as a proposal: ``job.write`` moves it there (clamped into the
@@ -1212,6 +1223,7 @@ class Section:
 
         return position_proposal(self._at, self._record(), position_mm)
 
+    @plain_numbers
     def adjusted(
         self,
         *,

@@ -80,6 +80,43 @@ class Picture:
         except (ValueError, OSError) as exc:
             raise Refused(RefusalCode.PRECONDITION, str(exc)) from exc
 
+    def gridded(self, step: int = 100) -> Picture:
+        """The picture with a light grid every *step* of its pixels, each line
+        labelled with its pixel coordinate: read a point's ``[x, y]`` off it,
+        then :meth:`to_section` carries it onto the section. The same picture
+        otherwise (its number and file are this one's, so its coordinates
+        are too)."""
+        from PIL import ImageDraw
+
+        size = max(10, int(step))
+        image = self.image.convert("RGB").copy()
+        draw = ImageDraw.Draw(image, "RGBA")
+        width, height = image.size
+        for x in range(0, width, size):
+            draw.line([(x, 0), (x, height)], fill=(0, 200, 255, 90), width=1)
+            draw.text((x + 2, 2), str(x), fill=(0, 200, 255, 255))
+        for y in range(0, height, size):
+            draw.line([(0, y), (width, y)], fill=(0, 200, 255, 90), width=1)
+            draw.text((2, y + 2), str(y), fill=(0, 200, 255, 255))
+        return replace(self, image=image)
+
+    def to_section(self, xy: Any, section: Any, *, grid: str = "fit") -> np.ndarray:
+        """Pixels *xy* (``(N, 2)`` ``[x, y]``) of this saved picture as pixels
+        of *section* (``grid`` ``fit`` or ``file``), through the atlas point
+        under each and the section's registration: where on the section a
+        point you read off the picture lies. NaN for a pixel that shows no
+        atlas plane."""
+        held = self.atlas_um()
+        points = np.asarray(xy, dtype=np.float64).reshape(-1, 2)
+        rows = np.clip(np.round(points[:, 1]).astype(int), 0, held.shape[0] - 1)
+        cols = np.clip(np.round(points[:, 0]).astype(int), 0, held.shape[1] - 1)
+        under = held[rows, cols].astype(np.float64)
+        found = np.full((len(points), 2), np.nan)
+        known = np.isfinite(under).all(axis=1)
+        if known.any():
+            found[known] = section.from_atlas_um(under[known], grid=grid)
+        return found
+
 
 def drawn(image: Image.Image, held: PictureNote | None) -> Picture:
     """*image* as a picture not saved yet, with what it shows."""

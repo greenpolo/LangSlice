@@ -91,6 +91,12 @@ class Proposal:
     _native_xy: np.ndarray | None = field(default=None, repr=False, compare=False)
 
     @property
+    def native_xy_held(self) -> np.ndarray | None:
+        """The pixel map a deformation proposal was made from, as kept; None
+        for one that keeps none."""
+        return self._native_xy
+
+    @property
     def transform(self) -> AffineView | None:
         """The in-plane transform proposed, as ``section.affine`` gives a
         section's: its ``params`` (the six normalized numbers), ``knobs``,

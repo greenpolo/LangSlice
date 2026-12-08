@@ -230,20 +230,22 @@ class RegionSet:
 
     @classmethod
     def of(cls, atlas: Any, entries: str | int | Iterable[str | int]) -> RegionSet:
-        """*entries* (acronyms or ids, each optionally with a side) resolved
-        against *atlas*. ``ValueError`` for an unknown side, and
+        """*entries* (acronyms, full names or ids, any case, each optionally
+        with a side) resolved against *atlas*. ``ValueError`` for an unknown side, and
         :class:`Refused` ``NOT_FOUND`` for unknown structures, listing the
         closest structures in this atlas."""
         table = structure_table(atlas)
         by_acronym = {str(r.get("acronym", "")).lower(): sid for sid, r in table.items()}
+        by_name = {str(r.get("name", "")).lower(): sid for sid, r in table.items()}
         items: Iterable[str | int] = (entries,) if isinstance(entries, (str, int)) else entries
         parsed = [(str(entry).strip(), *split_side(entry)) for entry in items]
         roots: list[int | None] = []
         for _entry, name, _side in parsed:
+            key = name.lower()
             if name.isdigit():
                 roots.append(int(name) if int(name) in table else None)
             else:
-                roots.append(by_acronym.get(name.lower()))
+                roots.append(by_acronym.get(key, by_name.get(key)))
         unknown = list(
             dict.fromkeys(
                 name

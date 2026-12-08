@@ -183,11 +183,17 @@ section or a proposal drew is not saved yet (`number` and `path` are None).
 `job.pictures.sheet(tiles, labels=(), title="", long_edge=None)` tiles up to 16
 pictures into one, each under its label: pictures these calls drew, a reply's,
 saved pictures, PIL images, or arrays (`uint8` as they are, a mask white on
-black, other numbers stretched). `job.pictures.show(pictures, caption="",
+black, other numbers stretched); `job.pictures.sheets(tiles, labels=(),
+title="", per_sheet=None)` pages any number of them into sheets, each titled
+with its page. `job.pictures.show(pictures, caption="",
 sections=())` saves one picture or several as numbered pictures of the job
 (tool `script`) before it returns, and gives them back saved (`path` of its
 `view.jpg`, `number`, the picture number `zoom` takes, `caption`, `image`);
-`job.pictures.caption(picture, text)` adds a caption band. A proposal's
+`job.pictures.caption(picture, text)` adds a caption band. A saved picture's
+`gridded(step=100)` draws a labelled pixel grid on a copy (same number, same
+coordinates) to read a point's `[x, y]` off, and `to_section(xy, section,
+grid="fit")` carries such pixels onto the section, through the atlas point
+under each and the section's registration. A proposal's
 picture is saved with a caption band saying it is NOT written and with no
 registration; a linear proposal's keeps its layers (`labels.tif`,
 `borders.png`, the frame); a deformation's has none, its record not being in
@@ -295,6 +301,12 @@ a transform that is not affine is `BAD_ARGUMENT`. For Elastix, `transformix
 
 ### Points, regions and atlas planes
 
+`LIBRARY.md` in the job folder (written by `init` and `launch`) lists every
+class and function a script uses, each with its signature and the first
+paragraph of its help. A section is named by its filename, its filename
+without the extension, its short name, or the start of exactly one filename;
+a region by its acronym or its full name, in any case.
+
 `section.map_points(xy, src=, dst=, proposal=None)` is the one route
 between a section's coordinate frames and the atlas. A frame is one of
 `langslice.core.geometry.frames.Frame` (or its name): `file` (the image file's
@@ -397,7 +409,11 @@ making one writes nothing.
 
 - `SectionMask` holds `excluded`, float on the section's fit grid. Build one
   with `SectionMask.empty(section)`, `outside_tissue(section)` (LangSlice's
-  tissue mask), `from_regions(section, regions, proposal=None)` (the section
+  tissue mask), `unobserved(section, edge_um=100)` (the band along the image's
+  border, a crop or cut edge that says nothing about where the brain ends),
+  `seen_background(section, edge_um=100)` (outside the tissue and off that
+  band: with the two before it, tissue, seen background and unobserved),
+  `from_regions(section, regions, proposal=None)` (the section
   pixels a `RegionSet` falls on, through the registration or a proposal,
   sides applied), `from_polygon(section, points, grid="fit")`,
   `from_brush(section, strokes, radius_um=, grid="fit")` or
@@ -437,7 +453,15 @@ section id. `Proposals` iterates in the order the fits were made; `failed`
 holds each candidate that gave none with its refusal, so one bad section never
 loses the rest; `for_section(name)`, `by_section`, `best_per_section(score)`
 (a score ranks candidates to look at; the pictures decide) and `pictures()`
-read it, and `job.write(proposals)` writes a batch.
+read it, and `job.write(proposals)` writes a batch. `proposals.save(path)`
+keeps a batch for a later script and `Proposals.load(path, job)` reads it
+back bound to the job, each proposal with the digest it was computed from, so
+a write still refuses one whose section changed since (`STALE_INPUT`).
+`langslice.plugin_api.map_folds(xy, mask=None)` measures a pixel map of your
+own (`fold_fraction`, where it turns over, as a deformation's record counts
+it; `min_area_ratio`, `max_area_ratio`). The engine calls and a section's
+`raster`, `tissue_mask`, `native_xy`, `adjusted` and `placed_at` take numpy
+numbers as plain ones, and `gpu_turn` takes a `torch.device`.
 `langslice.engines.spomialign(sections, fit="transform", rigid=False,
 mask="none", smoothness_um=150, matches=5000, ...)` matches each section with
 its atlas plane (RoMa, one model load for all of them) and proposes a

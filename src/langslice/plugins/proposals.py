@@ -9,14 +9,21 @@ loses the rest. Nothing in a batch is written: ``job.write(batch)`` (or
 
 from __future__ import annotations
 
+import os
+import pickle
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, overload
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, overload
 
-from langslice.core.refusal import Refused
+from langslice.core.refusal import RefusalCode, Refused
 
 if TYPE_CHECKING:
     from langslice.plugins.proposal import Proposal
+
+
+SAVE_FORMAT = 1
+"""The layout :meth:`Proposals.save` writes; a file of another is refused."""
 
 
 @dataclass(frozen=True)
@@ -65,6 +72,57 @@ class Proposals(Sequence["Proposal"]):
     def __repr__(self) -> str:
         sections = len({proposal.id for proposal in self.items})
         return f"Proposals({len(self.items)} over {sections} section(s), {len(self.failed)} failed)"
+
+    def save(self, path: str | os.PathLike[str]) -> Path:
+        """Keep the batch in the file *path* for a later script
+        (:meth:`load`): every proposal with the digest of the section it was
+        computed from, so a write after loading still refuses one whose
+        section changed since (``STALE_INPUT``), and the failures."""
+        target = Path(path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        kept = [
+            {
+                "id": p.id,
+                "digest": p.digest,
+                "position_mm": p.position_mm,
+                "stored": p.stored,
+                "at_position_mm": p.at_position_mm,
+                "at_angles": p.at_angles,
+                "native_xy": p.native_xy_held,
+            }
+            for p in self.items
+        ]
+        with target.open("wb") as handle:
+            pickle.dump({"format": SAVE_FORMAT, "items": kept, "failed": self.failed}, handle)
+        return target
+
+    @classmethod
+    def load(cls, path: str | os.PathLike[str], job: Any) -> Proposals:
+        """The batch :meth:`save` kept in *path*, its proposals bound to
+        *job* (``langslice.open_job(...)``) again, ready to draw and to
+        ``job.write``. Read only files of your own: a saved batch is a
+        pickle."""
+        from langslice.plugins.proposal import Proposal
+
+        with Path(path).open("rb") as handle:
+            held = pickle.load(handle)
+        if not isinstance(held, dict) or held.get("format") != SAVE_FORMAT:
+            raise Refused(RefusalCode.BAD_ARGUMENT, f"{path} is not a saved batch of proposals")
+        section_of = job.section
+        made = tuple(
+            Proposal(
+                id=item["id"],
+                digest=item["digest"],
+                _at=section_of(item["id"]).reach,
+                position_mm=item["position_mm"],
+                stored=item["stored"],
+                at_position_mm=item["at_position_mm"],
+                at_angles=item["at_angles"],
+                _native_xy=item["native_xy"],
+            )
+            for item in held["items"]
+        )
+        return cls(made, tuple(held["failed"]))
 
     def for_section(self, section: object) -> Proposals:
         """The proposals of one section (a filename or a ``Section``)."""

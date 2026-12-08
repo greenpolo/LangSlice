@@ -193,6 +193,63 @@ def start(layout: JobLayout, verb: str, arguments: dict[str, Any], *, verbose: b
     return run_id
 
 
+def start_script(layout: JobLayout, interpreter: Path, argv: list[str]) -> str:
+    """Start the script *argv* with *interpreter* in a detached process
+    (``python --background``); its run id. The script's output, stdout and
+    stderr together, is the run's log; its exit code is the run's."""
+    run_id = time.strftime("%Y%m%d-%H%M%S") + "-" + secrets.token_hex(3)
+    log = runs_dir(layout) / f"{run_id}.log"
+    _write(
+        layout,
+        {
+            "id": run_id,
+            "verb": "python",
+            "arguments": {"script": list(argv)},
+            "state": "running",
+            "started_at": _now(),
+            "started": time.time(),
+            "pid": None,
+            "log": layout.relative(log),
+        },
+    )
+    command = [
+        sys.executable,
+        "-m",
+        "langslice.doors.commands.job.script_run",
+        str(layout.folder),
+        run_id,
+        str(interpreter),
+        *argv,
+    ]
+    with log.open("ab") as out:
+        subprocess.Popen(
+            command,
+            stdin=subprocess.DEVNULL,
+            stdout=out,
+            stderr=subprocess.STDOUT,
+            creationflags=DETACHED.creationflags,
+            start_new_session=DETACHED.start_new_session,
+        )
+    return run_id
+
+
+def log_tail(layout: JobLayout, record: dict[str, Any], lines: int = 40) -> list[str]:
+    """The last *lines* lines of a run's log."""
+    held = record.get("log")
+    if not held:
+        return []
+    path = layout.folder / str(held)
+    try:
+        with path.open("rb") as handle:
+            handle.seek(0, os.SEEK_END)
+            size = handle.tell()
+            handle.seek(max(0, size - 64 * 1024))
+            text = handle.read().decode("utf-8", errors="replace")
+    except OSError:
+        return []
+    return text.splitlines()[-lines:]
+
+
 def begin(layout: JobLayout, run_id: str) -> None:
     """In the background process: say it runs (its pid).
 

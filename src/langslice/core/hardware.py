@@ -473,7 +473,7 @@ GPU_DEVICE = "cuda"
 _TURN_HELD = threading.local()
 
 
-def on_gpu(device: str) -> bool:
+def on_gpu(device: object) -> bool:
     """Tell whether *device* is a GPU.
 
     Parameters
@@ -486,11 +486,11 @@ def on_gpu(device: str) -> bool:
     bool
         True for ``cuda`` and every numbered GPU.
     """
-    return device.startswith(GPU_DEVICE)
+    return str(device).startswith(GPU_DEVICE)
 
 
 @contextlib.contextmanager
-def gpu_turn(device: str) -> Generator[GpuTurn, None, None]:
+def gpu_turn(device: object) -> Generator[GpuTurn, None, None]:
     """Take a slot of the GPU queue for a fit on a GPU.
 
     As many fits run on the GPU at once, across processes and threads, as
@@ -504,7 +504,8 @@ def gpu_turn(device: str) -> Generator[GpuTurn, None, None]:
     Parameters
     ----------
     device
-        The torch device the fit runs on; a fit on the CPU takes no slot.
+        The torch device the fit runs on (a name or a ``torch.device``); a fit
+        on the CPU takes no slot.
 
     Yields
     ------
