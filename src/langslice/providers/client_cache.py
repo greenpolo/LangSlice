@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import atexit
 import logging
+import threading
 from collections.abc import Callable
 from typing import Generic, Protocol, TypeVar
 
@@ -37,19 +38,22 @@ class CachedClient(Generic[Client]):
         self._make = make
         self._name = name
         self._client: Client | None = None
+        self._making = threading.Lock()
         atexit.register(self.close)
 
     def get(self) -> Client:
-        """Return the client, making it first when none is held.
+        """Return the client, making it first when none is held (one client,
+        also when several threads ask at once).
 
         Returns
         -------
         Client
             The held client.
         """
-        if self._client is None:
-            self._client = self._make()
-        return self._client
+        with self._making:
+            if self._client is None:
+                self._client = self._make()
+            return self._client
 
     def close(self) -> None:
         """Close the held client, if any, and let it go; a close that fails is logged."""
