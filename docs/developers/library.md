@@ -462,6 +462,76 @@ None of these writes or keeps a file in the job.
 The engines' own code is in the private packages `langslice.engines._stalign`,
 `_spomialign`, `_emlddmm` and `_deepslice`.
 
+### Fitting the whole stack at once
+
+The engines fit one section at one plane. `langslice.stackfit` holds the
+pieces for moving every section's position, the stack's cutting angles and
+every in-plane map together, in torch, against the 3-D atlas; the loss, its
+weights and the loop are the script's:
+
+```python
+import torch
+from langslice import stackfit
+
+sections = sorted(job.sections, key=lambda s: s.position_mm)
+sampler = job.atlas.sampler(images=("template",), regions=("HF",), um=50)
+images = stackfit.StackImages.read(sections, um_per_px=50.0, device=sampler.device)
+model = stackfit.StackPlacement(sections, device=sampler.device)
+optimizer = torch.optim.Adam([
+    {"params": [model.shift], "lr": 0.3},
+    {"params": [model.matrix], "lr": 0.002},
+    {"params": [model.offset_mm, model.start_mm], "lr": 0.003},
+    {"params": [model.spacing_mm], "lr": 0.0003},
+    {"params": [model.angles_deg], "lr": 0.03},
+])
+for step in range(400):
+    optimizer.zero_grad()
+    read = sampler(model.points(images.fit_xy))
+    inside, atlas = read.inside[:, None], read["template"][:, None]
+    loss = (
+        stackfit.losses.outline(inside, images.tissue, images.background)
+        - stackfit.losses.correlation(images.stain, atlas, images.tissue)
+    ).mean() + 20.0 * model.drift().mean()
+    loss.backward()
+    optimizer.step()
+job.write(model.proposals(), angles=model.angles)
+```
+
+- `job.atlas.sampler(images=, regions=, device=, um=)` reads the atlas at any
+  tensor of atlas micrometres with gradients: each image (divided by its 99th
+  percentile in the brain), `inside` (1 in the brain, its outline softened by a
+  voxel), `distance(region)` in millimetres (0 inside, clipped at 2 mm, kept in
+  the atlas disk cache), and `labels(points)` (region ids, no gradient). `um`
+  averages the volumes by a whole number of voxels first.
+- `StackImages.read(sections, um_per_px=, image=, edge_px=, device=)` gives the
+  sections on one padded grid: `stain` (tissue bright; a white slide's image is
+  inverted), `tissue`, `background` (seen background only: the `edge_px` band
+  along the image border is unobserved, neither tissue nor background),
+  `valid`, `fit_xy` (each pixel's fit-grid position) and `rasters`.
+- `StackPlacement(sections)` starts from the job's placement: `start_mm` and
+  `spacing_mm` (a depth line through the positions), `offset_mm` per section,
+  `angles_deg`, and per section `matrix` (2x2) and `shift` (native pixels).
+  `points(fit_xy)` maps section pixels to atlas micrometres exactly as the
+  job does (`plane_to_um` is `AtlasPlanes.pixel_to_um` with gradients);
+  `drift()` measures how far each matrix moved from its start, the term that
+  keeps a partial or damaged section from stretching over the atlas.
+  `proposals()` gives each section's position and its transform held at its
+  new plane; `job.write(model.proposals(), angles=model.angles)` writes them
+  as one undo step.
+- `WarpField(n, grid)` is a smooth warp per section on a coarse grid of
+  native-pixel displacements (`native(model.native(fit_xy))`, `smoothness()`);
+  `warp_proposals(sections, images.rasters, native)` proposes each section's
+  deformation once its placement is written.
+- `stackfit.losses`: `outline`, `correlation` (masked, at several blurs,
+  `high_pass=` for the inner contrast alone), `anchors` (the mean distance of
+  points to the regions they should lie in, from `sampler(points).distance`)
+  and `folds` (where a map folds or tears against the one it bends). Each
+  gives one value per section.
+
+Run the loop inside `with langslice.plugin_api.gpu_turn(device):` to take a
+slot of the machine's GPU queue. On the lab PC the loop above takes about 9 s
+for 47 mouse sections at 50 um.
+
 ### The native engines with settings of your own
 
 `section.fit(engine, restrict_to=(), exclude=(), section_image="preprocessed",

@@ -1,0 +1,144 @@
+"""The placement of a whole stack as torch parameters: :class:`StackPlacement`.
+
+One model holds where every section of a stack is cut and how it lies in its
+plane, as the job stores them: a position along the slicing axis per section
+(a straight depth line, ``start_mm + spacing_mm * k``, plus a small offset of
+each section from it), the stack's cutting angles ``(pitch_deg, yaw_deg)``,
+and each section's in-plane map from its fit-grid pixels to native atlas
+pixels (2x3). It starts from the job's current placement.
+:meth:`StackPlacement.points` gives each section pixel's point in atlas
+micrometres, differentiable in all of them, for
+:class:`~langslice.plugins.stackfit.sampler.AtlasSampler` to read; the loss
+and the loop are the script's own. :meth:`StackPlacement.proposals` turns the
+result into what ``job.write`` takes, nothing written:
+``job.write(model.proposals(), angles=model.angles)``.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import Any
+
+import numpy as np
+import torch
+
+from langslice.plugins.proposal import Proposal
+from langslice.plugins.section import Section
+from langslice.plugins.stackfit.geometry import PlaneFrame, plane_to_um
+
+
+class StackPlacement(torch.nn.Module):
+    """The stack's placement as parameters (module text).
+
+    Parameters
+    ----------
+    sections
+        The sections, in cutting order (the line's ``k`` is the index here).
+    device
+        The torch device.
+
+    Attributes
+    ----------
+    start_mm, spacing_mm
+        The depth line.
+    offset_mm
+        ``(n,)``: each section's position off the line (starts at where the
+        job holds it).
+    angles_deg
+        ``(2,)``: the stack's pitch and yaw.
+    matrix, shift
+        ``(n, 2, 2)`` and ``(n, 2)``: each section's fit-grid to native-pixel
+        map, apart (``linear`` puts them together): a shift is in native
+        pixels and wants a far larger step than the matrix.
+    """
+
+    def __init__(self, sections: Sequence[Section], *, device: Any = "cpu") -> None:
+        super().__init__()
+        if not sections:
+            raise ValueError("a stack placement needs at least one section")
+        self.sections = list(sections)
+        first = self.sections[0]
+        self.frame = PlaneFrame.of(first.plane.atlas, first.plane.plane)
+        held = np.array([float(s.position_mm or 0.0) for s in self.sections])
+        k = np.arange(len(held), dtype=np.float64)
+        spacing, start = np.polyfit(k, held, 1) if len(held) > 1 else (0.0, float(held[0]))
+        self.start_mm = _parameter(start, device)
+        self.spacing_mm = _parameter(spacing, device)
+        self.offset_mm = _parameter(held - (start + spacing * k), device)
+        self.angles_deg = _parameter(np.asarray(first.angles, dtype=np.float64), device)
+        held_linear = np.stack([s.fit_to_native for s in self.sections])
+        self.matrix = _parameter(held_linear[:, :, :2], device)
+        self.shift = _parameter(held_linear[:, :, 2], device)
+        self.start_matrix = self.matrix.detach().clone()
+        self.index = torch.as_tensor(k, dtype=torch.float32, device=device)
+
+    def drift(self) -> torch.Tensor:
+        """``(n,)``: how far each section's in-plane matrix has moved from
+        where it started, relative to its scale (squared): a loss that lets
+        the matrices free without it lets a damaged or partial section
+        stretch over the atlas."""
+        scale = self.start_matrix.abs().amax(dim=(1, 2), keepdim=True).clamp_min(1e-6)
+        return ((self.matrix - self.start_matrix) / scale).square().sum(dim=(1, 2))
+
+    @property
+    def linear(self) -> torch.Tensor:
+        """``(n, 2, 3)``: each section's fit-grid to native-pixel map."""
+        return torch.cat([self.matrix, self.shift[..., None]], dim=-1)
+
+    @property
+    def positions_mm(self) -> torch.Tensor:
+        """``(n,)``: each section's position along the slicing axis."""
+        return self.start_mm + self.spacing_mm * self.index + self.offset_mm
+
+    def to_um(self) -> torch.Tensor:
+        """``(n, 3, 3)``: each section's native pixel to atlas micrometres."""
+        return plane_to_um(self.frame, self.positions_mm, self.angles_deg[0], self.angles_deg[1])
+
+    def native(self, fit_xy: torch.Tensor) -> torch.Tensor:
+        """``(n, ..., 2)``: fit-grid pixels *fit_xy* ``(n, ..., 2)`` in native
+        atlas pixels under each section's in-plane map."""
+        flat = fit_xy.reshape(fit_xy.shape[0], -1, 2)
+        moved = flat @ self.matrix.transpose(1, 2) + self.shift[:, None, :]
+        return moved.reshape(fit_xy.shape)
+
+    def points(self, fit_xy: torch.Tensor, native: torch.Tensor | None = None) -> torch.Tensor:
+        """``(n, ..., 3)``: fit-grid pixels *fit_xy* (``StackImages.fit_xy``)
+        in atlas micrometres. *native* replaces the in-plane map with native
+        pixels of the script's own (a warp added to :meth:`native`)."""
+        at = self.native(fit_xy) if native is None else native
+        flat = at.reshape(at.shape[0], -1, 2)
+        to_um = self.to_um()
+        um = flat @ to_um[:, :, :2].transpose(1, 2) + to_um[:, None, :, 2]
+        return um.reshape(*at.shape[:-1], 3)
+
+    @property
+    def angles(self) -> tuple[float, float]:
+        """The stack's cutting angles as plain numbers, for ``job.write``."""
+        pitch, yaw = (float(v) for v in self.angles_deg.detach().cpu())
+        return pitch, yaw
+
+    def proposals(self, *, note: str = "stack fit") -> list[Proposal]:
+        """Each section's position and in-plane transform as proposals, the
+        transform held at the section's new plane (its picture draws there):
+        ``job.write(model.proposals(), angles=model.angles)`` writes them as one
+        undo step."""
+        positions = self.positions_mm.detach().cpu().numpy().astype(np.float64)
+        linear = self.linear.detach().cpu().numpy().astype(np.float64)
+        angles = self.angles
+        made: list[Proposal] = []
+        for section, position in zip(self.sections, positions, strict=True):
+            made.append(section.placed_at(float(position)))
+        for section, position, matrix in zip(self.sections, positions, linear, strict=True):
+            made.append(
+                section.transform_from(
+                    matrix, note=note, position_mm=float(position), angles=angles
+                )
+            )
+        return made
+
+
+def _parameter(values: Any, device: Any) -> torch.nn.Parameter:
+    """*values* as a float32 parameter on *device*."""
+    return torch.nn.Parameter(
+        torch.as_tensor(np.asarray(values), dtype=torch.float32, device=device)
+    )

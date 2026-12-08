@@ -1069,6 +1069,13 @@ class Section:
             return _apply(self._linear_to_native(), fit)
         return _bilinear_extended(self.frame().native_xy(), fit[:, 0], fit[:, 1])
 
+    @property
+    def fit_to_native(self) -> np.ndarray:
+        """2x3: fit-grid pixels ``[x, y, 1]`` to native atlas pixels under the
+        section's written transform at its plane (the identity placement
+        when it has none); its deformation is not in it."""
+        return self._linear_to_native()[:2]
+
     def _linear_to_native(self) -> np.ndarray:
         """3x3 fit-grid pixels to native atlas pixels under the section's
         written transform (the identity placement when it has none)."""
@@ -1283,9 +1290,14 @@ class Section:
         note: str = "",
         images: Sequence[str] = (),
         digest: str | None = None,
+        position_mm: float | None = None,
+        angles: Sequence[float] | None = None,
     ) -> Proposal:
         """A method's linear result as a proposal for the section's in-plane
-        transform, not written.
+        transform, not written. With *position_mm* and/or *angles*
+        ``(pitch_deg, yaw_deg)`` the *matrix* holds at that candidate plane
+        (the proposal is held there; write the plane with ``placed_at`` and
+        ``job.write(..., angles=)``).
 
         *matrix* is the 2x3 (or 3x3) map from section pixels to native atlas
         pixels (:attr:`FitFrame.atlas`), the form registration engines return:
@@ -1354,7 +1366,14 @@ class Section:
                     f"from_grid is 'fit' or a SectionRaster; got {from_grid!r}",
                 )
         return matrix_proposal(
-            self._at, record, fit_matrix, note=note, images=images, digest=digest
+            self._at,
+            record,
+            fit_matrix,
+            note=note,
+            images=images,
+            digest=digest,
+            position_mm=position_mm,
+            angles=angles,
         )
 
     def deformation_from(

@@ -235,6 +235,43 @@ class Atlas:
             )
         return atlas_volume(atlas, kind)
 
+    def sampler(
+        self,
+        *,
+        images: Sequence[str] = ("template",),
+        regions: Sequence[str] = (),
+        device: Any = None,
+        um: float | None = None,
+    ) -> Any:
+        """The atlas as a differentiable function of 3-D points
+        (:class:`langslice.stackfit.AtlasSampler`): *images* read in
+        ``[0, 1]``-ish, ``inside`` the brain, and the distance in millimetres to
+        each region of *regions*, at any torch tensor of atlas micrometres, on
+        *device* (the GPU when torch sees one). *um* averages the volumes to
+        about that many micrometres per voxel first."""
+        import torch
+
+        from langslice.core.atlas.images import atlas_volume
+        from langslice.plugins.stackfit.sampler import AtlasSampler
+
+        atlas = self._run.workspace.atlas
+        for name in images:
+            if name not in self.images:
+                raise Refused(
+                    RefusalCode.BAD_ARGUMENT,
+                    f"images are among {', '.join(self.images)}; got {name!r}",
+                )
+        chosen = device or ("cuda" if torch.cuda.is_available() else "cpu")
+        return AtlasSampler(
+            atlas,
+            images=images,
+            regions=regions,
+            device=chosen,
+            um=um,
+            find_regions=lambda name: [int(i) for i in self.regions(name).ids],
+            read_image=lambda name: atlas_volume(atlas, name),
+        )
+
     def placement_of(
         self, normal_um: Sequence[float], point_um: Sequence[float]
     ) -> dict[str, float]:

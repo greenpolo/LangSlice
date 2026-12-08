@@ -288,12 +288,21 @@ def matrix_proposal(
     note: str = "",
     images: Sequence[str] = (),
     digest: str | None = None,
+    position_mm: float | None = None,
+    angles: Sequence[float] | None = None,
 ) -> Proposal:
     """The 2x3 map *matrix* (fit-grid pixels to native atlas pixels) as the
     transform LangSlice stores: a refinement of the section's current
-    placement exactly as an Elastix fit is. ``Refused`` ``BAD_ARGUMENT`` for
-    a map that is not six finite numbers or is degenerate."""
-    grid = reach.grids.of(record)
+    placement exactly as an Elastix fit is. With *position_mm* and/or
+    *angles*, the map holds at that candidate plane: it is read there (the
+    native grid's calibration changes with the cutting angles) and the
+    proposal is held there (:meth:`Proposal.at`). ``Refused`` ``BAD_ARGUMENT``
+    for a map that is not six finite numbers or is degenerate."""
+    grid = (
+        reach.grids.of(record)
+        if position_mm is None and angles is None
+        else _grid_at(reach, record, position_mm, angles)
+    )
     given = np.asarray(matrix, dtype=np.float64)
     if given.shape == (3, 3):
         if not np.allclose(given[2], [0.0, 0.0, 1.0], atol=1e-9):
@@ -313,7 +322,34 @@ def matrix_proposal(
         raise Refused(RefusalCode.BAD_ARGUMENT, "the map is degenerate or not finite")
     step = np.asarray(grid.placement.atlas_to_section, dtype=np.float64) @ m
     params = cast("Grid", grid).params_after(IDENTITY_PARAMS, step)
-    return params_proposal(reach, record, params, note=note, images=images, digest=digest)
+    made = params_proposal(reach, record, params, note=note, images=images, digest=digest)
+    if position_mm is None and angles is None:
+        return made
+    return made.at(position_mm=position_mm, angles=angles)
+
+
+def _grid_at(
+    reach: Reach,
+    record: SectionRecord,
+    position_mm: float | None,
+    angles: Sequence[float] | None,
+) -> Any:
+    """The fit grid of *record* with no in-plane transform at a candidate
+    plane; ``PRECONDITION`` when the section cannot have one there."""
+    from langslice.core.fits import deformation
+
+    state = copy.deepcopy(reach.run.state)
+    held = state.by_id(record.id)
+    assert held is not None
+    if position_mm is not None:
+        held.position_mm = float(position_mm)
+    if angles is not None:
+        held.angles = (float(angles[0]), float(angles[1]))
+    held.deformation = None
+    try:
+        return deformation.fit_grid(state, reach.run.workspace, held, params=list(IDENTITY_PARAMS))
+    except ValueError as exc:
+        raise Refused(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
 
 
 def params_proposal(
