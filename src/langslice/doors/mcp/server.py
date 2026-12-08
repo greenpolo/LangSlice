@@ -49,6 +49,7 @@ from langslice.doors.mcp.pages import (
     result_blocks,
     save_page,
 )
+from langslice.doors.mcp.served import SERVED
 from langslice.doors.reference_card import write_card
 from langslice.doors.stdio import protocol_input
 from langslice.doors.tools.toolbox import build_tools
@@ -205,7 +206,7 @@ def mcp_statement(session: Session, *, scripting: str = "") -> str:
         tool_names=session.box.names,
         max_resolution=session.box.max_view_edge,
     )
-    opening = opening_for_mcp(len(session.pages))
+    opening = opening_for_mcp(len(session.pages), served_names(session))
     if scripting:
         opening = [*opening, "", scripting]
     review = review_lines(session.job.layout, session.state, session.spec.switched_off)
@@ -226,6 +227,11 @@ def arm_opening(session: Session) -> int:
         session.pages = opening_pages(session)
     session.box.require_opening(len(session.pages))
     return len(session.pages)
+
+
+def served_names(session: Session) -> list[str]:
+    """The tools of :data:`SERVED` the session's job has, in its toolbox's order."""
+    return [name for name in session.box.names if name in SERVED]
 
 
 def opened_reply(session: Session) -> list[ContentBlock]:
@@ -379,17 +385,19 @@ def build_server(
     current: dict[str, Session] = {} if sessions is None else sessions
 
     def install(session: Session) -> None:
-        """List the session's tools: the verbs the registry gives its spec
+        """List the session's tools: those of :data:`SERVED` its toolbox has
         (``session.box.tools``, declared by
-        :mod:`langslice.tools.descriptions.render`),
-        then the door's own ``show_stack``."""
+        :mod:`langslice.tools.descriptions.render`), then the door's own
+        ``show_stack``. Every other tool is a method of the job in a script."""
         old = current.get("job")
         if old is not None:
             old.close()
             server.remove_tool("show_stack")
-            for name in old.box.names:
+            for name in served_names(old):
                 server.remove_tool(name)
         for tool in session.box.tools:
+            if tool.__name__ not in SERVED:
+                continue
             server.add_tool(
                 host_tool(session, tool),
                 annotations=ToolAnnotations(readOnlyHint=tool.__name__ in READ_ONLY_TOOLS),

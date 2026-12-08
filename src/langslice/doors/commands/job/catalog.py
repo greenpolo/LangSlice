@@ -302,9 +302,10 @@ def tools_text(folder: str, names: list[str], variant: Any, spec: Any) -> str:
         "# LangSlice tools",
         "",
         f"Every tool of this job as `langslice job {folder} schema TOOL` declares it, "
-        "written by `init`; the same words, as text. A registration agent has "
-        "them as MCP tools; a script calls one as "
-        f'`langslice.open_job(r"{folder}").TOOL(...)`, with the same arguments.',
+        "written by `init`; the same words, as text. A script calls one as "
+        f'`langslice.open_job(r"{folder}").TOOL(...)`; a registration agent also '
+        "has look, zoom, set_landmarks, status and submit as MCP tools, with the "
+        "same arguments.",
         "",
     ]
     for name in names:
