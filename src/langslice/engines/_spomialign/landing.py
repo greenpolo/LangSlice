@@ -13,6 +13,7 @@ import cv2
 import numpy as np
 from PIL import Image, ImageDraw
 
+from langslice.core import service
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.engines import _blocks
 from langslice.engines._pixels import outlined, sample_pixels
@@ -44,10 +45,13 @@ from langslice.plugin_api import (
 
 
 def _engine(options: Options, mode: str, matches: int, pairs: list[Pair]) -> engine.EngineRun:
-    """Run the engine on every section's pair in this process (one model load)."""
+    """Run the engine on every section's pair in the machine's engine service
+    (:mod:`langslice.core.service`), or in this process without one: one
+    matcher, kept loaded between calls."""
     absent = matching.weights_missing()
     try:
-        return engine.fit_pairs(
+        return service.run(
+            engine.fit_pairs,
             [pair.engine_pair() for pair in pairs],
             mode=mode,
             top_k=matches,

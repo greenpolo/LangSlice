@@ -9,6 +9,7 @@ from typing import Any
 
 import numpy as np
 
+from langslice.core import service
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.engines._emlddmm import engine
 from langslice.engines._emlddmm.settings import (
@@ -58,10 +59,12 @@ def schedule_of(
 
 
 def run_engine(request: engine.FitRequest, folder: Path) -> engine.FitResult:
-    """Run emlddmm in this process; what it printed is kept in *folder*'s ``log.txt``."""
+    """Run emlddmm in the machine's engine service (:mod:`langslice.core.service`),
+    or in this process without one; what it printed is kept in *folder*'s
+    ``log.txt``."""
     folder.mkdir(parents=True, exist_ok=True)
     try:
-        result = engine.run(request)
+        result = service.run(engine.run, request)
     except ENGINE_FAILURES as exc:
         failure = f"{type(exc).__name__}: {exc}"
         raise Refused(RefusalCode.FIT_FAILED, f"emlddmm failed: {failure}") from exc

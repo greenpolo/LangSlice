@@ -44,6 +44,7 @@ from typing import TYPE_CHECKING, Literal, Protocol, TypeVar, cast, overload
 
 import numpy as np
 
+from langslice.core import service
 from langslice.core.hardware import drop_process_pool, kept_process_pool
 from langslice.engines._atlas_average import averaged_image
 from langslice.engines._devices import CPU, on_gpu, resolve_device
@@ -397,8 +398,12 @@ def _in_worker(task: Callable[[_Q], _R], request: _Q, threads: int) -> _R:
 
     A worker that dies fails this call (``BrokenProcessPool``) and the pool is
     dropped, so the next call starts a fresh one; the call is not run here
-    instead, where the same crash would take the caller's process down.
+    instead, where the same crash would take the caller's process down. Sent
+    to the machine's engine service (:mod:`langslice.core.service`) when it
+    runs, whose pool then stays started for every caller.
     """
+    if service.switched_on():
+        return service.run(_in_worker, task, request, threads)
     pool = kept_process_pool(STALIGN_POOL, threads_each=threads)
     if pool is None:
         with _HERE_ALONE:
