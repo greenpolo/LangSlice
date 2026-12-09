@@ -38,13 +38,17 @@ for batch calls, the individual section results. Pictures are saved before
 the method returns. `look(resolution=N)` is bounded by source pixels, with
 no model-viewer cap.
 
-Each write checkpoints the job and is undoable with `undo()` and `redo()`.
-`restore_registration(sections=[{"id": ..., "registration": n}, ...])` puts
-sections back to registrations they held earlier (their status rows'
-`registration`), whatever was written since, as one undo step;
-`restore_registration(section=...)` lists one section's, and `look(...,
-registrations={id: n})` draws one without writing it
-([writes](../reference/tools.md#restore_registration)). `look(...,
+Each write checkpoints the job and is undoable with `undo()` and `redo()`,
+one history for the whole job. A section's own history is
+`job.section(name).history`: the registrations written to it, oldest first
+(`Registration`: `number`, `by`, `at`, `transform`, `deformation`, `held`,
+`not_here`, `pictures`). `job.write([entry])` puts one back (orientation,
+transform and deformation together), whatever was written since, as one undo
+step that touches no other section; a deformation fitted at another position
+or cutting angles is refused `STALE_INPUT`. `job.section(name).undo()`
+writes the entry before the one held, so undoing one section never reverts
+work that landed on another. `look(..., registrations={id: n})` draws an entry
+without writing it. `look(...,
 sheet=True)` tiles the pictures into sheets
 ([looking](../reference/tools.md#look)).
 The handle reloads other processes' saved changes before each call; a read

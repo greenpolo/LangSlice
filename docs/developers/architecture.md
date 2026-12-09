@@ -72,7 +72,7 @@ none of this in any declaration, reply or picture.
 each section it changed (`sections/<name>/history.jsonl`, `job/steps/history.py`),
 records one undo step in `history/undo.json` (the line each section held
 before it), and rewrites the derived `registration.json` once, as the write's
-hold of the job folder's lock ends. Undo, redo and `restore_registration` put
+hold of the job folder's lock ends. Undo, redo and a written history entry put
 lines of a section's history back on it; a deformation record no line names
 is deleted. Source images remain immutable. Processes
 share a file lock and reload changed state before calls; a read never waits

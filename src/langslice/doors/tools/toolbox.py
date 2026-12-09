@@ -31,7 +31,6 @@ from langslice.tools.changing import (
     images,
     masks,
     positions,
-    registrations,
     transforms,
 )
 from langslice.tools.descriptions.description import DescriptionFacts
@@ -63,7 +62,6 @@ TOOL_BODIES: dict[str, Callable[..., object]] = {
     "note": notes.note_tool,
     "undo": history.undo_tool,
     "redo": history.redo_tool,
-    "restore_registration": registrations.restore_registration_tool,
     "submit": submit.submit_tool,
     "elastix_affine": affine_fit.elastix_affine_tool,
     "fireants_syn": deformable.fireants_syn_tool,

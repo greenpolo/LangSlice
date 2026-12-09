@@ -36,7 +36,7 @@ from langslice.tools.fitting.deformable import (
     refuse_without_engine,
     resolved_atlas_image,
 )
-from langslice.tools.refusal import named_section, put_back_words, section_refusal, unknown_sections
+from langslice.tools.refusal import PUT_BACK, named_section, section_refusal, unknown_sections
 from langslice.tools.stale import stale_refusal
 
 if TYPE_CHECKING:
@@ -248,7 +248,7 @@ def warp_from_map(
         except ValueError as exc:
             raise Refused(
                 RefusalCode.IO_ERROR,
-                message=f"{record.id}: {exc} {put_back_words(job.spec.tools_on)}",
+                message=f"{record.id}: {exc} {PUT_BACK}",
             ) from exc
         if previous is None:
             raise Refused(

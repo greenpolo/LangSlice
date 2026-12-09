@@ -19,21 +19,17 @@ from langslice.core.stack.stack import (
     unknown_sections as state_unknown_sections,
 )
 from langslice.job.settings.tool_table import TOOLS
-from langslice.job.settings.tools_on import ToolsOn
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import Section
     from langslice.job.job import Job
 
 
-def put_back_words(on: ToolsOn) -> str:
-    """The sentence that says how to leave a deformation that cannot be
-    read: another registration (where *on* has the tool), or undo."""
-    return (
-        "Put the section back on another registration"
-        + on.say("restore_registration", " (restore_registration)")
-        + ", or undo the step that applied it."
-    )
+PUT_BACK = (
+    "Put the section back on another registration "
+    "(job.write([job.section(name).history[n]])), or undo the step that applied it."
+)
+"""How to leave a deformation that cannot be read: another registration, or undo."""
 
 
 def unknown_sections(state: Stack, refs: object) -> Refused:

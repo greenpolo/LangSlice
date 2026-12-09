@@ -23,11 +23,11 @@ quarter turn), its transform and its deformation while that still sits on
 this linear placement (:func:`registration_value`). Each distinct one is
 numbered per section, from 1, when a write changes the section's
 registration to it (the one replaced is numbered first when it was not), or
-when ``restore_registration`` lists the one the section holds; a line
+when ``section.history`` lists the one the section holds; a line
 holding a numbered one repeats its number. A ``host`` line's registration
 is listed as made by what its content says made it (:func:`guessed_maker`).
 
-Undo, redo and ``restore_registration`` put lines back on sections
+Undo, redo and a written history entry put lines back on sections
 (:func:`set_head`), each appending a line of its own; the undo steps that
 name the lines are ``history/undo.json`` (``undo_steps.py``).
 

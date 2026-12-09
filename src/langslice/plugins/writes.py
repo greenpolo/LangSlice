@@ -21,6 +21,7 @@ from langslice.core.jsonable import to_jsonable
 from langslice.core.plugins import Layer
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.stack.part import Written
+from langslice.plugins.history import Registration
 from langslice.plugins.proposal import Proposal, is_stale
 from langslice.plugins.section import LayerRef, Reach, unorient_raster
 from langslice.tools.refusal import refused_row, section_refusal, unknown_sections
@@ -223,9 +224,15 @@ class Writes:
         return self._run.job.clear_stale_deformations()
 
     def write(
-        self, proposals: Sequence[Proposal], *, angles: Sequence[float] | None = None
+        self,
+        proposals: Sequence[Proposal | Registration],
+        *,
+        angles: Sequence[float] | None = None,
     ) -> WriteResult:
         """Write *proposals* as one undo step: ``job.write``.
+
+        An entry of ``section.history`` (:class:`Registration`) puts that
+        registration back: orientation, transform and deformation together.
 
         Each proposal is one section's position, in-plane transform or
         deformation (a section makes them: ``placed_at``, ``transform_from``,
@@ -249,7 +256,14 @@ class Writes:
         given with the positions of only some sections. A tool needs
         ``position``, ``affine``, ``deformation`` and ``angles`` in its
         ``writes`` for the parts it writes."""
-        given = list(proposals)
+        asked = list(proposals)
+        entries = [at for at, item in enumerate(asked) if isinstance(item, Registration)]
+        if entries:
+            return self._logged(
+                ["affine", "deformation"],
+                lambda: self._with_history(asked, entries, angles),
+            )
+        given = [item for item in asked if isinstance(item, Proposal)]
         tilt = None if angles is None else (float(angles[0]), float(angles[1]))
         properties = [
             name
@@ -266,6 +280,33 @@ class Writes:
             lambda: self._write(given, tilt, properties),
             lambda result: {p.id: p.note for p in given if p.note and p.id in result.written},
         )
+
+    def _with_history(
+        self,
+        asked: list[Proposal | Registration],
+        entries: list[int],
+        angles: Sequence[float] | None,
+    ) -> WriteResult:
+        """Write history entries and proposals together, one undo step."""
+        from langslice.plugins.history import written_back
+
+        self._require("affine", "deformation")
+        backs = [item for item in asked if isinstance(item, Registration)]
+        rest = [item for item in asked if isinstance(item, Proposal)]
+        with self.writing():
+            back_rows = written_back(self._run.job, backs)
+            result = self.write(rest, angles=angles) if rest or angles is not None else None
+        if result is not None and not result.ok:
+            return result
+        rows: list[dict[str, Any]] = []
+        back_iter, rest_iter = iter(back_rows), iter(result.rows if result else [])
+        for at in range(len(asked)):
+            rows.append(next(back_iter) if at in entries else next(rest_iter))
+        written = [str(row["id"]) for row in back_rows if row.get("status") == "ok"]
+        for name in result.written if result else []:
+            if name not in written:
+                written.append(name)
+        return WriteResult(written=written, rows=rows, details=result.details if result else {})
 
     def _write(
         self,

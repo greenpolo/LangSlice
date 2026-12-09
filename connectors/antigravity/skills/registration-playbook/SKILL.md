@@ -100,7 +100,8 @@ with other settings.
   visible white-matter strip lay off its outline on every section, because
   only those two were ever checked; a wrong cutting angle hid behind them.
 - To compare two registrations of a section, draw them side by side with
-  `look(registrations={...})` and keep the better with `restore_registration`.
+  `look(registrations={...})` and keep the better by writing its entry of
+  `job.section(name).history`.
 
 ## Section and atlas images
 
