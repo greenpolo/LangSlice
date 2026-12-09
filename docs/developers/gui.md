@@ -334,7 +334,7 @@ The choices are saved in `~/.langslice/settings.json`
 
 ## How it works
 
-The page is built from `src/langslice/hosts/gui/web/` (React, TypeScript,
+The page is built from `src/langslice/gui/web/` (React, TypeScript,
 Motion) by `npx vite build` into `static/index.html`, `ui.js` and `ui.css`,
 which are committed, so installing LangSlice needs no Node.
 

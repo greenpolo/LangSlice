@@ -405,7 +405,7 @@ planes); the engine's adapter (`langslice/engines/<engine>/plugin.py`) builds
 its `ToolSpec` from the row (`langslice.engines._shared.declared.engine_tool`) and
 binds the stub and the handler, and is imported only for a run that has one
 of its tools. The engines are first-party code in `langslice.engines`, a layer
-above `langslice.plugins`. `stalign_lddmm`, `stalign_plane_search`,
+above `langslice.library`. `stalign_lddmm`, `stalign_plane_search`,
 `spomialign`, `emlddmm_stack` and `emlddmm_plane` are on;
 `deepslice_place` starts off
 and is switched on by the job's

@@ -18,7 +18,7 @@ from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
 from langslice.engines.stackfit.images import StackImages
 from langslice.engines.stackfit.model import StackPlacement
 from langslice.engines.stackfit.warp import WarpField, warp_proposals
-from langslice.plugins.sampler import AtlasSample, AtlasSampler
+from langslice.library.sampler import AtlasSample, AtlasSampler
 
 __all__ = [
     "AtlasSample",

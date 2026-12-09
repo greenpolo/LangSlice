@@ -25,7 +25,7 @@ from hypothesis import strategies as st
 
 import langslice
 import langslice.job.job as job_module
-from langslice.doors.library.handle import opened_behind
+from langslice.handle.job import opened_behind
 from langslice.job.background import DONE, FAILED, Landed
 from langslice.job.folder.lock import FolderLock, JobBusy
 from langslice.runtime import gpu

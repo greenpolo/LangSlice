@@ -211,7 +211,7 @@ def look_tool(
         cutting_angles=asked_angles(run.job.state, cutting_angles),
     )
     edge, note = requested_edge(run, request.long_edge)
-    sheet_edge = int(run.box.max_view_edge) if sheet else None
+    sheet_edge = int(run.max_view_edge) if sheet else None
     looked = look_pictures(
         run.job,
         run.workspace,
@@ -270,7 +270,7 @@ def requested_edge(run: Run, resolution: float | None) -> tuple[int | None, str]
     if not resolution or run.level != AUTO_RESOLUTION:
         return None, ""
     try:
-        return clamp_resolution(resolution, run.box.max_view_edge)
+        return clamp_resolution(resolution, run.max_view_edge)
     except (TypeError, ValueError):
         raise Refused(RefusalCode.BAD_ARGUMENT, "resolution is a whole number of pixels.") from None
 

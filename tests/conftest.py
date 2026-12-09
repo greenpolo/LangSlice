@@ -33,7 +33,7 @@ settings.load_profile(os.environ.get("LANGSLICE_HYPOTHESIS", "repeatable"))
 @pytest.fixture
 def images(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Three synthetic sections in a folder, opened on the synthetic atlas."""
-    import langslice.doors.jobs as jobs
+    import langslice.toolbox.jobs as jobs
     from tests.deformable_synthetic import SyntheticAtlas
     from tests.synthetic_job import write_sections
 

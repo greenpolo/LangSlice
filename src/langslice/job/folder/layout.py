@@ -33,10 +33,10 @@ without an id. Inside::
     trace/               agent transcripts: LangSlice's own agent's trace (also
                          when --trace-dir sends it elsewhere), and a coding
                          agent's session copied in by its harness plugin
-                         (langslice.doors.commands.transcripts)
+                         (langslice.cli.transcripts)
     env/                 the job's own Python environment, made by
                          `langslice job FOLDER env`
-                         (langslice.doors.commands.job.environment)
+                         (langslice.cli.job.environment)
     scripts/, scratch/   a coding agent's own scripts and other files
     AGENTS.md, CLAUDE.md the reference card for coding agents
     TOOLS.md             every verb's description and arguments (by `launch`)

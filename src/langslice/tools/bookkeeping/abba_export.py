@@ -3,12 +3,12 @@
 :func:`export_abba` (the library's ``job.export_abba``, the window's Export
 menu; not a model-facing verb, not written at submit) writes, from the stack
 as it stands, ``exports/<image folder>.abba``: ABBA 0.25's state file
-(:mod:`langslice.core.exports.abba_project`), which ABBA's File > Load State
+(:mod:`langslice.job.exports.abba_project`), which ABBA's File > Load State
 opens on
 its Allen CCFv3 atlas with the job's own image files. Each placed section is
 a slice at its position and the stack's cutting angles, with LangSlice's
 in-plane placement as ABBA's affine registration and an applied deformation
-as a BigWarp landmark registration on top (``core/maps/abba.py``'s
+as a BigWarp landmark registration on top (``job/exports/abba.py``'s
 ``world_landmarks``, in worker processes, one per core: each takes
 10 to 20 s), so the
 project reopens and edits in ABBA without LangSlice. Beside it,
@@ -38,27 +38,27 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from langslice.core.exports.abba_project import (
-    AbbaSlice,
-    AbbaWarp,
-    image_channels,
-    project_bytes,
-)
-from langslice.core.maps.abba import (
+from langslice.core.maps.section_maps import placement_problem, section_frame
+from langslice.core.refusal import RefusalCode, Refused
+from langslice.job.exports.abba import (
     MAX_POINTS,
     WarpLandmarks,
     budget,
     world_landmarks,
 )
-from langslice.core.maps.abba_world import (
+from langslice.job.exports.abba_project import (
+    AbbaSlice,
+    AbbaWarp,
+    image_channels,
+    project_bytes,
+)
+from langslice.job.exports.abba_world import (
     LOCATION_TO_ATLAS_Z_MM,
     AbbaPlacement,
     abba_placement,
     check_atlas,
     rotations,
 )
-from langslice.core.maps.section_maps import placement_problem, section_frame
-from langslice.core.refusal import RefusalCode, Refused
 from langslice.runtime.files import atomic_file, write_json_atomic
 from langslice.runtime.machine import cpu_cores
 from langslice.runtime.pool import WorkerPool

@@ -15,12 +15,12 @@ from langslice.engines._shared.candidates import (
     mask_for,
     section_mask,
 )
-from langslice.plugins.proposal import digest_now, params_proposal
+from langslice.library.proposal import digest_now, params_proposal
 
 if TYPE_CHECKING:
-    from langslice.plugins.proposal import Proposal
-    from langslice.plugins.proposals import Proposals
-    from langslice.plugins.section import Section
+    from langslice.library.proposal import Proposal
+    from langslice.library.proposals import Proposals
+    from langslice.library.section import Section
 
 
 def elastix_proposal(

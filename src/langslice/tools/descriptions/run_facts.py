@@ -2,8 +2,9 @@
 
 Each fact is a template below, one bullet each, its slots filled from the
 run; :func:`run_facts` chooses which stand. A fact that names a tool or an
-option is written with what it needs (:mod:`langslice.job.settings.needs`)
-and built for what the job switches off; the user's own words (the
+option is written with what it needs (the ``needs`` of its row of
+:mod:`langslice.job.settings.tool_table`) and built for what the job switches
+off; the user's own words (the
 facts, the hemisphere cue) are never changed.
 """
 

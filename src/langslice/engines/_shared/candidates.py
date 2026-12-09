@@ -11,12 +11,12 @@ import numpy as np
 
 from langslice.core.plain import plain
 from langslice.core.refusal import RefusalCode, Refused
-from langslice.plugins.proposals import Failed, Proposals
+from langslice.library.proposals import Failed, Proposals
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import Section as SectionRecord
-    from langslice.plugins.proposal import Proposal
-    from langslice.plugins.section import Reach, Section
+    from langslice.library.proposal import Proposal
+    from langslice.library.section import Reach, Section
 
 
 SCRIPT_MASK = "script"
@@ -24,9 +24,9 @@ SCRIPT_MASK = "script"
 
 def section_mask(mask: Any, record: SectionRecord) -> tuple[str, np.ndarray | None]:
     """*mask* as a fit takes it: ``("none" or a saved mask's name, None)``, or
-    a :class:`~langslice.plugins.masks.SectionMask` of the script's as
+    a :class:`~langslice.library.masks.SectionMask` of the script's as
     ``("script", its weights)``. Anything else is ``BAD_ARGUMENT``."""
-    from langslice.plugins.masks import SectionMask
+    from langslice.library.masks import SectionMask
 
     if isinstance(mask, SectionMask):
         if mask.section_id != record.id:
@@ -44,10 +44,10 @@ def section_mask(mask: Any, record: SectionRecord) -> tuple[str, np.ndarray | No
 
 
 def atlas_left_out(reach: Reach, record: SectionRecord, atlas_mask: Any) -> np.ndarray | None:
-    """A script's :class:`~langslice.plugins.masks.AtlasMask` as the native
+    """A script's :class:`~langslice.library.masks.AtlasMask` as the native
     plane pixels a fit leaves out (its margin is the fit's own); None for none."""
-    from langslice.plugins.masks import AtlasMask
-    from langslice.plugins.section import section_of
+    from langslice.library.masks import AtlasMask
+    from langslice.library.section import section_of
 
     if atlas_mask is None:
         return None
@@ -62,7 +62,7 @@ Plane = tuple[float | None, tuple[float, float] | None]
 def sections_of(sections: Any) -> list[Section]:
     """*sections* (a ``Section`` or a list of them) as a list; anything else
     is ``BAD_ARGUMENT``."""
-    from langslice.plugins.section import Section
+    from langslice.library.section import Section
 
     held = [sections] if isinstance(sections, Section) else list(sections)
     if not held or not all(isinstance(item, Section) for item in held):

@@ -24,8 +24,12 @@ from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
 from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.exports.dmc_brainmap import dmc_depth, dmc_frame, dmc_placement
-from langslice.core.exports.quint import (
+from langslice.core.maps import itk
+from langslice.core.maps.section_maps import section_frame
+from langslice.handle.job import opened_behind
+from langslice.job.exports.abba_world import abba_placement, atlas_um_to_world, rotations
+from langslice.job.exports.dmc_brainmap import dmc_depth, dmc_frame, dmc_placement
+from langslice.job.exports.quint import (
     AnchoringVector,
     anchoring_from_pixel_map,
     atlas_um_to_quicknii_points,
@@ -35,10 +39,6 @@ from langslice.core.exports.quint import (
     quicknii_points_to_atlas_um,
     to_target_grid,
 )
-from langslice.core.maps import itk
-from langslice.core.maps.abba_world import abba_placement, atlas_um_to_world, rotations
-from langslice.core.maps.section_maps import section_frame
-from langslice.doors.library.handle import opened_behind
 from tests.synthetic_job import POSITIONS, synthetic_job
 
 SECTIONS = list(POSITIONS)
@@ -578,8 +578,8 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
     section point and the point the deformation takes it to, there are no
     more pairs than asked for, and the spline through them stays near the
     deformation."""
-    from langslice.core.maps.abba import world_landmarks
     from langslice.core.maps.section_maps import native_points
+    from langslice.job.exports.abba import world_landmarks
     from langslice.tools.bookkeeping.applied import applied_record
 
     section = SECTIONS[1]

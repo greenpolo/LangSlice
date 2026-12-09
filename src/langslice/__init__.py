@@ -28,7 +28,7 @@ Where everything is:
   ``exchange`` (an outside engine's ITK files, a registration file made
   elsewhere) and ``writes`` (a section image, a layer or damage marks of
   your own).
-- :func:`open_job`, :func:`create_job` (:mod:`langslice.doors.library.handle`):
+- :func:`open_job`, :func:`create_job` (:mod:`langslice.handle.job`):
   open a job, or make one from a folder of sections.
 - :mod:`langslice.plugin_api`: the types these give back, and how to add a
   tool of your own to a job.
@@ -51,12 +51,12 @@ __all__ = [
 ]
 
 if TYPE_CHECKING:
-    from langslice.doors.library.handle import create_job as create_job
-    from langslice.doors.library.handle import open_job as open_job
+    from langslice.handle.job import create_job as create_job
+    from langslice.handle.job import open_job as open_job
 
 _PUBLIC = {
-    "open_job": ("langslice.doors.library.handle", "open_job"),
-    "create_job": ("langslice.doors.library.handle", "create_job"),
+    "open_job": ("langslice.handle.job", "open_job"),
+    "create_job": ("langslice.handle.job", "create_job"),
 }
 
 

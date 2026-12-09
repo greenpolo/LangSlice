@@ -14,10 +14,10 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from langslice import plugin_api
-from langslice.doors.tools.catalog import enabled, verbs_for
 from langslice.job.settings import frozen
 from langslice.job.settings.spec import JobSpec
 from langslice.job.settings.tool_table import TOOLS
+from langslice.toolbox.catalog import enabled, verbs_for
 from langslice.tools.descriptions.description import DescriptionFacts
 from langslice.tools.descriptions.render import declaration
 

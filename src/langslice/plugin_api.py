@@ -26,13 +26,13 @@ from langslice.core.plugins import (
 )
 from langslice.core.refusal import RefusalCode
 from langslice.job.settings.tools_on import ToolsOn
-from langslice.plugins.atlas import Atlas
-from langslice.plugins.context import ToolContext
-from langslice.plugins.masks import AtlasMask, SectionMask
-from langslice.plugins.picture import Picture
-from langslice.plugins.proposal import Proposal
-from langslice.plugins.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
-from langslice.plugins.writes import WriteResult
+from langslice.library.atlas import Atlas
+from langslice.library.context import ToolContext
+from langslice.library.masks import AtlasMask, SectionMask
+from langslice.library.picture import Picture
+from langslice.library.proposal import Proposal
+from langslice.library.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
+from langslice.library.writes import WriteResult
 from langslice.runtime.gpu import gpu_turn, retried_on_oom
 from langslice.runtime.machine import map_sections
 

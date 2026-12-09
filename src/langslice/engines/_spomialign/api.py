@@ -11,7 +11,7 @@ from langslice.engines._shared.candidates import (
     for_section,
     sections_of,
 )
-from langslice.plugins.proposals import Failed, Proposals
+from langslice.library.proposals import Failed, Proposals
 
 
 @plain_numbers

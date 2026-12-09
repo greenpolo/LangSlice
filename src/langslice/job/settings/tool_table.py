@@ -1,7 +1,7 @@
 """The tools a job can have, and what of them can be switched off.
 
 One :class:`ToolDef` per agent tool (the verbs of
-:data:`langslice.doors.tools.catalog.VERBS`, which binds each to its operation):
+:data:`langslice.toolbox.catalog.VERBS`, which binds each to its operation):
 whether it writes, its task group, when a spec has it (``when``), whether it
 can be switched off at all (``essential``) and what it needs while it is on
 (``needs``). Every door is built from this list.

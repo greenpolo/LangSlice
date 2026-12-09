@@ -43,8 +43,8 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 import langslice
-from langslice.core.exports.quint_images import QUICKNII_FILE, VISUALIGN_FILE
 from langslice.core.jsonable import to_jsonable
+from langslice.job.exports.quint_images import QUICKNII_FILE, VISUALIGN_FILE
 from langslice.job.folder.layout import (
     IMAGES_ARE_PARENT,
     REGISTRATION_FILE,
@@ -191,7 +191,7 @@ def parameters(
             "params": list(transform.params),
             "params_convention": (
                 "normalized 2x3 [a, b, tx, c, d, ty] on the oriented section render: "
-                "x as a fraction of its width, y of its height (langslice.core.affine)"
+                "x as a fraction of its width, y of its height (langslice.core.geometry.affine)"
             ),
             "physical": physical,
             "mirrored": bool(transform.mirrored),

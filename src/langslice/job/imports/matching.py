@@ -6,7 +6,7 @@ import re
 from collections.abc import Iterable, Sequence
 from pathlib import Path
 
-from langslice.core.exports.quint_images import base_name, section_number
+from langslice.job.exports.quint_images import base_name, section_number
 
 COPY_NUMBER = re.compile(r"_s\d+$")
 

@@ -63,7 +63,8 @@ WARP_CONVENTION = (
     "named by deformation was resized (grid_size) and cropped (box) to the "
     "picture; its field, (drow, dcol) in picture pixels, maps pixel [row, col] "
     "to the atlas point pixel_to_atlas_um @ [row + drow, col + dcol, 1] (no "
-    "residual: the linear placement alone); langslice.coordinate_map applies it."
+    "residual: the linear placement alone); "
+    "langslice.core.pictures.layers.coordinate_map applies it."
 )
 
 
