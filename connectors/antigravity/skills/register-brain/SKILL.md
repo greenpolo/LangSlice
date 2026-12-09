@@ -28,8 +28,9 @@ or the files already answer:
    or which sections of the series were imaged, such as every sixth
    (`--position-interval-um`).
 3. **The experiment**: species and strain, the stain or label, the regions
-   the study cares about, and anything wrong with the brain (a tear, lost
-   tissue, sections out of order). It goes into `--notes`, and the species
+   the study cares about, whether the sections carry a hemisphere marking,
+   and anything wrong with the brain (a tear, lost tissue, sections out of
+   order). It goes into `--notes`, and the species
    picks the atlas.
 4. **Full or partial registration**: the sections placed, aligned in plane
    and warped (full, the default), or only part of it, such as positions

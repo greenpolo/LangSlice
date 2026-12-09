@@ -2,9 +2,11 @@ import contextlib
 import importlib
 import os
 import sys
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
+from pathlib import Path
 from typing import Protocol, cast
 
 import numpy as np
@@ -45,6 +47,7 @@ def load_atlas(name: str) -> BrainGlobeAtlas:
     """
     atlas_name = canonicalize_atlas_name(name)
     skip_latest = os.environ.get("LANGSLICE_ATLAS_SKIP_LATEST_CHECK") not in (None, "", "0")
+    checked_lately = not skip_latest and _checked_lately(atlas_name)
     try:
         module = importlib.import_module("brainglobe_atlasapi")
         if skip_latest:
@@ -63,12 +66,46 @@ def load_atlas(name: str) -> BrainGlobeAtlas:
         with contextlib.redirect_stdout(sys.stderr):
             atlas = (
                 brain_globe_atlas(atlas_name, check_latest=False)
-                if skip_latest
+                if skip_latest or checked_lately
                 else brain_globe_atlas(atlas_name)
             )
     except Exception as exc:
         raise ValueError(f"Atlas '{atlas_name}' not found or failed to load: {exc}") from exc
+    if not skip_latest and not checked_lately:
+        _mark_checked(atlas_name)
     return atlas
+
+
+LATEST_CHECK_S = 24 * 3600.0
+"""How long BrainGlobe's check for a newer atlas version holds: a process
+that opens the atlas within it reads the local copy without asking the
+network, so a script starts without a round trip and works offline."""
+
+
+def _check_mark(atlas_name: str) -> Path | None:
+    from langslice.core.atlas.disk_cache import cache_root
+
+    root = cache_root()
+    return None if root is None else root / "latest-checked" / atlas_name
+
+
+def _checked_lately(atlas_name: str) -> bool:
+    """Whether BrainGlobe checked this atlas for a newer version lately and a
+    local copy is there to read."""
+    mark = _check_mark(atlas_name)
+    try:
+        return mark is not None and time.time() - mark.stat().st_mtime < LATEST_CHECK_S
+    except OSError:
+        return False
+
+
+def _mark_checked(atlas_name: str) -> None:
+    mark = _check_mark(atlas_name)
+    if mark is None:
+        return
+    with contextlib.suppress(OSError):
+        mark.parent.mkdir(parents=True, exist_ok=True)
+        mark.touch()
 
 
 def _resolution_mm_for_plane(atlas: _AtlasLike, plane: Plane) -> float:

@@ -105,6 +105,20 @@ memory-mapped, which takes about 5 s off the start of a run on an angled rat
 stack and off every `langslice job` call that draws a tilted plane. Planes
 sampled from the cache are identical to planes sampled without it.
 
+The cache also keeps the atlas brain's volume (from which `brain_scale` is
+read), so opening a job no longer reads the whole annotation, and a mark of
+when BrainGlobe last checked each atlas for a newer version: within a day of
+that check a process opens its local copy without asking the network. With
+those and the bytecode below, `open_job` on a mouse job takes about 2 s
+instead of 5 s on the lab PC.
+
+A coding agent's shell often sets `PYTHONDONTWRITEBYTECODE`, so every script
+compiled LangSlice, torch and BrainGlobe from source again. The first
+`langslice job FOLDER env`, `python` or `launch` of a LangSlice build starts
+`python -m compileall` on LangSlice's environment in a process of its own
+(once per build, marked under `~/.cache/langslice/`); Python reads that
+bytecode without writing any. `LANGSLICE_COMPILE=off` skips it.
+
 `LANGSLICE_ATLAS_CACHE` names another folder, or `off` turns the cache off.
 Atlases of more than 500 million voxels, such as `allen_mouse_10um`, are not
 cached. A cache folder that cannot be written, or a damaged file, is never an
