@@ -26,35 +26,38 @@ from langslice.core.refusal import RefusalCode
 from langslice.job.settings.tools_on import ToolsOn
 from langslice.plugins.atlas import Atlas
 from langslice.plugins.context import ToolContext
+from langslice.plugins.masks import AtlasMask, SectionMask
 from langslice.plugins.picture import Picture
 from langslice.plugins.proposal import Proposal
 from langslice.plugins.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
 from langslice.plugins.writes import WriteResult
 
 __all__ = [
-    "ENGINE_FAILURES",
-    "PLUGIN_API_VERSION",
     "AffineView",
-    "AtlasPlanes",
     "Atlas",
+    "AtlasMask",
+    "AtlasPlanes",
+    "ENGINE_FAILURES",
     "FitFrame",
-    "Layer",
-    "LayerRef",
-    "PluginError",
-    "RefusalCode",
-    "RegionSet",
-    "Picture",
-    "SectionRaster",
-    "Section",
-    "ToolContext",
-    "Refused",
-    "ToolResult",
-    "ToolSpec",
-    "ToolsOn",
-    "Proposal",
-    "WriteResult",
     "flag_words",
     "gpu_turn",
+    "Layer",
+    "LayerRef",
     "map_sections",
     "out_of_memory",
+    "Picture",
+    "PLUGIN_API_VERSION",
+    "PluginError",
+    "Proposal",
+    "RefusalCode",
+    "Refused",
+    "RegionSet",
+    "Section",
+    "SectionMask",
+    "SectionRaster",
+    "ToolContext",
+    "ToolResult",
+    "ToolsOn",
+    "ToolSpec",
+    "WriteResult",
 ]

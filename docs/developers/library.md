@@ -384,6 +384,36 @@ an atlas publishes as data (Allen, Kim and SilvaLab mouse atlases;
 `job.atlas.volume(kind)` is a whole atlas volume (`annotation` or an
 atlas image), read only.
 
+### Masks: what a fit leaves out
+
+A fit compares the section (fixed) with the atlas placed on it (moving).
+`SectionMask` and `AtlasMask` (`from langslice.plugin_api import SectionMask,
+AtlasMask`) say what it leaves out on each side, `True` (1.0) for left out;
+making one writes nothing.
+
+- `SectionMask` holds `excluded`, float on the section's fit grid. Build one
+  with `SectionMask.empty(section)`, `outside_tissue(section)` (LangSlice's
+  tissue mask), `from_regions(section, regions, proposal=None)` (the section
+  pixels a `RegionSet` falls on, through the registration or a proposal,
+  sides applied), `from_polygon(section, points, grid="fit")`,
+  `from_brush(section, strokes, radius_um=, grid="fit")` or
+  `from_array(section, array, grid="fit", invert=False)`; `grid` is any frame
+  `map_points` knows, or a `SectionRaster`. Combine with `|`, `&`, `-` and
+  `~`; `grow(um)`, `shrink(um)`, `paint(strokes, radius_um=)` and
+  `erase(...)` give new masks. `left_out`, `weights` and `excluded_fraction`
+  read it.
+- `AtlasMask` leaves out whole regions (`AtlasMask.from_regions(regions,
+  margin_um=None)`, with LangSlice's brain-scaled margin around them unless
+  `margin_um` is given) and pixels painted on or erased from one section's
+  native atlas plane (`from_brush(section, strokes, radius_um=,
+  grid="native")`, `from_polygon(...)`, `.paint(section, ...)`,
+  `.erase(section, ...)`; strokes in any frame `map_points` knows). `|`
+  joins two. `atlas_mask.on(section, margin=True)` is the bool mask on that
+  section's native plane.
+- `job.pictures.masks(section, mask, atlas_mask)` draws the section with its
+  mask hatched beside its atlas plane with the atlas mask hatched, so the
+  two can be painted until they match; `job.pictures.show` saves it.
+
 ### The native engines with settings of your own
 
 `section.fit(engine, restrict_to=(), exclude=(), section_image="preprocessed",
