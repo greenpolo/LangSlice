@@ -11,7 +11,9 @@ refusal that says why. ``job.write`` writes what the script keeps.
 
 from __future__ import annotations
 
+import tempfile
 from collections.abc import Iterable, Sequence
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -193,3 +195,172 @@ def _for(value: Any, section: Section) -> Any:
     if isinstance(value, dict):
         return value.get(section.id)
     return value
+
+
+def spomialign(
+    sections: Any,
+    *,
+    fit: str = "transform",
+    rigid: bool = False,
+    mask: Any = "none",
+    section_image: str = "preprocessed",
+    atlas_image: str = "nissl",
+    smoothness_um: float = 150.0,
+    matches: int = 5000,
+) -> Proposals:
+    """SPOmiAlign (feature matching with RoMa) on each section at its written
+    placement, every section in one model load, as proposals not written:
+    ``fit`` ``transform`` (an affine, or a rigid one with *rigid*) or ``warp``
+    (a deformation on the section's linear placement, or on the deformation it
+    holds). *mask* is a ``SectionMask``, a dict of them by section id, or a
+    saved mask's name; matches outside it are dropped. The rest are the
+    ``spomialign`` tool's settings."""
+    from langslice.engines._spomialign.landing import proposals
+    from langslice.engines._spomialign.settings import Options
+
+    held = _sections(sections)
+    weights = None
+    if not isinstance(mask, str):
+        weights = {
+            section.id: np.asarray(own.weights, dtype=np.float32)
+            for section in held
+            if (own := _for(mask, section)) is not None
+        }
+    made, failed = proposals(
+        held[0].context(),
+        Options.from_config(None),
+        [section.id for section in held],
+        fit=fit,
+        rigid=rigid,
+        section_image=section_image,
+        atlas_image=atlas_image,
+        mask=mask if isinstance(mask, str) else "none",
+        smoothness_um=smoothness_um,
+        matches=matches,
+        weights=weights,
+    )
+    return Proposals(
+        tuple(made), tuple(Failed(name, None, None, refusal) for name, refusal in failed)
+    )
+
+
+def stalign(
+    sections: Any,
+    *,
+    section_image: str = "preprocessed",
+    extra_images: Sequence[str] = (),
+    atlas_image: str = "nissl",
+    kernel_um: float = 500.0,
+    displacement_um: float = 94.0,
+    sorting: dict[str, Any] | None = None,
+    iterations: int = 2000,
+) -> Proposals:
+    """STalign's LDDMM on each section at its written placement, as
+    deformation proposals not written (the ``stalign_lddmm`` tool's settings;
+    its own EM sorting weights travel with each proposal). One section after
+    another, in this process; a section that cannot be fitted is in
+    ``.failed``."""
+    from langslice.engines._stalign.landing import proposals
+    from langslice.engines._stalign.settings import Options
+
+    held = _sections(sections)
+    made, failed = proposals(
+        held[0].context(),
+        Options.from_config(None).machine,
+        [section.id for section in held],
+        section_image=section_image,
+        extra_images=list(extra_images),
+        atlas_image=atlas_image,
+        kernel_um=kernel_um,
+        fit="warp",
+        displacement_um=displacement_um,
+        sorting=dict(sorting or {}),
+        iterations=iterations,
+    )
+    return Proposals(
+        tuple(made), tuple(Failed(name, None, None, refusal) for name, refusal in failed)
+    )
+
+
+def emlddmm(
+    sections: Any,
+    slot_um: float,
+    *,
+    section_image: str = "preprocessed",
+    extra_images: Sequence[str] = (),
+    atlas_image: str = "nissl",
+    mask: str = "none",
+    kernel_um: float = 500.0,
+    warp_freedom: float = 10000.0,
+    iterations: int = 100,
+    sorting: dict[str, Any] | None = None,
+) -> Proposals:
+    """emlddmm's joint 3-D warp of the placed *sections*, at their written
+    transforms, as one deformation proposal per section not written (the
+    ``emlddmm_stack`` tool with ``fit="warp"``; *slot_um* is the slot grid
+    along the slicing axis). One fit over the whole stack, in this process; a
+    section left out of the stack or with its deformation frozen is in
+    ``.failed``."""
+    from langslice.engines import _blocks
+    from langslice.engines._emlddmm.landing import stack_proposals
+    from langslice.engines._emlddmm.plugin import stack_call
+    from langslice.engines._emlddmm.settings import Options
+    from langslice.engines._emlddmm.stack import Ask
+
+    held = _sections(sections)
+    ctx = held[0].context()
+    names = list(dict.fromkeys(section.id for section in held))
+    ask = Ask(
+        names,
+        float(slot_um),
+        section_image,
+        atlas_image,
+        mask,
+        need_transform=True,
+        extra_images=_blocks.extra_tuple(section_image, list(extra_images)),
+    )
+    with tempfile.TemporaryDirectory(prefix="langslice-emlddmm-") as folder:
+        call = stack_call(
+            ctx,
+            Options.from_config(None),
+            ask,
+            float(kernel_um),
+            "warp",
+            float(warp_freedom),
+            iterations,
+            dict(sorting or {}),
+            view=False,
+            folder=Path(folder),
+        )
+        made, failed = stack_proposals(ctx, call)
+    return Proposals(
+        tuple(made), tuple(Failed(name, None, None, refusal) for name, refusal in failed)
+    )
+
+
+def deepslice(
+    sections: Any,
+    *,
+    order: Sequence[str] = (),
+    bad_sections: Sequence[str] | None = None,
+) -> Proposals:
+    """DeepSlice's answer for *sections* (the ``deepslice_place`` tool's
+    settings), as proposals not written: each holds at DeepSlice's plane
+    (``proposal.at_position_mm`` and the stack's voted ``at_angles``) and is
+    the section's in-plane transform read there, or its position alone where
+    the affine is frozen. Keep the plane by writing ``section.placed_at``
+    with that position. One run over all of them, in this process; a section
+    DeepSlice placed nowhere is in ``.failed``."""
+    from langslice.engines._deepslice.plugin import Options, proposals
+
+    held = _sections(sections)
+    made, failed = proposals(
+        held[0].context(),
+        Options.from_config(None),
+        [section.id for section in held],
+        list(order),
+        None if bad_sections is None else list(bad_sections),
+    )
+    return Proposals(
+        tuple(made), tuple(Failed(name, None, None, refusal) for name, refusal in failed)
+    )

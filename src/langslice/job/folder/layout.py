@@ -625,9 +625,17 @@ def settings_2_to_3(spec: Mapping[str, Any]) -> dict[str, Any]:
     return settings
 
 
+ENGINE_REFS_3_TO_4: dict[str, str] = {
+    f"langslice.engines.{name}.plugin:tools": f"langslice.engines._{name}.plugin:tools"
+    for name in ("deepslice", "stalign", "spomialign", "emlddmm")
+}
+
+
 def settings_3_to_4(spec: Mapping[str, Any]) -> dict[str, Any]:
     """Return a format-3 job's settings as format 4: ``agent_mode`` gone, as
-    every registering agent now works one way.
+    every registering agent now works one way, and the in-tree engines named
+    by their private packages (:data:`ENGINE_REFS_3_TO_4`), as
+    ``langslice.engines`` now holds the engines a script calls.
 
     Parameters
     ----------
@@ -638,7 +646,16 @@ def settings_3_to_4(spec: Mapping[str, Any]) -> dict[str, Any]:
     -------
     dict
     """
-    return {key: value for key, value in spec.items() if key != "agent_mode"}
+    settings = {key: value for key, value in spec.items() if key != "agent_mode"}
+    plugins = settings.get("plugins")
+    if isinstance(plugins, list):
+        settings["plugins"] = [ENGINE_REFS_3_TO_4.get(str(ref), ref) for ref in plugins]
+    config = settings.get("plugin_config")
+    if isinstance(config, Mapping):
+        settings["plugin_config"] = {
+            ENGINE_REFS_3_TO_4.get(str(ref), ref): value for ref, value in config.items()
+        }
+    return settings
 
 
 def read_job_file(layout: JobLayout) -> dict[str, Any] | None:

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from langslice.engines.emlddmm.run import still_warning
-from langslice.engines.emlddmm.settings import EXAMPLE, atlas_spread, atlas_step_scale
+from langslice.engines._emlddmm.run import still_warning
+from langslice.engines._emlddmm.settings import EXAMPLE, atlas_spread, atlas_step_scale
 
 WAXHOLM_RAT_39UM = (1024 * 39.0, 512 * 39.0, 512 * 39.0)
 ALLEN_MOUSE_25UM = (528 * 25.0, 320 * 25.0, 456 * 25.0)

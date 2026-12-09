@@ -9,7 +9,7 @@ import warnings
 from langslice import plugin_api
 from langslice.job.settings.spec import JobSpec
 
-DEEPSLICE = "langslice.engines.deepslice.plugin:tools"
+DEEPSLICE = "langslice.engines._deepslice.plugin:tools"
 
 
 def test_a_spec_is_settled_alike_by_init_and_validate() -> None:

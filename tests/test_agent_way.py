@@ -62,3 +62,10 @@ def test_a_format_3_job_drops_its_agent_mode(tmp_path: Path) -> None:
     )
     held = read_job_file(layout)
     assert held is not None and "agent_mode" not in held["spec"]
+
+
+def test_a_format_3_job_names_the_engines_by_their_private_packages() -> None:
+    old = "langslice.engines.deepslice.plugin:tools"
+    new = "langslice.engines._deepslice.plugin:tools"
+    held = settings_3_to_4({"plugins": [old, "mine:tools"], "plugin_config": {old: {"a": 1}}})
+    assert held["plugins"] == [new, "mine:tools"] and held["plugin_config"] == {new: {"a": 1}}

@@ -305,7 +305,7 @@ are not named here: their tools are in every job
 ([Tools](tools.md#which-tools-a-run-has)). A job made when they were named
 here opens with the same tools. `plugin_config` maps a reference to the
 options its factory is called with, an engine's included
-(`{"langslice.engines.stalign.plugin:tools": {"device": "cpu"}}`); each
+(`{"langslice.engines._stalign.plugin:tools": {"device": "cpu"}}`); each
 engine's README under `src/langslice/engines/` lists its options.
 
 ## Task settings

@@ -171,10 +171,10 @@ TASK_WRITERS: dict[str, tuple[str, ...]] = {
 }
 
 _ENGINES = "langslice.engines."
-DEEPSLICE = _ENGINES + "deepslice.plugin:tools"
-STALIGN = _ENGINES + "stalign.plugin:tools"
-SPOMIALIGN = _ENGINES + "spomialign.plugin:tools"
-EMLDDMM = _ENGINES + "emlddmm.plugin:tools"
+DEEPSLICE = _ENGINES + "_deepslice.plugin:tools"
+STALIGN = _ENGINES + "_stalign.plugin:tools"
+SPOMIALIGN = _ENGINES + "_spomialign.plugin:tools"
+EMLDDMM = _ENGINES + "_emlddmm.plugin:tools"
 
 
 TOOLS: dict[str, ToolDef] = {

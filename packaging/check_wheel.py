@@ -22,7 +22,7 @@ def check(path: str) -> None:
             "langslice/hosts/gui/static/index.html",
             "langslice/hosts/gui/static/ui.css", "langslice/hosts/gui/static/ui.js",
             # the vendored engines' licences ship with their code
-            "langslice/engines/deepslice/LICENSE",
+            "langslice/engines/_deepslice/LICENSE",
             "langslice/_vendor/stalign/LICENSE", "langslice/_vendor/emlddmm/LICENSE",
             "langslice/_vendor/emlddmm/NOTICE", "langslice/_vendor/emlddmm/emlddmm.py",
         }

@@ -434,6 +434,29 @@ holds each candidate that gave none with its refusal, so one bad section never
 loses the rest; `for_section(name)`, `by_section`, `best_per_section(score)`
 (a score ranks candidates to look at; the pictures decide) and `pictures()`
 read it, and `job.write(proposals)` writes a batch.
+`langslice.engines.spomialign(sections, fit="transform", rigid=False,
+mask="none", smoothness_um=150, matches=5000, ...)` matches each section with
+its atlas plane (RoMa, one model load for all of them) and proposes a
+transform (`fit="transform"`, rigid with `rigid=True`) or a deformation
+(`fit="warp"`); `fit="both"` is refused, since its warp holds on the
+transform it fits: propose the transform, write it, then propose the warp.
+`langslice.engines.stalign(sections, kernel_um=500, displacement_um=94,
+sorting=None, iterations=2000, ...)` proposes STalign's LDDMM deformation of
+each section at its written placement, one section after another, its EM
+sorting weights travelling with each proposal.
+`langslice.engines.emlddmm(sections, slot_um, kernel_um=500,
+warp_freedom=10000, iterations=100, ...)` fits one 3-D warp to the placed
+sections together (at least two with transforms, `slot_um` apart along the
+slicing axis) and proposes each section's cut of it as its deformation; a
+section left out of the stack, or whose deformation is frozen, is in `failed`.
+`langslice.engines.deepslice(sections, order=(), bad_sections=None)` runs
+DeepSlice once over the sections (Allen mouse coronal jobs) and proposes, at
+DeepSlice's plane (`at_position_mm`, the stack's voted `at_angles`), each
+section's in-plane transform read there, or its position alone where the
+affine is frozen; keep a plane by writing `section.placed_at(position_mm)`.
+None of these writes or keeps a file in the job.
+The engines' own code is in the private packages `langslice.engines._stalign`,
+`_spomialign`, `_emlddmm` and `_deepslice`.
 
 ### The native engines with settings of your own
 

@@ -40,6 +40,7 @@ from langslice.tools.stale import section_inputs
 
 if TYPE_CHECKING:
     from langslice.core.stack.affine import StoredAffine
+    from langslice.plugins.context import ToolContext
     from langslice.plugins.picture import Picture
     from langslice.plugins.proposal import Proposal
     from langslice.tools.run import Run
@@ -1035,6 +1036,13 @@ class Section:
             oriented=frame == Frame.ORIENTED,
         )
         return held.to_fit
+
+    def context(self) -> ToolContext:
+        """The context the section was read through, as a tool's handler gets
+        it: what an engine called from a script works in."""
+        from langslice.plugins.context import ToolContext
+
+        return ToolContext(self._at.run, self._at.call.caller, self._at.call.id)
 
     def plane_of(self, proposal: Proposal | None = None) -> AtlasPlanes:
         """The atlas plane the section lies on: its own, or *proposal*'s

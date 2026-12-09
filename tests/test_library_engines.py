@@ -65,3 +65,43 @@ def test_fireants_proposes_a_deformation_per_section() -> None:
         made = engines.fireants(job.section(SECTION), detail="coarse")
         assert len(made) == 1 and not made.failed
         assert made[0].deformation is not None and made[0].map.ndim == 3
+
+
+def test_spomialign_proposes_transforms_without_writing() -> None:
+    import pytest
+
+    from langslice.engines._spomialign.matching import weights_missing
+
+    if weights_missing():
+        pytest.skip("SPOmiAlign's RoMa weights are not downloaded")
+    with synthetic_job(positions=POSITIONS) as job:
+        assert job.elastix_affine(sections=list(POSITIONS))["status"] == "ok"
+        before = job.section(SECTION).affine
+        made = engines.spomialign([job.section(SECTION), job.section("s1.png")])
+        assert len(made) + len(made.failed) == 2
+        assert job.section(SECTION).affine == before
+        assert all(proposal.transform is not None for proposal in made)
+        with pytest.raises(Exception, match="both"):
+            engines.spomialign(job.section(SECTION), fit="both")
+
+
+def test_stalign_proposes_a_deformation_without_writing() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        made = engines.stalign(job.section(SECTION), iterations=20)
+        assert len(made) == 1 and not made.failed
+        assert made[0].deformation is not None
+        assert job.section(SECTION).deformation is None
+        unplaced = engines.stalign(job.section("s1.png"), iterations=20)
+        assert len(unplaced) + len(unplaced.failed) == 1
+
+
+def test_emlddmm_proposes_each_sections_cut_of_one_warp_without_writing() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        assert job.elastix_affine(sections=list(POSITIONS))["status"] == "ok"
+        held = [job.section(name) for name in POSITIONS]
+        made = engines.emlddmm(held, slot_um=50.0, iterations=4)
+        assert sorted(proposal.id for proposal in made) == sorted(POSITIONS)
+        assert not made.failed
+        assert all(proposal.deformation is not None for proposal in made)
+        assert all(job.section(name).deformation is None for name in POSITIONS)

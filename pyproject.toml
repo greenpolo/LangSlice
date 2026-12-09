@@ -78,7 +78,7 @@ dependencies = [
     "tensorflow==2.21.*; sys_platform != 'darwin' or platform_machine == 'arm64'",
     "tf-keras==2.21.*; sys_platform != 'darwin' or platform_machine == 'arm64'",
     # SPOmiAlign's matcher, RoMa: the release SPOmiAlign (commit c7f8b7a)
-    # vendors, its own code unchanged (langslice.engines.spomialign).
+    # vendors, its own code unchanged (langslice.engines._spomialign).
     "romatch==0.1.2",
     # The LangSlice window as a desktop app of its own (hosts/gui/app.py):
     # pywebview shows the page in the system's web view.
@@ -130,7 +130,7 @@ include = ["langslice*"]
 langslice = [
     "core/atlas/*.json", "core/atlas/partitions/NOTICE", "core/atlas/partitions/*/*.tsv",
     "hosts/gui/static/*",
-    "engines/deepslice/LICENSE", "skills/*/SKILL.md", "skills/*/examples/*",
+    "engines/_deepslice/LICENSE", "skills/*/SKILL.md", "skills/*/examples/*",
     "_vendor/emlddmm/LICENSE", "_vendor/emlddmm/NOTICE", "_vendor/stalign/LICENSE",
 ]
 
