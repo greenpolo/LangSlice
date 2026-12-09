@@ -2,8 +2,8 @@
 
 Claude Code offers every user, project and plugin skill through the ``Skill`` tool, and
 frontmatter ``skills`` only preloads, so an agent holding ``Skill`` sees the user's whole skill
-list. Each agent therefore leaves ``Skill`` (and every agent-starting tool) out, preloads every
-registration skill, and omits CLAUDE.md files.
+list. Each agent therefore leaves ``Skill`` (and every agent-starting tool) out, preloads no
+skill (the launch prompt holds what it needs) and omits CLAUDE.md files.
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[2]
 AGENTS = ROOT / "connectors" / "claude-code" / "agents"
-REGISTRATION_SKILLS = {f"langslice:{p.name}" for p in (ROOT / "skills").iterdir() if p.is_dir()}
 MCP = "mcp__plugin_langslice_langslice__*"
 ALLOWED = {
     "register.md": {MCP, "Bash", "Read", "Write", "Edit", "WebFetch", "WebSearch"},
@@ -40,8 +39,8 @@ def test_agent_tools_are_exactly_langslice_s(name: str) -> None:
 
 
 @pytest.mark.parametrize("name", sorted(ALLOWED))
-def test_agent_preloads_every_registration_skill_and_only_those(name: str) -> None:
-    assert set(frontmatter(AGENTS / name)["skills"]) == REGISTRATION_SKILLS
+def test_agent_preloads_no_skill(name: str) -> None:
+    assert "skills" not in frontmatter(AGENTS / name)
 
 
 @pytest.mark.parametrize("name", sorted(ALLOWED))

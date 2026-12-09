@@ -61,13 +61,8 @@ job statement, the user's notes) is the message that launched them, made by
 `langslice job <folder> launch` and passed on unchanged. The job card
 (`AGENTS.md` in the job folder) is the subagent's reference.
 
-The registration skills (`registration-playbook`, `placement`,
-`damage-and-masks`, `landmarks`, `choosing-engines`) teach the subagents how
-to register, with example pictures. The subagent preloads all five (`skills`
-in their frontmatter, injected in full when the subagent starts) and have no
-`Skill` tool, so no other skill reaches it (below); `Read` lets it open the
-example pictures. The skills' one source is `src/langslice/skills/`; each connector
-carries a copy, written by `packaging/build_connector_skills.py` and checked by `tests/repo/test_connector_skills.py`.
+The subagent loads no skill and has no `Skill` tool, so no skill of the
+user's reaches it (below): the launch message is all it is told.
 
 It starts with `start_job(image_folder=<folder>)`, named in the launch
 message, which also holds LangSlice's job statement for the job (the one its

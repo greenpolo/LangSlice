@@ -9,12 +9,8 @@ its own with the Python library. The main session sets a job up and checks it wi
 `langslice job` command line ([`docs/agents/cli.md`](../../docs/agents/cli.md)),
 which runs no registration tool.
 
-The registration skills (`registration-playbook`, `placement`,
-`damage-and-masks`, `landmarks`, `choosing-engines`) teach the agents how to
-register, with example pictures it opens with `view_file`. The agent lists
-`skills/registration-playbook` in their frontmatter `skills`. The skills' one
-source is `src/langslice/skills/`; each connector carries a copy, written by `packaging/build_connector_skills.py` and checked by
-`tests/repo/test_connector_skills.py`.
+The registration agent loads no skill: the launch message is all it is
+told.
 
 ## Install
 

@@ -35,8 +35,7 @@ and CI) with no exceptions: a violation is fixed by moving code.
 | `_vendor/` | STalign and emlddmm as published; never edited |
 
 `connectors/` holds what is installed into someone else's program: the
-`claude-code/`, `antigravity/` and `codex/` plugins. `skills/` is the source of
-their generated skills. `packaging/` and `environment.yml` hold the source
+`claude-code/`, `antigravity/` and `codex/` plugins. `packaging/` and `environment.yml` hold the source
 installation.
 
 ## Rules that hold in the code
@@ -100,12 +99,9 @@ installation.
   literal to the code: a behavior change updates the relevant page in `docs/`
   in the same change. Do not document or commit `_local/`, `references/`,
   `out/` or `archive/`.
-- The skills `registration-playbook`, `placement`, `damage-and-masks`,
-  `landmarks` and `choosing-engines` of `connectors/*/skills/` are generated
-  from `skills/`: edit the source, then run
-  `python packaging/build_connector_skills.py`
-  (`tests/repo/test_connector_skills.py` fails when a copy differs).
-  `register-brain` and `setup` exist per connector and are edited in place.
+- The connectors' skills (`register-brain`, `setup`) are for the main
+  session and exist per connector. The registration agent loads no skill:
+  what it needs is in the launch prompt (`tools/descriptions/`).
 - Debug output: `langslice linear run` writes a JSONL trace of the agent
   session to `<job folder>/trace`; every tool call on every door is a
   `tool_start` / `tool_end` line in `<job folder>/logs/events.jsonl`.

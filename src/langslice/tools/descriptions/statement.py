@@ -158,6 +158,14 @@ DAMAGE = (
     "atlas regions a section has lost with `mark_damage`, and every fit leaves "
     "them out."
 )
+LANDMARKS = (
+    "- A whole-section fit can leave a local error: a piece of tissue that "
+    "moved off its place, or one structure beside its outline. "
+    "`set_landmarks` pairs points on the section with their places on the "
+    "atlas, with anchors (pairs whose two ends are one point) on the tissue "
+    "around that should stay; `landmark_triangulation` then moves the tissue "
+    "inside the anchors and leaves the rest, one section at a time."
+)
 NARRATE = (
     "- Before each step, write one short plain sentence on what you are about "
     "to do, to which sections and why, without tool names or arguments; for "
@@ -436,6 +444,8 @@ def _method(spec: JobSpec, names: Collection[str]) -> list[str]:
         method += playbook(spec.tools_on)
     if "mark_damage" in names:
         method.append(DAMAGE)
+    if {"set_landmarks", "landmark_triangulation"} <= set(names):
+        method.append(LANDMARKS)
     method.append(NARRATE)
     return method
 
