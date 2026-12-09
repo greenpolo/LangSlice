@@ -1,0 +1,305 @@
+"""One Elastix affine of a section: from its prepared images to its six numbers.
+
+:func:`fit_elastix` refines the section's current linear placement (or its
+placement at a candidate plane) on the fit grid; :func:`affine_on_grid` is
+the one fit on the grid, :class:`FittedAffine` what the tool writes and
+reports from it.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any, cast
+
+import numpy as np
+
+from langslice.core.atlas.regions import RegionSet, sides_for
+from langslice.core.failures import ENGINE_FAILURES
+from langslice.core.fits.affine import calibrate, conjugate, physical_params
+from langslice.core.fits.inputs import InputsBlock
+from langslice.core.geometry.affine import (
+    IDENTITY_PARAMS,
+    decompose_affine,
+    denormalized_affine,
+    normalized_affine,
+)
+from langslice.core.jsonable import JsonObject
+from langslice.core.pictures.canvas import canvas_geometry
+from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.sections.renders import (
+    PREVIEW_LONG_EDGE,
+    render_slice,
+)
+from langslice.core.stack.affine import Calibration, PhysicalAffine
+from langslice.core.stack.section import Section
+from langslice.core.stack.stack import Stack
+from langslice.core.workspace import Workspace
+
+logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class FittedAffine:
+    """One positioned section's Elastix affine (:func:`fit_elastix`).
+
+    The tool's row and the stored transform are both made from it; the
+    numbers stay on the section's working frame.
+    """
+
+    position_mm: float
+    params: tuple[float, ...]
+    physical: PhysicalAffine
+    mirrored: bool
+    calibration: Calibration
+    regions: JsonObject | None = None
+
+
+ELASTIX_ATLAS_IMAGE = "nissl"
+
+
+ELASTIX_DETAIL = "standard"
+
+
+ELASTIX_MIN_REGION_SPAN = 4
+
+
+def _check_elastix_region(
+    prepared: Any, atlas: Any, include: Sequence[str], instead: str = ""
+) -> None:
+    if not include:
+        return
+    placement = prepared.placement
+    sides = sides_for(include, placement.on(atlas), placement.atlas_to_section)
+    mask = RegionSet.of(atlas, include).mask(prepared.native, sides)
+    if prepared.excluded_mask is not None:
+        mask &= ~prepared.excluded_mask
+    ys, xs = np.nonzero(mask)
+    span = (int(np.ptp(xs)) + 1, int(np.ptp(ys)) + 1) if xs.size else (0, 0)
+    if min(span) < ELASTIX_MIN_REGION_SPAN or xs.size < ELASTIX_MIN_REGION_SPAN**2:
+        raise Refused(
+            RefusalCode.BAD_ARGUMENT,
+            f"Region is too small for elastix. Select a larger region{instead}; "
+            "no fit was run. "
+            f"Selected atlas support: {span[0]} x {span[1]} pixels, {xs.size} pixels total.",
+        )
+
+
+def elastix_settings(
+    include: Sequence[str] = (),
+    exclude: Sequence[str] = (),
+    atlas_image: str = ELASTIX_ATLAS_IMAGE,
+    brain_scale: float = 1.0,
+    edges: bool = True,
+) -> Any:
+    """The deformable package's stain-fit inputs the Elastix affine reads.
+
+    The section image (default ``preprocessed``) against *atlas_image* (one of the
+    atlas's images, :func:`langslice.core.atlas.images.atlas_images`; default
+    :data:`ELASTIX_ATLAS_IMAGE`: ``elastix_affine``'s ``atlas_image``),
+    mutual information plus, with *edges*, the edge channel (the Elastix stain
+    fit's own pairing). *include* becomes the restricted ``structures`` (the regions
+    plus 300 um times the atlas's *brain_scale*), *exclude* the excluded
+    regions; one-sided entries such as ``"CTX:left"`` resolve as in every
+    deformable fit.
+    """
+    from langslice.core.fits.deformable.settings import FitSettings, neighbourhood_um_for
+
+    return FitSettings(
+        engine="elastix",
+        detail=ELASTIX_DETAIL,
+        atlas_image=atlas_image,
+        section_image="stain",
+        stain_metric="mutual_information",
+        stain_edges=bool(edges),
+        exclude=tuple(exclude),
+        structures=tuple(include),
+        neighbourhood_um=neighbourhood_um_for(brain_scale),
+    )
+
+
+@dataclass
+class ElastixFit:
+    """One Elastix affine on the section's fit grid.
+
+    ``params`` and ``start_params`` are the six normalized numbers (the
+    section's frame, as stored); the placements map native atlas-plane pixels
+    onto the fit grid (``deformable.Placement``) before and after.
+    """
+
+    params: list[float]
+    start_params: list[float]
+    report: dict[str, Any]
+    placement: Any
+    engine: dict[str, Any]
+    inputs: InputsBlock | None = None
+
+
+def affine_on_grid(
+    state: Stack,
+    ctx: Workspace,
+    record: Section,
+    start_params: Sequence[float],
+    *,
+    include: Sequence[str] = (),
+    exclude: Sequence[str] = (),
+    atlas_image: str = ELASTIX_ATLAS_IMAGE,
+    section_image: str = "preprocessed",
+    edges: bool = True,
+    section_weights: np.ndarray | None = None,
+    atlas_excluded: np.ndarray | None = None,
+    instead: str = "",
+) -> ElastixFit:
+    """Refine one section's placement with an Elastix intensity affine.
+
+    Starts from *start_params* (the section's current six numbers, at the scale
+    its pictures draw it, :func:`calibrate`) and never searches from scratch:
+    the atlas plane is placed there on the deformable fit grid
+    (``deformation.fit_grid``), the *section_image*
+    (:func:`langslice.core.fits.deformation.section_image`) and the placed
+    atlas image are prepared exactly as a deformable stain fit prepares them
+    (section and atlas masks, excluded regions blanked, the edge channel;
+    ``deformable.prepare_fit``), and
+    :func:`langslice.engines._elastix.engine.run_elastix_affine` fits an
+    affine from the identity. *section_weights* (float, the fit grid's ``(H,
+    W)``; a section mask's weights) narrow the section's mask: pixels under 0.5
+    are left out; *atlas_excluded* (bool, the native atlas plane's) is atlas
+    left out as excluded regions are. *edges* False drops the edge channel pair. Raises on a
+    placement, region or engine failure. *instead* is what a refusal for a
+    region too small adds after "Select a larger region" (another way the
+    caller offers, such as " or use interactive_transform").
+    """
+    from dataclasses import replace
+
+    from langslice.core.fits import deformation
+    from langslice.engines._elastix.engine import fit_elastix_affine
+    from langslice.engines._shared.stain import prepare_fit
+
+    start = [float(v) for v in start_params]
+    grid = deformation.fit_grid(state, ctx, record, params=start)
+    image, look = deformation.section_image(ctx, state, grid, section_image)
+    prepared = prepare_fit(
+        image,
+        ctx.atlas,
+        grid.placement,
+        elastix_settings(include, exclude, atlas_image, ctx.brain_scale, edges),
+        section_weights=section_weights,
+        atlas_excluded=atlas_excluded,
+    )
+    _check_elastix_region(prepared, ctx.atlas, include, instead)
+    assert prepared.inputs is not None
+    result = fit_elastix_affine(prepared.inputs)
+    mm = grid.placement.section_mm_per_px
+    to_mm = np.diag([mm, mm, 1.0])
+    step = np.linalg.inv(to_mm) @ result.matrix_mm @ to_mm
+    params = grid.params_after(start, step)
+    fitted = replace(
+        grid.placement, atlas_to_section=np.linalg.inv(step) @ grid.placement.atlas_to_section
+    )
+    footprint = float((prepared.native != 0).sum())
+    kept = footprint - (
+        float((prepared.excluded_mask & (prepared.native != 0)).sum())
+        if prepared.excluded_mask is not None
+        else 0.0
+    )
+    report: dict[str, Any] = {
+        "include": list(include),
+        "exclude": list(exclude),
+        "atlas_kept_fraction": round(kept / footprint, 3) if footprint else 0.0,
+    }
+    return ElastixFit(
+        params=params,
+        start_params=start,
+        report=report,
+        placement=fitted,
+        engine={
+            "version": result.engine_version,
+            "runtime_s": round(result.runtime_s, 2),
+            "section_image": look,
+            "native_parameters": result.native_parameters,
+        },
+    )
+
+
+def fit_elastix(
+    state: Stack,
+    ctx: Workspace,
+    section: Section,
+    *,
+    include: Sequence[str] = (),
+    exclude: Sequence[str] = (),
+    atlas_image: str = ELASTIX_ATLAS_IMAGE,
+    section_image: str = "preprocessed",
+    edges: bool = True,
+    section_weights: np.ndarray | None = None,
+    instead: str = "",
+) -> FittedAffine | Refused:
+    """``elastix_affine`` for one positioned section.
+
+    A local refinement of the section's CURRENT placement (its stored six
+    numbers, or the identity without a transform) by :func:`affine_on_grid`:
+    the fitted affine (a ``regions`` report when regions were given), or the
+    section's refusal, which names it (``id``): the fit's own code
+    (regions too small, a side it lacks) or ``FIT_FAILED``. *instead* is as
+    for :func:`affine_on_grid`.
+    """
+    rendered = render_slice(ctx, section, long_edge=PREVIEW_LONG_EDGE)
+    stored = None if section.transform is None else section.transform.params
+    start = list(stored) if stored is not None and len(stored) == 6 else list(IDENTITY_PARAMS)
+    um_per_px, source = calibrate(state, ctx, section, rendered)
+    try:
+        geometry = canvas_geometry(
+            rendered.size,
+            um_per_px,
+            ctx.atlas,
+            section.position_mm,
+            state.plane,
+            section.pitch_deg,
+            section.yaw_deg,
+        )
+        fit = affine_on_grid(
+            state,
+            ctx,
+            section,
+            start,
+            include=include,
+            exclude=exclude,
+            atlas_image=atlas_image,
+            section_image=section_image,
+            edges=edges,
+            section_weights=section_weights,
+            instead=instead,
+        )
+    except Refused as refusal:
+        return Refused(refusal.code, id=section.id, message=refusal.message)
+    except ENGINE_FAILURES as exc:
+        logger.warning("elastix_affine failed for %s: %s", section.id, exc)
+        return Refused(
+            RefusalCode.FIT_FAILED,
+            id=section.id,
+            message=f"The Elastix affine failed: {exc}",
+        )
+    in_section = denormalized_affine(fit.params, rendered.size)
+    on_canvas = conjugate(in_section, geometry.section_offset)
+    params = normalized_affine(in_section, rendered.size)
+    width, height = geometry.size
+    knobs = physical_params(on_canvas, pivot=(width / 2.0, height / 2.0), um_per_px=um_per_px)
+    parts = decompose_affine(params)
+    regions = fit.report if include or exclude else None
+    return FittedAffine(
+        position_mm=round(section.position_mm, 3),
+        params=tuple(float(value) for value in params),
+        physical=PhysicalAffine(
+            rotation_deg=knobs["rotation_deg"],
+            scale_x=knobs["scale_x"],
+            scale_y=knobs["scale_y"],
+            translate_x_mm=knobs["translate_x_mm"],
+            translate_y_mm=knobs["translate_y_mm"],
+            shear=knobs["shear"],
+            pivot=(0.5, 0.5),
+        ),
+        mirrored=bool(cast("object", parts["mirrored"])),
+        calibration=Calibration(section_um_per_px=round(um_per_px, 4), source=source),
+        regions=regions,
+    )

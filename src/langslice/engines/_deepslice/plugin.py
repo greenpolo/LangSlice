@@ -38,7 +38,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from langslice.engines._blocks import call_folder
 from langslice.engines._deepslice import engine, reply, writes
 from langslice.engines._deepslice.engine import EngineRequest
 from langslice.engines._deepslice.network import ENGINE
@@ -56,14 +55,11 @@ from langslice.engines._deepslice.writes import (
     PartChoice,
     Written,
 )
-from langslice.engines._options import known_options
-from langslice.engines._positioning import (
-    listed,
-    long_edge,
-    option,
-    write_png,
-)
-from langslice.engines._weights import weights_folder
+from langslice.engines._shared.blocks import call_folder
+from langslice.engines._shared.declared import engine_tool
+from langslice.engines._shared.options import known_options
+from langslice.engines._shared.positioning import listed, long_edge, option, write_png
+from langslice.engines._shared.weights import weights_folder
 from langslice.plugin_api import (
     Picture,
     Proposal,
@@ -75,7 +71,6 @@ from langslice.plugin_api import (
     ToolsOn,
     ToolSpec,
 )
-from langslice.plugins.declared import engine_tool
 from langslice.runtime import service
 
 OPTIONS = ("ensemble", "long_edge", "cache_folder")

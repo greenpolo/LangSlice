@@ -244,7 +244,7 @@ class Atlas:
         um: float | None = None,
     ) -> Any:
         """The atlas as a differentiable function of 3-D points
-        (:class:`langslice.stackfit.AtlasSampler`): *images* read in
+        (:class:`langslice.engines.stackfit.AtlasSampler`): *images* read in
         ``[0, 1]``-ish, ``inside`` the brain, and the distance in millimetres to
         each region of *regions*, at any torch tensor of atlas micrometres, on
         *device* (the GPU when torch sees one). *um* averages the volumes to
@@ -252,7 +252,7 @@ class Atlas:
         import torch
 
         from langslice.core.atlas.images import atlas_volume
-        from langslice.plugins.stackfit.sampler import AtlasSampler
+        from langslice.plugins.sampler import AtlasSampler
 
         atlas = self._run.workspace.atlas
         for name in images:

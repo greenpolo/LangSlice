@@ -1,23 +1,18 @@
-"""The deformable engine (FireANTs SyN) and the Elastix affine, behind plain calls.
+"""FireANTs SyN behind a plain call: arrays in, displacement fields out.
 
-Both see the same thing: a fixed image (the section), a moving image (the
-placed atlas, already on the section's working grid), a fixed and a moving
-mask, and the physical spacing and origin of that grid. :func:`run_engine`
-(FireANTs' SyN, on the GPU when there is one) returns a displacement field in
+The engine sees a fixed image (the section), a moving image (the placed
+atlas, already on the section's working grid), a fixed and a moving mask, and
+the physical spacing and origin of that grid. :func:`run_engine` (on the GPU
+when there is one, in the engine service) returns a displacement field in
 millimetres on the working grid that points from a section point to the
-matching point of the placed atlas image — the convention of
+matching point of the placed atlas image (the convention of
 brainglobe-registration and of ANTs' resampling fields:
-``atlas_point = section_point + field(section_point)``, and the inverse.
-:func:`run_elastix_affine` returns an affine on the same millimetres.
-
-No registration solver lives here; the libraries do the fitting. Pure arrays
-in, pure arrays out, so the adapters run unchanged in a worker process.
+``atlas_point = section_point + field(section_point)``), and its inverse.
 
 Determinism: identical inputs give identical results. FireANTs runs with
 torch's deterministic algorithms (:func:`_deterministic`); on the CPU torch
-and Elastix both run on :data:`FIT_THREADS` threads, because a multithreaded
-sum's last bits depend on how the work is split. Elastix's random coordinate
-sampler gets a fixed seed.
+runs on :data:`~langslice.engines._shared.stain.FIT_THREADS` threads, because
+a multithreaded sum's last bits depend on how the work is split.
 """
 
 from __future__ import annotations
@@ -35,71 +30,39 @@ import time
 import types
 import warnings
 from collections.abc import Generator, Iterator
-from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import numpy as np
 
-if TYPE_CHECKING:
-    from itk import Image, ParameterObject
-
+from langslice.core.fits.deformable.building import (
+    EngineInputs,
+    EngineResult,
+)
+from langslice.core.fits.deformable.fields import (
+    INVERSE_ITERATIONS,
+    INVERSE_RELAXATION,
+)
 from langslice.core.fits.deformable.settings import (
     DETAIL,
-    ELASTIX_STAIN_METRIC,
     TOTAL_SIGMA_FRACTION,
     FitSettings,
     Metric,
 )
+from langslice.engines._shared.stain import (
+    FIT_THREADS,
+    MUTUAL_INFORMATION_BINS,
+    RANDOM_SEED,
+)
 from langslice.runtime import service
-from langslice.runtime.gpu import OOM_RETRIES, OOM_WAIT_S, gpu_turn, on_gpu, out_of_memory
-from langslice.runtime.machine import cpu_cores, global_threads
-from langslice.runtime.pool import drop_process_pool, kept_process_pool
+from langslice.runtime.gpu import gpu_turn, on_gpu, retried_on_oom
 
 logger = logging.getLogger(__name__)
 
-MUTUAL_INFORMATION_BINS = 32
-ELASTIX_SPATIAL_SAMPLES = 4096
-FIT_THREADS = 8
-RANDOM_SEED = 20261002
 FIREANTS_LEARNING_RATE = 0.8
 FIREANTS_SHRINK = 2
-INVERSE_ITERATIONS = 200
-INVERSE_RELAXATION = 0.5
 FIREANTS_VERSION = importlib.metadata.version("fireants")
 _CUBLAS_ENV = ("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
-
-
-@dataclass
-class EngineInputs:
-    """One fit problem on the working grid (all arrays H x W)."""
-
-    fixed: np.ndarray
-    moving: np.ndarray
-    fixed_mask: np.ndarray
-    moving_mask: np.ndarray
-    spacing_mm: tuple[float, float]
-    origin_mm: tuple[float, float]
-    fixed_edges: np.ndarray | None = None
-    moving_edges: np.ndarray | None = None
-    edge_weight: float = 0.0
-    correlation_radius_px: int = 4
-    brain_scale: float = 1.0
-
-
-@dataclass
-class EngineResult:
-    """Fields are (H, W, 2) [dx, dy] millimetres on the working grid."""
-
-    field_mm: np.ndarray
-    inverse_field_mm: np.ndarray
-    inverse_source: str
-    native_parameters: dict[str, Any]
-    runtime_s: float
-    engine_version: str
-    left_out: np.ndarray | None = None
-    gpu_wait_s: float = 0.0
-    oom_retries: int = 0
 
 
 def run_engine(inputs: EngineInputs, settings: FitSettings) -> EngineResult:
@@ -401,61 +364,56 @@ def _run_fireants(inputs: EngineInputs, settings: FitSettings, metric: Metric) -
     levels = len(level.iterations)
     scales = [FIREANTS_SHRINK**k for k in range(levels - 1, -1, -1)]
     height, width = inputs.fixed.shape
-    waited_s, retries = 0.0, 0
-    for attempt in range(OOM_RETRIES + 1):
-        try:
-            with (
-                gpu_turn(device) as turn,
-                _deterministic(device),
-                _own_stream(device),
-            ):
-                waited_s += turn.waited_s
-                fixed = image(fixed_channels, inputs.fixed_mask)
-                moving = image(moving_channels, inputs.moving_mask)
-                registration: Any = SyNRegistration(
-                    scales=scales,
-                    iterations=list(level.iterations),
-                    fixed_images=fixed,
-                    moving_images=moving,
-                    loss_type="masked_custom",
-                    custom_loss=_channel_loss(torch, terms, 2 * radius + 1),
-                    optimizer="SGD",
-                    optimizer_lr=learning_rate,
-                    optimizer_params=_sgd_options(),
-                    smooth_grad_sigma=grad_sigma,
-                    smooth_warp_sigma=warp_sigma,
-                    progress_bar=False,
-                    dtype=torch.float32,
-                )
-                for half in (registration.fwd_warp, registration.rev_warp):
-                    half.optimizer.__class__ = _global_step_sgd()
-                registration.optimize()
-                with torch.no_grad():
-                    forward_warp = registration.fwd_warp.get_warp().detach()
-                    reverse_warp = registration.rev_warp.get_warp().detach()
-                    forward = compose_warp(forward_warp, _invert(torch, reverse_warp))
-                    inverse = compose_warp(reverse_warp, _invert(torch, forward_warp))
-                to_mm = np.array(
-                    [
-                        (width - 1) / 2.0 * inputs.spacing_mm[0],
-                        (height - 1) / 2.0 * inputs.spacing_mm[1],
-                    ],
-                    dtype=np.float64,
-                )
-                forward_mm = forward[0].detach().cpu().double().numpy() * to_mm
-                inverse_mm = inverse[0].detach().cpu().double().numpy() * to_mm
-                del registration, fixed, moving
-                if device == "cuda":
-                    torch.cuda.empty_cache()
-            break
-        except Exception as exc:
-            if device != "cuda" or attempt == OOM_RETRIES or not out_of_memory(exc):
-                raise
-            torch.cuda.empty_cache()
-            retries += 1
-            time.sleep(OOM_WAIT_S * (attempt + 1))
-    else:
-        raise RuntimeError("the fit ran out of GPU memory on every attempt")
+    waited: list[float] = []
+
+    def fit_once() -> tuple[np.ndarray, np.ndarray]:
+        with (
+            gpu_turn(device) as turn,
+            _deterministic(device),
+            _own_stream(device),
+        ):
+            waited.append(turn.waited_s)
+            fixed = image(fixed_channels, inputs.fixed_mask)
+            moving = image(moving_channels, inputs.moving_mask)
+            registration: Any = SyNRegistration(
+                scales=scales,
+                iterations=list(level.iterations),
+                fixed_images=fixed,
+                moving_images=moving,
+                loss_type="masked_custom",
+                custom_loss=_channel_loss(torch, terms, 2 * radius + 1),
+                optimizer="SGD",
+                optimizer_lr=learning_rate,
+                optimizer_params=_sgd_options(),
+                smooth_grad_sigma=grad_sigma,
+                smooth_warp_sigma=warp_sigma,
+                progress_bar=False,
+                dtype=torch.float32,
+            )
+            for half in (registration.fwd_warp, registration.rev_warp):
+                half.optimizer.__class__ = _global_step_sgd()
+            registration.optimize()
+            with torch.no_grad():
+                forward_warp = registration.fwd_warp.get_warp().detach()
+                reverse_warp = registration.rev_warp.get_warp().detach()
+                forward = compose_warp(forward_warp, _invert(torch, reverse_warp))
+                inverse = compose_warp(reverse_warp, _invert(torch, forward_warp))
+            to_mm = np.array(
+                [
+                    (width - 1) / 2.0 * inputs.spacing_mm[0],
+                    (height - 1) / 2.0 * inputs.spacing_mm[1],
+                ],
+                dtype=np.float64,
+            )
+            forward_mm = forward[0].detach().cpu().double().numpy() * to_mm
+            inverse_mm = inverse[0].detach().cpu().double().numpy() * to_mm
+            del registration, fixed, moving
+            if device == "cuda":
+                torch.cuda.empty_cache()
+            return forward_mm, inverse_mm
+
+    (forward_mm, inverse_mm), retries = retried_on_oom(device == "cuda", fit_once)
+    waited_s = sum(waited)
     options: dict[str, Any] = {
         "metric": metric,
         "loss_terms": [list(t) for t in terms],
@@ -488,207 +446,4 @@ def _run_fireants(inputs: EngineInputs, settings: FitSettings, metric: Metric) -
         engine_version=f"fireants {FIREANTS_VERSION} (torch {torch.__version__}, {device})",
         gpu_wait_s=waited_s,
         oom_retries=retries,
-    )
-
-
-ELASTIX_METRIC = "AdvancedMattesMutualInformation"
-
-
-def _elastix_image(
-    array: np.ndarray,
-    inputs: EngineInputs,
-    pixel: type[np.generic] = np.float32,
-) -> Image:
-    """An ITK image on the working grid (x = columns, y = rows, millimetres)."""
-    import itk
-
-    result = itk.image_from_array(np.ascontiguousarray(array, dtype=pixel))
-    result.SetSpacing([float(v) for v in inputs.spacing_mm])
-    result.SetOrigin([float(v) for v in inputs.origin_mm])
-    return result
-
-
-def _elastix_register(
-    inputs: EngineInputs,
-    parameter_object: ParameterObject,
-    extra_pairs: list[tuple[Image, Image]],
-) -> tuple[Image, ParameterObject]:
-    """Run one Elastix registration of the intensity pair plus *extra_pairs*.
-
-    Every pair shares the fixed and moving masks. Returns the moving image
-    and the transform parameter object.
-    """
-    import itk
-
-    fixed = _elastix_image(inputs.fixed, inputs)
-    moving = _elastix_image(inputs.moving, inputs)
-    fixed_mask = _elastix_image(inputs.fixed_mask.astype(np.uint8), inputs, np.uint8)
-    moving_mask = _elastix_image(inputs.moving_mask.astype(np.uint8), inputs, np.uint8)
-    with global_threads(itk.MultiThreaderBase, FIT_THREADS):
-        method = itk.ElastixRegistrationMethod.New(fixed, moving)
-        method.SetFixedMask(fixed_mask)
-        method.SetMovingMask(moving_mask)
-        for extra_fixed, extra_moving in extra_pairs:
-            method.AddFixedImage(extra_fixed)
-            method.AddMovingImage(extra_moving)
-            method.AddFixedMask(fixed_mask)
-            method.AddMovingMask(moving_mask)
-        method.SetParameterObject(parameter_object)
-        method.SetLogToConsole(False)
-        method.UpdateLargestPossibleRegion()
-    return moving, method.GetTransformParameterObject()
-
-
-def _parameter_maps(transform: ParameterObject) -> list[dict[str, list[str]]]:
-    return [
-        {
-            key: list(transform.GetParameterMap(i)[key])
-            for key in transform.GetParameterMap(i).keys()
-        }
-        for i in range(transform.GetNumberOfParameterMaps())
-    ]
-
-
-ELASTIX_AFFINE_RESOLUTIONS = 3
-ELASTIX_AFFINE_ITERATIONS = 500
-
-
-@dataclass
-class AffineResult:
-    """An affine on the working grid's millimetres, section -> placed atlas.
-
-    ``matrix_mm`` (3x3) maps a section point (fixed) to the placed-atlas point
-    it corresponds to (moving), the direction of a deformable field:
-    ``atlas_point = matrix_mm @ section_point``.
-    """
-
-    matrix_mm: np.ndarray
-    native_parameters: dict[str, Any]
-    runtime_s: float
-    engine_version: str
-
-
-ELASTIX_PROCESSES = True
-ELASTIX_POOL = "elastix"
-
-
-def elastix_in_workers() -> bool:
-    """Say whether Elastix fits run in worker processes.
-
-    Returns
-    -------
-    bool
-        True when :data:`ELASTIX_PROCESSES` is on and the cores hold more
-        than one worker of :data:`FIT_THREADS` threads.
-    """
-    return ELASTIX_PROCESSES and cpu_cores() // FIT_THREADS > 1
-
-
-def fit_elastix_affine(inputs: EngineInputs) -> AffineResult:
-    """Run :func:`run_elastix_affine` in a kept Elastix worker process.
-
-    Several sections fit at once from threads, each in a worker that loaded
-    ITK once; without workers (one would do, or :data:`ELASTIX_PROCESSES` is
-    off) the fit runs here, and so does a fit whose worker died.
-
-    Parameters
-    ----------
-    inputs
-        The prepared fit's engine inputs.
-
-    Returns
-    -------
-    AffineResult
-        :func:`run_elastix_affine`'s result.
-    """
-    pool = None
-    if elastix_in_workers():
-        pool = kept_process_pool(ELASTIX_POOL, threads_each=FIT_THREADS)
-    if pool is None:
-        return run_elastix_affine(inputs)
-    try:
-        return pool.submit(run_elastix_affine, inputs).result()
-    except BrokenProcessPool as exc:
-        logger.warning("an Elastix worker failed (%s): fitting here", exc)
-        drop_process_pool(ELASTIX_POOL, pool)
-        return run_elastix_affine(inputs)
-
-
-def run_elastix_affine(inputs: EngineInputs) -> AffineResult:
-    """An Elastix affine (rotation, scales, shear, shift) starting at the identity.
-
-    The identity is the placement the moving image was drawn at, so this is a
-    local refinement of that placement, never a search from scratch
-    (``AutomaticTransformInitialization`` off). The images, masks and edge
-    channel are a deformable stain fit's; a fixed seed and thread count.
-    Raises when Elastix
-    fails or returns a non-finite or singular matrix.
-    """
-    import itk
-
-    start = time.perf_counter()
-    edges = inputs.fixed_edges is not None and inputs.moving_edges is not None
-    metrics = 2 if edges else 1
-    parameter_object = itk.ParameterObject.New()
-    pm = parameter_object.GetDefaultParameterMap("affine")
-    pm["Transform"] = ("AffineTransform",)
-    pm["AutomaticTransformInitialization"] = ("false",)
-    pm["AutomaticScalesEstimation"] = ("true",)
-    pm["Metric"] = (ELASTIX_METRIC,) * metrics
-    if edges:
-        pm["Registration"] = ("MultiMetricMultiResolutionRegistration",)
-        pm["Metric0Weight"] = ("1.0",)
-        pm["Metric1Weight"] = (repr(float(inputs.edge_weight)),)
-    for key in ("FixedImagePyramid", "MovingImagePyramid", "Interpolator"):
-        pm[key] = (pm[key][0],) * metrics
-    pm["ImageSampler"] = ("RandomCoordinate",) * metrics
-    pm["NumberOfHistogramBins"] = (str(MUTUAL_INFORMATION_BINS),)
-    pm["NumberOfResolutions"] = (str(ELASTIX_AFFINE_RESOLUTIONS),)
-    pm["MaximumNumberOfIterations"] = (str(ELASTIX_AFFINE_ITERATIONS),)
-    pm["NumberOfSpatialSamples"] = (str(ELASTIX_SPATIAL_SAMPLES),)
-    pm["NewSamplesEveryIteration"] = ("true",)
-    pm["RandomSeed"] = (str(RANDOM_SEED),)
-    pm["ErodeMask"] = ("false",)
-    pm["ErodeFixedMask"] = ("false",)
-    pm["ErodeMovingMask"] = ("false",)
-    pm["WriteResultImage"] = ("false",)
-    parameter_object.AddParameterMap(pm)
-    requested = {key: list(value) for key, value in pm.items()}
-    extra_pairs: list[tuple[Image, Image]] = []
-    if edges:
-        assert inputs.fixed_edges is not None and inputs.moving_edges is not None
-        extra_pairs = [
-            (
-                _elastix_image(inputs.fixed_edges, inputs),
-                _elastix_image(inputs.moving_edges, inputs),
-            )
-        ]
-    _moving, transform = _elastix_register(inputs, parameter_object, extra_pairs)
-    maps = _parameter_maps(transform)
-    final = maps[-1]
-    try:
-        values = [float(v) for v in final["TransformParameters"]]
-        centre = [float(v) for v in final["CenterOfRotationPoint"]]
-    except (KeyError, ValueError) as exc:
-        raise RuntimeError("Elastix returned no affine parameters") from exc
-    if len(values) != 6 or len(centre) != 2:
-        raise RuntimeError(f"Unexpected Elastix affine parameters: {values}, {centre}")
-    linear = np.array(values[:4], dtype=np.float64).reshape(2, 2)
-    pivot = np.array(centre, dtype=np.float64)
-    shift = pivot + np.array(values[4:], dtype=np.float64) - linear @ pivot
-    matrix = np.array([[*linear[0], shift[0]], [*linear[1], shift[1]], [0.0, 0.0, 1.0]])
-    if not np.isfinite(matrix).all() or abs(np.linalg.det(linear)) < 1e-6:
-        raise RuntimeError("Elastix returned a non-finite or singular affine")
-    return AffineResult(
-        matrix_mm=matrix,
-        native_parameters={
-            "requested": requested,
-            "transform_parameter_maps": maps,
-            "metric": ELASTIX_STAIN_METRIC,
-            "edge_channel": edges,
-            "threads": FIT_THREADS,
-            "random_seed": RANDOM_SEED,
-        },
-        runtime_s=time.perf_counter() - start,
-        engine_version=f"itk-elastix (itk {itk.__version__})",
     )

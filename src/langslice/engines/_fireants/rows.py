@@ -1,8 +1,7 @@
 """One section's answer from a deformable fit, and its row in a reply.
 
-:func:`langslice.tools.fitting.deformable.fit_deformable` answers each section
-with
-a :class:`DeformableRow`: the fit it applied (:class:`AppliedFit`) or why
+:func:`langslice.engines._fireants.tool.fit_deformable` answers each section
+with a :class:`DeformableRow`: the fit it applied (:class:`AppliedFit`) or why
 not. :func:`deformable_row_to_json` is the row's one conversion to the reply
 (``fireants_syn``'s ``results``).
 """

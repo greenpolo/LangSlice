@@ -7,7 +7,7 @@ else the CPU; ``cpu``, ``cuda`` or a numbered GPU); any other key is refused.
 The method itself runs in this process, in ``engine.py`` and ``matching.py``,
 on RoMa (``romatch``, a dependency of LangSlice), imported only when a call
 runs. Its declaration is
-its row of the tool table (``langslice.plugins.declared``).
+its row of the tool table (``langslice.engines._shared.declared``).
 
 Each call puts the section on SPOmiAlign's canvas, runs the engine on (atlas
 image, section), and maps the answer back: the linear part through
@@ -27,6 +27,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 
+from langslice.engines._shared.declared import engine_tool
 from langslice.engines._spomialign.declarations import spomialign, spomialign_description
 from langslice.engines._spomialign.landing import run_call
 from langslice.engines._spomialign.settings import NISSL, Options
@@ -35,7 +36,6 @@ from langslice.plugin_api import (
     ToolResult,
     ToolSpec,
 )
-from langslice.plugins.declared import engine_tool
 
 
 def tools(config: Mapping[str, object] | None = None) -> list[ToolSpec]:

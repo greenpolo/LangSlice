@@ -14,7 +14,7 @@ Per section, ``(n, 1, H, W)``:
 - ``valid``: 1 on the section's own pixels, 0 on the padding.
 
 ``fit_xy`` ``(n, H, W, 2)`` is each pixel's fit-grid position, what a
-section's in-plane map (:class:`~langslice.plugins.stackfit.model.StackPlacement`)
+section's in-plane map (:class:`~langslice.engines.stackfit.model.StackPlacement`)
 starts from, and ``rasters`` the :class:`SectionRaster` of each, the grid a
 deformation is proposed on.
 """

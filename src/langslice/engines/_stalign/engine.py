@@ -44,15 +44,16 @@ from typing import TYPE_CHECKING, Literal, Protocol, TypeVar, cast, overload
 
 import numpy as np
 
-from langslice.engines._atlas_average import averaged_image
-from langslice.engines._devices import CPU, on_gpu, resolve_device
-from langslice.engines._sorting import Sorting
+from langslice.engines._shared.atlas_average import averaged_image
+from langslice.engines._shared.devices import CPU, on_gpu, resolve_device
+from langslice.engines._shared.sorting import Sorting
 from langslice.plugin_api import gpu_turn
 from langslice.runtime import service
 from langslice.runtime.pool import drop_process_pool, kept_process_pool
 
 if TYPE_CHECKING:
     import torch
+
 
 PACKAGE = "langslice._vendor.stalign"
 STALIGN_POOL = "stalign"

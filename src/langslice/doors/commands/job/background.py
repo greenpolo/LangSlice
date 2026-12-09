@@ -1,6 +1,6 @@
 """Background runs of the agent CLI: ``--background``, ``runs [ID]``, ``wait [ID]``.
 
-A long verb (``Verb.long`` in :mod:`langslice.tools.catalog`: the fits,
+A long verb (``Verb.long`` in :mod:`langslice.doors.tools.catalog`: the fits,
 ``export_maps``) answers at once with a run id when given
 ``--background``: the same command is started again as a detached process
 (:func:`langslice.runtime.processes.start_detached`) that runs the verb and

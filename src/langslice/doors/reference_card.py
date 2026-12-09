@@ -5,7 +5,7 @@ opens a job folder reads this first: what the folder holds, which file is the
 truth and which are derived, how to get atlas coordinates for a picture, the
 CLI verbs, their per-call limits, the Python import path and what a method
 returns, and where the agent keeps its own files. Generated from code (the
-verbs the job's run has, :func:`langslice.tools.catalog.enabled` with the
+verbs the job's run has, :func:`langslice.doors.tools.catalog.enabled` with the
 scripting verbs, their declarations and ``Verb.limits``, the job's own
 transform cap), so it cannot drift from what the doors offer; written when a
 job folder is created and rewritten whenever a LangSlice that would word it
@@ -23,10 +23,10 @@ from typing import Any, cast
 import langslice
 from langslice.core.jsonable import JsonObject
 from langslice.doors.mcp.served import SERVED
+from langslice.doors.tools.catalog import VERBS, enabled, verbs_for
 from langslice.job.folder.layout import JobLayout, read_job_file
 from langslice.job.settings.spec import JobSpec
 from langslice.job.settings.tools_on import ToolsOn
-from langslice.tools.catalog import VERBS, enabled, verbs_for
 from langslice.tools.descriptions.render import summary
 
 logger = logging.getLogger(__name__)

@@ -17,12 +17,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from langslice.core.failures import ENGINE_FAILURES
-from langslice.engines import _blocks
-from langslice.engines._pixels import (
-    outlined,
-    placed_matrix,
-    placed_outline,
-)
+from langslice.engines._shared import blocks
+from langslice.engines._shared.pixels import outlined, placed_matrix, placed_outline
 from langslice.engines._stalign import engine
 from langslice.engines._stalign.prepare import (
     LddmmCall,
@@ -61,7 +57,7 @@ def _sorting_picture(
     """The section's image with every set-aside patch outlined, beside the weight map
     (white compared, black ignored); None when the sorting set nothing aside (a map of
     all white says nothing, so no panel is drawn)."""
-    stain = _blocks.section_pixels(frame)
+    stain = blocks.section_pixels(frame)
     gh, gw = stain.shape[:2]
     w = cv2.resize(np.asarray(weights, np.float32), (gw, gh), interpolation=cv2.INTER_LINEAR)
     ignored = w < 0.5
@@ -123,17 +119,17 @@ class _Landing:
         note = self._note()
         weights = sorted_weights(call, section, result)
         outline = placed_outline(section.frame, section.target.size)
-        estimated = _blocks.estimated_block(weights, outline)
+        estimated = blocks.estimated_block(weights, outline)
         engine_settings = chosen_settings(result)
-        blocks = {
+        saved = {
             "inputs": section.inputs,
             "estimated": estimated,
             "settings": call.settings,
             "engine_settings": engine_settings,
         }
-        self._save(here, result, blocks)
+        self._save(here, result, saved)
         summary = self._write(lctx, result, native, note, weights, estimated, engine_settings)
-        return self._report(lctx, here, result, note, estimated, summary, blocks)
+        return self._report(lctx, here, result, note, estimated, summary, saved)
 
     def _note(self) -> str:
         """Say what the fit did, for the registration's record."""
@@ -141,7 +137,7 @@ class _Landing:
         what = "affine and bend" if self.call.fit.refit_transform else "bend"
         return f"STalign {what} on {start}, atlas {self.section.resolved}"
 
-    def _save(self, here: Path, result: engine.LddmmResult, blocks: Mapping[str, Any]) -> None:
+    def _save(self, here: Path, result: engine.LddmmResult, saved: Mapping[str, Any]) -> None:
         """Save the call's files: the energy record, its plot, the settings and the weights."""
         energy = result.energy
         with open(here / "energy.csv", "w", encoding="utf-8", newline="") as fh:
@@ -155,7 +151,7 @@ class _Landing:
             json.dumps(
                 {
                     "asked": asked,
-                    **blocks,
+                    **saved,
                     "chosen": result.chosen,
                     "device": result.device,
                     "seconds": result.seconds,
@@ -240,11 +236,11 @@ class _Landing:
         note: str,
         estimated: Mapping[str, Any] | None,
         summary: dict[str, Any],
-        blocks: Mapping[str, Any],
+        saved: Mapping[str, Any],
     ) -> ToolResult:
         """Word the landing's notice and draw its pictures."""
         sid = self.section.sid
-        relative = _blocks.job_path(lctx, here)
+        relative = blocks.job_path(lctx, here)
         left = ""
         if estimated and estimated["left_out_fraction"] is not None:
             left = (
@@ -277,7 +273,7 @@ class _Landing:
                 )
             else:
                 pictures.append(sorting)
-        return ToolResult({"notice": text, "id": sid, **summary, **queue, **blocks}, pictures)
+        return ToolResult({"notice": text, "id": sid, **summary, **queue, **saved}, pictures)
 
 
 def fitted(call: LddmmCall, section: Prepared) -> engine.LddmmResult:
@@ -303,7 +299,7 @@ def sorted_weights(
     """The fit's P(match) on the section's fit grid, when it sorted the pixels."""
     if not call.sorts:
         return None
-    return _blocks.on_fit_grid(result.match_weights, section.target.size)
+    return blocks.on_fit_grid(result.match_weights, section.target.size)
 
 
 def chosen_settings(result: engine.LddmmResult) -> dict[str, Any]:
@@ -336,7 +332,7 @@ def lddmm_call(
     if fit not in FITS:
         raise Refused(RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}")
     spreads, classes = sorting_settings(sorting)
-    extra = _blocks.extra_tuple(section_image, extra_images)
+    extra = blocks.extra_tuple(section_image, extra_images)
     settings = {
         "section_image": section_image,
         **({"extra_images": list(extra)} if extra else {}),
@@ -363,7 +359,7 @@ def lddmm_call(
         atlas_image=atlas_image,
         section_image=section_image,
         extra_images=extra,
-        folder=_blocks.call_folder(ctx, "lddmm") if folder is None else folder,
+        folder=blocks.call_folder(ctx, "lddmm") if folder is None else folder,
         view=view,
         sorts=sorting.get("method", "classic") != "none",
     )
@@ -411,7 +407,7 @@ def _proposed(
             continue
         native = native_map(result.source_um, prepared.source, prepared.target)
         weights = sorted_weights(call, prepared, result)
-        estimated = _blocks.estimated_block(
+        estimated = blocks.estimated_block(
             weights, placed_outline(prepared.frame, prepared.target.size)
         )
         made.append(

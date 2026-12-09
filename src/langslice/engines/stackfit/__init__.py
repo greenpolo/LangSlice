@@ -1,4 +1,4 @@
-"""Pieces for fitting a whole stack at once in torch; ``langslice.stackfit``.
+"""Pieces for fitting a whole stack at once in torch; ``langslice.engines.stackfit``.
 
 The engines fit one section at one plane. A stack fit moves every section's
 position, the stack's cutting angles and every in-plane map together, against
@@ -11,12 +11,14 @@ loss is built from. The loss, its weights and the loop are the script's; the
 results are proposals for ``job.write``.
 """
 
-from langslice.plugins.stackfit import losses
-from langslice.plugins.stackfit.geometry import PlaneFrame, plane_to_um
-from langslice.plugins.stackfit.images import StackImages
-from langslice.plugins.stackfit.model import StackPlacement
-from langslice.plugins.stackfit.sampler import AtlasSample, AtlasSampler
-from langslice.plugins.stackfit.warp import WarpField, warp_proposals
+from __future__ import annotations
+
+from langslice.engines.stackfit import losses
+from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
+from langslice.engines.stackfit.images import StackImages
+from langslice.engines.stackfit.model import StackPlacement
+from langslice.engines.stackfit.warp import WarpField, warp_proposals
+from langslice.plugins.sampler import AtlasSample, AtlasSampler
 
 __all__ = [
     "AtlasSample",

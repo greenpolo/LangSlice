@@ -10,7 +10,6 @@ from typing import Any
 import numpy as np
 
 from langslice.core.failures import ENGINE_FAILURES
-from langslice.engines import _blocks
 from langslice.engines._emlddmm import engine
 from langslice.engines._emlddmm.files import FileRecord, write_files
 from langslice.engines._emlddmm.run import (
@@ -23,6 +22,7 @@ from langslice.engines._emlddmm.run import (
 )
 from langslice.engines._emlddmm.settings import ENGINE_VERSION, GETS, OVERLAYS, Array, Options
 from langslice.engines._emlddmm.stack import Placed, Stack
+from langslice.engines._shared import blocks
 from langslice.plugin_api import (
     Proposal,
     RefusalCode,
@@ -211,7 +211,7 @@ class _StackLanding:
                     native=used,
                     matrix=matrix,
                     weights=weights,
-                    estimated=_blocks.estimated_block(weights, section.outline),
+                    estimated=blocks.estimated_block(weights, section.outline),
                     off_plane_um=float(np.abs(off_plane).max()),
                     moved_mm=(float(np.median(moved)), float(moved.max())),
                     set_aside=share_set_aside(result, placed),
@@ -361,7 +361,7 @@ class _StackLanding:
             key=lambda r: (not summary_flags(r.summary), -r.record.moved_mm[0]),
         )[:OVERLAYS]
         drawn = ", ".join(f"{r.record.id} ({r.record.moved_mm[0]:.2f})" for r in shown)
-        relative = _blocks.job_path(lctx, call.folder)
+        relative = blocks.job_path(lctx, call.folder)
         left = [
             f"{r.record.id} ({r.record.estimated['left_out_fraction']:.0%})"
             for r in rows
@@ -482,6 +482,6 @@ def start_stack(ctx: ToolContext, call: StackCall) -> ToolResult:
             **({"other_routes": other} if other else {}),
             "largest_snap_um": round(max(abs(p.snap_um) for p in stack.sections), 1),
             "device": device + (" (the fit takes tens of minutes)" if device == "cpu" else ""),
-            "files": _blocks.job_path(ctx, call.folder),
+            "files": blocks.job_path(ctx, call.folder),
         }
     )

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any, Literal
 
-from langslice.engines._blocks import NO_IMAGES, cell_image_words
 from langslice.engines._emlddmm.settings import PUBLISHED_SORTING
+from langslice.engines._shared.blocks import NO_IMAGES, cell_image_words
 from langslice.plugin_api import ToolsOn
 
 

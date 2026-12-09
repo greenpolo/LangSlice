@@ -11,7 +11,7 @@ file and beside each package note is a byte-identical copy
 
 ## Layers
 
-`hosts > doors > engines > plugins > tools > job > core`: a layer imports only
+`hosts > doors > engines > plugins > tools > job > core > runtime`: a layer imports only
 the layers below it. The one rule that matters: domain code (`core`, `job`,
 `tools`, `plugins`, `engines`) never imports `providers`, `google.*`, `litellm`,
 `openai` or `mcp`, and nothing below `hosts` imports a host.
@@ -21,12 +21,13 @@ and CI) with no exceptions: a violation is fixed by moving code.
 
 | Package | Role |
 |---|---|
-| `core/` | the science and the stack's shapes: stack, geometry, atlas, section files and renders, pictures, fits (affine, deformable engine, landmarks), maps; `refusal.py` |
+| `core/` | the science and the stack's shapes: stack, geometry, atlas, section files and renders, pictures, fits (transforms, deformations and landmarks as stored), maps; `refusal.py` |
 | `job/` | the `Job` and its folder: state, undo, checkpoint, inputs, submit gates; `settings/` (`JobSpec`, the tool table `tool_table.py`, `ToolsOn` in `tools_on.py`) |
-| `tools/` | the operations, as functions on a job; `catalog.py` lists them for every door; the declarations and the job statement (`descriptions/`) |
+| `tools/` | the operations, as functions on a job; the call pipeline (`pipeline.py`); the declarations and the job statement (`descriptions/`) |
 | `plugins/` | the tool-plugin machinery and `ToolContext`; the public facade is `plugin_api.py` |
-| `engines/` | the first-party engines' tools (DeepSlice, STalign, SPOmiAlign, emlddmm), each declared once in the tool table |
-| `doors/` | the ways in: the built-in agent (`agent/`), MCP (`mcp/`), the `langslice` command with its `job` group for coding agents (`commands/`, `commands/job/`), the library (`library/`); the toolbox that builds a run's tools over its job (`tools/`) |
+| `engines/` | every registration engine, one package each (Elastix, FireANTs, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, `stackfit`): its fit, its tool and `langslice.engines.<name>` for scripts; `_shared/` what they share |
+| `doors/` | the ways in: the built-in agent (`agent/`), MCP (`mcp/`), the `langslice` command with its `job` group for coding agents (`commands/`, `commands/job/`), the library (`library/`); the catalog and the toolbox that builds a run's tools over its job (`tools/`) |
+| `runtime/` | processes, worker pools, the engine service, the GPU queue, machine facts, file writes; imports nothing of LangSlice's |
 | `providers/` | the built-in agent's model access (OpenAI OAuth, OpenAI API, Anthropic API, Gemini API); imports `core` only |
 | `hosts/` | code in LangSlice's own environment: the `gui` command and the window (`gui/`) |
 | `skills/` | the source of the connectors' generated skills (registration-playbook, placement, damage-and-masks, landmarks, choosing-engines) |

@@ -18,6 +18,7 @@ import langslice
 import langslice.plugin_api as plugin_api
 from langslice.doors.library.handle import JobHandle, first_sentence, noun_index
 from langslice.doors.library.script_context import ScriptContext
+from langslice.doors.tools.catalog import verbs_for
 from langslice.job.settings.tool_table import tools_for
 from langslice.plugins.atlas import Atlas
 from langslice.plugins.exchange import Exchange
@@ -26,7 +27,6 @@ from langslice.plugins.pictures import Pictures
 from langslice.plugins.proposal import Proposal
 from langslice.plugins.section import Section
 from langslice.plugins.writes import Writes
-from langslice.tools.catalog import verbs_for
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
 
 SCRIPT_CLASSES = (
@@ -125,7 +125,6 @@ def test_help_of_a_job_indexes_the_atlas_a_section_and_the_pictures(images: Path
             "to_atlas_um",
             "plane",
             "image_names",
-            "fit",
             "overlay",
         ),
         Proposal: ("at", "matrix", "map", "picture", "summary"),

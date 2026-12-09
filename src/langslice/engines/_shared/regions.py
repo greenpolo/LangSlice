@@ -1,10 +1,9 @@
-"""The atlas regions a fit is restricted to, and its picture's zoom on them.
+"""The regions a fit is restricted to, and the box its picture zooms to.
 
-:func:`region_entries` checks a call's ``restrict_to`` (or ``exclude``)
-against the atlas, the check every fit tool and a script's fit make.
-:func:`region_box` is the regions' bounding box on a section's canvas, which
-an ``elastix_affine`` row carries and a restricted fit's picture zooms to
-when that magnifies it enough (:func:`zoom_window`).
+:func:`region_entries` resolves what the caller named (acronyms, ids,
+``"<acronym>:left"`` for one side) to the atlas's entries;
+:func:`region_box` is their box on the section and :func:`zoom_window` the
+window a picture zooms to when the box is small enough to gain from it.
 """
 
 from __future__ import annotations
@@ -26,6 +25,7 @@ if TYPE_CHECKING:
     from langslice.core.stack.section import Section
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
+
 
 logger = logging.getLogger(__name__)
 

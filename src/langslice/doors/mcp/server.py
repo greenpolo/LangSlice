@@ -52,11 +52,11 @@ from langslice.doors.mcp.pages import (
 from langslice.doors.mcp.served import SERVED
 from langslice.doors.reference_card import write_card
 from langslice.doors.stdio import protocol_input
+from langslice.doors.tools.catalog import VERBS, enabled
 from langslice.doors.tools.toolbox import build_tools
 from langslice.job.folder.layout import locate_job_folder
 from langslice.job.job import Job
 from langslice.job.settings.spec import JobSpec
-from langslice.tools.catalog import VERBS, enabled
 from langslice.tools.descriptions.door_text import (
     opening_for_mcp,
     read_notes,

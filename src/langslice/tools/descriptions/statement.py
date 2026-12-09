@@ -55,7 +55,6 @@ from langslice.tools.descriptions.run_facts import (
     Channels,
     atlas_facts,
     channel_facts,
-    engine_fact,
     run_facts,
     section_channels,
 )
@@ -354,7 +353,7 @@ def build_job_statement(facts: StatementFacts) -> str:
     constraints = [
         *_position_constraints(spec, state),
         *_transform_constraints(spec),
-        *_deformation_constraints(spec, names),
+        *_deformation_constraints(spec),
         NO_LIMITS,
     ]
     return STATEMENT.format(
@@ -420,16 +419,10 @@ def _transform_constraints(spec: JobSpec) -> list[str]:
     return [SUBMIT_TRANSFORMS]
 
 
-def _deformation_constraints(spec: JobSpec, names: Collection[str]) -> list[str]:
-    if not spec.has("nonlinear"):
-        return []
-    constraints: list[str] = []
-    if spec.nonlinear.require_deformation:
-        constraints.append(SUBMIT_DEFORMATIONS)
-    missing = engine_fact(names)
-    if missing:
-        constraints.append(missing)
-    return constraints
+def _deformation_constraints(spec: JobSpec) -> list[str]:
+    if spec.has("nonlinear") and spec.nonlinear.require_deformation:
+        return [SUBMIT_DEFORMATIONS]
+    return []
 
 
 def _method(spec: JobSpec, names: Collection[str]) -> list[str]:

@@ -53,7 +53,7 @@ class Proposal:
 
     A section makes its proposals: ``section.placed_at(position_mm)``,
     ``section.transform_from(matrix)``, ``section.deformation_from(native_xy)``
-    and ``section.fit(engine, ...)``.
+    and the engines of :mod:`langslice.engines` (``langslice.engines.elastix(section)``).
 
     Attributes
     ----------

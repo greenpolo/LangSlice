@@ -179,7 +179,7 @@ def check_section_count(
 
     ``BAD_ARGUMENT``, with ``max_sections`` and ``requested``, when
     *count* sections is more than *cap*, the tool's own limit (its ``limits["sections"]`` in
-    :data:`langslice.tools.catalog.VERBS`), held for *reason*; or, for the
+    :data:`langslice.doors.tools.catalog.VERBS`), held for *reason*; or, for the
     transform tools, more than the door lets one call take
     (``Job.picture_cap``) or the job lets one transform call take
     (``Job.transform_cap``). A cap that is None is no cap. The message says

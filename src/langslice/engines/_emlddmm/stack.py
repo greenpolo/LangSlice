@@ -9,7 +9,6 @@ from typing import Any
 import cv2
 import numpy as np
 
-from langslice.engines import _blocks
 from langslice.engines._emlddmm import engine
 from langslice.engines._emlddmm.settings import (
     ANGLE_TOLERANCE_DEG,
@@ -20,7 +19,8 @@ from langslice.engines._emlddmm.settings import (
     Array,
     Options,
 )
-from langslice.engines._pixels import (
+from langslice.engines._shared import blocks
+from langslice.engines._shared.pixels import (
     area_average,
     placed_matrix,
     placed_outline,
@@ -187,20 +187,20 @@ def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) 
     """Read one section: its registration, its plane, its image in [0, 1] area-averaged to the
     stack's pixel, its tissue outline and its damage."""
     sid = view.id
-    frame: FitFrame = _blocks.frame_for(
+    frame: FitFrame = blocks.frame_for(
         ctx, sid, ask.atlas_image, ask.section_image, ask.extra_images
     )
-    _plane_image, resolved = _blocks.atlas_plane(frame, ask.atlas_image)
-    held = _blocks.section_mask(ctx, sid, ask.mask)
+    _plane_image, resolved = blocks.atlas_plane(frame, ask.atlas_image)
+    held = blocks.section_mask(ctx, sid, ask.mask)
     placed = placed_matrix(frame)
-    grey = _blocks.section_pixels(frame).astype(np.float64).mean(axis=2)
+    grey = blocks.section_pixels(frame).astype(np.float64).mean(axis=2)
     gh, gw = grey.shape
     slide = slide_level(grey)
     unit = 255.0 if grey.max() > GEOMETRY.byte_range else 1.0
     plane = frame.plane
     px_um = float(np.mean(plane.px_um)) / float(np.sqrt(abs(np.linalg.det(placed[:2, :2]))))
     outline = placed_outline(frame, (gw, gh))
-    planes = [(grey / unit).astype(np.float32), *_blocks.extra_channels(frame, outline)]
+    planes = [(grey / unit).astype(np.float32), *blocks.extra_channels(frame, outline)]
     downs = [area_average(plane, section_um / px_um) for plane in planes]
     down = np.stack([held for held, _scale in downs])
     scale = downs[0][1]
@@ -223,7 +223,7 @@ def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) 
         white_slide=slide / unit > GEOMETRY.white_slide,
         soft=soft,
         resolved=resolved,
-        inputs=_blocks.inputs_block(
+        inputs=blocks.inputs_block(
             ctx,
             frame,
             section_image=ask.section_image,

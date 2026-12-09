@@ -9,16 +9,14 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from langslice.core.atlas.images import normalize_intensity
 from langslice.core.atlas.sampling import ANNOTATION
-from langslice.core.fits.deformable import (
-    DeformableRecord,
+from langslice.core.fits.deformable.record import DeformableRecord
+from langslice.core.fits.deformable.render import (
+    composed_native_grid,
     draw_warped_borders,
     resampled_record,
 )
-from langslice.core.fits.deformable.plane_images import (
-    normalize_intensity,
-)
-from langslice.core.fits.deformable.render import composed_native_grid
 from langslice.core.sections.channels import channel_colors
 from langslice.core.workspace import Workspace
 

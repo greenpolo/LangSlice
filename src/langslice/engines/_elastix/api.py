@@ -1,0 +1,138 @@
+"""The Elastix affine as a script calls it: ``langslice.engines.elastix``."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any
+
+from langslice.core.plain import plain_numbers
+from langslice.engines._elastix.tool import elastix_fit
+from langslice.engines._shared.candidates import (
+    atlas_left_out,
+    candidate_planes,
+    fit_each,
+    for_section,
+    mask_for,
+    section_mask,
+)
+from langslice.plugins.proposal import digest_now, params_proposal
+
+if TYPE_CHECKING:
+    from langslice.plugins.proposal import Proposal
+    from langslice.plugins.proposals import Proposals
+    from langslice.plugins.section import Section
+
+
+def elastix_proposal(
+    section: Section,
+    *,
+    restrict_to: Sequence[str] = (),
+    exclude: Sequence[str] = (),
+    section_image: str = "preprocessed",
+    atlas_image: str = "nissl",
+    mask: Any = "none",
+    atlas_mask: Any = None,
+    edges: bool = True,
+    marked: bool = True,
+    position_mm: float | None = None,
+    angles: tuple[float, float] | None = None,
+) -> Proposal:
+    """Run the Elastix affine on *section*, at a candidate plane when one is
+    given, and return its transform as a proposal at that plane, with the
+    digest of the section as the fit found it."""
+    reach = section.reach
+    record = reach.records.get(section.id)
+    digest = digest_now(reach, record)
+    label, weights = section_mask(mask, record)
+    fitted = elastix_fit(
+        reach.run.job,
+        reach.run.workspace,
+        record.id,
+        restrict_to=list(restrict_to),
+        exclude=list(exclude),
+        atlas_image=str(atlas_image),
+        mask=label,
+        marked=bool(marked),
+        section_image=str(section_image),
+        edges=bool(edges),
+        position_mm=position_mm,
+        angles=angles,
+        weights=weights,
+        atlas_excluded=atlas_left_out(reach, record, atlas_mask),
+    )
+    read = fitted.inputs
+    resolved, inputs = atlas_image, None
+    if read is not None:
+        resolved, inputs = read.atlas_image_resolved, read.payload()
+    proposal = params_proposal(
+        reach,
+        record,
+        fitted.params,
+        note="Elastix affine, settings of the caller's",
+        digest=digest,
+        fit={
+            "engine": "elastix",
+            "restrict_to": list(fitted.report.get("include") or ()),
+            "exclude": list(fitted.report.get("exclude") or ()),
+            "atlas_image": resolved,
+            "section_image": str(section_image),
+            "edges": bool(edges),
+            "marked": bool(marked),
+            "mask": label,
+            "inputs": inputs,
+            "position_mm": record.position_mm if position_mm is None else float(position_mm),
+            "angles": list(record.angles if angles is None else angles),
+        },
+    )
+    return proposal.at(position_mm=position_mm, angles=angles)
+
+
+@plain_numbers
+def elastix(
+    sections: Any,
+    *,
+    at: Any = None,
+    mask: Any = "none",
+    atlas_mask: Any = None,
+    restrict_to: Sequence[str] = (),
+    exclude: Sequence[str] = (),
+    section_image: str = "preprocessed",
+    atlas_image: str = "nissl",
+    edges: bool = True,
+    marked: bool = True,
+) -> Proposals:
+    """The Elastix affine of each section at each candidate plane, from the
+    section's current transform, as transform proposals not written.
+
+    *sections* is a ``Section`` or a list of them; *at* is None (each
+    section's own plane), a position in millimetres or several, ``(position_mm,
+    (pitch_deg, yaw_deg))`` pairs, or ``job.atlas.planes(...)``: every
+    section is fitted at every plane, and each proposal holds there
+    (``proposal.at_position_mm``, ``proposal.picture()``); keep one by writing
+    it with ``section.placed_at(position_mm)``. *mask* is a ``SectionMask``
+    (or a saved mask's name), *atlas_mask* an ``AtlasMask`` (a dict
+    ``{section id: mask}`` gives each section its own); the rest are the
+    ``elastix_affine`` tool's settings: *restrict_to* fits these regions'
+    neighbourhood only (``"<acronym>:left"`` for one side), *exclude* leaves
+    regions out, *atlas_image* ``"nissl"`` is the atlas's Nissl image where
+    it has one, *marked* False leaves the section's marked damage in the fit.
+    A candidate that fails is in ``.failed`` with its refusal; the others are
+    still returned."""
+    planes = candidate_planes(at)
+
+    def fit(section: Section, position: float | None, angles: Any) -> Proposal:
+        return elastix_proposal(
+            section,
+            restrict_to=restrict_to,
+            exclude=exclude,
+            section_image=section_image,
+            atlas_image=atlas_image,
+            mask=mask_for(mask, section),
+            atlas_mask=atlas_mask if atlas_mask is None else for_section(atlas_mask, section),
+            edges=edges,
+            marked=marked,
+            position_mm=position,
+            angles=None if angles is None else (float(angles[0]), float(angles[1])),
+        )
+
+    return fit_each(sections, planes, fit)

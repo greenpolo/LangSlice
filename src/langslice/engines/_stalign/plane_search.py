@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from langslice.engines import _blocks
+from langslice.engines._shared import blocks
 from langslice.engines._stalign import engine
 from langslice.engines._stalign.landing import run_engine, target_to_atlas
 from langslice.engines._stalign.prepare import section_frame, section_target
@@ -43,7 +43,7 @@ def _search_section(call: _PlaneCall, name: str) -> ToolResult:
     view_of = ctx.section(name)
     sid = view_of.id
     frame, _plane_image, resolved = section_frame(ctx, sid, call.atlas_image, call.section_image)
-    inputs = _blocks.inputs_block(
+    inputs = blocks.inputs_block(
         ctx,
         frame,
         section_image=call.section_image,
@@ -141,7 +141,7 @@ def plane_search_tool(
     call = _PlaneCall(
         ctx,
         machine,
-        _blocks.call_folder(ctx, "plane"),
+        blocks.call_folder(ctx, "plane"),
         ctx.atlas.name,
         section_image,
         atlas_image,

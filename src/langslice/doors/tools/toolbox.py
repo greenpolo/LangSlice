@@ -20,12 +20,15 @@ from langslice.core.pictures.sizes import (
     resolution_level,
 )
 from langslice.core.stack.stack import Stack
+from langslice.doors.tools.catalog import enabled, verbs_for
 from langslice.doors.tools.view_options import view_edge_limit
+from langslice.engines._elastix import tool as elastix_tool
+from langslice.engines._fireants import tool as fireants_tool
+from langslice.engines._landmarks import tool as landmark_tool
 from langslice.job.job import Job
 from langslice.job.settings.spec import JobSpec
 from langslice.plugins import runtime
 from langslice.tools.bookkeeping import exports, history, notes, submit
-from langslice.tools.catalog import enabled, verbs_for
 from langslice.tools.changing import (
     damage,
     images,
@@ -35,14 +38,14 @@ from langslice.tools.changing import (
 )
 from langslice.tools.descriptions.description import DescriptionFacts
 from langslice.tools.events import EventLog, LiveCallback
-from langslice.tools.fitting import affine_fit, deformable
-from langslice.tools.landmarking import landmark_warp, landmarks
+from langslice.tools.landmarking import landmarks
 from langslice.tools.looking import atlas, files, look, review, status, zoom
 from langslice.tools.pipeline import ToolBox, declared_tool
 from langslice.tools.run import Run
 
 if TYPE_CHECKING:
     from langslice.doors.jobs import JobContext
+
 
 TOOL_BODIES: dict[str, Callable[..., object]] = {
     "look": look.look_tool,
@@ -63,10 +66,10 @@ TOOL_BODIES: dict[str, Callable[..., object]] = {
     "undo": history.undo_tool,
     "redo": history.redo_tool,
     "submit": submit.submit_tool,
-    "elastix_affine": affine_fit.elastix_affine_tool,
-    "fireants_syn": deformable.fireants_syn_tool,
+    "elastix_affine": elastix_tool.elastix_affine_tool,
+    "fireants_syn": fireants_tool.fireants_syn_tool,
     "set_landmarks": landmarks.set_landmarks_tool,
-    "landmark_triangulation": landmark_warp.landmark_triangulation_tool,
+    "landmark_triangulation": landmark_tool.landmark_triangulation_tool,
     "export_maps": exports.export_maps_tool,
 }
 
@@ -88,7 +91,7 @@ def build_tools(
     """Build the tools this run's spec switches on, closed over *state*.
 
     Which tools, in which order, is the registry's
-    (:func:`langslice.tools.catalog.enabled`); each tool's name, arguments and
+    (:func:`langslice.doors.tools.catalog.enabled`); each tool's name, arguments and
     description are its declaration
     (:func:`langslice.tools.descriptions.render.declare`); each tool's body is
     in its module (:data:`TOOL_BODIES`).
@@ -104,7 +107,7 @@ def build_tools(
     ``export_maps``), for the CLI and the library. *door* is who reads the
     declarations (``agent``, ``mcp``, ``cli``); MCP's host reads files with its
     own tools, so MCP has no host tools
-    (:attr:`langslice.tools.catalog.Verb.host_tool`). *event_door*
+    (:attr:`langslice.tools.pipeline.Verb.host_tool`). *event_door*
     is the door the job folder's ``logs/events.jsonl`` names for every call
     (None: *door*; the library's is ``library``). *only* names the tools to
     build of those the run has (None: all of them; MCP builds the ones it

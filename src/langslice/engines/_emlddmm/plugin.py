@@ -7,7 +7,7 @@ It is a tool of every job (its row of the tool table names
 thickness in um), ``memory_limit_gb`` (24); any other key is refused. emlddmm
 (Apache-2.0, vendored as ``langslice._vendor.emlddmm``) runs in LangSlice's
 process: ``engine.py`` imports it when a tool runs. Its declaration is its rows of
-the tool table (``langslice.plugins.declared``).
+the tool table (``langslice.engines._shared.declared``).
 
 Two tools:
 
@@ -49,7 +49,6 @@ from typing import Any
 
 import numpy as np
 
-from langslice.engines import _blocks
 from langslice.engines._emlddmm.declarations import (
     emlddmm_plane,
     emlddmm_stack,
@@ -79,7 +78,9 @@ from langslice.engines._emlddmm.settings import (
     check_sorting,
 )
 from langslice.engines._emlddmm.stack import Ask, build_stack
-from langslice.engines._sorting import Sorting
+from langslice.engines._shared import blocks
+from langslice.engines._shared.declared import engine_tool
+from langslice.engines._shared.sorting import Sorting
 from langslice.plugin_api import (
     Picture,
     RefusalCode,
@@ -88,7 +89,6 @@ from langslice.plugin_api import (
     ToolResult,
     ToolSpec,
 )
-from langslice.plugins.declared import engine_tool
 
 
 def stack_call(
@@ -161,7 +161,7 @@ def stack_call(
         rigid=rigid,
         warp=warp,
         view=view,
-        folder=_blocks.call_folder(ctx, "stack") if folder is None else folder,
+        folder=blocks.call_folder(ctx, "stack") if folder is None else folder,
         note=f"emlddmm stack fit, atlas {stack.resolved}, {len(stack.sections)} sections",
     )
     return call
@@ -201,7 +201,7 @@ def _plane_tool(
         warp=False,
         atlas_extent=atlas_extent_um(ctx),
     )
-    folder = _blocks.call_folder(ctx, "plane")
+    folder = blocks.call_folder(ctx, "plane")
     request = build_request(
         options,
         ctx.atlas.name,
@@ -283,7 +283,7 @@ def _plane_tool(
             "rows": rows,
             "left_out": stack.left_out,
             **({} if result.energy_captured else {"energy": "not captured"}),
-            "files": _blocks.job_path(ctx, folder),
+            "files": blocks.job_path(ctx, folder),
         },
         pictures,
     )
@@ -336,7 +336,7 @@ def tools(config: Mapping[str, object] | None = None) -> list[ToolSpec]:
             atlas_image,
             mask,
             need_transform=True,
-            extra_images=_blocks.extra_tuple(section_image, extra_images),
+            extra_images=blocks.extra_tuple(section_image, extra_images),
         )
         return _stack_tool(
             ctx,

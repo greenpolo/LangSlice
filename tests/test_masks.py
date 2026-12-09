@@ -8,6 +8,7 @@ import numpy as np
 import pytest
 
 from langslice.core.refusal import RefusalCode, Refused
+from langslice.engines import elastix
 from langslice.plugin_api import AtlasMask, SectionMask
 from tests.synthetic_job import POSITIONS, synthetic_job
 
@@ -84,20 +85,18 @@ def test_a_fit_takes_a_scripts_section_mask_and_atlas_mask() -> None:
         assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
         section = job.section(SECTION)
         width, height = section.fit_size
-        plain = section.fit("elastix_affine")
+        plain = elastix(section)[0]
         left_half = [[0, 0], [width / 2, 0], [width / 2, height], [0, height]]
-        masked = section.fit("elastix_affine", mask=SectionMask.from_polygon(section, left_half))
+        masked = elastix(section, mask=SectionMask.from_polygon(section, left_half))[0]
         assert not np.allclose(plain.matrix, masked.matrix)
         rows, cols = section.plane.grid_shape
         painted = AtlasMask.from_brush(
             section, [[cols / 2, rows / 2]], radius_um=0.25 * cols * min(section.plane.px_um)
         )
-        atlas_masked = section.fit("elastix_affine", atlas_mask=painted)
+        atlas_masked = elastix(section, atlas_mask=painted)[0]
         assert not np.allclose(plain.matrix, atlas_masked.matrix)
         other = job.section("s1.png")
-        with pytest.raises(Refused) as foreign:
-            other.fit("elastix_affine", mask=SectionMask.empty(section))
-        assert foreign.value.code == RefusalCode.BAD_ARGUMENT
-        with pytest.raises(Refused) as wrong:
-            section.fit("elastix_affine", mask=np.zeros((height, width)))
-        assert wrong.value.code == RefusalCode.BAD_ARGUMENT
+        foreign = elastix(other, mask=SectionMask.empty(section))
+        assert not foreign and foreign.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
+        wrong = elastix(section, mask=np.zeros((height, width)))
+        assert not wrong and wrong.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT

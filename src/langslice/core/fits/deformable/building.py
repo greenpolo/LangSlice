@@ -1,12 +1,14 @@
-"""One deformable fit of a placed atlas plane onto a section: prepare, run, record.
+"""How a deformation becomes a record: an engine's field, a landmark mesh, a map.
 
-The section's stain image is fitted against an atlas image (one of the
-atlas's images; in practice mostly an outline fit), optionally in sequential
-steps each restricted to the neighbourhood of chosen structures.
-
-Everything that needs the atlas object happens in :func:`prepare_fit`; the
-engine call works on plain arrays, so :func:`fit_prepared` runs several
-fits in a process pool and builds the records back in the caller.
+:class:`PreparedFit` is one fit as an engine is handed it (the placed atlas
+plane on the section's working grid, :class:`EngineInputs`) and
+:func:`finish_fit` turns the :class:`EngineResult` back into a
+:class:`~langslice.core.fits.deformable.record.DeformableRecord`, composed
+onto the deformation it was fitted on top of, its inverse checked. A warp no
+engine computes (:func:`prepare_warp`, the landmark triangulation's) and a
+whole map made elsewhere (:func:`warp_from_native_map`) end the same way.
+Which images and masks a stain fit reads is the engines' own
+(:func:`langslice.engines._shared.stain.prepare_fit`).
 
 Every distance is the adult mouse brain's times the atlas's brain scale
 (:func:`langslice.core.atlas.brain_size.brain_scale`, 1.0 for the adult CCFv3
@@ -15,31 +17,18 @@ brain), the working grid's micrometres included (``settings`` module text).
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
 import cv2
 import numpy as np
-from PIL import Image
-from scipy import ndimage as ndi
 
 from langslice.core.atlas.brain_size import brain_scale
-from langslice.core.atlas.regions import RegionSet, sides_for, structure_acronyms, ventricle_ids
+from langslice.core.atlas.regions import structure_acronyms, ventricle_ids
 from langslice.core.atlas.sampling import ANNOTATION
-from langslice.core.failures import ENGINE_FAILURES
-from langslice.core.fits.deformable.engines import (
-    FIT_THREADS,
+from langslice.core.fits.deformable.fields import (
     INVERSE_ITERATIONS,
     INVERSE_RELAXATION,
-    EngineInputs,
-    EngineResult,
-    engine_worker,
-    fit_device,
-    run_engine,
-)
-from langslice.core.fits.deformable.fields import (
     EngineStep,
     carry_to_section,
     compose_forward,
@@ -52,32 +41,20 @@ from langslice.core.fits.deformable.geometry import (
     sample_native,
 )
 from langslice.core.fits.deformable.masks import (
-    EM_MATCH_THRESHOLD,
     MASK_MARGIN_MM,
     dilate,
-    footprint_masks,
 )
 from langslice.core.fits.deformable.ome_warp import at_storage_precision
-from langslice.core.fits.deformable.plane_images import placed_atlas_image
 from langslice.core.fits.deformable.record import (
     DeformableRecord,
     diagnose,
     landmark_base_field,
 )
 from langslice.core.fits.deformable.settings import (
-    CORRELATION_RADIUS_UM,
     DETAIL,
-    EDGE_CHANNEL_WEIGHT,
-    EDGE_SIGMA_UM,
     FitSettings,
 )
 from langslice.core.space import atlas_space_context
-from langslice.runtime.gpu import gpu_slots
-from langslice.runtime.machine import section_workers
-from langslice.runtime.pool import WorkerPool
-
-STAIN_PERCENTILES = (1.0, 99.0)
-RESTRICTED_TAPER_MM = 0.3
 
 
 @dataclass
@@ -109,45 +86,7 @@ class CandidateFailure:
     error: str
 
 
-def _gray(image: Image.Image) -> np.ndarray:
-    return np.asarray(image.convert("L"), dtype=np.float32)
-
-
-def _normalize_stain(gray: np.ndarray, mask: np.ndarray) -> np.ndarray:
-    values = gray[mask] if mask.any() else gray.ravel()
-    lo, hi = np.percentile(values, STAIN_PERCENTILES)
-    return np.clip((gray - lo) / max(float(hi - lo), 1e-6), 0.0, 1.0).astype(np.float32)
-
-
-def edge_image(image: np.ndarray, region: np.ndarray, sigma_px: float) -> np.ndarray:
-    """Gradient magnitude after a light Gaussian, scaled to [0, 1] inside *region*.
-
-    The edge channel of a stain fit. The magnitude ignores which side of an
-    edge is brighter, so a fluorescent section (bright tissue), a brightfield
-    one (dark tissue) and the atlas image all show the same pial surface,
-    ventricle walls, fibre-tract and layer boundaries, whatever their
-    intensities do region by region.
-    """
-    smooth = cv2.GaussianBlur(np.asarray(image, dtype=np.float32), (0, 0), max(sigma_px, 0.5))
-    gx = cv2.Sobel(smooth, cv2.CV_32F, 1, 0, ksize=3)
-    gy = cv2.Sobel(smooth, cv2.CV_32F, 0, 1, ksize=3)
-    magnitude = np.hypot(gx, gy)
-    values = magnitude[region] if region.any() else magnitude.ravel()
-    top = float(np.percentile(values, STAIN_PERCENTILES[1])) if values.size else 0.0
-    if top <= 0:
-        return np.zeros(magnitude.shape, dtype=np.float32)
-    return np.clip(magnitude / top, 0.0, 1.0).astype(np.float32)
-
-
-def _fill_from_surroundings(image: np.ndarray, hole: np.ndarray) -> np.ndarray:
-    """*image* with *hole* filled by OpenCV's Telea inpainting (no step at its rim)."""
-    top = float(image.max()) or 1.0
-    scaled = np.clip(image / top * 255.0, 0, 255).astype(np.uint8)
-    filled = cv2.inpaint(scaled, hole.astype(np.uint8), 3, cv2.INPAINT_TELEA)
-    return np.where(hole, filled.astype(np.float32) / 255.0 * top, image).astype(np.float32)
-
-
-def _remap(image: np.ndarray, offset_px: np.ndarray, *, nearest: bool = False) -> np.ndarray:
+def remap(image: np.ndarray, offset_px: np.ndarray, *, nearest: bool = False) -> np.ndarray:
     """Sample *image* at q + offset_px(q) (pixels), outside = 0."""
     height, width = image.shape
     yy, xx = np.indices((height, width), dtype=np.float32)
@@ -194,165 +133,6 @@ def _atlas_meta(atlas: Any, placement: Placement, native: np.ndarray) -> dict[st
     }
 
 
-def prepare_fit(
-    section_image: Image.Image,
-    atlas: Any,
-    placement: Placement,
-    settings: FitSettings,
-    *,
-    previous: DeformableRecord | None = None,
-    section_weights: np.ndarray | None = None,
-    atlas_excluded: np.ndarray | None = None,
-) -> PreparedFit:
-    """Build the working-grid images and masks for one candidate.
-
-    *section_image* is the section on the grid *placement* refers to. With
-    *previous*, this is the next step of a sequential fit: the atlas starts where *previous*
-    left it and the result composes onto it. *section_weights* (float, the
-    section grid's ``(H, W)``: a section mask's EM weights,
-    :func:`langslice.core.sections.masks.section_weights`) are thresholded at
-    :data:`~langslice.core.fits.deformable.masks.EM_MATCH_THRESHOLD` and ANDed
-    into the fixed mask; None compares every pixel
-    the footprint covers. *atlas_excluded* (bool, the native atlas plane's
-    ``(rows, cols)``: pixels a script painted out of the atlas) is left out
-    as the excluded regions are, their margin and all.
-    """
-    width, height = section_image.size
-    if settings.section_image != "stain" or settings.labels != "none":
-        raise ValueError("A fit takes the section's stain image and no label channels")
-    scale = brain_scale(atlas)
-    grid, native, working_coords, current, footprint = _placed_atlas(
-        atlas, placement, (width, height), settings.detail, previous, scale
-    )
-    spacing = float(np.mean(grid.spacing_mm))
-    atlas_to_working = grid.section_to_working @ placement.atlas_to_section
-    excluding = RegionSet.of(atlas, settings.exclude)
-    choosing = RegionSet.of(atlas, settings.structures)
-    sides = sides_for(
-        (*settings.exclude, *settings.structures), placement.on(atlas), placement.atlas_to_section
-    )
-    excluded = excluding.whole_ids
-    excluded_native = excluding.mask(native, sides) if settings.exclude else None
-    if atlas_excluded is not None:
-        painted = np.asarray(atlas_excluded, dtype=bool)
-        if painted.shape != np.shape(native):
-            raise ValueError(
-                f"the atlas mask is {painted.shape}; the native plane is {np.shape(native)}"
-            )
-        excluded_native = painted if excluded_native is None else excluded_native | painted
-    ventricles = ventricle_ids(atlas)
-    offset = _previous_offset(grid, previous)
-    excluded_w = (
-        sample_native(excluded_native, working_coords)
-        if excluded_native is not None
-        else np.zeros(current.shape, dtype=bool)
-    )
-    moving = placed_atlas_image(
-        settings.atlas_image,
-        native,
-        placement.on(atlas),
-        atlas_to_working,
-        grid.size,
-        excluded_native,
-    )
-    if offset is not None:
-        moving = _remap(moving, offset)
-    fixed = _normalize_stain(grid.to_working(_gray(section_image)), footprint)
-
-    kept = (current != 0) & ~excluded_w
-    masks = footprint_masks(current, excluded_w, spacing, scale)
-    fixed_mask, moving_mask = masks.fixed.copy(), masks.moving.copy()
-
-    details: dict[str, Any] = {}
-    step_weight: np.ndarray | None = None
-    if settings.structures:
-        chosen = choosing.mask(native, sides)
-        in_reach = sample_native(chosen, working_coords) & kept
-        if not in_reach.any():
-            raise ValueError("None of the chosen structures is present at this placement")
-        neighbourhood = dilate(in_reach, settings.neighbourhood_um / 1000.0 / spacing)
-        fixed_mask &= neighbourhood
-        moving_mask &= neighbourhood
-        details["structures"] = sorted(choosing.roots)
-        details["neighbourhood_um"] = settings.neighbourhood_um
-        taper_mm = RESTRICTED_TAPER_MM * scale
-        step_weight = _taper_weight(
-            in_reach, spacing, settings.neighbourhood_um / 1000.0, (width, height), taper_mm
-        )
-        details["taper_um"] = [
-            settings.neighbourhood_um,
-            settings.neighbourhood_um + taper_mm * 1000.0,
-        ]
-    if section_weights is not None:
-        weights = np.asarray(section_weights, dtype=np.float32)
-        if weights.shape != (height, width):
-            raise ValueError(
-                f"section_weights is the section grid's (H, W) = ({height}, "
-                f"{width}); got {weights.shape}"
-            )
-        fixed_mask &= grid.to_working(weights) >= EM_MATCH_THRESHOLD
-        details["section_mask"] = "weights thresholded at 0.5"
-
-    if not fixed_mask.any() or not moving_mask.any():
-        raise ValueError("The fit masks are empty")
-
-    fixed_edges = moving_edges = None
-    if settings.stain_edges:
-        sigma_um = EDGE_SIGMA_UM * scale
-        sigma_px = sigma_um / 1000.0 / spacing
-        fixed_edges = edge_image(fixed, fixed_mask, sigma_px)
-        source = moving
-        if excluded_w.any():
-            source = _fill_from_surroundings(moving, dilate(excluded_w, 1.0))
-        moving_edges = edge_image(source, moving_mask, sigma_px)
-        details["edge_channel"] = {"sigma_um": sigma_um, "weight": EDGE_CHANNEL_WEIGHT}
-
-    inputs = EngineInputs(
-        fixed=np.ascontiguousarray(fixed, dtype=np.float32),
-        moving=np.ascontiguousarray(moving, dtype=np.float32),
-        fixed_mask=fixed_mask,
-        moving_mask=moving_mask,
-        spacing_mm=grid.spacing_mm,
-        origin_mm=grid.origin_mm,
-        fixed_edges=fixed_edges,
-        moving_edges=moving_edges,
-        edge_weight=EDGE_CHANNEL_WEIGHT if fixed_edges is not None else 0.0,
-        correlation_radius_px=max(1, round(CORRELATION_RADIUS_UM * scale / 1000.0 / spacing)),
-        brain_scale=scale,
-    )
-    return PreparedFit(
-        settings=settings,
-        placement=placement,
-        grid=grid,
-        inputs=inputs,
-        native=native,
-        footprint=_on_section(footprint, (width, height)),
-        excluded=excluded,
-        ventricles=ventricles,
-        atlas_meta=_atlas_record(atlas, placement, native),
-        previous=previous,
-        details=details,
-        excluded_mask=excluded_native,
-        step_weight=step_weight,
-        brain_scale=scale,
-    )
-
-
-def _taper_weight(
-    region: np.ndarray,
-    spacing_mm: float,
-    neighbourhood_mm: float,
-    section_size: tuple[int, int],
-    taper_mm: float = RESTRICTED_TAPER_MM,
-) -> np.ndarray:
-    """1 within *neighbourhood_mm* of *region* (working grid), a raised cosine to 0
-    over *taper_mm* beyond, on the section grid."""
-    distance = np.asarray(ndi.distance_transform_edt(~region), dtype=np.float64) * spacing_mm
-    t = np.clip((distance - neighbourhood_mm) / taper_mm, 0.0, 1.0)
-    weight = (0.5 * (1.0 + np.cos(np.pi * t))).astype(np.float32)
-    return cv2.resize(weight, section_size, interpolation=cv2.INTER_LINEAR)
-
-
 def _invert_step(field_px: np.ndarray, guess_px: np.ndarray) -> np.ndarray:
     """v with v(q) = -w(q + v(q)) for a step w (section pixels): damped fixed point
     from *guess_px*."""
@@ -386,7 +166,7 @@ def prepare_warp(
     :func:`prepare_fit` at *detail* has it), the ventricles and the atlas
     facts. No images, masks or settings: nothing excluded, no details."""
     scale = brain_scale(atlas)
-    grid, native, _coords, _current, footprint = _placed_atlas(
+    grid, native, _coords, _current, footprint = placed_atlas(
         atlas, placement, size, detail, previous, scale
     )
     return PreparedFit(
@@ -395,10 +175,10 @@ def prepare_warp(
         grid=grid,
         inputs=None,
         native=native,
-        footprint=_on_section(footprint, size),
+        footprint=on_section(footprint, size),
         excluded=frozenset(),
         ventricles=ventricle_ids(atlas),
-        atlas_meta=_atlas_record(atlas, placement, native),
+        atlas_meta=atlas_record(atlas, placement, native),
         previous=previous,
         brain_scale=scale,
     )
@@ -459,7 +239,7 @@ def warp_from_native_map(
     return record
 
 
-def _previous_offset(grid: WorkingGrid, previous: DeformableRecord | None) -> np.ndarray | None:
+def previous_offset(grid: WorkingGrid, previous: DeformableRecord | None) -> np.ndarray | None:
     """Where *previous* left the atlas on the working grid, in pixels (None: placed)."""
     if previous is None:
         return None
@@ -469,7 +249,7 @@ def _previous_offset(grid: WorkingGrid, previous: DeformableRecord | None) -> np
     )
 
 
-def _placed_atlas(
+def placed_atlas(
     atlas: Any,
     placement: Placement,
     size: tuple[int, int],
@@ -492,18 +272,18 @@ def _placed_atlas(
     native = placement.on(atlas).sample(ANNOTATION)
     atlas_to_working = grid.section_to_working @ placement.atlas_to_section
     working_coords = _native_coords(
-        atlas_to_working, _previous_offset(grid, previous), (grid.size[1], grid.size[0])
+        atlas_to_working, previous_offset(grid, previous), (grid.size[1], grid.size[0])
     )
     current = sample_native(native, working_coords)
     footprint = dilate(current != 0, MASK_MARGIN_MM * scale / float(np.mean(grid.spacing_mm)))
     return grid, native, working_coords, current, footprint
 
 
-def _on_section(mask: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+def on_section(mask: np.ndarray, size: tuple[int, int]) -> np.ndarray:
     return cv2.resize(mask.astype(np.uint8), size, interpolation=cv2.INTER_NEAREST) > 0
 
 
-def _atlas_record(atlas: Any, placement: Placement, native: np.ndarray) -> dict[str, Any]:
+def atlas_record(atlas: Any, placement: Placement, native: np.ndarray) -> dict[str, Any]:
     return {
         **_atlas_meta(atlas, placement, native),
         "acronyms": {str(k): v for k, v in structure_acronyms(atlas, np.unique(native)).items()},
@@ -604,7 +384,7 @@ def finish_fit(
         stored_step = step
     left_out = None
     if result.left_out is not None:
-        left_out = _on_section(result.left_out, (width, height))
+        left_out = on_section(result.left_out, (width, height))
     return DeformableRecord(
         placement=prepared.placement,
         section_size=(width, height),
@@ -625,77 +405,33 @@ def finish_fit(
     )
 
 
-def run_fit(inputs: EngineInputs, settings: FitSettings) -> EngineResult:
-    """The engine work of one prepared fit, on plain arrays (a pool worker runs it)."""
-    return run_engine(inputs, settings)
+@dataclass
+class EngineInputs:
+    """One fit problem on the working grid (all arrays H x W)."""
+
+    fixed: np.ndarray
+    moving: np.ndarray
+    fixed_mask: np.ndarray
+    moving_mask: np.ndarray
+    spacing_mm: tuple[float, float]
+    origin_mm: tuple[float, float]
+    fixed_edges: np.ndarray | None = None
+    moving_edges: np.ndarray | None = None
+    edge_weight: float = 0.0
+    correlation_radius_px: int = 4
+    brain_scale: float = 1.0
 
 
-def run_prepared(prepared: PreparedFit) -> DeformableRecord:
-    """Run one prepared fit in this process and build its record."""
-    return finish_fit(prepared, run_fit(*_engine_args(prepared)))
+@dataclass
+class EngineResult:
+    """Fields are (H, W, 2) [dx, dy] millimetres on the working grid."""
 
-
-def run_or_fail(
-    prepared: PreparedFit,
-) -> DeformableRecord | CandidateFailure:
-    """Run one prepared fit in this process; one that fails is not raised.
-
-    Parameters
-    ----------
-    prepared
-        The fit (:func:`prepare_fit`).
-
-    Returns
-    -------
-    DeformableRecord or CandidateFailure
-        Its record, or what failed.
-    """
-    try:
-        return run_prepared(prepared)
-    except ENGINE_FAILURES as exc:
-        failure = f"{type(exc).__name__}: {exc}"
-        return CandidateFailure(_engine_args(prepared)[1], failure)
-
-
-def fit_prepared(
-    prepared: Sequence[PreparedFit],
-    *,
-    max_workers: int | None = None,
-) -> list[DeformableRecord | CandidateFailure]:
-    """Run already prepared fits, in order.
-
-    The prepared fits may come from different sections, section images or
-    settings. A failing fit comes back as a :class:`CandidateFailure`. On a GPU
-    the fits run at once on threads of this process, as many as the GPU
-    queue's slots (``runtime.gpu.gpu_slots``; workers would each pay for
-    their own CUDA start). On the CPU they
-    run concurrently, one process each: every worker fits on
-    :data:`~langslice.core.fits.deformable.engines.FIT_THREADS` threads
-    (identical inputs give identical fields), so by default there are as many
-    workers as that leaves room for, at most one per fit.
-    """
-    if not prepared:
-        return []
-    results: list[DeformableRecord | CandidateFailure] = []
-    if fit_device() == "cuda":
-        workers = min(len(prepared), gpu_slots())
-        with ThreadPoolExecutor(workers, thread_name_prefix="gpu-fit") as pool:
-            return list(pool.map(run_or_fail, prepared))
-    workers = max_workers or section_workers(len(prepared), FIT_THREADS)
-    with WorkerPool(workers, initializer=engine_worker) as pool:
-        futures = [pool.submit(run_fit, *_engine_args(p)) for p in prepared]
-        for item, future in zip(prepared, futures, strict=True):
-            try:
-                results.append(finish_fit(item, future.result()))
-            except ENGINE_FAILURES as exc:
-                results.append(
-                    CandidateFailure(_engine_args(item)[1], f"{type(exc).__name__}: {exc}")
-                )
-    return results
-
-
-def _engine_args(prepared: PreparedFit) -> tuple[EngineInputs, FitSettings]:
-    """The engine's inputs and settings of a fit; a :func:`prepare_warp` has none."""
-    if prepared.inputs is None or prepared.settings is None:
-        raise ValueError("A prepared warp has no engine fit to run")
-    return prepared.inputs, prepared.settings
+    field_mm: np.ndarray
+    inverse_field_mm: np.ndarray
+    inverse_source: str
+    native_parameters: dict[str, Any]
+    runtime_s: float
+    engine_version: str
+    left_out: np.ndarray | None = None
+    gpu_wait_s: float = 0.0
+    oom_retries: int = 0

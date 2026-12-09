@@ -175,7 +175,7 @@ def test_a_collapsed_affine_fit_is_flagged() -> None:
     from types import SimpleNamespace
 
     from langslice.core.fits.flags import FitFlag
-    from langslice.tools.fitting.affine_fit import plausibility_flags
+    from langslice.engines._elastix.tool import plausibility_flags
 
     squashed = SimpleNamespace(
         physical=SimpleNamespace(scale_x=1.068, scale_y=1.375, shear=0.0, rotation_deg=0.0)
@@ -210,7 +210,7 @@ def test_an_affine_fit_at_a_candidate_plane_writes_nothing(images: Path) -> None
         section = next(iter(POSITIONS))
         before = job.status()["rows"]
         candidate = POSITIONS[section] + 0.05
-        proposal = job.section(section).fit("elastix_affine", position_mm=candidate)
+        proposal = langslice.engines.elastix(job.section(section), at=candidate)[0]
         picture = proposal.picture()
         after = job.status()["rows"]
     assert proposal.transform is not None and proposal.at_position_mm == candidate

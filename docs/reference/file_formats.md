@@ -187,10 +187,10 @@ plugin gave them (`engine.native_parameters`, `engine.version`), the
 `note`, `meta`). One a script wrote through the library's `job.context`
 ([your own method](../developers/library.md#your-own-method)) is the same with `script` for
 `plugin:<tool>` and a provenance `script` (`call`, `note`, `meta`, `argv0`: the
-path of the running script); `section.fit("fireants_syn")` gives its call's settings by
+path of the running script); `langslice.engines.fireants` gives its call's settings by
 `fireants_syn`'s names and FireANTs' own numbers. A transform written by a
 tool plugin has the `kind` `plugin:<tool>`, by a script `script` (and its
-`note`; from `section.fit("elastix_affine")`, the call's settings under `fit` in `state.json`).
+`note`; from `langslice.engines.elastix`, the call's settings under `fit` in `state.json`).
 A `script_write` line in `logs/events.jsonl` (`property`, `sections`, `notes`,
 `argv0`, `call`) marks each write a script landed.
 

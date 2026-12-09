@@ -6,7 +6,7 @@ numbers on the section's working frame, the exact map,
 :mod:`langslice.core.geometry.affine`), ``physical`` (the same map as the knobs
 about a pivot in canvas fractions), the ``calibration`` it was drawn with, and
 ``mirrored``. :func:`transform_record` builds it from knobs (an Elastix fit's
-is ``tools.affine_fit.fit_transform``); :func:`set_transforms` writes any
+is ``engines._elastix.tool.fit_transform``); :func:`set_transforms` writes any
 number of them as one undo step. :func:`interactive_transform` sets
 orientations and knobs; the tool's function (``interactive_transform_tool``)
 adds its rows and the picture of each section written.

@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from langslice.plugins.writes import WriteResult
     from langslice.tools.run import Run
 
+
 GRIDS = ("file", "fit")
 
 
@@ -1525,78 +1526,6 @@ class Section:
                 )
                 out_weights = np.clip(remapped, 0.0, 1.0)
         return resampled, out_weights
-
-    def fit(
-        self,
-        engine: str,
-        *,
-        restrict_to: Sequence[str] = (),
-        exclude: Sequence[str] = (),
-        section_image: str = "preprocessed",
-        atlas_image: str = "nissl",
-        mask: Any = "none",
-        atlas_mask: Any = None,
-        edges: bool = True,
-        marked: bool = True,
-        note: str = "",
-        smoothness_um: float | None = None,
-        metric: str | None = None,
-        detail: str | None = None,
-        start: str | None = None,
-        position_mm: float | None = None,
-        angles: Sequence[float] | None = None,
-    ) -> Proposal:
-        """Run a native engine on the section with settings of your own and
-        return its result as a proposal, NOT written (``job.write`` writes it,
-        recorded as the caller's with the settings it ran at).
-
-        *engine* is the tool's name: ``elastix_affine`` (an in-plane transform,
-        from the section's current placement) or ``fireants_syn`` (a
-        deformation). The settings are that tool's, by its names and with its
-        defaults: *restrict_to* (region entries, ``"<acronym>:left"`` for one
-        side: fit these regions' neighbourhood only), *exclude* (regions to leave
-        out), *section_image*, *atlas_image* (``"nissl"`` is the atlas's Nissl
-        image where it has one, else its template), *mask* (``"none"``, the
-        NAME of a mask of the section, which ``make_mask`` made, or a
-        :class:`~langslice.plugins.masks.SectionMask` of your own: the section
-        pixels left out), *atlas_mask* (an
-        :class:`~langslice.plugins.masks.AtlasMask`: regions and painted atlas
-        pixels left out, with the fit's own margin around them), *edges*, and
-        *marked* (False leaves the section's marked damage regions in the fit).
-
-        ``fireants_syn`` alone takes *smoothness_um* (80), *metric*
-        (``mutual_information`` / ``local_correlation``), *detail* (``coarse``
-        / ``standard`` / ``fine``) and *start* (``linear`` fits from the linear
-        placement, ``current`` on top of the applied deformation).
-        ``elastix_affine`` alone takes a candidate plane, *position_mm* and/or
-        *angles* ``(pitch_deg, yaw_deg)``: the fit is made there instead (from
-        the section's current transform, its deformation left out) and the
-        proposal is at that plane (``Proposal.at``), so its picture and matrix
-        hold there; keep it by writing ``section.placed_at(position_mm)`` with
-        it. ``BAD_ARGUMENT`` for another engine or a setting the engine does
-        not take."""
-        from langslice.plugins.fits import fit_proposal
-
-        return fit_proposal(
-            self._at,
-            self._record(),
-            engine,
-            restrict_to=restrict_to,
-            exclude=exclude,
-            section_image=section_image,
-            atlas_image=atlas_image,
-            mask=mask,
-            edges=edges,
-            marked=marked,
-            note=note,
-            smoothness_um=smoothness_um,
-            metric=metric,
-            detail=detail,
-            start=start,
-            position_mm=position_mm,
-            angles=angles,
-            atlas_mask=atlas_mask,
-        )
 
     def overlay(
         self, proposal: Proposal | None = None, *, resolution: int | None = None

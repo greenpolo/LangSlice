@@ -1,4 +1,4 @@
-"""``langslice.stackfit``: the stack as torch parameters agrees with the job's
+"""``langslice.engines.stackfit``: the stack as torch parameters agrees with the job's
 own geometry, its gradients reach the placement, its result writes back
 exactly, and a fit built from its pieces finds a section moved off its place."""
 
@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 import torch
 
-from langslice import stackfit
+from langslice.engines import stackfit
 from tests.synthetic_job import POSITIONS, synthetic_job
 
 

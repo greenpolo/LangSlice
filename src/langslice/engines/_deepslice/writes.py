@@ -19,7 +19,7 @@ from langslice.engines._deepslice.proposal import (
     ProposalRow,
     in_plane_params,
 )
-from langslice.engines._positioning import Clamped, clamped_rows, row_errors
+from langslice.engines._shared.positioning import Clamped, clamped_rows, row_errors
 from langslice.plugin_api import Proposal, Refused, ToolContext, WriteResult
 
 TRANSFORM_NOTE = "DeepSlice in-plane fit"

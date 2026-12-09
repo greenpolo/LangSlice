@@ -6,7 +6,7 @@ It is a tool of every job (its row of the tool table names
 float64) and ``threads``; any other key is refused. STalign (GPL-3.0, vendored
 as ``langslice._vendor.stalign``) runs in LangSlice's process: ``engine.py``
 imports it when a tool runs. Its declaration is its rows of the tool table
-(``langslice.plugins.declared``).
+(``langslice.engines._shared.declared``).
 
 Two tools:
 
@@ -37,7 +37,8 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-from langslice.engines import _blocks
+from langslice.engines._shared import blocks
+from langslice.engines._shared.declared import engine_tool
 from langslice.engines._stalign.declarations import (
     lddmm_description,
     plane_search_description,
@@ -52,7 +53,6 @@ from langslice.plugin_api import (
     ToolResult,
     ToolSpec,
 )
-from langslice.plugins.declared import engine_tool
 
 
 def tools(config: Mapping[str, object] | None = None) -> list[ToolSpec]:
@@ -95,7 +95,7 @@ def tools(config: Mapping[str, object] | None = None) -> list[ToolSpec]:
         iterations: int = 2000,
         view: bool = True,
     ) -> ToolResult:
-        _blocks.refuse_mask("stalign_lddmm", mask, "sorts the section's pixels itself")
+        blocks.refuse_mask("stalign_lddmm", mask, "sorts the section's pixels itself")
         return lddmm_tool(
             ctx,
             machine,
