@@ -44,6 +44,7 @@ import numpy as np
 if TYPE_CHECKING:
     from itk import Image, ParameterObject
 
+from langslice.core import service
 from langslice.core.fits.deformable.settings import (
     DETAIL,
     ELASTIX_STAIN_METRIC,
@@ -123,7 +124,7 @@ def run_engine(inputs: EngineInputs, settings: FitSettings) -> EngineResult:
         raise ValueError(
             f"No deformable fit with {settings.engine!r}: the deformable engine is SyN (FireANTs)"
         )
-    return _run_fireants(inputs, settings, settings.metric)
+    return service.run(_run_fireants, inputs, settings, settings.metric)
 
 
 _TORCH_LOCK = threading.Lock()

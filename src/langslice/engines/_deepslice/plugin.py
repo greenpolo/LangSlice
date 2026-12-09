@@ -38,6 +38,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
+from langslice.core import service
 from langslice.engines._blocks import call_folder
 from langslice.engines._deepslice import engine, reply, writes
 from langslice.engines._deepslice.engine import EngineRequest
@@ -361,7 +362,7 @@ def _ran(
         weights=weights,
         out_folder=folder / "engine",
     )
-    run = engine.run_deepslice(request)
+    run = service.run(engine.run_deepslice, request)
     engine.save_run(request, run, folder / "out.json")
     rows = proposal_rows(context, run)
     rows.sort(key=_proposed_order)

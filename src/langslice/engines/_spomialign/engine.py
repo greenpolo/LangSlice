@@ -32,6 +32,7 @@ import cv2
 import numpy as np
 import numpy.typing as npt
 
+from langslice.core import service
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.outside import untyped
 from langslice.engines._devices import AUTO
@@ -119,7 +120,9 @@ def fit_pairs(
     """Match and fit every section's pair with one load of the matcher.
 
     The whole call, the matcher's loading included, holds the machine's
-    GPU queue; the matcher is let go before the queue is.
+    GPU queue. The matcher is kept loaded between calls
+    (:func:`langslice.core.service.kept`), so the engine service loads it
+    once for every caller.
 
     Parameters
     ----------
@@ -146,7 +149,8 @@ def fit_pairs(
     with gpu_turn(str(device)) as turn:
         try:
             build = functools.partial(load_matcher, device)
-            model, _ = _retried(device, build)
+            kept_matcher = functools.partial(service.kept, ("roma", str(device)), build)
+            model, _ = _retried(device, kept_matcher)
             answers = [_fit_one(model, device, pair, mode=mode, top_k=top_k) for pair in pairs]
         finally:
             if device.type == GPU_DEVICE:
