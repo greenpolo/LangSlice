@@ -4,6 +4,8 @@ chooses."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 
 from langslice import engines
@@ -105,3 +107,20 @@ def test_emlddmm_proposes_each_sections_cut_of_one_warp_without_writing() -> Non
         assert not made.failed
         assert all(proposal.deformation is not None for proposal in made)
         assert all(job.section(name).deformation is None for name in POSITIONS)
+
+
+def test_a_saved_batch_loads_in_a_later_script_and_still_refuses_when_stale(
+    tmp_path: Path,
+) -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        assert job.elastix_affine(sections=list(POSITIONS))["status"] == "ok"
+        made = engines.elastix([job.section(SECTION), job.section("s1.png")])
+        saved = made.save(tmp_path / "batch.pkl")
+        back = Proposals.load(saved, job)
+        assert [p.id for p in back] == [p.id for p in made]
+        assert back[0].transform == made[0].transform
+        assert back[0].picture() is not None
+        assert job.write([job.section("s1.png").adjusted(shift_mm=(0.1, 0.0))]).ok
+        result = job.write(list(back))
+        assert result.rows[0]["status"] == "ok"
+        assert result.rows[1]["error"] == "STALE_INPUT"

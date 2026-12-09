@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from langslice.core.plain import plain, plain_numbers
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.plugins.proposals import Failed, Proposals
 
@@ -58,7 +59,8 @@ def _planes(at: Any) -> list[Plane]:
     if isinstance(at, (int, float)):
         return [(float(at), None)]
     planes: list[Plane] = []
-    for item in at if isinstance(at, Iterable) else [at]:
+    for given in at if isinstance(at, Iterable) else [at]:
+        item = plain(given)
         if isinstance(item, (int, float)):
             planes.append((float(item), None))
         elif isinstance(item, Sequence) and len(item) == 2:
@@ -94,6 +96,7 @@ def _run(
     return Proposals(tuple(made), tuple(failed))
 
 
+@plain_numbers
 def elastix(
     sections: Any,
     *,
@@ -139,6 +142,7 @@ def elastix(
     return _run(sections, planes, fit)
 
 
+@plain_numbers
 def fireants(
     sections: Any,
     *,
@@ -197,6 +201,7 @@ def _for(value: Any, section: Section) -> Any:
     return value
 
 
+@plain_numbers
 def spomialign(
     sections: Any,
     *,
@@ -244,6 +249,7 @@ def spomialign(
     )
 
 
+@plain_numbers
 def stalign(
     sections: Any,
     *,
@@ -282,6 +288,7 @@ def stalign(
     )
 
 
+@plain_numbers
 def emlddmm(
     sections: Any,
     slot_um: float,
@@ -338,6 +345,7 @@ def emlddmm(
     )
 
 
+@plain_numbers
 def deepslice(
     sections: Any,
     *,

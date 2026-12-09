@@ -288,6 +288,41 @@ class Pictures:
         ``section.history`` reads."""
         return captioned(as_picture(picture), text, sections)
 
+    def sheets(
+        self,
+        tiles: Sequence[Any],
+        *,
+        labels: Sequence[str] = (),
+        title: str = "",
+        long_edge: int | None = None,
+        per_sheet: int | None = None,
+    ) -> list[Picture]:
+        """Any number of pictures as :meth:`sheet` pages of *per_sheet* each
+        (None: as many as a sheet holds), in order, each page's title saying
+        which part of how many it is: ``job.pictures.show(job.pictures.sheets(
+        pictures))`` saves them all."""
+        from langslice.core.pictures import sheet as sheets
+
+        if not tiles:
+            raise Refused(RefusalCode.BAD_ARGUMENT, "sheets needs at least one picture")
+        size = (
+            sheets.MAX_TILES if per_sheet is None else max(1, min(int(per_sheet), sheets.MAX_TILES))
+        )
+        names = [str(label) for label in labels]
+        pages = range(0, len(tiles), size)
+        made: list[Picture] = []
+        for page, start in enumerate(pages, start=1):
+            heading = title or f"{len(tiles)} pictures"
+            made.append(
+                self.sheet(
+                    list(tiles[start : start + size]),
+                    labels=names[start : start + size],
+                    title=f"{heading}, page {page} of {len(pages)}" if len(pages) > 1 else heading,
+                    long_edge=long_edge,
+                )
+            )
+        return made
+
     def sheet(
         self,
         tiles: Sequence[Any],
@@ -318,7 +353,7 @@ class Pictures:
             raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 f"a sheet tiles 1 to {sheets.MAX_TILES} pictures; got {len(tiles)}: "
-                "make several sheets",
+                "job.pictures.sheets(...) pages them",
             )
         names = [str(label) for label in labels]
         made: list[sheets.Tile] = []

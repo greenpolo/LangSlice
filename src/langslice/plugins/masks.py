@@ -118,6 +118,33 @@ class SectionMask:
         return cls(section.id, 1.0 - tissue, section.fit_um_per_px, f"outside tissue ({image})")
 
     @classmethod
+    def unobserved(cls, section: Section, *, edge_um: float = 100.0) -> SectionMask:
+        """The band *edge_um* wide along the section image's own border: a
+        crop edge, or a cut medial edge, where the image says nothing about
+        where the brain ends. A loss of your own counts it as neither tissue
+        nor background; paint more of it (a medial cut inside the image) with
+        :meth:`paint`."""
+        height, width = _shape(section)
+        band = max(1, round(float(edge_um) / section.fit_um_per_px))
+        y, x = np.mgrid[0:height, 0:width]
+        edge = (x < band) | (x >= width - band) | (y < band) | (y >= height - band)
+        return cls(
+            section.id, edge.astype(np.float32), section.fit_um_per_px, f"image edge {edge_um:g} um"
+        )
+
+    @classmethod
+    def seen_background(
+        cls, section: Section, *, image: str = "preprocessed", edge_um: float = 100.0
+    ) -> SectionMask:
+        """The background the image shows: outside the tissue and away from
+        the image's border (:meth:`unobserved`), 1.0 where it is. With
+        ``outside_tissue`` and ``unobserved`` it splits the section into
+        tissue, seen background and unobserved."""
+        outside = cls.outside_tissue(section, image=image)
+        seen = outside - cls.unobserved(section, edge_um=edge_um)
+        return replace(seen, source=f"seen background ({image})")
+
+    @classmethod
     def from_regions(
         cls, section: Section, regions: RegionSet, *, proposal: Proposal | None = None
     ) -> SectionMask:

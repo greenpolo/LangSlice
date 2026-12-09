@@ -30,8 +30,8 @@ as JSON. `langslice job FOLDER schema init` lists the initialization flags.
 | `launch` | The message that launches the registration agent |
 | `status` | The job's sections, their positions, transforms and deformations, and whether it is submitted |
 | `export_maps` | Write the job's maps (and `cells_ccf.csv` when the job has cell maps), the QuickNII and VisuAlign files and their PNGs, from its present state |
-| `runs [ID]`, `wait [ID]` | A long call's background run |
-| `env`, `python SCRIPT` | The job's own Python environment |
+| `runs [ID]`, `wait [ID]` | A long call's or a script's background run |
+| `env`, `python [--background] SCRIPT` | The job's own Python environment |
 | `ops`, `schema [TOOL ...]` | What the command line runs, and every tool's description and arguments |
 
 ## Launch prompts
@@ -102,10 +102,18 @@ that ends a command it has left running (Codex does, about ten seconds after
 the agent's own code stops waiting on it, however long the command had run)
 ends only the waiting; `runs` lists the run and `wait` collects it. Ctrl-C on
 the call ends the run too. `--background` answers at once with the run id.
-`runs ID` and `wait ID` address a particular run. `wait` answers within 30
-seconds the same way: the run's answer, or its state `running` (`ok`, exit 0)
-and the command that waits again; a run whose process ended without an
-answer is `INTERNAL` (exit 4). `--timeout SECONDS` sets how long it waits.
+`runs ID` and `wait ID` address a particular run. `wait` answers within 540
+seconds (nine minutes, under a shell's ten-minute command limit) the same
+way: the run's answer, or its state `running` (`ok`, exit 0) and the command
+that waits again; a run whose process ended without an answer is `INTERNAL`
+(exit 4). `--timeout SECONDS` sets how long it waits.
+
+`python --background SCRIPT [ARGS ...]` starts a script of the agent's as a
+run of its own: it answers at once with the run id and the log
+(`logs/runs/<id>.log`, the script's output), and `wait` answers when the
+script ends with its `exit` code and `log_tail`, its log's last 40 lines (also
+while it still runs), so an agent blocks on one command instead of polling
+the log.
 A detached run needs a shell that lets a process outlive the command that
 started it; a sandbox that ends them when the command returns (Claude Code's)
 loses every run (`INTERNAL`). `LANGSLICE_DETACH=0` runs the call in the

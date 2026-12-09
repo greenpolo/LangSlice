@@ -108,8 +108,9 @@ COMMAND_ONLY: tuple[Flag, ...] = (
         group="wait",
         metavar="SECONDS",
         number=float,
-        default=30.0,
-        help="Seconds to wait before answering with the run still running",
+        default=540.0,
+        help="Seconds to wait before answering with the run still running (under a "
+        "shell's ten-minute command limit)",
     ),
 )
 

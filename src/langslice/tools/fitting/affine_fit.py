@@ -452,8 +452,9 @@ def elastix_fit(
     weights: Any = None,
     atlas_excluded: Any = None,
 ) -> core_affine.ElastixFit:
-    """One Elastix affine of the section from its current placement, written
-    nowhere (a script's ``section.fit("elastix_affine")``), or with *position_mm*
+    """One Elastix affine of the section from its current linear placement
+    (a deformation it holds is left out: writing the transform clears it),
+    written nowhere (a script's ``section.fit("elastix_affine")``), or with *position_mm*
     and *angles* ``(pitch_deg, yaw_deg)`` (None: the section's own) at a
     candidate plane, its in-plane start the section's current transform:
     :class:`langslice.core.fits.affine.ElastixFit` (``params``, the six
@@ -473,9 +474,7 @@ def elastix_fit(
     """
     state = job.state
     record = named_section(state, section)
-    if record.deformation and position_mm is None and angles is None:
-        raise refit_refusal(record)
-    if position_mm is not None or angles is not None:
+    if record.deformation or position_mm is not None or angles is not None:
         state, record = trial_placement(state, record, position_mm, angles)
     try:
         resolved = resolve_image(workspace.atlas, str(atlas_image))

@@ -164,8 +164,9 @@ class Stack(Shape):
         ----------
         ref
             A filename, a filename without its extension when exactly one
-            section has that stem, or a section's short name
-            (:meth:`short_names`).
+            section has that stem, a section's short name
+            (:meth:`short_names`), or the start of exactly one filename
+            (``M16_B_09`` for ``M16_B_09_Overlay.png``).
 
         Returns
         -------
@@ -182,6 +183,9 @@ class Stack(Shape):
         shorts = [s for s, name in self.short_names().items() if name == text]
         if len(shorts) == 1:
             return self.by_id(shorts[0])
+        begun = [s for s in self.slices if text and s.id.startswith(text)]
+        if len(begun) == 1:
+            return begun[0]
         return None
 
     def short_names(self) -> dict[str, str]:

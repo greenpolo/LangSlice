@@ -38,9 +38,20 @@ SCRIPT_PYTHON = (
     "the job's own Python: it imports LangSlice and every package LangSlice "
     "is installed with; `{install} PACKAGE [PACKAGE ...]` adds another."
 )
+SCRIPT_WAIT = (
+    "- A script that may run longer than your shell lets a command run: where "
+    "your shell has a background mode that tells you when a command ends, use "
+    "it and wait for that notice; otherwise start it with "
+    '`"{python}" -m langslice job "{folder}" python --background SCRIPT [ARGS ...]` '
+    'and `"{python}" -m langslice job "{folder}" wait` blocks until it ends (or '
+    "nine minutes pass), answering its exit code and last lines. Either way, "
+    "do not poll its log or sleep in a loop."
+)
 SCRIPT_LIBRARY = (
     '- In a script, `langslice.open_job(r"{folder}")` opens this job: every '
-    "tool is a method of it (`help(job)` lists them all; `help(job.look)` "
+    "tool is a method of it (`{folder}/LIBRARY.md` lists every class and "
+    "function a script uses with its signature: read it before `help`; "
+    "`help(job.look)` "
     "gives one's arguments, which can be more than the tool's: look's "
     "`resolution` and `sheet`), without the tools' "
     "limit on pictures or sections per call. A method of your own is built "
@@ -93,6 +104,7 @@ SCRIPTING = "\n".join(
     (
         SCRIPTS,
         SCRIPT_PYTHON,
+        SCRIPT_WAIT,
         SCRIPT_LIBRARY,
         SCRIPT_SHARED,
         SCRIPT_PICTURES,

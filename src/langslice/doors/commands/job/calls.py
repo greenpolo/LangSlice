@@ -62,6 +62,7 @@ from langslice.doors.commands.job.envelope import (
 )
 from langslice.doors.commands.job.parsers import JobParser, Refusal, flag_parser
 from langslice.doors.jobs import Opened
+from langslice.doors.library.reference import write_library
 from langslice.job.folder.lock import JobBusy
 from langslice.tools.descriptions.door_text import NOTES_KEY
 from langslice.tools.descriptions.render import Declaration, declaration
@@ -886,6 +887,9 @@ def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
         tools = launches.write_tools(layout.folder, opened.tools())
         if tools is not None:
             artifacts.append({"path": str(tools), "kind": "tools"})
+        library = write_library(layout.folder)
+        if library is not None:
+            artifacts.append({"path": str(library), "kind": "library"})
         return Envelope(
             result=result,
             artifacts=artifacts,
@@ -984,7 +988,10 @@ def runs(folder: str, verb: str, rest: list[str]) -> Envelope:
     record = background.wait(layout, run_id, waited)
     if record is None:
         return _no_run(job_folder, run_id)
-    return run_answer(job_folder, run_id, record, waited)
+    answer = run_answer(job_folder, run_id, record, waited)
+    if record.get("verb") == "python" and isinstance(answer.result, dict):
+        answer.result = {**answer.result, "log_tail": background.log_tail(layout, record)}
+    return answer
 
 
 def run_answer(job_folder: str, run_id: str, record: dict[str, Any], waited: float) -> Envelope:
