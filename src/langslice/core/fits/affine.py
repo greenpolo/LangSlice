@@ -197,6 +197,7 @@ def elastix_affine(
     section_image: str = "preprocessed",
     edges: bool = True,
     section_weights: np.ndarray | None = None,
+    atlas_excluded: np.ndarray | None = None,
     instead: str = "",
 ) -> ElastixFit:
     """Refine one section's placement with an Elastix intensity affine.
@@ -212,7 +213,8 @@ def elastix_affine(
     :func:`langslice.core.fits.deformable.engines.run_elastix_affine` fits an
     affine from the identity. *section_weights* (float, the fit grid's ``(H,
     W)``; a section mask's weights) narrow the section's mask: pixels under 0.5
-    are left out. *edges* False drops the edge channel pair. Raises on a
+    are left out; *atlas_excluded* (bool, the native atlas plane's) is atlas
+    left out as excluded regions are. *edges* False drops the edge channel pair. Raises on a
     placement, region or engine failure. *instead* is what a refusal for a
     region too small adds after "Select a larger region" (another way the
     caller offers, such as " or use interactive_transform").
@@ -232,6 +234,7 @@ def elastix_affine(
         grid.placement,
         elastix_settings(include, exclude, atlas_image, ctx.brain_scale, edges),
         section_weights=section_weights,
+        atlas_excluded=atlas_excluded,
     )
     _check_elastix_region(prepared, ctx.atlas, include, instead)
     assert prepared.inputs is not None

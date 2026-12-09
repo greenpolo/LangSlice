@@ -1470,7 +1470,8 @@ class Section:
         exclude: Sequence[str] = (),
         section_image: str = "preprocessed",
         atlas_image: str = "nissl",
-        mask: str = "none",
+        mask: Any = "none",
+        atlas_mask: Any = None,
         edges: bool = True,
         marked: bool = True,
         note: str = "",
@@ -1491,10 +1492,13 @@ class Section:
         defaults: *restrict_to* (region entries, ``"<acronym>:left"`` for one
         side: fit these regions' neighbourhood only), *exclude* (regions to leave
         out), *section_image*, *atlas_image* (``"nissl"`` is the atlas's Nissl
-        image where it has one, else its template), *mask* (``"none"`` or the
-        NAME of a mask of the section, which ``make_mask`` made; an array is
-        refused), *edges*, and *marked* (False leaves the section's marked
-        damage regions in the fit).
+        image where it has one, else its template), *mask* (``"none"``, the
+        NAME of a mask of the section, which ``make_mask`` made, or a
+        :class:`~langslice.plugins.masks.SectionMask` of your own: the section
+        pixels left out), *atlas_mask* (an
+        :class:`~langslice.plugins.masks.AtlasMask`: regions and painted atlas
+        pixels left out, with the fit's own margin around them), *edges*, and
+        *marked* (False leaves the section's marked damage regions in the fit).
 
         ``fireants_syn`` alone takes *smoothness_um* (80), *metric*
         (``mutual_information`` / ``local_correlation``), *detail* (``coarse``
@@ -1527,6 +1531,7 @@ class Section:
             start=start,
             position_mm=position_mm,
             angles=angles,
+            atlas_mask=atlas_mask,
         )
 
     def overlay(

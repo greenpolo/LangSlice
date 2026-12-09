@@ -449,6 +449,8 @@ def elastix_fit(
     edges: bool = True,
     position_mm: float | None = None,
     angles: tuple[float, float] | None = None,
+    weights: Any = None,
+    atlas_excluded: Any = None,
 ) -> core_affine.ElastixFit:
     """One Elastix affine of the section from its current placement, written
     nowhere (a script's ``section.fit("elastix_affine")``), or with *position_mm*
@@ -461,7 +463,9 @@ def elastix_fit(
     the section's marked damage regions to *exclude*, as ``elastix_affine``
     leaves them out; *mask* is ``"none"`` or the name of one of the section's
     masks (:mod:`langslice.tools.changing.masks`), its weights under 0.5 left
-    out.
+    out; *weights* (the fit grid's, a script's section mask) take its place.
+    *atlas_excluded* is atlas left out on the native plane (a script's atlas
+    mask).
 
     Refused: ``NOT_FOUND``, ``BAD_ARGUMENT`` (an image
     the atlas does not have, a region too small), ``STALE_INPUT``,
@@ -480,7 +484,8 @@ def elastix_fit(
     section_image = check_image(job, workspace, [record], section_image)
     include = region_entries(workspace, job.state, list(restrict_to))
     dropped = region_entries(workspace, job.state, list(exclude))
-    weights = ops_masks.section_weights(job, record, mask)
+    if weights is None:
+        weights = ops_masks.section_weights(job, record, mask)
     marks: tuple[str, ...] = ()
     if marked:
         include, marks = exclusions(record, include)
@@ -500,6 +505,7 @@ def elastix_fit(
                 section_image=section_image,
                 edges=edges,
                 section_weights=weights,
+                atlas_excluded=atlas_excluded,
                 instead=_instead(job),
             )
     except Refused:
