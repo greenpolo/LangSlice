@@ -15,6 +15,7 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
+from langslice.core.fits.deformable.geometry import warp_affine
 from langslice.core.plugins import ToolError
 from langslice.core.refusal import RefusalCode
 from langslice.plugins.proposal import Proposal, is_invertible, matrix_proposal
@@ -98,13 +99,12 @@ class Exchange:
                 flags=cv2.INTER_LINEAR,
                 borderValue=0.0,
             ),
-            "placed_annotation": cv2.warpAffine(
-                np.asarray(f.atlas["annotation"]).astype(np.float32),
-                placed[:2],
+            "placed_annotation": warp_affine(
+                np.asarray(f.atlas["annotation"]).astype(np.uint32),
+                placed,
                 (width, height),
-                flags=cv2.INTER_NEAREST,
-                borderValue=0.0,
-            ).astype(np.uint32),
+                nearest=True,
+            ),
         }
         written = {
             name: write_image(target / f"{name}.{format}", array) for name, array in images.items()
