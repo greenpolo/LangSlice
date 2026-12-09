@@ -20,7 +20,6 @@ running) ends only the waiting; the run goes on and ``wait`` collects it.
 
 from __future__ import annotations
 
-import json
 import os
 import secrets
 import signal
@@ -32,6 +31,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from langslice.cli.job.parsers import verb_flags
 from langslice.job.folder.layout import JobLayout
 from langslice.runtime.files import Records
 from langslice.runtime.processes import (
@@ -100,8 +100,7 @@ def start(layout: JobLayout, verb: str, arguments: dict[str, Any], *, verbose: b
             "job",
             str(layout.folder),
             verb,
-            "--args",
-            json.dumps(arguments),
+            *verb_flags(verb, arguments),
             "--run-id",
             run_id,
             *(["--verbose"] if verbose else []),

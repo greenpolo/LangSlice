@@ -1,12 +1,11 @@
-"""``langslice job FOLDER ops`` and ``schema [VERB ...]``: what the job commands offer.
+"""``langslice job FOLDER schema [VERB ...]``: what the job commands and tools offer.
 
-Both read the registry (:data:`langslice.toolbox.catalog.VERBS`) and the verbs'
-declarations (:mod:`langslice.tools.descriptions.render`), the same ones the
-agent and MCP tools are built from, so the list and the schemas are what
-``langslice job FOLDER VERB`` accepts. ``ops`` lists every verb (name, kind,
-group, one line, ``long`` where it computes outside the job lock and may take
-minutes). ``schema`` gives per verb what a model reads of it: the whole
-declared description, the one-line summary, the argument schema and ``long``;
+It reads the registry (:data:`langslice.toolbox.catalog.VERBS`) and the
+tools' declarations (:mod:`langslice.tools.descriptions.render`), the same
+ones the agent and MCP tools are built from. ``schema`` gives per tool what a
+model reads of it: the whole declared description, the one-line summary, the
+argument schema and ``long`` (it computes outside the job lock and may take
+minutes);
 one verb's entry as the result, several verbs' (separate arguments or
 comma-separated) or every verb's under ``verbs``; declared as the folder's job
 settings declare it, or, where the folder holds no job, every argument
@@ -30,16 +29,14 @@ from langslice.cli.job.envelope import (
     EXIT_REFUSED,
     Envelope,
 )
-from langslice.cli.job.parsers import FLAG_GROUPS, flag_rows_of
+from langslice.cli.job.parsers import FLAG_GROUPS, flag_rows_of, usage, verb_parser
 from langslice.core.refusal import RefusalCode
 from langslice.job.settings.spec import JobSpec
 from langslice.job.settings.tools_on import ToolsOn
 from langslice.tools.descriptions.description import DescriptionFacts
 from langslice.tools.descriptions.render import (
-    FULL,
     arguments_schema,
     declaration,
-    summary,
 )
 
 logger = logging.getLogger(__name__)
@@ -47,22 +44,6 @@ logger = logging.getLogger(__name__)
 SCHEMA_VERSION = 3
 
 CLI_VERBS = frozenset({"status", "export_maps", "review_comments"})
-
-
-def on_command_line(verb: str) -> bool:
-    """Tell whether ``langslice job FOLDER`` runs a verb (:data:`CLI_VERBS`).
-
-    Parameters
-    ----------
-    verb
-        The verb's name.
-
-    Returns
-    -------
-    bool
-        True for the verbs of a session that sets a job up and checks it.
-    """
-    return verb in CLI_VERBS
 
 
 JOB_COMMANDS: dict[str, str] = {
@@ -78,7 +59,6 @@ JOB_COMMANDS: dict[str, str] = {
     "(with its answer) or lost.",
     "wait [ID]": "Wait for a background run (the latest without ID): its answer, or "
     "after 30 s its state `running` (wait again); --timeout SECONDS.",
-    "ops": "This job's own verbs: each one's kind, group, one-line summary and whether it is long.",
     "schema [VERB ...]": "This job's verbs as `langslice job FOLDER schema` gives them, its tool "
     "plugins' included: several at once, every verb without one.",
     "env [install PACKAGE ...|remove]": "The job's own Python environment (made when "
@@ -92,7 +72,7 @@ JOB_COMMANDS: dict[str, str] = {
 
 def command_names() -> list[str]:
     """The job commands by name (``init``, ``launch``, ``runs``, ``wait``,
-    ``ops``, ``schema``, ``env``, ``python``)."""
+    ``schema``, ``env``, ``python``)."""
     return [key.split()[0] for key in JOB_COMMANDS]
 
 
@@ -113,37 +93,6 @@ def command_entry(name: str) -> dict[str, Any]:
 def canonical_verb(name: str) -> str:
     """A verb's name from what a caller typed (kebab-case accepted)."""
     return name.strip().replace("-", "_")
-
-
-LONG_WORDS = (
-    "A long verb computes outside the job lock and may take minutes; a call "
-    "still running after 30 s answers with its run id and state running (the "
-    "run goes on; `wait ID` collects its answer), and --background answers at "
-    "once."
-)
-
-
-def verbs_table(spec: JobSpec | None = None) -> list[dict[str, Any]]:
-    """Every verb: name, kind, group, one-line description, and
-    ``long: true`` for a long verb. The engines' tools follow the others
-    (for the job *spec* of a folder, the engines its run has a tool of),
-    then the tools its plugins add."""
-    from langslice.toolbox.catalog import VERBS, verbs_for
-
-    facts = FULL
-    if spec is not None:
-        facts = DescriptionFacts.from_spec(spec, auto=True, door="cli")
-    return [
-        {
-            "name": name,
-            "kind": verb.kind,
-            "group": verb.group,
-            "summary": summary(name, FULL if name in VERBS else facts),
-            **({"long": True} if verb.long else {}),
-        }
-        for name, verb in verbs_for(spec).items()
-        if on_command_line(name)
-    ]
 
 
 class Declared:
@@ -215,36 +164,6 @@ def _job_of(folder: str) -> str | None:
         return str(find(folder))
     except (NoJob, OSError):
         return None
-
-
-def ops(folder: str) -> Envelope:
-    """``langslice job FOLDER ops``: the job's own verbs, as its settings
-    declare them."""
-    from langslice.toolbox.jobs import NoJob, find
-
-    try:
-        declared = Declared(str(find(folder)))
-    except NoJob as exc:
-        return Envelope.failure(RefusalCode.NOT_FOUND, str(exc))
-    except (FileNotFoundError, ValueError) as exc:
-        return Envelope.failure(RefusalCode.IO_ERROR, str(exc), exit=EXIT_REFUSED)
-    table = [
-        {**row, "summary": summary(row["name"], declared.variant)}
-        for row in verbs_table(declared.spec)
-        if declared.has(row["name"])
-    ]
-    job = declared.folder or folder
-    return Envelope(
-        result={
-            "job": job,
-            "verbs": table,
-            "usage": f"langslice job {job} VERB --args '{{...}}' [--key value] [--dry-run] "
-            "[--background] [--verbose]",
-            "long": LONG_WORDS,
-            "job_commands": JOB_COMMANDS,
-        },
-        next=[f"langslice job {job} schema VERB [VERB ...]"],
-    )
 
 
 def _type_words(schema: dict[str, Any], defs: dict[str, Any]) -> str:
@@ -361,7 +280,7 @@ def schema(folder: str, given: list[str]) -> Envelope:
                 )
             return Envelope.failure(
                 RefusalCode.BAD_ARGUMENT,
-                f"{message} List the verbs with `langslice job FOLDER ops`.",
+                f"{message} `langslice job FOLDER schema` lists them.",
             )
         off = [name for name in names if name in verbs and not declared.has(name)]
         if off:
@@ -381,9 +300,9 @@ def schema(folder: str, given: list[str]) -> Envelope:
                 **declared.entry(name),
             }
             folder = declared.folder or "FOLDER"
-            nexts = [f"langslice job {folder} {name} --args '{{...}}'"]
-            if not on_command_line(name):
-                nexts = [f'langslice.open_job(r"{folder}").{name}(...)']
+            nexts = [f'langslice.open_job(r"{folder}").{name}(...)']
+            if name in CLI_VERBS:
+                nexts = [usage(verb_parser(name))]
         else:
             chosen = names or [name for name in verbs if declared.has(name)]
             result = {

@@ -29,10 +29,15 @@ as JSON. `langslice job FOLDER schema init` lists the initialization flags.
 | `init` | Create the job for a folder of section images, or continue the one there |
 | `launch` | The message that launches the registration agent |
 | `status` | The job's sections, their positions, transforms and deformations, and whether it is submitted |
-| `export_maps` | Write the job's maps (and `cells_ccf.csv` when the job has cell maps), the QuickNII and VisuAlign files and their PNGs, from its present state |
+| `review-comments` | The comments left in the LangSlice window, with their pictures saved as files |
+| `export-maps [--sections NAME ...] [--full-resolution]` | Write the job's maps (and `cells_ccf.csv` when the job has cell maps), the QuickNII and VisuAlign files and their PNGs, from its present state |
 | `runs [ID]`, `wait [ID]` | A long call's or a script's background run |
 | `env`, `python [--background] SCRIPT` | The job's own Python environment |
-| `ops`, `schema [TOOL ...]` | What the command line runs, and every tool's description and arguments |
+| `schema [TOOL ...]` | Every tool's description and arguments, or a command's flags |
+
+`status`, `review-comments` and `export-maps` (snake case works too:
+`export_maps`) each take `--dry-run` (`export-maps` lists the files it would
+write and writes none), `--background` and `--verbose`.
 
 ## Launch prompts
 
@@ -62,13 +67,11 @@ MODULE:FACTORY`, or `create_job(plugins=...)` in Python) has those after them.
 
 ## The tools are not commands
 
-`langslice job FOLDER TOOL` runs `status`, `export_maps` and `review_comments`
-(the comments left in the LangSlice window, with their pictures saved as
-files) only. Any other
-tool (`look`, `position_sections`, the fits, `undo`, `submit` and the rest)
-is refused with `TOOL_OFF`, its message saying where it is: a registration
-agent's MCP tool, or `langslice.open_job(FOLDER).TOOL(...)` in a script.
-`langslice job FOLDER ops` lists what the command line runs.
+The command line runs three tools, `status`, `review-comments` and
+`export-maps`. Any other tool (`look`, `position_sections`, the fits, `undo`,
+`submit` and the rest) is refused with `TOOL_OFF`, its message saying where it
+is: a registration agent's MCP tool, or `langslice.open_job(FOLDER).TOOL(...)`
+in a script. `langslice job --help` lists the commands.
 
 Tool names and arguments are shared by MCP, the library and the built-in
 agent. `langslice job FOLDER schema TOOL [TOOL ...]` gives the exact arguments
@@ -130,8 +133,8 @@ Stdout contains one JSON envelope; diagnostics go to stderr:
 
 `result` contains the reply; `--verbose` includes its full text and stack
 rows. `artifacts` lists absolute file paths and kinds. A failed call has an
-`error` with a `code` and a `message` that says what to do next (an
-unknown flag adds a `fix`, the corrected call).
+`error` with a `code` and a `message` that says what to do next (an unknown
+flag's message ends with the command's usage).
 
 | Exit code | Meaning |
 |---|---|

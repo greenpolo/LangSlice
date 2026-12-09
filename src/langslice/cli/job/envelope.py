@@ -92,13 +92,10 @@ class Envelope:
         message: str = "",
         *,
         exit: int | None = None,
-        fix: str | None = None,
         result: Any = None,
     ) -> Envelope:
-        """A refused or failed call; *fix* is a corrected call the CLI computed."""
+        """A refused or failed call."""
         error: dict[str, Any] = {"code": code, "message": message}
-        if fix is not None:
-            error["fix"] = fix
         return cls(
             ok=False,
             result=result,
