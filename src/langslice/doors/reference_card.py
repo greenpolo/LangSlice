@@ -22,6 +22,7 @@ from typing import Any, cast
 
 import langslice
 from langslice.core.jsonable import JsonObject
+from langslice.doors.mcp.served import SERVED
 from langslice.job.folder.layout import JobLayout, read_job_file
 from langslice.job.settings.spec import JobSpec
 from langslice.job.settings.tools_on import ToolsOn
@@ -101,6 +102,9 @@ def card_text(layout: JobLayout) -> str:
         for name, verb in verbs_for(spec).items()
         if name in run
     ) + transform_cap_line(layout)
+    served = ", ".join(
+        f"`{name}`" for name in enabled(spec, host_reads_files=True) if name in SERVED
+    )
     example = (
         "(`job.status()`"
         + on.say(
@@ -167,7 +171,7 @@ For the session that sets a job up and checks it, not for registering:
 Exit codes: 0 ok, 2 bad arguments, 3 refused by the job (`error.code`, `error.message`), 4 internal.
 
 ## Tools
-A registration agent has these as MCP tools; a script has them as methods (Python, below).
+A script has these as methods (Python, below); a registration agent's MCP serves {served}.
 `{TOOLS_FILE}` (from `init`) describes each and its arguments;
 `langslice job {layout.folder} schema TOOL [TOOL ...]` as JSON (every tool without one).
 {verbs}

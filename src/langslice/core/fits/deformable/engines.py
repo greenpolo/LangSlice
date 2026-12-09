@@ -34,10 +34,10 @@ import threading
 import time
 import types
 import warnings
-from collections.abc import Callable, Generator, Iterator
+from collections.abc import Generator, Iterator
 from concurrent.futures.process import BrokenProcessPool
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, cast
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -51,7 +51,6 @@ from langslice.core.fits.deformable.settings import (
     FitSettings,
     Metric,
 )
-from langslice.core.outside import untyped
 from langslice.runtime import service
 from langslice.runtime.gpu import OOM_RETRIES, OOM_WAIT_S, gpu_turn, on_gpu, out_of_memory
 from langslice.runtime.machine import cpu_cores, global_threads
@@ -64,8 +63,6 @@ ELASTIX_SPATIAL_SAMPLES = 4096
 FIT_THREADS = 8
 RANDOM_SEED = 20261002
 FIREANTS_LEARNING_RATE = 0.8
-TRACED_LEARNING_RATE = 0.4
-TRACED_TOTAL_SIGMA_FACTOR = 2.0
 FIREANTS_SHRINK = 2
 INVERSE_ITERATIONS = 200
 INVERSE_RELAXATION = 0.5
@@ -83,9 +80,6 @@ class EngineInputs:
     moving_mask: np.ndarray
     spacing_mm: tuple[float, float]
     origin_mm: tuple[float, float]
-    fixed_labels: list[np.ndarray] = field(default_factory=list)
-    moving_labels: list[np.ndarray] = field(default_factory=list)
-    label_weights: list[float] = field(default_factory=list)
     fixed_edges: np.ndarray | None = None
     moving_edges: np.ndarray | None = None
     edge_weight: float = 0.0
@@ -230,8 +224,7 @@ def _deterministic(device: str) -> Generator[None, None, None]:
             torch.backends.cudnn.benchmark = False
             if device == "cpu":
                 torch.set_num_threads(FIT_THREADS)
-            seed = cast("Callable[[int], object]", untyped("torch", "manual_seed"))
-            seed(RANDOM_SEED)
+            torch.manual_seed(RANDOM_SEED)
         settings.running += 1
     try:
         with warnings.catch_warnings():
@@ -270,27 +263,15 @@ def _channel_loss(
     torch: Any,
     terms: list[tuple[str, float]],
     kernel_px: int,
-    *,
-    balanced: bool = False,
 ) -> Any:
     """ANTs' multivariate metric on FireANTs' images: one metric per channel
     (``terms``: metric name and weight, in channel order), weights normalized,
     every term measured under one mask, the last channel of both images
     (fixed x warped moving). FireANTs' own losses apply one metric to every
-    channel (label-map channels need mean squares beside the image pair's),
-    and its masked local correlation sums each window over masked pixels
+    channel, and its masked local correlation sums each window over masked pixels
     too, so a blanked excluded region still pulled the tissue around it; here,
     as in ITK's neighbourhood correlation, a window counts only the pixels
-    inside the mask.
-
-    *balanced* (mean-squares terms only, the traced fit): ITK's multi-metric
-    rule (``ObjectToObjectMultiMetricv4``), which ANTs applied: each term's
-    gradient is scaled to unit length before its weight applies, so a small
-    region's channel pulls as much as a large one and as the line channel. A
-    plain sum lets the channels with the most contrast (large regions) drive
-    the warp. The length is estimated at each evaluation from the warped
-    images (the term's derivative times each image's spatial gradient, both
-    halves) and held constant for that step."""
+    inside the mask."""
     from fireants.losses.cc import separable_filtering
     from fireants.losses.mi import GlobalMutualInformationLoss
 
@@ -311,32 +292,6 @@ def _channel_loss(
         var_t = (box(mask * t * t) - st * st / n).clamp(min=1e-5)
         ncc = (cross * cross + 1e-5) / (var_p * var_t + 1e-5)
         return -(ncc.clamp(max=1.0) * mask * valid).sum() / ((mask * valid).sum() + 1e-8)
-
-    if balanced and any(metric != "mean_squares" for metric, _w in terms):
-        raise ValueError("A balanced channel loss takes mean-squares terms only")
-    weights = torch.tensor([weight / total_weight for _metric, weight in terms])
-
-    class BalancedLoss(torch.nn.Module):
-        def forward(self, pred: Any, target: Any) -> Any:
-            mask = (pred[:, -1:] * target[:, -1:]).detach()
-            area = mask.sum() + 1e-8
-            n = len(terms)
-            p, t = pred[:, :n], target[:, :n]
-            values = ((p - t) ** 2 * mask).sum(dim=(0, 2, 3)) / area
-            with torch.no_grad():
-                d = 2.0 * (p - t) * mask / area
-                length = torch.zeros(n, dtype=p.dtype, device=p.device)
-                for image in (p, t):
-                    gy, gx = torch.gradient(image, dim=(2, 3))
-                    length += ((d * gx) ** 2 + (d * gy) ** 2).sum(dim=(0, 2, 3))
-                length = length.sqrt()
-                scale = torch.where(
-                    length > 1e-12, 1.0 / length.clamp(min=1e-12), torch.zeros_like(length)
-                )
-            return (weights.to(p.device, p.dtype) * scale * values).sum()
-
-    if balanced:
-        return BalancedLoss()
 
     class ChannelLoss(torch.nn.Module):
         def forward(self, pred: Any, target: Any) -> Any:
@@ -419,13 +374,10 @@ def _run_fireants(inputs: EngineInputs, settings: FitSettings, metric: Metric) -
     device = fit_device()
     level = DETAIL[settings.detail]
     voxel_mm = float(np.mean(inputs.spacing_mm))
-    traced = settings.section_image == "lines"
-    learning_rate = TRACED_LEARNING_RATE if traced else FIREANTS_LEARNING_RATE
+    learning_rate = FIREANTS_LEARNING_RATE
     scale = float(inputs.brain_scale)
     update_sigma_mm = settings.smoothness_um / 1000.0 * scale
-    total_sigma_mm = (
-        update_sigma_mm * TOTAL_SIGMA_FRACTION * (TRACED_TOTAL_SIGMA_FACTOR if traced else 1.0)
-    )
+    total_sigma_mm = update_sigma_mm * TOTAL_SIGMA_FRACTION
     grad_sigma = update_sigma_mm / voxel_mm
     warp_sigma = total_sigma_mm / voxel_mm
     radius = max(1, int(inputs.correlation_radius_px))
@@ -438,12 +390,6 @@ def _run_fireants(inputs: EngineInputs, settings: FitSettings, metric: Metric) -
         terms.append((metric, float(inputs.edge_weight)))
         fixed_channels.append(inputs.fixed_edges)
         moving_channels.append(inputs.moving_edges)
-    for f, m, w in zip(
-        inputs.fixed_labels, inputs.moving_labels, inputs.label_weights, strict=True
-    ):
-        terms.append(("mean_squares", float(w)))
-        fixed_channels.append(f)
-        moving_channels.append(m)
 
     def image(channels: list[np.ndarray], mask: np.ndarray) -> Any:
         stack = np.stack([*channels, mask.astype(np.float32)], axis=-1).astype(np.float64)
@@ -472,7 +418,7 @@ def _run_fireants(inputs: EngineInputs, settings: FitSettings, metric: Metric) -
                     fixed_images=fixed,
                     moving_images=moving,
                     loss_type="masked_custom",
-                    custom_loss=_channel_loss(torch, terms, 2 * radius + 1, balanced=traced),
+                    custom_loss=_channel_loss(torch, terms, 2 * radius + 1),
                     optimizer="SGD",
                     optimizer_lr=learning_rate,
                     optimizer_params=_sgd_options(),
@@ -522,11 +468,8 @@ def _run_fireants(inputs: EngineInputs, settings: FitSettings, metric: Metric) -
         "update_sigma_mm": update_sigma_mm,
         "total_sigma_mm": total_sigma_mm,
         "brain_scale": scale,
-        "balanced_channels": traced,
         "edge_channel": edges,
         "edge_weight": float(inputs.edge_weight) if edges else 0.0,
-        "label_channels": len(inputs.fixed_labels),
-        "label_weights": [float(w) for w in inputs.label_weights],
         "device": device,
         "random_seed": RANDOM_SEED,
         "deterministic": True,
@@ -683,8 +626,6 @@ def run_elastix_affine(inputs: EngineInputs) -> AffineResult:
     """
     import itk
 
-    if inputs.fixed_labels:
-        raise ValueError("Label-map channels are SyN-only")
     start = time.perf_counter()
     edges = inputs.fixed_edges is not None and inputs.moving_edges is not None
     metrics = 2 if edges else 1

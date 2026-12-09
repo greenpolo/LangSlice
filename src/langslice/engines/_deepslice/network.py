@@ -35,7 +35,6 @@ import numpy as np
 import numpy.typing as npt
 from PIL import Image
 
-from langslice.core.outside import untyped
 from langslice.engines._weights import fetch
 
 BUCKET = "https://data-proxy.ebrains.eu/api/v1/buckets/deepslice/weights"
@@ -233,15 +232,18 @@ def predict(images: Sequence[Path], weights: Weights, *, ensemble: bool) -> Pred
 
 def _load_keras() -> _Keras:
     """Import tf_keras's model parts and h5py."""
+    import h5py
+    from tf_keras.applications import Xception
+    from tf_keras.layers import Dense
+    from tf_keras.models import Sequential
+    from tf_keras.preprocessing.image import ImageDataGenerator
+
     return _Keras(
-        xception=cast("Callable[..., _Layer]", untyped("tf_keras.applications", "Xception")),
-        sequential=cast("Callable[[], _Model]", untyped("tf_keras.models", "Sequential")),
-        dense=cast("Callable[..., object]", untyped("tf_keras.layers", "Dense")),
-        image_generator=cast(
-            "Callable[..., object]",
-            untyped("tf_keras.preprocessing.image", "ImageDataGenerator"),
-        ),
-        open_h5=cast("Callable[[str, str], _File]", untyped("h5py", "File")),
+        xception=cast("Callable[..., _Layer]", Xception),
+        sequential=cast("Callable[[], _Model]", Sequential),
+        dense=cast("Callable[..., object]", Dense),
+        image_generator=cast("Callable[..., object]", ImageDataGenerator),
+        open_h5=cast("Callable[[str, str], _File]", h5py.File),
     )
 
 
@@ -287,9 +289,9 @@ def _weight_key(name: str) -> str:
 
 def _generator(keras: _Keras, images: Sequence[Path]) -> _Generator:
     """Return Keras's reader of the images, as DeepSlice builds it."""
-    frame = cast("Callable[..., object]", untyped("pandas", "DataFrame"))(
-        {"Filenames": [str(path) for path in images]}
-    )
+    import pandas as pd
+
+    frame = pd.DataFrame({"Filenames": [str(path) for path in images]})
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         generator = cast(

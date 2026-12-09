@@ -16,7 +16,6 @@ import numpy as np
 from langslice.core.atlas.tree import ancestor_at, structure_table
 
 OVERLAY_DEPTH = 6
-MODEL_DEPTH = 6
 
 _LOOKUPS: dict[int, tuple[Any, dict[int, tuple[np.ndarray, np.ndarray]]]] = {}
 
@@ -61,4 +60,4 @@ def labels_at(labels: np.ndarray, atlas: Any, depth: int) -> np.ndarray:
     return np.where(hit, ancestors[index], labels).astype(labels.dtype)
 
 
-__all__ = ["MODEL_DEPTH", "OVERLAY_DEPTH", "labels_at"]
+__all__ = ["OVERLAY_DEPTH", "labels_at"]

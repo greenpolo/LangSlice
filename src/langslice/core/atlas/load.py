@@ -1,5 +1,4 @@
 import contextlib
-import importlib
 import os
 import sys
 import time
@@ -49,7 +48,9 @@ def load_atlas(name: str) -> BrainGlobeAtlas:
     skip_latest = os.environ.get("LANGSLICE_ATLAS_SKIP_LATEST_CHECK") not in (None, "", "0")
     checked_lately = not skip_latest and _checked_lately(atlas_name)
     try:
-        module = importlib.import_module("brainglobe_atlasapi")
+        from brainglobe_atlasapi import BrainGlobeAtlas as BrainGlobeLoader
+
+        brain_globe_atlas = cast("Callable[..., BrainGlobeAtlas]", BrainGlobeLoader)
         if skip_latest:
             from brainglobe_atlasapi import config as bg_config
 
@@ -62,7 +63,6 @@ def load_atlas(name: str) -> BrainGlobeAtlas:
                     f"atlas not present in local cache {bg_dir} "
                     f"(offline mode; GIN download skipped)"
                 )
-        brain_globe_atlas = cast(Callable[..., BrainGlobeAtlas], module.BrainGlobeAtlas)
         with contextlib.redirect_stdout(sys.stderr):
             atlas = (
                 brain_globe_atlas(atlas_name, check_latest=False)

@@ -440,7 +440,6 @@ Outside the job folder: what the LangSlice window's Settings tab saves
 {
  "version": 1,
  "connection": "openai-oauth",
- "runs_in": "langslice",
  "agent": {
   "openai-oauth": {"model": "openai-oauth/gpt-6.1-sol", "reasoning": null},
   "anthropic-api": {"model": "anthropic-api/claude-opus-5-5", "reasoning": "high"}
@@ -449,8 +448,7 @@ Outside the job folder: what the LangSlice window's Settings tab saves
 ```
 
 `connection` is one of `openai-oauth`, `openai-api`, `anthropic-api`,
-`gemini-api`, or null. `runs_in` is `app`, `langslice`, or null (not chosen);
-nothing reads it yet. `agent` keeps a model per connection, spelled as
+`gemini-api`, or null. `agent` keeps a model per connection, spelled as
 `langslice linear run --model` takes it, and a `reasoning` effort (`low`,
 `medium`, `high`, `xhigh`, `max`, or null for the provider's own).
 `langslice linear run` started without `--model` runs on the chosen

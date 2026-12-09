@@ -32,8 +32,9 @@ def test_mcp_lists_only_the_looking_tools_and_the_statement_names_them(images: P
         listed = {tool.name for tool in anyio.run(build.list_tools)}
         assert listed == {"start_job", "show_stack", *SERVED}
         session = sessions["job"]
-        assert set(SERVED) < set(session.box.names)
-        assert "elastix_affine" in session.box.names
+        assert set(session.box.names) == set(SERVED)
+        assert set(SERVED) < set(session.tools)
+        assert "elastix_affine" in session.tools
         statement = mcp_statement(session)
         assert "Your MCP tools are start_job, show_stack, look, zoom" in statement
         assert "`job.TOOL(...)`" in statement

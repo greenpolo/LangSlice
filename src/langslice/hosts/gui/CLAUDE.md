@@ -53,9 +53,9 @@ Node. The user's page is `docs/developers/gui.md`.
   agent's words in a serif face, the window's in a sans-serif face
   (`static/tokens.css`). Motion values live in `web/src/ui/motion.ts` and
   `tokens.css` and are the same family.
-- The chosen connection's `runs_in` in the user's settings is saved but read by
-  nothing; the agent model is read by `langslice linear run` when `--model`
-  is not given, with its effort unless `--reasoning` is.
+- The chosen connection's agent model in the user's settings is read by
+  `langslice linear run` when `--model` is not given, with its effort unless
+  `--reasoning` is.
 - Pictures are read through the page's polled store (`web/src/data/run.ts`): the job
   list every 2 s, the shown job every 300 ms, its positioning strip at most
   every 1.5 s. Do not add a second channel.

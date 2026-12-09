@@ -1,12 +1,8 @@
 """One deformable fit of a placed atlas plane onto a section: prepare, run, record.
 
-Route A (no image model): the section's stain image against an atlas image
-(one of the atlas's images; in practice mostly an outline fit), optionally in
-sequential steps each restricted to the neighbourhood of chosen structures.
-Route B (image model): the model's extracted lines against atlas borders
-rendered from the same merged region set the model was shown, or
-(``labels="model"``) the lines turned into named regions against the placed
-atlas regions.
+The section's stain image is fitted against an atlas image (one of the
+atlas's images; in practice mostly an outline fit), optionally in sequential
+steps each restricted to the neighbourhood of chosen structures.
 
 Everything that needs the atlas object happens in :func:`prepare_fit`; the
 engine call works on plain arrays, so :func:`fit_prepared` runs several
@@ -30,7 +26,6 @@ from PIL import Image
 from scipy import ndimage as ndi
 
 from langslice.core.atlas.brain_size import brain_scale
-from langslice.core.atlas.levels import MODEL_DEPTH, labels_at
 from langslice.core.atlas.regions import RegionSet, sides_for, structure_acronyms, ventricle_ids
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.failures import ENGINE_FAILURES
@@ -63,22 +58,17 @@ from langslice.core.fits.deformable.masks import (
     footprint_masks,
 )
 from langslice.core.fits.deformable.ome_warp import at_storage_precision
-from langslice.core.fits.deformable.plane_images import (
-    placed_atlas_image,
-    soft_lines,
-)
+from langslice.core.fits.deformable.plane_images import placed_atlas_image
 from langslice.core.fits.deformable.record import (
     DeformableRecord,
     diagnose,
     landmark_base_field,
 )
-from langslice.core.fits.deformable.regions import model_extent, named_regions
 from langslice.core.fits.deformable.settings import (
     CORRELATION_RADIUS_UM,
     DETAIL,
     EDGE_CHANNEL_WEIGHT,
     EDGE_SIGMA_UM,
-    LINE_SOFTENING_UM,
     FitSettings,
 )
 from langslice.core.space import atlas_space_context
@@ -86,8 +76,6 @@ from langslice.runtime.gpu import gpu_slots
 from langslice.runtime.machine import section_workers
 from langslice.runtime.pool import WorkerPool
 
-LABEL_CHANNEL_WEIGHT = 1.0
-TRACE_MOVING_MARGIN_MM = 1.0
 STAIN_PERCENTILES = (1.0, 99.0)
 RESTRICTED_TAPER_MM = 0.3
 
@@ -212,16 +200,14 @@ def prepare_fit(
     placement: Placement,
     settings: FitSettings,
     *,
-    lines: np.ndarray | None = None,
     previous: DeformableRecord | None = None,
     section_weights: np.ndarray | None = None,
     atlas_excluded: np.ndarray | None = None,
 ) -> PreparedFit:
     """Build the working-grid images and masks for one candidate.
 
-    *section_image* is the section on the grid *placement* refers to; *lines*
-    (route B) is the model's line mask on that same grid. With *previous*, this
-    is the next step of a sequential fit: the atlas starts where *previous*
+    *section_image* is the section on the grid *placement* refers to. With
+    *previous*, this is the next step of a sequential fit: the atlas starts where *previous*
     left it and the result composes onto it. *section_weights* (float, the
     section grid's ``(H, W)``: a section mask's EM weights,
     :func:`langslice.core.sections.masks.section_weights`) are thresholded at
@@ -232,10 +218,8 @@ def prepare_fit(
     as the excluded regions are, their margin and all.
     """
     width, height = section_image.size
-    if settings.section_image == "lines" or settings.labels == "model":
-        if lines is None or np.shape(lines) != (height, width):
-            raise ValueError("This setting needs the model's line mask on the section grid")
-
+    if settings.section_image != "stain" or settings.labels != "none":
+        raise ValueError("A fit takes the section's stain image and no label channels")
     scale = brain_scale(atlas)
     grid, native, working_coords, current, footprint = _placed_atlas(
         atlas, placement, (width, height), settings.detail, previous, scale
@@ -263,56 +247,29 @@ def prepare_fit(
         if excluded_native is not None
         else np.zeros(current.shape, dtype=bool)
     )
-    softening_px = LINE_SOFTENING_UM * scale / 1000.0 / spacing
-
     moving = placed_atlas_image(
         settings.atlas_image,
         native,
-        atlas,
-        placement,
+        placement.on(atlas),
         atlas_to_working,
         grid.size,
         excluded_native,
-        softening_px=softening_px,
     )
     if offset is not None:
         moving = _remap(moving, offset)
-
-    lines_w = None
-    if lines is not None:
-        lines_w = grid.to_working(np.asarray(lines, dtype=np.float32)) > 0
-    if settings.section_image == "lines":
-        assert lines_w is not None
-        fixed = soft_lines(lines_w, softening_px)
-    else:
-        fixed = grid.to_working(_gray(section_image))
-        fixed = _normalize_stain(fixed, footprint)
+    fixed = _normalize_stain(grid.to_working(_gray(section_image)), footprint)
 
     kept = (current != 0) & ~excluded_w
     masks = footprint_masks(current, excluded_w, spacing, scale)
     fixed_mask, moving_mask = masks.fixed.copy(), masks.moving.copy()
-    extent = extent_ratio = None
-    if settings.labels == "model":
-        assert lines_w is not None
-        extent, extent_ratio = model_extent(
-            lines_w, int((current != 0).sum()), spacing, brain_scale=scale
-        )
-    if extent is not None:
-        fixed_mask |= dilate(extent, MASK_MARGIN_MM * scale / spacing)
-        moving_mask = (
-            dilate(current != 0, TRACE_MOVING_MARGIN_MM * scale / spacing) & ~masks.damage_zone
-        )
 
     details: dict[str, Any] = {}
-    region: np.ndarray | None = None
-    neighbourhood: np.ndarray | None = None
     step_weight: np.ndarray | None = None
     if settings.structures:
         chosen = choosing.mask(native, sides)
         in_reach = sample_native(chosen, working_coords) & kept
         if not in_reach.any():
             raise ValueError("None of the chosen structures is present at this placement")
-        region = in_reach
         neighbourhood = dilate(in_reach, settings.neighbourhood_um / 1000.0 / spacing)
         fixed_mask &= neighbourhood
         moving_mask &= neighbourhood
@@ -336,47 +293,11 @@ def prepare_fit(
         fixed_mask &= grid.to_working(weights) >= EM_MATCH_THRESHOLD
         details["section_mask"] = "weights thresholded at 0.5"
 
-    fixed_labels: list[np.ndarray] = []
-    moving_labels: list[np.ndarray] = []
-    channel_names: list[str] = []
-
-    def add_channel(name: str, section_side: np.ndarray, atlas_side: np.ndarray) -> None:
-        blur = max(softening_px, 0.5)
-        fixed_labels.append(cv2.GaussianBlur(section_side.astype(np.float32), (0, 0), blur))
-        moving_labels.append(cv2.GaussianBlur(atlas_side.astype(np.float32), (0, 0), blur))
-        channel_names.append(name)
-
-    if settings.labels == "model":
-        assert lines_w is not None
-        merged = labels_at(current, atlas, MODEL_DEPTH)
-        merged = np.where(kept, merged, 0)
-        tissue = footprint if extent is None else extent
-        section_regions, unnamed, report = named_regions(
-            lines_w, merged, tissue, spacing, brain_scale=scale
-        )
-        fixed_mask &= ~unnamed
-        if extent is not None:
-            add_channel("outline", extent, current != 0)
-        allowed = set(np.unique(section_regions)) & set(np.unique(merged))
-        allowed.discard(0)
-        if region is not None:
-            allowed &= {int(i) for i in np.unique(merged[region])}
-        for uid in sorted(int(i) for i in allowed):
-            add_channel(str(uid), section_regions == uid, merged == uid)
-        details["model_regions"] = {
-            "named": len([r for r in report if not r["dropped"]]),
-            "dropped": [r for r in report if r["dropped"]],
-        }
-        details["model_outline"] = {
-            "used": extent is not None,
-            "area_ratio": round(float(extent_ratio or 0.0), 3),
-        }
-    details["label_channels"] = channel_names
     if not fixed_mask.any() or not moving_mask.any():
         raise ValueError("The fit masks are empty")
 
     fixed_edges = moving_edges = None
-    if settings.section_image == "stain" and settings.stain_edges:
+    if settings.stain_edges:
         sigma_um = EDGE_SIGMA_UM * scale
         sigma_px = sigma_um / 1000.0 / spacing
         fixed_edges = edge_image(fixed, fixed_mask, sigma_px)
@@ -393,9 +314,6 @@ def prepare_fit(
         moving_mask=moving_mask,
         spacing_mm=grid.spacing_mm,
         origin_mm=grid.origin_mm,
-        fixed_labels=fixed_labels,
-        moving_labels=moving_labels,
-        label_weights=[LABEL_CHANNEL_WEIGHT] * len(fixed_labels),
         fixed_edges=fixed_edges,
         moving_edges=moving_edges,
         edge_weight=EDGE_CHANNEL_WEIGHT if fixed_edges is not None else 0.0,

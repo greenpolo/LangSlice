@@ -63,6 +63,7 @@ from langslice.doors.commands.job.envelope import (
 from langslice.doors.commands.job.parsers import JobParser, Refusal, flag_parser
 from langslice.doors.jobs import Opened
 from langslice.doors.library.reference import write_library
+from langslice.doors.mcp.served import SERVED
 from langslice.job.folder.lock import JobBusy
 from langslice.tools.descriptions.door_text import NOTES_KEY
 from langslice.tools.descriptions.render import Declaration, declaration
@@ -633,9 +634,9 @@ def _not_a_command(verb: str) -> Refusal:
         Envelope.failure(
             RefusalCode.TOOL_OFF,
             f"{verb} is a registration tool, not a command: the command "
-            f"line sets a job up and checks it ({runs}, init, launch, runs). A registration "
-            f"agent calls {verb} as its MCP tool; a script calls "
-            f"`langslice.open_job(FOLDER).{verb}(...)`.",
+            f"line sets a job up and checks it ({runs}, init, launch, runs). A script calls "
+            f"`langslice.open_job(FOLDER).{verb}(...)`"
+            + ("; a registration agent also has it as an MCP tool." if verb in SERVED else "."),
         )
     )
 

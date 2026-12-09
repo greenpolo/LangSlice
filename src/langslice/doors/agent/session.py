@@ -47,6 +47,17 @@ from langslice.tools.events import LiveCallback
 
 logger = logging.getLogger(__name__)
 
+
+class _NonTextPartsFilter(logging.Filter):
+    """Drop google-genai's warning that a response holds parts other than text:
+    the session reads every part of a response itself."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        return "non-text parts in the response" not in record.getMessage()
+
+
+logging.getLogger("google_genai.types").addFilter(_NonTextPartsFilter())
+
 _APP_NAME = "langslice"
 _USER_ID = "langslice-user"
 

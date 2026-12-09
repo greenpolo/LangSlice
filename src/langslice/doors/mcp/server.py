@@ -56,7 +56,7 @@ from langslice.doors.tools.toolbox import build_tools
 from langslice.job.folder.layout import locate_job_folder
 from langslice.job.job import Job
 from langslice.job.settings.spec import JobSpec
-from langslice.tools.catalog import VERBS
+from langslice.tools.catalog import VERBS, enabled
 from langslice.tools.descriptions.door_text import (
     opening_for_mcp,
     read_notes,
@@ -132,8 +132,10 @@ class Session:
 
     ``job`` is the core :class:`~langslice.job.job.Job` (state, spec,
     undo/redo, checkpoint, submit gates), the one
-    ``langslice.doors.jobs.open_folder`` opens; ``box`` is the tools over it,
-    whose gates and delivery bookkeeping this door shares with the ADK agent's.
+    ``langslice.doors.jobs.open_folder`` opens; ``box`` is the tools this door
+    serves over it (:data:`SERVED`), whose gates and delivery bookkeeping it
+    shares with the ADK agent's; ``tools`` names every tool the job has, the
+    ones a script calls as methods included.
     The rest is the door's own: the user's notes, the opening pages and the
     trace.
     """
@@ -142,6 +144,7 @@ class Session:
     ctx: JobContext
     box: ToolBox
     trace: HostTrace | None
+    tools: list[str] = field(default_factory=list)
     notes: str = ""
     pages: list[list[ContentBlock]] = field(default_factory=list)
 
@@ -185,9 +188,10 @@ def open_job(
         job=job,
         max_view_edge=CLAUDE_MAX_VIEW_EDGE,
         door="mcp",
+        only=SERVED,
     )
     box.answers_crashes = True
-    return Session(job, ctx, box, trace)
+    return Session(job, ctx, box, trace, tools=enabled(spec, host_reads_files=True))
 
 
 def mcp_statement(session: Session, *, scripting: str = "") -> str:
@@ -203,7 +207,7 @@ def mcp_statement(session: Session, *, scripting: str = "") -> str:
         session.spec,
         session.state,
         session.ctx,
-        tool_names=session.box.names,
+        tool_names=session.tools,
         max_resolution=session.box.max_view_edge,
     )
     opening = opening_for_mcp(len(session.pages), served_names(session))
@@ -230,8 +234,9 @@ def arm_opening(session: Session) -> int:
 
 
 def served_names(session: Session) -> list[str]:
-    """The tools of :data:`SERVED` the session's job has, in its toolbox's order."""
-    return [name for name in session.box.names if name in SERVED]
+    """The tools of :data:`SERVED` the session's job has, in its toolbox's order
+    (the toolbox holds those alone)."""
+    return list(session.box.names)
 
 
 def opened_reply(session: Session) -> list[ContentBlock]:
@@ -396,8 +401,6 @@ def build_server(
             for name in served_names(old):
                 server.remove_tool(name)
         for tool in session.box.tools:
-            if tool.__name__ not in SERVED:
-                continue
             server.add_tool(
                 host_tool(session, tool),
                 annotations=ToolAnnotations(readOnlyHint=tool.__name__ in READ_ONLY_TOOLS),

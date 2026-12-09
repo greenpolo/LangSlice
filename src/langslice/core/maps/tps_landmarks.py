@@ -50,13 +50,12 @@ search points whose Jacobian, at the last whole test, was below
 
 from __future__ import annotations
 
-import importlib
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol, cast
 
 import numpy as np
 from numpy.typing import NDArray
+from scipy.spatial import KDTree
 
 from langslice.core.geometry.thin_plate import ThinPlateKernel
 
@@ -73,23 +72,6 @@ WATCH_FRACTION = 0.25
 MIN_JACOBIAN = 1e-6
 NEWTON_STEPS = 12
 NEWTON_STOP_MM = 1e-9
-
-
-class _Tree(Protocol):
-    """scipy's k-d tree, typed here: scipy ships no type stubs."""
-
-    def query(self, points: FloatArray) -> tuple[FloatArray, object]:
-        """Return each point's distance to its nearest centre, and which."""
-        ...
-
-
-class _Spatial(Protocol):
-    """scipy's ``spatial`` module, typed here: scipy ships no type stubs."""
-
-    KDTree: Callable[[FloatArray], _Tree]
-
-
-_KD_TREE = cast("_Spatial", importlib.import_module("scipy.spatial")).KDTree
 
 
 class ExactMap(Protocol):
@@ -597,9 +579,8 @@ def _near(
 
 def _nearest(points_px: FloatArray, centres_px: FloatArray) -> FloatArray:
     """Measure each point's distance to its nearest centre."""
-    tree = _KD_TREE(centres_px)
-    distances, _index = tree.query(points_px)
-    return distances
+    distances, _index = KDTree(centres_px).query(points_px)
+    return np.asarray(distances, dtype=np.float64)
 
 
 def _batch(

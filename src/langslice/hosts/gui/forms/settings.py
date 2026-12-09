@@ -1,10 +1,9 @@
-"""The Settings tab's server side: connections, the agent model, where
-registration runs.
+"""The Settings tab's server side: connections and the agent model.
 
 Read by ``GET settings``; changed by three ``POST`` endpoints the server
 checks first (token, ``Host``, same-site ``Origin``, a JSON body):
 
-- ``settings``: ``{connection?, runs_in?, model?, reasoning?}``, saved to the
+- ``settings``: ``{connection?, model?, reasoning?}``, saved to the
   user's settings file (:mod:`langslice.doors.user_settings`); ``model`` and
   ``reasoning`` belong to the chosen connection (or ``connection`` in the same
   body);
@@ -74,7 +73,6 @@ class Settings:
                 }
             )
         chosen = saved["connection"]
-        present = any(row["present"] for row in rows if row["id"] == chosen)
         models = store.agent_models()
         agent = {}
         for name in store.CONNECTIONS:
@@ -92,11 +90,6 @@ class Settings:
         return {
             "connections": rows,
             "connection": chosen,
-            "runs_in": {
-                "saved": saved["runs_in"],
-                "enabled": bool(chosen and present),
-                "value": (saved["runs_in"] or "langslice") if chosen and present else None,
-            },
             "agent": agent,
             "reasoning": list(store.REASONING),
             "signin": signin,
@@ -140,10 +133,6 @@ class Settings:
             if body["connection"] not in store.CONNECTIONS:
                 raise SettingsError("Unknown connection.")
             saved["connection"] = body["connection"]
-        if "runs_in" in body:
-            if body["runs_in"] not in store.RUNS_IN:
-                raise SettingsError("Unknown run location.")
-            saved["runs_in"] = body["runs_in"]
         if "model" in body or "reasoning" in body:
             connection = saved["connection"]
             if connection is None:

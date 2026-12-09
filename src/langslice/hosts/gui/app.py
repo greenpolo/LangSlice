@@ -13,10 +13,8 @@ browser's app window when it does not.
 from __future__ import annotations
 
 import ctypes
-import importlib
 import os
 import sys
-from collections.abc import Callable
 from pathlib import Path
 from typing import Protocol, cast
 
@@ -40,32 +38,8 @@ class _Native(Protocol):
     Handle: _Handle
 
 
-class _Event(Protocol):
-    def __iadd__(self, handler: Callable[[_Window], None]) -> _Event: ...
-
-
-class _Events(Protocol):
-    before_show: _Event
-
-
 class _Window(Protocol):
-    events: _Events
     native: _Native
-
-
-class _Webview(Protocol):
-    def create_window(
-        self,
-        title: str,
-        url: str,
-        *,
-        width: int,
-        height: int,
-        min_size: tuple[int, int],
-        background_color: str,
-    ) -> _Window: ...
-
-    def start(self, *, icon: str) -> None: ...
 
 
 class _Shell(Protocol):
@@ -80,8 +54,9 @@ class _Dwm(Protocol):
 
 def _library(name: str) -> object:
     """Load one of Windows' libraries by name."""
-    loader = cast("Callable[[str], object]", vars(ctypes)["WinDLL"])
-    return loader(name)
+    if sys.platform != "win32":
+        raise OSError(f"{name} is a library of Windows")
+    return ctypes.WinDLL(name)
 
 
 def own_taskbar_identity() -> None:
@@ -126,7 +101,8 @@ def main() -> int:
         raise SystemExit(USAGE)
     sized = len(args) >= SIZED_ARGUMENTS
     width, height = (int(args[1]), int(args[2])) if sized else DEFAULT_SIZE
-    webview = cast("_Webview", importlib.import_module("webview"))
+    import webview
+
     own_taskbar_identity()
     window = webview.create_window(
         TITLE,
@@ -136,6 +112,8 @@ def main() -> int:
         min_size=MIN_SIZE,
         background_color=GROUND,
     )
+    if window is None:
+        raise RuntimeError("pywebview opened no window")
     window.events.before_show += dark_title_bar
     webview.start(icon=str(ICON))
     return 0
