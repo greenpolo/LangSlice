@@ -73,8 +73,11 @@ SCRIPT_PICTURES = (
     "with your file tool to see them."
 )
 SCRIPT_MACHINE = (
-    "- This computer has {machine}. LangSlice's fits share the GPU through a "
-    "queue of slots; GPU work of your own takes a slot when it runs inside "
+    "- This computer has {machine}. LangSlice's engines run in one service "
+    "the machine's agents share, up to {slots} fits on the GPU at once, its "
+    "models kept loaded between calls: one engine call over many sections "
+    "and candidate planes costs less than many calls. GPU work of your own "
+    "takes a slot when it runs inside "
     "`with langslice.plugin_api.gpu_turn(device):`, so it waits its turn "
     "instead of crowding the fits."
 )

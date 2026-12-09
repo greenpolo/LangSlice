@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from langslice.core.hardware import machine_words
+from langslice.core.hardware import gpu_slots, machine_words
 from langslice.doors.commands.job import environment
 from langslice.job.folder.layout import JobLayout
 from langslice.tools.descriptions.door_text import (
@@ -123,6 +123,7 @@ def register_prompt(
         python=python,
         install=environment.install_command(layout),
         machine=machine_words(),
+        slots=gpu_slots(),
     )
     return mcp_prompt(job_folder, atlas_loader, scripting=paragraph)
 
