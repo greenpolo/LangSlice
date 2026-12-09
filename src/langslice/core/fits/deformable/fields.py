@@ -26,15 +26,12 @@ from typing import cast
 
 import cv2
 import numpy as np
+from scipy import ndimage
 
 from langslice.core.fits.deformable.geometry import WorkingGrid
 from langslice.core.geometry.triangulation import PiecewiseAffine
-from langslice.core.outside import untyped
 
-_map_coordinates = cast(
-    "Callable[..., np.ndarray]",
-    untyped("scipy.ndimage", "map_coordinates"),
-)
+_map_coordinates = cast("Callable[..., np.ndarray]", ndimage.map_coordinates)
 
 
 @dataclass(frozen=True)

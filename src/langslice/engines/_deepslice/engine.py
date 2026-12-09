@@ -39,7 +39,6 @@ import sys
 import threading
 import time
 import traceback
-from collections.abc import Callable
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import cast
@@ -48,7 +47,6 @@ import numpy as np
 import numpy.typing as npt
 
 from langslice.core.failures import ENGINE_FAILURES
-from langslice.core.outside import untyped
 from langslice.engines._deepslice import alignment, network
 from langslice.engines._deepslice.network import Weights
 from langslice.plugin_api import RefusalCode, Refused
@@ -283,7 +281,9 @@ def _failures() -> tuple[type[Exception], ...]:
     (``tensorflow.errors.OpError``, an ``Exception`` of no other family)."""
     try:
         hidden_gpus()
-        op_error = cast("type[Exception]", untyped("tensorflow.errors", "OpError"))
+        import tensorflow as tf
+
+        op_error = cast("type[Exception]", tf.errors.OpError)
     except ENGINE_FAILURES:
         return ENGINE_FAILURES
     return (*ENGINE_FAILURES, op_error)
@@ -347,7 +347,8 @@ def fresh_keras_session() -> None:
     test stack) and raises nothing.
     """
     os.environ.setdefault("TF_USE_LEGACY_KERAS", "1")
-    clear_session = cast("Callable[[], None]", untyped("tf_keras.backend", "clear_session"))
+    from tf_keras.backend import clear_session
+
     clear_session()
 
 
@@ -361,12 +362,10 @@ def hidden_gpus() -> None:
     """
     os.environ.setdefault("TF_USE_LEGACY_KERAS", "1")
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
-    set_visible_devices = cast(
-        "Callable[[list[object], str], None]",
-        untyped("tensorflow.config", "set_visible_devices"),
-    )
+    import tensorflow as tf
+
     with contextlib.suppress(RuntimeError):
-        set_visible_devices([], "GPU")
+        tf.config.set_visible_devices([], "GPU")
 
 
 def _sorted_table(request: EngineRequest, prediction: network.Prediction) -> _Table:

@@ -26,7 +26,6 @@ import numpy as np
 import numpy.typing as npt
 from PIL import Image
 
-from langslice.core.outside import untyped
 from langslice.engines._devices import resolve_device
 
 if TYPE_CHECKING:
@@ -133,22 +132,6 @@ def torch_device(option: str) -> torch.device:
     return device
 
 
-def _fourier(name: str) -> Callable[[torch.Tensor], torch.Tensor]:
-    """Return one of ``torch.fft``'s transforms of a whole tensor.
-
-    Parameters
-    ----------
-    name
-        The transform: ``fft2``, ``ifft2``, ``fftshift`` or ``ifftshift``.
-
-    Returns
-    -------
-    Callable
-        The transform, from a tensor to a tensor.
-    """
-    return cast("Callable[[torch.Tensor], torch.Tensor]", untyped("torch.fft", name))
-
-
 def load_matcher(device: torch.device) -> Matcher:
     """Build RoMa outdoor as SPOmiAlign builds it, its weights loaded.
 
@@ -164,7 +147,9 @@ def load_matcher(device: torch.device) -> Matcher:
         grid, with RoMa's plain torch local correlation. The weights come
         from torch's hub cache, downloaded there on first use.
     """
-    roma_outdoor = cast("Callable[..., Matcher]", untyped("romatch", "roma_outdoor"))
+    import romatch
+
+    roma_outdoor = cast("Callable[..., Matcher]", romatch.roma_outdoor)
     with warnings.catch_warnings():
         warnings.filterwarnings("ignore", message=LOCAL_CORR_WARNING)
         return roma_outdoor(
@@ -258,7 +243,7 @@ def edge_weight(section: Image.Image, device: torch.device) -> torch.Tensor:
     rgb = rgb.to(device)
     grey = 0.299 * rgb[:, 0] + 0.587 * rgb[:, 1] + 0.114 * rgb[:, 2]
     column = grey.unsqueeze(1)
-    spectrum = _fourier("fftshift")(_fourier("fft2")(column))
+    spectrum = torch.fft.fftshift(torch.fft.fft2(column))
 
     y = torch.arange(H, device=device) - H // 2
     x = torch.arange(W, device=device) - W // 2
@@ -269,17 +254,13 @@ def edge_weight(section: Image.Image, device: torch.device) -> torch.Tensor:
     high_pass = 1.0 - torch.exp(-distance_sq / (2 * (sigma**2) + 1e-6))
     low_pass = torch.exp(-torch.sqrt(distance_sq) / (EDGE_DECAY * short + 1e-6))
     band = high_pass * low_pass
-    filtered = _fourier("ifft2")(_fourier("ifftshift")(spectrum * band)).real
+    filtered = torch.fft.ifft2(torch.fft.ifftshift(spectrum * band)).real
 
     edges = torch.abs(filtered.squeeze())
     edges = (edges - edges.min()) / (edges.max() - edges.min() + 1e-8)
     levels = (torch.pow(edges, EDGE_POWER).cpu().numpy() * 255).astype(np.uint8)
     _, binary = cv2.threshold(levels, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
-    from_numpy = cast(
-        "Callable[[np.ndarray], torch.Tensor]",
-        untyped("torch", "from_numpy"),
-    )
-    edge_map = from_numpy(binary)
+    edge_map = torch.from_numpy(binary)
     return edge_map.float().to(device) / 255.0
 
 

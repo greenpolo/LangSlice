@@ -11,7 +11,7 @@ one a tool of the pipeline every call goes through
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from typing import TYPE_CHECKING, Any
 
 from langslice.core.pictures.sizes import (
@@ -83,6 +83,7 @@ def build_tools(
     scripting: bool = False,
     door: str = "agent",
     event_door: str | None = None,
+    only: Collection[str] | None = None,
 ) -> ToolBox:
     """Build the tools this run's spec switches on, closed over *state*.
 
@@ -105,7 +106,9 @@ def build_tools(
     own tools, so MCP has no host tools
     (:attr:`langslice.tools.catalog.Verb.host_tool`). *event_door*
     is the door the job folder's ``logs/events.jsonl`` names for every call
-    (None: *door*; the library's is ``library``).
+    (None: *door*; the library's is ``library``). *only* names the tools to
+    build of those the run has (None: all of them; MCP builds the ones it
+    serves).
 
     Every call of every tool goes through the pipeline's steps
     (:data:`langslice.tools.pipeline.TOOL_STEPS`); its events go to
@@ -156,5 +159,6 @@ def build_tools(
     box.tools = [
         declared_tool(name, bodies[name], box)
         for name in enabled(spec, scripting=scripting, host_reads_files=door == "mcp")
+        if only is None or name in only
     ]
     return box

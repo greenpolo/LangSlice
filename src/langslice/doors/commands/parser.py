@@ -42,7 +42,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     parser = argparse.ArgumentParser(
         prog="langslice",
-        description="Register brain sections to BrainGlobe atlases with VLM agents and image-gen",
+        description="Register histology sections to BrainGlobe atlases",
     )
     subparsers = parser.add_subparsers(dest="command")
 
@@ -75,11 +75,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int | None:
     """Run one ``langslice`` command; ``job`` returns its exit code (0, 2, 3
     or 4; a script's own under ``python``)."""
-    from langslice.doors.credentials import load_credentials
-
     parser = build_parser()
     args = parser.parse_args(argv)
-    load_credentials(saved=args.command not in {"gui", "job", "login", "version", "session-end"})
 
     command = getattr(args, "subcommand", None) or args.command
 
@@ -93,7 +90,9 @@ def main(argv: list[str] | None = None) -> int | None:
         _host_command(command, 1)(args)
     elif command == "run":
         from langslice.doors.commands.linear import run_linear
+        from langslice.doors.credentials import load_credentials
 
+        load_credentials()
         run_linear(args)
     elif command == "job":
         from langslice.doors.commands.job.calls import run as run_job

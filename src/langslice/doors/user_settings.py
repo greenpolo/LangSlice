@@ -10,14 +10,13 @@ suite sets it off. The format (``version`` 1)::
 
     {"version": 1,
      "connection": "openai-oauth" | "openai-api" | "anthropic-api" | "gemini-api" | null,
-     "runs_in": "langslice" | "app" | null,
      "agent": {"<connection>": {"model": "<--model string>", "reasoning": "<effort>" | null}}}
 
 ``agent`` keeps a choice per connection, so switching back finds it again.
 ``langslice linear run`` started without ``--model`` runs on the chosen
 connection's saved model, with its saved effort unless ``--reasoning`` is given
 (:func:`agent_choice`); with no file, or no model saved for the chosen
-connection, nothing changes. ``runs_in`` is saved and read by nothing.
+connection, nothing changes.
 """
 
 from __future__ import annotations
@@ -25,11 +24,11 @@ from __future__ import annotations
 import json
 import logging
 import os
-import tempfile
 from pathlib import Path
 from typing import Any
 
 from langslice.providers.table import PROVIDERS, provider
+from langslice.runtime.files import write_json_atomic
 
 logger = logging.getLogger(__name__)
 
@@ -38,7 +37,6 @@ SETTINGS_FILE = "settings.json"
 VERSION = 1
 _OFF = frozenset({"", "0", "off", "false", "no", "none"})
 CONNECTIONS: tuple[str, ...] = tuple(item.name for item in PROVIDERS)
-RUNS_IN: tuple[str, ...] = ("app", "langslice")
 REASONING: tuple[str, ...] = ("low", "medium", "high", "xhigh", "max")
 
 
@@ -53,7 +51,7 @@ def settings_file() -> Path | None:
 
 
 def empty() -> dict[str, Any]:
-    return {"version": VERSION, "connection": None, "runs_in": None, "agent": {}}
+    return {"version": VERSION, "connection": None, "agent": {}}
 
 
 def read() -> dict[str, Any]:
@@ -72,8 +70,6 @@ def read() -> dict[str, Any]:
         return out
     if doc.get("connection") in CONNECTIONS:
         out["connection"] = doc["connection"]
-    if doc.get("runs_in") in RUNS_IN:
-        out["runs_in"] = doc["runs_in"]
     agent = doc.get("agent")
     for connection, entry in agent.items() if isinstance(agent, dict) else ():
         if connection not in CONNECTIONS or not isinstance(entry, dict):
@@ -97,8 +93,6 @@ def write(settings: dict[str, Any]) -> dict[str, Any]:
     clean = empty()
     if settings.get("connection") in CONNECTIONS:
         clean["connection"] = settings["connection"]
-    if settings.get("runs_in") in RUNS_IN:
-        clean["runs_in"] = settings["runs_in"]
     for connection, entry in (settings.get("agent") or {}).items():
         if connection in CONNECTIONS and isinstance(entry, dict):
             model = entry.get("model")
@@ -108,16 +102,7 @@ def write(settings: dict[str, Any]) -> dict[str, Any]:
                 if entry.get("reasoning") in REASONING
                 else None,
             }
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temporary_name = tempfile.mkstemp(prefix=".settings-", dir=path.parent)
-    temporary = Path(temporary_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
-            json.dump(clean, stream, indent=1)
-            stream.write("\n")
-        temporary.replace(path)
-    finally:
-        temporary.unlink(missing_ok=True)
+    write_json_atomic(path, clean, indent=1, permissions=0o600)
     return clean
 
 

@@ -15,8 +15,8 @@ from collections.abc import Callable, Mapping
 from typing import Any, cast
 
 import numpy as np
+from scipy import ndimage
 
-from langslice.core.outside import untyped
 from langslice.core.space import atlas_space_context
 
 TEMPLATE = "template"
@@ -56,10 +56,7 @@ def _takes_borrowed_nissl(atlas: Any) -> bool:
 
 def _borrowed_nissl(atlas: Any) -> np.ndarray:
     """The augmented atlas's template on *atlas*'s grid, zero outside its brain."""
-    affine_transform = cast(
-        "Callable[..., np.ndarray]",
-        untyped("scipy.ndimage", "affine_transform"),
-    )
+    affine_transform = cast("Callable[..., np.ndarray]", ndimage.affine_transform)
 
     from langslice.core.atlas.load import load_atlas
 

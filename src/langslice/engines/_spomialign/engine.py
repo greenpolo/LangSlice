@@ -31,9 +31,9 @@ from typing import TYPE_CHECKING, TypeVar, cast
 import cv2
 import numpy as np
 import numpy.typing as npt
+from scipy import ndimage
 
 from langslice.core.failures import ENGINE_FAILURES
-from langslice.core.outside import untyped
 from langslice.engines._devices import AUTO
 from langslice.engines._spomialign.matching import (
     GPU_DEVICE,
@@ -572,10 +572,7 @@ def _read_field(
         & (grid[:, 1] <= H - 0.5)
     )
     moved = grid.copy()
-    map_coordinates = cast(
-        "Callable[..., npt.NDArray[np.float64]]",
-        untyped("scipy.ndimage", "map_coordinates"),
-    )
+    map_coordinates = cast("Callable[..., npt.NDArray[np.float64]]", ndimage.map_coordinates)
     for c in range(2):
         sampled = map_coordinates(
             displacement[..., c],

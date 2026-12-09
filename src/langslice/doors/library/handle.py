@@ -624,7 +624,6 @@ def create_job(
     any :class:`JobSpec` fields (``atlas``, ``plane``, ``preprocess``,
     ``position={"interval_um": 40}``...), checked by it.
     """
-    from langslice.doors.credentials import load_credentials
     from langslice.doors.jobs import (
         REGISTRATION_EXCLUDES,
         create,
@@ -633,7 +632,6 @@ def create_job(
     from langslice.job.settings.defaults import default_tasks
 
     resume = True if resume is None else resume
-    load_credentials()
     if plugins is not None:
         from langslice.plugins.loader import as_refs
 

@@ -1,5 +1,5 @@
-// The Settings tab: Connection (the ChatGPT sign-in, the API keys), Agent model and
-// Registration runs in. The state comes from GET settings; each change is a POST whose
+// The Settings tab: Connection (the ChatGPT sign-in, the API keys) and Agent model.
+// The state comes from GET settings; each change is a POST whose
 // answer is the new state (hosts/gui/forms/settings.py). A saved key is never sent back to the
 // page. Refreshed whenever the tab is opened, and every second while a sign-in runs; a
 // key being typed survives every refresh.
@@ -17,14 +17,8 @@ export type SettingsState = {
   credentials_error?: string | null;
   agent: Record<string, Agent>;
   reasoning: string[];
-  runs_in: { enabled: boolean; value: string | null };
 };
 type Said = { text: string; bad?: boolean };
-
-const RUNS = [
-  ['app', 'This app', 'Your agent app (Codex, Claude Code, Antigravity) runs registration itself.'],
-  ['langslice', 'LangSlice, using the connection above', 'LangSlice’s own agent runs registration on the chosen connection.'],
-] as const;
 
 async function load(): Promise<SettingsState> {
   const r = await fetch('settings', { cache: 'no-store' });
@@ -92,7 +86,6 @@ export function Settings({ shown }: { shown: boolean }) {
 
   const chosen = state.connection;
   const agent = chosen ? state.agent[chosen] : null;
-  const runs = state.runs_in;
   const models = agent ? (agent.models.includes(agent.model ?? '') || !agent.model ? agent.models : [agent.model, ...agent.models]) : [];
 
   return (
@@ -183,34 +176,6 @@ export function Settings({ shown }: { shown: boolean }) {
           <Prose className="help" parts={['LangSlice’s own agent (', ['langslice linear run'], ') uses this model when you start it without ', ['--model'], '. Reasoning applies to models that take an effort setting.']} />
         </section>
       )}
-
-      <section className="part" aria-labelledby="set-runs">
-        <div className="part-head">
-          <h2 id="set-runs" className="part-title">Registration runs in</h2>
-        </div>
-        <div className="choices" role="radiogroup" aria-labelledby="set-runs">
-          {RUNS.map(([value, text, hint]) => {
-            const on = runs.enabled && runs.value === value;
-            return (
-              <label key={value} className={'choice' + (on ? ' chosen' : '') + (runs.enabled ? '' : ' disabled')}>
-                <span className="choice-pick">
-                  <Radio name="runs-in" value={value} checked={on} disabled={!runs.enabled} onPick={v => post('settings', { runs_in: v }, 'runs')} />
-                  <span className="choice-words">
-                    <span className="choice-name">{text}</span>
-                    <span className="help">{hint}</span>
-                  </span>
-                </span>
-              </label>
-            );
-          })}
-        </div>
-        <Said said={said.runs} />
-        <p className="help">
-          {runs.enabled
-            ? 'Saved for later: this version of LangSlice does not act on this choice yet.'
-            : chosen ? 'Available once the chosen connection is signed in or has a key.' : 'Available once a connection is chosen above.'}
-        </p>
-      </section>
     </div>
   );
 }

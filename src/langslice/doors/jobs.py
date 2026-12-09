@@ -226,11 +226,8 @@ def open_folder(
     ``cli`` opens it for the agent CLI: its declarations worded for the CLI,
     its pictures capped at the job's viewer's (:func:`job_viewer`).
     """
-    from langslice.doors.credentials import load_credentials
-
     folder = find(path)
     spec = read_spec(folder)
-    load_credentials()
     ctx = context(spec, folder, atlas_loader=atlas_loader, emit=emit)
     job = Job.load(spec, ctx, folder=folder, results_path=ctx.results_path, persist=persist)
     if persist:

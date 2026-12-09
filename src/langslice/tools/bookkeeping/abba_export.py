@@ -19,9 +19,7 @@ ABBA slices a whole stack at one pair of angles, so a stack whose sections'
 angles differ is refused (``BAD_ARGUMENT``); so is an atlas other than the Allen
 mouse CCFv3 or a plane other than coronal. A section without a placement,
 or that cannot be carried, is left out with its reason. Nothing in the
-state changes; a job that persists nothing writes nothing. A script that
-calls it runs its body under ``if __name__ == "__main__":``, as for any
-call that starts worker processes.
+state changes; a job that persists nothing writes nothing.
 
 ``MAX_WARP_PROCESSES`` caps the processes placing the deformations'
 landmark pairs side by side, at most one per core and one thread each: most

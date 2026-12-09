@@ -1,7 +1,7 @@
 """Local setup operations for desktop hosts; responses never contain credentials.
 
 Configuration status is deliberately offline and is not an account validation.
-Saved API keys are loaded explicitly by every door before running model tasks.
+Saved API keys are loaded only where a model runs (:func:`load_credentials`).
 """
 
 from __future__ import annotations
@@ -13,6 +13,8 @@ import tempfile
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
+
+import dotenv
 
 from langslice.providers.table import KEY_PROVIDERS, find
 
@@ -142,25 +144,14 @@ def apply_saved_credentials() -> None:
             os.environ[names[0]] = key
 
 
-def load_dotenv() -> None:
-    """Read a ``.env`` file's keys (GEMINI_API_KEY, OPENAI_API_KEY, ...) into
-    the environment when python-dotenv is installed; every lane reads them."""
-    import importlib
-
-    try:
-        importlib.import_module("dotenv").load_dotenv()
-    except ImportError:
-        pass
-
-
-def load_credentials(*, saved: bool = True) -> None:
-    """The one place a door loads the model keys: ``.env``, then with
-    *saved* the keys saved by setup (:func:`apply_saved_credentials`; an
-    explicit environment setting wins). The CLI calls it per command, the
-    library on :func:`langslice.open_job` and :func:`langslice.create_job`."""
-    load_dotenv()
-    if saved:
-        apply_saved_credentials()
+def load_credentials() -> None:
+    """The one place the model keys are loaded: a ``.env`` file's keys
+    (``GEMINI_API_KEY``, ``OPENAI_API_KEY``, ...), then the keys saved by
+    setup (:func:`apply_saved_credentials`; an explicit environment setting
+    wins). ``langslice linear run``, the one command that runs a model, calls
+    it; opening a job loads no key."""
+    dotenv.load_dotenv()
+    apply_saved_credentials()
 
 
 def connections() -> dict[str, Any]:

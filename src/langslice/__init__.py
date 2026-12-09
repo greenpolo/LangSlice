@@ -41,7 +41,6 @@ Each name is loaded on first use, so ``import langslice`` stays light.
 
 from __future__ import annotations
 
-import logging as _logging
 from typing import TYPE_CHECKING, Any
 
 __version__ = "0.2.1"
@@ -70,11 +69,3 @@ def __getattr__(name: str) -> Any:
         globals()[name] = value
         return value
     raise AttributeError(f"module 'langslice' has no attribute {name!r}")
-
-
-class _GeminiNonTextPartsFilter(_logging.Filter):
-    def filter(self, record: _logging.LogRecord) -> bool:
-        return "non-text parts in the response" not in record.getMessage()
-
-
-_logging.getLogger("google_genai.types").addFilter(_GeminiNonTextPartsFilter())
