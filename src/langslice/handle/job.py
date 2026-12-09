@@ -365,7 +365,7 @@ class JobHandle:
     def wait(self, timeout: float | None = None) -> Reply:
         """Wait for the job's background work (a fit a tool started and
         answered ``started`` for) to land, and return its landing result as the
-        agent CLI's ``langslice job FOLDER VERB`` does: ``background`` holds each
+        agent CLI's ``langslice job FOLDER export-maps`` does: ``background`` holds each
         finished work's notice (what it wrote, its numbers, its picture numbers),
         ``work`` its summaries (id, kind, sections, status), the pictures on
         ``artifacts`` and ``images``. Work that finished meanwhile is delivered

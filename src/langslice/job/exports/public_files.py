@@ -109,8 +109,8 @@ CONVENTION = (
 )
 NOTE = (
     "Derived from state.json on every change and never read back: edit nothing "
-    "here. Change a registration through the verbs (langslice job FOLDER VERB, or "
-    "langslice.open_job in Python). Edited maps or label images become a "
+    "here. Change a registration through the tools (langslice.open_job in Python, "
+    "or a registration agent's MCP tools). Edited maps or label images become a "
     "registration only through a fit (see docs/reference/file_formats.md)."
 )
 

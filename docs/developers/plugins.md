@@ -549,16 +549,16 @@ the layers the sections show to `exports/plugins/<tool>/` with a manifest.
 | Job spec | `JobSpec.plugins`: `["module:factory", ...]`, saved in `job.json` (an in-tree engine's reference is dropped: its tools are in every job); `JobSpec.plugin_config`: options for a factory, by reference (the factory is called with the options object when it has one) |
 | `langslice linear run` | `--plugins MODULE:FACTORY` (repeatable); `--plugin-config 'MODULE:FACTORY=JSON-or-file'` |
 | Python | `langslice.create_job(folder, plugins=[...], plugin_config={...})`: references, factory functions defined at module level, or `ToolSpec` objects |
-| Reopening | `open_job(folder)` and `langslice job FOLDER VERB` read `plugins` from `job.json` and load them again |
+| Reopening | `open_job(folder)` and the `langslice job` commands read `plugins` from `job.json` and load them again |
 
 A plugin that cannot be loaded, or whose tools clash, is refused with one line
 when the spec is made. The plugin tools follow the native ones in every
-listing: the built-in agent's tools and job statement, `langslice job FOLDER ops` and
-`schema` (in a job folder), the job's `AGENTS.md` card, the library's `verbs`,
+listing: the built-in agent's tools and job statement, `langslice job FOLDER
+schema` (in a job folder), the job's `AGENTS.md` card, the library's `verbs`,
 and `status`' `can_change`. They are named in `disabled` like native tools
 (`--disabled nudge_sections`), are absent while their task is off, and plugin
 writers do not count toward a task's requirement that one of its own tools
-stays on. An agent CLI reply from a plugin tool is the plugin's reply as it is.
+stays on.
 
 A job without plugins has LangSlice's own tools only, the engines' among
 them: no `plugins` in its `job.json`.

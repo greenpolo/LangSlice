@@ -1,23 +1,20 @@
-"""``langslice job FOLDER VERB [arguments]``: one verb on a job folder, for agents.
+"""``langslice job FOLDER COMMAND [arguments]``: one command on a job folder, for agents.
 
-The agent CLI: the verbs of a session that sets a job up and checks it
-(:data:`langslice.cli.job.catalog.CLI_VERBS`, kebab-case accepted:
-``export-maps``; any other verb is a registration tool and is refused,
-``TOOL_OFF``), plus ``init`` (create the job for a folder of images),
-``launch --role ROLE`` (the launch prompt of a
-registration subagent, :mod:`langslice.cli.job.launch`), ``runs [ID]``
-and ``wait [ID]`` (background runs; ``status`` is only the verb). FOLDER is the
-job folder or the image folder beside it.
+The agent CLI: the tools of a session that sets a job up and checks it
+(:data:`langslice.cli.job.catalog.CLI_VERBS`: ``status``, ``review-comments``,
+``export-maps``, snake case accepted; any other tool is a registration tool
+and is refused, ``TOOL_OFF``), plus ``init`` (create the job for a folder of
+images), ``launch --role ROLE`` (the launch prompt of a registration subagent,
+:mod:`langslice.cli.job.launch`), ``schema``, ``runs [ID]``, ``wait [ID]``
+(background runs), ``env`` and ``python``. FOLDER is the job folder or the
+image folder beside it.
 
-Arguments are the verb's declared arguments
-(:mod:`langslice.tools.descriptions.render`, ``langslice job FOLDER schema VERB``): a
-JSON object with ``--args '{...}'`` or ``--args @file.json``, and/or one flag
-per argument, ``--name value`` (kebab or snake case; a JSON value, or plain
-text for a text argument; a list argument takes the flag again for each item).
-Options: ``--dry-run`` (``export_maps`` lists the files it would write and
-writes none; not with ``--background``), ``--background`` (answer at once with a run id; without
-it a long verb runs as a background run all the same where a process may
-outlive its command, the call waiting up to ``background.WAIT_S`` for it,
+A tool's arguments are flags (:func:`langslice.cli.job.parsers.verb_parser`):
+``export-maps --sections NAME ... --full-resolution``. Options:
+``--dry-run`` (``export-maps`` lists the files it would write and writes none;
+not with ``--background``), ``--background`` (answer at once with a run id;
+without it a long tool runs as a background run all the same where a process
+may outlive its command, the call waiting up to ``background.WAIT_S`` for it,
 :func:`_detached`), ``--verbose`` (the whole reply: whole-stack rows, the
 descriptions written for a model), ``--timeout SECONDS`` (``wait``).
 
@@ -37,7 +34,6 @@ import subprocess
 import sys
 import textwrap
 import time
-import typing
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
@@ -45,9 +41,8 @@ from langslice.cli.job import background
 from langslice.cli.job.catalog import (
     CLI_VERBS,
     canonical_verb,
+    command_names,
     describe,
-    on_command_line,
-    ops,
     schema,
 )
 from langslice.cli.job.envelope import (
@@ -59,14 +54,20 @@ from langslice.cli.job.envelope import (
     emit,
     stdout_to_stderr,
 )
-from langslice.cli.job.parsers import JobParser, Refusal, flag_parser
+from langslice.cli.job.parsers import (
+    JobParser,
+    Refusal,
+    flag_parser,
+    verb_arguments,
+    verb_flags,
+    verb_parser,
+)
 from langslice.core.refusal import FAILED_STATUSES, RefusalCode, ReplyStatus
 from langslice.handle.reference import write_library
 from langslice.job.folder.lock import JobBusy
 from langslice.toolbox.jobs import Opened
 from langslice.toolbox.served import SERVED
 from langslice.tools.descriptions.door_text import NOTES_KEY
-from langslice.tools.descriptions.render import Declaration, declaration
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -110,18 +111,14 @@ def add_job_parser(
     p = subparsers.add_parser(
         "job",
         help="One command on a job folder, JSON on stdout (for a coding agent)",
-        description="One command on a LangSlice job folder, JSON on stdout. COMMAND is a "
-        "verb (`ops` lists them, `schema VERB` gives one's arguments) or one of:\n\n" + commands,
+        description="One command on a LangSlice job folder, JSON on stdout. COMMAND is "
+        "status, review-comments, export-maps [--sections NAME ...] [--full-resolution] "
+        "(each with --dry-run, --background, --verbose), or one of:\n\n" + commands,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument("folder", help="The job folder, or the image folder beside it")
-    p.add_argument("verb", metavar="COMMAND", help="A verb or command, as listed above")
-    p.add_argument(
-        "rest",
-        nargs=argparse.REMAINDER,
-        help="--args JSON|@file, --name value, --dry-run, --background, --verbose, "
-        "and the command's own arguments",
-    )
+    p.add_argument("verb", metavar="COMMAND", help="A command, as listed above")
+    p.add_argument("rest", nargs=argparse.REMAINDER, help="The command's own arguments")
 
 
 def run(args: argparse.Namespace) -> int:
@@ -175,16 +172,12 @@ def _execute(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> E
         return init(folder, rest, atlas_loader=atlas_loader)
     if name == "launch":
         return launch(folder, rest, atlas_loader=atlas_loader)
-    if name == "ops":
-        JobParser(prog="langslice job FOLDER ops", add_help=False).parse_args(rest)
-        return ops(folder)
     if name == "schema":
         parser = JobParser(prog="langslice job FOLDER schema", add_help=False)
         parser.add_argument("verb", nargs="*")
         return schema(folder, parser.parse_args(rest).verb)
     if name in ("runs", "wait"):
         return runs(folder, name, rest)
-    options, arguments, positional = parse(rest)
     if name == "env":
         from langslice.cli.job import environment as jobenv
         from langslice.job.folder.layout import JobLayout
@@ -194,15 +187,17 @@ def _execute(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> E
             layout = JobLayout(find(folder))
         except NoJob as exc:
             return Envelope.failure(RefusalCode.NOT_FOUND, str(exc))
-        return jobenv.command(layout, positional)
-    if positional:
-        raise Refusal(
-            Envelope.failure(
-                RefusalCode.BAD_ARGUMENT,
-                f"Unexpected value(s) {positional}: give arguments as --name value or --args JSON.",
-            )
-        )
-    return call(folder, name, arguments, options, atlas_loader=atlas_loader)
+        return jobenv.command(layout, list(rest))
+    if name not in CLI_VERBS:
+        raise _unknown_command(folder, name)
+    parsed = verb_parser(name).parse_args(rest)
+    options = {
+        "dry_run": parsed.dry_run,
+        "background": parsed.background,
+        "verbose": parsed.verbose,
+        "run_id": parsed.run_id,
+    }
+    return call(folder, name, verb_arguments(name, parsed), options, atlas_loader=atlas_loader)
 
 
 def record(
@@ -292,230 +287,6 @@ def _finish_run(folder: str, run_id: str, envelope: Envelope) -> None:
         logger.exception("Could not record background run %s", run_id)
 
 
-def _load_args(value: str) -> dict[str, Any]:
-    text = value
-    if value.startswith("@"):
-        try:
-            text = Path(value[1:]).expanduser().read_text(encoding="utf-8")
-        except OSError as exc:
-            raise Refusal(
-                Envelope.failure(
-                    RefusalCode.BAD_ARGUMENT,
-                    f"--args {value}: {exc}. Pass --args a JSON object, or @path/to/file.json.",
-                )
-            ) from exc
-    try:
-        loaded = json.loads(text)
-    except ValueError as exc:
-        raise Refusal(
-            Envelope.failure(
-                RefusalCode.BAD_ARGUMENT,
-                f"--args is not JSON: {exc}. Pass --args a JSON object, or @path/to/file.json.",
-            )
-        ) from exc
-    if not isinstance(loaded, dict):
-        raise Refusal(
-            Envelope.failure(
-                RefusalCode.BAD_ARGUMENT,
-                "--args must be a JSON object: pass --args a JSON object, or @path/to/file.json.",
-            )
-        )
-    return loaded
-
-
-def parse(rest: list[str]) -> tuple[dict[str, Any], dict[str, list[str]], list[str]]:
-    """``(options, flags, positional)``: the CLI's options, every other
-    ``--name value`` as raw strings per argument name (snake case), and
-    values given without a flag."""
-    options: dict[str, Any] = {}
-    flags: dict[str, list[str]] = {}
-    positional: list[str] = []
-    index = 0
-    while index < len(rest):
-        token = rest[index]
-        index += 1
-        if not token.startswith("--") or token == "--":
-            positional.append(token)
-            continue
-        key, _, inline = token[2:].partition("=")
-        key = key.replace("-", "_")
-        if key in ("dry_run", "background", "verbose"):
-            options[key] = True
-            continue
-        if inline:
-            value = inline
-        elif index < len(rest) and not rest[index].startswith("--"):
-            value = rest[index]
-            index += 1
-        else:
-            value = ""
-        if key == "args":
-            options["args"] = _load_args(value)
-        elif key == "run_id":
-            options["run_id"] = value
-        else:
-            flags.setdefault(key, []).append(value)
-    return options, flags, positional
-
-
-def _flag_value(annotation: Any, values: list[str]) -> Any:
-    """One argument's flag values as its declared type reads them."""
-    origin = typing.get_origin(annotation)
-    if annotation is bool:
-        raw = values[-1].strip().lower()
-        if raw in ("", "true", "1", "yes"):
-            return True
-        if raw in ("false", "0", "no"):
-            return False
-        return raw
-    if annotation is str:
-        return values[-1]
-    if origin in (list, tuple):
-        items: list[Any] = []
-        numbers = typing.get_args(annotation)[:1] in ((float,), (int,))
-        for value in values:
-            try:
-                loaded = json.loads(value)
-            except ValueError:
-                loaded = value
-                if numbers and "," in value:
-                    try:
-                        loaded = [float(v) for v in value.strip("[]() ").split(",")]
-                    except ValueError:
-                        pass
-            if isinstance(loaded, list):
-                items.extend(loaded)
-            else:
-                items.append(value if typing.get_args(annotation)[:1] == (str,) else loaded)
-        return items
-    try:
-        return json.loads(values[-1])
-    except ValueError:
-        return values[-1]
-
-
-SHORT_SIGNATURE = 5
-
-
-ABBREVIATIONS = ("e.g.", "i.e.", "etc.", "cf.", "vs.")
-
-
-def _first_sentence(text: str) -> str:
-    """*text* up to the first full stop and space that ends a sentence: not
-    one inside an abbreviation (:data:`ABBREVIATIONS`) or a bracket."""
-    depth = 0
-    for index, char in enumerate(text):
-        if char in "([{":
-            depth += 1
-        elif char in ")]}":
-            depth = max(depth - 1, 0)
-        elif char == "." and text[index + 1 : index + 2] == " " and depth == 0:
-            head = text[: index + 1]
-            if not head.lower().endswith(ABBREVIATIONS):
-                return head.strip()
-    return text.strip()
-
-
-def _flag_text(value: Any) -> str:
-    """One value as a flag takes it (JSON for a list, an object or a number)."""
-    import shlex
-
-    return shlex.quote(value if isinstance(value, str) else json.dumps(value))
-
-
-def corrected_call(declared: Declaration, verb: str, arguments: dict[str, Any], job: str) -> str:
-    """The fix of an ``BAD_ARGUMENT`` refusal: every argument *verb*
-    takes, with the first sentence of its description and its default, then
-    the call made of the arguments it knows (*arguments*, the unknown ones
-    left out), the required ones it lacks as placeholders and, for a short
-    signature (:data:`SHORT_SIGNATURE`), the others at their defaults."""
-    import inspect
-
-    parameters = declared.signature.parameters
-    takes = []
-    for name, parameter in parameters.items():
-        about = _first_sentence(declared.arguments.get(name, "")).rstrip(".")
-        default = (
-            "required"
-            if parameter.default is inspect.Parameter.empty
-            else f"default {json.dumps(parameter.default)}"
-        )
-        takes.append(f"{name} ({about + '; ' if about else ''}{default})")
-    parts = [f"langslice job {job} {verb}"]
-    short = len(parameters) <= SHORT_SIGNATURE
-    for name, parameter in parameters.items():
-        flag = "--" + name.replace("_", "-")
-        if name in arguments:
-            parts.append(f"{flag} {_flag_text(arguments[name])}")
-        elif parameter.default is inspect.Parameter.empty:
-            parts.append(f"{flag} <{name}>")
-        elif short:
-            parts.append(f"{flag} {_flag_text(parameter.default)}")
-    return f"{verb} takes {'; '.join(takes) or 'no arguments'}. Call it as: `{' '.join(parts)}`."
-
-
-def arguments_for(
-    tool: Any,
-    declaration: Declaration,
-    options: dict[str, Any],
-    flags: dict[str, list[str]],
-    verb: str,
-    job: str = "FOLDER",
-) -> dict[str, Any]:
-    """The call's arguments: ``--args``, then each flag over it, read as the
-    tool declares them; refused (exit 2) when one is unknown (the fix: what
-    the verb takes and the call without the unknown ones,
-    :func:`corrected_call`) or missing."""
-    import inspect
-
-    from langslice.tools.arguments import argument_refusal, normalize_arguments
-
-    signature = inspect.signature(tool)
-    declared = {
-        name: parameter
-        for name, parameter in signature.parameters.items()
-        if name != "tool_context"
-    }
-    arguments = dict(options.get("args") or {})
-    for key, values in flags.items():
-        parameter = declared.get(key)
-        arguments[key] = (
-            _flag_value(parameter.annotation, values) if parameter is not None else values[-1]
-        )
-    refusal = argument_refusal(tool, arguments)
-    if refusal is not None:
-        problems = cast("list[dict[str, object]]", refusal.facts.get("problems") or [])
-        top_level = all(problem.get("argument") == "(top level)" for problem in problems)
-        known = {name: value for name, value in arguments.items() if name in declared}
-        fix = None
-        if top_level:
-            fix = corrected_call(declaration, verb, known, job)
-        raise Refusal(
-            Envelope.failure(
-                RefusalCode.BAD_ARGUMENT,
-                f"{refusal.message} Check the argument names with "
-                f"`langslice job {job} schema {verb}`.",
-                result=refusal.payload(),
-                fix=fix,
-            )
-        )
-    missing = [
-        name
-        for name, parameter in declared.items()
-        if parameter.default is inspect.Parameter.empty and name not in arguments
-    ]
-    if missing:
-        raise Refusal(
-            Envelope.failure(
-                RefusalCode.BAD_ARGUMENT,
-                f"{verb} needs {', '.join(missing)}. Give every required argument; see "
-                f"`langslice job {job} schema {verb}`.",
-                result={"missing": missing},
-            )
-        )
-    return normalize_arguments(tool, arguments)
-
-
 def _spec_of(folder: str) -> Any:
     """The settings of the job at *folder* (its tool plugins loaded), or None
     when it has no readable ones (the call then fails on its own)."""
@@ -543,23 +314,15 @@ def _open(folder: str, *, persist: bool, atlas_loader: Any) -> Opened:
 def call(
     folder: str,
     verb: str,
-    flags: dict[str, list[str]],
+    arguments: dict[str, Any],
     options: dict[str, Any],
     *,
     atlas_loader: Any = None,
 ) -> Envelope:
-    """Run *verb* on the job *folder* names (see the module text)."""
+    """Run the tool *verb* with *arguments* on the job *folder* names (see
+    the module text)."""
     from langslice.toolbox.catalog import verbs_for
 
-    if verb not in verbs_for(_spec_of(folder)):
-        raise Refusal(
-            Envelope.failure(
-                RefusalCode.BAD_ARGUMENT,
-                f"No verb {verb!r}. List the verbs with `langslice job {folder} ops`.",
-            )
-        )
-    if not on_command_line(verb):
-        raise _not_a_command(verb)
     dry_run = bool(options.get("dry_run"))
     if dry_run and options.get("background"):
         raise Refusal(
@@ -588,8 +351,6 @@ def call(
                 )
             )
         tool = tools[verb]
-        declared = declaration(verb, box.variant)
-        arguments = arguments_for(tool, declared, options, flags, verb, job_folder)
         long = verbs_for(opened.spec)[verb].long
         if options.get("run_id"):
             background.begin(opened.job.layout, options["run_id"])
@@ -617,27 +378,41 @@ def call(
         opened.close()
 
 
-def _not_a_command(verb: str) -> Refusal:
-    """Return the refusal of a registration tool called as a command.
+def _unknown_command(folder: str, name: str) -> Refusal:
+    """Return the refusal of a command ``langslice job`` does not have.
 
     Parameters
     ----------
-    verb
-        The tool's name.
+    folder
+        The folder the call named.
+    name
+        The command as given (snake case).
 
     Returns
     -------
     Refusal
-        ``TOOL_OFF``, its message saying where the tool is.
+        ``TOOL_OFF`` for a registration tool, its message saying where the
+        tool is; else ``BAD_ARGUMENT``, naming the commands.
     """
-    runs = ", ".join(sorted(CLI_VERBS))
+    from langslice.toolbox.catalog import verbs_for
+
+    tools = ", ".join(sorted(name.replace("_", "-") for name in CLI_VERBS))
+    if name in verbs_for(_spec_of(folder)):
+        return Refusal(
+            Envelope.failure(
+                RefusalCode.TOOL_OFF,
+                f"{name} is a registration tool, not a command: the command "
+                f"line sets a job up and checks it ({tools}, init, launch, runs). A script calls "
+                f"`langslice.open_job(FOLDER).{name}(...)`"
+                + ("; a registration agent also has it as an MCP tool." if name in SERVED else "."),
+            )
+        )
+    commands = ", ".join([*command_names(), *sorted(CLI_VERBS)]).replace("_", "-")
     return Refusal(
         Envelope.failure(
-            RefusalCode.TOOL_OFF,
-            f"{verb} is a registration tool, not a command: the command "
-            f"line sets a job up and checks it ({runs}, init, launch, runs). A script calls "
-            f"`langslice.open_job(FOLDER).{verb}(...)`"
-            + ("; a registration agent also has it as an MCP tool." if verb in SERVED else "."),
+            RefusalCode.BAD_ARGUMENT,
+            f"No command {name.replace('_', '-')!r}. The commands: {commands} "
+            "(`langslice job --help`).",
         )
     )
 
@@ -675,7 +450,10 @@ def _no_run(job_folder: str, run_id: str) -> Envelope:
 
 def _command(job_folder: str, verb: str, arguments: dict[str, Any]) -> str:
     """The command line that calls *verb* with *arguments* on the job."""
-    return f"langslice job {job_folder} {verb} --args '{json.dumps(arguments, default=str)}'"
+    import shlex
+
+    flags = " ".join(shlex.quote(flag) for flag in verb_flags(verb, arguments))
+    return f"langslice job {job_folder} {verb.replace('_', '-')} {flags}".rstrip()
 
 
 def _run(

@@ -10,7 +10,7 @@ scripting verbs, their declarations and ``Verb.limits``, the job's own
 transform cap), so it cannot drift from what the doors offer; written when a
 job folder is created and rewritten whenever a LangSlice that would word it
 differently opens the folder (:func:`write_card`). One screen: the details are
-one command away (``langslice job FOLDER ops``, ``langslice job FOLDER schema VERB``).
+one command away (``langslice job FOLDER schema TOOL``).
 """
 
 from __future__ import annotations
