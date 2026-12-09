@@ -23,7 +23,8 @@ deformable fit), :mod:`.maps` (section
 maps and the ABBA, ITK and imported forms), :mod:`.pictures` (every picture
 drawn and its options). Single modules: :mod:`.workspace` (one job's sections
 and atlas), :mod:`.space`, :mod:`.refusal`, :mod:`.plugins`,
-:mod:`.connections`, :mod:`.failures`, :mod:`.hardware`, :mod:`.jsonable`,
-:mod:`.outside`, :mod:`.shared_files`, :mod:`.tool_kinds` and
-:mod:`.worker_threads`.
+:mod:`.failures`, :mod:`.jsonable`, :mod:`.outside`, :mod:`.plain` and
+:mod:`.tool_kinds`. How work runs on the machine (processes, the GPU
+queue, files shared between processes) is :mod:`langslice.runtime`, below
+the core.
 """

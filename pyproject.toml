@@ -146,18 +146,18 @@ include_external_packages = true
 
 [[tool.importlinter.contracts]]
 id = "layers"
-name = "Layers: hosts > doors > engines > plugins > tools > job > core"
+name = "Layers: hosts > doors > engines > plugins > tools > job > core > runtime"
 type = "layers"
 containers = ["langslice"]
-layers = ["hosts", "doors", "engines", "plugins", "tools", "job", "core"]
+layers = ["hosts", "doors", "engines", "plugins", "tools", "job", "core", "runtime"]
 
 [[tool.importlinter.contracts]]
 id = "no-models-below-doors"
 name = "core, job, tools, plugins and engines import no provider, agent framework or model client"
 type = "forbidden"
 source_modules = [
-    "langslice.core", "langslice.job", "langslice.tools", "langslice.plugins",
-    "langslice.engines",
+    "langslice.runtime", "langslice.core", "langslice.job", "langslice.tools",
+    "langslice.plugins", "langslice.engines",
 ]
 forbidden_modules = ["langslice.providers", "google", "litellm", "openai", "mcp"]
 

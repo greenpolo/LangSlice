@@ -703,8 +703,8 @@ and its applied deformation as a BigWarp landmark registration
 pairs per warp: 1089 for about 2.5 um from the deformation, 100 for
 about 45 um), and returns a
 `langslice.tools.bookkeeping.abba_export.AbbaExported`: `path`, `sections`, `warped`,
-`skipped` and `warp_error_um`; the warps are converted in worker processes,
-so a script calling it runs under `if __name__ == "__main__":`.
+`skipped` and `warp_error_um`; the warps are converted in LangSlice's worker
+processes, which never run the calling script again.
 The handle exposes `folder`, `imported` and `verbs`; the job's state is
 read through `job.sections`, `job.status()` and the job folder's files, and
 changed through the tools and `job.context.writes`.

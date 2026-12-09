@@ -21,7 +21,6 @@ from typing import Any
 from google.genai import types
 
 from langslice.core.atlas.load import load_atlas
-from langslice.core.shared_files import write_json_atomic
 from langslice.core.stack.stack import Stack
 from langslice.doors.agent.media import opening_parts, packaged_tools
 from langslice.doors.agent.session import build_agent, run_agent_session
@@ -32,6 +31,7 @@ from langslice.doors.tools.toolbox import build_tools
 from langslice.job.folder.layout import JobLayout, locate_job_folder
 from langslice.job.job import Job
 from langslice.job.settings.spec import JobSpec
+from langslice.runtime.files import write_json_atomic
 from langslice.tools.descriptions.description import AGENT_DOOR
 from langslice.tools.descriptions.door_text import read_notes, status_and_notes
 from langslice.tools.descriptions.statement import (

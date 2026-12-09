@@ -163,8 +163,7 @@ put it elsewhere.
 
   import langslice
 
-  if __name__ == "__main__":
-      print(langslice.open_job(sys.argv[1]).export_abba())
+  print(langslice.open_job(sys.argv[1]).export_abba())
   ```
 
   and run it with `langslice job FOLDER python scripts/export_abba.py

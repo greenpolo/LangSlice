@@ -22,13 +22,14 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.hardware import map_processes, map_sections, process_pool
 from langslice.core.jsonable import JsonObject
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.sections import images
 from langslice.core.sections.images import NAME_PATTERN, PREPROCESSED
 from langslice.core.sections.reading import ITK_THREADS
 from langslice.core.stack.images import ImageRef
+from langslice.runtime.machine import map_sections
+from langslice.runtime.pool import map_processes, process_pool
 from langslice.tools.looking.look import show_result
 from langslice.tools.refusal import named_sections
 from langslice.tools.run import as_list, pictured, spread

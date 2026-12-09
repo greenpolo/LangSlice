@@ -45,13 +45,13 @@ import numpy as np
 import langslice
 from langslice.core.exports.quint_images import QUICKNII_FILE, VISUALIGN_FILE
 from langslice.core.jsonable import to_jsonable
-from langslice.core.shared_files import atomic_file, write_json_atomic
 from langslice.job.folder.layout import (
     IMAGES_ARE_PARENT,
     REGISTRATION_FILE,
     JobLayout,
     job_folder_for,
 )
+from langslice.runtime.files import atomic_file, write_json_atomic
 
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionFrame, SectionMaps

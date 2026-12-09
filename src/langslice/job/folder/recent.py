@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from langslice.core.shared_files import atomic_file
+from langslice.runtime.files import atomic_file
 
 logger = logging.getLogger(__name__)
 

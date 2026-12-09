@@ -55,11 +55,11 @@ from langslice.core.fits.deformable.plane_images import (
 from langslice.core.fits.deformable.render import composed_native_grid
 from langslice.core.fits.deformation import RecordStore, fit_grid, linear_key
 from langslice.core.sections.images import images_digest
-from langslice.core.shared_files import atomic_file
 from langslice.core.stack.images import MaskRef
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
+from langslice.runtime.files import atomic_file
 
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$")
 RESERVED_NAMES = ("none",)

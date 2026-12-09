@@ -14,7 +14,6 @@ from langslice.core.atlas.regions import RegionSet
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.fits.deformable.record import map_folds
 from langslice.core.fits.deformation import flag_words
-from langslice.core.hardware import gpu_turn, map_sections, out_of_memory
 from langslice.core.plugins import (
     PLUGIN_API_VERSION,
     Layer,
@@ -32,6 +31,8 @@ from langslice.plugins.picture import Picture
 from langslice.plugins.proposal import Proposal
 from langslice.plugins.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
 from langslice.plugins.writes import WriteResult
+from langslice.runtime.gpu import gpu_turn, out_of_memory
+from langslice.runtime.machine import map_sections
 
 __all__ = [
     "AffineView",

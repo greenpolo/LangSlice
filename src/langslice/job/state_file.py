@@ -29,7 +29,6 @@ from collections.abc import Callable, Mapping
 from typing import Any, NamedTuple, cast
 
 from langslice.core.jsonable import JsonObject, JsonValue, to_jsonable
-from langslice.core.shared_files import write_json_atomic
 from langslice.core.stack.section import FLAT, INPUT, WRITTEN
 from langslice.core.stack.stack import Stack
 from langslice.job.folder.layout import (
@@ -38,6 +37,7 @@ from langslice.job.folder.layout import (
     settings_1_to_2,
     settings_2_to_3,
 )
+from langslice.runtime.files import write_json_atomic
 
 FORMAT_KEY = "format_version"
 STATE_FORMAT_VERSION = 9

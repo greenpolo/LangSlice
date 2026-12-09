@@ -36,8 +36,8 @@ from pathlib import Path
 
 from filelock import BaseFileLock, FileLock, Timeout
 
-from langslice.core.shared_files import retried
 from langslice.job.folder.layout import writable
+from langslice.runtime.files import retried
 
 logger = logging.getLogger(__name__)
 

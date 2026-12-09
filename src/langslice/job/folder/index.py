@@ -18,7 +18,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from langslice.core.shared_files import write_json_atomic
+from langslice.runtime.files import write_json_atomic
 
 INDEX_FORMAT_VERSION = 1
 _JOB_ID = re.compile(r"[0-9a-f]{12}")

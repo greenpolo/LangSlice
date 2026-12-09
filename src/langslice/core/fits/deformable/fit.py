@@ -19,10 +19,8 @@ brain), the working grid's micrometres included (``settings`` module text).
 
 from __future__ import annotations
 
-import multiprocessing
-import os
 from collections.abc import Sequence
-from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -83,8 +81,10 @@ from langslice.core.fits.deformable.settings import (
     LINE_SOFTENING_UM,
     FitSettings,
 )
-from langslice.core.hardware import gpu_slots
 from langslice.core.space import atlas_space_context
+from langslice.runtime.gpu import gpu_slots
+from langslice.runtime.machine import section_workers
+from langslice.runtime.pool import WorkerPool
 
 LABEL_CHANNEL_WEIGHT = 1.0
 TRACE_MOVING_MARGIN_MM = 1.0
@@ -749,7 +749,7 @@ def fit_prepared(
     The prepared fits may come from different sections, section images or
     settings. A failing fit comes back as a :class:`CandidateFailure`. On a GPU
     the fits run at once on threads of this process, as many as the GPU
-    queue's slots (``core.hardware.gpu_slots``; workers would each pay for
+    queue's slots (``runtime.gpu.gpu_slots``; workers would each pay for
     their own CUDA start). On the CPU they
     run concurrently, one process each: every worker fits on
     :data:`~langslice.core.fits.deformable.engines.FIT_THREADS` threads
@@ -763,11 +763,8 @@ def fit_prepared(
         workers = min(len(prepared), gpu_slots())
         with ThreadPoolExecutor(workers, thread_name_prefix="gpu-fit") as pool:
             return list(pool.map(run_or_fail, prepared))
-    workers = max_workers or min(len(prepared), max(1, (os.cpu_count() or 2) // FIT_THREADS))
-    context = multiprocessing.get_context("spawn")
-    with ProcessPoolExecutor(
-        max_workers=workers, mp_context=context, initializer=engine_worker
-    ) as pool:
+    workers = max_workers or section_workers(len(prepared), FIT_THREADS)
+    with WorkerPool(workers, initializer=engine_worker) as pool:
         futures = [pool.submit(run_fit, *_engine_args(p)) for p in prepared]
         for item, future in zip(prepared, futures, strict=True):
             try:
