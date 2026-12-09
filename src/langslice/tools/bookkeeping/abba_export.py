@@ -33,10 +33,8 @@ from __future__ import annotations
 
 import copy
 import logging
-import multiprocessing
-import os
 import time
-from concurrent.futures import Future, ProcessPoolExecutor
+from concurrent.futures import Future
 from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -63,8 +61,9 @@ from langslice.core.maps.abba_world import (
 )
 from langslice.core.maps.section_maps import placement_problem, section_frame
 from langslice.core.refusal import RefusalCode, Refused
-from langslice.core.shared_files import atomic_file, write_json_atomic
-from langslice.core.worker_threads import started_with_threads, thread_share
+from langslice.runtime.files import atomic_file, write_json_atomic
+from langslice.runtime.machine import cpu_cores
+from langslice.runtime.pool import WorkerPool
 from langslice.tools.bookkeeping.applied import applied_record
 
 if TYPE_CHECKING:
@@ -284,11 +283,8 @@ def _with_warps(prepared: list[_Section], landmarks: int) -> _Warped:
     futures: dict[str, Future[WarpLandmarks]] = {}
     with ExitStack() as stack:
         if warped:
-            cores = os.cpu_count() or 1
-            workers = max(1, min(MAX_WARP_PROCESSES, cores, len(warped)))
-            stack.enter_context(started_with_threads(thread_share(cores)))
-            context = multiprocessing.get_context("spawn")
-            pool = stack.enter_context(ProcessPoolExecutor(workers, mp_context=context))
+            workers = max(1, min(MAX_WARP_PROCESSES, cpu_cores(), len(warped)))
+            pool = stack.enter_context(WorkerPool(workers, threads=1))
             for entry, record in warped:
                 futures[entry.section.id] = pool.submit(
                     warp_pairs, entry.frame, record, entry.placement, landmarks

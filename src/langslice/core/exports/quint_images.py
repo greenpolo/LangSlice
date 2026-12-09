@@ -35,7 +35,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
-from langslice.core.shared_files import atomic_file
+from langslice.runtime.files import atomic_file
 
 logger = logging.getLogger(__name__)
 

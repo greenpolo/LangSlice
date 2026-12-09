@@ -1,4 +1,4 @@
-"""The engine service (``langslice.core.service``): one queue per machine, fair
+"""The engine service (``langslice.runtime.service``): one queue per machine, fair
 across callers, its models kept warm, and the engines' fits run through it
 with the answers they give in the caller's own process."""
 
@@ -15,9 +15,9 @@ import numpy as np
 import pytest
 
 from langslice import engines
-from langslice.core import service
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.engines._emlddmm.settings import check_iterations
+from langslice.runtime import service
 from tests.synthetic_job import POSITIONS, synthetic_job
 
 

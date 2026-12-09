@@ -32,7 +32,6 @@ import cv2
 import numpy as np
 import numpy.typing as npt
 
-from langslice.core import service
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.outside import untyped
 from langslice.engines._devices import AUTO
@@ -46,6 +45,7 @@ from langslice.engines._spomialign.matching import (
     torch_device,
 )
 from langslice.plugin_api import gpu_turn, out_of_memory
+from langslice.runtime import service
 
 if TYPE_CHECKING:
     import torch
@@ -121,7 +121,7 @@ def fit_pairs(
 
     The whole call, the matcher's loading included, holds the machine's
     GPU queue. The matcher is kept loaded between calls
-    (:func:`langslice.core.service.kept`), so the engine service loads it
+    (:func:`langslice.runtime.service.kept`), so the engine service loads it
     once for every caller.
 
     Parameters

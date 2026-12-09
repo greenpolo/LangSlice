@@ -34,9 +34,10 @@ from pathlib import Path
 from typing import Any
 
 from langslice.core.refusal import RefusalCode
-from langslice.core.shared_files import remove_tree
 from langslice.doors.commands.job.envelope import Envelope
 from langslice.job.folder.layout import ENV_DIR, JobLayout
+from langslice.runtime.files import remove_tree
+from langslice.runtime.processes import build, module_command, start_detached
 
 REQUIREMENTS = Path("scripts") / "requirements.txt"
 PARENT_PTH = "_langslice_parent.pth"
@@ -244,24 +245,20 @@ def compile_bytecode() -> bool:
     script. A file under ``~/.cache/langslice`` names the build compiled; a
     failure only leaves scripts as slow as before. ``LANGSLICE_COMPILE=off``
     skips it."""
-    from langslice.core.service import build
-
     if os.environ.get("LANGSLICE_COMPILE", "on").strip().lower() in ("off", "0", "false"):
         return False
 
-    mark = Path.home() / ".cache" / "langslice" / f"bytecode-{build()}"
+    cache = Path.home() / ".cache" / "langslice"
+    mark = cache / f"bytecode-{build()}"
     if mark.exists():
         return False
     package = Path(__file__).resolve().parents[3]
     try:
         mark.parent.mkdir(parents=True, exist_ok=True)
         mark.touch()
-        subprocess.Popen(
-            [sys.executable, "-m", "compileall", "-q", "-j", "0", *_parent_sites(), str(package)],
-            stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+        start_detached(
+            module_command("compileall", "-q", "-j", "0", *_parent_sites(), str(package)),
+            cache / "compile.log",
         )
     except OSError:
         return False

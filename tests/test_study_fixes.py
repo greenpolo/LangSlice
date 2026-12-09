@@ -12,9 +12,9 @@ import pytest
 import torch
 
 from langslice import engines
-from langslice.core.hardware import gpu_turn, on_gpu
 from langslice.core.refusal import Refused
 from langslice.plugin_api import SectionMask, map_folds
+from langslice.runtime.gpu import gpu_turn, on_gpu
 from tests.synthetic_job import POSITIONS, synthetic_job
 
 SECTION = "s0.png"

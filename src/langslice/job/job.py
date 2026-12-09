@@ -80,6 +80,7 @@ from langslice.job.state_file import (
 from langslice.job.steps.history import SCRIPT, SectionHistories
 from langslice.job.steps.undo import UndoStore
 from langslice.job.steps.undo_steps import UndoFile, UndoLists
+from langslice.runtime.files import Records
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
@@ -237,7 +238,7 @@ class Job:
             self.views,
             acting=self.acting,
             workspace=lambda: self.workspace,
-            records=self.layout.work_dir if persist else None,
+            records=Records(self.layout.work_dir) if persist else None,
         )
         self._deformations: deformation.RecordStore | None = None
         self._acting = threading.local()

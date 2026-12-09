@@ -1,4 +1,5 @@
-"""Files another process may hold open: replaced, locked and removed again.
+"""Files another process may hold open: replaced, locked and removed again,
+and the records of work other processes read.
 
 On Windows a file another process has open (a reader that takes no lock,
 the LangSlice window's watcher, a memory-mapped array, a virus scanner)
@@ -7,6 +8,11 @@ being deleted cannot be opened: the call fails with ``PermissionError``
 (``WinError 5`` or ``32``). Such handles live for milliseconds, so the
 functions here try again for up to :data:`RETRY_S` before the error
 stands. Elsewhere the first try is the answer and they cost nothing.
+
+A piece of work that another process may ask about (a background fit, a
+detached run of a command) is a JSON record in a folder of its kind
+(:class:`Records`), each naming the process that does the work, so any
+process tells running work from work whose process is gone.
 """
 
 from __future__ import annotations
@@ -19,7 +25,8 @@ import shutil
 import stat
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
+from dataclasses import dataclass
 from pathlib import Path
 from typing import IO, Any, TypeVar
 
@@ -170,3 +177,39 @@ def _remove_again(
     if not target.is_symlink():
         target.chmod(target.stat().st_mode | stat.S_IWRITE)
     retried(functools.partial(function, path))
+
+
+@dataclass(frozen=True)
+class Records:
+    """The records of one kind of work: one JSON file per piece in *folder*,
+    written whole (:func:`write_json_atomic`), so a reader in any process
+    sees a record as it was last written. Each record names the process that
+    does the work under ``pid``."""
+
+    folder: Path
+
+    def path(self, name: str) -> Path:
+        """The file of the record *name*."""
+        return self.folder / f"{name}.json"
+
+    def write(self, name: str, record: Mapping[str, Any]) -> None:
+        """Write the record *name* whole, making the folder when missing."""
+        write_json_atomic(self.path(name), dict(record))
+
+    def read(self, name: str) -> dict[str, Any] | None:
+        """The record *name*; None when there is none or it cannot be read."""
+        try:
+            held = json.loads(self.path(name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None
+        return held if isinstance(held, dict) else None
+
+    def names(self) -> list[str]:
+        """The names of every record in the folder."""
+        if not self.folder.is_dir():
+            return []
+        return [path.stem for path in self.folder.glob("*.json")]
+
+    def all(self) -> list[dict[str, Any]]:
+        """Every record that can be read, in no order."""
+        return [held for name in self.names() if (held := self.read(name)) is not None]

@@ -9,10 +9,10 @@ from pathlib import Path
 
 import pytest
 
-from langslice.core.hardware import machine_words
 from langslice.doors.commands.job.parsers import Refusal
 from langslice.hosts.gui.forms import message
 from langslice.job.folder.layout import JobLayout, read_job_file, settings_3_to_4
+from langslice.runtime.machine import machine_words
 
 CONNECTORS = Path(__file__).resolve().parents[1] / "connectors"
 

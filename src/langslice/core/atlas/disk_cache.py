@@ -31,7 +31,7 @@ from typing import Any
 
 import numpy as np
 
-from langslice.core.shared_files import atomic_file
+from langslice.runtime.files import atomic_file
 
 logger = logging.getLogger(__name__)
 

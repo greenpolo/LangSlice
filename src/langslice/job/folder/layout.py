@@ -698,7 +698,7 @@ def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
 def write_job_file(layout: JobLayout, **fields: Any) -> dict[str, Any]:
     """Write ``job.json``: *fields* over what it holds (``created_at`` and any
     field not given are kept), at the current format version."""
-    from langslice.core.shared_files import write_json_atomic
+    from langslice.runtime.files import write_json_atomic
 
     held = read_job_file(layout) or {}
     record = {**held, **fields, FORMAT_KEY: JOB_FORMAT_VERSION}

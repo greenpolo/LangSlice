@@ -4,19 +4,19 @@ Every script, agent and window that fits a section sends the fit here
 (:func:`run`), so the machine has one queue for its engines and the slow
 parts of an engine load once: torch and CUDA, the RoMa matcher, DeepSlice's
 network (each kept by :func:`kept` while it is used). The service is
-``python -m langslice.core.service``; the first :func:`run` that finds none
+``python -m langslice.runtime.service``; the first :func:`run` that finds none
 starts it, and it ends itself after :data:`SERVICE.idle_exit_s` with nothing
 to do.
 
 The queue is fair across callers. Each caller (a process) has its own line;
 the service takes the next task from each line in turn, so an agent that sends
 forty sections does not hold back one that sends one. As many tasks run at
-once as the GPU has slots (:func:`langslice.core.hardware.gpu_slots`), each on
+once as the GPU has slots (:func:`langslice.runtime.gpu.gpu_slots`), each on
 a thread of the service, and each GPU fit still takes its slot of the machine's
-GPU queue (:func:`langslice.core.hardware.gpu_turn`).
+GPU queue (:func:`langslice.runtime.gpu.gpu_turn`).
 
-A task is a module-level function and its arguments, pickled, as for
-:class:`langslice.core.workers.WorkerPool`. Where the service cannot be
+A task is a module-level function and its arguments, pickled, as the worker
+pool takes one (:mod:`langslice.runtime.processes`). Where the service cannot be
 reached or started, :func:`run` runs the task in the caller's own process;
 ``LANGSLICE_SERVICE=off`` always does. Each LangSlice build (:func:`build`)
 has its own service, whose address and key are in
@@ -27,14 +27,11 @@ moves it), readable by the user alone.
 from __future__ import annotations
 
 import contextlib
-import functools
-import hashlib
 import json
 import logging
 import os
 import pickle
 import secrets
-import subprocess
 import sys
 import threading
 import time
@@ -44,6 +41,16 @@ from dataclasses import dataclass, field
 from multiprocessing.connection import Client, Listener
 from pathlib import Path
 from typing import Any, TypeVar
+
+from langslice.runtime.gpu import gpu_slots
+from langslice.runtime.processes import (
+    build,
+    module_command,
+    outcome,
+    returned,
+    send_outcome,
+    start_detached,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -102,25 +109,11 @@ def run(function: Callable[..., _R], /, *args: Any, **kwargs: Any) -> _R:
     try:
         with connection:
             connection.send((os.getpid(), function, args, kwargs))
-            reply = connection.recv_bytes()
+            reply = connection.recv()
     except (OSError, EOFError) as error:
         logger.warning("the engine service stopped during a task (%s); running here", error)
         return function(*args, **kwargs)
-    ok, value = pickle.loads(reply)
-    if ok:
-        return value
-    raise value
-
-
-@functools.cache
-def build() -> str:
-    """This process's LangSlice: its Python, its package folder and its newest
-    source file's time, hashed. A service runs only the tasks of callers of its
-    own build, so one started before LangSlice changed is never sent a task."""
-    package = Path(__file__).resolve().parents[1]
-    newest = max((path.stat().st_mtime_ns for path in package.rglob("*.py")), default=0)
-    text = f"{Path(sys.executable).resolve()}|{package}|{newest}"
-    return hashlib.sha256(text.encode()).hexdigest()[:16]
+    return returned(reply)
 
 
 def _address_file() -> Path:
@@ -169,20 +162,7 @@ def _connected() -> Any:
 
 def _start() -> None:
     """Start the service as a process of its own that outlives this one."""
-    flags = 0
-    if sys.platform == "win32":
-        flags = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-    log = (folder() / "service.log").open("ab")
-    subprocess.Popen(
-        [sys.executable, "-m", "langslice.core.service"],
-        stdin=subprocess.DEVNULL,
-        stdout=log,
-        stderr=log,
-        creationflags=flags,
-        start_new_session=sys.platform != "win32",
-        close_fds=True,
-    )
-    log.close()
+    start_detached(module_command("langslice.runtime.service"), folder() / "service.log")
 
 
 @dataclass
@@ -280,17 +260,11 @@ def _work(queue: FairQueue, busy: list[int], lock: threading.Lock) -> None:
         with lock:
             busy[0] += 1
         try:
+            reply = outcome(task.function, task.args, task.kwargs)
             try:
-                reply: tuple[bool, Any] = (True, task.function(*task.args, **task.kwargs))
-            except Exception as error:
-                logger.exception("an engine-service task failed")
-                reply = (False, error)
-            try:
-                task.connection.send(reply)
+                send_outcome(task.connection, reply)
             except (OSError, EOFError):
-                pass
-            except (pickle.PicklingError, TypeError, AttributeError) as error:
-                task.connection.send((False, RuntimeError(f"{type(error).__name__}: {error}")))
+                logger.info("a caller left before its engine-service task finished")
             finally:
                 task.connection.close()
         finally:
@@ -324,8 +298,6 @@ def _receive(connection: Any, queue: FairQueue) -> None:
 
 def serve() -> None:
     """The service's life: listen, run tasks fairly, end when idle."""
-    from langslice.core.hardware import gpu_slots
-
     os.environ[_IN_SERVICE_VARIABLE] = "1"
     key = secrets.token_bytes(32)
     listener = Listener(("127.0.0.1", 0), authkey=key)

@@ -23,7 +23,7 @@ Both run on the CPU for the plane search; the 2-D fit runs on the GPU at
 float32 when the settings choose one, else on the CPU at float64.
 
 Each call runs in a worker process of its own (:data:`STALIGN_POOL`, a kept
-:class:`~langslice.core.workers.WorkerPool`), one call per worker at a time.
+:class:`~langslice.runtime.pool.WorkerPool`), one call per worker at a time.
 STalign sets torch's process-wide thread count inside every fit; two fits on
 threads of one process changed it under each other and crashed the process
 with an access violation, which took an MCP server down mid-call. In a worker
@@ -44,12 +44,12 @@ from typing import TYPE_CHECKING, Literal, Protocol, TypeVar, cast, overload
 
 import numpy as np
 
-from langslice.core import service
-from langslice.core.hardware import drop_process_pool, kept_process_pool
 from langslice.engines._atlas_average import averaged_image
 from langslice.engines._devices import CPU, on_gpu, resolve_device
 from langslice.engines._sorting import Sorting
 from langslice.plugin_api import gpu_turn
+from langslice.runtime import service
+from langslice.runtime.pool import drop_process_pool, kept_process_pool
 
 if TYPE_CHECKING:
     import torch
@@ -399,7 +399,7 @@ def _in_worker(task: Callable[[_Q], _R], request: _Q, threads: int) -> _R:
     A worker that dies fails this call (``BrokenProcessPool``) and the pool is
     dropped, so the next call starts a fresh one; the call is not run here
     instead, where the same crash would take the caller's process down. Sent
-    to the machine's engine service (:mod:`langslice.core.service`) when it
+    to the machine's engine service (:mod:`langslice.runtime.service`) when it
     runs, whose pool then stays started for every caller.
     """
     if service.switched_on():

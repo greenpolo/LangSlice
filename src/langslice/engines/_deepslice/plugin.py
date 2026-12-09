@@ -38,7 +38,6 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
-from langslice.core import service
 from langslice.engines._blocks import call_folder
 from langslice.engines._deepslice import engine, reply, writes
 from langslice.engines._deepslice.engine import EngineRequest
@@ -77,6 +76,7 @@ from langslice.plugin_api import (
     ToolSpec,
 )
 from langslice.plugins.declared import engine_tool
+from langslice.runtime import service
 
 OPTIONS = ("ensemble", "long_edge", "cache_folder")
 NAMED, MARKED = "named", "marked damage"

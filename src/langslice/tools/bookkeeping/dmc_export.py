@@ -44,10 +44,10 @@ from langslice.core.exports.dmc_brainmap import (
 from langslice.core.maps.section_maps import placement_problem, section_frame
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.sections.images import image_plane
-from langslice.core.shared_files import write_json_atomic
 from langslice.core.space import atlas_space_context
 from langslice.job.exports.public_files import applied_deformation
 from langslice.job.folder.layout import section_dirname
+from langslice.runtime.files import write_json_atomic
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import Section

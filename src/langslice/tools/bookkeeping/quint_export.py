@@ -28,7 +28,7 @@ from langslice.core.exports.quint_images import (
 )
 from langslice.core.maps.section_maps import placed_sections, residual_markers, section_frame
 from langslice.core.sections.images import PREPROCESSED, image_plane
-from langslice.core.shared_files import write_json_atomic
+from langslice.runtime.files import write_json_atomic
 from langslice.tools.bookkeeping.applied import applied_warp
 
 if TYPE_CHECKING:

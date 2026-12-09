@@ -36,7 +36,6 @@ anything), and the waiting thread runs that work's landing itself.
 from __future__ import annotations
 
 import contextvars
-import json
 import logging
 import os
 import threading
@@ -45,14 +44,14 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from langslice.core.hardware import process_alive
 from langslice.core.pictures.drawn import collecting, note_for
 from langslice.job.folder.lock import FolderLock, LockYielded
 from langslice.job.pictures import ViewStore, view_number
 from langslice.job.steps.undo import UndoStore
+from langslice.runtime.files import Records
+from langslice.runtime.processes import process_alive
 
 if TYPE_CHECKING:
     from PIL import Image
@@ -160,7 +159,7 @@ class BackgroundWork:
         *,
         acting: Callable[[str], AbstractContextManager[None]],
         workspace: Callable[[], Workspace | None],
-        records: Path | None = None,
+        records: Records | None = None,
     ) -> None:
         self._records = records
         self._folder_lock = lock
@@ -223,14 +222,10 @@ class BackgroundWork:
     def elsewhere(self) -> list[Work]:
         """The work other live processes are running on this job, oldest first
         (their records under ``logs/work/``)."""
-        if self._records is None or not self._records.is_dir():
+        if self._records is None:
             return []
         found: list[Work] = []
-        for path in self._records.glob("*.json"):
-            try:
-                held = json.loads(path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                continue
+        for held in self._records.all():
             pid = int(held.get("pid", 0))
             if pid == os.getpid() or held.get("status") != RUNNING or not process_alive(pid):
                 continue
@@ -427,7 +422,6 @@ class BackgroundWork:
         """Write *work*'s record for other processes; a failure is only logged."""
         if self._records is None:
             return
-        path = self._records / f"{work.pid}-{work.id}.json"
         held = {
             "id": work.id,
             "pid": work.pid,
@@ -438,10 +432,7 @@ class BackgroundWork:
             "finished": work.finished,
         }
         try:
-            self._records.mkdir(parents=True, exist_ok=True)
-            spare = path.with_suffix(".tmp")
-            spare.write_text(json.dumps(held), encoding="utf-8")
-            os.replace(spare, path)
+            self._records.write(f"{work.pid}-{work.id}", held)
         except OSError:
             logger.warning("Could not record background work %s", work.id, exc_info=True)
 

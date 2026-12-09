@@ -25,11 +25,11 @@ from hypothesis import strategies as st
 
 import langslice
 import langslice.job.job as job_module
-from langslice.core import hardware
-from langslice.core.hardware import GPU_SLOTS_VARIABLE
 from langslice.doors.library.handle import opened_behind
 from langslice.job.background import DONE, FAILED, Landed
 from langslice.job.folder.lock import FolderLock, JobBusy
+from langslice.runtime import gpu
+from langslice.runtime.gpu import GPU_SLOTS_VARIABLE
 from tests.synthetic_job import POSITIONS, synthetic_job
 
 SECTIONS = list(POSITIONS)
@@ -93,8 +93,8 @@ def gpu_queue_of(slots: int) -> Iterator[None]:
     """The GPU queue with *slots* slots, on lock files in a folder of its own."""
     with (
         tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root,
-        mock.patch.object(hardware, "GPU_LOCK", Path(root) / "gpu.lock"),
-        mock.patch.object(hardware, "GPU_SLOT_POLL_S", QUICK_POLL_S),
+        mock.patch.object(gpu, "GPU_LOCK", Path(root) / "gpu.lock"),
+        mock.patch.object(gpu, "GPU_SLOT_POLL_S", QUICK_POLL_S),
         mock.patch.dict("os.environ", {GPU_SLOTS_VARIABLE: str(slots)}),
     ):
         yield
@@ -120,7 +120,7 @@ def test_the_gpu_queue_holds_as_many_fits_as_it_has_slots(
 
     def fit(who: int) -> None:
         try:
-            with hardware.gpu_turn("cuda:0") as turn:
+            with gpu.gpu_turn("cuda:0") as turn:
                 assert turn.waited_s >= 0.0
                 crowd.enter(who)
                 leave[who].wait(WAIT_S)
@@ -135,7 +135,7 @@ def test_the_gpu_queue_holds_as_many_fits_as_it_has_slots(
         waiting = set(range(len(fails)))
         while waiting:
             assert crowd.settles_at(min(slots, len(waiting)))
-            with hardware.gpu_turn("cpu") as beside:
+            with gpu.gpu_turn("cpu") as beside:
                 assert beside.waited_s == 0.0
             goes = next(who for who in order if who in crowd.inside)
             leave[goes].set()
@@ -146,7 +146,7 @@ def test_the_gpu_queue_holds_as_many_fits_as_it_has_slots(
         together = threading.Barrier(slots)
 
         def fit_beside_the_others() -> None:
-            with hardware.gpu_turn("cuda"):
+            with gpu.gpu_turn("cuda"):
                 together.wait(WAIT_S)
 
         again = started([fit_beside_the_others] * slots)

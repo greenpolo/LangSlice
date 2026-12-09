@@ -38,12 +38,12 @@ from langslice.core.fits.engine_log import engine_output, failure_message
 from langslice.core.fits.flags import FitFlag
 from langslice.core.fits.inputs import InputsBlock
 from langslice.core.geometry.affine import IDENTITY_PARAMS
-from langslice.core.hardware import cpu_cores, map_sections
 from langslice.core.jsonable import JsonObject, to_jsonable
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.sections.damage import exclusions
 from langslice.core.stack.affine import FitRegions, StoredAffine, fit_images_read
 from langslice.core.stack.part import Written
+from langslice.runtime.machine import cpu_cores, map_sections
 from langslice.tools.changing import masks as ops_masks
 from langslice.tools.changing.images import check_image
 from langslice.tools.changing.transforms import (

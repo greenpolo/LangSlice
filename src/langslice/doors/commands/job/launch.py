@@ -31,10 +31,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from langslice.core.hardware import gpu_slots, machine_words
 from langslice.doors.commands.job import environment
 from langslice.doors.library.reference import write_library
 from langslice.job.folder.layout import JobLayout
+from langslice.runtime.gpu import gpu_slots
+from langslice.runtime.machine import machine_words
 from langslice.tools.descriptions.door_text import (
     SCRIPTING,
 )
