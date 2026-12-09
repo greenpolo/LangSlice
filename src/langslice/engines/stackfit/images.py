@@ -28,7 +28,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from langslice.plugins.section import Section, SectionRaster
+from langslice.library.section import Section, SectionRaster
 
 
 @dataclass(frozen=True)

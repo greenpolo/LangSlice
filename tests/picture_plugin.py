@@ -1,5 +1,5 @@
 """A plugin tool that saves a picture at once and returns it with another:
-what ``tests/test_pictures.py`` runs through the tool door."""
+what ``tests/library/test_pictures.py`` runs through the tool door."""
 
 from __future__ import annotations
 

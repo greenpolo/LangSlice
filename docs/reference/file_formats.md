@@ -535,7 +535,7 @@ Written only on request, by the window's **Export ‣ ABBA project** (or
 **ABBA project, linear only**, without warps) or the library's `job.export_abba(warps=, landmarks=)` (`tools/bookkeeping/abba_export.py`): an ABBA 0.25
 state file, which ABBA's File ‣ Load State opens on its Allen Brain Adult
 Mouse Brain CCF 2017 (v3p1) atlas, started coronal (x RL, y SI, z AP). It is
-a zip of the three files ABBA's own save writes (`core/exports/abba_project.py`):
+a zip of the three files ABBA's own save writes (`job/exports/abba_project.py`):
 
 | File | Holds |
 |---|---|
@@ -545,13 +545,13 @@ a zip of the three files ABBA's own save writes (`core/exports/abba_project.py`)
 
 The frame. ABBA's world is `A(rx, ry) (atlas_mm - (5.69, 4.0, 0)) + (0, 0,
 0.985)`, `atlas_mm` the atlas point in (ML, DV, AP) millimetres (BrainGlobe
-`asr` reversed) and `A` ABBA's reslicing (`core/maps/abba_world.py`); every
+`asr` reversed) and `A` ABBA's reslicing (`job/exports/abba_world.py`); every
 section, cut at the stack's angles, lies in one world plane, its location. A
 file pixel `(x, y)` is first ABBA's centred source point `((x - (W - 1)/2)
 v, (y - (H - 1)/2) v)`, then the affine registration takes it to world `x,
 y`, exactly LangSlice's linear map. The warp registration is a thin-plate
 spline through at most `landmarks` pairs (16 to 1089, 1089 by default) placed where it errs most
-(`core/maps/abba.py`), stored as ABBA
+(`job/exports/abba.py`), stored as ABBA
 stores BigWarp's: `srcPts` the atlas side (where the deformation takes each
 point), `tgtPts` the section side (the point as the affine step placed it).
 

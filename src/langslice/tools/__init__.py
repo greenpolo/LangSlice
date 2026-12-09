@@ -12,7 +12,7 @@ doors (the agent tools, MCP, the CLI), which call these and add them. A refusal
 is the core's :class:`~langslice.core.refusal.Refused`, carrying its code (a
 :class:`~langslice.core.refusal.RefusalCode`) and the plain facts behind it.
 
-The layer rule (``tests/test_import_layers.py``): this package imports the
+The layer rule (``tests/repo/test_import_layers.py``): this package imports the
 core and the job layer only, never a door, a host or a provider, and never an
 agent framework or model client (``google.*``, ``litellm``, ``openai``).
 

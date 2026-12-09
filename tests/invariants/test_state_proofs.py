@@ -30,7 +30,7 @@ TOLD_APART = ("made", "written_at", "created_at", "updated_at", "langslice")
 @contextmanager
 def synthetic_job() -> Iterator[Any]:
     """A job on three synthetic sections in a folder of its own."""
-    import langslice.doors.jobs as jobs
+    import langslice.toolbox.jobs as jobs
     from tests.deformable_synthetic import SyntheticAtlas
 
     atlas = SyntheticAtlas()

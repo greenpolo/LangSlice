@@ -1,6 +1,6 @@
 """Copy the canonical skills into each connector's ``skills`` folder.
 
-``src/langslice/skills/`` is the one source. Claude Code, Codex and
+``skills/`` is the one source. Claude Code, Codex and
 Antigravity install their plugin straight from a folder of the Git
 repository, so each connector's copy of the shared skills stays committed;
 this script writes it. ``--check`` writes nothing and exits 1 when a
@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-SOURCE = ROOT / "src" / "langslice" / "skills"
+SOURCE = ROOT / "skills"
 CONNECTORS = ("claude-code", "antigravity", "codex")
 
 

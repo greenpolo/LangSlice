@@ -153,7 +153,7 @@ def submit_tool(
         interval_breaks=as_list(interval_breaks),
         workspace=run.workspace,
     )
-    run.box.submission.update(
+    run.submission.update(
         {
             "summary": done.summary,
             "notes": done.notes,

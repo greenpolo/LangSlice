@@ -30,7 +30,7 @@ from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.fits.deformable.geometry import Placement
 from langslice.core.pictures.atlas_plane import atlas_section, brain_mask, template_picture
 from langslice.core.space import PLANES, Plane
-from langslice.doors.library.handle import opened_behind
+from langslice.handle.job import opened_behind
 from tests.deformable_synthetic import SyntheticAtlas
 from tests.synthetic_job import POSITIONS, synthetic_job
 

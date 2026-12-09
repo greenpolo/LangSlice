@@ -9,7 +9,7 @@ from langslice.core.plain import plain_numbers
 from langslice.engines._shared.candidates import (
     sections_of,
 )
-from langslice.plugins.proposals import Failed, Proposals
+from langslice.library.proposals import Failed, Proposals
 
 
 @plain_numbers

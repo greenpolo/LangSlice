@@ -28,8 +28,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from langslice.core.maps.abba import MAX_POINTS
 from langslice.core.refusal import RefusalCode, Refused
+from langslice.job.exports.abba import MAX_POINTS
 from langslice.tools.bookkeeping.abba_export import AbbaExported, export_abba
 from langslice.tools.bookkeeping.dmc_export import export_dmc_brainmap
 from langslice.tools.bookkeeping.exports import export_stack

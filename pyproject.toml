@@ -68,7 +68,7 @@ dependencies = [
     "filelock>=3.12",
     # HDF5 reading.
     "h5py>=3.11",
-    # The MCP server (langslice.doors.mcp).
+    # The MCP server (langslice.mcp).
     "mcp>=1.24,<2",
     # The engines run in LangSlice's process (langslice.engines). DeepSlice
     # 1.2.8's inference is vendored (MIT) and needs only CPU TensorFlow and
@@ -80,7 +80,7 @@ dependencies = [
     # SPOmiAlign's matcher, RoMa: the release SPOmiAlign (commit c7f8b7a)
     # vendors, its own code unchanged (langslice.engines._spomialign).
     "romatch==0.1.2",
-    # The LangSlice window as a desktop app of its own (hosts/gui/app.py):
+    # The LangSlice window as a desktop app of its own (gui/app.py):
     # pywebview shows the page in the system's web view.
     "pywebview>=6.1",
     # Claude agent models via an Anthropic API key (``anthropic-api/<model>``,
@@ -105,7 +105,7 @@ dev = [
     # Pinned: a new version can report differently.
     "basedpyright==1.39.10",
     "numpydoc>=1.6",
-    # The layer contracts below (tests/test_import_layers.py runs them).
+    # The layer contracts below (tests/repo/test_import_layers.py runs them).
     "import-linter>=2.1",
     "jsonschema>=4.18",
     # The docs build (docs/conf.py, `sphinx-build -W docs <out>`).
@@ -129,13 +129,13 @@ include = ["langslice*"]
 [tool.setuptools.package-data]
 langslice = [
     "core/atlas/*.json", "core/atlas/partitions/NOTICE", "core/atlas/partitions/*/*.tsv",
-    "hosts/gui/static/*",
-    "engines/_deepslice/LICENSE", "skills/*/SKILL.md", "skills/*/examples/*",
+    "gui/static/*",
+    "engines/_deepslice/LICENSE",
     "_vendor/emlddmm/LICENSE", "_vendor/emlddmm/NOTICE", "_vendor/stalign/LICENSE",
 ]
 
 # The layered core's dependency rule (docs/developers/architecture.md): each
-# layer imports only the layers below it. tests/test_import_layers.py runs
+# layer imports only the layers below it. tests/repo/test_import_layers.py runs
 # `lint-imports`. Imports under `if TYPE_CHECKING:` are left out: a type
 # named in an annotation is not a dependency at run time. No contract has
 # `ignore_imports`: a violation is fixed by moving code, never listed.
@@ -146,29 +146,40 @@ include_external_packages = true
 
 [[tool.importlinter.contracts]]
 id = "layers"
-name = "Layers: hosts > doors > engines > plugins > tools > job > core > runtime"
+name = "Layers: cli > mcp | agent | gui | handle > toolbox > engines > library > tools > job > core > runtime"
 type = "layers"
 containers = ["langslice"]
-layers = ["hosts", "doors", "engines", "plugins", "tools", "job", "core", "runtime"]
+layers = [
+    "cli",
+    "mcp | agent | gui | handle",
+    "toolbox",
+    "engines",
+    "library",
+    "tools",
+    "job",
+    "core",
+    "runtime",
+]
 
 [[tool.importlinter.contracts]]
-id = "no-models-below-doors"
-name = "core, job, tools, plugins and engines import no provider, agent framework or model client"
+id = "no-models-below-the-doors"
+name = "engines, library, tools, job, core and runtime import no provider, agent framework or model client"
 type = "forbidden"
 source_modules = [
     "langslice.runtime", "langslice.core", "langslice.job", "langslice.tools",
-    "langslice.plugins", "langslice.engines",
+    "langslice.library", "langslice.engines",
 ]
 forbidden_modules = ["langslice.providers", "google", "litellm", "openai", "mcp"]
 
 [[tool.importlinter.contracts]]
 id = "providers-import-core-only"
-name = "providers import no job, tool, door, host or engine"
+name = "providers import nothing of a job, a tool, the library, an engine or a door"
 type = "forbidden"
 source_modules = ["langslice.providers"]
 forbidden_modules = [
-    "langslice.job", "langslice.tools", "langslice.plugins", "langslice.engines",
-    "langslice.doors", "langslice.hosts",
+    "langslice.job", "langslice.tools", "langslice.library", "langslice.engines",
+    "langslice.toolbox", "langslice.handle", "langslice.mcp", "langslice.agent",
+    "langslice.gui", "langslice.cli",
 ]
 
 [tool.pytest.ini_options]
@@ -187,9 +198,7 @@ extend-exclude = ["src/langslice/_vendor"]
 select = ["E", "F", "I", "B", "UP", "BLE001", "ERA001", "SLF001", "T201", "PLW0603", "RUF100"]
 
 [tool.ruff.lint.per-file-ignores]
-"src/langslice/cli.py" = ["T201"]
-"src/langslice/doors/commands/job/*.py" = ["T201"]
-"src/langslice/doors/commands/*.py" = ["T201"]
+"src/langslice/cli/**/*.py" = ["T201"]
 
 [tool.ruff.lint.flake8-import-conventions.extend-aliases]
 "numpy.typing" = "npt"

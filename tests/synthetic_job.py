@@ -41,7 +41,7 @@ def synthetic_job(stand_in: Any = None, **kwargs: Any) -> Iterator[Any]:
     synthetic atlas or on *stand_in*, the atlas object the job's atlas name
     opens."""
     import langslice
-    import langslice.doors.jobs as jobs
+    import langslice.toolbox.jobs as jobs
 
     held = SyntheticAtlas() if stand_in is None else stand_in
     make_context = jobs.context

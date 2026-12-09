@@ -6,7 +6,7 @@ which converts ADK requests to the Messages API. Four things it adds:
 - **The key**: ``ANTHROPIC_API_KEY`` when set, else the file
   ``~/.langslice/anthropic_api_key`` (beside the openai-oauth login files).
 - **Reasoning effort**: LangSlice sets ``reasoning_effort`` on a resolved model
-  (``doors.agent.session._with_reasoning``); here it becomes Claude's
+  (``langslice.agent.session._with_reasoning``); here it becomes Claude's
   ``output_config.effort`` with adaptive thinking, the API's way to set effort.
 - **Readable reasoning**: adaptive thinking asks for ``display: "summarized"``.
   On Opus 4.7 and later the API default is ``"omitted"`` (empty thinking text,

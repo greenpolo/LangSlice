@@ -34,7 +34,7 @@ from langslice.engines._shared.candidates import (
 from langslice.engines._shared.inputs import estimated_block, inputs_block, resolved_atlas_image
 from langslice.engines._shared.regions import region_entries
 from langslice.engines._shared.stain import prepare_fit
-from langslice.plugins.proposal import digest_now, map_proposal
+from langslice.library.proposal import digest_now, map_proposal
 from langslice.tools.changing import masks as ops_masks
 from langslice.tools.changing.images import check_image
 from langslice.tools.refusal import named_section
@@ -42,9 +42,9 @@ from langslice.tools.refusal import named_section
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
-    from langslice.plugins.proposal import Proposal
-    from langslice.plugins.proposals import Proposals
-    from langslice.plugins.section import Section
+    from langslice.library.proposal import Proposal
+    from langslice.library.proposals import Proposals
+    from langslice.library.section import Section
 
 
 def default_settings(workspace: Workspace) -> FitSettings:

@@ -2,7 +2,7 @@
 
 The style is small on purpose. ruff formats and lints at 100 columns,
 basedpyright checks types in standard mode, import-linter holds the layer
-order, and `tests/test_no_comments_or_waivers.py` holds the one rule of
+order, and `tests/repo/test_no_comments_or_waivers.py` holds the one rule of
 our own. None has a baseline: a finding is fixed in the code.
 
 ## No comments, no waivers

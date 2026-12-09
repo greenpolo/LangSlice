@@ -1,7 +1,7 @@
 """LangSlice's registration engines, one package each, and the calls a script makes.
 
 A script calls an engine on sections and gets
-:class:`~langslice.plugins.proposals.Proposals` back, nothing written
+:class:`~langslice.library.proposals.Proposals` back, nothing written
 (``job.write`` writes what it keeps; a candidate that failed is in
 ``.failed`` with the refusal that says why):
 

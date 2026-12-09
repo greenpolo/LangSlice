@@ -1,8 +1,8 @@
 """What every tool body of one run shares: the job, the workspace, the run's settings.
 
 Every tool body works over one :class:`Run`: the job and the workspace
-they work on, the toolbox, the run's picture size, and the
-small helpers every body words its reply with (the status rows a write
+they work on, the largest picture the run's model takes, the submission
+the run answered with, and the small helpers every body words its reply with (the status rows a write
 changed, a section list resolved). A run sits behind one door (the way in:
 the built-in agent, MCP, the agent CLI, the library).
 """
@@ -23,7 +23,6 @@ from langslice.tools.looking.status import stack_status
 
 if TYPE_CHECKING:
     from langslice.tools.looking.look import Looked
-    from langslice.tools.pipeline import ToolBox
 
 
 @dataclass
@@ -33,7 +32,8 @@ class Run:
     job: Job
     workspace: Workspace
     spec: JobSpec
-    box: ToolBox
+    max_view_edge: int
+    submission: dict[str, Any]
     level: str
 
     @property

@@ -14,7 +14,7 @@ The registration skills (`registration-playbook`, `placement`,
 register, with example pictures it opens with `view_file`. The agent lists
 `skills/registration-playbook` in their frontmatter `skills`. The skills' one
 source is `src/langslice/skills/`; each connector carries a copy, written by `packaging/build_connector_skills.py` and checked by
-`tests/test_connector_skills.py`.
+`tests/repo/test_connector_skills.py`.
 
 ## Install
 

@@ -13,7 +13,7 @@ doors) writes, from the stack as it stands:
 - ``exports/quicknii.json`` (every placed section's linear anchoring, made
   perpendicular) and ``exports/visualign.json`` (the same, with VisuAlign
   markers of each applied deformation and of the shear the perpendicular
-  anchoring drops) (:func:`langslice.core.exports.quint.job_export`);
+  anchoring drops) (:func:`langslice.job.exports.quint.job_export`);
 - ``registration.json`` again, so it lists the files just written;
 - ``exports/plugins/<tool>/``: a copy of the layers tool plugins left on the
   sections, with a manifest each (:func:`langslice.job.plugin_store.export_layers`),

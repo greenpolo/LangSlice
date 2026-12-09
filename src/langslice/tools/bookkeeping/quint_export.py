@@ -4,9 +4,9 @@
 placed section's linear anchoring, made perpendicular), ``visualign.json``
 (the same, with VisuAlign markers of each applied deformation and of the
 shear the perpendicular anchoring drops) and the section images they name,
-one PNG per section (:mod:`langslice.core.exports.quint_images`), from the
+one PNG per section (:mod:`langslice.job.exports.quint_images`), from the
 stack as it stands. The documents are built by
-:func:`langslice.core.exports.quint.job_export`.
+:func:`langslice.job.exports.quint.job_export`.
 """
 
 from __future__ import annotations
@@ -17,8 +17,10 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.exports.quint import job_export
-from langslice.core.exports.quint_images import (
+from langslice.core.maps.section_maps import placed_sections, residual_markers, section_frame
+from langslice.core.sections.images import PREPROCESSED, image_plane
+from langslice.job.exports.quint import job_export
+from langslice.job.exports.quint_images import (
     QUICKNII_FILE,
     VISUALIGN_FILE,
     copy_filename,
@@ -26,8 +28,6 @@ from langslice.core.exports.quint_images import (
     section_numbers,
     write_copies,
 )
-from langslice.core.maps.section_maps import placed_sections, residual_markers, section_frame
-from langslice.core.sections.images import PREPROCESSED, image_plane
 from langslice.runtime.files import write_json_atomic
 from langslice.tools.bookkeeping.applied import applied_warp
 

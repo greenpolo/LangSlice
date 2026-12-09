@@ -6,7 +6,7 @@ deformation, numbered per section). :func:`listing` gives a section's list
 (numbering the registration it holds now when it never was, which writes no
 state), each row naming its transform, the method and settings of its
 deformation and the pictures the write that left it saved: what
-``section.history`` reads (:mod:`langslice.plugins.history`). :func:`restore`
+``section.history`` reads (:mod:`langslice.library.history`). :func:`restore`
 puts one registration of each section named back, as ONE undo step, the other
 sections untouched: what ``job.write`` does with a history entry. A section is
 refused, as its own row, when it would change a property the job froze

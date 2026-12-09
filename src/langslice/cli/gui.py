@@ -1,0 +1,55 @@
+"""``langslice gui``: the LangSlice window, the agent viewer and the prompt
+generator on job folders (:mod:`langslice.gui`)."""
+
+from __future__ import annotations
+
+import argparse
+from typing import cast
+
+from langslice.gui.window import TABS
+
+
+def add_gui_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
+    p = subparsers.add_parser(
+        "gui",
+        help="Open the LangSlice window: the agent viewer on job folders as their runs write them",
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter,
+    )
+    p.add_argument(
+        "folders",
+        nargs="*",
+        metavar="FOLDER",
+        help="Job folders (or image folders with a langslice/ job folder) to "
+        "show, besides the recently opened jobs",
+    )
+    p.add_argument(
+        "--port", type=int, default=0, help="Serve on this local port (0: any free port)"
+    )
+    p.add_argument(
+        "--no-window",
+        action="store_true",
+        help="Do not open a window; print the address and keep serving",
+    )
+    p.add_argument(
+        "--tab",
+        choices=TABS,
+        default="viewer",
+        help="The tab the window opens on; prompt opens the prompt "
+        "generator, filled in from the first FOLDER's job",
+    )
+
+
+def run_gui(args: argparse.Namespace) -> None:
+    from pathlib import Path
+
+    from langslice.gui import serve
+    from langslice.job.folder.layout import JOB_DIRNAME, JOB_FILE
+
+    folders = []
+    for given in args.folders:
+        folder = Path(given).expanduser().resolve()
+        if not (folder / JOB_FILE).exists() and (folder / JOB_DIRNAME / JOB_FILE).exists():
+            folder = folder / JOB_DIRNAME
+        folders.append(folder)
+    tab = cast("str", args.tab)
+    serve(folders, port=args.port, window=not args.no_window, tab=tab)

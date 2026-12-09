@@ -67,7 +67,7 @@ to register, with example pictures. The subagent preloads all five (`skills`
 in their frontmatter, injected in full when the subagent starts) and have no
 `Skill` tool, so no other skill reaches it (below); `Read` lets it open the
 example pictures. The skills' one source is `src/langslice/skills/`; each connector
-carries a copy, written by `packaging/build_connector_skills.py` and checked by `tests/test_connector_skills.py`.
+carries a copy, written by `packaging/build_connector_skills.py` and checked by `tests/repo/test_connector_skills.py`.
 
 It starts with `start_job(image_folder=<folder>)`, named in the launch
 message, which also holds LangSlice's job statement for the job (the one its
@@ -100,7 +100,7 @@ What a registration subagent sees of your own setup:
 - Skills: none but LangSlice's five. Claude Code offers every user, project
   and plugin skill through the `Skill` tool (frontmatter `skills` only
   preloads; it restricts nothing), so the agents leave `Skill` out and
-  preload all five instead. `tests/test_connector_agents.py` holds this.
+  preload all five instead. `tests/repo/test_connector_agents.py` holds this.
 - MCP servers and tools: only those in `tools`.
 - CLAUDE.md files: none (`omitClaudeMd`).
 - Output style: none; a subagent runs its own system prompt.
