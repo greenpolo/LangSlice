@@ -29,6 +29,7 @@ from PIL import Image
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.atlas.sampling import ANNOTATION
+from langslice.core.geometry.frames import ATLAS_FRAMES, Frame
 from langslice.core.pictures.sizes import PICTURE_EDGES
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.stack.section import Section as SectionRecord
@@ -953,6 +954,153 @@ class Section:
             channel_refs={name: held[1] for name, held in extra.items()},
         )
 
+    def map_points(
+        self,
+        xy: Any,
+        *,
+        src: Frame | str | SectionRaster,
+        dst: Frame | str | SectionRaster,
+        proposal: Proposal | None = None,
+    ) -> np.ndarray:
+        """Points *xy* (``(..., 2)`` ``[x, y]`` pixels, or ``(..., 3)`` atlas
+        micrometres for ``atlas_um``) carried from frame *src* to frame *dst*:
+        the one route between every frame of
+        :class:`~langslice.core.geometry.frames.Frame` and any
+        :class:`SectionRaster`'s own pixels.
+
+        Between a section frame and the atlas the points go through the
+        section's current registration, its deformation included, or through
+        *proposal* when given (at its candidate plane, if it has one). From
+        the atlas back to the section a proposal that holds a deformation is
+        refused (``PRECONDITION``): its inverse is not worked out; the
+        section's own registration is inverted, deformation and all. Points
+        off the atlas volume come back NaN in ``atlas_um``."""
+        source, target = _frame_ref(src), _frame_ref(dst)
+        points = np.asarray(xy, dtype=np.float64)
+        width = 3 if source == Frame.ATLAS_UM else 2
+        if points.shape[-1:] != (width,):
+            raise Refused(
+                RefusalCode.BAD_ARGUMENT,
+                f"xy in {_frame_name(source)} is (..., {width}); got shape {points.shape}",
+            )
+        shape = points.shape[:-1]
+        flat = points.reshape(-1, width)
+        if source == target and not isinstance(source, SectionRaster):
+            return flat.reshape(*shape, width).copy()
+        if not _is_atlas(source):
+            fit = _apply(self._to_fit(source), flat)
+            if not _is_atlas(target):
+                out = _apply(np.linalg.inv(self._to_fit(target)), fit)
+                return out.reshape(*shape, 2)
+            native = self._fit_to_native(fit, proposal)
+            if target == Frame.NATIVE:
+                return native.reshape(*shape, 2)
+            return self._native_to_um(native, proposal).reshape(*shape, 3)
+        native = flat if source == Frame.NATIVE else self._um_to_native(flat, proposal)
+        if target == Frame.NATIVE:
+            return native.reshape(*shape, 2)
+        if target == Frame.ATLAS_UM:
+            return self._native_to_um(native, proposal).reshape(*shape, 3)
+        fit = self._native_to_fit(native, proposal)
+        return _apply(np.linalg.inv(self._to_fit(target)), fit).reshape(*shape, 2)
+
+    def _grid_size(self, frame: Frame) -> tuple[int, int]:
+        from langslice.core.maps.section_maps import render_sizes
+
+        record = self._record()
+        workspace = self._at.run.workspace
+        if frame == Frame.FILE:
+            return render_sizes(workspace, record.id).file_size
+        width, height = workspace.working_source(record.id)[0].size
+        if frame == Frame.ORIENTED and int(record.rotation_deg) % 180:
+            return int(height), int(width)
+        return int(width), int(height)
+
+    def _to_fit(self, frame: Frame | SectionRaster) -> np.ndarray:
+        """3x3 from *frame*'s pixel centres to the fit grid's."""
+        if isinstance(frame, SectionRaster):
+            return frame.to_fit
+        record = self._record()
+        fit_size = self._at.grids.of(record).image.size
+        if frame == Frame.FIT:
+            return np.eye(3)
+        width, height = self._grid_size(frame)
+        held = SectionRaster(
+            id=record.id,
+            array=np.empty((height, width), dtype=np.uint8),
+            file_size=self._grid_size(Frame.FILE),
+            fit_size=(int(fit_size[0]), int(fit_size[1])),
+            rotation_deg=int(record.rotation_deg),
+            flip=bool(record.flip),
+            oriented=frame == Frame.ORIENTED,
+        )
+        return held.to_fit
+
+    def _planes_of(self, proposal: Proposal | None) -> AtlasPlanes:
+        if proposal is None or (proposal.plane_mm is None and proposal.at_angles is None):
+            return self.plane
+        record = self._record()
+        position = record.position_mm if proposal.plane_mm is None else proposal.plane_mm
+        pitch, yaw = (
+            (record.pitch_deg, record.yaw_deg) if proposal.at_angles is None else proposal.at_angles
+        )
+        return AtlasPlanes.at(
+            self._at.run.workspace.atlas, self._at.run.state.plane, position, pitch, yaw
+        )
+
+    def _fit_to_native(self, fit: np.ndarray, proposal: Proposal | None) -> np.ndarray:
+        if proposal is not None:
+            if proposal.stored.warp is None:
+                return _apply(np.vstack([proposal.matrix, [0.0, 0.0, 1.0]]), fit)
+            return _bilinear_extended(proposal.map, fit[:, 0], fit[:, 1])
+        if self._record().deformation is None:
+            return _apply(self._linear_to_native(), fit)
+        return _bilinear_extended(self.frame().native_xy(), fit[:, 0], fit[:, 1])
+
+    def _linear_to_native(self) -> np.ndarray:
+        """3x3 fit-grid pixels to native atlas pixels under the section's
+        written transform (the identity placement when it has none)."""
+        from langslice.core.geometry.affine import IDENTITY_PARAMS
+        from langslice.plugins.proposal import placement_matrix
+
+        record = self._record()
+        held = record.transform
+        params = list(IDENTITY_PARAMS) if held is None else [float(v) for v in held.params]
+        return np.vstack([placement_matrix(self._at, record, params), [0.0, 0.0, 1.0]])
+
+    def _native_to_fit(self, native: np.ndarray, proposal: Proposal | None) -> np.ndarray:
+        if proposal is not None:
+            if proposal.stored.warp is not None:
+                raise Refused(
+                    RefusalCode.PRECONDITION,
+                    "a proposal's deformation is not inverted: carry the points from the "
+                    "section to the atlas, or write the proposal and map with the section's own",
+                )
+            return _apply(np.linalg.inv(np.vstack([proposal.matrix, [0.0, 0.0, 1.0]])), native)
+        if self._record().deformation is None:
+            return _apply(np.linalg.inv(self._linear_to_native()), native)
+        return np.asarray(
+            self.from_atlas_um(self._native_to_um(native, None), grid="fit"), dtype=np.float64
+        )
+
+    def _native_to_um(self, native: np.ndarray, proposal: Proposal | None) -> np.ndarray:
+        planes = self._planes_of(proposal)
+        to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)
+        to_index = np.asarray(planes.pixel_to_index(), dtype=np.float64).reshape(3, 3)
+        um = native[:, :1] * to_um[:, 0] + native[:, 1:2] * to_um[:, 1] + to_um[:, 2]
+        index = native[:, :1] * to_index[:, 0] + native[:, 1:2] * to_index[:, 1] + to_index[:, 2]
+        shape = np.asarray(self._at.run.workspace.atlas.annotation.shape, dtype=np.float64)
+        outside = ((index < -0.5) | (index > shape - 0.5)).any(axis=1)
+        um[outside] = np.nan
+        return um
+
+    def _um_to_native(self, um: np.ndarray, proposal: Proposal | None) -> np.ndarray:
+        """Atlas micrometres projected onto the plane, as native pixels."""
+        planes = self._planes_of(proposal)
+        to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)
+        solved = np.linalg.lstsq(to_um[:, :2], (um - to_um[:, 2]).T, rcond=None)[0]
+        return np.asarray(solved.T, dtype=np.float64)
+
     def to_atlas_um(self, xy: Any, *, grid: str = "file") -> np.ndarray:
         """Section points *xy* (``(N, 2)`` ``[x, y]`` pixels: of the image file
         as stored with *grid* ``file``, the ``section_px`` of layers; of the
@@ -1380,3 +1528,30 @@ def _bilinear_extended(values: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.n
     top = values[row0, col0] * (1 - tx) + values[row0, col0 + 1] * tx
     bottom = values[row0 + 1, col0] * (1 - tx) + values[row0 + 1, col0 + 1] * tx
     return top * (1 - ty) + bottom * ty
+
+
+def _frame_ref(value: object) -> Frame | SectionRaster:
+    """*value* as a frame, or the raster it names; ``BAD_ARGUMENT`` otherwise."""
+    if isinstance(value, SectionRaster):
+        return value
+    try:
+        return Frame(str(value))
+    except ValueError:
+        names = ", ".join(frame.value for frame in Frame)
+        raise Refused(
+            RefusalCode.BAD_ARGUMENT, f"a frame is one of {names} or a SectionRaster; got {value!r}"
+        ) from None
+
+
+def _frame_name(frame: Frame | SectionRaster) -> str:
+    return "a raster's pixels" if isinstance(frame, SectionRaster) else frame.value
+
+
+def _is_atlas(frame: Frame | SectionRaster) -> bool:
+    return not isinstance(frame, SectionRaster) and frame in ATLAS_FRAMES
+
+
+def _apply(matrix: np.ndarray, xy: np.ndarray) -> np.ndarray:
+    """``(N, 2)`` points through a 3x3 map of ``[x, y, 1]``."""
+    held = np.asarray(matrix, dtype=np.float64)
+    return xy @ held[:2, :2].T + held[:2, 2]
