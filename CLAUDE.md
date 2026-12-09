@@ -32,9 +32,8 @@ and CI) with no exceptions: a violation is fixed by moving code.
 | `skills/` | the source of the connectors' generated skills (registration-playbook, placement, damage-and-masks, landmarks, choosing-engines) |
 | `_vendor/` | STalign and emlddmm as published; never edited |
 
-`connectors/` holds what is installed into someone else's program:
-`claude-desktop/` (MCP configuration) and the `claude-code/`, `antigravity/`
-and `codex/` plugins. `packaging/` and `environment.yml` hold the source
+`connectors/` holds what is installed into someone else's program: the
+`claude-code/`, `antigravity/` and `codex/` plugins. `packaging/` and `environment.yml` hold the source
 installation.
 
 ## Rules that hold in the code

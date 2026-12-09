@@ -24,6 +24,11 @@ OPENING_PAGES = (
     "show_stack(page={pages}) before any write. "
 )
 OPENING_PAGE = "Opening pictures: read show_stack(page=1) before any write. "
+MCP_SERVED = (
+    "Your MCP tools are {served}. Every other tool named here is a method of the "
+    "job in your scripts (`job.TOOL(...)`, with the same arguments; "
+    "TOOLS.md in the job folder describes each)."
+)
 SCRIPTS = "Scripts:"
 SCRIPT_PYTHON = (
     "- You also have a shell and file tools, and you are not limited to "
@@ -163,13 +168,16 @@ def read_notes(layout: JobLayout) -> str:
     return str(record.get(NOTES_KEY) or "")
 
 
-def opening_for_mcp(pages: int) -> list[str]:
-    """Return the MCP door's opening paragraph: the ``show_stack`` pages.
+def opening_for_mcp(pages: int, served: Collection[str]) -> list[str]:
+    """Return the MCP door's opening paragraph: the ``show_stack`` pages, then
+    which tools are MCP tools and where the others are.
 
     Parameters
     ----------
     pages
         How many ``show_stack`` pages the opening has.
+    served
+        The job's tools the MCP door serves, in order.
 
     Returns
     -------
@@ -177,7 +185,9 @@ def opening_for_mcp(pages: int) -> list[str]:
         The paragraph, as statement lines.
     """
     first = OPENING_PAGE if pages == 1 else OPENING_PAGES.format(pages=pages)
-    return [first.rstrip()]
+    names = ["start_job", "show_stack", *served]
+    listed = f"{', '.join(names[:-1])} and {names[-1]}"
+    return [first.rstrip(), MCP_SERVED.format(served=listed)]
 
 
 def review_lines(layout: JobLayout, state: Stack, switched_off: Collection[str]) -> list[str]:

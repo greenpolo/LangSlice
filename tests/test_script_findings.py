@@ -103,8 +103,8 @@ def test_every_object_a_script_gets_back_documents_its_fields() -> None:
 
 
 def test_one_opening_page_is_not_a_range() -> None:
-    assert "through" not in " ".join(opening_for_mcp(1))
-    assert "page=3" in " ".join(opening_for_mcp(3))
+    assert "through" not in " ".join(opening_for_mcp(1, ()))
+    assert "page=3" in " ".join(opening_for_mcp(3, ()))
 
 
 def identity_map(frame: object) -> np.ndarray:

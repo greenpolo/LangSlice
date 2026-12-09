@@ -12,6 +12,41 @@ share what earlier runs learned. Use your own judgement wherever the brain in
 front of you calls for something else. The example pictures named here open
 with your file-reading tool.
 
+## Scripts do the work, MCP tools do the looking
+
+Your MCP tools are the ones you look with (`look`, `zoom`, `set_landmarks`,
+`status`) and `submit`. Everything else is in Python scripts on the
+LangSlice library, where every tool is a method of the job and the engines run
+over many sections and candidate planes at once:
+
+```python
+import langslice
+from langslice import engines
+
+job = langslice.open_job(r"FOLDER")
+sections = job.sections
+made = engines.elastix(sections, at=job.atlas.planes([2.1, 2.2, 2.3]))
+shown = job.pictures.show(made.pictures())
+best = made.best_per_section(lambda p: -abs(p.at_position_mm - 2.2))
+planes = [job.section(p.id).placed_at(p.at_position_mm) for p in best]
+job.write([*planes, *best])
+```
+
+- `langslice.engines` (`elastix`, `fireants`, `spomialign`, `stalign`,
+  `emlddmm`, `deepslice`) returns `Proposals`: candidate registrations,
+  nothing written. `made.failed` holds each one that gave none with its
+  refusal, so one bad section never loses the rest.
+- A proposal is a draft. Draw it (`proposal.picture()`, `made.pictures()`),
+  open the picture with your file tool or `look` at the section, and write
+  only the ones you judged right with `job.write([...])`, one undo step.
+  A proposal at a candidate plane writes its transform, not the plane:
+  `section.placed_at(mm)` proposes the position. `section.fit(mask=...)` takes
+  a `SectionMask` painted where tissue is missing (`damage-and-masks`).
+- `job.pictures.show(...)` saves pictures; open each `.path` with your file
+  tool. A score ranks candidates to look at; the picture decides.
+- Fits share the machine's engine service: a long script runs as a background
+  command, and many candidates in one call cost less than many calls.
+
 ## The usual order of the stages
 
 1. **Place.** Each section's position along the slicing axis, the stack's
