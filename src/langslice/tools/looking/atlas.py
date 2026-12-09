@@ -34,7 +34,6 @@ from langslice.core.pictures.captions import (
     caption,
     view_angles_label,
 )
-from langslice.core.pictures.drawn import collecting, note
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.options import default_options
 from langslice.core.pictures.panels import (
@@ -452,9 +451,6 @@ def _region_picture(
         "shown": [int(picture.size[0]), int(picture.size[1])],
         "um_per_px": round(um, 4),
     }
-    note(
-        image, mode="atlas", recipe=recipe, caption=text, extra={"position_mm": float(position_mm)}
-    )
     return looks.LookPicture(
         image=image,
         caption=text,
@@ -463,6 +459,7 @@ def _region_picture(
         mode="atlas",
         um_per_px=um,
         extra={"position_mm": float(position_mm)},
+        noted={"position_mm": float(position_mm)},
     )
 
 
@@ -585,12 +582,11 @@ def draw_regions(
     used = [min(max(v, low), high) for v in asked]
     angles = angles if angles is not None else state.view_angles
     edge = picture_edge(workspace)
-    with collecting() as notes:
-        drawn = [_region_picture(workspace, state, resolved, mm, edge, angles) for mm in used]
+    drawn = [_region_picture(workspace, state, resolved, mm, edge, angles) for mm in used]
     shown, rest = split_shown(job, drawn)
     names = list(resolved.names)
     entries = save_pictures(
-        job, workspace, "grep_atlas_view", shown, notes, {"regions": names, "positions_mm": asked}
+        job, workspace, "grep_atlas_view", shown, {"regions": names, "positions_mm": asked}
     )
     options = replace(
         default_options("template", atlas_channels=("template", "borders")), regions=resolved

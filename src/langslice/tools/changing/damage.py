@@ -15,14 +15,12 @@ marked regions.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, cast
-
-from PIL import Image
 
 from langslice.core.atlas.regions import has_sides
 from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.pictures import drawn as pictures_drawn
+from langslice.core.pictures.drawn import Drawn
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.options import default_options
 from langslice.core.pictures.sizes import picture_edge
@@ -53,7 +51,7 @@ class DamageRegions:
     damaged: bool = False
     by_user: bool = False
     written: bool = False
-    pictures: list[Image.Image] = field(default_factory=list)
+    pictures: list[Drawn] = field(default_factory=list)
     render_failed: dict[str, str] | None = None
 
     @property
@@ -143,7 +141,7 @@ def mark_damage(
             "by_user": by_user,
             "written": written,
         }
-    drawn: list[Image.Image] = []
+    drawn: list[Drawn] = []
     failed: dict[str, str] | None = None
     if options is not None and record.damaged_regions:
         try:
@@ -216,7 +214,8 @@ def mark_damage_tool(run: Run, section: str, regions: list[str], note: str) -> d
             + " shaded on the section under its current registration (left) "
             "and on the atlas (right)"
         )
-        for picture in done.pictures:
-            pictures_drawn.annotate(picture, caption=caption)
-        result[TOOL_MEDIA_PARTS_KEY] = list(done.pictures)
+        result[TOOL_MEDIA_PARTS_KEY] = [
+            Drawn(picture.image, replace(picture.note, caption=caption))
+            for picture in done.pictures
+        ]
     return result

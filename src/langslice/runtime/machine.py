@@ -131,8 +131,8 @@ def section_workers(tasks: int, threads_each: int) -> int:
 def map_sections(step: Callable[[_T], _R], items: Sequence[_T], threads_each: int) -> list[_R]:
     """Run *step* on each item, :func:`section_workers` at once, on threads.
 
-    Each step runs in a copy of the caller's context, so what the call
-    collects in context variables (the pictures a tool drew) sees every
+    Each step runs in a copy of the caller's context, so what the call holds
+    in context variables (the picture size it asked for) holds for every
     section. The first exception any step raised is raised once every step
     has finished (no step is left running behind the caller).
 

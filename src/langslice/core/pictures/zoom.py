@@ -29,7 +29,7 @@ from __future__ import annotations
 import copy
 import io
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -40,7 +40,7 @@ from langslice.core.geometry.pixel_frames import source_frame
 from langslice.core.jsonable import Json
 from langslice.core.pictures import look as looks
 from langslice.core.pictures.captions import caption
-from langslice.core.pictures.drawn import annotate, note
+from langslice.core.pictures.drawn import PictureNote
 from langslice.core.pictures.grid import draw_grid
 from langslice.core.pictures.sizes import picture_edge
 from langslice.core.refusal import RefusalCode, Refused
@@ -49,6 +49,8 @@ from langslice.core.workspace import Workspace
 
 if TYPE_CHECKING:
     from langslice.core.fits.deformation import RecordStore
+    from langslice.core.pictures.canvas import PanelFrame
+    from langslice.core.pictures.placement import CanvasFrame
 
 CROP_RENDERER = "crop"
 MAX_CROP_ENLARGE = 4.0
@@ -68,6 +70,25 @@ class Zoomed:
     sections: tuple[str, ...] = ()
     mode: str | None = None
     um_per_px: float | None = None
+    frame: CanvasFrame | None = None
+    panel: PanelFrame | None = None
+    deformation: str | None = None
+    noted: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def note(self) -> PictureNote:
+        """What the zoom shows, as the job's picture store saves it: a
+        picture redrawn unchanged keeps the frame it was drawn in."""
+        return PictureNote(
+            sections=self.sections,
+            mode=self.mode,
+            frame=self.frame,
+            panel=self.panel,
+            deformation=self.deformation,
+            extra=self.noted,
+            recipe=self.recipe,
+            caption=self.caption,
+        )
 
 
 def box_fractions(box: Sequence[float], shown: Sequence[float]) -> tuple[float, ...]:
@@ -193,8 +214,8 @@ def redraw(
     picture's own). Otherwise *picture* (the saved picture: image, bytes or
     path; for a ``crop`` recipe, the picture it was cropped from) is cropped
     and enlarged towards *long_edge* (None: the run's picture size,
-    :func:`langslice.core.pictures.sizes.picture_edge`). Notes the zoom with
-    its recipe and caption (:func:`langslice.core.pictures.drawn.note`).
+    :func:`langslice.core.pictures.sizes.picture_edge`). The zoom carries its
+    recipe and caption (:attr:`Zoomed.note`).
 
     *region* replaces *box* for an overlay: one atlas region, its entire
     bounds with a small margin and only its border. It uses the saved
@@ -249,10 +270,7 @@ def redraw(
         out_recipe = {**kept, **drawn.recipe}
         if (frame := source_frame(out_recipe)) is not None:
             draw_grid(image, frame)
-        if image is drawn.image:
-            annotate(image, recipe=out_recipe, caption=text)
-        else:
-            note(image, sections=drawn.sections, mode=drawn.mode, recipe=out_recipe, caption=text)
+        kept = drawn.note if image is drawn.image else PictureNote()
         return Zoomed(
             image=image,
             caption=text,
@@ -262,6 +280,10 @@ def redraw(
             sections=drawn.sections,
             mode=drawn.mode,
             um_per_px=drawn.um_per_px,
+            frame=kept.frame,
+            panel=kept.panel,
+            deformation=kept.deformation,
+            noted=kept.extra,
         )
     if source is None:
         raise Refused(
@@ -356,7 +378,6 @@ def _crop(
     out_recipe["endpoint_panels"] = panels
     if (frame := source_frame(out_recipe)) is not None:
         draw_grid(image, frame)
-    note(image, mode="zoom", recipe=out_recipe, caption=label)
     return Zoomed(
         image=image, caption=label, recipe=out_recipe, redrawn=False, stale=stale, mode="zoom"
     )

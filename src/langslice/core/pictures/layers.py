@@ -22,11 +22,9 @@ pixel is the largest layer by far); :func:`coordinate_map` computes it from
 the frame record on demand, exactly (the map is affine: a canvas pixel is a
 point on one atlas plane).
 
-Which pictures a tool call returned, and of what, is noted here while the call
-runs (:func:`collecting`, :func:`note`), so the job can save them
-(:class:`langslice.job.pictures.ViewStore`) without the doors changing what
-they send. Core code notes the pictures it draws; with no collection running a
-note is free.
+A placement picture comes with the frame and panel it was drawn in
+(:class:`~langslice.core.pictures.drawn.PictureNote`), which the job's picture
+store (:class:`langslice.job.pictures.ViewStore`) computes these layers from.
 """
 
 from __future__ import annotations
@@ -38,16 +36,15 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 import tifffile
 
-from langslice.core.atlas.sampling import ANNOTATION
-
-if TYPE_CHECKING:
-    from langslice.core.pictures.canvas import PanelFrame
-
 from langslice.core.fits.deformable.record import DeformableRecord
 from langslice.core.fits.deformable.render import resampled_record
 from langslice.core.jsonable import JsonObject
 from langslice.core.pictures.drawn import PictureNote
 from langslice.core.stack.json_reads import as_object, numbers_at, text_at
+
+if TYPE_CHECKING:
+    from langslice.core.pictures.canvas import PanelFrame
+
 
 FRAME_FORMAT_VERSION = 1
 CONVENTION = (
@@ -57,14 +54,6 @@ CONVENTION = (
     "resolution_um); the labels layer is the atlas annotation through the "
     "same map, nearest neighbour; section_to_picture maps the section "
     "render's pixel [row, col, 1] to the picture before any deformation."
-)
-WARP_CONVENTION = (
-    " For a deformable-fit picture, residual says how the deformation record "
-    "named by deformation was resized (grid_size) and cropped (box) to the "
-    "picture; its field, (drow, dcol) in picture pixels, maps pixel [row, col] "
-    "to the atlas point pixel_to_atlas_um @ [row + drow, col + dcol, 1] (no "
-    "residual: the linear placement alone); "
-    "langslice.core.pictures.layers.coordinate_map applies it."
 )
 
 
@@ -234,96 +223,6 @@ def picture_layers(atlas: Any, note: PictureNote) -> tuple[np.ndarray, np.ndarra
     if note.panel is None:
         raise ValueError("picture_layers needs a placement picture's panel")
     return labels_layer(note.panel), borders_layer(note.panel), frame_record(atlas, note)
-
-
-def warp_layers(
-    atlas: Any, note: PictureNote, picture_size: tuple[int, int]
-) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
-    """``(labels, borders, frame record)`` of a ``fit_deformable`` picture
-    (a :class:`WarpNote`), on the picture's own pixel grid.
-
-    The frame's ``pixel_to_atlas_um`` is the record's linear placement on
-    the picture; its ``residual`` (None when the picture shows the linear
-    placement alone) names how the record (the frame's ``deformation``) was
-    resized and cropped to the picture, so :func:`coordinate_map` draws the
-    residual again from the record: a pixel ``[r, c]`` shows atlas point
-    ``pixel_to_atlas_um @ [r + drow, c + dcol, 1]``. Labels are the
-    native atlas plane's ids under that map (nearest) at every content pixel,
-    as a placement picture's labels: no tissue rule cuts them (the drawn
-    lines stop at the tissue; the labels do not); borders the drawn lines'
-    coverage at full strength.
-    """
-    from langslice.core.fits.deformable.geometry import sample_native
-    from langslice.core.fits.deformable.render import drawn_border_coverage
-
-    warp = note.warp
-    if warp is None:
-        raise ValueError("warp_layers needs a deformable-fit picture's note")
-    record = warp.record
-    placement = record.placement
-    width, height = (int(v) for v in picture_size)
-    rows, cols = record.field_mm.shape[:2]
-    band = int(warp.band)
-    facts = atlas_facts(atlas)
-    swap = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
-    down = np.array([[1.0, 0.0, -band], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]])
-    picture_to_grid = swap @ down
-    grid_to_native = np.linalg.inv(np.asarray(placement.atlas_to_section, dtype=np.float64))
-    to_um = placement.on(atlas).pixel_to_um() @ grid_to_native @ picture_to_grid
-    yy, xx = np.indices((rows, cols), dtype=np.float64)
-    shift_x = shift_y = np.zeros((rows, cols))
-    if warp.warped:
-        shift_x = record.field_mm[..., 0].astype(np.float64) / record.mm_per_px
-        shift_y = record.field_mm[..., 1].astype(np.float64) / record.mm_per_px
-    gx, gy = xx + shift_x, yy + shift_y
-    native_x = grid_to_native[0, 0] * gx + grid_to_native[0, 1] * gy + grid_to_native[0, 2]
-    native_y = grid_to_native[1, 0] * gx + grid_to_native[1, 1] * gy + grid_to_native[1, 2]
-    native = warp.native if warp.native is not None else None
-    if native is None:
-        native = placement.on(atlas).sample(ANNOTATION)
-    ids = sample_native(np.asarray(native), np.stack([native_x, native_y], axis=-1))
-    labels = np.zeros((height, width), dtype=np.uint32)
-    labels[band : band + rows, :cols] = ids.astype(np.uint32)
-    coverage = drawn_border_coverage(
-        record,
-        atlas,
-        highlight=warp.highlight,
-        marked=warp.marked,
-        warped=warp.warped,
-        outlines=warp.outlines,
-        depth=warp.depth,
-        width_px=warp.width_px,
-        native=native,
-    )
-    borders = np.zeros((height, width), dtype=np.uint8)
-    borders[band : band + rows, :cols] = np.rint(np.clip(coverage, 0.0, 1.0) * 255.0)
-    residual = None
-    if warp.warped:
-        residual = {"grid_size": list(warp.grid_size), "box": list(warp.box)}
-    frame = {
-        "format_version": FRAME_FORMAT_VERSION,
-        "atlas": facts,
-        "plane": {
-            "name": placement.cut.plane,
-            "position_mm": float(placement.cut.position_mm),
-            "pitch_deg": float(placement.cut.pitch_deg),
-            "yaw_deg": float(placement.cut.yaw_deg),
-        },
-        "picture_size": [width, height],
-        "content_box": [0, band, cols, band + rows],
-        "um_per_px": {"picture": float(record.mm_per_px) * 1000.0},
-        "section": {
-            "id": note.sections[0] if note.sections else None,
-            "grid": "the section's oriented, unframed render the fit ran on, "
-            "resized and cropped to the picture",
-        },
-        "deformation": note.deformation,
-        "warped": bool(warp.warped),
-        "residual": residual,
-        "pixel_to_atlas_um": to_um.tolist(),
-        "convention": CONVENTION + WARP_CONVENTION,
-    }
-    return labels, borders, frame
 
 
 def coordinate_map(

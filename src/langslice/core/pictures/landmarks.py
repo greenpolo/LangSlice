@@ -14,7 +14,6 @@ from langslice.core.fits.landmarks import (
     transform,
 )
 from langslice.core.pictures import look
-from langslice.core.pictures.drawn import note
 from langslice.core.pictures.sizes import picture_edge
 from langslice.core.stack.landmarks import Pair
 from langslice.core.stack.section import Section
@@ -100,7 +99,6 @@ def pair_picture(
     from langslice.core.pictures.captions import caption
 
     image = caption(image, text)
-    note(image, sections=(record.id,), mode="landmarks", recipe=recipe, caption=text)
     return look.LookPicture(
         image=image,
         caption=text,

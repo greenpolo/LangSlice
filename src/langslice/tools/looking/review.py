@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, cast
 
 from langslice.core.jsonable import Json, JsonObject
 from langslice.core.pictures import look as looks
-from langslice.core.pictures.drawn import collecting
 from langslice.core.pictures.review_boxes import Box, draw_boxes
 from langslice.job.review import Comment, read_comments, revised
 from langslice.tools.looking.look import (
@@ -29,7 +28,6 @@ from langslice.tools.run import pictured
 if TYPE_CHECKING:
     from PIL import Image
 
-    from langslice.core.pictures.layers import PictureNote
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
@@ -100,12 +98,11 @@ def review_pictures(job: Job, workspace: Workspace, *, long_edge: int | None = N
     rows = [_row(c, c.section in open_by_section) for c in comments]
     if not open_by_section:
         return Reviewed(rows=rows)
-    with collecting() as notes:
-        pictures = [
-            _outlined(job, workspace, state, section, marked, long_edge)
-            for section, marked in open_by_section.items()
-        ]
-    return _saved(job, workspace, rows, pictures, notes)
+    pictures = [
+        _outlined(job, workspace, state, section, marked, long_edge)
+        for section, marked in open_by_section.items()
+    ]
+    return _saved(job, workspace, rows, pictures)
 
 
 def review_comments_tool(run: Run) -> dict[str, Json | list[Image.Image]]:
@@ -159,11 +156,10 @@ def _saved(
     workspace: Workspace,
     rows: list[ReviewRow],
     pictures: list[_Picture],
-    notes: list[tuple[Image.Image, PictureNote]],
 ) -> Reviewed:
     kept, rest = cast("tuple[list[_Picture], list[_Picture]]", split_shown(job, pictures))
     looks_kept = [p.picture for p in kept]
-    entries = save_pictures(job, workspace, REVIEW_TOOL, looks_kept, notes, {})
+    entries = save_pictures(job, workspace, REVIEW_TOOL, looks_kept, {})
     numbers: dict[str, tuple[int, list[int]]] = {}
     for item, entry in zip(kept, entries, strict=True):
         for comment_id, pixels in item.boxes.items():

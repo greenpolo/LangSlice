@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 from PIL import Image
 
 from langslice.core.jsonable import to_jsonable
-from langslice.core.pictures.drawn import PictureNote, collecting, note_for, note_of
+from langslice.core.pictures.drawn import Drawn, PictureNote
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.library.picture import (
     Picture,
@@ -45,40 +45,26 @@ NOT_WRITTEN = "NOT written"
 SNAPSHOT_RENDERER = "transport_snapshot"
 
 
-def _no_registration(image: Image.Image) -> None:
-    """Mark the picture drawn of a proposal not written: its saved index line
-    records no registration the section holds (``extra["registrations"]``
-    empty, :meth:`langslice.job.pictures.ViewStore._registrations`)."""
-    held = note_of(image)
-    if held is not None:
-        held.extra = {**held.extra, "registrations": {}}
-
-
 def pictures_of(
-    draw: Callable[[], list[Image.Image]],
+    draw: Callable[[], list[Drawn]],
     *,
     proposal: str = "",
     framed: bool = True,
 ) -> list[Picture]:
-    """The pictures *draw* makes, each with what it shows.
-
-    What the core notes about each image while it is drawn
-    (:func:`langslice.core.pictures.drawn.collecting`) is kept with the
-    picture, so a tool's door and :meth:`Pictures.show` save it alike. A
-    picture of a *proposal* (what it proposes, in words) is marked as showing
-    no registration the section holds; *framed* False drops its frame, for a
-    proposal whose record is not in the job."""
-    with collecting() as notes:
-        images = draw()
+    """The pictures *draw* makes, each with what it shows, so a tool's door
+    and :meth:`Pictures.show` save it alike. A picture of a *proposal* (what
+    it proposes, in words) is marked as showing no registration the section
+    holds (its saved index line names none); *framed* False drops its frame,
+    for a proposal whose record is not in the job."""
     made: list[Picture] = []
-    for image in images:
-        held = note_for(image, notes) or PictureNote()
+    for shown in draw():
+        held = replace(shown.note, extra=dict(shown.note.extra))
         if proposal:
             held.extra = {**held.extra, "registrations": {}}
             held.recipe = {"renderer": SNAPSHOT_RENDERER, "args": {}, "proposal": proposal}
         if not framed:
             held.frame = held.panel = None
-        made.append(drawn(image, held))
+        made.append(drawn(shown.image, held))
     return made
 
 
@@ -130,7 +116,7 @@ def overlay_picture(
 
 def _overlay(
     reach: Reach, section: str, proposal: Proposal | None, resolution: int | None
-) -> Image.Image:
+) -> Drawn:
     from langslice.core.pictures import look as looks
 
     record = reach.records.get(section)
@@ -160,9 +146,7 @@ def _overlay(
     edge = int(resolution) if resolution else None
     request = looks.LookRequest(mode="overlay", sections=(record.id,), long_edge=edge)
     looked = looks.look(reach.run.workspace, state, request, store=store)
-    if proposal is not None:
-        _no_registration(looked[0].image)
-    return looked[0].image
+    return Drawn(looked[0].image, looked[0].note)
 
 
 def _proposal_store(reach: Reach, warp: MappedWarp) -> Any:
@@ -238,7 +222,7 @@ class Pictures:
         angles: Sequence[float] | None,
         resolution: int | None,
         part: int | None,
-    ) -> list[Image.Image]:
+    ) -> list[Drawn]:
         from langslice.core.pictures import look as looks
         from langslice.tools.changing.positions import distinct_positions
 
@@ -270,11 +254,7 @@ class Pictures:
             part=part,
         )
         looked = looks.look(self._run.workspace, state, request, store=self._run.job.deformations)
-        images = [picture.image for picture in looked]
-        if proposed:
-            for image in images:
-                _no_registration(image)
-        return images
+        return [Drawn(picture.image, picture.note) for picture in looked]
 
     def caption(self, picture: Any, text: str, *, sections: Sequence[object] = ()) -> Picture:
         """*picture* (a :class:`~langslice.library.picture.Picture`, or a PIL

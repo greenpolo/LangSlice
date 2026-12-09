@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from PIL import Image
 
-from langslice.core.pictures.drawn import PictureNote, hand_over
+from langslice.core.pictures.drawn import Drawn, PictureNote, image_of
 from langslice.core.refusal import RefusalCode, Refused
 
 if TYPE_CHECKING:
@@ -154,14 +154,12 @@ def as_picture(item: Any) -> Picture:
     return Picture(image=image)
 
 
-def handed_over(item: Any) -> Image.Image:
-    """The image of *item* (a picture, a PIL image or an array) for the door
-    that sends it, which is told what the picture shows and, for a saved
-    one, the number it already has (:func:`langslice.core.pictures.drawn.hand_over`)."""
+def handed_over(item: Any) -> Drawn:
+    """*item* (a picture, a PIL image or an array) for the door that sends
+    it: its image with what it shows and, for a saved one, the number it
+    already has (``saved_as``)."""
     picture = as_picture(item)
-    if picture.shows is not None:
-        hand_over(picture.image, picture.shows)
-    return picture.image
+    return Drawn(picture.image, picture.shows or PictureNote())
 
 
 def saved(picture: Picture, name: str, folder: Path, caption: str | None) -> Picture:
@@ -208,14 +206,14 @@ def saved_picture(
     )
 
 
-def reply_pictures(
-    job: Job, entries: Sequence[object], images: Sequence[Image.Image]
-) -> list[Picture]:
-    """The pictures of a tool's reply as :class:`Picture` objects: *images*
-    are the ones the reply carried, *entries* its ``pictures`` list, which
-    numbers them in the same order. A picture the job did not save (a dry
-    run) has no number or path."""
+def reply_pictures(job: Job, entries: Sequence[object], media: Sequence[object]) -> list[Picture]:
+    """The pictures of a tool's reply as :class:`Picture` objects: *media*
+    are the pictures the reply carried (PIL images or
+    :class:`~langslice.core.pictures.drawn.Drawn`), *entries* its
+    ``pictures`` list, which numbers them in the same order. A picture the
+    job did not save (a dry run) has no number or path."""
     listed = [entry for entry in entries if isinstance(entry, dict)]
+    images = [image for image in map(image_of, media) if image is not None]
     out: list[Picture] = []
     for place, image in enumerate(images):
         entry: dict[str, Any] = listed[place] if place < len(listed) else {}
