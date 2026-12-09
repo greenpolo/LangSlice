@@ -20,7 +20,7 @@ from langslice.core.geometry.affine import decompose_affine
 from langslice.engines._deepslice.engine import EngineRun
 from langslice.engines._deepslice.proposal import ProposalRow
 from langslice.engines._deepslice.writes import AnswerPart, PartChoice, Written
-from langslice.engines._positioning import clamped_reply, rounded, view_note
+from langslice.engines._shared.positioning import clamped_reply, rounded, view_note
 from langslice.plugin_api import Picture, Section, ToolResult
 
 NO_PIXEL_SIZE = "no transform: the job has no pixel size for this section"

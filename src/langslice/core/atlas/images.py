@@ -150,3 +150,15 @@ def atlas_volume(atlas: Any, name: str) -> np.ndarray:
     extra = getattr(atlas, "additional_references", None)
     references: Mapping[str, object] = extra or {}
     return np.asarray(references[name])
+
+
+INTENSITY_PERCENTILE = 99.5
+
+
+def normalize_intensity(image: np.ndarray, region: np.ndarray) -> np.ndarray:
+    """Scale to [0, 1] by a high percentile inside *region* (zero stays zero)."""
+    values = image[region & (image > 0)]
+    top = float(np.percentile(values, INTENSITY_PERCENTILE)) if values.size else 0.0
+    if top <= 0:
+        return np.zeros(image.shape, dtype=np.float32)
+    return np.clip(image / top, 0.0, 1.0).astype(np.float32)

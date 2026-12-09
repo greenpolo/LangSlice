@@ -19,6 +19,7 @@ from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.pictures.sheet import MAX_TILES
 from langslice.core.refusal import RefusalCode, Refused
+from langslice.engines import elastix
 from langslice.plugins.picture import Picture, array_tile
 from langslice.plugins.pictures import NOT_WRITTEN
 from tests.synthetic_job import POSITIONS, synthetic_job
@@ -133,7 +134,7 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> No
             < 0.05 * (on_section > 0).sum()
         )
         candidate = POSITIONS[SECTION] + 0.05
-        elsewhere = section.fit("elastix_affine", position_mm=candidate)
+        elsewhere = elastix(section, at=candidate)[0]
         assert elsewhere.matrix.shape == (2, 3) and np.isfinite(elsewhere.matrix).all()
         plane = job.atlas.planes(candidate)
         assert plane.sample("template", xy=frame.native_xy(elsewhere.matrix)).shape == (

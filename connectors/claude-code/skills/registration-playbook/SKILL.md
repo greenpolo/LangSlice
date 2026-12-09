@@ -40,12 +40,14 @@ job.write([*planes, *best])
   open the picture with your file tool or `look` at the section, and write
   only the ones you judged right with `job.write([...])`, one undo step.
   A proposal at a candidate plane writes its transform, not the plane:
-  `section.placed_at(mm)` proposes the position. `section.fit(mask=...)` takes
-  a `SectionMask` painted where tissue is missing (`damage-and-masks`).
+  `section.placed_at(mm)` proposes the position. `langslice.engines.elastix`,
+  `fireants` and `spomialign` take `mask=`, a `SectionMask` painted where
+  tissue is missing (`damage-and-masks`).
 - `job.pictures.show(...)` saves pictures; open each `.path` with your file
   tool. A score ranks candidates to look at; the picture decides.
 - To fit the whole stack at once (every position, the cutting angles and
-  every in-plane map together), `langslice.stackfit` has the pieces in torch:
+  every in-plane map together), `langslice.engines.stackfit` has the pieces in
+  torch:
   `job.atlas.sampler(...)` reads the atlas at any points with gradients,
   `StackPlacement` holds the stack's placement and writes it back,
   `StackImages` marks unobserved edges, and `stackfit.losses` has the outline,

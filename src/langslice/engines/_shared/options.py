@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Collection, Mapping
 
-from langslice.engines._devices import AUTO
+from langslice.engines._shared.devices import AUTO
 from langslice.plugin_api import PluginError
 
 

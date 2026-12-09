@@ -9,7 +9,7 @@ facts, the hemisphere cue) are never changed.
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from typing import cast
 
 from langslice.core.atlas.details import atlas_description
@@ -19,7 +19,6 @@ from langslice.core.atlas.images import (
     NISSL,
 )
 from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.fits.deformation import engine_available
 from langslice.core.pictures.options import BORDERS
 from langslice.core.pictures.sizes import MIN_RESOLUTION
 from langslice.core.sections.cells import CellChannel
@@ -161,9 +160,6 @@ BORROWED = (
     "- `{borrowed}`: the Nissl template of {atlas} (the Blue Brain averaged "
     "Nissl, registered to the CCFv3 annotation), resampled onto this atlas's "
     "grid."
-)
-FIREANTS_NOT_INSTALLED = (
-    "- FireANTs (or torch) is not installed on this host, so fireants_syn cannot run."
 )
 
 
@@ -356,25 +352,6 @@ def atlas_facts(atlas_name: str, atlas_channels: tuple[str, ...] | None) -> list
     if atlas_channels and BORROWED_NISSL in atlas_channels:
         facts.append(BORROWED.format(borrowed=BORROWED_NISSL, atlas=AUGMENTED_ATLAS))
     return facts
-
-
-def engine_fact(tool_names: Collection[str]) -> str | None:
-    """Return the line said when the deformable engine cannot run here.
-
-    Parameters
-    ----------
-    tool_names
-        The run's tools.
-
-    Returns
-    -------
-    str or None
-        The line naming the tools that need FireANTs; None when it runs, or
-        when no tool of the run needs it.
-    """
-    if "fireants_syn" not in tool_names or engine_available():
-        return None
-    return FIREANTS_NOT_INSTALLED
 
 
 def section_channels(workspace: Workspace, state: Stack) -> Channels | None:

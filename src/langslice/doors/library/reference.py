@@ -64,15 +64,16 @@ def _function_lines(module: Any, names: Iterable[str], title: str) -> list[str]:
 
 def library_text(folder: str) -> str:
     """The text of ``LIBRARY.md`` for the job in *folder*."""
-    from langslice import engines, stackfit
+    from langslice import engines
     from langslice.doors.library.handle import JobHandle
+    from langslice.engines import stackfit
+    from langslice.engines.stackfit import losses
     from langslice.plugins.atlas import Atlas
     from langslice.plugins.masks import AtlasMask, SectionMask
     from langslice.plugins.pictures import Pictures
     from langslice.plugins.proposal import Proposal
     from langslice.plugins.proposals import Proposals
     from langslice.plugins.section import Section, SectionRaster
-    from langslice.plugins.stackfit import losses
 
     lines = [
         "# LangSlice library",
@@ -93,7 +94,7 @@ def library_text(folder: str) -> str:
     lines += _class_lines(AtlasMask, "AtlasMask (langslice.plugin_api)")
     lines += _class_lines(SectionRaster, "SectionRaster (section.raster)")
     lines += _function_lines(engines, engines.__all__, "langslice.engines")
-    lines += _function_lines(stackfit, stackfit.__all__, "langslice.stackfit")
+    lines += _function_lines(stackfit, stackfit.__all__, "langslice.engines.stackfit")
     names = [
         name
         for name in vars(losses)
@@ -101,7 +102,7 @@ def library_text(folder: str) -> str:
         and inspect.isfunction(getattr(losses, name))
         and getattr(losses, name).__module__ == losses.__name__
     ]
-    lines += _function_lines(losses, names, "langslice.stackfit.losses")
+    lines += _function_lines(losses, names, "langslice.engines.stackfit.losses")
     return "\n".join(lines).rstrip() + "\n"
 
 

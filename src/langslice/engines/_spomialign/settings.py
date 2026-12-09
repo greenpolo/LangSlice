@@ -5,9 +5,9 @@ from __future__ import annotations
 from collections.abc import Mapping
 from dataclasses import dataclass
 
-from langslice.engines import _blocks
-from langslice.engines._devices import AUTO
-from langslice.engines._options import device_option, known_options
+from langslice.engines._shared import blocks
+from langslice.engines._shared.devices import AUTO
+from langslice.engines._shared.options import device_option, known_options
 from langslice.engines._spomialign import engine, matching
 
 OPTIONS = ("device",)
@@ -39,7 +39,7 @@ MIN_MATCHES = 3
 BRIGHTNESS = "8-bit, Nissl rendered dark on white"
 
 
-NISSL = _blocks.NISSL
+NISSL = blocks.NISSL
 
 
 WORK_W, WORK_H = matching.W, matching.H

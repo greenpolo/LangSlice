@@ -1,33 +1,28 @@
-"""The deformable fit as the tools use it: inputs, cache, records, pictures.
+"""A section's deformation as the job keeps it: grid, records, summary.
 
-``fireants_syn`` (through
-:func:`langslice.tools.fitting.deformable.fit_deformable`) is a thin verb over
-this
-module and the engine package :mod:`langslice.core.fits.deformable`. What lives
-here:
+What every deformable fit and the job share, whichever engine made the field:
 
-- the fit grid: the section's oriented render at :data:`FIT_LONG_EDGE` with its
-  linear placement
+- the fit grid (:func:`fit_grid`): the section's oriented render at
+  :data:`FIT_LONG_EDGE` with its linear placement
   (:func:`langslice.core.fits.frame.prepare_linear_registration`), and the
-  image the fit reads on it — one of the section's images
-  (:mod:`langslice.core.sections.images`: a raw channel, ``preprocessed`` or
+  image a fit reads on it (:func:`section_image`: one of the section's images,
+  :mod:`langslice.core.sections.images`, a raw channel, ``preprocessed`` or
   another made image, by name);
-- the resolved :class:`Choice` and its engine settings;
-- :class:`RecordStore`: results cached by a digest of every input (the same
-  fit again reuses it), applied records saved under the section's folder
-  (``deformable/<key>/``, each step's parent a sibling folder it names), and loaded back to fit on
-  top of and for placement pictures;
+- :class:`RecordStore`: records cached in memory and saved under the section's
+  folder (``deformable/<key>/``, each step's parent a sibling folder it names),
+  loaded back to fit on top of and for placement pictures;
 - :func:`linear_key` and :func:`clear_stale`: a deformation lives on top of
   the linear placement it was fitted at, and any change to that placement
   drops it;
-- the picture: the final borders drawn smoothly on the section
-  (:func:`langslice.core.fits.deformable.draw_warped_borders`), included
-  regions highlighted, excluded regions in a second color.
+- :func:`summary` and :func:`flag_words`: a record's displacement, folds and
+  flags in a reply's words; :func:`reference`: what ``Section.deformation``
+  holds; :func:`record_from_map`: a map made elsewhere as a record.
+
+The FireANTs fit that fills the store is :mod:`langslice.engines._fireants`.
 """
 
 from __future__ import annotations
 
-import importlib.util
 import re
 import threading
 from collections import OrderedDict
@@ -40,31 +35,11 @@ from typing import Any, cast
 import numpy as np
 from PIL import Image
 
-from langslice.core.failures import ENGINE_FAILURES
-from langslice.core.fits.deformable import (
-    CandidateFailure,
-    DeformableRecord,
-    FitSettings,
-    Placement,
-    PreparedFit,
-    fit_prepared,
-    placement_from_handoff,
-    prepare_fit,
+from langslice.core.fits.deformable.building import (
     warp_from_native_map,
 )
-from langslice.core.fits.deformable.engines import (
-    FIREANTS_LEARNING_RATE,
-    FIREANTS_VERSION,
-    INVERSE_ITERATIONS,
-)
-from langslice.core.fits.deformable.fit import run_or_fail
-from langslice.core.fits.deformable.settings import (
-    CORRELATION_RADIUS_UM,
-    DEFAULT_SMOOTHNESS_UM,
-    DETAIL,
-    TOTAL_SIGMA_FRACTION,
-    neighbourhood_um_for,
-)
+from langslice.core.fits.deformable.geometry import Placement, placement_from_handoff
+from langslice.core.fits.deformable.record import DeformableRecord
 from langslice.core.fits.flags import SECTION_FLAGS, FitFlag
 from langslice.core.fits.frame import digest, params_after_grid_step
 from langslice.core.jsonable import JsonObject
@@ -80,20 +55,7 @@ FIT_LONG_EDGE = 1536
 DETAIL_LEVEL = "standard"
 CACHE_SIZE = 8
 MAX_FLAGS = 12
-USE_PROCESS_POOL = True
 _STORE_LOCK = threading.Lock()
-
-
-def engine_available() -> bool:
-    """Whether the deformable engine's libraries (FireANTs, torch) are installed."""
-    return all(importlib.util.find_spec(name) is not None for name in ("fireants", "torch"))
-
-
-DEFORMABLE_ENGINE_UNIMPORTABLE = (
-    "The deformable engine cannot run on this host: torch and fireants must both "
-    "import. They are LangSlice's dependencies: reinstall LangSlice "
-    "(its pyproject.toml pins the FireANTs build)"
-)
 
 
 def linear_key(state: Stack, section: Section) -> str:
@@ -234,107 +196,6 @@ def section_image(
         )
     image = render_slice(ctx, record, long_edge=FIT_LONG_EDGE, look={"image": name})
     return _on_grid(image, grid), images.identity(ctx, record, name)
-
-
-@dataclass(frozen=True)
-class Choice:
-    """One candidate as resolved: what the agent named, and the engine's settings."""
-
-    fit_section: str
-    fit_atlas: str
-    smoothness_um: float = DEFAULT_SMOOTHNESS_UM
-    mask: str = "none"
-
-    def settings(
-        self, include: tuple[str, ...], exclude: tuple[str, ...], *, brain_scale: float = 1.0
-    ) -> FitSettings:
-        """The engine settings; a restricted fit's neighbourhood is the default
-        at the atlas's *brain_scale*
-        (``core.atlas.brain_size.brain_scale``)."""
-        return FitSettings(
-            smoothness_um=self.smoothness_um,
-            detail=DETAIL_LEVEL,
-            atlas_image=self.fit_atlas,
-            exclude=exclude,
-            structures=include,
-            neighbourhood_um=neighbourhood_um_for(brain_scale),
-        )
-
-    def echo(self) -> dict[str, Any]:
-        """The choice as a deformation step and a record store it (the step's
-        own field names, ``fit_section`` and ``fit_atlas``)."""
-        return {
-            "smoothness_um": self.smoothness_um,
-            "mask": self.mask,
-            "fit_section": self.fit_section,
-            "fit_atlas": self.fit_atlas,
-        }
-
-    def tool_settings(self) -> dict[str, Any]:
-        """The choice by the tools' names, as a fit's reply rows give it."""
-        return {
-            "section_image": self.fit_section,
-            "atlas_image": self.fit_atlas,
-            "smoothness_um": self.smoothness_um,
-            "mask": self.mask,
-        }
-
-
-def engine_settings(settings: FitSettings, brain_scale: float = 1.0) -> dict[str, Any]:
-    """The engine numbers a setting stands for, in physical units, at the
-    atlas's *brain_scale* (the adult mouse's numbers times it)."""
-    level = DETAIL[settings.detail]
-    metric = settings.metric
-    used: dict[str, Any] = {"metric": metric, "working_um": level.working_um * brain_scale}
-    if metric == "local_correlation":
-        used["correlation_radius_um"] = CORRELATION_RADIUS_UM * brain_scale
-    if settings.section_image == "stain" and settings.stain_edges:
-        used["edge_channel"] = True
-    update_sigma_mm = settings.smoothness_um / 1000.0 * brain_scale
-    used.update(
-        smoothness_um=settings.smoothness_um * brain_scale,
-        update_sigma_mm=update_sigma_mm,
-        total_sigma_mm=update_sigma_mm * TOTAL_SIGMA_FRACTION,
-        iterations=list(level.iterations),
-    )
-    if settings.labels != "none":
-        used["label_map"] = settings.labels
-    if settings.structures:
-        used["neighbourhood_um"] = settings.neighbourhood_um
-    return used
-
-
-def cache_key(
-    state: Stack,
-    grid: Grid,
-    settings: FitSettings,
-    image_identity: object,
-    previous_key: str | None,
-    brain_scale: float = 1.0,
-    mask_identity: object = None,
-) -> str:
-    """Every input of one fit: the same key means the same result. The atlas
-    (in the placement) fixes its *brain_scale*; *mask_identity* names the
-    section mask the fit was given (its file, ``None`` for no mask)."""
-    return digest(
-        {
-            "section": grid.record.id,
-            "linear": linear_key(state, grid.record),
-            "grid": [FIT_LONG_EDGE, list(grid.image.size)],
-            "placement": grid.placement.to_dict(),
-            "image": image_identity,
-            "settings": settings.to_dict(),
-            "start": previous_key or "linear",
-            "engine": [
-                "fireants",
-                FIREANTS_VERSION,
-                FIREANTS_LEARNING_RATE,
-                INVERSE_ITERATIONS,
-                list(DETAIL[settings.detail].iterations),
-            ],
-            **({"section_mask": mask_identity} if mask_identity is not None else {}),
-        }
-    )
 
 
 def folder_name(key: str) -> str:
@@ -542,7 +403,7 @@ def record_from_map(
     ``(H, W, 2)`` is the full map from the fit grid's pixel centres to native
     atlas-plane pixels (``(H, W)`` the grid image's size), stored as the residual
     over the grid's linear placement
-    (:func:`langslice.core.fits.deformable.warp_from_native_map`). The record's
+    (:func:`langslice.core.fits.deformable.building.warp_from_native_map`). The record's
     engine is *method*, with *native_parameters* (what the engine ran at, in
     its own units) and *engine_version*; its provenance is *provenance* with
     the section grid's facts."""
@@ -567,80 +428,3 @@ def record_from_map(
         },
     }
     return outcome
-
-
-def provenance(
-    grid: Grid,
-    choice: Choice,
-    include: tuple[str, ...],
-    exclude: tuple[str, ...],
-    start: str,
-    image_identity: Any,
-    linear: str,
-) -> dict[str, Any]:
-    return {
-        "tool": "fit_deformable",
-        "section_id": grid.record.id,
-        "linear_handoff": grid.handoff,
-        "linear_key": linear,
-        "section_grid": {
-            "size": list(grid.image.size),
-            "long_edge": FIT_LONG_EDGE,
-            "frame": "oriented rendered section, unframed; not acquisition "
-            "pixels (see linear_handoff)",
-        },
-        "inputs": {
-            **choice.echo(),
-            "include": list(include),
-            "exclude": list(exclude),
-            "start": start,
-            "image": image_identity,
-        },
-    }
-
-
-@dataclass
-class Job:
-    """One fit to run (or a cached result) for one section and one choice."""
-
-    grid: Grid
-    choice: Choice
-    settings: FitSettings
-    key: str
-    image_identity: JsonObject
-    previous: DeformableRecord | None
-    image: Image.Image
-    result: DeformableRecord | CandidateFailure | None = None
-    cached: bool = False
-    section_weights: np.ndarray | None = None
-
-
-def run_jobs(ctx: Workspace, jobs: list[Job]) -> None:
-    """Prepare and run every job without a result, concurrently when several."""
-    prepared: list[PreparedFit] = []
-    waiting: list[Job] = []
-    for job in jobs:
-        if job.result is not None:
-            continue
-        try:
-            prepared.append(
-                prepare_fit(
-                    job.image,
-                    ctx.atlas,
-                    job.grid.placement,
-                    job.settings,
-                    previous=job.previous,
-                    section_weights=job.section_weights,
-                )
-            )
-            waiting.append(job)
-        except (Refused, *ENGINE_FAILURES) as exc:
-            job.result = CandidateFailure(job.settings, f"{type(exc).__name__}: {exc}")
-    if not prepared:
-        return
-    if USE_PROCESS_POOL and len(prepared) > 1:
-        results = fit_prepared(prepared)
-    else:
-        results = [run_or_fail(item) for item in prepared]
-    for job, result in zip(waiting, results, strict=True):
-        job.result = result

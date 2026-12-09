@@ -72,7 +72,7 @@ class ScriptContext(ToolContext):
       them, on the CPU or a GPU; areas per plane): ``job.atlas.planes``; regions by
       name: ``job.atlas.regions``; the whole volume: ``job.atlas.volume``.
     - The native engines with settings of your own, as proposals:
-      ``s.fit("elastix_affine", ...)``, ``s.fit("fireants_syn", ...)``.
+      ``langslice.engines.elastix(s, ...)``, ``langslice.engines.fireants(s, ...)``.
     - An image of your own for the fits and pictures: ``c.writes.add_image("<file>",
       "<name>", array, note="...")``, array ``(H, W)`` in the image file's
       orientation, computed from ``job.section("<file>").raster("red",

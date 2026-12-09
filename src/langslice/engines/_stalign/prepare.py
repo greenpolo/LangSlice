@@ -10,15 +10,15 @@ from typing import Any
 import cv2
 import numpy as np
 
-from langslice.engines import _blocks
-from langslice.engines._pixels import (
+from langslice.engines._shared import blocks
+from langslice.engines._shared.pixels import (
     area_average,
     placed_matrix,
     placed_outline,
     sample_pixels,
     slide_level,
 )
-from langslice.engines._sorting import SORTING_KEYS, Sorting
+from langslice.engines._shared.sorting import SORTING_KEYS, Sorting
 from langslice.engines._stalign import engine
 from langslice.engines._stalign.settings import (
     BRIGHTNESS,
@@ -108,7 +108,7 @@ def section_target(frame: FitFrame) -> _Target:
     """The section's images at about ``target_um``, and their frame: the section image (slide 0,
     tissue 1) and the frame's further section images (``FitFrame.channels``), one channel
     each, which STalign's contrast map matches to the atlas image together."""
-    grey = _blocks.section_pixels(frame).astype(np.float64).mean(axis=2)
+    grey = blocks.section_pixels(frame).astype(np.float64).mean(axis=2)
     gh, gw = grey.shape
     slide = slide_level(grey)
     outline = placed_outline(frame, (gw, gh))
@@ -117,7 +117,7 @@ def section_target(frame: FitFrame) -> _Target:
         raise Refused(RefusalCode.FIT_FAILED, "the section's tissue and slide look the same")
     unit = (grey - slide) / (tissue - slide)
     um = _scale_um(frame)
-    planes = [unit.astype(np.float32), *_blocks.extra_channels(frame, outline)]
+    planes = [unit.astype(np.float32), *blocks.extra_channels(frame, outline)]
     downs = [area_average(plane, RESOLUTIONS.target_um / um) for plane in planes]
     down, (sx, sy) = downs[0]
     return _Target(
@@ -227,8 +227,8 @@ def section_frame(
 ) -> tuple[FitFrame, np.ndarray, str]:
     """The section's fit frame (with *extra_images* as its channels), the atlas image asked for
     on it and the name that resolved to."""
-    frame: FitFrame = _blocks.frame_for(ctx, name, atlas_image, section_image, extra_images)
-    plane_image, resolved = _blocks.atlas_plane(frame, atlas_image)
+    frame: FitFrame = blocks.frame_for(ctx, name, atlas_image, section_image, extra_images)
+    plane_image, resolved = blocks.atlas_plane(frame, atlas_image)
     return frame, plane_image, resolved
 
 
@@ -315,7 +315,7 @@ def prepare_section(ctx: ToolContext, call: LddmmCall, name: str) -> Prepared | 
         sid=sid,
         frame=frame,
         resolved=resolved,
-        inputs=_blocks.inputs_block(
+        inputs=blocks.inputs_block(
             ctx,
             frame,
             section_image=call.section_image,

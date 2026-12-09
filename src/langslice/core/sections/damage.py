@@ -180,7 +180,7 @@ def exclusions(
     given. *exclude* is the section's marked regions, except a marked entry
     that *restrict_to* names exactly (same region, same side or none): an
     explicit request for that region wins. Repeats are dropped
-    (case-insensitive). Every fit (``tools.affine_fit.elastix_affine``,
+    (case-insensitive). Every fit (``engines._elastix.tool.elastix_affine``,
     ``tools.deformable.fit_deformable``) takes its regions through here.
     """
     restrict = tuple(str(name).strip() for name in restrict_to if str(name).strip())

@@ -7,8 +7,8 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
-from langslice.engines import _blocks
-from langslice.engines._pixels import slide_colour
+from langslice.engines._shared import blocks
+from langslice.engines._shared.pixels import slide_colour
 from langslice.engines._spomialign import engine
 from langslice.engines._spomialign.settings import ATLAS_WINDOW, CANVAS_EDGE, WORK_H, WORK_W
 from langslice.plugin_api import (
@@ -130,7 +130,7 @@ def _grid_canvas(
 ) -> _Canvas:
     """The canvas on the fit grid, through the section's deformation: the atlas plate and damage
     zone resampled through it and the section resized to it."""
-    stain = _blocks.section_pixels(frame)
+    stain = blocks.section_pixels(frame)
     gh, gw = applied.shape[:2]
     k = _canvas_scale((gh, gw))
     size = (gw * k, gh * k)
@@ -177,7 +177,7 @@ def _plane_canvas(
 ) -> _Canvas:
     """The canvas on the atlas plane's grid, the section resampled onto it through its linear
     placement."""
-    stain = _blocks.section_pixels(frame)
+    stain = blocks.section_pixels(frame)
     h, w = frame.atlas["annotation"].shape
     k = _canvas_scale((h, w))
     size = (w * k, h * k)

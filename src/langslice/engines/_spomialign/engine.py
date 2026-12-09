@@ -23,7 +23,6 @@ from __future__ import annotations
 
 import dataclasses
 import functools
-import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, TypeVar, cast
@@ -34,7 +33,7 @@ import numpy.typing as npt
 from scipy import ndimage
 
 from langslice.core.failures import ENGINE_FAILURES
-from langslice.engines._devices import AUTO
+from langslice.engines._shared.devices import AUTO
 from langslice.engines._spomialign.matching import (
     GPU_DEVICE,
     H,
@@ -44,18 +43,17 @@ from langslice.engines._spomialign.matching import (
     ranked_matches,
     torch_device,
 )
-from langslice.plugin_api import gpu_turn, out_of_memory
+from langslice.plugin_api import gpu_turn, retried_on_oom
 from langslice.runtime import service
 
 if TYPE_CHECKING:
     import torch
 
+
 CORNER = np.array([[1.0, 0.0, 0.5], [0.0, 1.0, 0.5], [0.0, 0.0, 1.0]])
 MODES = ("rigid", "affine", "warp", "affine_warp")
 RIGID, AFFINE, WARP, AFFINE_WARP = MODES
 INPAINT_RADIUS = 3
-OOM_RETRIES = 4
-OOM_WAIT_S = 5.0
 
 Result = TypeVar("Result")
 
@@ -150,31 +148,12 @@ def fit_pairs(
         try:
             build = functools.partial(load_matcher, device)
             kept_matcher = functools.partial(service.kept, ("roma", str(device)), build)
-            model, _ = _retried(device, kept_matcher)
+            model, _ = retried_on_oom(device.type == GPU_DEVICE, kept_matcher)
             answers = [_fit_one(model, device, pair, mode=mode, top_k=top_k) for pair in pairs]
         finally:
             if device.type == GPU_DEVICE:
                 torch.cuda.empty_cache()
     return EngineRun(answers=answers, gpu_wait_s=turn.waited_s)
-
-
-def _retried(device: torch.device, call: Callable[[], Result]) -> tuple[Result, int]:
-    """Run *call*, again while a process outside the queue fills the GPU.
-
-    Returns the call's value and how many times it ran again.
-    """
-    import torch
-
-    attempt = 0
-    while True:
-        try:
-            return call(), attempt
-        except ENGINE_FAILURES as error:
-            if device.type != GPU_DEVICE or attempt == OOM_RETRIES or not out_of_memory(error):
-                raise
-            torch.cuda.empty_cache()
-            attempt += 1
-            time.sleep(OOM_WAIT_S * attempt)
 
 
 def _fit_one(
@@ -188,7 +167,7 @@ def _fit_one(
     """Fit one section, its failure kept as its answer's error."""
     fit = functools.partial(fit_pair, model, device, pair, mode=mode, top_k=top_k)
     try:
-        answer, retries = _retried(device, fit)
+        answer, retries = retried_on_oom(device.type == GPU_DEVICE, fit)
     except ENGINE_FAILURES as error:
         return EngineAnswer(error=f"{type(error).__name__}: {error}")
     return dataclasses.replace(answer, oom_retries=retries)

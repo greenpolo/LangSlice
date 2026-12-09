@@ -46,7 +46,7 @@ class WarpNote:
     below it), whether the residual was
     drawn (``warped``; False is the linear placement alone), and the border
     style the lines were drawn with
-    (``langslice.core.fits.deformable.draw_warped_borders``)."""
+    (``langslice.core.fits.deformable.render.draw_warped_borders``)."""
 
     record: Any
     band: int

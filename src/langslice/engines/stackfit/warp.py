@@ -4,7 +4,7 @@ A coarse grid of displacements per section, in native atlas pixels,
 interpolated bicubically onto the stack's image grid and added to the
 section's linear map: the warps Sol fits after a stack's placement. Its
 ``smoothness`` term penalises the grid's first and second differences;
-:func:`~langslice.plugins.stackfit.losses.folds` keeps it from folding.
+:func:`~langslice.engines.stackfit.losses.folds` keeps it from folding.
 :meth:`WarpField.proposals` gives each section's deformation, from its own
 raster's pixels, as ``section.deformation_from`` takes it, nothing written.
 """

@@ -13,7 +13,7 @@ Two kinds of mask:
   the section's registration, is an artifact or is background. A fit given such
   a mask as its section mask compares only the pixels whose P(match) is at
   least :data:`EM_MATCH_THRESHOLD`
-  (:func:`langslice.core.fits.deformable.fit.prepare_fit`,
+  (:func:`langslice.engines._shared.stain.prepare_fit`,
   ``section_weights``); no fit makes one by itself.
 
 Every distance here is the adult mouse brain's; a fit multiplies the

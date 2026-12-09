@@ -8,7 +8,7 @@ from typing import Any, TypeVar
 
 import numpy as np
 
-from langslice.engines._options import device_option, known_options
+from langslice.engines._shared.options import device_option, known_options
 from langslice.engines._stalign import engine
 
 Result = TypeVar("Result")

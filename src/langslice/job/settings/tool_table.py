@@ -1,7 +1,7 @@
 """The tools a job can have, and what of them can be switched off.
 
 One :class:`ToolDef` per agent tool (the verbs of
-:data:`langslice.tools.catalog.VERBS`, which binds each to its operation):
+:data:`langslice.doors.tools.catalog.VERBS`, which binds each to its operation):
 whether it writes, its task group, when a spec has it (``when``), whether it
 can be switched off at all (``essential``) and what it needs while it is on
 (``needs``). Every door is built from this list.
@@ -21,7 +21,7 @@ declaration is written: ``engine`` names the engine that holds the tool's
 handler, ``tasks`` the tasks it serves (from which ``when`` is made),
 ``limits`` its per-call caps, ``atlases`` and ``planes`` the jobs it is
 offered on. The engine builds its :class:`~langslice.core.plugins.ToolSpec`
-from the row (:func:`langslice.plugins.declared.engine_tool`), so the table
+from the row (:func:`langslice.engines._shared.declared.engine_tool`), so the table
 is available without importing any engine. A tool with
 ``default_off`` is off unless the job's ``enabled`` list
 (:attr:`langslice.job.settings.spec.JobSpec.enabled`) names it.

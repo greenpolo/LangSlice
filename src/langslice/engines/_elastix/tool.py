@@ -28,12 +28,6 @@ from typing import TYPE_CHECKING, Any
 
 from langslice.core.atlas.images import resolve_image
 from langslice.core.failures import ENGINE_FAILURES
-from langslice.core.fits import affine as core_affine
-from langslice.core.fits.affine import FittedAffine
-from langslice.core.fits.deformable.engines import (
-    FIT_THREADS,
-    elastix_in_workers,
-)
 from langslice.core.fits.engine_log import engine_output, failure_message
 from langslice.core.fits.flags import FitFlag
 from langslice.core.fits.inputs import InputsBlock
@@ -43,6 +37,11 @@ from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.sections.damage import exclusions
 from langslice.core.stack.affine import FitRegions, StoredAffine, fit_images_read
 from langslice.core.stack.part import Written
+from langslice.engines._elastix.engine import elastix_in_workers
+from langslice.engines._elastix.fit import ElastixFit, FittedAffine, affine_on_grid, fit_elastix
+from langslice.engines._shared.inputs import inputs_block, refuse_unknown_inputs
+from langslice.engines._shared.regions import region_box, region_entries, zoom_window
+from langslice.engines._shared.stain import FIT_THREADS
 from langslice.runtime.machine import cpu_cores, map_sections
 from langslice.tools.changing import masks as ops_masks
 from langslice.tools.changing.images import check_image
@@ -51,15 +50,6 @@ from langslice.tools.changing.transforms import (
     physical_knobs,
     reverses_orientation,
     set_transforms,
-)
-from langslice.tools.fitting.deformable import (
-    inputs_block,
-    refuse_unknown_inputs,
-)
-from langslice.tools.fitting.fit_regions import (
-    region_box,
-    region_entries,
-    zoom_window,
 )
 from langslice.tools.looking.look import show_result
 from langslice.tools.refusal import (
@@ -80,6 +70,7 @@ if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
 
+
 logger = logging.getLogger(__name__)
 
 
@@ -93,7 +84,7 @@ def fit_transform(
 ) -> StoredAffine:
     """The stored record of one Elastix affine fit (kind ``elastix``).
 
-    *fit* is :func:`langslice.core.fits.affine.fit_elastix`'s fitted affine.
+    *fit* is :func:`langslice.engines._elastix.fit.fit_elastix`'s fitted affine.
     RegionSet, a non-default atlas image and a section image other than
     ``preprocessed`` (*fit_images*) are recorded only when they were used.
     """
@@ -235,7 +226,7 @@ def _fit_elastix(
     """Fit an Elastix affine per section and write each fit as its transform.
 
     Each section's current placement is refined against the atlas image
-    *fit_atlas* (:func:`langslice.core.fits.affine.fit_elastix`), by the
+    *fit_atlas* (:func:`langslice.engines._elastix.fit.fit_elastix`), by the
     *restrict_to* regions only (empty: every region); each section's marked
     regions are left out on their own
     (:func:`langslice.core.sections.damage.exclusions`). The fit reads
@@ -339,7 +330,7 @@ def _fit_section(call: _ElastixCall, section: Section) -> _SectionFit:
         return _SectionFit(AffineRow(section.id, refusal=refusal))
     try:
         with engine_output(job.engine_log, f"Elastix affine of {section.id}"):
-            outcome = core_affine.fit_elastix(
+            outcome = fit_elastix(
                 state,
                 call.workspace,
                 section,
@@ -451,13 +442,13 @@ def elastix_fit(
     angles: tuple[float, float] | None = None,
     weights: Any = None,
     atlas_excluded: Any = None,
-) -> core_affine.ElastixFit:
+) -> ElastixFit:
     """One Elastix affine of the section from its current linear placement
     (a deformation it holds is left out: writing the transform clears it),
-    written nowhere (a script's ``section.fit("elastix_affine")``), or with *position_mm*
+    written nowhere (``langslice.engines.elastix``), or with *position_mm*
     and *angles* ``(pitch_deg, yaw_deg)`` (None: the section's own) at a
     candidate plane, its in-plane start the section's current transform:
-    :class:`langslice.core.fits.affine.ElastixFit` (``params``, the six
+    :class:`langslice.engines._elastix.fit.ElastixFit` (``params``, the six
     normalized numbers; ``report``; ``engine``; ``inputs``, what it read).
     *restrict_to* / *exclude*
     are region entries (checked, ``"CTX:left"`` for one side); *marked* adds
@@ -493,7 +484,7 @@ def elastix_fit(
     start = list(stored) if stored is not None and len(stored) == 6 else list(IDENTITY_PARAMS)
     try:
         with engine_output(job.engine_log, f"Elastix affine of {record.id}"):
-            fit = core_affine.elastix_affine(
+            fit = affine_on_grid(
                 state,
                 workspace,
                 record,

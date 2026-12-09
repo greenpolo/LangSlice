@@ -143,12 +143,10 @@ def render_section(
 
 def fit_section(section_image, atlas, placement, settings=None, **options):
     """Prepare, run and record one fit (options as ``prepare_fit``)."""
-    from langslice.core.fits.deformable import (
-        FitSettings,
-        finish_fit,
-        prepare_fit,
-    )
-    from langslice.core.fits.deformable.engines import run_engine
+    from langslice.core.fits.deformable.building import finish_fit
+    from langslice.core.fits.deformable.settings import FitSettings
+    from langslice.engines._fireants.engine import run_engine
+    from langslice.engines._shared.stain import prepare_fit
 
     prepared = prepare_fit(section_image, atlas, placement, settings or FitSettings(), **options)
     return finish_fit(prepared, run_engine(prepared.inputs, prepared.settings))

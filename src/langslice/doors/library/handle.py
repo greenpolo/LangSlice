@@ -79,6 +79,7 @@ from langslice.tools.bookkeeping.dmc_export import (
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionMaps
 
+
 logger = logging.getLogger(__name__)
 
 
@@ -144,7 +145,8 @@ class JobHandle:
     pictures on one sheet, a picture saved). A result of your own is a
     proposal a section makes (``job.section(name).transform_from(matrix)``,
     ``.deformation_from(native_xy)``, ``.placed_at(position_mm)``,
-    ``.fit(engine)``); ``proposal.picture()`` draws it and :meth:`write`
+    or an engine's, ``langslice.engines.elastix(section)``);
+    ``proposal.picture()`` draws it and :meth:`write`
     writes proposals as one undo step.
 
     The handle's own methods: :meth:`wait` (background fits land),
@@ -175,7 +177,7 @@ class JobHandle:
         return self._opened.listed_verbs()
 
     def __getattr__(self, name: str) -> Any:
-        from langslice.tools.catalog import verbs_for
+        from langslice.doors.tools.catalog import verbs_for
 
         opened = self.__dict__.get("_opened")
         if opened is not None and name in verbs_for(opened.spec):
@@ -486,7 +488,7 @@ def job_handle(opened: Opened, imported: dict[str, Any] | None = None) -> JobHan
     """A :class:`JobHandle` of a class made for this job, whose tools are its
     own methods and whose docstring lists them, so ``help(job)``, ``dir(job)``
     and an editor show every tool with its arguments."""
-    from langslice.tools.catalog import verbs_for
+    from langslice.doors.tools.catalog import verbs_for
 
     tools = {tool.__name__: _method(opened, tool) for tool in opened.tools().tools}
     groups = {name: verb.group for name, verb in verbs_for(opened.spec).items()}

@@ -881,7 +881,8 @@ job's `logs/engine.log`, never into the reply. A fit whose engine fails is
 that section's row `FIT_FAILED`: its message is the error's first line (a GPU
 out of memory said in words: running the call again fits it from the start)
 and says that `logs/engine.log` holds the whole error. The same holds for
-`elastix_affine`, `make_mask` and the library's `section.fit`.
+`elastix_affine`, `make_mask` and the library's `langslice.engines.elastix` and
+`fireants`.
 
 ### `set_landmarks`
 

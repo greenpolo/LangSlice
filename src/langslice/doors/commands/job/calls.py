@@ -73,6 +73,7 @@ if TYPE_CHECKING:
 
     from langslice.job.job import Job
 
+
 logger = logging.getLogger(__name__)
 
 WARN_KEYS = (
@@ -548,7 +549,7 @@ def call(
     atlas_loader: Any = None,
 ) -> Envelope:
     """Run *verb* on the job *folder* names (see the module text)."""
-    from langslice.tools.catalog import verbs_for
+    from langslice.doors.tools.catalog import verbs_for
 
     if verb not in verbs_for(_spec_of(folder)):
         raise Refusal(
@@ -680,9 +681,9 @@ def _command(job_folder: str, verb: str, arguments: dict[str, Any]) -> str:
 def _run(
     opened: Any, verb: str, tool: Any, arguments: dict[str, Any], *, dry_run: bool, verbose: bool
 ) -> Envelope:
+    from langslice.doors.tools.catalog import verbs_for
     from langslice.job.pictures import artifacts as picture_artifacts
     from langslice.job.pictures import captured
-    from langslice.tools.catalog import verbs_for
     from langslice.tools.pipeline import work_pictures
 
     verbs = verbs_for(opened.spec)

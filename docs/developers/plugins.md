@@ -13,7 +13,7 @@ same operations. LangSlice supplies the seam; the code of the tool lives in the
 plugin.
 
 A plugin has two parts. The **adapter** is a small Python module that runs in
-LangSlice's process and imports `langslice.plugin_api` (the in-tree engines also use `langslice.plugins.declared`). The **engine** is
+LangSlice's process and imports `langslice.plugin_api` (the in-tree engines also use `langslice.engines._shared.declared`). The **engine** is
 the method itself, imported into LangSlice's process when a tool runs: a
 package from LangSlice's dependencies, or code vendored beside its
 adapter or in `langslice._vendor`, as the five in-tree engines are (below). An
@@ -56,7 +56,7 @@ when the names in it change incompatibly. The context gives the job's things (`c
 `ctx.sections`, `ctx.section(name)`, whose results are `Proposal`s) and its parts:
 `ctx.exchange`, `ctx.writes` and `ctx.pictures`. Besides the context and the
 records, it holds `flag_words` (below), the GPU queue, `gpu_turn` and
-`out_of_memory` (below), and `map_sections` (below). A module may set its own
+`retried_on_oom` (below), and `map_sections` (below). A module may set its own
 `PLUGIN_API_VERSION`, and a `ToolSpec` has `api_version`; a plugin written for
 another version is refused.
 
@@ -202,12 +202,12 @@ reads its answer (an ITK/ANTs displacement field or transform file, a
 SimpleITK object, an array of pixel displacements) as the full map
 `deformation_from` takes, and `ctx.exchange.transform_from_itk(...)` an affine as a
 proposal ([an outside engine's files](library.md#an-outside-engines-files)).
-`ctx.section(id).fit("fireants_syn", restrict_to=, exclude=, section_image=,
-atlas_image=, mask=, smoothness_um=, metric=, edges=, detail=, start=, marked=)` and
-`ctx.section(id).fit("elastix_affine", restrict_to=, exclude=, section_image=,
-atlas_image=, mask=, edges=, marked=, position_mm=, angles=)` run the native
-engines with settings and a section mask of the caller's own, by the tools'
-names and with their defaults, and return a proposal, not written
+`langslice.engines.fireants(ctx.section(id), restrict_to=, exclude=,
+section_image=, atlas_image=, mask=, smoothness_um=, metric=, edges=, detail=,
+start=, marked=)` and `langslice.engines.elastix(ctx.section(id), at=,
+restrict_to=, exclude=, section_image=, atlas_image=, mask=, edges=, marked=)`
+run the native engines with settings and a section mask of the caller's own,
+by the tools' names and with their defaults, and return proposals, not written
 ([the native engines](library.md#the-native-engines-with-settings-of-your-own)).
 
 `ctx.section(id).deformation_from(native_xy, note="", meta=None, weights=None, provenance=None, start="linear", settings=None, engine_settings=None, engine_version="", digest=None)` (`weights`: the float `(H, W)` sorting the engine estimated, kept with the record for `make_mask(source="fit")`; `provenance`: the fit's `inputs` and `estimated` blocks; `settings`: the call's settings by the tool's names, the step's `settings` that `status` and the registration list show; `engine_settings` and `engine_version`: what the engine ran at, in its own units, kept as the record's `engine.native_parameters` and `engine.version`, as a FireANTs record keeps its own) takes a
@@ -402,7 +402,7 @@ after the other tools, switched off by the job's
 [`disabled`](../reference/settings.md#disabled) like any tool, and declared
 once, by that row (kind, group, task, writes, long, limits, needs, atlases,
 planes); the engine's adapter (`langslice/engines/<engine>/plugin.py`) builds
-its `ToolSpec` from the row (`langslice.plugins.declared.engine_tool`) and
+its `ToolSpec` from the row (`langslice.engines._shared.declared.engine_tool`) and
 binds the stub and the handler, and is imported only for a run that has one
 of its tools. The engines are first-party code in `langslice.engines`, a layer
 above `langslice.plugins`. `stalign_lddmm`, `stalign_plane_search`,
@@ -471,7 +471,7 @@ never share one. A notice words a fit's plausibility flags as the native fits do
 once, a region code with its regions (`flag_words(summary)` of `langslice.plugin_api`,
 on a proposal's `summary`: `FOLDS, REGION_VANISHED (CA1, DG)`).
 
-Every GPU fit on the machine, these engines' and `fireants_syn`'s, takes a slot of one queue (file locks: `~/.cache/langslice/gpu.lock`, or `LANGSLICE_GPU_LOCK`, and `gpu.1.lock`, `gpu.2.lock` and so on beside it), as many at once as the queue's slots (`LANGSLICE_GPU_SLOTS`, else the GPU's memory over 2 GB: 15 on a 32 GB GPU), whatever job, process or thread they come from; a fit beyond them waits for a free slot, and a fit that still runs out of GPU memory waits and runs again. A plugin that fits in LangSlice's process takes the queue with `gpu_turn(device)` of `langslice.plugin_api` (a context manager; a device whose name starts with `cuda` takes a slot, any other none; it yields how long it waited as `waited_s`) and tells an out-of-memory error with `out_of_memory(error)`, as SPOmiAlign, STalign and emlddmm do. A wait of a second or more for the queue is in the reply: `gpu_wait_s` on each SPOmiAlign row (the call's one wait) and on an STalign or emlddmm notice's result, and in the notice's words; a SPOmiAlign section that ran again after the GPU ran out of memory says so in its row's `retried`. `spomialign` and `stalign_lddmm` take up to 20 sections a call (`stalign_plane_search` 8).
+Every GPU fit on the machine, these engines' and `fireants_syn`'s, takes a slot of one queue (file locks: `~/.cache/langslice/gpu.lock`, or `LANGSLICE_GPU_LOCK`, and `gpu.1.lock`, `gpu.2.lock` and so on beside it), as many at once as the queue's slots (`LANGSLICE_GPU_SLOTS`, else the GPU's memory over 2 GB: 15 on a 32 GB GPU), whatever job, process or thread they come from; a fit beyond them waits for a free slot, and a fit that still runs out of GPU memory waits and runs again. A plugin that fits in LangSlice's process takes the queue with `gpu_turn(device)` of `langslice.plugin_api` (a context manager; a device whose name starts with `cuda` takes a slot, any other none; it yields how long it waited as `waited_s`) and runs a fit again while the GPU is out of memory with `retried_on_oom(gpu, call)` (`call()` again up to four times, waiting longer each time, while `gpu` is True and the error is the GPU's memory; it returns the value and how many times it ran again), as SPOmiAlign and `fireants_syn` do. A wait of a second or more for the queue is in the reply: `gpu_wait_s` on each SPOmiAlign row (the call's one wait) and on an STalign or emlddmm notice's result, and in the notice's words; a SPOmiAlign section that ran again after the GPU ran out of memory says so in its row's `retried`. `spomialign` and `stalign_lddmm` take up to 20 sections a call (`stalign_plane_search` 8).
 
 The engines' fits (SPOmiAlign, STalign, emlddmm, DeepSlice, FireANTs) run in the machine's engine service (`langslice.runtime.service`): one process per LangSlice build, `python -m langslice.runtime.service`, started by the first fit that finds none and ended after 30 minutes with nothing to do. Its queue takes the next task from each calling process in turn, so a script that sends forty sections does not hold back an agent that sends one; it runs as many tasks at once as the GPU queue has slots. What is slow to load stays loaded there between calls (torch, the RoMa matcher for ten minutes after its last use, STalign's worker pool, TensorFlow), so a script run afresh pays none of it again. A task is a module-level function and its pickled arguments, and its answer and its refusal come back to the caller as if it had run there. Where the service cannot start, or with `LANGSLICE_SERVICE=off`, a fit runs in the caller's own process. Its address and key are in `~/.cache/langslice/service/` (`LANGSLICE_SERVICE_FOLDER` moves it), with its log `service.log`.
 

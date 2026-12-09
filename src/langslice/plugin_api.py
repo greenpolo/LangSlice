@@ -9,6 +9,8 @@ and a :class:`RefusalCode` (or a code of its own). Only the names here are
 the API; ``PLUGIN_API_VERSION`` changes when they do incompatibly.
 """
 
+from __future__ import annotations
+
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.failures import ENGINE_FAILURES
@@ -31,7 +33,7 @@ from langslice.plugins.picture import Picture
 from langslice.plugins.proposal import Proposal
 from langslice.plugins.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
 from langslice.plugins.writes import WriteResult
-from langslice.runtime.gpu import gpu_turn, out_of_memory
+from langslice.runtime.gpu import gpu_turn, retried_on_oom
 from langslice.runtime.machine import map_sections
 
 __all__ = [
@@ -47,7 +49,6 @@ __all__ = [
     "Layer",
     "LayerRef",
     "map_sections",
-    "out_of_memory",
     "Picture",
     "PLUGIN_API_VERSION",
     "PluginError",
@@ -55,6 +56,7 @@ __all__ = [
     "RefusalCode",
     "Refused",
     "RegionSet",
+    "retried_on_oom",
     "Section",
     "SectionMask",
     "SectionRaster",

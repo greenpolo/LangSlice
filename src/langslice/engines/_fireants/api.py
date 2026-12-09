@@ -1,0 +1,316 @@
+"""FireANTs SyN as a script calls it: ``langslice.engines.fireants``, and the
+one fit of a section with settings of the caller's that it runs
+(:func:`fit_record`)."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import replace
+from typing import TYPE_CHECKING, Any
+
+import numpy as np
+
+from langslice.core.atlas.images import resolve_image
+from langslice.core.failures import ENGINE_FAILURES
+from langslice.core.fits import deformation
+from langslice.core.fits.deformable.record import DeformableRecord
+from langslice.core.fits.deformable.render import composed_native_grid
+from langslice.core.fits.deformable.settings import FitSettings
+from langslice.core.fits.engine_log import engine_output, failure_message
+from langslice.core.plain import plain_numbers
+from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.sections import images as images_
+from langslice.core.sections.damage import exclusions
+from langslice.engines._fireants.fit import run_prepared
+from langslice.engines._fireants.jobs import Choice
+from langslice.engines._fireants.tool import DETAILS, METRICS, refuse_without_engine
+from langslice.engines._shared.candidates import (
+    atlas_left_out,
+    fit_each,
+    for_section,
+    mask_for,
+    section_mask,
+)
+from langslice.engines._shared.inputs import estimated_block, inputs_block, resolved_atlas_image
+from langslice.engines._shared.regions import region_entries
+from langslice.engines._shared.stain import prepare_fit
+from langslice.plugins.proposal import digest_now, map_proposal
+from langslice.tools.changing import masks as ops_masks
+from langslice.tools.changing.images import check_image
+from langslice.tools.refusal import named_section
+
+if TYPE_CHECKING:
+    from langslice.core.workspace import Workspace
+    from langslice.job.job import Job
+    from langslice.plugins.proposal import Proposal
+    from langslice.plugins.proposals import Proposals
+    from langslice.plugins.section import Section
+
+
+def default_settings(workspace: Workspace) -> FitSettings:
+    """``fireants_syn``'s own settings (a
+    :class:`~langslice.core.fits.deformable.settings.FitSettings`:
+    Nissl, 80 um smoothness, mutual information and edges, standard detail),
+    the base :func:`fireants` changes."""
+    return Choice(fit_section=images_.PREPROCESSED, fit_atlas="nissl").settings(
+        (), (), brain_scale=workspace.brain_scale
+    )
+
+
+def fit_record(
+    job: Job,
+    workspace: Workspace,
+    section: Any,
+    settings: Any,
+    *,
+    start: str = "linear",
+    mask: str = "none",
+    marked: bool = True,
+    section_image: str = images_.PREPROCESSED,
+    weights: Any = None,
+    atlas_excluded: Any = None,
+) -> DeformableRecord:
+    """One FireANTs SyN fit of the section with *settings* (a
+    :class:`~langslice.core.fits.deformable.settings.FitSettings`: a stain fit,
+    any
+    smoothness, detail, atlas image, metric, edge channel, regions), written
+    nowhere: the record (``field_mm`` the residual over the section's linear
+    placement, composed onto its applied deformation with *start*
+    ``current``). Its ``provenance`` holds the fit's ``inputs`` and
+    ``estimated`` blocks (:mod:`langslice.core.fits.inputs`).
+
+    *mask* is ``"none"`` or the name of one of the section's masks
+    (:mod:`langslice.tools.changing.masks`): its weights, thresholded at 0.5,
+    narrow the
+    section mask (:func:`langslice.engines._shared.stain.prepare_fit`);
+    *marked* adds the section's marked damage regions to the settings'
+    ``exclude``, as every native fit leaves them out. *weights* (the fit
+    grid's, a script's section mask) take *mask*'s place, and
+    *atlas_excluded* is atlas left out on the native plane (a script's atlas
+    mask).
+
+    Refused: ``NOT_FOUND``, ``ENGINE_UNAVAILABLE``, ``BAD_ARGUMENT`` (settings
+    that are not a FireANTs stain fit, a start that is neither), ``PRECONDITION``
+    (``current`` without a deformation), ``STALE_INPUT``, ``FIT_FAILED`` (the
+    engine or the masks failed, the message says how).
+    """
+    record = named_section(job.state, section)
+    if (
+        not isinstance(settings, FitSettings)
+        or settings.engine != "fireants"
+        or (settings.section_image != "stain" or settings.labels != "none")
+    ):
+        raise Refused(
+            RefusalCode.BAD_ARGUMENT,
+            message="settings are a FireANTs stain fit's FitSettings "
+            "(engine fireants, section_image stain, labels none).",
+        )
+    if start not in tuple(deformation.FitStart):
+        raise Refused(RefusalCode.BAD_ARGUMENT, message="start is 'linear' or 'current'.")
+    refuse_without_engine()
+    label = str(mask or ops_masks.NO_MASK).strip()
+    if weights is None:
+        weights = ops_masks.section_weights(job, record, label)
+    try:
+        grid = deformation.fit_grid(job.state, workspace, record)
+    except (ValueError, OSError) as exc:
+        raise Refused(RefusalCode.PRECONDITION, message=f"{record.id}: {exc}") from exc
+    previous = None
+    if start == deformation.FitStart.CURRENT:
+        previous = job.deformations.current(job.state, record)
+        if previous is None:
+            raise Refused(
+                RefusalCode.BAD_ARGUMENT,
+                message=f"{record.id} has no deformation to start from.",
+            )
+    image_name = check_image(job, workspace, [record], section_image)
+    _kept, dropped = exclusions(record, tuple(str(name) for name in settings.structures))
+    if marked:
+        settings = replace(
+            settings,
+            exclude=tuple(dict.fromkeys((*settings.exclude, *dropped))),
+        )
+    try:
+        image, _look = deformation.section_image(workspace, job.state, grid, image_name)
+        prepared = prepare_fit(
+            image,
+            workspace.atlas,
+            grid.placement,
+            settings,
+            previous=previous,
+            section_weights=weights,
+            atlas_excluded=atlas_excluded,
+        )
+        with engine_output(job.engine_log, f"FireANTs fit of {record.id}"):
+            outcome = run_prepared(prepared)
+    except ENGINE_FAILURES as exc:
+        raise Refused(
+            RefusalCode.FIT_FAILED,
+            message=f"{record.id}: "
+            + failure_message(
+                f"{type(exc).__name__}: {exc}",
+                job.engine_log,
+                f"the FireANTs fit of {record.id} failed",
+            ),
+        ) from exc
+    block = inputs_block(
+        job.state,
+        workspace,
+        record,
+        section_image=image_name,
+        atlas_image=str(settings.atlas_image),
+        mask=label,
+        damage=[str(name) for name in dropped] if marked else [],
+        restrict_to=[str(name) for name in settings.structures],
+        resolved=resolved_atlas_image(workspace, str(settings.atlas_image)),
+    )
+    estimated = estimated_block(outcome)
+    outcome.provenance = {
+        **outcome.provenance,
+        "inputs": block.payload(),
+        "estimated": None if estimated is None else estimated.payload(),
+    }
+    return outcome
+
+
+def fireants_proposal(
+    section: Section,
+    *,
+    restrict_to: Sequence[str] = (),
+    exclude: Sequence[str] = (),
+    section_image: str = "preprocessed",
+    atlas_image: str = "nissl",
+    mask: Any = "none",
+    atlas_mask: Any = None,
+    smoothness_um: float = 80.0,
+    metric: str = "mutual_information",
+    edges: bool = True,
+    detail: str = "standard",
+    start: str = "linear",
+    marked: bool = True,
+) -> Proposal:
+    """Run FireANTs SyN on *section* and return its deformation as a proposal,
+    with the digest of the section as the fit found it."""
+    reach = section.reach
+    record = reach.records.get(section.id)
+    digest = digest_now(reach, record)
+    workspace = reach.run.workspace
+    label, weights = section_mask(mask, record)
+    left_out_pixels = atlas_left_out(reach, record, atlas_mask)
+    if str(metric) not in METRICS:
+        raise Refused(
+            RefusalCode.BAD_ARGUMENT,
+            f"metric is one of {list(METRICS)}; got {metric!r}",
+        )
+    if str(detail) not in DETAILS:
+        raise Refused(
+            RefusalCode.BAD_ARGUMENT,
+            f"detail is one of {list(DETAILS)}; got {detail!r}",
+        )
+    try:
+        regions = region_entries(workspace, reach.run.job.state, list(restrict_to))
+        left_out = region_entries(workspace, reach.run.job.state, list(exclude))
+        chosen = replace(
+            default_settings(workspace),
+            smoothness_um=float(smoothness_um),
+            atlas_image=str(atlas_image),
+            stain_metric=str(metric),
+            stain_edges=bool(edges),
+            detail=str(detail),
+            structures=regions,
+            exclude=left_out,
+        )
+        resolve_image(workspace.atlas, str(chosen.atlas_image))
+    except (TypeError, ValueError) as exc:
+        raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+    fitted = fit_record(
+        reach.run.job,
+        workspace,
+        record.id,
+        chosen,
+        start=start,
+        mask=label,
+        marked=bool(marked),
+        section_image=str(section_image),
+        weights=weights,
+        atlas_excluded=left_out_pixels,
+    )
+    native_xy = np.stack(composed_native_grid(fitted, 1), axis=-1).astype(np.float64)
+    settings = {
+        "restrict_to": list(regions),
+        "exclude": list(left_out),
+        "section_image": str(section_image),
+        "atlas_image": str(atlas_image),
+        "mask": label,
+        "smoothness_um": float(smoothness_um),
+        "metric": str(metric),
+        "edges": bool(edges),
+        "detail": str(detail),
+        "marked": bool(marked),
+    }
+    meta = {
+        "engine": "fireants",
+        "start": start,
+        "runtime_s": round(float(fitted.engine.get("runtime_s", 0.0)), 1),
+    }
+    held = fitted.provenance
+    return map_proposal(
+        reach,
+        record,
+        native_xy,
+        note="FireANTs SyN, settings of the caller's",
+        meta=meta,
+        weights=fitted.weights,
+        settings=settings,
+        start=start,
+        engine_settings=dict(fitted.engine.get("native_parameters") or {}),
+        engine_version=str(fitted.engine.get("version") or ""),
+        provenance={key: held.get(key) for key in ("inputs", "estimated")},
+        digest=digest,
+    )
+
+
+@plain_numbers
+def fireants(
+    sections: Any,
+    *,
+    mask: Any = "none",
+    atlas_mask: Any = None,
+    restrict_to: Sequence[str] = (),
+    exclude: Sequence[str] = (),
+    section_image: str = "preprocessed",
+    atlas_image: str = "nissl",
+    smoothness_um: float = 80.0,
+    metric: str = "mutual_information",
+    detail: str = "standard",
+    start: str = "linear",
+    edges: bool = True,
+    marked: bool = True,
+) -> Proposals:
+    """FireANTs SyN on each section at its written placement, as deformation
+    proposals not written. *mask* and *atlas_mask* as
+    :func:`langslice.engines.elastix` (a dict ``{section id: mask}`` gives
+    each section its own); the rest are the ``fireants_syn`` tool's settings:
+    *smoothness_um*, *metric* (``mutual_information`` or
+    ``local_correlation``), *detail* (``coarse``, ``standard``, ``fine``) and
+    *start* (``linear`` fits from the linear placement, ``current`` on top of
+    the deformation the section holds)."""
+
+    def fit(section: Section, _position: float | None, _angles: Any) -> Proposal:
+        return fireants_proposal(
+            section,
+            restrict_to=restrict_to,
+            exclude=exclude,
+            section_image=section_image,
+            atlas_image=atlas_image,
+            mask=mask_for(mask, section),
+            atlas_mask=atlas_mask if atlas_mask is None else for_section(atlas_mask, section),
+            smoothness_um=smoothness_um,
+            metric=metric,
+            detail=detail,
+            start=start,
+            edges=edges,
+            marked=marked,
+        )
+
+    return fit_each(sections, [(None, None)], fit)

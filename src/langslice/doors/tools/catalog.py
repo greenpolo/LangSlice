@@ -32,17 +32,14 @@ add, ``docs/developers/plugins.md``, whose function is its handler).
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
-from dataclasses import dataclass, field
+from collections.abc import Callable
 from typing import Any
 
+from langslice.engines._elastix import tool as elastix_tool
+from langslice.engines._fireants import tool as fireants_tool
+from langslice.engines._landmarks import tool as landmark_tool
 from langslice.job.settings.tool_table import (
-    GROUPS,
     TOOLS,
-    Group,
-    Kind,
-    ToolDef,
-    positions_on,
     tools_for,
 )
 from langslice.tools.bookkeeping import exports, history, notes, submit
@@ -53,46 +50,11 @@ from langslice.tools.changing import (
     positions,
     transforms,
 )
-from langslice.tools.fitting import affine_fit, deformable
-from langslice.tools.landmarking import landmark_warp, landmarks
+from langslice.tools.landmarking import landmarks
 from langslice.tools.looking import atlas, files, look, review, status, zoom
+from langslice.tools.pipeline import Verb
 
-__all__ = ["GROUPS", "VERBS", "Group", "Kind", "Verb", "enabled", "positions_on", "verbs_for"]
-
-
-@dataclass(frozen=True)
-class Verb:
-    """One tool: its name, its operation, read or write, its task group, and
-    the rest of its :class:`~langslice.job.settings.tool_table.ToolDef`."""
-
-    name: str
-    function: Callable[..., Any]
-    kind: Kind
-    group: Group
-    tool: ToolDef
-    limits: Mapping[str, int] = field(default_factory=dict)
-
-    @property
-    def long(self) -> bool:
-        """A long verb computes outside the job's write lock and takes it
-        only to apply, re-checking each section's inputs (``tools.stale``);
-        every other verb runs whole under the lock (the doors hold it)."""
-        return self.tool.long
-
-    @property
-    def scripting(self) -> bool:
-        """A scripting verb is offered by the doors a script or a coding agent
-        uses (the agent CLI, the library) and never to a model through the
-        agent tools or MCP (:func:`enabled` with ``scripting``)."""
-        return self.tool.scripting
-
-    @property
-    def host_tool(self) -> bool:
-        """A host tool does what the program hosting an MCP agent already does
-        with its own tools (reading the job folder's files): MCP leaves it
-        out (:func:`enabled` with ``host_reads_files``) and only LangSlice's
-        own agent gets it."""
-        return self.tool.host_tool
+__all__ = ["VERBS", "enabled", "verbs_for"]
 
 
 _FUNCTIONS: dict[str, Callable[..., Any]] = {
@@ -110,10 +72,10 @@ _FUNCTIONS: dict[str, Callable[..., Any]] = {
     "interactive_transform": transforms.interactive_transform,
     "mark_damage": damage.mark_damage,
     "make_mask": masks.make_mask,
-    "elastix_affine": affine_fit.elastix_affine,
-    "fireants_syn": deformable.fireants_syn,
+    "elastix_affine": elastix_tool.elastix_affine,
+    "fireants_syn": fireants_tool.fireants_syn,
     "set_landmarks": landmarks.set_landmarks,
-    "landmark_triangulation": landmark_warp.landmark_triangulation,
+    "landmark_triangulation": landmark_tool.landmark_triangulation,
     "note": notes.add_note,
     "undo": history.undo,
     "redo": history.redo,
@@ -122,7 +84,7 @@ _FUNCTIONS: dict[str, Callable[..., Any]] = {
 }
 
 _LIMITS: dict[str, dict[str, int]] = {
-    "fireants_syn": {"sections": deformable.MAX_FIREANTS_SYN_SECTIONS},
+    "fireants_syn": {"sections": fireants_tool.MAX_FIREANTS_SYN_SECTIONS},
 }
 
 _OWN = {name for name, tool in TOOLS.items() if not tool.engine}

@@ -9,9 +9,9 @@ from typing import Any, TypeVar
 
 import numpy as np
 
-from langslice.engines._devices import resolve_device
-from langslice.engines._options import device_option, known_options
-from langslice.engines._sorting import SORTING_KEYS
+from langslice.engines._shared.devices import resolve_device
+from langslice.engines._shared.options import device_option, known_options
+from langslice.engines._shared.sorting import SORTING_KEYS
 from langslice.job.settings.tool_table import TOOLS
 from langslice.plugin_api import (
     PluginError,

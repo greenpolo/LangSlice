@@ -22,8 +22,7 @@ import scipy
 
 from langslice.core.fits import deformation
 from langslice.core.fits import landmarks as geometry
-from langslice.core.fits.deformable import finish_fit, prepare_warp
-from langslice.core.fits.deformable.engines import EngineResult
+from langslice.core.fits.deformable.building import EngineResult, finish_fit, prepare_warp
 from langslice.core.fits.deformable.fields import MeshStep, mesh_fields, sample_field
 from langslice.core.fits.deformable.geometry import WorkingGrid
 from langslice.core.fits.deformable.record import DeformableRecord
@@ -45,6 +44,7 @@ if TYPE_CHECKING:
     from langslice.core.stack.section import Section
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
+
 
 logger = logging.getLogger(__name__)
 

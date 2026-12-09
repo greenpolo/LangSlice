@@ -19,10 +19,8 @@ from langslice.engines._emlddmm.settings import (
     atlas_step_scale,
 )
 from langslice.engines._emlddmm.stack import Placed, Stack
-from langslice.engines._pixels import (
-    sample_pixels,
-)
-from langslice.engines._sorting import Sorting
+from langslice.engines._shared.pixels import sample_pixels
+from langslice.engines._shared.sorting import Sorting
 from langslice.plugin_api import (
     RefusalCode,
     Refused,

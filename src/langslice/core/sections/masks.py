@@ -39,7 +39,7 @@ import cv2
 import numpy as np
 
 from langslice.core.atlas.brain_size import brain_scale
-from langslice.core.atlas.images import resolve_image
+from langslice.core.atlas.images import normalize_intensity, resolve_image
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.fits.deformable.geometry import WorkingGrid, sample_native
 from langslice.core.fits.deformable.masks import (
@@ -48,9 +48,6 @@ from langslice.core.fits.deformable.masks import (
     SORTING_KEYS,
     dilate,
     em_weights,
-)
-from langslice.core.fits.deformable.plane_images import (
-    normalize_intensity,
 )
 from langslice.core.fits.deformable.render import composed_native_grid
 from langslice.core.fits.deformation import RecordStore, fit_grid, linear_key

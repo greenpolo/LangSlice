@@ -93,8 +93,12 @@ from langslice.core.refusal import (
 from langslice.job.folder.lock import JobBusy
 from langslice.job.job import Job
 from langslice.job.pictures import PICTURE_FILE, captured
+from langslice.job.settings.tool_table import (
+    Group,
+    Kind,
+    ToolDef,
+)
 from langslice.tools.arguments import argument_refusal
-from langslice.tools.catalog import Verb
 from langslice.tools.descriptions.description import PICTURE_SIZE_NAME, DescriptionFacts
 from langslice.tools.descriptions.render import declare
 from langslice.tools.events import (
@@ -108,7 +112,43 @@ from langslice.tools.events import (
 if TYPE_CHECKING:
     from langslice.tools.run import Run
 
+
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Verb:
+    """One tool: its name, its operation, read or write, its task group, and
+    the rest of its :class:`~langslice.job.settings.tool_table.ToolDef`."""
+
+    name: str
+    function: Callable[..., Any]
+    kind: Kind
+    group: Group
+    tool: ToolDef
+    limits: Mapping[str, int] = field(default_factory=dict)
+
+    @property
+    def long(self) -> bool:
+        """A long verb computes outside the job's write lock and takes it
+        only to apply, re-checking each section's inputs (``tools.stale``);
+        every other verb runs whole under the lock (the doors hold it)."""
+        return self.tool.long
+
+    @property
+    def scripting(self) -> bool:
+        """A scripting verb is offered by the doors a script or a coding agent
+        uses (the agent CLI, the library) and never to a model through the
+        agent tools or MCP (:func:`enabled` with ``scripting``)."""
+        return self.tool.scripting
+
+    @property
+    def host_tool(self) -> bool:
+        """A host tool does what the program hosting an MCP agent already does
+        with its own tools (reading the job folder's files): MCP leaves it
+        out (:func:`enabled` with ``host_reads_files``) and only LangSlice's
+        own agent gets it."""
+        return self.tool.host_tool
 
 
 @dataclass

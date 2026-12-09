@@ -8,7 +8,7 @@ and each section's in-plane map from its fit-grid pixels to native atlas
 pixels (2x3). It starts from the job's current placement.
 :meth:`StackPlacement.points` gives each section pixel's point in atlas
 micrometres, differentiable in all of them, for
-:class:`~langslice.plugins.stackfit.sampler.AtlasSampler` to read; the loss
+:class:`~langslice.plugins.sampler.AtlasSampler` to read; the loss
 and the loop are the script's own. :meth:`StackPlacement.proposals` turns the
 result into what ``job.write`` takes, nothing written:
 ``job.write(model.proposals(), angles=model.angles)``.
@@ -22,9 +22,9 @@ from typing import Any
 import numpy as np
 import torch
 
+from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
 from langslice.plugins.proposal import Proposal
 from langslice.plugins.section import Section
-from langslice.plugins.stackfit.geometry import PlaneFrame, plane_to_um
 
 
 class StackPlacement(torch.nn.Module):

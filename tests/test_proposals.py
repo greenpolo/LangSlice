@@ -122,15 +122,9 @@ def test_the_stacks_angles_are_written_for_every_section_or_not_at_all() -> None
         assert job.section(FIRST).affine is None
 
 
-def test_a_fit_names_its_engine_and_refuses_what_the_engine_does_not_take() -> None:
+def test_a_proposal_of_ones_own_refuses_what_it_cannot_hold() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         section = job.section(FIRST)
-        with pytest.raises(Refused, match="only elastix_affine takes position_mm"):
-            section.fit("fireants_syn", position_mm=0.12)
-        with pytest.raises(Refused, match="only fireants_syn takes detail"):
-            section.fit("elastix_affine", detail="fine")
-        with pytest.raises(Refused, match="elastix_affine.*fireants_syn"):
-            section.fit("stalign_lddmm")
         with pytest.raises(Refused, match="matrix"):
             section.transform_from()
         assert job.elastix_affine(sections=[FIRST])["status"] == "ok"

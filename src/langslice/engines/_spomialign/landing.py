@@ -14,8 +14,8 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from langslice.core.failures import ENGINE_FAILURES
-from langslice.engines import _blocks
-from langslice.engines._pixels import outlined, sample_pixels
+from langslice.engines._shared import blocks
+from langslice.engines._shared.pixels import outlined, sample_pixels
 from langslice.engines._spomialign import engine, matching
 from langslice.engines._spomialign.canvas import Pair, pair_inputs
 from langslice.engines._spomialign.settings import (
@@ -103,7 +103,7 @@ def _full_map(frame: FitFrame, pair: Pair, matrix: np.ndarray, residual: np.ndar
     A fit-grid pixel u sits at canvas px c = to_canvas u; SPOmiAlign takes c to
     M c + R(c) on the target canvas (R zero off the canvas, as ITK's field is), which
     :func:`_to_native` reads as native atlas px."""
-    gh, gw = _blocks.section_pixels(frame).shape[:2]
+    gh, gw = blocks.section_pixels(frame).shape[:2]
     ys, xs = np.mgrid[0:gh, 0:gw]
     u = np.stack([xs.ravel(), ys.ravel(), np.ones(xs.size)]).astype(np.float64)
     c = (pair.to_canvas @ u)[:2]
@@ -328,15 +328,15 @@ def _read_sections(
     refused_by: list[tuple[str, Refused]] = []
     for name in sections:
         view_of = ctx.section(name)
-        frame = _blocks.frame_for(ctx, view_of.id, call.atlas_image, call.section_image)
-        plane_image, resolved = _blocks.atlas_plane(frame, call.atlas_image)
+        frame = blocks.frame_for(ctx, view_of.id, call.atlas_image, call.section_image)
+        plane_image, resolved = blocks.atlas_plane(frame, call.atlas_image)
         refused = _refusal(view_of, frame, call.mode)
         if refused is not None:
             rows.append({"id": view_of.id, **refused.payload()})
             refused_by.append((view_of.id, refused))
             continue
         own = None if weights is None else weights.get(view_of.id)
-        held = None if own is not None else _blocks.section_mask(ctx, view_of.id, call.mask)
+        held = None if own is not None else blocks.section_mask(ctx, view_of.id, call.mask)
         on_grid = call.mode == engine.WARP and frame.applied_map is not None
         pair = pair_inputs(
             frame,
@@ -351,7 +351,7 @@ def _read_sections(
             on_grid=on_grid,
             smoothness_um=call.smoothness_um,
         )
-        inputs = _blocks.inputs_block(
+        inputs = blocks.inputs_block(
             ctx,
             frame,
             section_image=call.section_image,
@@ -396,7 +396,7 @@ def _land(
             "pairs_dropped_by_mask": by_mask,
         },
     )
-    relative = _blocks.job_path(ctx, here)
+    relative = blocks.job_path(ctx, here)
     warps = mode in (engine.WARP, engine.AFFINE_WARP)
     matrix, residual = got.matrix, got.residual
     if got.error or matrix is None or (warps and residual is None):
@@ -567,7 +567,7 @@ def run_call(
     rows, ready, _refused = _read_sections(ctx, call, sections)
     if not ready:
         return ToolResult({"rows": rows, "settings": call.settings})
-    folder = _blocks.call_folder(ctx, call.mode)
+    folder = blocks.call_folder(ctx, call.mode)
     run = _engine(options, call.mode, call.matches, [section.pair for section in ready])
     pictures: list[Picture] = []
     with ctx.writes.writing():

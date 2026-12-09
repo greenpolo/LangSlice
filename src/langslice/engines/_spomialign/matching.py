@@ -26,10 +26,11 @@ import numpy as np
 import numpy.typing as npt
 from PIL import Image
 
-from langslice.engines._devices import resolve_device
+from langslice.engines._shared.devices import resolve_device
 
 if TYPE_CHECKING:
     import torch
+
 
 H, W = 864, 1152
 COARSE_RES = 560

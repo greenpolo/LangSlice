@@ -1,6 +1,6 @@
 """``langslice job FOLDER ops`` and ``schema [VERB ...]``: what the job commands offer.
 
-Both read the registry (:data:`langslice.tools.catalog.VERBS`) and the verbs'
+Both read the registry (:data:`langslice.doors.tools.catalog.VERBS`) and the verbs'
 declarations (:mod:`langslice.tools.descriptions.render`), the same ones the
 agent and MCP tools are built from, so the list and the schemas are what
 ``langslice job FOLDER VERB`` accepts. ``ops`` lists every verb (name, kind,
@@ -128,7 +128,7 @@ def verbs_table(spec: JobSpec | None = None) -> list[dict[str, Any]]:
     ``long: true`` for a long verb. The engines' tools follow the others
     (for the job *spec* of a folder, the engines its run has a tool of),
     then the tools its plugins add."""
-    from langslice.tools.catalog import VERBS, verbs_for
+    from langslice.doors.tools.catalog import VERBS, verbs_for
 
     facts = FULL
     if spec is not None:
@@ -183,7 +183,7 @@ class Declared:
 
     def entry(self, name: str) -> dict[str, Any]:
         """One verb as this call declares it."""
-        from langslice.tools.catalog import verbs_for
+        from langslice.doors.tools.catalog import verbs_for
 
         declared = declaration(name, self.variant)
         verb = verbs_for(self.spec)[name]
@@ -295,7 +295,7 @@ def tools_text(folder: str, names: list[str], variant: Any, spec: Any) -> str:
     in *variant*, the run's declarations: its summary line, kind and group,
     its description and its arguments, the same words ``langslice job FOLDER
     schema`` gives as JSON."""
-    from langslice.tools.catalog import verbs_for
+    from langslice.doors.tools.catalog import verbs_for
 
     verbs = verbs_for(spec)
     lines = [
@@ -339,7 +339,7 @@ def schema(folder: str, given: list[str]) -> Envelope:
     verbs' under ``verbs``, or every verb's; declared for the folder's job,
     or with every argument when it holds none."""
     from langslice.doors.jobs import NoJob
-    from langslice.tools.catalog import verbs_for
+    from langslice.doors.tools.catalog import verbs_for
 
     names = _names(given)
     commands = command_names()

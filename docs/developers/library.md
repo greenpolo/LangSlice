@@ -433,10 +433,11 @@ making one writes nothing.
 - `job.pictures.masks(section, mask, atlas_mask)` draws the section with its
   mask hatched beside its atlas plane with the atlas mask hatched, so the
   two can be painted until they match; `job.pictures.show` saves it.
-- `section.fit(engine, mask=section_mask, atlas_mask=atlas_mask, ...)` runs
-  a native engine with them: the section mask's pixels are left out of the
-  fixed image and the atlas mask's regions and painted pixels out of the
-  moving one, with the fit's own brain-scaled margin around them.
+- `langslice.engines.elastix(section, mask=section_mask,
+  atlas_mask=atlas_mask)` (and `fireants`) fits with them: the section
+  mask's pixels are left out of the fixed image and the atlas mask's regions
+  and painted pixels out of the moving one, with the fit's own brain-scaled
+  margin around them.
 
 ### Engines over many sections and planes
 
@@ -488,14 +489,14 @@ The engines' own code is in the private packages `langslice.engines._stalign`,
 
 ### Fitting the whole stack at once
 
-The engines fit one section at one plane. `langslice.stackfit` holds the
+The engines fit one section at one plane. `langslice.engines.stackfit` holds the
 pieces for moving every section's position, the stack's cutting angles and
 every in-plane map together, in torch, against the 3-D atlas; the loss, its
 weights and the loop are the script's:
 
 ```python
 import torch
-from langslice import stackfit
+from langslice.engines import stackfit
 
 sections = sorted(job.sections, key=lambda s: s.position_mm)
 sampler = job.atlas.sampler(images=("template",), regions=("HF",), um=50)
@@ -558,35 +559,32 @@ for 47 mouse sections at 50 um.
 
 ### The native engines with settings of your own
 
-`section.fit(engine, restrict_to=(), exclude=(), section_image="preprocessed",
-atlas_image="nissl", mask="none", atlas_mask=None, edges=True, marked=True,
-note="", smoothness_um=None, metric=None, detail=None, start=None,
-position_mm=None, angles=None)` runs a native engine, named as its tool is, and returns a
-proposal NOT written. The settings are that tool's, by its names and with its
-defaults (`restrict_to` fits those regions' neighbourhood only; `exclude` adds
-regions to leave out). `mask` is `"none"`, the NAME of a mask of the section
-that `make_mask` made (`job.section(id).mask(name)` reads one: `NOT_FOUND`,
-`STALE_INPUT`), or a `SectionMask`; `atlas_mask` is an `AtlasMask` (see
-Masks above); a plain array is refused (`BAD_ARGUMENT`: make it a
-`SectionMask` with `SectionMask.from_array`). `marked=False` keeps the section's marked
-damage regions in the fit. A setting the engine does not take, or another
-engine's name, is `BAD_ARGUMENT`.
+`langslice.engines.elastix(sections, at=None, restrict_to=(), exclude=(),
+section_image="preprocessed", atlas_image="nissl", mask="none",
+atlas_mask=None, edges=True, marked=True)` and
+`langslice.engines.fireants(sections, ..., smoothness_um=80,
+metric="mutual_information", detail="standard", start="linear")` take the
+settings of the tools `elastix_affine` and `fireants_syn`, by their names and
+with their defaults (`restrict_to` fits those regions' neighbourhood only;
+`exclude` adds regions to leave out). `mask` is `"none"`, the NAME of a mask
+of the section that `make_mask` made (`job.section(id).mask(name)` reads one:
+`NOT_FOUND`, `STALE_INPUT`), or a `SectionMask`; `atlas_mask` is an
+`AtlasMask` (see Masks above); a plain array is refused (`BAD_ARGUMENT`: make
+it a `SectionMask` with `SectionMask.from_array`). `marked=False` keeps the
+section's marked damage regions in the fit. A setting out of range is
+`BAD_ARGUMENT`, in the candidate's `failed` entry.
 
-`section.fit("fireants_syn", ...)` runs FireANTs SyN, the engine `fireants_syn`
-runs, and proposes a deformation. It alone takes `smoothness_um` (80),
-`metric` (`mutual_information`), `detail` (`standard`) and `start`
-(`linear`; `"current"` fits on top of the applied deformation and the written
-step keeps the chain). The proposal's provenance holds the fit's `inputs` and
-`estimated` blocks, as a tool's reply does.
-`section.fit("elastix_affine", ...)` runs the Elastix affine `elastix_affine`
-runs, from the current placement, and proposes a transform (refused
-`PRECONDITION` on a section that holds a deformation). It alone takes a
-candidate plane: with `position_mm` and/or `angles` (`(pitch_deg, yaw_deg)`)
-it fits there instead, from the section's current transform with its
-deformation left out, writing nothing, and the proposal is at that plane
-(`proposal.at_position_mm`, `proposal.at_angles`): `proposal.picture()` draws
-each candidate, and one is kept with `job.write([section.placed_at(mm),
-proposal])`. The record's `fit` holds the plane it was made at.
+`fireants` proposes a deformation; `start="current"` fits on top of the
+applied deformation and the written step keeps the chain. The proposal's
+provenance holds the fit's `inputs` and `estimated` blocks, as a tool's reply
+does. `elastix` fits from the current placement and proposes a transform
+(refused `PRECONDITION` on a section that holds a deformation). At a
+candidate plane (`at`) it fits there instead, from the section's current
+transform with its deformation left out, writing nothing, and the proposal is
+at that plane (`proposal.at_position_mm`, `proposal.at_angles`):
+`proposal.picture()` draws each candidate, and one is kept with
+`job.write([section.placed_at(mm), proposal])`. The record's `fit` holds the
+plane it was made at.
 `job.write` writes them as the script's: the
 FireANTs call's settings as the deformation step's `settings` (what `status`
 and the registration list show) and in the record's provenance, the engine's

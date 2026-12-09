@@ -144,8 +144,8 @@ def test_a_fit_without_pictures_says_only_what_it_wrote() -> None:
 
 
 def test_mcp_door_leaves_the_file_tools_to_its_host() -> None:
+    from langslice.doors.tools.catalog import enabled
     from langslice.job.settings.spec import JobSpec
-    from langslice.tools.catalog import enabled
 
     spec = JobSpec(image_folder=".", atlas="allen_mouse_25um")
     assert "read_file" in enabled(spec)

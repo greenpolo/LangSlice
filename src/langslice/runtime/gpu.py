@@ -15,9 +15,10 @@ import functools
 import os
 import threading
 import time
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeVar
 
 from filelock import FileLock, Timeout
 
@@ -29,6 +30,8 @@ GPU_DEVICE = "cuda"
 GPU_SLOT_POLL_S = 0.2
 OOM_RETRIES = 4
 OOM_WAIT_S = 5.0
+
+Result = TypeVar("Result")
 
 GPU_LOCK = Path(
     os.environ.get("LANGSLICE_GPU_LOCK") or Path.home() / ".cache" / "langslice" / "gpu.lock"
@@ -168,3 +171,30 @@ def out_of_memory(exc: BaseException) -> bool:
     if type(exc).__name__ == "OutOfMemoryError" or "out of memory" in text:
         return True
     return any(failure in text for failure in GPU_ALLOCATION_FAILURES)
+
+
+def retried_on_oom(gpu: bool, call: Callable[[], Result]) -> tuple[Result, int]:
+    """Run *call*, again while the GPU is out of memory.
+
+    A process outside the queue can fill the GPU while a fit holds its slot;
+    the fit then runs again, up to :data:`OOM_RETRIES` times, after waiting
+    :data:`OOM_WAIT_S` times the attempt, with torch's cache emptied first.
+    Any other failure, and any failure off the GPU (*gpu* False), is raised.
+
+    Returns
+    -------
+    tuple
+        The call's value and how many times it ran again.
+    """
+    attempt = 0
+    while True:
+        try:
+            return call(), attempt
+        except Exception as exc:
+            if not gpu or attempt == OOM_RETRIES or not out_of_memory(exc):
+                raise
+            import torch
+
+            torch.cuda.empty_cache()
+            attempt += 1
+            time.sleep(OOM_WAIT_S * attempt)
