@@ -2,7 +2,7 @@
 
 A section's damage is the atlas regions whose tissue it is missing, or has
 folded over other anatomy (``Section.damaged_regions``):
-acronyms or ids, each optionally one side (``"CTX:left"``,
+acronyms or ids, each optionally one side (``"<acronym>:left"``,
 :mod:`langslice.core.atlas.regions`, the section's displayed left and right).
 Named by atlas region, a mark moves with the registration. Every fit
 takes its regions through :func:`exclusions`, so the
@@ -60,9 +60,9 @@ def entry_key(entry: str | int) -> tuple[str, str | None]:
 
 
 def normalized_entries(entries: Iterable[str | int]) -> list[str]:
-    """Region entries stripped, the side lowercased (``"CTX:left"``), blanks
-    and repeats (case-insensitive) dropped, in order. ``ValueError`` for an
-    unknown side."""
+    """Region entries stripped, the side lowercased (``"<acronym>:left"``),
+    blanks and repeats (case-insensitive) dropped, in order. ``ValueError``
+    for an unknown side."""
     out: dict[tuple[str, str | None], str] = {}
     for entry in entries:
         if not str(entry).strip():
@@ -85,7 +85,7 @@ def checked_entries(atlas: object, regions: Sequence[str | int], plane: Plane) -
     atlas
         The job's atlas.
     regions
-        Acronyms or ids, each optionally with a side (``"CTX:left"``).
+        Acronyms or ids, each optionally with a side (``"<acronym>:left"``).
     plane
         The stack's plane: a side on a sagittal stack is refused.
 
@@ -107,10 +107,7 @@ def checked_entries(atlas: object, regions: Sequence[str | int], plane: Plane) -
         raise Refused(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
     if not names:
         return names
-    try:
-        Regions.of(atlas, names)
-    except ValueError as exc:
-        raise Refused(RefusalCode.NOT_FOUND, message=str(exc)) from exc
+    Regions.of(atlas, names)
     if plane == UNSIDED_PLANE and has_sides(names):
         raise Refused(
             RefusalCode.PRECONDITION,
@@ -322,7 +319,7 @@ def damage_picture(
     when None). Captioned with the marked regions and the note.
 
     :class:`Refused` ``PRECONDITION`` for one without marked regions;
-    ``ValueError`` (unknown regions) and the side refusals (a side the
+    ``NOT_FOUND`` (unknown regions) and the side refusals (a side the
     placement cannot define) pass through.
     """
     from langslice.core.fits.affine import calibrate

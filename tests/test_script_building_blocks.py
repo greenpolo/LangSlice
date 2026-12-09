@@ -20,6 +20,7 @@ from langslice.core.atlas.regions import Regions
 from langslice.core.pictures.sheet import MAX_TILES
 from langslice.core.plugins import ToolError
 from langslice.core.refusal import RefusalCode
+from langslice.plugin_api import Structure
 from langslice.plugins.picture import Picture, array_tile
 from langslice.plugins.pictures import NOT_WRITTEN
 from tests.synthetic_job import POSITIONS, synthetic_job
@@ -34,9 +35,33 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         assert section.position_mm == POSITIONS[SECTION] and section.affine is None
         assert atlas.name and atlas.slicing == "coronal" and len(atlas.shape) == 3
         assert "template" in atlas.images and atlas.volume("annotation").shape == atlas.shape
-        assert [row["acronym"] for row in atlas.find("ctx")] == ["CTX"]
+        found = atlas.find("ctx")
+        assert [item.acronym for item in found] == ["CTX"]
+        assert isinstance(found[0], Structure) and found[0].in_section is None
+        assert found[0].descendant_ids.dtype == np.int64 and found[0].id in found[0].descendant_ids
+        assert atlas.structure("ctx") == found[0] and atlas.structure(found[0].id) == found[0]
+        root_s = atlas.structure("root")
+        vs_s = atlas.structure("VS")
+        vl_s = atlas.structure("VL")
+        assert root_s.parent_id is None and root_s.ancestry == () and root_s.depth == 0
+        assert vs_s.parent_id == root_s.id and vs_s.ancestry == ("root",) and vs_s.depth == 1
+        assert set(vs_s.descendant_ids.tolist()) == {vs_s.id, vl_s.id}
+        assert vl_s.parent_id == vs_s.id and vl_s.ancestry == ("root", "VS") and vl_s.depth == 2
+        assert vl_s.descendant_ids.tolist() == [vl_s.id]
+        batch = atlas.structures_for([0, found[0].id, 999999, found[0].id])
+        assert list(batch) == [found[0].id] and batch[found[0].id] == found[0]
+        with pytest.raises(ToolError) as bad_structure:
+            atlas.structure("ctz")
+        assert bad_structure.value.code == RefusalCode.NOT_FOUND
+        assert "CTX" in str(bad_structure.value)
+        in_sec = atlas.find("ctx", section=SECTION)
+        assert len(in_sec) == 1 and isinstance(in_sec[0].in_section, bool)
+        assert atlas.find("ctx", section=section) == in_sec
         assert atlas.placement_of([1.0, 0.0, 0.0], [100.0, 0.0, 0.0])["position_mm"] == 0.1
         assert section.image_names and section.raster().array.ndim == 3
+        assert not hasattr(section, "working_rgb")
+        assert not hasattr(section, "working_grid")
+        assert not hasattr(section, "raw_plane")
         assert np.array_equal(
             section.plane.sample("annotation"), atlas.planes(0.1).sample("annotation")
         )
@@ -186,3 +211,147 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         with pytest.raises(ToolError, match="uint8"):
             pictures.sheet([np.zeros((2, 2, 2))])
         assert job.status()["rows"] == before
+
+
+def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        assert (
+            job.interactive_transform(
+                sections=[
+                    {
+                        "id": SECTION,
+                        "rotate_quarter": 90,
+                        "flip": True,
+                        "rotation_deg": 5.0,
+                        "scale_x": 1.05,
+                    }
+                ],
+                view=False,
+            )["status"]
+            == "ok"
+        )
+        section = job.section(SECTION)
+        frame = section.frame()
+        fit_h, fit_w = frame.image.shape[:2]
+        assert section.fit_size == (fit_w, fit_h)
+        assert section.fit_um_per_px == pytest.approx(frame.fit_um_per_px)
+        assert frame.fit_um_per_px > 0.0
+
+        assert np.allclose(frame.linear_atlas_to_section, frame.placed_atlas_to_section)
+        assert np.allclose(
+            np.vstack([frame.linear_section_to_atlas, [0.0, 0.0, 1.0]])
+            @ frame.linear_atlas_to_section,
+            np.eye(3),
+            atol=1e-9,
+        )
+        assert np.allclose(
+            np.vstack([frame.identity_section_to_atlas, [0.0, 0.0, 1.0]]) @ frame.atlas_to_section,
+            np.eye(3),
+            atol=1e-9,
+        )
+
+        strided = frame.native_xy(stride=2)
+        assert np.allclose(strided, frame.native_xy()[::2, ::2])
+        with pytest.raises(ToolError):
+            frame.native_xy(warp="bogus")
+        with pytest.raises(ToolError):
+            frame.native_xy(stride=0)
+
+        r_small = section.raster(long_edge=40)
+        r_um = section.raster(um_per_px=frame.fit_um_per_px * 2.0)
+        r_raw = section.raster(raw=True, oriented=False)
+        r_chan = section.raster(section.channels[0], oriented=False)
+        assert not hasattr(r_small, "to_section_px")
+        assert not hasattr(r_small, "from_section_px")
+        assert max(r_small.array.shape[:2]) == 40 and r_small.oriented is True
+        assert r_um.oriented is True and r_um.um_per_px is not None
+        assert r_raw.oriented is False and r_chan.oriented is False
+        assert r_raw.array.shape[:2] == (section.file_size[1], section.file_size[0])
+        assert r_chan.array.shape[:2] == r_raw.array.shape[:2]
+        for held in (r_small, r_um, r_raw, r_chan):
+            assert np.allclose(held.to_file @ held.from_file, np.eye(3), atol=1e-9)
+            assert np.allclose(held.to_fit @ held.from_fit, np.eye(3), atol=1e-9)
+        assert np.allclose(
+            r_small.to_file @ r_small.from_fit,
+            r_raw.to_file @ r_raw.from_fit,
+            atol=1e-9,
+        )
+        assert r_raw.mask_to_section_px(np.ones((4, 5), dtype=np.uint8)).shape == (4, 5)
+        with pytest.raises(ToolError):
+            section.raster(long_edge=40, um_per_px=20.0)
+        with pytest.raises(ToolError):
+            section.raster(section.channels[0], images=[section.channels[0]])
+
+        tm_fit = section.tissue_mask()
+        tm_work = section.tissue_mask(grid="working")
+        tm_raster = section.tissue_mask(grid=r_small)
+        tm_soft = section.tissue_mask(soft=True)
+        assert tm_fit.dtype == np.bool_ and tm_fit.shape == (fit_h, fit_w)
+        assert tm_work.dtype == np.bool_ and tm_work.shape == r_raw.array.shape[:2]
+        assert tm_raster.dtype == np.bool_ and tm_raster.shape == r_small.array.shape[:2]
+        assert tm_soft.dtype == np.float32 and tm_soft.shape == (fit_h, fit_w)
+        assert np.array_equal(tm_fit, tm_soft >= 0.5)
+        with pytest.raises(ToolError) as bad_img:
+            section.tissue_mask(image="no_such_image")
+        assert bad_img.value.code == RefusalCode.NOT_FOUND
+        with pytest.raises(ToolError) as bad_grid:
+            section.tissue_mask(grid="invalid")
+        assert bad_grid.value.code == RefusalCode.BAD_ARGUMENT
+
+        moved = frame.linear_section_to_atlas.copy()
+        moved[0, 2] += 2.5
+        moved_3 = np.vstack([moved, [0.0, 0.0, 1.0]])
+        for raster in (r_small, r_raw):
+            m_raster = (moved_3 @ raster.to_fit)[:2]
+            prop = section.transform_from(m_raster, from_grid=raster, digest=frame.digest)
+            assert np.allclose(prop.matrix, moved, atol=1e-6)
+        prop3 = section.transform_from(moved_3, digest=frame.digest)
+        assert np.allclose(prop3.matrix, moved, atol=1e-6)
+        with pytest.raises(ToolError):
+            section.transform_from(moved, from_grid="oriented")
+
+        expected_xy = frame.native_xy(moved)
+        for raster in (r_small, r_raw):
+            rh, rw = raster.array.shape[:2]
+            ry, rx = np.mgrid[0:rh, 0:rw].astype(np.float64)
+            m_r = (moved_3 @ raster.to_fit)[:2]
+            r_xy = np.stack(
+                [
+                    m_r[0, 0] * rx + m_r[0, 1] * ry + m_r[0, 2],
+                    m_r[1, 0] * rx + m_r[1, 1] * ry + m_r[1, 2],
+                ],
+                axis=-1,
+            )
+            prop_def = section.deformation_from(r_xy, from_grid=raster, digest=frame.digest)
+            assert np.allclose(prop_def.map, expected_xy, atol=1e-5)
+        rh, rw = r_small.array.shape[:2]
+        ry, rx = np.mgrid[0:rh, 0:rw].astype(np.float64)
+        m_small = (moved_3 @ r_small.to_fit)[:2]
+        small_xy = np.stack(
+            [
+                m_small[0, 0] * rx + m_small[0, 1] * ry + m_small[0, 2],
+                m_small[1, 0] * rx + m_small[1, 1] * ry + m_small[1, 2],
+            ],
+            axis=-1,
+        )
+        prop_ori = section.deformation_from(small_xy, from_grid="oriented", digest=frame.digest)
+        assert np.allclose(prop_ori.map, expected_xy, atol=1e-5)
+
+        written = job.write([prop_ori])
+        assert SECTION in written.written
+        frame_warped = job.section(SECTION).frame()
+        assert np.allclose(frame_warped.native_xy(warp="applied"), expected_xy, atol=1e-3)
+        assert np.allclose(
+            frame_warped.native_xy(warp="linear"), frame.native_xy(warp="linear"), atol=1e-5
+        )
+        assert np.allclose(
+            frame_warped.native_xy(warp="applied", stride=2),
+            frame_warped.native_xy(warp="applied")[::2, ::2],
+        )
+        other_raster = job.section("s1.png").raster(long_edge=40)
+        with pytest.raises(ToolError):
+            section.transform_from(moved, from_grid=other_raster)
+        with pytest.raises(ToolError):
+            section.deformation_from(small_xy, from_grid=other_raster)
+        with pytest.raises(ToolError):
+            section.deformation_from(np.zeros((3, 3, 2)), from_grid=r_small)

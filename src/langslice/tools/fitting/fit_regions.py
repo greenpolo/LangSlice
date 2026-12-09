@@ -31,9 +31,9 @@ logger = logging.getLogger(__name__)
 
 
 def region_entries(workspace: Workspace, state: Stack, entries: Any) -> tuple[str, ...]:
-    """*entries* (region acronyms, names or ids, ``"CTX:left"`` for one side)
-    checked against the atlas and normalized. Refused: ``BAD_ARGUMENT`` (not a
-    list of names, or a side that does not exist), ``NOT_FOUND``,
+    """*entries* (region acronyms, names or ids, ``"<acronym>:left"`` for one
+    side) checked against the atlas and normalized. Refused: ``BAD_ARGUMENT``
+    (not a list of names, or a side that does not exist), ``NOT_FOUND``,
     ``PRECONDITION`` (a side on a sagittal stack)."""
     if isinstance(entries, str) or not isinstance(entries, (list, tuple)):
         raise Refused(
@@ -46,10 +46,7 @@ def region_entries(workspace: Workspace, state: Stack, entries: Any) -> tuple[st
     except ValueError as exc:
         raise Refused(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
     if names:
-        try:
-            Regions.of(workspace.atlas, names)
-        except ValueError as exc:
-            raise Refused(RefusalCode.NOT_FOUND, message=str(exc)) from exc
+        Regions.of(workspace.atlas, names)
         if state.plane == "sagittal" and has_sides(names):
             raise Refused(
                 RefusalCode.PRECONDITION,
@@ -83,8 +80,8 @@ def region_box(
 
     ``[x0, y0, x1, y1]`` as fractions of the canvas, with a small margin: the
     zoom :func:`langslice.core.pictures.canvas.zoom_box` takes. None when the
-    regions are not in the plane there. A side (``CTX:left``) is read as the
-    region on both sides.
+    regions are not in the plane there. A side (``<acronym>:left``) is read as
+    the region on both sides.
     """
     if not regions:
         return None

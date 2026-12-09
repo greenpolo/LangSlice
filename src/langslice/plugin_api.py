@@ -24,7 +24,7 @@ from langslice.core.plugins import (
 )
 from langslice.core.refusal import RefusalCode
 from langslice.job.settings.tools_on import ToolsOn
-from langslice.plugins.atlas import Atlas
+from langslice.plugins.atlas import Atlas, Structure
 from langslice.plugins.context import ToolContext
 from langslice.plugins.picture import Picture
 from langslice.plugins.proposal import Proposal
@@ -46,6 +46,7 @@ __all__ = [
     "Picture",
     "SectionRaster",
     "Section",
+    "Structure",
     "ToolContext",
     "ToolError",
     "ToolResult",

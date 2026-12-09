@@ -10,7 +10,8 @@ names, and its whole volumes. Nothing here is written.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -18,13 +19,90 @@ import numpy as np
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import Regions, split_side
 from langslice.core.atlas.sampling import ANNOTATION
+from langslice.core.atlas.tree import ancestry
 from langslice.core.plugins import ToolError
-from langslice.core.refusal import RefusalCode
+from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.space import Plane
 from langslice.plugins.section import Records
 
 if TYPE_CHECKING:
     from langslice.tools.run import Run
+
+
+@dataclass(frozen=True, eq=False)
+class Structure:
+    """One structure in the atlas hierarchy.
+
+    Attributes
+    ----------
+    id
+        BrainGlobe integer structure id.
+    acronym
+        Short atlas acronym.
+    name
+        Full anatomical name.
+    parent_id
+        Direct parent's structure id, or None for the root.
+    ancestry
+        Acronyms of ancestor structures, root first, parent last.
+    depth
+        Depth in the hierarchy (0 for the root, ``len(ancestry)``).
+    descendant_ids
+        Sorted 1-D ``int64`` numpy array of this structure's id and all its
+        descendants' ids.
+    in_section
+        When returned by :meth:`Atlas.find` with ``section=...``, whether
+        this structure or any descendant is present in that section's atlas
+        plane; None otherwise.
+    """
+
+    id: int
+    acronym: str
+    name: str
+    parent_id: int | None
+    ancestry: tuple[str, ...]
+    depth: int
+    descendant_ids: np.ndarray
+    in_section: bool | None = None
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Structure):
+            return NotImplemented
+        return (
+            self.id == other.id
+            and self.acronym == other.acronym
+            and self.name == other.name
+            and self.parent_id == other.parent_id
+            and self.ancestry == other.ancestry
+            and self.depth == other.depth
+            and self.in_section == other.in_section
+            and np.array_equal(self.descendant_ids, other.descendant_ids)
+        )
+
+
+def _build_structure(
+    sid: int,
+    table: dict[int, Any],
+    below: dict[int, list[int]],
+    acronyms: dict[int, str],
+    *,
+    in_section: bool | None = None,
+) -> Structure:
+    record = table[sid]
+    anc_ids = ancestry(record)
+    parent_id = anc_ids[-1] if anc_ids else None
+    anc_acronyms = tuple(acronyms.get(a, str(a)) for a in anc_ids)
+    desc = np.array(sorted({sid, *below.get(sid, ())}), dtype=np.int64)
+    return Structure(
+        id=sid,
+        acronym=acronyms[sid],
+        name=str(record.get("name", "")),
+        parent_id=parent_id,
+        ancestry=anc_acronyms,
+        depth=len(anc_ids),
+        descendant_ids=desc,
+        in_section=in_section,
+    )
 
 
 class Atlas:
@@ -111,9 +189,12 @@ class Atlas:
         (``"template"``, ``"nissl"``), :meth:`regions` (how much of each
         point each covers) or a volume of your own, on every pixel of the
         native grid or at native pixels ``xy``, on the CPU or a GPU, with a
-        torch ``xy`` differentiably; ``planes.areas_mm2(regions)`` each
-        region's area per plane; ``planes.pixel_to_um()`` the native pixels in
-        atlas micrometres; ``planes.left_hemisphere()`` the animal's left.
+        torch ``xy`` differentiably; ``planes.masks(regions)`` and
+        ``planes.mask(regions)`` boolean region masks with sides applied;
+        ``planes.areas_mm2(regions, device="cpu")`` each region's area per
+        plane; ``planes.placements()`` each plane's cut;
+        ``planes.pixel_to_um()`` the native pixels in atlas micrometres;
+        ``planes.left_hemisphere()`` the animal's left.
 
         Three shapes of use::
 
@@ -149,38 +230,131 @@ class Atlas:
         except (TypeError, ValueError) as exc:
             raise ToolError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
 
-    def regions(self, entries: Sequence[str | int]) -> Regions:
+    def regions(self, entries: str | int | Iterable[str | int]) -> Regions:
         """Atlas regions by name (:class:`~langslice.core.atlas.regions.Regions`):
         each of *entries* an acronym or id, descendants included, optionally
-        one hemisphere of the animal (``"CTX:left"``, ``"CTX:right"``).
-        ``regions.entries`` holds each one's ``ids``; ``regions.mask(labels)``
-        and ``regions.masks(labels)`` the pixels of a label map they cover
-        (pass ``regions.sides_on(planes)`` for one-sided entries);
+        one hemisphere of the animal (``"<acronym>:left"``,
+        ``"<acronym>:right"``). ``regions.ids`` is the sorted 1-D ``int64``
+        union of all entries' ids and ``regions.entries`` holds each entry's
+        ``ids``; ``regions.mask(labels)`` and ``regions.masks(labels)`` the
+        pixels of a label map they cover (pass ``regions.sides_on(planes)``
+        or ``left_hemisphere=...`` for one-sided entries);
         ``regions.merged()`` their union as one region;
-        ``planes.sample(regions)`` and ``planes.areas_mm2(regions)`` read them
+        ``planes.sample(regions)``, ``planes.masks(regions)``,
+        ``planes.mask(regions)`` and ``planes.areas_mm2(regions)`` read them
         on atlas planes. ``ToolError`` ``NOT_FOUND`` for a name the atlas does
-        not have (:meth:`find` searches its names), ``BAD_ARGUMENT`` for an
-        unknown side."""
+        not have (listing closest structures; :meth:`find` searches its
+        names), ``BAD_ARGUMENT`` for an unknown side."""
+        items: list[str | int] = [entries] if isinstance(entries, (str, int)) else list(entries)
         try:
-            for entry in entries:
+            for entry in items:
                 split_side(entry)
         except ValueError as exc:
             raise ToolError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
         try:
-            return Regions.of(self._run.workspace.atlas, entries)
-        except ValueError as exc:
-            raise ToolError(RefusalCode.NOT_FOUND, str(exc)) from exc
+            return Regions.of(self._run.workspace.atlas, items)
+        except Refused as exc:
+            details = {k: v for k, v in exc.facts.items() if k != "message"}
+            raise ToolError(RefusalCode.NOT_FOUND, exc.message or str(exc), **details) from exc
 
-    def find(self, text: str, *, limit: int = 40) -> list[dict[str, Any]]:
-        """The atlas regions whose id, acronym or name matches *text*, best
-        match first, at most *limit*: each ``{"acronym", "id", "name",
-        "ancestry", "n_descendants"}``, what ``grep_atlas`` lists."""
-        from langslice.core.atlas.search import grep_structures
-        from langslice.core.atlas.tree import structure_table
+    def structure(self, id_or_acronym: int | str) -> Structure:
+        """Look up one atlas structure by integer id or exact acronym
+        (case-insensitive), returning a :class:`Structure`.
+
+        Raises ``ToolError`` ``NOT_FOUND`` with closest structure suggestions
+        when no structure matches."""
+        from langslice.core.atlas.search import suggest_structures
+        from langslice.core.atlas.tree import descendants, structure_table
 
         table = structure_table(self._run.workspace.atlas)
-        rows, _total = grep_structures(table.values(), str(text), limit=int(limit))
-        return rows
+        acronyms = {sid: str(record.get("acronym", sid)) for sid, record in table.items()}
+        sid: int | None = None
+        if isinstance(id_or_acronym, int) and not isinstance(id_or_acronym, bool):
+            sid = id_or_acronym if id_or_acronym in table else None
+        else:
+            needle = str(id_or_acronym).strip()
+            if needle.isdigit():
+                candidate = int(needle)
+                sid = candidate if candidate in table else None
+            else:
+                by_acronym = {short.lower(): key for key, short in acronyms.items()}
+                sid = by_acronym.get(needle.lower())
+        if sid is None:
+            query = str(id_or_acronym).strip()
+            matches = suggest_structures(table.values(), query, limit=5)
+            formatted = [f"{row['acronym']} ({row['name']})" for row in matches]
+            message = f"Unknown atlas structure: {id_or_acronym!r}"
+            if formatted:
+                message += ". Closest structures: " + ", ".join(formatted)
+            raise ToolError(
+                RefusalCode.NOT_FOUND,
+                message,
+                query=query,
+                suggestions=formatted,
+            )
+        return _build_structure(sid, table, descendants(table), acronyms)
+
+    def structures_for(self, ids: Iterable[int]) -> dict[int, Structure]:
+        """Batch lookup of :class:`Structure` records for integer structure
+        *ids* (such as ``np.unique(labels)``).
+
+        Skips ``0`` (background) and any id absent from this atlas, building
+        the descendant table once. Returns ``{id: Structure}`` in first-seen
+        order."""
+        from langslice.core.atlas.tree import descendants, structure_table
+
+        table = structure_table(self._run.workspace.atlas)
+        acronyms = {sid: str(record.get("acronym", sid)) for sid, record in table.items()}
+        below = descendants(table)
+        out: dict[int, Structure] = {}
+        for raw in ids:
+            sid = int(raw)
+            if sid == 0 or sid in out or sid not in table:
+                continue
+            out[sid] = _build_structure(sid, table, below, acronyms)
+        return out
+
+    def find(
+        self,
+        text: str,
+        *,
+        section: object = None,
+        limit: int = 40,
+    ) -> list[Structure]:
+        """The atlas structures whose id, acronym or name matches *text*,
+        best match first, at most *limit*, as :class:`Structure` objects.
+
+        When *section* (a section filename or
+        :class:`~langslice.plugins.section.Section`) is given, each returned
+        structure's ``in_section`` field reports whether it or any descendant
+        appears in that section's current atlas plane."""
+        from langslice.core.atlas.search import grep_structures, plane_structure_ids
+        from langslice.core.atlas.tree import descendants, structure_table
+
+        table = structure_table(self._run.workspace.atlas)
+        present: set[int] | None = None
+        if section is not None:
+            section_ref = getattr(section, "id", section)
+            record = self._records.get(section_ref)
+            present = plane_structure_ids(
+                self._run.state,
+                self._run.workspace,
+                float(record.position_mm),
+                record.angles,
+            )
+        rows, _total = grep_structures(table.values(), str(text), present, limit=int(limit))
+        acronyms = {sid: str(record.get("acronym", sid)) for sid, record in table.items()}
+        below = descendants(table)
+        return [
+            _build_structure(
+                int(row["id"]),
+                table,
+                below,
+                acronyms,
+                in_section=bool(row["in_section"]) if present is not None else None,
+            )
+            for row in rows
+        ]
 
     def volume(self, kind: str = "template") -> np.ndarray:
         """The atlas's whole volume *kind* (``annotation`` or one of

@@ -1,8 +1,8 @@
 """Atlas regions by name: which ids they hold, and which side of them.
 
 A region entry, anywhere a tool or a script takes regions, is an acronym or an
-id, descendants included, optionally with a side: ``"CTX"`` is both
-hemispheres, ``"CTX:left"`` and ``"CTX:right"`` one of them. :class:`Regions`
+id, descendants included, optionally with a side: ``"X"`` is both
+hemispheres, ``"X:left"`` and ``"X:right"`` one of them. :class:`Regions`
 resolves entries against an atlas once and answers what every caller asks: the
 ids, the pixels of a label map they cover, their rows of a lookup table.
 
@@ -32,13 +32,14 @@ A sagittal plane lies within one hemisphere: every side is refused there.
 
 from __future__ import annotations
 
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 
 from langslice.core.atlas.planes import HEMISPHERES, LEFT, AtlasPlanes
+from langslice.core.atlas.search import suggest_structures
 from langslice.core.atlas.tree import structure_table, with_descendants
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.space import atlas_space_context
@@ -171,23 +172,44 @@ def restrict(mask: np.ndarray, side: str | None, sides: PlaneSides | None) -> np
             RefusalCode.PRECONDITION,
             f"On this picture the midline runs {runs}, so its "
             f"halves are {names[0]!r} and {names[1]!r}, not {side!r}: name "
-            f'one of those (e.g. "CTX:{names[0]}"), or a hemisphere '
+            f'one of those (e.g. "<acronym>:{names[0]}"), or a hemisphere '
             f"({HEMISPHERES[0]} or {HEMISPHERES[1]}).",
         )
     return np.asarray(mask & (first if side == names[0] else ~first), dtype=bool)
 
 
-@dataclass(frozen=True)
+def _effective_sides(
+    sides: PlaneSides | None, left_hemisphere: np.ndarray | None
+) -> PlaneSides | None:
+    if sides is not None:
+        return sides
+    if left_hemisphere is not None:
+        return PlaneSides(left=np.asarray(left_hemisphere, dtype=bool))
+    return None
+
+
+@dataclass(frozen=True, eq=False)
 class Region:
     """One resolved entry: ``entry`` as it was given, the ``name`` and
-    ``side`` it splits into, the id it names (``root``) and its ``ids``,
-    descendants included."""
+    ``side`` it splits into, the id it names (``root``) and its ``ids``
+    (sorted 1-D ``int64`` numpy array, descendants included)."""
 
     entry: str
     name: str
     side: str | None
     root: int
-    ids: frozenset[int]
+    ids: np.ndarray
+
+    def __eq__(self, other: object) -> bool:
+        if not isinstance(other, Region):
+            return NotImplemented
+        return (
+            self.entry == other.entry
+            and self.name == other.name
+            and self.side == other.side
+            and self.root == other.root
+            and np.array_equal(self.ids, other.ids)
+        )
 
 
 @dataclass(frozen=True, eq=False)
@@ -206,28 +228,56 @@ class Regions:
     entries: tuple[Region, ...]
 
     @classmethod
-    def of(cls, atlas: Any, entries: Iterable[str | int]) -> Regions:
+    def of(cls, atlas: Any, entries: str | int | Iterable[str | int]) -> Regions:
         """*entries* (acronyms or ids, each optionally with a side) resolved
-        against *atlas*. ``ValueError`` for an unknown side, and for unknown
-        structures, all of them named in one message."""
+        against *atlas*. ``ValueError`` for an unknown side, and
+        :class:`Refused` ``NOT_FOUND`` for unknown structures, listing the
+        closest structures in this atlas."""
         table = structure_table(atlas)
         by_acronym = {str(r.get("acronym", "")).lower(): sid for sid, r in table.items()}
-        parsed = [(str(entry).strip(), *split_side(entry)) for entry in entries]
+        items: Iterable[str | int] = (entries,) if isinstance(entries, (str, int)) else entries
+        parsed = [(str(entry).strip(), *split_side(entry)) for entry in items]
         roots: list[int | None] = []
         for _entry, name, _side in parsed:
             if name.isdigit():
                 roots.append(int(name) if int(name) in table else None)
             else:
                 roots.append(by_acronym.get(name.lower()))
-        unknown = [
-            name for (_entry, name, _side), root in zip(parsed, roots, strict=True) if root is None
-        ]
+        unknown = list(
+            dict.fromkeys(
+                name
+                for (_entry, name, _side), root in zip(parsed, roots, strict=True)
+                if root is None
+            )
+        )
         if unknown:
-            raise ValueError("Unknown atlas structures: " + ", ".join(unknown))
+            suggestions: dict[str, list[str]] = {}
+            hints: list[str] = []
+            for name in unknown:
+                matches = suggest_structures(table.values(), name, limit=5)
+                formatted = [f"{row['acronym']} ({row['name']})" for row in matches]
+                if formatted:
+                    suggestions[name] = formatted
+                    hints.append(f"{name}: {', '.join(formatted)}")
+            message = "Unknown atlas structures: " + ", ".join(unknown)
+            if hints:
+                message += ". Closest structures: " + "; ".join(hints)
+            raise Refused(
+                RefusalCode.NOT_FOUND,
+                message,
+                unknown=unknown,
+                suggestions=suggestions,
+            )
         return cls(
             atlas,
             tuple(
-                Region(entry, name, side, root, with_descendants(atlas, [root]))
+                Region(
+                    entry,
+                    name,
+                    side,
+                    root,
+                    np.array(sorted(with_descendants(atlas, [root])), dtype=np.int64),
+                )
                 for (entry, name, side), root in zip(parsed, roots, strict=True)
                 if root is not None
             ),
@@ -236,9 +286,32 @@ class Regions:
     def __len__(self) -> int:
         return len(self.entries)
 
+    def __iter__(self) -> Iterator[Region]:
+        return iter(self.entries)
+
+    def __getitem__(self, key: int | str) -> Region:
+        if isinstance(key, int):
+            return self.entries[key]
+        needle = key.strip()
+        for region in self.entries:
+            if region.entry == needle or region.name == needle:
+                return region
+        lower = needle.lower()
+        for region in self.entries:
+            if region.entry.lower() == lower or region.name.lower() == lower:
+                return region
+        raise KeyError(key)
+
     def __repr__(self) -> str:
         listed = ", ".join(f"{region.entry} ({len(region.ids)} ids)" for region in self.entries)
         return f"Regions({getattr(self.atlas, 'atlas_name', 'atlas')}: {listed})"
+
+    @property
+    def ids(self) -> np.ndarray:
+        """Sorted 1-D ``int64`` union of every entry's ids (descendants included)."""
+        if not self.entries:
+            return np.empty(0, dtype=np.int64)
+        return np.unique(np.concatenate([region.ids for region in self.entries])).astype(np.int64)
 
     @property
     def names(self) -> tuple[str, ...]:
@@ -253,7 +326,12 @@ class Regions:
     @property
     def whole_ids(self) -> frozenset[int]:
         """The ids (with descendants) of the entries that name no side."""
-        return frozenset().union(*(region.ids for region in self.entries if region.side is None))
+        return frozenset(
+            int(value)
+            for region in self.entries
+            if region.side is None
+            for value in region.ids.tolist()
+        )
 
     @property
     def roots(self) -> frozenset[int]:
@@ -268,7 +346,7 @@ class Regions:
         if len(sides) != 1:
             raise ValueError("regions merge when there is one at least and all name the same side")
         side = next(iter(sides), None)
-        ids = frozenset().union(*(region.ids for region in self.entries))
+        ids = self.ids
         called = name or "+".join(region.name for region in self.entries)
         entry = called if side is None else f"{called}{SEPARATOR}{side}"
         return Regions(self.atlas, (Region(entry, called, side, self.entries[0].root, ids),))
@@ -276,24 +354,42 @@ class Regions:
     def membership(self, ids: np.ndarray) -> np.ndarray:
         """``(len(ids), R)`` bool: which of *ids* each entry holds, its side
         left aside."""
-        return np.stack([np.isin(ids, list(region.ids)) for region in self.entries], axis=1)
+        if not self.entries:
+            return np.zeros((len(ids), 0), dtype=bool)
+        return np.stack([np.isin(ids, region.ids) for region in self.entries], axis=1)
 
-    def masks(self, labels: np.ndarray, sides: PlaneSides | None = None) -> np.ndarray:
+    def masks(
+        self,
+        labels: np.ndarray,
+        sides: PlaneSides | None = None,
+        *,
+        left_hemisphere: np.ndarray | None = None,
+    ) -> np.ndarray:
         """``(R, *labels.shape)`` bool: the pixels of the label map *labels*
-        each entry covers. *sides* (:func:`sides_for`) is needed only when an
-        entry names a side."""
+        each entry covers. *sides* (:func:`sides_for`) or *left_hemisphere*
+        is needed only when an entry names a side."""
+        if not self.entries:
+            return np.zeros((0, *np.shape(labels)), dtype=bool)
+        resolved = _effective_sides(sides, left_hemisphere)
         return np.stack(
             [
-                restrict(np.isin(labels, list(region.ids)), region.side, sides)
+                restrict(np.isin(labels, region.ids), region.side, resolved)
                 for region in self.entries
             ]
         ).reshape(len(self.entries), *np.shape(labels))
 
-    def mask(self, labels: np.ndarray, sides: PlaneSides | None = None) -> np.ndarray:
+    def mask(
+        self,
+        labels: np.ndarray,
+        sides: PlaneSides | None = None,
+        *,
+        left_hemisphere: np.ndarray | None = None,
+    ) -> np.ndarray:
         """The pixels of *labels* any entry covers (:meth:`masks`)."""
+        resolved = _effective_sides(sides, left_hemisphere)
         covered = np.zeros(np.shape(labels), dtype=bool)
         for region in self.entries:
-            covered |= restrict(np.isin(labels, list(region.ids)), region.side, sides)
+            covered |= restrict(np.isin(labels, region.ids), region.side, resolved)
         return covered
 
     def sides_on(
