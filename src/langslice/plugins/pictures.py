@@ -29,6 +29,7 @@ from langslice.plugins.picture import (
     as_picture,
     drawn,
     handed_over,
+    reply_pictures,
     saved,
     saved_picture,
 )
@@ -349,6 +350,46 @@ class Pictures:
                 extra={"registrations": {}} if proposed else {},
             ),
         )
+
+    def zoom(
+        self,
+        picture: Picture | int,
+        *,
+        box: Sequence[float] = (),
+        region: str = "",
+        long_edge: int | None = None,
+    ) -> Picture:
+        """A box of *picture* drawn again at more detail, as ``zoom`` draws it,
+        saved and returned: *box* ``[x0, y0, x1, y1]`` in the picture's pixels
+        above its caption band, or *region* (an acronym, optionally with a
+        side) for that region's whole extent on an overlay. *picture* is a
+        :class:`Picture` (saved first if it is not) or a saved picture's
+        number; *long_edge* bounds the new picture (None: the job's picture
+        size). The box is redrawn from what the picture shows, from the stack
+        as it was then; a picture with nothing to redraw from is cropped from
+        its saved image. ``Refused`` as ``zoom`` is."""
+        from langslice.core.pictures.sizes import picture_edge
+        from langslice.tools.looking.zoom import zoom_picture
+
+        if not box and not region:
+            raise Refused(RefusalCode.BAD_ARGUMENT, "give a box or a region to zoom on")
+        held = picture if isinstance(picture, int) else picture.number
+        if held is None and not isinstance(picture, int):
+            held = self.show(picture)[0].number
+        self._records.fresh()
+        edge = picture_edge(self._run.workspace) if long_edge is None else int(long_edge)
+        done = zoom_picture(
+            self._run.job,
+            self._run.workspace,
+            [float(value) for value in box],
+            picture=held,
+            region=region,
+            size=edge,
+        )
+        made = reply_pictures(self._run.job, done.entries, done.pictures)
+        if not made:
+            raise Refused(RefusalCode.INTERNAL, "the zoom drew no picture")
+        return made[0]
 
     def saved(self, number: int) -> Picture:
         """The job's saved picture *number* (a number a reply's ``pictures``
