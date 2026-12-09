@@ -2,9 +2,10 @@
 
 Every tool body works over one :class:`Run`: the job and the workspace
 they work on, the largest picture the run's model takes, the submission
-the run answered with, and the small helpers every body words its reply with (the status rows a write
-changed, a section list resolved). A run sits behind one door (the way in:
-the built-in agent, MCP, the agent CLI, the library).
+the run answered with, and the small helpers every body words its reply
+with (the status rows a write changed, a section list resolved). A run
+sits behind one door (the way in: the built-in agent, MCP, the agent CLI,
+the library).
 """
 
 from __future__ import annotations
