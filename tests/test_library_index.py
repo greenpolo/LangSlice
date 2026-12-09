@@ -109,9 +109,8 @@ def test_help_of_a_job_indexes_the_atlas_a_section_and_the_pictures(images: Path
         Atlas: (
             "planes",
             "regions",
-            "structure",
-            "structures_for",
             "find",
+            "partition",
             "volume",
             "placement_of",
             "name",

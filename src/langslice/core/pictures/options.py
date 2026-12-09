@@ -36,7 +36,7 @@ from dataclasses import dataclass
 
 from langslice.core.atlas.images import atlas_images
 from langslice.core.atlas.levels import OVERLAY_DEPTH
-from langslice.core.atlas.regions import Regions
+from langslice.core.atlas.regions import RegionSet
 from langslice.core.pictures.canvas import (
     AUTO_BORDER_COLOR,
 )
@@ -108,7 +108,7 @@ class DisplayOptions:
     image: str
     atlas_channels: tuple[str, ...]
     atlas_opacity: float
-    regions: Regions | None
+    regions: RegionSet | None
     outlines: str
     border_color: str
     border_thickness: float

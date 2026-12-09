@@ -16,11 +16,10 @@ import pytest
 from PIL import Image
 
 from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.atlas.regions import Regions
+from langslice.core.atlas.regions import RegionSet
 from langslice.core.pictures.sheet import MAX_TILES
 from langslice.core.plugins import ToolError
 from langslice.core.refusal import RefusalCode
-from langslice.plugin_api import Structure
 from langslice.plugins.picture import Picture, array_tile
 from langslice.plugins.pictures import NOT_WRITTEN
 from tests.synthetic_job import POSITIONS, synthetic_job
@@ -36,27 +35,34 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         assert atlas.name and atlas.slicing == "coronal" and len(atlas.shape) == 3
         assert "template" in atlas.images and atlas.volume("annotation").shape == atlas.shape
         found = atlas.find("ctx")
-        assert [item.acronym for item in found] == ["CTX"]
-        assert isinstance(found[0], Structure) and found[0].in_section is None
-        assert found[0].descendant_ids.dtype == np.int64 and found[0].id in found[0].descendant_ids
-        assert atlas.structure("ctx") == found[0] and atlas.structure(found[0].id) == found[0]
-        root_s = atlas.structure("root")
-        vs_s = atlas.structure("VS")
-        vl_s = atlas.structure("VL")
-        assert root_s.parent_id is None and root_s.ancestry == () and root_s.depth == 0
-        assert vs_s.parent_id == root_s.id and vs_s.ancestry == ("root",) and vs_s.depth == 1
-        assert set(vs_s.descendant_ids.tolist()) == {vs_s.id, vl_s.id}
-        assert vl_s.parent_id == vs_s.id and vl_s.ancestry == ("root", "VS") and vl_s.depth == 2
-        assert vl_s.descendant_ids.tolist() == [vl_s.id]
-        batch = atlas.structures_for([0, found[0].id, 999999, found[0].id])
-        assert list(batch) == [found[0].id] and batch[found[0].id] == found[0]
+        assert isinstance(found, RegionSet) and found.acronyms == ("CTX",)
+        assert found.ids.dtype == np.int64 and found.entries[0].root in found.ids
+        assert atlas.regions("ctx").acronyms == ("CTX",) and atlas.regions(found.entries[0].root)
+        root = atlas.regions("root")
+        assert root.depths == (0,) and root.parents().names == ()
+        assert "VS" in root.children() and atlas.regions("VL").parents().names == ("VS",)
+        assert atlas.regions("VS").descendants().names == ("VL",)
+        assert atlas.regions("VL").ancestors().names == ("VS", "root")
+        assert atlas.regions("VL").leaves().names == ("VL",)
+        assert atlas.regions(["VL"]).cover().names == ("VS",)
+        assert (root.children() - atlas.regions("VS")).names == tuple(
+            name for name in root.children().names if name != "VS"
+        )
+        labels = np.array([[0, int(atlas.regions("VL").entries[0].root)]])
+        assert atlas.regions("VS").partition_of(labels).tolist() == [
+            [0, int(atlas.regions("VS").entries[0].root)]
+        ]
         with pytest.raises(ToolError) as bad_structure:
-            atlas.structure("ctz")
+            atlas.regions("ctz")
         assert bad_structure.value.code == RefusalCode.NOT_FOUND
         assert "CTX" in str(bad_structure.value)
+        with pytest.raises(ToolError) as no_partition:
+            atlas.partition("summary_structures")
+        assert no_partition.value.code == RefusalCode.NOT_FOUND
+        assert "allen_mouse_25um" in str(no_partition.value)
         in_sec = atlas.find("ctx", section=SECTION)
-        assert len(in_sec) == 1 and isinstance(in_sec[0].in_section, bool)
-        assert atlas.find("ctx", section=section) == in_sec
+        assert isinstance(in_sec, RegionSet) and len(in_sec) <= 1
+        assert atlas.find("ctx", section=section).names == in_sec.names
         assert atlas.placement_of([1.0, 0.0, 0.0], [100.0, 0.0, 0.0])["position_mm"] == 0.1
         assert section.image_names and section.raster().array.ndim == 3
         assert not hasattr(section, "working_rgb")
@@ -81,7 +87,7 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         depths = np.array([0.1, 0.15, 0.2])
         table = atlas.planes(depths[:, None], pitch_deg=np.array([0.0, 3.0])[None, :])
         regions = atlas.regions(["CTX", "CTX:left", "STR"])
-        assert isinstance(regions, Regions)
+        assert isinstance(regions, RegionSet)
         areas = table.areas_mm2(regions)
         assert areas.shape == (3, 2, 3) and (areas[..., 1] < areas[..., 0]).all()
         with pytest.raises(ToolError) as unknown:

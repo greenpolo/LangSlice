@@ -77,7 +77,7 @@ from langslice.core.space import (
 )
 
 if TYPE_CHECKING:
-    from langslice.core.atlas.regions import Regions
+    from langslice.core.atlas.regions import RegionSet
 
 PixelOrder = Literal["xy", "row_col"]
 CPU = "cpu"
@@ -472,7 +472,7 @@ class AtlasPlanes:
             ``annotation``: the region ids, exact, by nearest label. An image
             name of the atlas (``template``, an additional reference, or
             ``nissl`` for its Nissl image where it has one, else its
-            template): float32. A :class:`~langslice.core.atlas.regions.Regions`:
+            template): float32. A :class:`~langslice.core.atlas.regions.RegionSet`:
             how much of each point each region covers, ``(*batch, R, ...)``
             float32. A 3-D array or torch tensor on the atlas's grid: a volume
             of the caller's own.
@@ -563,9 +563,9 @@ class AtlasPlanes:
     def _resolve_regions(self, regions: Any) -> Any:
         if hasattr(regions, "membership") and hasattr(regions, "sides"):
             return regions
-        from langslice.core.atlas.regions import Regions
+        from langslice.core.atlas.regions import RegionSet
 
-        return Regions.of(self.atlas, regions)
+        return RegionSet.of(self.atlas, regions)
 
     def masks(
         self,
@@ -578,7 +578,7 @@ class AtlasPlanes:
         """``(*batch, R, *grid_or_points)`` bool: per-region membership masks
         with each entry's hemisphere side applied.
 
-        *regions* is a :class:`~langslice.core.atlas.regions.Regions` or
+        *regions* is a :class:`~langslice.core.atlas.regions.RegionSet` or
         region names/ids resolved against this atlas. *xy*, *xy_per_plane*
         and *device* work as in :meth:`sample` (returns a bool torch tensor
         when *xy* is a tensor, else a bool numpy array).
@@ -670,7 +670,7 @@ class AtlasPlanes:
             sampled = sample_points(volume, coords, order=order, prefilter=True)
         return np.asarray(sampled, dtype=np.float32)
 
-    def _occupancy(self, regions: Regions, coords: np.ndarray, order: int) -> np.ndarray:
+    def _occupancy(self, regions: RegionSet, coords: np.ndarray, order: int) -> np.ndarray:
         """``(R, ...)`` float32: how much of each point of *coords* each of
         *regions* covers, its side applied at the point."""
         ids, index_volume = compact_annotation(self.atlas)
@@ -876,7 +876,7 @@ class AtlasPlanes:
         included) covers on each plane, in square millimetres: its pixels on
         the native grid times a pixel's area.
 
-        *regions* is a :class:`~langslice.core.atlas.regions.Regions` or
+        *regions* is a :class:`~langslice.core.atlas.regions.RegionSet` or
         region names/ids resolved against this atlas. *device* defaults to
         ``cpu``; a torch device (such as ``cuda``) runs in memory-bounded
         chunks under :func:`~langslice.core.hardware.gpu_turn`.

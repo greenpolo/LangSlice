@@ -28,7 +28,7 @@ from langslice.core.atlas.borders import (
 )
 from langslice.core.atlas.levels import OVERLAY_DEPTH
 from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.atlas.regions import PlaneSides, Regions
+from langslice.core.atlas.regions import PlaneSides, RegionSet
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.geometry.affine import (
     physical_affine_matrix,
@@ -359,7 +359,7 @@ REGION_CONTEXT_ALPHA = 0.35
 
 def region_polys(
     annotation: np.ndarray,
-    regions: Regions,
+    regions: RegionSet,
     sides: PlaneSides | None = None,
 ) -> list[np.ndarray]:
     """Smoothed outlines of each highlighted region, in atlas-native pixels.
@@ -367,7 +367,7 @@ def region_polys(
     Each region is traced as the union of its ids (the region and its
     descendants), with the same tracer and smoothing as the region outlines.
     An entry with a side (``"<acronym>:left"``) keeps only that side, *sides*
-    being the plane's (:meth:`langslice.core.atlas.regions.Regions.sides_on`).
+    being the plane's (:meth:`langslice.core.atlas.regions.RegionSet.sides_on`).
     """
     polys: list[np.ndarray] = []
     for mask in regions.masks(annotation, sides):
@@ -676,7 +676,7 @@ def physical_layers(
     pivot_in_section: tuple[float, float] | None = None,
     atlas_picture: Image.Image | None = None,
     atlas_name: str = "template",
-    regions: Regions | None = None,
+    regions: RegionSet | None = None,
     matrix_label: str = "fitted matrix",
     template_lines: bool = False,
     detail: SectionDetail | None = None,

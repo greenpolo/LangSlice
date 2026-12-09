@@ -18,9 +18,8 @@ import numpy as np
 
 import langslice
 from langslice.core.atlas.planes import AtlasPlanes
-from langslice.core.atlas.regions import PlaneSides, Region, Regions
+from langslice.core.atlas.regions import PlaneSides, Region, RegionSet
 from langslice.core.stack.part import Shape
-from langslice.plugins.atlas import Structure
 from langslice.plugins.picture import Picture
 from langslice.plugins.proposal import Proposal
 from langslice.plugins.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
@@ -91,12 +90,11 @@ def test_every_object_a_script_gets_back_documents_its_fields() -> None:
         for cls in (
             *RETURNED_TO_SCRIPTS,
             AtlasPlanes,
-            Regions,
+            RegionSet,
             Region,
             PlaneSides,
             Picture,
             Proposal,
-            Structure,
         )
         for field in dataclasses.fields(cls)
         if not field.name.startswith("_") and field.name not in (inspect.getdoc(cls) or "")

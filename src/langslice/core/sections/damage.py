@@ -28,7 +28,7 @@ from langslice.core.atlas.regions import (
     SEPARATOR,
     SHOWN_TOP_BOTTOM,
     UNSIDED_PLANE,
-    Regions,
+    RegionSet,
     has_sides,
     is_shown,
     sides_for,
@@ -107,7 +107,7 @@ def checked_entries(atlas: object, regions: Sequence[str | int], plane: Plane) -
         raise Refused(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
     if not names:
         return names
-    Regions.of(atlas, names)
+    RegionSet.of(atlas, names)
     if plane == UNSIDED_PLANE and has_sides(names):
         raise Refused(
             RefusalCode.PRECONDITION,
@@ -222,7 +222,7 @@ def marked_area(ws: Workspace, state: Stack, record: Section, panel: PanelFrame)
     entries = list(record.damaged_regions)
     if not entries:
         return np.zeros((height, width), dtype=bool)
-    regions = Regions.of(ws.atlas, entries)
+    regions = RegionSet.of(ws.atlas, entries)
     native = _native_marks(
         ws,
         panel,
@@ -268,7 +268,7 @@ def _hatched(image: Image.Image, mask: np.ndarray) -> Image.Image:
 def _native_marks(
     ws: Workspace,
     panel: PanelFrame,
-    regions: Regions,
+    regions: RegionSet,
     position_mm: float,
     plane: Plane,
     pitch_deg: float,
@@ -340,7 +340,7 @@ def damage_picture(
     entries = list(record.damaged_regions)
     if not entries:
         raise Refused(RefusalCode.PRECONDITION, "The section has no marked regions.")
-    regions = Regions.of(ws.atlas, entries)
+    regions = RegionSet.of(ws.atlas, entries)
     base = (
         default_options("overlay")
         if long_edge is None

@@ -19,7 +19,7 @@ from scipy.ndimage import map_coordinates
 from langslice.core.atlas import planes as planes_module
 from langslice.core.atlas.load import voxel_plane
 from langslice.core.atlas.planes import AtlasPlanes, PlaneCut, plane_axes
-from langslice.core.atlas.regions import Regions
+from langslice.core.atlas.regions import RegionSet
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.fits.deformable.geometry import STORED_KEYS, Placement
 from langslice.core.space import PLANES, Plane, atlas_space_context
@@ -265,7 +265,7 @@ def test_plane_masks_apply_sides_and_chunked_areas_match_cpu(
     held = SyntheticAtlas()
     planes = AtlasPlanes.at(held, "coronal", [0.1, 0.14, 0.18], [0.0, 4.0, -3.0], 2.0)
     names = ["CTX:left", "STR:right", "CTX"]
-    resolved = Regions.of(held, names)
+    resolved = RegionSet.of(held, names)
 
     per_region = planes.masks(names)
     union = planes.mask(names)

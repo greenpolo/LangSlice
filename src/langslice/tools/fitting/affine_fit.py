@@ -94,7 +94,7 @@ def fit_transform(
     """The stored record of one Elastix affine fit (kind ``elastix``).
 
     *fit* is :func:`langslice.core.fits.affine.fit_elastix`'s fitted affine.
-    Regions, a non-default atlas image and a section image other than
+    RegionSet, a non-default atlas image and a section image other than
     ``preprocessed`` (*fit_images*) are recorded only when they were used.
     """
     regions = None

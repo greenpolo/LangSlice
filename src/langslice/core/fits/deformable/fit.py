@@ -33,7 +33,7 @@ from scipy import ndimage as ndi
 
 from langslice.core.atlas.brain_size import brain_scale
 from langslice.core.atlas.levels import MODEL_DEPTH, labels_at
-from langslice.core.atlas.regions import Regions, sides_for, structure_acronyms, ventricle_ids
+from langslice.core.atlas.regions import RegionSet, sides_for, structure_acronyms, ventricle_ids
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.fits.deformable.engines import (
@@ -239,8 +239,8 @@ def prepare_fit(
     )
     spacing = float(np.mean(grid.spacing_mm))
     atlas_to_working = grid.section_to_working @ placement.atlas_to_section
-    excluding = Regions.of(atlas, settings.exclude)
-    choosing = Regions.of(atlas, settings.structures)
+    excluding = RegionSet.of(atlas, settings.exclude)
+    choosing = RegionSet.of(atlas, settings.structures)
     sides = sides_for(
         (*settings.exclude, *settings.structures), placement.on(atlas), placement.atlas_to_section
     )

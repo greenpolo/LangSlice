@@ -51,7 +51,7 @@ from PIL import Image
 
 from langslice.core.atlas.borders import atlas_um_per_px
 from langslice.core.atlas.levels import OVERLAY_DEPTH
-from langslice.core.atlas.regions import Regions
+from langslice.core.atlas.regions import RegionSet
 from langslice.core.fits.affine import calibrate
 from langslice.core.geometry.pixel_frames import Rendered
 from langslice.core.jsonable import JsonObject, to_jsonable
@@ -401,13 +401,13 @@ def _atlas_layers(ws: Workspace, request: LookRequest) -> tuple[str, ...]:
     return tuple(name for name in allowed if name in layers)
 
 
-def _highlighted(ws: Workspace, request: LookRequest) -> Regions | None:
+def _highlighted(ws: Workspace, request: LookRequest) -> RegionSet | None:
     """The request's highlighted regions as the renderers take them (None
     when it names none); :class:`Refused` ``NOT_FOUND``."""
     if not request.highlight:
         return None
     try:
-        return Regions.of(ws.atlas, list(request.highlight))
+        return RegionSet.of(ws.atlas, list(request.highlight))
     except ValueError as exc:
         raise Refused(RefusalCode.NOT_FOUND, message=str(exc)) from None
 
@@ -420,7 +420,7 @@ def _options(
     layers: tuple[str, ...],
     long_edge: int,
     zoom_px: tuple[float, ...] = (),
-    regions: Regions | None = None,
+    regions: RegionSet | None = None,
 ) -> DisplayOptions:
     images = [name for name in layers if name != "borders"]
     opacity = (

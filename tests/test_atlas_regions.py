@@ -1,6 +1,6 @@
 """Atlas regions by name: their ids, their hemispheres, and old stored sides.
 
-:class:`~langslice.core.atlas.regions.Regions` resolves region entries once.
+:class:`~langslice.core.atlas.regions.RegionSet` resolves region entries once.
 These tests hold that an entry carries its descendants, that ``left`` and
 ``right`` are the animal's hemispheres on any plane and under any placement,
 that the halves of a picture follow the placement, and that a side stored
@@ -17,7 +17,7 @@ from langslice.core.atlas.regions import (
     SHOWN_LEFT_RIGHT,
     SHOWN_TOP_BOTTOM,
     SIDES,
-    Regions,
+    RegionSet,
     plane_sides,
     restrict,
     sides_for,
@@ -39,7 +39,7 @@ QUARTER = np.array([[0.0, -2.0, 300.0], [2.0, 0.0, 8.0], [0.0, 0.0, 1.0]])
 
 
 def test_an_entry_carries_its_descendants_and_its_side() -> None:
-    regions = Regions.of(ATLAS, ["VS", "ctx:Right", str(STR)])
+    regions = RegionSet.of(ATLAS, ["VS", "ctx:Right", str(STR)])
     assert regions.names == ("VS", "ctx:Right", str(STR))
     assert regions.sides == (None, "right", None)
     assert isinstance(regions.entries[0].ids, np.ndarray)
@@ -57,9 +57,9 @@ def test_an_entry_carries_its_descendants_and_its_side() -> None:
     assert regions["ctx"] == regions[1]
     with pytest.raises(KeyError):
         _ = regions["missing"]
-    single = Regions.of(ATLAS, "CTX")
+    single = RegionSet.of(ATLAS, "CTX")
     assert len(single) == 1 and single.ids.tolist() == [CTX]
-    empty = Regions.of(ATLAS, [])
+    empty = RegionSet.of(ATLAS, [])
     assert len(empty) == 0 and empty.ids.size == 0 and empty.ids.dtype == np.int64
     assert empty.membership(np.array([0, CTX])).shape == (2, 0)
     assert structure_acronyms(ATLAS, [VL, 999]) == {VL: "VL", 999: "999"}
@@ -71,20 +71,20 @@ def test_an_entry_carries_its_descendants_and_its_side() -> None:
         [True, False, False],
     ]
     with pytest.raises(Refused) as missing:
-        Regions.of(ATLAS, ["CTX", "CTZ", "12345:left"])
+        RegionSet.of(ATLAS, ["CTX", "CTZ", "12345:left"])
     assert missing.value.code == RefusalCode.NOT_FOUND
     assert "Unknown atlas structures: CTZ, 12345" in str(missing.value)
     assert "Closest structures:" in str(missing.value) and "CTX" in str(missing.value)
     assert missing.value.facts["unknown"] == ["CTZ", "12345"]
     assert any("CTX" in item for item in missing.value.facts["suggestions"]["CTZ"])
     with pytest.raises(ValueError, match="Unknown side"):
-        Regions.of(ATLAS, ["CTX:port"])
+        RegionSet.of(ATLAS, ["CTX:port"])
     assert split_side(" CTX : Shown_Left ") == ("CTX", "shown_left")
     assert set(SIDES) == {"left", "right", *SHOWN_LEFT_RIGHT, *SHOWN_TOP_BOTTOM}
 
 
 def test_left_and_right_are_the_animals_hemispheres_on_a_tilted_plane() -> None:
-    regions = Regions.of(ATLAS, ["CTX:left", "CTX:right", "CTX"])
+    regions = RegionSet.of(ATLAS, ["CTX:left", "CTX:right", "CTX"])
     labels = TILTED.sample(ANNOTATION)
     sides = regions.sides_on(TILTED)
     assert sides is not None and sides.shown_names is None
@@ -98,7 +98,7 @@ def test_left_and_right_are_the_animals_hemispheres_on_a_tilted_plane() -> None:
         np.stack([left, right, both]),
     )
     assert np.array_equal(
-        Regions.of(ATLAS, ["CTX:left"]).mask(labels, left_hemisphere=TILTED.left_hemisphere()),
+        RegionSet.of(ATLAS, ["CTX:left"]).mask(labels, left_hemisphere=TILTED.left_hemisphere()),
         left,
     )
     for placement in (UPRIGHT, MIRROR, QUARTER):
@@ -109,7 +109,7 @@ def test_left_and_right_are_the_animals_hemispheres_on_a_tilted_plane() -> None:
     assert np.array_equal(covered[0] > 0, left) and np.array_equal(covered[2] > 0, both)
     areas = TILTED.areas_mm2(regions)
     assert np.isclose(areas[0] + areas[1], areas[2]) and areas[0] > 0
-    merged = Regions.of(ATLAS, ["CTX:left", "STR:left"]).merged("forebrain")
+    merged = RegionSet.of(ATLAS, ["CTX:left", "STR:left"]).merged("forebrain")
     assert merged.names == ("forebrain:left",)
     assert merged.entries[0].ids.tolist() == sorted([CTX, STR])
     assert merged.ids.tolist() == sorted([CTX, STR])
@@ -137,7 +137,7 @@ def test_a_pictures_halves_follow_the_placement() -> None:
     with pytest.raises(ValueError, match="placement"):
         restrict(brain, "shown_left", plane_sides(TILTED))
     with pytest.raises(ValueError, match="picture"):
-        TILTED.sample(Regions.of(ATLAS, ["CTX:shown_left"]))
+        TILTED.sample(RegionSet.of(ATLAS, ["CTX:shown_left"]))
     with pytest.raises(Refused, match="sagittal"):
         sides_for(["CTX:left"], AtlasPlanes.at(ATLAS, "sagittal", 3.0))
     assert sides_for(["CTX"], TILTED) is None

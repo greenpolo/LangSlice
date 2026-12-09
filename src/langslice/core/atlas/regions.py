@@ -2,7 +2,7 @@
 
 A region entry, anywhere a tool or a script takes regions, is an acronym or an
 id, descendants included, optionally with a side: ``"X"`` is both
-hemispheres, ``"X:left"`` and ``"X:right"`` one of them. :class:`Regions`
+hemispheres, ``"X:left"`` and ``"X:right"`` one of them. :class:`RegionSet`
 resolves entries against an atlas once and answers what every caller asks: the
 ids, the pixels of a label map they cover, their rows of a lookup table.
 
@@ -32,12 +32,13 @@ A sagittal plane lies within one hemisphere: every side is refused there.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 
+from langslice.core.atlas.ontology import NO_COLOUR, Ontology, ontology_of
 from langslice.core.atlas.planes import HEMISPHERES, LEFT, AtlasPlanes
 from langslice.core.atlas.search import suggest_structures
 from langslice.core.atlas.tree import structure_table, with_descendants
@@ -213,7 +214,7 @@ class Region:
 
 
 @dataclass(frozen=True, eq=False)
-class Regions:
+class RegionSet:
     """Region entries resolved against an atlas (:meth:`of`).
 
     Attributes
@@ -228,7 +229,7 @@ class Regions:
     entries: tuple[Region, ...]
 
     @classmethod
-    def of(cls, atlas: Any, entries: str | int | Iterable[str | int]) -> Regions:
+    def of(cls, atlas: Any, entries: str | int | Iterable[str | int]) -> RegionSet:
         """*entries* (acronyms or ids, each optionally with a side) resolved
         against *atlas*. ``ValueError`` for an unknown side, and
         :class:`Refused` ``NOT_FOUND`` for unknown structures, listing the
@@ -304,7 +305,7 @@ class Regions:
 
     def __repr__(self) -> str:
         listed = ", ".join(f"{region.entry} ({len(region.ids)} ids)" for region in self.entries)
-        return f"Regions({getattr(self.atlas, 'atlas_name', 'atlas')}: {listed})"
+        return f"RegionSet({getattr(self.atlas, 'atlas_name', 'atlas')}: {listed})"
 
     @property
     def ids(self) -> np.ndarray:
@@ -338,7 +339,7 @@ class Regions:
         """The id each entry names, its descendants left out."""
         return frozenset(region.root for region in self.entries)
 
-    def merged(self, name: str = "") -> Regions:
+    def merged(self, name: str = "") -> RegionSet:
         """The entries as one region, the union of their ids; ``ValueError``
         unless they share one side. *name* is what it is called (default: the
         entries joined by ``+``)."""
@@ -349,7 +350,7 @@ class Regions:
         ids = self.ids
         called = name or "+".join(region.name for region in self.entries)
         entry = called if side is None else f"{called}{SEPARATOR}{side}"
-        return Regions(self.atlas, (Region(entry, called, side, self.entries[0].root, ids),))
+        return RegionSet(self.atlas, (Region(entry, called, side, self.entries[0].root, ids),))
 
     def membership(self, ids: np.ndarray) -> np.ndarray:
         """``(len(ids), R)`` bool: which of *ids* each entry holds, its side
@@ -397,6 +398,137 @@ class Regions:
     ) -> PlaneSides | None:
         """The sides of one plane these entries need (:func:`sides_for`)."""
         return sides_for(self.names, planes, native_to_display)
+
+    @property
+    def ontology(self) -> Ontology:
+        """The atlas's hierarchy these regions are walked in."""
+        return ontology_of(self.atlas)
+
+    @property
+    def acronyms(self) -> tuple[str, ...]:
+        """Each member's acronym in the atlas, its side left aside."""
+        return tuple(self.ontology.acronym.get(region.root, region.name) for region in self.entries)
+
+    @property
+    def depths(self) -> tuple[int, ...]:
+        """Each member's depth in the hierarchy (the root is 0)."""
+        return tuple(self.ontology.depth.get(region.root, 0) for region in self.entries)
+
+    @property
+    def colours(self) -> tuple[tuple[int, int, int], ...]:
+        """Each member's colour in the atlas, as RGB."""
+        return tuple(self.ontology.colour.get(region.root, NO_COLOUR) for region in self.entries)
+
+    def of_ids(self, ids: Iterable[tuple[int, str | None]]) -> RegionSet:
+        """Members ``(id, side)`` of the same atlas as a new set, each once, in
+        the order given."""
+        ontology = self.ontology
+        made: list[Region] = []
+        for root, side in dict.fromkeys((int(sid), side) for sid, side in ids):
+            acronym = ontology.acronym.get(root, str(root))
+            entry = acronym if side is None else f"{acronym}{SEPARATOR}{side}"
+            made.append(Region(entry, acronym, side, root, ontology.with_descendants([root])))
+        return RegionSet(self.atlas, tuple(made))
+
+    def _walk(self, step: Callable[[int], Iterable[int]]) -> RegionSet:
+        return self.of_ids(
+            (sid, region.side) for region in self.entries for sid in step(region.root)
+        )
+
+    def children(self) -> RegionSet:
+        """The regions directly below each member, each keeping its member's side."""
+        return self._walk(self.ontology.children)
+
+    def descendants(self) -> RegionSet:
+        """Every region below each member, nearest first."""
+        return self._walk(self.ontology.descendants)
+
+    def parents(self) -> RegionSet:
+        """Each member's parent (the root has none)."""
+        return self._walk(lambda sid: self.ontology.ancestors(sid)[:1])
+
+    def ancestors(self) -> RegionSet:
+        """The regions above each member, nearest first."""
+        return self._walk(self.ontology.ancestors)
+
+    def siblings(self) -> RegionSet:
+        """The other children of each member's parent."""
+        ontology = self.ontology
+        return self._walk(
+            lambda sid: [
+                other for other in ontology.children(ontology.parent.get(sid, 0)) if other != sid
+            ]
+        )
+
+    def leaves(self) -> RegionSet:
+        """The regions with no children within each member (a leaf member is itself)."""
+        return self._walk(self.ontology.leaves)
+
+    def at_depth(self, depth: int) -> RegionSet:
+        """Each member's regions at *depth*: within it when it lies above,
+        its ancestor there when it lies below."""
+        return self._walk(lambda sid: self.ontology.at_depth(sid, depth))
+
+    def cover(self) -> RegionSet:
+        """The minimum tree cover, one side at a time: while every child of a
+        region is a member with the same side, that region takes their place."""
+        sides = list(dict.fromkeys(region.side for region in self.entries))
+        return self.of_ids(
+            (sid, side)
+            for side in sides
+            for sid in self.ontology.cover(r.root for r in self.entries if r.side == side)
+        )
+
+    def referenced(self) -> RegionSet:
+        """The members the annotation volume holds voxels of, at this atlas's
+        resolution (themselves or below them)."""
+        held = self.ontology.referenced
+        return self.of_ids((r.root, r.side) for r in self.entries if r.root in held)
+
+    def present_in(self, labels: np.ndarray) -> RegionSet:
+        """The members with at least one pixel in the label map *labels*,
+        themselves or below them; sides are not checked."""
+        present = np.unique(np.asarray(labels))
+        return self.of_ids((r.root, r.side) for r in self.entries if np.isin(r.ids, present).any())
+
+    def partition(self, partition: str) -> RegionSet:
+        """The regions of a partition the atlas publishes (``"major_divisions"``
+        or ``"summary_structures"``) that lie within the members; ``NOT_FOUND``
+        names the atlases that publish one when this atlas does not."""
+        listed = self.ontology.partition(partition)
+        inside = self.ids
+        return self.of_ids((sid, None) for sid in listed if np.isin(sid, inside))
+
+    def partition_of(self, labels: np.ndarray) -> np.ndarray:
+        """*labels* (label ids, any shape) with each id replaced by the member
+        that holds it, the nearest one on its path to the root; 0 where no
+        member does. Sides are not applied: mask a side afterwards."""
+        return self.ontology.partition_of((r.root for r in self.entries), labels)
+
+    def _keys(self) -> list[tuple[int, str | None]]:
+        return [(region.root, region.side) for region in self.entries]
+
+    def __or__(self, other: RegionSet) -> RegionSet:
+        return self.of_ids([*self._keys(), *other._keys()])
+
+    def __and__(self, other: RegionSet) -> RegionSet:
+        theirs = set(other._keys())
+        return self.of_ids(key for key in self._keys() if key in theirs)
+
+    def __sub__(self, other: RegionSet) -> RegionSet:
+        theirs = set(other._keys())
+        return self.of_ids(key for key in self._keys() if key not in theirs)
+
+    def __contains__(self, item: object) -> bool:
+        if isinstance(item, (int, np.integer)):
+            return any(region.root == int(item) for region in self.entries)
+        if isinstance(item, str):
+            try:
+                self[item]
+            except KeyError:
+                return False
+            return True
+        return False
 
 
 def ventricle_ids(atlas: Any) -> frozenset[int]:
