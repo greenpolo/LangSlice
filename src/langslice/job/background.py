@@ -46,7 +46,7 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from langslice.core.pictures.drawn import collecting, note_for
+from langslice.core.pictures.drawn import Drawn
 from langslice.job.folder.lock import FolderLock, LockYielded
 from langslice.job.pictures import ViewStore, view_number
 from langslice.job.steps.undo import UndoStore
@@ -75,7 +75,7 @@ class Landed:
 
     status: str
     text: str
-    pictures: list[Image.Image] = field(default_factory=list)
+    pictures: list[Drawn] = field(default_factory=list)
     result: dict[str, Any] = field(default_factory=dict)
 
 
@@ -384,29 +384,27 @@ class BackgroundWork:
         self._finish(entry, landed)
 
     @contextmanager
-    def _pictures(self, entry: _Entry) -> Iterator[list[Image.Image]]:
-        """Collect what the core notes while the landing draws, then save the
-        pictures it hands back among the job's pictures (their numbers on the
-        work). Saving never fails the work."""
-        drawn: list[Image.Image] = []
-        with collecting() as notes:
-            yield drawn
+    def _pictures(self, entry: _Entry) -> Iterator[list[Drawn]]:
+        """Save the pictures the landing hands back, each with what it shows,
+        among the job's pictures (their numbers on the work). Saving never
+        fails the work."""
+        drawn: list[Drawn] = []
+        yield drawn
         if not drawn:
             return
         workspace = self._workspace()
-        held = [note_for(image, notes) for image in drawn]
-        entry.work.captions = [str(note.caption or "") if note is not None else "" for note in held]
+        entry.work.captions = [str(picture.note.caption or "") for picture in drawn]
         try:
             names = self._views.save_new(
                 tool=entry.work.kind,
-                pictures=list(zip(drawn, held, strict=True)),
+                pictures=[(picture.image, picture.note) for picture in drawn],
                 arguments={"work": entry.work.id, "sections": list(entry.work.sections)},
                 atlas=workspace.atlas if workspace is not None else None,
             )
             entry.work.pictures = [view_number(name) for name in names]
         except Exception:
             logger.warning("Could not save the pictures of %s", entry.work.id, exc_info=True)
-        entry.work.images = list(drawn)
+        entry.work.images = [picture.image for picture in drawn]
 
     def _finish(self, entry: _Entry, landed: Landed) -> None:
         work = entry.work

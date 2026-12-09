@@ -15,7 +15,6 @@ from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.fits import landmarks as geometry
 from langslice.core.geometry.pixel_frames import source_frame
 from langslice.core.jsonable import JsonObject
-from langslice.core.pictures.drawn import collecting
 from langslice.core.pictures.landmarks import pair_picture
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.stack.landmarks import Endpoint, Landmarks, Pair
@@ -580,13 +579,12 @@ def set_landmarks_tool(
     assert record is not None
     saved = () if record.landmarks is None else record.landmarks.pairs
     try:
-        with collecting() as notes:
-            pictures = [
-                pair_picture(workspace, job.state, record, pair, store=job.deformations)
-                for pair in saved
-                if pair.id in edited.changed
-            ]
-        entries = save_pictures(job, workspace, "set_landmarks", pictures, notes, {})
+        pictures = [
+            pair_picture(workspace, job.state, record, pair, store=job.deformations)
+            for pair in saved
+            if pair.id in edited.changed
+        ]
+        entries = save_pictures(job, workspace, "set_landmarks", pictures, {})
         looked = Looked(pictures=[p.image for p in pictures], entries=entries)
         return pictured(result, looked)
     except (Refused, *IMAGE_FAILURES) as exc:

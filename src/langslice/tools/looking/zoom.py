@@ -17,7 +17,6 @@ from PIL import Image
 from langslice.core.geometry.pixel_frames import source_frame
 from langslice.core.pictures import sheet as sheets
 from langslice.core.pictures import zoom as zooms
-from langslice.core.pictures.drawn import collecting
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.job.pictures import PICTURE_FILE, PictureRecord
@@ -235,18 +234,17 @@ def zoom_picture(
         except (TypeError, ValueError):
             asked = list(box)
     try:
-        with collecting() as notes:
-            made = zooms.redraw(
-                recipe,
-                asked,
-                workspace,
-                state=job.state,
-                store=job.deformations,
-                picture=saved,
-                size=size,
-                region=region,
-                extra=EXTRA_REDRAWERS,
-            )
+        made = zooms.redraw(
+            recipe,
+            asked,
+            workspace,
+            state=job.state,
+            store=job.deformations,
+            picture=saved,
+            size=size,
+            region=region,
+            extra=EXTRA_REDRAWERS,
+        )
     except Refused as refusal:
         if frame is None or region or refusal.code != RefusalCode.BAD_ARGUMENT:
             raise
@@ -263,7 +261,6 @@ def zoom_picture(
         workspace,
         ZOOM_TOOL,
         [made],
-        notes,
         {
             "box": [float(v) for v in box],
             "picture": target.seq,

@@ -56,7 +56,7 @@ from langslice.core.pictures.canvas import (
     pivot_on_canvas,
     unzoomed_content_size,
 )
-from langslice.core.pictures.drawn import note
+from langslice.core.pictures.drawn import PictureNote
 from langslice.core.pictures.options import MODE_RULES, DisplayOptions
 from langslice.core.pictures.panels import atlas_image_picture
 from langslice.core.refusal import RefusalCode, Refused
@@ -135,6 +135,17 @@ class Canvas:
     image: Image.Image
     frame: CanvasFrame
     panel: PanelFrame
+
+    @property
+    def note(self) -> PictureNote:
+        """What the picture shows, as the job's picture store saves it."""
+        return PictureNote(
+            sections=(self.frame.section_id,),
+            mode=self.panel.mode,
+            frame=self.frame,
+            panel=self.panel,
+            deformation=self.frame.deformation,
+        )
 
 
 def canvas_label(
@@ -299,17 +310,9 @@ def canvas_layers(
 
 
 def compose_canvas(canvas: CanvasLayers) -> Canvas:
-    """The captioned picture of *canvas* (:func:`compose_view`), noted for
-    the job's saved layers."""
+    """The captioned picture of *canvas* (:func:`compose_view`), with the
+    frame and panel the job's saved layers are computed from."""
     view = compose_view(canvas.layers)
-    note(
-        view.image,
-        sections=(canvas.frame.section_id,),
-        mode=view.frame.mode,
-        frame=canvas.frame,
-        panel=view.frame,
-        deformation=canvas.frame.deformation,
-    )
     return Canvas(image=view.image, frame=canvas.frame, panel=view.frame)
 
 

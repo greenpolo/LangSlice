@@ -29,9 +29,8 @@ import uuid
 from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any, cast
 
-from PIL import Image
-
 from langslice.core.jsonable import to_jsonable
+from langslice.core.pictures.drawn import Drawn
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.plugins import ToolResult, ToolSpec
 from langslice.core.refusal import RefusalCode, Refused
@@ -57,9 +56,9 @@ logger = logging.getLogger(__name__)
 PLUGINS_KEY = "plugins"
 
 
-def _picture(item: Any) -> Image.Image | str:
+def _picture(item: Any) -> Drawn | str:
     """One item of a handler's pictures for the door: a line of text as it
-    is, a picture's image with what it shows told to the door."""
+    is, a picture with what it shows."""
     return item if isinstance(item, str) else handed_over(item)
 
 
@@ -99,11 +98,11 @@ def reply_of(tool: ToolSpec, result: Any) -> dict[str, Any]:
     out: dict[str, Any] = {"status": "ok", **reply}
     pictures = [_picture(item) for item in result.pictures]
     cap = tool.limits.get("pictures")
-    if cap is not None and sum(isinstance(item, Image.Image) for item in pictures) > cap:
-        kept: list[Image.Image | str] = []
+    if cap is not None and sum(isinstance(item, Drawn) for item in pictures) > cap:
+        kept: list[Drawn | str] = []
         shown = 0
         for item in pictures:
-            if isinstance(item, Image.Image):
+            if isinstance(item, Drawn):
                 if shown >= cap:
                     continue
                 shown += 1

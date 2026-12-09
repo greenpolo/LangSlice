@@ -61,9 +61,9 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from langslice.core.pictures.drawn import PictureNote, collecting, note_for
+from langslice.core.pictures.drawn import Drawn, PictureNote
 from langslice.core.pictures.jpeg import encode_jpeg
-from langslice.core.pictures.layers import picture_layers, warp_layers
+from langslice.core.pictures.layers import picture_layers
 from langslice.job.folder.layout import JobLayout
 from langslice.runtime.files import retried
 
@@ -198,10 +198,8 @@ def _saved_as(note: PictureNote | None) -> str | None:
 
 def has_frame(note: PictureNote | None) -> bool:
     """Whether a picture's note carries a frame its layers are drawn from: a
-    placement picture's canvas, or a deformable-fit picture's record."""
-    return note is not None and (
-        (note.panel is not None and note.frame is not None) or note.warp is not None
-    )
+    placement picture's canvas."""
+    return note is not None and note.panel is not None and note.frame is not None
 
 
 @contextlib.contextmanager
@@ -323,7 +321,7 @@ class Shown:
     """What one door call showed (:meth:`ViewStore.shown`): the pictures, in
     the order the model receives them, the call's arguments and its id."""
 
-    pictures: list[Image.Image] = field(default_factory=list)
+    pictures: list[Drawn] = field(default_factory=list)
     arguments: Any = None
     call_id: str | None = None
     names: list[str] = field(default_factory=list)
@@ -331,7 +329,7 @@ class Shown:
     captions: list[str | None] = field(default_factory=list)
 
     def show(
-        self, pictures: Iterable[Image.Image], *, arguments: Any = None, call_id: str | None = None
+        self, pictures: Iterable[Drawn], *, arguments: Any = None, call_id: str | None = None
     ) -> None:
         """Record the pictures the door sends (and the call they answer)."""
         self.pictures.extend(pictures)
@@ -550,18 +548,19 @@ class ViewStore:
         The one hook every door uses (the agent tools and the MCP door through
         the tool pipeline; the CLI and scripts the
         same way): run the operation inside the block, then hand the pictures
-        it shows to :meth:`Shown.show`. What the core noted about each while
-        the block ran (:func:`langslice.core.pictures.drawn.collecting`)
-        decides its folder, its mode and, for a placement picture, its layers
-        (the atlas from *atlas_of*, asked only then). A block that raises saves
-        nothing; saving never raises into the door.
+        it shows to :meth:`Shown.show`. What each picture shows
+        (:class:`~langslice.core.pictures.drawn.Drawn`) decides its folder, its
+        mode and, for a placement picture, its layers (the atlas from
+        *atlas_of*, asked only then). A block that raises saves nothing;
+        saving never raises into the door.
         """
         call = Shown()
-        with collecting() as notes:
-            yield call
+        yield call
         if not call.pictures:
             return
-        noted = [(picture, note_for(picture, notes)) for picture in call.pictures]
+        noted: list[tuple[Image.Image | bytes, PictureNote | None]] = [
+            (picture.image, picture.note) for picture in call.pictures
+        ]
         placed = any(has_frame(held) for _p, held in noted)
         try:
             call.names = self.save_new(
@@ -653,10 +652,7 @@ class ViewStore:
             record["extra"] = note.extra
         if has_frame(note) and call.atlas is not None:
             assert note is not None
-            if note.warp is not None:
-                labels, borders, frame = warp_layers(call.atlas, note, (size[0], size[1]))
-            else:
-                labels, borders, frame = picture_layers(call.atlas, note)
+            labels, borders, frame = picture_layers(call.atlas, note)
             tifffile.imwrite(folder / LABELS_FILE, labels, compression="zlib")
             Image.fromarray(np.ascontiguousarray(borders)).save(
                 folder / BORDERS_FILE, format="PNG", optimize=True

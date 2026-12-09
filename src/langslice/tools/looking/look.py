@@ -31,7 +31,7 @@ from langslice.core.atlas.levels import OVERLAY_DEPTH
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures import look as looks
 from langslice.core.pictures import sheet as sheets
-from langslice.core.pictures.drawn import PictureNote, collecting, note_for
+from langslice.core.pictures.drawn import PictureNote
 from langslice.core.pictures.look import LookRequest
 from langslice.core.pictures.sizes import (
     AUTO_RESOLUTION,
@@ -45,6 +45,8 @@ from langslice.tools.refusal import named_sections
 from langslice.tools.run import as_list, pictured
 
 if TYPE_CHECKING:
+    from langslice.core.pictures.look import LookPicture
+    from langslice.core.pictures.zoom import Zoomed
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
     from langslice.tools.run import Run
@@ -68,30 +70,19 @@ def save_pictures(
     job: Job,
     workspace: Workspace,
     tool: str,
-    drawn: Sequence[Any],
-    notes: list[tuple[Image.Image, PictureNote]],
+    drawn: Sequence[LookPicture | Zoomed],
     arguments: dict[str, Any],
     *,
     tiles: bool = False,
 ) -> list[dict[str, Any]]:
-    """Save *drawn* (objects with ``image``, ``caption``, ``recipe``,
-    ``sections``, ``mode``) through the job's picture store, with the notes
-    the core made while drawing them (*notes*, from
-    :func:`langslice.core.pictures.drawn.collecting`); ``[{"id", "caption"}]``.
-    *tiles*: a sheet shows them
+    """Save *drawn* through the job's picture store, each with what it shows
+    (its ``note``); ``[{"id", "caption"}]``. *tiles*: a sheet shows them
     (:meth:`langslice.job.pictures.ViewStore.save`)."""
     if not drawn:
         return []
-    items: list[tuple[Image.Image | bytes, PictureNote | None]] = []
-    for picture in drawn:
-        held = note_for(picture.image, notes)
-        if held is None:
-            held = PictureNote(sections=tuple(picture.sections), mode=picture.mode)
-        if held.recipe is None:
-            held.recipe = picture.recipe
-        if held.caption is None:
-            held.caption = picture.caption
-        items.append((picture.image, held))
+    items: list[tuple[Image.Image | bytes, PictureNote | None]] = [
+        (picture.image, picture.note) for picture in drawn
+    ]
     placed = any(has_frame(held) for _image, held in items)
     names = job.views.save(
         tool=tool,
@@ -371,20 +362,18 @@ def look_pictures(
         registrations=shown_under,
         cutting_angles=request.cutting_angles,
     )
-    with collecting() as notes:
-        drawn = looks.look(workspace, state, request, store=job.deformations)
+    drawn = looks.look(workspace, state, request, store=job.deformations)
     if shown_under:
         numbers = {name: number for name, number, _held in shown_under}
         for picture in drawn:
-            held = note_for(picture.image, notes)
-            if held is not None and picture.sections and picture.sections[0] in numbers:
-                held.extra["registrations"] = {picture.sections[0]: numbers[picture.sections[0]]}
+            if picture.sections and picture.sections[0] in numbers:
+                picture.noted["registrations"] = {picture.sections[0]: numbers[picture.sections[0]]}
     arguments = request.args()
     if registrations:
         arguments["registrations"] = {name: number for name, number, _held in shown_under}
     if sheet_edge:
-        return _sheet_reply(job, workspace, drawn, notes, request.mode, arguments, int(sheet_edge))
-    return _reply(job, workspace, LOOK_TOOL, drawn, notes, request.mode, arguments)
+        return _sheet_reply(job, workspace, drawn, request.mode, arguments, int(sheet_edge))
+    return _reply(job, workspace, LOOK_TOOL, drawn, request.mode, arguments)
 
 
 def _under_registrations(
@@ -513,12 +502,11 @@ def _reply(
     workspace: Workspace,
     tool: str,
     drawn: list[looks.LookPicture],
-    notes: list[tuple[Image.Image, PictureNote]],
     mode: str,
     arguments: dict[str, Any],
 ) -> Looked:
     shown, rest = split_shown(job, drawn)
-    entries = save_pictures(job, workspace, tool, shown, notes, arguments)
+    entries = save_pictures(job, workspace, tool, shown, arguments)
     return Looked(
         pictures=[picture.image for picture in shown],
         entries=entries,
@@ -542,7 +530,6 @@ def _sheet_reply(
     job: Job,
     workspace: Workspace,
     drawn: list[looks.LookPicture],
-    notes: list[tuple[Image.Image, PictureNote]],
     mode: str,
     arguments: dict[str, Any],
     long_edge: int,
@@ -551,7 +538,7 @@ def _sheet_reply(
     sheets of at most :data:`~langslice.core.pictures.sheet.MAX_TILES`, each
     saved as
     a picture of its own (mode ``sheet``) whose recipe lists its tiles."""
-    entries = save_pictures(job, workspace, LOOK_TOOL, drawn, notes, arguments, tiles=True)
+    entries = save_pictures(job, workspace, LOOK_TOOL, drawn, arguments, tiles=True)
     images: list[Image.Image] = []
     made: list[dict[str, Any]] = []
     items: list[tuple[Image.Image | bytes, PictureNote | None]] = []
@@ -654,55 +641,53 @@ def show_result(
     failed: list[dict[str, Any]] = []
     windows = zooms or {}
     edge = max(int(resolution), MIN_RESOLUTION) if resolution else None
-    with collecting() as notes:
-        if mode == "positioning":
+    if mode == "positioning":
+        request = looks.LookRequest(
+            mode=mode,
+            sections=tuple(sections),
+            positions_mm=tuple(float(v) for v in positions_mm),
+        )
+        try:
+            drawn = looks.look(workspace, state, request, store=job.deformations)
+        except Refused as refusal:
+            failed.append({"error": refusal.code, "message": str(refusal)})
+        except IMAGE_FAILURES as exc:
+            failed.append(
+                {
+                    "error": RefusalCode.IO_ERROR,
+                    "message": f"{exc}; check the section file opens, then try again.",
+                }
+            )
+    else:
+        for section in sections:
+            window = tuple(float(v) for v in windows.get(section) or ())
             request = looks.LookRequest(
                 mode=mode,
-                sections=tuple(sections),
-                positions_mm=tuple(float(v) for v in positions_mm),
+                sections=(section,),
+                zoom=window,
+                highlight=tuple(str(v) for v in highlight),
+                long_edge=edge,
+                masks=tuple(str(v) for v in masks),
+                images=tuple(str(v) for v in images),
             )
             try:
-                drawn = looks.look(workspace, state, request, store=job.deformations)
+                drawn += looks.look(workspace, state, request, store=job.deformations)
             except Refused as refusal:
-                failed.append({"error": refusal.code, "message": str(refusal)})
+                failed.append({"id": section, "error": refusal.code, "message": str(refusal)})
             except IMAGE_FAILURES as exc:
                 failed.append(
                     {
+                        "id": section,
                         "error": RefusalCode.IO_ERROR,
                         "message": f"{exc}; check the section file opens, then try again.",
                     }
                 )
-        else:
-            for section in sections:
-                window = tuple(float(v) for v in windows.get(section) or ())
-                request = looks.LookRequest(
-                    mode=mode,
-                    sections=(section,),
-                    zoom=window,
-                    highlight=tuple(str(v) for v in highlight),
-                    long_edge=edge,
-                    masks=tuple(str(v) for v in masks),
-                    images=tuple(str(v) for v in images),
-                )
-                try:
-                    drawn += looks.look(workspace, state, request, store=job.deformations)
-                except Refused as refusal:
-                    failed.append({"id": section, "error": refusal.code, "message": str(refusal)})
-                except IMAGE_FAILURES as exc:
-                    failed.append(
-                        {
-                            "id": section,
-                            "error": RefusalCode.IO_ERROR,
-                            "message": f"{exc}; check the section file opens, then try again.",
-                        }
-                    )
     shown, rest = split_shown(job, drawn)
     entries = save_pictures(
         job,
         workspace,
         tool,
         shown,
-        notes,
         {
             "mode": mode,
             "sections": list(sections),

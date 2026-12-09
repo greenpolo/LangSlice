@@ -12,7 +12,7 @@ from mcp.types import ContentBlock, ImageContent, TextContent
 from PIL import Image
 
 from langslice.core.geometry.pixel_frames import resized_recipe
-from langslice.core.pictures.drawn import PictureNote
+from langslice.core.pictures.drawn import PictureNote, image_of
 from langslice.core.pictures.jpeg import encode_jpeg
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.opening import (
@@ -67,8 +67,9 @@ def result_blocks(
     job's ``logs/replies``, for scripts and people; the reply does not point
     the agent there, so a fit's numbers do not stand in for its picture.
 
-    The tools return plain pictures (PIL images, captions burned in) and lines
-    of text under ``TOOL_MEDIA_PARTS_KEY``; each picture becomes an image block
+    The tools return pictures (PIL images or
+    :class:`~langslice.core.pictures.drawn.Drawn`, captions burned in) and
+    lines of text under ``TOOL_MEDIA_PARTS_KEY``; each picture becomes an image block
     in the doors' JPEG encoding (:func:`image_block`), each non-empty text a
     text block. ``images_attached`` counts both. The whole reply stays within
     the host's reply budget (:func:`langslice.tools.reply.fit_reply`): past it
@@ -80,7 +81,11 @@ def result_blocks(
         body = dict(result)
         listed = body.pop(TOOL_MEDIA_PARTS_KEY, None)
         if isinstance(listed, list):
-            media = [item for item in listed if isinstance(item, (str, Image.Image))]
+            media = [
+                item if isinstance(item, str) else image_of(item)
+                for item in listed
+                if isinstance(item, str) or image_of(item) is not None
+            ]
             body["images_attached"] = len(media)
         elif listed is not None:
             body[TOOL_MEDIA_PARTS_KEY] = listed

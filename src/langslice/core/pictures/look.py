@@ -62,7 +62,7 @@ from langslice.core.pictures.captions import (
     caption,
     view_angles_label,
 )
-from langslice.core.pictures.drawn import annotate, note
+from langslice.core.pictures.drawn import PictureNote
 from langslice.core.pictures.modes import LOOK_MODES
 from langslice.core.pictures.options import (
     DEFAULT_ATLAS_OPACITY,
@@ -97,6 +97,8 @@ from langslice.core.workspace import Workspace
 if TYPE_CHECKING:
     from langslice.core.fits.deformable.record import DeformableRecord
     from langslice.core.fits.deformation import RecordStore
+    from langslice.core.pictures.canvas import PanelFrame
+    from langslice.core.pictures.placement import CanvasFrame
 
 MODES: tuple[str, ...] = LOOK_MODES
 RENDERER = "look"
@@ -241,7 +243,10 @@ def _angle_pair(value: Any) -> tuple[float, float] | None:
 @dataclass(frozen=True)
 class LookPicture:
     """One picture: the captioned image, its index caption, its recipe, the
-    sections it shows and its mode."""
+    sections it shows and its mode; for a placement picture, the frame and
+    panel it was drawn in and the deformation drawn. ``extra`` is what a
+    reply tells of it; ``noted`` what the job's picture index records of it
+    besides (:attr:`note` is all of it as the job's picture store reads it)."""
 
     image: Image.Image
     caption: str
@@ -251,6 +256,24 @@ class LookPicture:
     um_per_px: float
     stale: bool = False
     extra: dict[str, Any] = field(default_factory=dict)
+    frame: CanvasFrame | None = None
+    panel: PanelFrame | None = None
+    deformation: str | None = None
+    noted: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def note(self) -> PictureNote:
+        """What the picture shows, as the job's picture store saves it."""
+        return PictureNote(
+            sections=self.sections,
+            mode=self.mode,
+            frame=self.frame,
+            panel=self.panel,
+            deformation=self.deformation,
+            extra=self.noted,
+            recipe=self.recipe,
+            caption=self.caption,
+        )
 
 
 def snapshot(state: Stack, ids: Sequence[str], *, view_angles: bool = False) -> dict[str, Any]:
@@ -615,7 +638,6 @@ def _section_picture(
     recipe = _recipe(one, held, base=base, shown=picture.size, um_per_px=um)
     recipe["endpoint_panels"] = panels
     recipe["registration_context"] = _landmark_context(state, record)
-    note(image, sections=(record.id,), mode="section", recipe=recipe, caption=text)
     return LookPicture(
         image=image,
         caption=text,
@@ -788,7 +810,6 @@ def _overlay_picture(
     text += _mask_words(drawn_masks, record)
     recipe["endpoint_panels"] = panels
     recipe["registration_context"] = _landmark_context(state, record)
-    annotate(image, recipe=recipe, caption=text)
     return LookPicture(
         image=image,
         caption=text,
@@ -801,6 +822,9 @@ def _overlay_picture(
             **({"layers": drawn_layers} if drawn_layers else {}),
             **({"masks": drawn_masks} if drawn_masks else {}),
         },
+        frame=canvas.frame,
+        panel=canvas.panel,
+        deformation=canvas.frame.deformation,
     )
 
 
@@ -1077,14 +1101,6 @@ def _atlas_picture(
     recipe["endpoint_panels"] = panels
     if section:
         recipe["registration_context"] = _landmark_context(state, section)
-    note(
-        image,
-        sections=(section.id,) if section else (),
-        mode="atlas",
-        recipe=recipe,
-        caption=text,
-        extra={"position_mm": float(position_mm)},
-    )
     return LookPicture(
         image=image,
         caption=text,
@@ -1093,6 +1109,7 @@ def _atlas_picture(
         mode="atlas",
         um_per_px=um,
         extra={"position_mm": float(position_mm)},
+        noted={"position_mm": float(position_mm)},
     )
 
 
@@ -1166,7 +1183,6 @@ def _positioning(
             "positions_mm": [slot.position_mm for slot in layout.atlas],
             "range_mm": [float(v) for v in layout.range_mm],
         }
-        note(one.image, sections=ids, mode="positioning", recipe=recipe, caption=text, extra=extra)
         out.append(
             LookPicture(
                 image=one.image,
@@ -1176,6 +1192,7 @@ def _positioning(
                 mode="positioning",
                 um_per_px=one.um_per_px,
                 extra=extra,
+                noted=extra,
             )
         )
     return out

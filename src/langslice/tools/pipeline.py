@@ -63,8 +63,10 @@ order.
     clamped and the reply says so under ``resolution_note``.
 
 Tools report data: no advice, no interpretation, no strategy in any reply.
-Their pictures are plain PIL images under ``TOOL_MEDIA_PARTS_KEY``; each
-door packages them (ADK message parts, MCP content blocks, file paths).
+Their pictures are under ``TOOL_MEDIA_PARTS_KEY``: plain PIL images, or
+:class:`~langslice.core.pictures.drawn.Drawn` pictures that say what they
+show; each door packages them (ADK message parts, MCP content blocks, file
+paths).
 """
 
 from __future__ import annotations
@@ -79,8 +81,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from PIL import Image
-
+from langslice.core.pictures.drawn import Drawn, drawn_of
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.opening import DEFAULT_IMAGE_LIMIT
 from langslice.core.pictures.sizes import AUTO_RESOLUTION, asked_edge, clamp_resolution
@@ -547,8 +548,9 @@ def declared_tool(name: str, body: Callable[..., object], box: ToolBox) -> Calla
     return tool
 
 
-def _new_pictures(reply: object) -> list[Image.Image]:
-    """Return the pictures a reply carries that no operation saved yet."""
+def _new_pictures(reply: object) -> list[Drawn]:
+    """Return the pictures a reply carries that no operation saved yet, each
+    with what it shows (nothing known of a plain image)."""
     if not isinstance(reply, dict):
         return []
     fields = cast("dict[str, object]", reply)
@@ -556,7 +558,7 @@ def _new_pictures(reply: object) -> list[Image.Image]:
     if "pictures" in fields or not isinstance(media, list):
         return []
     items = cast("list[object]", media)
-    return [item for item in items if isinstance(item, Image.Image)]
+    return [held for held in map(drawn_of, items) if held is not None]
 
 
 def registrations_named(job: Job, reply: object, mark: int) -> object:

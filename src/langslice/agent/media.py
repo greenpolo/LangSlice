@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 from google.genai import types
 from PIL import Image
 
+from langslice.core.pictures.drawn import image_of
 from langslice.core.pictures.jpeg import JPEG_QUALITY, encode_jpeg
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.opening import opening_items
@@ -37,13 +38,14 @@ def image_to_part(img: Image.Image, *, quality: int = JPEG_QUALITY) -> types.Par
 
 
 def items_to_parts(items: Sequence[Any]) -> list[types.Part]:
-    """Texts and pictures, in order, as message parts (a part passes through)."""
+    """Texts and pictures (PIL images or :class:`~langslice.core.pictures.drawn.Drawn`),
+    in order, as message parts (a part passes through)."""
     return [
         item
         if isinstance(item, types.Part)
         else types.Part.from_text(text=item)
         if isinstance(item, str)
-        else image_to_part(item)
+        else image_to_part(image_of(item) or item)
         for item in items
     ]
 
