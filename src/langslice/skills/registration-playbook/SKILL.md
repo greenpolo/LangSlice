@@ -44,6 +44,13 @@ job.write([*planes, *best])
   a `SectionMask` painted where tissue is missing (`damage-and-masks`).
 - `job.pictures.show(...)` saves pictures; open each `.path` with your file
   tool. A score ranks candidates to look at; the picture decides.
+- To fit the whole stack at once (every position, the cutting angles and
+  every in-plane map together), `langslice.stackfit` has the pieces in torch:
+  `job.atlas.sampler(...)` reads the atlas at any points with gradients,
+  `StackPlacement` holds the stack's placement and writes it back,
+  `StackImages` marks unobserved edges, and `stackfit.losses` has the outline,
+  correlation, region-anchor and fold terms. Your loss and loop are your own;
+  `help(stackfit)` and the library page show a working one.
 - Fits share the machine's engine service: a long script runs as a background
   command, and many candidates in one call cost less than many calls.
 
