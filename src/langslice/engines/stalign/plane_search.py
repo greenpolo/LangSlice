@@ -17,8 +17,8 @@ from langslice.engines.stalign.prepare import section_frame, section_target
 from langslice.engines.stalign.settings import BRIGHTNESS, SAME_LEVEL, STARTS
 from langslice.plugin_api import (
     RefusalCode,
+    Refused,
     ToolContext,
-    ToolError,
     ToolResult,
     map_sections,
 )
@@ -137,7 +137,7 @@ def plane_search_tool(
     view: bool,
 ) -> ToolResult:
     if not sections:
-        raise ToolError(RefusalCode.BAD_ARGUMENT, "name one to eight sections")
+        raise Refused(RefusalCode.BAD_ARGUMENT, "name one to eight sections")
     call = _PlaneCall(
         ctx,
         machine,

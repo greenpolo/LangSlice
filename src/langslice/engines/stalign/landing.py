@@ -16,7 +16,6 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from langslice.core.failures import ENGINE_FAILURES
-from langslice.core.refusal import Refused
 from langslice.engines import _blocks
 from langslice.engines._pixels import (
     outlined,
@@ -48,8 +47,8 @@ from langslice.plugin_api import (
     Picture,
     Proposal,
     RefusalCode,
+    Refused,
     ToolContext,
-    ToolError,
     ToolResult,
     flag_words,
 )
@@ -104,7 +103,7 @@ def run_engine(call: Callable[[], Result], folder: Path) -> Result:
         return call()
     except (*ENGINE_FAILURES, BrokenProcessPool) as exc:
         failure = f"{type(exc).__name__}: {exc}"
-        raise ToolError(RefusalCode.FIT_FAILED, f"STalign failed: {failure}") from exc
+        raise Refused(RefusalCode.FIT_FAILED, f"STalign failed: {failure}") from exc
 
 
 @dataclass(frozen=True)
@@ -336,9 +335,9 @@ def lddmm_tool(
     view: bool,
 ) -> ToolResult:
     if not sections:
-        raise ToolError(RefusalCode.BAD_ARGUMENT, "name one to twenty sections")
+        raise Refused(RefusalCode.BAD_ARGUMENT, "name one to twenty sections")
     if fit not in FITS:
-        raise ToolError(RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}")
+        raise Refused(RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}")
     spreads, classes = sorting_settings(sorting)
     extra = _blocks.extra_tuple(section_image, extra_images)
     settings = {

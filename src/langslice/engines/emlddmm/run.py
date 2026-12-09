@@ -25,9 +25,9 @@ from langslice.engines.emlddmm.settings import (
 from langslice.engines.emlddmm.stack import Placed, Stack
 from langslice.plugin_api import (
     RefusalCode,
+    Refused,
     Section,
     ToolContext,
-    ToolError,
 )
 
 
@@ -64,7 +64,7 @@ def run_engine(request: engine.FitRequest, folder: Path) -> engine.FitResult:
         result = engine.run(request)
     except ENGINE_FAILURES as exc:
         failure = f"{type(exc).__name__}: {exc}"
-        raise ToolError(RefusalCode.FIT_FAILED, f"emlddmm failed: {failure}") from exc
+        raise Refused(RefusalCode.FIT_FAILED, f"emlddmm failed: {failure}") from exc
     (folder / "log.txt").write_text(result.log, encoding="utf-8", newline="\n")
     return result
 

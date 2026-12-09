@@ -31,8 +31,8 @@ from langslice.engines.stalign.settings import (
 from langslice.plugin_api import (
     FitFrame,
     RefusalCode,
+    Refused,
     ToolContext,
-    ToolError,
 )
 
 
@@ -114,7 +114,7 @@ def section_target(frame: FitFrame) -> _Target:
     outline = placed_outline(frame, (gw, gh))
     tissue = float(np.median(grey[outline])) if outline.any() else float(grey.mean())
     if abs(tissue - slide) < SAME_LEVEL:
-        raise ToolError(RefusalCode.FIT_FAILED, "the section's tissue and slide look the same")
+        raise Refused(RefusalCode.FIT_FAILED, "the section's tissue and slide look the same")
     unit = (grey - slide) / (tissue - slide)
     um = _scale_um(frame)
     planes = [unit.astype(np.float32), *_blocks.extra_channels(frame, outline)]
@@ -197,14 +197,14 @@ def sorting_settings(sorting: Mapping[str, Any]) -> tuple[Sorting, str | None]:
     given = dict(sorting)
     method = str(given.pop("method", "classic"))
     if method not in SORTING_METHODS:
-        raise ToolError(
+        raise Refused(
             RefusalCode.BAD_ARGUMENT,
             f"sorting method is one of {', '.join(SORTING_METHODS)}; got {method!r}",
         )
     artifact = bool(given.pop("artifact", False))
     unknown = [key for key in given if key not in SORTING_KEYS]
     if unknown:
-        raise ToolError(
+        raise Refused(
             RefusalCode.BAD_ARGUMENT,
             f"unknown sorting keys {unknown}; the keys are method, "
             f"{', '.join(SORTING_KEYS)}, artifact",
@@ -298,7 +298,7 @@ def prepare_section(ctx: ToolContext, call: LddmmCall, name: str) -> Prepared | 
     section = ctx.section(name)
     sid = section.id
     if call.fit.refit_transform and section.deformation:
-        refusal = ToolError(
+        refusal = Refused(
             RefusalCode.PRECONDITION,
             'fit "both" would refit the transform, which '
             'clears the section\'s deformation; fit "warp" to bend on top of it',
@@ -308,7 +308,7 @@ def prepare_section(ctx: ToolContext, call: LddmmCall, name: str) -> Prepared | 
         ctx, sid, call.atlas_image, call.section_image, call.extra_images
     )
     if frame.placed_atlas_to_section is None:
-        refusal = ToolError(RefusalCode.PRECONDITION, "the section needs a transform first")
+        refusal = Refused(RefusalCode.PRECONDITION, "the section needs a transform first")
         return {"id": sid, **refusal.payload()}
     target = section_target(frame)
     return Prepared(

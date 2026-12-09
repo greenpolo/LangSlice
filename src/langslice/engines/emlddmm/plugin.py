@@ -82,8 +82,8 @@ from langslice.engines.emlddmm.stack import Ask, build_stack
 from langslice.plugin_api import (
     Picture,
     RefusalCode,
+    Refused,
     ToolContext,
-    ToolError,
     ToolResult,
     ToolSpec,
 )
@@ -102,7 +102,7 @@ def _stack_tool(
     view: bool,
 ) -> ToolResult:
     if fit not in FITS:
-        raise ToolError(RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}")
+        raise Refused(RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}")
     rigid, warp = fit in ("transform", "both"), fit in ("warp", "both")
     steps = check_iterations(iterations)
     sort = check_sorting(sorting)

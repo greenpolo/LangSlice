@@ -12,8 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.plugins import ToolError
-from langslice.core.refusal import RefusalCode
+from langslice.core.refusal import RefusalCode, Refused
 from langslice.plugins.proposal import Proposal, digest_now, map_proposal, params_proposal
 from langslice.tools.changing import warps
 
@@ -28,7 +27,7 @@ def _mask_name(mask: Any) -> str:
     (``make_mask``), so every door leaves the same trace."""
     if isinstance(mask, str):
         return mask.strip() or "none"
-    raise ToolError(
+    raise Refused(
         RefusalCode.BAD_ARGUMENT,
         "mask is 'none' or the NAME of one of the section's "
         "masks; an array is not taken (a fit reads only a mask "
@@ -62,12 +61,12 @@ def _fireants(
     workspace = reach.run.workspace
     label = _mask_name(mask)
     if str(metric) not in deformable.METRICS:
-        raise ToolError(
+        raise Refused(
             RefusalCode.BAD_ARGUMENT,
             f"metric is one of {list(deformable.METRICS)}; got {metric!r}",
         )
     if str(detail) not in deformable.DETAILS:
-        raise ToolError(
+        raise Refused(
             RefusalCode.BAD_ARGUMENT,
             f"detail is one of {list(deformable.DETAILS)}; got {detail!r}",
         )
@@ -86,7 +85,7 @@ def _fireants(
         )
         resolve_image(workspace.atlas, str(chosen.atlas_image))
     except (TypeError, ValueError) as exc:
-        raise ToolError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+        raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
     fitted = warps.fit_record(
         reach.run.job,
         workspace,
@@ -259,7 +258,7 @@ def fit_proposal(
             note=note,
             digest=digest,
         )
-    raise ToolError(
+    raise Refused(
         RefusalCode.BAD_ARGUMENT,
         f"engine is {ELASTIX!r} or {FIREANTS!r}, the engines that give a proposal; got {engine!r}",
     )
@@ -269,4 +268,4 @@ def _only(engine: str, **given: object) -> None:
     """Refuse a setting that only *engine* takes when the other one is run."""
     named = [name for name, value in given.items() if value is not None]
     if named:
-        raise ToolError(RefusalCode.BAD_ARGUMENT, f"only {engine} takes {', '.join(named)}")
+        raise Refused(RefusalCode.BAD_ARGUMENT, f"only {engine} takes {', '.join(named)}")

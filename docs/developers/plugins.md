@@ -117,13 +117,13 @@ and layers), through a caption too,
 and `ctx.pictures.caption(image, text, sections=[id])` names the sections a picture of
 the handler's own shows: the saved picture then records the registration each
 section holds, so `restore_registration`'s list names it among the pictures the
-call's write saved; a picture of a proposal not written records none. Raising `ToolError(code, message, **details)` refuses the call with
+call's write saved; a picture of a proposal not written records none. Raising `Refused(code, message, **details)` refuses the call with
 `{"status": "error", "error": code, "message": message, **details}` (the
 message says what was attempted, what was found and what to do, as every
 refusal LangSlice raises does); any other
 exception is a reply `INTERNAL` naming it, and the job carries on.
-`ToolError` is the plugin's name for LangSlice's own refusal (a `ValueError`,
-as every refusal the context raises is); `code` is a member of
+`Refused` is LangSlice's one refusal, the same a native tool and the
+context raise; `code` is a member of
 `langslice.plugin_api.RefusalCode`, which lists every code LangSlice answers
 with and what it means, or a code of the plugin's own.
 
@@ -249,7 +249,7 @@ A write returns a `WriteResult`: `ok` is false when the call was refused whole
 (`error`, `message`); otherwise `rows` has one row per proposal (or section) asked, in order
 (`status` `ok` or `error` with the code: `FROZEN`, `STALE_INPUT`,
 `NOT_FOUND`, ...) and `written` the ids written. `result.reply()` is
-those as reply fields; `result.refusal(id)` is the `ToolError` that says why
+those as reply fields; `result.refusal(id)` is the `Refused` that says why
 one section was not written. A read tool that writes, or a write outside `writes`, is
 refused (`INTERNAL`). The door adds `registration`
 `{section: number}` to the tool's reply for each section whose registration the
@@ -379,7 +379,7 @@ thread `land(ctx)` gets a context of its own, computes and writes through it
 (`with ctx.writes.writing():` makes its writes one undo step; make its proposals with
 the `digest` of the frames read at the start), and returns a `ToolResult` whose `reply["notice"]` is
 the notice's text, the rest of the reply its result, and whose pictures are
-saved and numbered with the job's. A `ToolError` or refusal it raises fails
+saved and numbered with the job's. A `Refused` it raises fails
 the work with its message. The next tool reply
 carries the notice under `background` with the pictures; `status` lists the
 work still running; `submit` waits for it; the agent session waits for it
@@ -584,7 +584,7 @@ A plugin keeps its files under `plugins/<tool>/` of the job (`ctx.work_dir()`).
 
 ## Errors a plugin tool can reply
 
-A refusal's code is one of twelve (`RefusalCode`, in `langslice.plugin_api`); its message says the specific reason and what to do next. A plugin may give a code of its own, a plain string, in `ToolError`.
+A refusal's code is one of twelve (`RefusalCode`, in `langslice.plugin_api`); its message says the specific reason and what to do next. A plugin may give a code of its own, a plain string, in `Refused`.
 
 | Code | Meaning for a plugin tool |
 |---|---|
@@ -598,4 +598,4 @@ A refusal's code is one of twelve (`RefusalCode`, in `langslice.plugin_api`); it
 | `ENGINE_UNAVAILABLE` | The engine does not import, or its weights cannot be fetched |
 | `FIT_FAILED` | An engine ran and failed or gave an unusable result |
 | `IO_ERROR` | A section's deformation whose record cannot be read (a format this version no longer reads, its files gone), or whose inverse a point conversion cannot read |
-| `INTERNAL` | A write by a read tool, or of a property not in `writes`; the handler raised something other than `ToolError` (or a refusal of the context's) |
+| `INTERNAL` | A write by a read tool, or of a property not in `writes`; the handler raised something other than `Refused` |

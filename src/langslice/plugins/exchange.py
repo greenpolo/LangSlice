@@ -16,8 +16,7 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.fits.deformable.geometry import warp_affine
-from langslice.core.plugins import ToolError
-from langslice.core.refusal import RefusalCode
+from langslice.core.refusal import RefusalCode, Refused
 from langslice.plugins.proposal import Proposal, is_invertible, matrix_proposal
 from langslice.plugins.section import Reach, Section
 
@@ -72,7 +71,7 @@ class Exchange:
         from langslice.core.maps.itk import IMAGE_FORMATS, write_image
 
         if format not in IMAGE_FORMATS:
-            raise ToolError(
+            raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 f"format is one of {', '.join(IMAGE_FORMATS)}; got {format!r}",
             )
@@ -164,7 +163,7 @@ class Exchange:
 
         _check_images(fixed, atlas)
         if fixed == "atlas" and atlas == "native":
-            raise ToolError(
+            raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 "a field with the atlas fixed is read on the fit grid: "
                 "register against placed_template (atlas='placed')",
@@ -176,7 +175,7 @@ class Exchange:
             if fixed == "atlas":
                 points = inverted(points)
         except (ValueError, RuntimeError) as exc:
-            raise ToolError(RefusalCode.BAD_ARGUMENT, f"{record.id}: {exc}") from exc
+            raise Refused(RefusalCode.BAD_ARGUMENT, f"{record.id}: {exc}") from exc
         if atlas == "native":
             return points
         to_native = np.linalg.inv(self._grids.placed(record))
@@ -215,10 +214,10 @@ class Exchange:
         try:
             matrix = linear_matrix(source, (int(size[0]), int(size[1])), spacing=float(spacing))
         except (ValueError, RuntimeError) as exc:
-            raise ToolError(RefusalCode.BAD_ARGUMENT, f"{record.id}: {exc}") from exc
+            raise Refused(RefusalCode.BAD_ARGUMENT, f"{record.id}: {exc}") from exc
         if fixed == "atlas":
             if not is_invertible(matrix):
-                raise ToolError(RefusalCode.BAD_ARGUMENT, f"{record.id}: the map is degenerate")
+                raise Refused(RefusalCode.BAD_ARGUMENT, f"{record.id}: the map is degenerate")
             matrix = np.linalg.inv(matrix)
         if atlas == "placed":
             matrix = np.linalg.inv(self._grids.placed(record)) @ matrix
@@ -326,7 +325,7 @@ def _check_images(fixed: str, atlas: str) -> None:
     """Refuse a *fixed* that is not ``section`` or ``atlas``, or an *atlas*
     that is not ``placed`` or ``native``."""
     if fixed not in ("section", "atlas") or atlas not in ("placed", "native"):
-        raise ToolError(
+        raise Refused(
             RefusalCode.BAD_ARGUMENT,
             "fixed is 'section' or 'atlas'; atlas is 'placed' or 'native'",
         )

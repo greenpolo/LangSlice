@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, Self, cast
 import numpy as np
 
 from langslice.core.jsonable import to_jsonable
-from langslice.core.plugins import Layer, ToolError
+from langslice.core.plugins import Layer
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.stack.part import Written
 from langslice.plugins.proposal import Proposal, is_stale
@@ -55,7 +55,7 @@ class WriteResult:
             details={key: value for key, value in refusal.facts.items() if key != "message"},
         )
 
-    def refusal(self, section: str) -> ToolError:
+    def refusal(self, section: str) -> Refused:
         """Return why *section* was not written, as the error to raise.
 
         Parameters
@@ -65,7 +65,7 @@ class WriteResult:
 
         Returns
         -------
-        ToolError
+        Refused
             The code and words of that section's row, or of the whole
             call when it was refused whole; ``PRECONDITION`` when neither
             names a reason.
@@ -76,7 +76,7 @@ class WriteResult:
         for row in rows:
             if row.get("id") == section and "error" in row:
                 code, words = row["error"], row.get("message", "")
-        return ToolError(str(code), str(words))
+        return Refused(str(code), str(words))
 
     def reply(self) -> dict[str, Any]:
         """The result as reply fields: ``written`` and ``rows``, or the refusal."""
@@ -115,7 +115,7 @@ class Writes:
         would be a mirror image); ``uint8``, or floats from 0 to 1. Saved as
         ``sections/<stem>/images/<name>.png``, one undo step; every fit and
         ``look`` can then read it by name. Returns its entry (``source``,
-        ``file``, ``digest``). ``ToolError`` ``BAD_ARGUMENT`` for a raw channel's
+        ``file``, ``digest``). ``Refused`` ``BAD_ARGUMENT`` for a raw channel's
         name, another shape or values."""
         from langslice.tools.changing import images as ops_images
 
@@ -131,13 +131,13 @@ class Writes:
     def _require(self, *properties: str) -> None:
         caller = self._caller
         if caller.kind != "write":
-            raise ToolError(
+            raise Refused(
                 RefusalCode.INTERNAL,
                 f"{caller.name} is declared a read tool and writes nothing; declare kind='write'",
             )
         outside = [name for name in properties if name not in caller.writes]
         if outside:
-            raise ToolError(
+            raise Refused(
                 RefusalCode.INTERNAL,
                 f"{caller.name} writes {outside} but declares writes={list(caller.writes)}",
             )

@@ -36,7 +36,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from langslice.core.fits.landmarks import transform
-from langslice.core.plugins import Layer, ToolError
+from langslice.core.plugins import Layer, Refused
 from langslice.core.refusal import RefusalCode
 from langslice.core.stack.images import LayerRef
 from langslice.core.stack.section import Section
@@ -278,7 +278,7 @@ class _Mapper:
 
     def from_section_px(self, xy: np.ndarray) -> np.ndarray:
         if self.section is None:
-            raise ToolError(
+            raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 "this picture has no section to place a section layer on",
             )
@@ -296,7 +296,7 @@ class _Mapper:
             native_xy = rowcol[:, ::-1]
             return transform(np.linalg.inv(np.asarray(self.atlas["pixel_to_native"])), native_xy)
         if self.section is None:
-            raise ToolError(
+            raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 "this picture shows no plane to place an atlas layer on",
             )
@@ -316,7 +316,7 @@ class _Mapper:
         it lies on the section (``inside``). ``(rows, cols, inside)`` stacked as
         two arrays of the bounds' shape plus the mask."""
         if self.section is None:
-            raise ToolError(
+            raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 "this picture has no section to place a raster layer on",
             )
@@ -473,7 +473,7 @@ def draw_layers(
             else:
                 shown = _draw_scalar(image, mapper, layer, colour)
             note.update(drawn=True, shown=shown)
-        except ToolError as exc:
+        except Refused as exc:
             note.update(drawn=False, reason=exc.message)
         except (OSError, ValueError, KeyError) as exc:
             logger.warning("layer %s of %s could not be drawn", ref.name, record.id, exc_info=True)
