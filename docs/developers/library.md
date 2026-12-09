@@ -418,6 +418,23 @@ making one writes nothing.
   fixed image and the atlas mask's regions and painted pixels out of the
   moving one, with the fit's own brain-scaled margin around them.
 
+### Engines over many sections and planes
+
+`langslice.engines.elastix(sections, at=None, mask="none", atlas_mask=None,
+...)` and `langslice.engines.fireants(sections, mask="none", atlas_mask=None,
+smoothness_um=80, metric="mutual_information", detail="standard",
+start="linear", ...)` run an engine on one section or a list of them and
+return `Proposals`, nothing written. For the Elastix affine, `at` is None
+(each section's own plane), a position in millimetres or several,
+`(position_mm, (pitch_deg, yaw_deg))` pairs, or `job.atlas.planes(...)`:
+every section is fitted at every plane, each proposal holding there. `mask`
+and `atlas_mask` are a `SectionMask` / `AtlasMask`, or a dict of them by
+section id. `Proposals` iterates in the order the fits were made; `failed`
+holds each candidate that gave none with its refusal, so one bad section never
+loses the rest; `for_section(name)`, `by_section`, `best_per_section(score)`
+(a score ranks candidates to look at; the pictures decide) and `pictures()`
+read it, and `job.write(proposals)` writes a batch.
+
 ### The native engines with settings of your own
 
 `section.fit(engine, restrict_to=(), exclude=(), section_image="preprocessed",
