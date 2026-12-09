@@ -48,7 +48,6 @@ from langslice.job.settings.walk import Cli, Holds
 Task = Literal["position", "transform", "nonlinear"]
 Preprocess = Literal["auto", "none"]
 ImageResolution = Literal["low", "medium", "high", "auto"]
-AgentMode = Literal["code", "tools"]
 Reasoning = Literal["low", "medium", "high", "xhigh", "max"]
 
 ALL_TASKS: tuple[Task, ...] = get_args(Task)
@@ -498,15 +497,6 @@ class JobSpec(Strict):
         Field(description="Size of the pictures the agent is shown; auto lets it choose per call"),
         Cli(),
     ] = "auto"
-    agent_mode: Annotated[
-        AgentMode,
-        Field(
-            description="How the registering agent works: code (LangSlice's tools, and Python "
-            "of its own run on the job: MCP's python tool, or a shell) or tools "
-            "(LangSlice's tools alone)"
-        ),
-        Cli(),
-    ] = "code"
     disabled: Annotated[
         list[str],
         Field(description=_TOOL_LISTS),

@@ -3,16 +3,15 @@
 Registers histology sections to a BrainGlobe atlas from Google's Antigravity
 (the `agy` CLI, the Antigravity app and IDE), on the user's own Antigravity
 account. Like the Claude Code plugin ([`../claude-code/`](../claude-code/README.md)),
-it is skills for the main session plus two registration agents that each
-register exactly one brain: `register` through LangSlice's MCP tools, and
-`register-scripting` through the same MCP tools and scripts of its own with
-the Python library. The main session sets a job up and checks it with the
+it is skills for the main session plus one registration agent, `register`,
+that registers exactly one brain through LangSlice's MCP tools and scripts of
+its own with the Python library. The main session sets a job up and checks it with the
 `langslice job` command line ([`docs/agents/cli.md`](../../docs/agents/cli.md)),
 which runs no registration tool.
 
 The registration skills (`registration-playbook`, `placement`,
 `damage-and-masks`, `landmarks`, `choosing-engines`) teach the agents how to
-register, with example pictures they open with `view_file`. Both agents list
+register, with example pictures it opens with `view_file`. The agent lists
 `skills/registration-playbook` in their frontmatter `skills`. The skills' one
 source is `src/langslice/skills/`; each connector carries a copy, written by `packaging/build_connector_skills.py` and checked by
 `tests/test_connector_skills.py`.
@@ -56,41 +55,36 @@ arguments tests the connection.
 | skill `register-brain` | main session | prepares the job from the user's choices, starts one registration agent with `invoke_subagent`, then checks the job and handles export; it never registers itself |
 | skill `setup` | main session | once per computer: puts `langslice`'s folder on PATH and adds LangSlice's permission rules (below) to `settings.json` |
 | MCP server `langslice_mcp` | `register` | `langslice mcp`: `start_job`, `show_stack` and the job's tools, whose replies carry the pictures |
-| agent `register` | registers one brain | the LangSlice MCP tools and `view_file`; no shell, no file writes |
-| agent `register-scripting` | registers one brain | the LangSlice MCP tools, and `run_command`, `view_file`, `write_to_file`, `replace_file_content` and the web for scripts of its own with the LangSlice Python library, run with the job's own Python (`env/` in the job folder), into which it may install packages |
+| agent `register` | registers one brain | the LangSlice MCP tools, and `run_command`, `view_file`, `write_to_file`, `replace_file_content` and the web for scripts of its own with the LangSlice Python library, run with the job's own Python (`env/` in the job folder), into which it may install packages |
 | `assets/logo.svg` | the plugin list | LangSlice's logo, a copy of `assets/logo/logomark.svg` |
 | hook `langslice-transcript` | every session | at the end of a session, `langslice session-end --harness antigravity` copies the transcript into the job's `trace/` folder |
 
-## The two agents
+## The agent
 
 An agent's `tools` list is its whole toolset, whether the main session starts
 it with `invoke_subagent` or a run starts it with `--agent`; the session's
 other tools are not offered to it.
 
-- `register` lists `view_file` and `send_message` (its reply to the session
-  that started it) and sets `inheritMcp: true`, which gives it
-  `call_mcp_tool` on the session's MCP servers, among them `langslice_mcp`.
-  It has no `run_command` and no file-writing tool, so it works only through
-  the LangSlice tools. A tool reply with several pictures reaches it with the
-  last picture inline and the others saved under
-  `~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/`; the
-  reply names each file, and `view_file` opens it.
-- `register-scripting` lists the shell, file and web tools and inherits the
-  MCP servers too (`inheritMcp: true`).
+`register` lists the shell, file and web tools, `view_file` and
+`send_message` (its reply to the session that started it), and sets
+`inheritMcp: true`, which gives it `call_mcp_tool` on the session's MCP
+servers, among them `langslice_mcp`. A tool reply with several pictures
+reaches it with the last picture inline and the others saved under
+`~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/`; the reply
+names each file, and `view_file` opens it.
 
-Both agents are `mainAgent` and `subagent`: the main session starts one with
+The agent is `mainAgent` and `subagent`: the main session starts one with
 `invoke_subagent`, and a run without a chat starts one directly, in the job
 folder, with the launch prompt as its message:
 
 ```bash
 cd /data/brains/M04/langslice     # the job folder (made by `langslice job ... init`)
-agy -p "$(langslice job . launch --role register | jq -r .result.prompt)" \
+agy -p "$(langslice job . launch | jq -r .result.prompt)" \
   --agent register --model gemini-4-argon-high --output-format stream-json \
   > run.jsonl
 ```
 
-`--agent register-scripting` runs the scripting agent the same way. `agy
-models` lists the models. An agent's `model: inherit` takes the session's
+`agy models` lists the models. An agent's `model: inherit` takes the session's
 model (`--model`, or the chat's).
 
 ## Sandbox and permissions
@@ -101,7 +95,7 @@ the working folder and temporary folders are writable, the paths that
 to the domains `read_url` rules allow. `langslice job` reads the atlas and the
 images, so the main session runs it outside the sandbox (`BypassSandbox`),
 which a `command(langslice job)` rule allows without asking. A
-`register-scripting` agent's script reads them too: it runs the job's own
+`register` agent's script reads them too: it runs the job's own
 Python (its launch message names the interpreter) outside the sandbox, which
 asks each time unless a `command(...)` rule names that interpreter. The MCP server is a process Antigravity starts, not an agent's
 command, so it runs outside the sandbox; an `mcp(langslice_mcp/*)` rule lets
@@ -128,9 +122,8 @@ this machine's paths:
 }
 ```
 
-`register` needs only the `mcp(...)` rule. `read_url(*)` gives sandboxed
-commands the web (package downloads, papers, documentation). The scripting
-agent runs its scripts with the job's own Python, outside the sandbox when
+`register` needs the `mcp(...)` rule. `read_url(*)` gives sandboxed
+commands the web (package downloads, papers, documentation). The agent runs its scripts with the job's own Python, outside the sandbox when
 allowed (above). The `read_file`
 rules let a script run in the sandbox with the job's own environment's python
 import LangSlice: its checkout or installation, the Python it runs on (for a

@@ -1,8 +1,7 @@
 # LangSlice plugin for Codex
 
-Skills for the main session and two custom agents that register one brain:
-`register` works only through LangSlice's MCP tools (`langslice mcp`), and
-`register_scripting` works through the same MCP tools and, in the shell,
+Skills for the main session and one custom agent, `register`, that registers
+one brain through LangSlice's MCP tools (`langslice mcp`) and, in the shell,
 scripts of its own with the Python library. The main session sets a job up
 and checks it with the `langslice job` command line
 ([`docs/agents/cli.md`](../../docs/agents/cli.md)), which runs no registration tool.
@@ -49,9 +48,8 @@ points at this folder. To try it from a checkout:
 Why the plugin carries skills only: Codex loads custom agents and rules only
 from its own folder (`~/.codex/agents/`, `~/.codex/rules/`) or a trusted
 project's `.codex/`, not from a plugin.
-A plugin can carry an MCP server, but `register` sets `plugins = false`, and
-an agent with plugins off does not see a plugin's server; it does see one in
-`config.toml`. `mcp_tool_list_changed` is a Codex feature switch, which a
+A plugin can carry an MCP server, but an agent sees the server in
+`config.toml` whatever its plugin switches. `mcp_tool_list_changed` is a Codex feature switch, which a
 plugin cannot set.
 
 - `args = ["mcp"]` names no folder: the agent opens its job with
@@ -77,25 +75,21 @@ plugin cannot set.
 | `skills/setup` (`langslice:setup`) | main session, once | finds `langslice`, puts its folder on PATH, copies the agents and the rules into `~/.codex/`, adds the MCP server to `config.toml` |
 | `skills/register-brain` (`langslice:register-brain`) | main session | prepares the job from the user's choices, launches one registration agent, checks results and exports; never registers itself |
 | `skills/registration-playbook`, `placement`, `damage-and-masks`, `landmarks`, `choosing-engines` | registration agents, through the session's skills | how to register, with example pictures; one source in `src/langslice/skills/`, written here by `packaging/build_connector_skills.py` and checked by `tests/test_connector_skills.py` |
-| `agents/register.toml` | registers one brain | LangSlice's MCP tools only; no shell |
-| `agents/register_scripting.toml` | registers one brain | LangSlice's MCP tools, plus Python-library scripts of its own in the job folder, workspace-write sandbox |
+| `agents/register.toml` | registers one brain | LangSlice's MCP tools, plus Python-library scripts of its own in the job folder, workspace-write sandbox |
 | `rules/langslice.rules` | sandboxing | allows `langslice job` commands outside the sandbox, forbids `curl` |
 
 The role split is the same as in Claude Code: the main session owns setup,
 checking and import/export; each agent file has the same fixed
 `developer_instructions`, and the job statement comes in the launch message
-(`langslice job <folder> launch --role register`, or `register-scripting`),
-which the main session passes on unchanged. Ask Codex
-to spawn the agent by name, for example "have register register the job in
-/data/M04". `register_scripting` is the default; `register` is for a user who
-wants LangSlice's tools only, with no scripts.
+(`langslice job <folder> launch`), which the main session passes on
+unchanged. Ask Codex to spawn the agent by name, for example "have register
+register the job in /data/M04".
 
 - `register` starts with `start_job(image_folder=<folder>)`, named in its
   launch message (which holds LangSlice's job statement), reads every
   `show_stack` page (the opening pictures, carried in the tool replies) and
   finishes with `submit`.
-- `register_scripting`'s launch message is the same, with a paragraph on
-  scripts: the job's own Python (made by `launch`), how to install a package
+- Its launch message has a paragraph on scripts: the job's own Python (made by `launch`), how to install a package
   into it and how a script opens the job
   ([`docs/agents/cli.md`](../../docs/agents/cli.md)). `AGENTS.md` in the job folder
   is its reference card. Create the job with `init --viewer codex`, so these
@@ -103,27 +97,18 @@ wants LangSlice's tools only, with no scripts.
 
 ## Sandboxing, and the gaps
 
-- Codex has no per-agent tool allowlist like Claude Code's `tools`. An agent
-  file can switch off a few features; `register` sets `shell_tool = false`
-  (no `exec_command`, and an agent it starts has no shell either) and
-  `apps = false`, `plugins = false`.
-- What `register` can still do, all without a shell: write files with
-  `apply_patch` where the session's sandbox allows writes, search and read the
-  web (`web__run`), generate images (`image_gen`), open local images
-  (`view_image`), read MCP resources, and start other agents. Codex ignores
-  the agent-file switches for these. Running the main session read-only
-  (`codex --sandbox read-only`) removes the file writes; the `langslice job`
-  rule still lets the main session's setup commands run.
+- Codex has no per-agent tool allowlist like Claude Code's `tools`: an agent
+  file can switch off only a few features, and `register` needs the shell.
 - `sandbox_mode`, `approval_policy` and `mcp_servers` in an agent file do not
   override the main session: every agent sees the session's MCP servers and
   runs in its sandbox and approval mode. Unattended, an action needing
   approval fails and the error goes back to the parent.
-- `register_scripting` needs the shell, so the sandbox is its boundary. Rules
+- `register` needs the shell, so the sandbox is its boundary. Rules
   (`prefix_rule`) apply only to commands that would run outside the sandbox;
   they are not an allowlist of everything the shell may run, so a
   "`langslice job` only" shell is not possible. `rules/langslice.rules` lets
   every `langslice job` command run outside the sandbox (the main session's).
-  The scripting agent runs its scripts with the job's own Python, inside the
+  The agent runs its scripts with the job's own Python, inside the
   sandbox unless a rule of the user's own names that interpreter; a script
   that must read images outside the workspace needs such a rule.
 - The main session sees LangSlice's MCP tools as well; the `register-brain`

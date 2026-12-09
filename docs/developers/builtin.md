@@ -15,8 +15,7 @@ langslice linear run sections/ --registration quicknii.json
 
 One session handles the whole stack and ends at `submit`. Its system prompt
 is one short text, the same for every job (the coding-agent connectors'
-`register` subagent uses the same text, and `register-scripting` the same with
-its scripts added); the job statement, the user's notes, the opening pictures and the
+`register` subagent uses the same text with its scripts added); the job statement, the user's notes, the opening pictures and the
 status table are its first message.
 All three tasks are on by default, except those the supplied inputs settle
 (`--positions`, `--transforms`); `--registration` imports a linear

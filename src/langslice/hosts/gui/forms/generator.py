@@ -22,8 +22,6 @@ page what the choices are, so nothing in the form is written by hand twice:
   it writes is the one ``init`` reads;
 - the programs the person may use the results in (``INTEGRATIONS``), which
   the message names for the main agent only, never in the command;
-- how the registration agent works (``AGENT_WAYS``), the job's ``agent_mode``:
-  code, the default, or tools;
 - a job's own settings, to start the form from: a job prepared in ABBA, or
   any job folder with a ``job.json``.
 
@@ -90,40 +88,6 @@ INTEGRATIONS: tuple[Integration, ...] = (
     Integration(name="verso", label="VERSO", words="VERSO"),
     Integration(name="dmc-brainmap", label="DMC-BrainMap", words="DMC-BrainMap"),
 )
-
-
-@dataclass(frozen=True)
-class AgentWay:
-    """A way the registration agent may work, as the form offers it: *name* is
-    the job's ``agent_mode``, which ``init`` records and ``launch`` reads to
-    pick the subagent."""
-
-    name: str
-    label: str
-    about: str
-
-
-AGENT_WAYS: tuple[AgentWay, ...] = (
-    AgentWay(
-        name="code",
-        label="Code mode (scripting, recommended)",
-        about=(
-            "The agent uses LangSlice's tools and also writes and runs its own Python with "
-            "LangSlice's library: its own searches over many sections and starting points, "
-            "run on LangSlice's engines."
-        ),
-    ),
-    AgentWay(
-        name="tools",
-        label="Tool mode",
-        about=(
-            "The agent calls LangSlice's tools one at a time and runs no code of its own: for "
-            "experiments that need a fixed set of steps, or when no code may run on this "
-            "computer."
-        ),
-    ),
-)
-DEFAULT_AGENT_WAY = AGENT_WAYS[0].name
 
 
 def species(name: str) -> str:
@@ -221,7 +185,6 @@ def payload() -> dict[str, Any]:
         "planes": list(PLANES),
         "flags": flag_names(),
         "integrations": [asdict(program) for program in INTEGRATIONS],
-        "agent_ways": [asdict(way) for way in AGENT_WAYS],
     }
 
 
@@ -262,7 +225,6 @@ class Prefill:
     frozen: dict[str, list[str]]
     abba: AbbaBlock | None
     cells: list[dict[str, str]]
-    agent: str
 
 
 @dataclass(frozen=True)
@@ -331,7 +293,6 @@ def prefill(folder: Path) -> Prefill | None:
         frozen=frozen,
         abba=abba,
         cells=cell_rows(cell_channels(spec.inputs.get("cells"))),
-        agent=spec.agent_mode,
     )
 
 

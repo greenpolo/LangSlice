@@ -162,8 +162,8 @@ millimetres along the slicing axis.
 
 ## Command line (JSON on stdout: ok, result, artifacts, warnings, next)
 For the session that sets a job up and checks it, not for registering:
-`langslice job {layout.folder} COMMAND`: `init` (`schema init`: its flags), `launch
-[--role register|register-scripting]`, `status`, {export_command}`env`, `python SCRIPT`.
+`langslice job {layout.folder} COMMAND`: `init` (`schema init`: its flags), `launch`,
+`status`, {export_command}`env`, `python SCRIPT`.
 Exit codes: 0 ok, 2 bad arguments, 3 refused by the job (`error.code`, `error.message`), 4 internal.
 
 ## Tools
@@ -185,8 +185,8 @@ re-checks each section before it applies (`STALE_INPUT`: run it again for that s
 The job's atlas is `job.atlas` (planes at any depth and cutting angles, regions by name,
 its volumes) and a section is `job.section("<file>")`; `help(job)` indexes both.
 Keep your own files here, never in /tmp: scripts in `scripts/`, the rest in `scratch/`.
-Run a script with the job's own Python, `env/` here (made by `launch --role register-scripting`,
-whose message names its interpreter, or by `langslice job {layout.folder} python
+Run a script with the job's own Python, `env/` here (made by `launch`, whose message
+names its interpreter, or by `langslice job {layout.folder} python
 scripts/NAME.py [ARGS]`; `env install PACKAGE ...` adds packages).
 Your own method reads through `job.atlas` and `job.section(...)`. Its result (an affine, a
 warp field, a position) is a proposal the section makes (`.transform_from`, `.deformation_from`,

@@ -92,7 +92,7 @@ SECTION_VIEWS_DIR = "views"
 REGISTRATION_FILE = "registration.json"
 REVIEW_FILE = "review.json"
 
-JOB_FORMAT_VERSION = 3
+JOB_FORMAT_VERSION = 4
 FORMAT_KEY = "format_version"
 
 
@@ -625,13 +625,30 @@ def settings_2_to_3(spec: Mapping[str, Any]) -> dict[str, Any]:
     return settings
 
 
+def settings_3_to_4(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a format-3 job's settings as format 4: ``agent_mode`` gone, as
+    every registering agent now works one way.
+
+    Parameters
+    ----------
+    spec
+        The settings as written at format 3; not changed.
+
+    Returns
+    -------
+    dict
+    """
+    return {key: value for key, value in spec.items() if key != "agent_mode"}
+
+
 def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
     """``job.json``, or None when the folder has none.
 
     An older file is returned at the current format: a format-1 file's
     settings without the image model (:func:`settings_1_to_2`) and without the
     image model's profile, a format-2 file's region sides renamed
-    (:func:`settings_2_to_3`).
+    (:func:`settings_2_to_3`), a format-3 file's ``agent_mode`` dropped
+    (:func:`settings_3_to_4`).
     Nothing is written. Raises ``ValueError`` for a folder written by a newer
     LangSlice: it is refused, never guessed at.
     """
@@ -655,6 +672,8 @@ def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
             data["spec"] = settings_1_to_2(data["spec"])
     if version < 3 and isinstance(data.get("spec"), Mapping):
         data["spec"] = settings_2_to_3(data["spec"])
+    if version < 4 and isinstance(data.get("spec"), Mapping):
+        data["spec"] = settings_3_to_4(data["spec"])
     data[FORMAT_KEY] = JOB_FORMAT_VERSION
     return data
 

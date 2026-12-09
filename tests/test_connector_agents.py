@@ -20,8 +20,7 @@ REGISTRATION_SKILLS = {
 }
 MCP = "mcp__plugin_langslice_langslice__*"
 ALLOWED = {
-    "register.md": {MCP, "Read"},
-    "register-scripting.md": {MCP, "Bash", "Read", "Write", "Edit", "WebFetch", "WebSearch"},
+    "register.md": {MCP, "Bash", "Read", "Write", "Edit", "WebFetch", "WebSearch"},
 }
 
 
