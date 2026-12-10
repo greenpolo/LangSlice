@@ -264,17 +264,8 @@ class Writes:
                 lambda: self._with_history(asked, entries, angles),
             )
         given = [item for item in asked if isinstance(item, Proposal)]
-        tilt = None if angles is None else (float(angles[0]), float(angles[1]))
-        properties = [
-            name
-            for name, used in (
-                ("position", any(p.position_mm is not None for p in given)),
-                ("angles", tilt is not None),
-                ("affine", any(p.stored.transform is not None for p in given)),
-                ("deformation", any(p.stored.warp is not None for p in given)),
-            )
-            if used
-        ]
+        tilt = _tilt(angles)
+        properties = _properties(given, tilt)
         return self._logged(
             properties,
             lambda: self._write(given, tilt, properties),
@@ -294,6 +285,12 @@ class Writes:
         backs = [item for item in asked if isinstance(item, Registration)]
         rest = [item for item in asked if isinstance(item, Proposal)]
         with self.writing():
+            self._require(*_properties(rest, _tilt(angles)))
+            refusal = self._placement_refusal(
+                rest, _tilt(angles), {item.id for item in backs if not item.held}
+            )
+            if refusal is not None:
+                return WriteResult.refused(refusal)
             back_rows = written_back(self._run.job, backs)
             result = self.write(rest, angles=angles) if rest or angles is not None else None
         if result is not None and not result.ok:
@@ -307,6 +304,58 @@ class Writes:
             if name not in written:
                 written.append(name)
         return WriteResult(written=written, rows=rows, details=result.details if result else {})
+
+    def _open_rows(
+        self, proposals: list[Proposal], rows: list[dict[str, Any]]
+    ) -> tuple[list[int], list[int]]:
+        """The proposals a write takes up, and of those the ones that place
+        their section; each one it leaves gets its refusal in *rows*. Call it
+        inside the write lock."""
+        job, state = self._run.job, self._run.state
+        open_rows: list[int] = []
+        for at, proposal in enumerate(proposals):
+            if state.by_id(proposal.id) is None:
+                rows[at] = unknown_sections(state, [proposal.id]).payload(section_id=proposal.id)
+            elif is_stale(self._reach, proposal):
+                rows[at] = stale_refusal().payload(section_id=proposal.id)
+            else:
+                open_rows.append(at)
+        placed: list[int] = []
+        for at in open_rows:
+            if proposals[at].position_mm is None:
+                continue
+            frozen = section_refusal(job, proposals[at].id, "position")
+            if frozen is None:
+                placed.append(at)
+            else:
+                rows[at] = frozen.payload(section_id=proposals[at].id)
+        return open_rows, placed
+
+    def _placement_refusal(
+        self,
+        proposals: list[Proposal],
+        angles: tuple[float, float] | None,
+        restored: set[str],
+    ) -> Refused | None:
+        """The whole-call refusal the placement part of a write would meet
+        once the sections in *restored* are put back (their proposals are
+        stale by then), or None."""
+        from langslice.tools.changing import positions
+
+        _, placed = self._open_rows(proposals, [{"id": p.id} for p in proposals])
+        todo = [
+            {"id": proposals[at].id, "position_mm": proposals[at].position_mm}
+            for at in placed
+            if proposals[at].id not in restored
+        ]
+        if not todo and angles is None:
+            return None
+        tilt = None if angles is None else {"pitch_deg": angles[0], "yaw_deg": angles[1]}
+        try:
+            positions.checked_request(self._run.job, todo, tilt)
+        except Refused as refusal:
+            return refusal
+        return None
 
     def _write(
         self,
@@ -322,26 +371,7 @@ class Writes:
         written: list[str] = []
         reply = WriteResult(written=written, rows=rows)
         with self.writing():
-            state = self._run.state
-            open_rows: list[int] = []
-            for at, proposal in enumerate(proposals):
-                if state.by_id(proposal.id) is None:
-                    rows[at] = unknown_sections(state, [proposal.id]).payload(
-                        section_id=proposal.id
-                    )
-                elif is_stale(self._reach, proposal):
-                    rows[at] = stale_refusal().payload(section_id=proposal.id)
-                else:
-                    open_rows.append(at)
-            placed: list[int] = []
-            for at in open_rows:
-                if proposals[at].position_mm is None:
-                    continue
-                frozen = section_refusal(job, proposals[at].id, "position")
-                if frozen is None:
-                    placed.append(at)
-                else:
-                    rows[at] = frozen.payload(section_id=proposals[at].id)
+            open_rows, placed = self._open_rows(proposals, rows)
             if placed or angles is not None:
                 todo = [
                     {"id": proposals[at].id, "position_mm": proposals[at].position_mm}
@@ -512,3 +542,22 @@ def _warp_of(proposal: Proposal) -> MappedWarp:
     warp = proposal.stored.warp
     assert warp is not None
     return warp
+
+
+def _tilt(angles: Sequence[float] | None) -> tuple[float, float] | None:
+    """``(pitch_deg, yaw_deg)`` as floats, or None."""
+    return None if angles is None else (float(angles[0]), float(angles[1]))
+
+
+def _properties(given: Sequence[Proposal], tilt: tuple[float, float] | None) -> list[str]:
+    """The properties writing *given* (and *tilt*) changes."""
+    return [
+        name
+        for name, used in (
+            ("position", any(p.position_mm is not None for p in given)),
+            ("angles", tilt is not None),
+            ("affine", any(p.stored.transform is not None for p in given)),
+            ("deformation", any(p.stored.warp is not None for p in given)),
+        )
+        if used
+    ]

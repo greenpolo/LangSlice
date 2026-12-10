@@ -42,3 +42,28 @@ def test_a_section_with_one_registration_has_nothing_to_undo() -> None:
         with pytest.raises(Refused) as raised:
             job.section("s2.png").undo()
         assert raised.value.code == RefusalCode.NOT_FOUND
+
+
+def test_a_refused_write_leaves_the_history_entry_it_came_with_unwritten() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        assert job.write([job.section(SECTION).adjusted(shift_mm=(0.2, 0.0))]).ok
+        held = job.section(SECTION).affine
+        back = next(e for e in job.section(SECTION).history if e.by == "elastix_affine")
+        steps = len(job.section(SECTION).history)
+        placed = job.section(OTHER).placed_at(job.section(OTHER).position_mm + 0.1)
+        result = job.write([back, placed], angles=(2.0, 0.0))
+        assert not result.ok and result.error == RefusalCode.BAD_ARGUMENT
+        assert result.written == []
+        assert job.section(SECTION).affine == held
+        assert len(job.section(SECTION).history) == steps
+
+
+def test_the_held_entry_with_every_position_and_angles_writes_the_positions() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        held = next(e for e in job.section(SECTION).history if e.held)
+        placed = [s.placed_at(s.position_mm + 0.05) for s in job.sections]
+        result = job.write([held, *placed], angles=(1.0, 0.0))
+        assert result.ok, result.message
+        assert set(result.written) >= {s.id for s in job.sections}
