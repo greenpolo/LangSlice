@@ -17,18 +17,10 @@ TOOL_LABELS: dict[str, str] = {
     "status": "Read the progress table",
     "review_comments": "Read the comments you left in the LangSlice window",
     "mark_damage": "Mark brain regions a section has lost",
-    "elastix_affine": "Automatic alignment without bending (Elastix)",
-    "fireants_syn": "Automatic warp (FireANTs SyN)",
     "set_landmarks": "Pin matching points on a section and the atlas",
     "landmark_triangulation": "Warp a section by its pinned points",
     "submit": "Finish the run",
     "export_maps": "Write the per-section coordinate maps",
-    "deepslice_place": "DeepSlice places the series (mouse, coronal)",
-    "stalign_lddmm": "Automatic warp (STalign LDDMM)",
-    "stalign_plane_search": "STalign searches the cutting angles",
-    "spomialign": "Alignment and warp by matched points (SPOmiAlign)",
-    "emlddmm_stack": "One 3-D warp of the atlas to the whole series (emlddmm)",
-    "emlddmm_plane": "emlddmm finds the series' positions and cutting angles",
 }
 
 TASK_LABELS: dict[str, str] = {
@@ -44,7 +36,7 @@ TASK_ABOUT: dict[str, str] = {
 }
 
 GROUP_LABELS: dict[str, tuple[str, str | None]] = {
-    "Common": ("Every run: looking, notes and undo", None),
+    "Common": ("Every run: looking and reviewing", None),
     "Positioning": ("Place along the atlas", "position"),
     "Linear": ("Align in the plane", "transform"),
     "Nonlinear": ("Warp to fit", "nonlinear"),

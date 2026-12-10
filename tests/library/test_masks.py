@@ -10,7 +10,7 @@ import pytest
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.engines import elastix
 from langslice.plugin_api import AtlasMask, SectionMask
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 SECTION = "s0.png"
 
@@ -54,7 +54,7 @@ def test_section_masks_paint_combine_and_carry_from_other_frames() -> None:
 
 def test_a_region_mask_on_the_section_and_on_the_atlas_cover_the_same_anatomy() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        fit_affine(job, [SECTION])
         section = job.section(SECTION)
         regions = job.atlas.regions("CTX")
         on_section = SectionMask.from_regions(section, regions)
@@ -82,7 +82,7 @@ def test_a_region_mask_on_the_section_and_on_the_atlas_cover_the_same_anatomy() 
 
 def test_a_fit_takes_a_scripts_section_mask_and_atlas_mask() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        fit_affine(job, [SECTION])
         section = job.section(SECTION)
         width, height = section.fit_size
         plain = elastix(section)[0]

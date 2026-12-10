@@ -1,1 +1,1 @@
-"""The stalign engine as in-tree tools (ref ``langslice.engines._stalign.plugin:tools``)."""
+"""STalign as a script calls it (``langslice.engines.stalign``): the fit and its parts."""

@@ -1,20 +1,19 @@
-"""The numbers the emlddmm tools keep: constants, options and the steps a call may give."""
+"""The numbers emlddmm keeps: constants, options and the steps a call may give.
+
+``OVERLAYS`` is the most overlay pictures one stack fit draws.
+"""
 
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import Any, TypeVar
 
 import numpy as np
 
 from langslice.engines._shared.devices import resolve_device
-from langslice.engines._shared.options import device_option, known_options
 from langslice.engines._shared.sorting import SORTING_KEYS
-from langslice.job.settings.tool_table import TOOLS
 from langslice.plugin_api import (
-    PluginError,
     RefusalCode,
     Refused,
 )
@@ -23,12 +22,6 @@ Array = np.ndarray
 
 
 Result = TypeVar("Result")
-
-
-OPTIONS = ("device", "dtype", "section_um", "section_weight", "memory_limit_gb")
-
-
-DTYPES = ("float32", "float64")
 
 
 FITS = ("transform", "warp", "both")
@@ -49,16 +42,10 @@ LATTICE_PX = 8
 UM_PER_MM = 1000.0
 
 
-OVERLAYS = TOOLS["emlddmm_stack"].limits["pictures"]
+OVERLAYS = 4
 
 
 MIN_ITERATIONS = 4
-
-
-GETS = {
-    "deformation": "its transform kept, the rigid change folded into its deformation",
-    "none": "nothing (its transform or deformation is frozen)",
-}
 
 
 @dataclass(frozen=True)
@@ -94,9 +81,6 @@ class PublishedExample:
         The extent of the example's atlas, the Allen CCFv3 mouse volume, um per axis. The
         affine step is tuned to it: emlddmm divides the step by a metric summed over the atlas
         grid's voxel positions, which grows with the atlas's size (:func:`atlas_spread`).
-    still_deg
-        A plane fit whose pitch and yaw both moved less than this from their start, deg: it
-        says nothing about whether the start was right.
     """
 
     iterations: tuple[int, int, int] = (100, 50, 25)
@@ -109,7 +93,6 @@ class PublishedExample:
     slice_um: float = 20.0
     no_warp: int = 10**6
     atlas_extent_um: tuple[float, float, float] = (13200.0, 8000.0, 11400.0)
-    still_deg: float = 0.25
 
 
 @dataclass(frozen=True)
@@ -242,7 +225,7 @@ PUBLISHED_SORTING: dict[str, Any] = {}
 
 @dataclass(frozen=True)
 class Options:
-    """Hold the plugin's options (``plugin_config``).
+    """Hold how the engine runs on this machine.
 
     Parameters
     ----------
@@ -264,39 +247,6 @@ class Options:
     section_um: float = 58.88
     section_weight: float | None = None
     memory_limit_gb: float = 24.0
-
-    @classmethod
-    def from_config(cls, config: Mapping[str, object] | None) -> Options:
-        """Read the options a job's ``plugin_config`` gives.
-
-        Parameters
-        ----------
-        config
-            The plugin's entry of ``plugin_config``; None gives the defaults.
-
-        Returns
-        -------
-        Options
-            The options.
-
-        Raises
-        ------
-        PluginError
-            For an option the plugin does not take, or a dtype that is not
-            ``float32`` or ``float64``.
-        """
-        given = known_options("emlddmm", config, OPTIONS)
-        dtype = str(given.get("dtype", cls.dtype))
-        if dtype not in DTYPES:
-            raise PluginError(f"emlddmm's dtype is one of {', '.join(DTYPES)}; got {dtype!r}")
-        weight = given.get("section_weight", "gap")
-        return cls(
-            device=device_option(given.get("device", cls.device)),
-            dtype=dtype,
-            section_um=float(str(given.get("section_um", cls.section_um))),
-            section_weight=None if weight == "gap" else float(str(weight)),
-            memory_limit_gb=float(str(given.get("memory_limit_gb", cls.memory_limit_gb))),
-        )
 
     def settings(self) -> dict[str, object]:
         """Return the options as the call's files record them."""

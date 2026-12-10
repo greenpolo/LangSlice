@@ -1,8 +1,8 @@
 """Invariants of a job's state, checked on every short order of calls.
 
-Two writes, undo and redo are called in an order that holds every sequence
-of four of them once (a de Bruijn sequence, 259 calls on one job), against a
-model that is a list of registrations and a place in it. Proof level:
+Two writes are called in an order that holds every sequence of four of them
+once (a de Bruijn sequence, 19 calls on one job), against a model that is a
+list of registrations. Proof level:
 bounded model checking, every order of calls up to length four from the
 states the walk reaches; longer orders are not covered.
 """
@@ -22,7 +22,7 @@ from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS, write_sections
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
-CALLS = ("place", "turn", "undo", "redo")
+CALLS = ("place", "turn")
 ORDER = 4
 TOLD_APART = ("made", "written_at", "created_at", "updated_at", "langslice")
 
@@ -90,6 +90,11 @@ def read(job: Any, name: str) -> Any:
     return json.loads(Path(job.folder, name).read_text(encoding="utf-8"))
 
 
+def undo_steps(job: Any) -> int:
+    path = Path(job.folder, "history", "undo.json")
+    return len(json.loads(path.read_text(encoding="utf-8"))["undo"]) if path.is_file() else 0
+
+
 def registered(job: Any) -> str:
     state = read(job, "state.json")
     kept = {"sections": state["slices"], "angles": state["cutting_angles_deg"]}
@@ -107,44 +112,29 @@ def test_the_sequence_holds_every_order_of_four_calls() -> None:
     assert len(seen) == len(CALLS) ** ORDER
 
 
-def test_undo_redo_and_the_derived_file_follow_the_model_on_every_order() -> None:
+def test_each_write_and_the_derived_file_follow_the_model_on_every_order() -> None:
     """Invariants: a write that changes the registration is exactly one undo
-    step; undo and redo move one step and are refused at the ends; a write
-    forgets what was undone; ``state.json`` on disk is the registration
-    after every call; and ``registration.json`` is a function of the state
-    (the same state always has the same derived file)."""
+    step; ``state.json`` on disk is the registration after every call; and
+    ``registration.json`` is a function of the state (the same state always
+    has the same derived file)."""
     with synthetic_job() as job:
         past = [registered(job)]
-        ahead: list[str] = []
         derived_of = {past[0]: derived(job)}
-        writes = 0
-        for call in every_order_once(len(CALLS), ORDER):
+        for writes, call in enumerate(every_order_once(len(CALLS), ORDER), start=1):
             name = CALLS[call]
-            steps = job._opened.job.undo
-            if name == "undo":
-                assert steps.undo() is (len(past) > 1), name
-                if len(past) > 1:
-                    ahead.append(past.pop())
-            elif name == "redo":
-                assert steps.redo() is bool(ahead), name
-                if ahead:
-                    past.append(ahead.pop())
+            steps = undo_steps(job)
+            if name == "place":
+                place = round(0.05 + 0.001 * (writes % 97), 3)
+                proposal = job.section(SECTIONS[0]).placed_at(place)
             else:
-                writes += 1
-                if name == "place":
-                    place = round(0.05 + 0.001 * (writes % 97), 3)
-                    proposal = job.section(SECTIONS[0]).placed_at(place)
-                else:
-                    turn = round(0.25 * (writes % 113) - 14.0, 2)
-                    proposal = job.section(SECTIONS[1]).adjusted(rotate_deg=turn, start="identity")
-                written = job.write([proposal])
-                assert written.ok and written.written, written
-                now = registered(job)
-                assert now != past[-1], (name, writes)
-                past.append(now)
-                ahead.clear()
+                turn = round(0.25 * (writes % 113) - 14.0, 2)
+                proposal = job.section(SECTIONS[1]).adjusted(rotate_deg=turn, start="identity")
+            written = job.write([proposal])
+            assert written.ok and written.written, written
+            assert undo_steps(job) == steps + 1, name
             now = registered(job)
-            assert now == past[-1], name
+            assert now != past[-1], (name, writes)
+            past.append(now)
             assert derived_of.setdefault(now, derived(job)) == derived(job), name
         folder = job.folder
         rows = job.status()["rows"]

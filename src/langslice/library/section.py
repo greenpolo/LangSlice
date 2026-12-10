@@ -382,9 +382,18 @@ class Records:
         self._caller = caller
 
     def fresh(self) -> None:
-        """A script's read first picks up what another writer saved."""
-        if not self._caller.in_tool_call:
-            self._run.job.sync()
+        """A script's read first picks up what another writer saved, under
+        the job's lock or as a lock-free read (``Job.reading``): a sync beside
+        another process's save could read its new steps without its new
+        state and take that state for an edit from outside."""
+        if self._caller.in_tool_call:
+            return
+        job = self._run.job
+        if job.lock.held_here():
+            job.sync()
+            return
+        with job.reading():
+            return
 
     def get(self, section: object) -> SectionRecord:
         """The section named *section* (a filename, the extension may be left
@@ -667,7 +676,7 @@ class Section:
         return np.asarray(alpha >= float(threshold), dtype=bool)
 
     def mask(self, name: str) -> Any:
-        """The section's mask *name* (``make_mask`` made it) as a
+        """The section's stored mask *name* (one an earlier job made) as a
         :class:`langslice.core.sections.masks.MaskView`: ``weights`` (float
         ``(H, W)`` on the fit grid, 0 to 1), ``kind`` (``em`` / ``fit``),
         ``params`` and ``left_out``. ``Refused`` ``NOT_FOUND`` for a name the
@@ -680,7 +689,7 @@ class Section:
         if view.stale:
             raise Refused(
                 RefusalCode.STALE_INPUT,
-                ops_masks.stale_mask(self._at.run.job, record.id, str(name)),
+                ops_masks.stale_mask(record.id, str(name)),
             )
         return view
 
@@ -1429,10 +1438,9 @@ class Section:
         at, in its own units) and *engine_version* go to the record's
         ``engine``. *note* and *meta* (JSON values) are kept with it.
         *weights*: the weighting the engine estimated for itself, a float
-        ``(H, W)`` array in [0, 1] (what ``make_mask(source="fit")`` copies;
-        resampled to the fit grid when it matches *native_xy*'s shape); None
-        when it estimated none. *provenance*: JSON values added to the record's
-        provenance (the ``inputs`` and ``estimated`` blocks of a fit). *digest*
+        ``(H, W)`` array in [0, 1] (resampled to the fit grid when it matches
+        *native_xy*'s shape); None when it estimated none. *provenance*: JSON values added to the
+        record's provenance (the ``inputs`` and ``estimated`` blocks of a fit). *digest*
         is the ``FitFrame.digest`` of the frame the map was computed from;
         without it the proposal takes the section as it stands now.
         ``BAD_ARGUMENT`` for an array of another shape, not float or not

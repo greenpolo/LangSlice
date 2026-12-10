@@ -255,13 +255,10 @@ def test_a_flat_stacks_maps_hold_each_sections_own_position(places: list[float])
     stored position along the slicing axis, in micrometres, for positions
     between voxel planes."""
     with synthetic_job(tasks=["position", "transform"]) as job:
-        placed = job.position_sections(
-            sections=[
-                {"id": name, "position_mm": mm} for name, mm in zip(SECTIONS, places, strict=True)
-            ],
-            view=False,
+        placed = job.write(
+            [job.section(name).placed_at(mm) for name, mm in zip(SECTIONS, places, strict=True)]
         )
-        assert placed["status"] == OK, placed
+        assert placed.ok, placed
         for name, mm in zip(SECTIONS, places, strict=True):
             maps = job.section_maps(name)
             along = np.asarray(maps.coords, dtype=np.float64)[..., 0]
@@ -277,14 +274,13 @@ def test_an_off_grid_flat_stack_reads_back_at_the_positions_it_was_written_at() 
     to QuickNII and to registration.json and imported into a new job, holds
     0.124, 0.126 and 0.137 mm again, its maps at those micrometres."""
     with synthetic_job(tasks=["position", "transform"]) as job:
-        placed = job.position_sections(
-            sections=[
-                {"id": name, "position_mm": mm}
+        placed = job.write(
+            [
+                job.section(name).placed_at(mm)
                 for name, mm in zip(SECTIONS, OFF_GRID_MM, strict=True)
-            ],
-            view=False,
+            ]
         )
-        assert placed["status"] == OK, placed
+        assert placed.ok, placed
         for name, mm in zip(SECTIONS, OFF_GRID_MM, strict=True):
             along = np.asarray(job.section_maps(name).coords, dtype=np.float64)[..., 0]
             assert np.allclose(along[np.isfinite(along)], mm * 1000.0, atol=1e-3, rtol=0)

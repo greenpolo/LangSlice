@@ -109,10 +109,8 @@ def task_sets() -> list[list[Task]]:
 
 def tools() -> list[dict[str, Any]]:
     """The form's tools, in table order: the catalog's (scripting verbs left
-    out), each with its label, whether it starts off (``ToolDef.default_off``:
-    the job's ``enabled`` switches it on), and ``runs_in``: the task choices
-    (comma-joined)
-    whose runs have it (``ToolDef.when``)."""
+    out), each with its label and ``runs_in``: the task choices
+    (comma-joined) whose runs have it (``ToolDef.when``)."""
     specs = [JobSpec(image_folder=".", tasks=tasks) for tasks in task_sets()]
     rows = []
     for entry in tool_table.catalog():
@@ -126,7 +124,6 @@ def tools() -> list[dict[str, Any]]:
                 "label": tool_labels.label(entry["name"]),
                 "disableable": entry["disableable"],
                 "needs": entry["needs"],
-                "default_off": held is not None and held.default_off,
                 "runs_in": [
                     ",".join(spec.tasks) for spec in specs if held is None or held.when(spec)
                 ],
@@ -154,8 +151,8 @@ def payload() -> dict[str, Any]:
     ]
     if not any(atlas["name"] == DEFAULT_ATLAS for atlas in atlases):
         atlases.insert(0, {"name": DEFAULT_ATLAS, "about": "", "species": species(DEFAULT_ATLAS)})
-    groups = tool_table.GROUPS
-    writers = tool_table.TASK_WRITERS
+    rows = tools()
+    groups = [group for group in tool_table.GROUPS if any(row["group"] == group for row in rows)]
     default_tasks = JobSpec(image_folder=".").tasks
     return {
         "tasks": [
@@ -175,8 +172,7 @@ def payload() -> dict[str, Any]:
             }
             for group in groups
         ],
-        "tools": tools(),
-        "task_writers": {task: list(names) for task, names in writers.items()},
+        "tools": rows,
         "keep": KEEP,
         "frozen_off": {prop: frozen_off(prop) for prop in KEEP},
         "atlases": atlases,
@@ -217,7 +213,6 @@ class Prefill:
     interval: str
     tasks: list[str]
     off: list[str]
-    on: list[str]
     keep: dict[str, bool]
     damaged: str
     notes: str
@@ -285,7 +280,6 @@ def prefill(folder: Path) -> Prefill | None:
         interval=_text(interval),
         tasks=list(spec.tasks),
         off=list(spec.disabled),
-        on=list(spec.enabled),
         keep={prop: prop in everywhere for prop in KEEP},
         damaged="".join(f"{name}: {note}\n" for name, note in damaged.items()),
         notes=saved.notes,

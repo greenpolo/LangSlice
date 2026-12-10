@@ -260,6 +260,12 @@ def registered(job: Any) -> Any:
     return {"sections": state["slices"], "angles": state["cutting_angles_deg"]}
 
 
+def undo_steps(job: Any) -> list[dict[str, Any]]:
+    """The undo steps the job folder holds, oldest first."""
+    path = Path(job.folder, "history", "undo.json")
+    return json.loads(path.read_text(encoding="utf-8"))["undo"] if path.is_file() else []
+
+
 def saved(job: Any) -> dict[str, bytes]:
     """The job's state and undo files as they are on disk."""
     folder = Path(job.folder)
@@ -274,20 +280,37 @@ section_names = st.sampled_from(SECTIONS)
 places = st.floats(min_value=0.02, max_value=0.23).map(lambda value: round(value, 3))
 turns = st.floats(min_value=-30.0, max_value=30.0).map(lambda value: round(value, 2))
 writes = st.one_of(
-    st.tuples(st.just("position_sections"), section_names, places),
-    st.tuples(st.just("interactive_transform"), section_names, turns),
+    st.tuples(st.just("place"), section_names, places),
+    st.tuples(st.just("turn"), section_names, turns),
     st.tuples(st.just("mark_damage"), section_names, st.booleans()),
 )
 
 
+def answer(write: Callable[[], Any]) -> dict[str, Any]:
+    """A script write's answer as a tool's: ``status`` and, refused, ``error``."""
+    try:
+        result = write()
+    except JobBusy:
+        return {"status": "error", "error": BUSY}
+    if not result.ok:
+        return {"status": "error", "error": str(result.error)}
+    refused = next((str(row["error"]) for row in result.rows if "error" in row), None)
+    return {"status": OK} if refused is None else {"status": "error", "error": refused}
+
+
+def turn_to(job: Any, section: str, value: float) -> dict[str, Any]:
+    """The section turned *value* degrees from the identity, as a script writes it."""
+    return answer(
+        lambda: job.write([job.section(section).adjusted(rotate_deg=value, start="identity")])
+    )
+
+
 def write(job: Any, step: tuple[Any, ...]) -> dict[str, Any]:
     tool, section, value = step
-    if tool == "position_sections":
-        return job.position_sections(sections=[{"id": section, "position_mm": value}], view=False)
-    if tool == "interactive_transform":
-        return job.interactive_transform(
-            sections=[{"id": section, "rotation_deg": value}], view=False
-        )
+    if tool == "place":
+        return answer(lambda: job.write([job.section(section).placed_at(value)]))
+    if tool == "turn":
+        return turn_to(job, section, value)
     return job.mark_damage(section=section, regions=["root"] if value else [], note="")
 
 
@@ -346,9 +369,7 @@ def test_a_read_answers_while_another_writer_holds_the_lock(
                 done.set()
 
             with opened_behind(first).job.writing():
-                wrote = first.position_sections(
-                    sections=[{"id": section, "position_mm": place}], view=False
-                )
+                wrote = write(first, ("place", section, place))
                 assert wrote["status"] == OK, wrote
                 reader = threading.Thread(target=read, daemon=True)
                 reader.start()
@@ -366,13 +387,13 @@ def test_writes_made_together_all_land_each_its_own_undo_step(
 ) -> None:
     """da532b58 and c9e86d07: threads that write different sections at once,
     through one handle or several, each land every write: every section ends
-    as its own thread left it, and undo takes the writes back one at a time,
-    each section's in the order they were made."""
+    as its own thread left it, and every write is its own undo step that
+    names its section alone."""
     with ExitStack() as opened:
         job = opened.enter_context(
             synthetic_job(positions=POSITIONS, tasks=["position", "transform"])
         )
-        start = registered(job)
+        start = len(undo_steps(job))
         handles = [
             opened.enter_context(langslice.open_job(job.folder)) if own else job
             for own in own_handle
@@ -383,11 +404,7 @@ def test_writes_made_together_all_land_each_its_own_undo_step(
         def turn_section(which: int) -> None:
             go.wait(WAIT_S)
             for value in turned[which]:
-                replies.append(
-                    handles[which].interactive_transform(
-                        sections=[{"id": SECTIONS[which], "rotation_deg": value}], view=False
-                    )
-                )
+                replies.append(turn_to(handles[which], SECTIONS[which], value))
 
         threads = started([lambda which=which: turn_section(which) for which in range(len(turned))])
         assert all(finished(thread) for thread in threads)
@@ -395,26 +412,11 @@ def test_writes_made_together_all_land_each_its_own_undo_step(
         rows = {row["id"]: row for row in job.status()["rows"]}
         for which, values in enumerate(turned):
             assert rows[SECTIONS[which]]["transform"]["rotation_deg"] == values[-1]
-        left = [list(values) for values in turned]
-        now = registered(job)
-        for _ in range(sum(map(len, turned))):
-            assert job.undo()["status"] == OK
-            earlier = registered(job)
-            changed = [
-                index
-                for index, (old, new) in enumerate(
-                    zip(earlier["sections"], now["sections"], strict=True)
-                )
-                if old != new
-            ]
-            assert len(changed) == 1, changed
-            (which,) = changed
-            assert (
-                now["sections"][which]["transform"]["physical"]["rotation_deg"] == left[which].pop()
-            )
-            now = earlier
-        assert now == start
-        assert job.undo()["status"] != OK
+        made = undo_steps(job)[start:]
+        assert len(made) == sum(map(len, turned))
+        for which, values in enumerate(turned):
+            assert [step for step in made if list(step["sections"]) == [SECTIONS[which]]]
+            assert sum(list(step["sections"]) == [SECTIONS[which]] for step in made) == len(values)
 
 
 def inputs(job: Any, section: str) -> dict[str, Any]:
@@ -423,17 +425,15 @@ def inputs(job: Any, section: str) -> dict[str, Any]:
     return {name: record[name] for name in INPUTS}
 
 
-meanwhile = st.lists(st.one_of(writes, st.just(("undo",))), max_size=4)
+meanwhile = st.lists(writes, max_size=4)
 
 
 @FEW
 @given(section_names, meanwhile)
 @example(SECTIONS[0], [("mark_damage", SECTIONS[0], True)])
-@example(
-    SECTIONS[0], [("mark_damage", SECTIONS[1], True), ("position_sections", SECTIONS[2], 0.21)]
-)
-@example(SECTIONS[1], [("interactive_transform", SECTIONS[1], 9.0), ("undo",)])
-@example(SECTIONS[2], [("position_sections", SECTIONS[2], 0.21)])
+@example(SECTIONS[0], [("mark_damage", SECTIONS[1], True), ("place", SECTIONS[2], 0.21)])
+@example(SECTIONS[1], [("turn", SECTIONS[1], 9.0)])
+@example(SECTIONS[2], [("place", SECTIONS[2], 0.21)])
 def test_a_result_computed_from_a_changed_section_is_refused_stale(
     section: str, script: list[tuple[Any, ...]]
 ) -> None:
@@ -448,10 +448,7 @@ def test_a_result_computed_from_a_changed_section_is_refused_stale(
         read_as = job.section(section).frame().digest
         held = inputs(job, section)
         for step in script:
-            if step[0] == "undo":
-                other.undo()
-            else:
-                assert write(other, step)["status"] == OK
+            assert write(other, step)["status"] == OK
         before = registered(other)
         unchanged = inputs(other, section) == held
         fitted = job.section(section).transform_from(

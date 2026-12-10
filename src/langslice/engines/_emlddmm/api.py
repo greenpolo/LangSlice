@@ -8,9 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from langslice.core.plain import plain_numbers
-from langslice.engines._shared.candidates import (
-    sections_of,
-)
+from langslice.engines._shared.candidates import sections_of
 from langslice.library.proposals import Failed, Proposals
 
 
@@ -29,13 +27,13 @@ def emlddmm(
     sorting: dict[str, Any] | None = None,
 ) -> Proposals:
     """emlddmm's joint 3-D warp of the placed *sections*, at their written
-    transforms, as one deformation proposal per section not written (the
-    ``emlddmm_stack`` tool with ``fit="warp"``; *slot_um* is the slot grid
-    along the slicing axis). One fit over the whole stack, in this process; a
+    transforms, as one deformation proposal per section not written
+    (*slot_um* is the slot grid along the slicing axis: the section thickness,
+    or about half the interval between neighbours). One fit over the whole stack, in this process; a
     section left out of the stack or with its deformation frozen is in
     ``.failed``."""
+    from langslice.engines._emlddmm.call import stack_call
     from langslice.engines._emlddmm.landing import stack_proposals
-    from langslice.engines._emlddmm.plugin import stack_call
     from langslice.engines._emlddmm.settings import Options
     from langslice.engines._emlddmm.stack import Ask
     from langslice.engines._shared import blocks
@@ -55,7 +53,7 @@ def emlddmm(
     with tempfile.TemporaryDirectory(prefix="langslice-emlddmm-") as folder:
         call = stack_call(
             ctx,
-            Options.from_config(None),
+            Options(),
             ask,
             float(kernel_um),
             "warp",

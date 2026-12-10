@@ -20,7 +20,6 @@ from langslice.core.pictures import zoom as zooms
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.job.pictures import PICTURE_FILE, PictureRecord
-from langslice.tools.looking.atlas import REGIONS_RENDERER, redraw_regions
 from langslice.tools.looking.look import requested_edge, save_pictures
 from langslice.tools.run import as_list
 
@@ -30,7 +29,6 @@ if TYPE_CHECKING:
     from langslice.tools.run import Run
 
 ZOOM_TOOL = "zoom"
-EXTRA_REDRAWERS = {REGIONS_RENDERER: redraw_regions}
 
 
 @dataclass(frozen=True)
@@ -219,7 +217,7 @@ def zoom_picture(
             )
     else:
         saved = _saved_image(job, target)
-        if saved is None and renderer not in zooms.redrawers(EXTRA_REDRAWERS):
+        if saved is None and renderer not in zooms.REDRAWERS:
             raise Refused(
                 RefusalCode.PRECONDITION,
                 picture=target.seq,
@@ -243,7 +241,6 @@ def zoom_picture(
             picture=saved,
             size=size,
             region=region,
-            extra=EXTRA_REDRAWERS,
         )
     except Refused as refusal:
         if frame is None or region or refusal.code != RefusalCode.BAD_ARGUMENT:

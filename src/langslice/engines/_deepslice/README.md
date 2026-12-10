@@ -1,17 +1,17 @@
-# DeepSlice as a LangSlice tool
+# DeepSlice as a script calls it
 
-A LangSlice engine (`docs/developers/plugins.md`) that offers DeepSlice 1.2.8
-(Carey et al. 2023, Nat Commun) to the registration agent as one tool, `deepslice_place`.
-DeepSlice runs in LangSlice's process.
+`langslice.engines.deepslice` runs DeepSlice 1.2.8 (Carey et al. 2023, Nat Commun) in
+LangSlice's process and returns its answer as proposals, not written.
 
 DeepSlice's inference is vendored here from DeepSlice 1.2.8
 (https://github.com/PolarBean/DeepSlice, commit b0d6965ee1861403bc5686eccab4f226c8b15c8b;
-Copyright (c) 2023 Harry Carey; MIT License, `LICENSE`): exactly what the tool uses, the
+Copyright (c) 2023 Harry Carey; MIT License, `LICENSE`): exactly what the call uses, the
 mouse network and its weights, the image reading, the prediction and the ensemble, the angle
 vote and the spacing along an order. The `deepslice` package is not a dependency (it pins
 `urllib3==1.26.6`).
 
-- `plugin.py`: the declaration, the factory and the call (which sections, which parts).
+- `api.py`: the call.
+- `proposing.py`: the run over a job's sections and its answer as proposals; `Options`.
 - `engine.py`: one run in DeepSlice's own order, the QUINT files, `EngineRun`.
 - `network.py` (vendored): the weights (fetched and checked), the Keras model, the images,
   the prediction and the ensemble.
@@ -19,100 +19,61 @@ vote and the spacing along an order. The `deepslice` package is not a dependency
   ported to numpy operation for operation.
 - `proposal.py`: the run's answer as per-section rows, read through LangSlice's
   registration reader; the stack's angle pair.
-- `writes.py`: what a call writes, as one undo step.
-- `reply.py`: the reply's words, `settings.json` and `rows.json`.
 
-## Install and use
+## Install
 
-TensorFlow 2.21 and tf-keras 2.21 are dependencies of LangSlice. It starts off: switch it on with `--enabled deepslice_place` (`enabled=["deepslice_place"]` in Python). Its options are the entry of the job's `plugin_config`
-under `langslice.engines._deepslice.plugin:tools`.
-TensorFlow 2.21 has no wheels for Intel Macs. TensorFlow caps `h5py` below 3.15, so
-LangSlice installs h5py 3.14. Options (`--plugin-config
-'langslice.engines._deepslice.plugin:tools=JSON'`): `ensemble` (true: the paper's
-two-network model, DeepSlice's own default for mouse), `long_edge` (3072: the long edge in
-pixels of the image written for DeepSlice; a file of that size or smaller goes in with its
-delivered pixels, DeepSlice shrinks to 299 itself), `cache_folder` (where the weights are
-kept; empty is `~/.cache/langslice/deepslice`). Any other option is refused when the plugin
-loads. The tool's pictures come back only when the call sets `view` true.
+TensorFlow 2.21 and tf-keras 2.21 are dependencies of LangSlice. TensorFlow 2.21 has no
+wheels for Intel Macs. TensorFlow caps `h5py` below 3.15, so LangSlice installs h5py 3.14.
+DeepSlice runs with `Options`' defaults: `ensemble` true (the paper's two-network model,
+DeepSlice's own default for mouse), `long_edge` 3072 (the long edge in pixels of the image
+written for DeepSlice; a file of that size or smaller goes in with its delivered pixels,
+DeepSlice shrinks to 299 itself), the weights in `~/.cache/langslice/deepslice`.
 
-**In the process.** Nothing of TensorFlow is imported until the tool runs. A call is refused
-`ENGINE_UNAVAILABLE` when the weights cannot be fetched (nothing written, no call folder);
-a TensorFlow that fails to import is `FIT_FAILED`. TensorFlow runs on the CPU: every GPU is hidden from it before it sets up
+**In the process.** Nothing of TensorFlow is imported until a call runs. A call is refused
+`ENGINE_UNAVAILABLE` when the weights cannot be fetched; a TensorFlow that fails to import
+is `FIT_FAILED`. TensorFlow runs on the CPU: every GPU is hidden from it before it sets up
 its devices, so it never takes the GPU memory the fits on torch use. `TF_USE_LEGACY_KERAS=1`
 and `TF_CPP_MIN_LOG_LEVEL=2` are set unless the environment sets them. One DeepSlice run at
 a time per process, each in a fresh Keras session: without the reset, a second model in the
 same process answered differently from the first by up to 32 atlas voxels on a test stack,
 with no error (Keras renames a rebuilt model's layers, and the weights are loaded by layer
-name). What Keras prints is caught in the call's `deepslice_stdout.log`; TensorFlow's own
-log lines go to the process's stderr. A run has no time limit.
+name). A run has no time limit; its files go in a temporary folder deleted after.
 
 **Weights.** Fetched once, on the first call, from the EBRAINS bucket DeepSlice's metadata
 names (`data-proxy.ebrains.eu/api/v1/buckets/deepslice/weights/`):
 `xception_weights_tf_dim_ordering_tf_kernels.h5`, `Allen_Mixed_Best.h5`,
 `Synthetic_data_final.hdf5` (about 260 MB together), each checked by its SHA-256 (the files
-DeepSlice 1.2.8 itself downloads) and kept in `~/.cache/langslice/deepslice` (or
-`cache_folder`); a download goes to a `.part` file renamed into place once checked, so a
-broken download leaves nothing. Checked on Windows.
+DeepSlice 1.2.8 itself downloads); a download goes to a `.part` file renamed into place once
+checked, so a broken download leaves nothing. Checked on Windows.
 
-## The tool
+## The call
 
-`deepslice_place(sections, order, bad_sections, write, view)`, kind write, group
-Positioning, task `angles` (it exists wherever `position_sections` does), writes
-`position`, `angles` and `affine`. Offered only on `allen_mouse_*um` and
-`ccfv3augmented_mouse_25um`, coronal jobs only; on any other atlas or plane it is absent and
-no other tool's text names it.
+`deepslice(sections, order=(), bad_sections=None)` returns `Proposals`. It is refused
+`PRECONDITION` unless the job's atlas is `allen_mouse_*um` or `ccfv3augmented_mouse_25um`
+and its plane is coronal.
 
 | Argument | Meaning | Default |
 |---|---|---|
-| `sections` | filenames to run; the angle vote and the spacing use exactly these | every section |
-| `order` | the cutting order, anterior to posterior, covering every section run; empty: each section keeps its own predicted position, no spacing | `[]` |
+| `sections` | the sections to run; the angle vote and the spacing use exactly these | |
+| `order` | the cutting order, anterior to posterior, covering every section run; empty: each section keeps its own predicted position, no spacing | `()` |
 | `bad_sections` | filenames left out of DeepSlice's angle vote and spacing fit; `[]`: none | every section with marked damage |
-| `write` | list of `"positions"`, `"angles"`, `"transform"`; `[]`: write nothing, show the proposal | every part the job lets the agent write |
-| `view` | the positioning picture | false |
 
-- **Input**: each section as the agent oriented it (quarter turn, then flip), the delivered
-  pixels, no preprocessing (`ctx.section(id).raster(raw=True)`). The answer is read back with
-  `read_registration(registered_on="oriented")`, so the six in-plane numbers are for the
-  oriented render.
+- **Input**: each section as oriented (quarter turn, then flip), the delivered pixels, no
+  preprocessing. The answer is read back with `read_registration(registered_on="oriented")`,
+  so the six in-plane numbers are for the oriented render.
 - **Interval sign**. With `order` anterior first, DeepSlice's depth falls along the index,
-  so the interval it is given is NEGATIVE: the plugin passes `-interval` (the job's positive
-  micrometres) and the agent never sees or chooses a sign. A job without an interval passes
-  none and DeepSlice estimates it (reported in the reply as `estimated_by_deepslice`).
+  so the interval it is given is NEGATIVE: the call passes `-interval` (the job's positive
+  micrometres) and a script never chooses a sign. A job without an interval passes none and
+  DeepSlice estimates it.
 - **Bad sections**: a section with a marked damage region is a DeepSlice bad section unless
   the call names its own list. DeepSlice still predicts it, leaves it out of the angle vote
   and spacing fit, gives it the stack's angles and, with `order`, places it from its
   neighbours. DeepSlice's vote fails (`FIT_FAILED`, an `IndexError` of its own) when two
   sections or fewer are left to vote.
-- **`transform`** (each section's in-plane transform from DeepSlice's anchoring) exists in
-  the tool's text and its `write` only while the transform task is on and `elastix_affine`
-  is on (not disabled, affine not frozen on every section). It replaces the section's
-  transform and clears its deformation; a section with no pixel size has no numbers (the
-  row says so); a frozen affine is that row's `FROZEN`. Not special-cased for damaged
-  sections.
-- **Writes**: one `with ctx.writes.writing()` block, one undo step. `ctx.writes.write` with the
-  position proposals (those without a frozen position) and the stack's `angles`, refused
-  whole when any section's angles are frozen: then the positions still land and the reply
-  says `FROZEN`; then, read after those writes at the plane each section now holds, the
-  transform proposals. A changed position
-  or angle clears the deformations it moves, as `position_sections` does.
-- **Reply** (no metric or confidence): `written`, `stack` (pitch and yaw now and proposed,
-  what became of the angles, the spacing used and whether DeepSlice estimated it, the bad
-  sections and why), `columns`/`rows` (per section in proposed order: section,
-  position_mm, change_mm, own_pitch_deg, own_yaw_deg, bad, the in-plane change in words
-  where a transform is proposed, written), then `refused`, `clamped` and `view` when they
-  have something to say. The in-plane change reads the proposed transform against the one
-  the section holds (the identity when none): turn, scale, shift as a share of the width
-  and height. With `view` off the reply ends with one sentence pointing to the positioning
-  view of `look`; with it on, the positioning picture of the written sections or, with
-  nothing written, drawn at the proposal and captioned "not written".
-- **Every call** (propose-only included) saves `plugins/deepslice_place/calls/<n>_place/`:
-  `images/` (the images written), `engine/` (`final.json` and `own.json`, QUINT files of
-  the final and the own anchorings with the section ids as filenames;
-  `deepslice_stdout.log`, and `deepslice_error.log` with the traceback when DeepSlice
-  fails), `out.json` (the run's request and answer: each section's number, bad flag, size
-  and both anchorings, the two passes of the angle vote, the spacing, versions and
-  timings), `settings.json` (arguments, bad sections and why, signed interval passed,
-  versions, timings) and `rows.json`.
+- **Proposals**: each holds at DeepSlice's plane (`at_position_mm` and the stack's voted
+  `at_angles`) and is the section's in-plane transform read there, or its position alone
+  where the affine is frozen or the section has no pixel size. A section DeepSlice placed
+  nowhere is in `.failed`. Nothing is written until the script passes them to `job.write`.
 
 ## The run (`engine.py`)
 

@@ -1,12 +1,12 @@
-"""Call emlddmm in LangSlice's process, for the plugin (``plugin.py``).
+"""Call emlddmm in LangSlice's process, for ``langslice.engines.emlddmm``.
 
 emlddmm (Apache-2.0) is vendored as ``langslice._vendor.emlddmm.emlddmm``:
 twardlab/emlddmm @ 9c4dc80 plus our fork's e426ece, which repairs
 ``out_of_plane=False``, and 6ff62b0, which adds ``lock_slice_axis``; its
 header says what LangSlice changed to import it here (an energy callback and a
-print sink among them). It is imported when a tool runs, never when the plugin
-loads. The plugin prepares every image and the stack's frame; this module only
-builds emlddmm's call, runs it and reads its result at the points the plugin
+print sink among them). It is imported when a call runs, never when the package
+loads. The call prepares every image and the stack's frame; this module only
+builds emlddmm's call, runs it and reads its result at the points the call
 asks for.
 
 :func:`run` takes a :class:`FitRequest` and gives a :class:`FitResult`. The
@@ -320,7 +320,7 @@ class _Record:
 
 
 def run(request: FitRequest) -> FitResult:
-    """Run one emlddmm fit on the stack the plugin prepared.
+    """Run one emlddmm fit on the stack the call prepared.
 
     Parameters
     ----------
@@ -457,7 +457,7 @@ def _read_fit(
     atlas: _AtlasStack,
     readout: Readout,
 ) -> FitResult:
-    """Read the fit at the stack's pixels and at the plugin's points."""
+    """Read the fit at the stack's pixels and at the call's points."""
     import torch
 
     double = torch.float64

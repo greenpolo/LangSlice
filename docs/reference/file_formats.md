@@ -16,11 +16,11 @@ The files most readers use are the exports (`exports/quicknii.json`,
 
 ```text
 <images>/langslice/
-  job.json              settings (the job spec, with its `disabled` and `enabled` tools, the engines' options, its `frozen` properties and its tool `plugins` when it has any), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`, the agent CLI's `viewer`, the provenance of the plugins it ran with (`plugins`), and for a job prepared in ABBA its `host` block ([ABBA](../abba.md))
+  job.json              settings (the job spec, with its `disabled` tools, its `frozen` properties and its tool `plugins` when it has any), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`, the agent CLI's `viewer`, the provenance of the plugins it ran with (`plugins`), and for a job prepared in ABBA its `host` block ([ABBA](../abba.md))
   job.lock              the write lock, held while a writer saves
   state.json            the checkpoint: the truth
   registration.json     its public rendering
-  history/undo.json     the undo and redo steps
+  history/undo.json     the steps the job's writes made
   sections/<name>/      per section (<name>: the filename's stem): its maps
                         (written by export_maps), landmarks.json (readable
                         corresponding pairs), deformation records (deformable/),
@@ -73,8 +73,7 @@ names it, else `written`); a section history line without a position leaves
 the section's current one. A job folder with a section that has no position
 at format 5 is refused. From format 6, a section's `border_trace` and the
 settings `nonlinear.provider`, `nonlinear.image_model` and
-`nonlinear.image_prompt` are left out, as is `trace_borders` in `enabled` and
-`disabled`; the deformation a section holds stays, and the files under
+`nonlinear.image_prompt` are left out, as is `trace_borders` in the tool lists; the deformation a section holds stays, and the files under
 `sections/<name>/border_trace/` are left as they are. When a section held a
 trace or the settings named an image model, the open says so in one progress
 line. From format 8, a region's side keeps its meaning under a new name: up
@@ -86,8 +85,12 @@ a stored `"CTX:left"` becomes `"CTX:shown_left"` (and so `shown_right`,
 `Job.open`) writes `state.json` again at format 9 once, and logs a `migrated`
 event; a dry run (`--dry-run`) changes nothing on disk. A `job.json` of
 format 1 or 2 is read as format 3, by the same rules for its settings and
-without a format 1's `image_model` entry, and is at format 3 the next time
-`job.json` is written.
+without a format 1's `image_model` entry. One of format 3 is read as format 4
+without `agent_mode` and with the engines' plugin references renamed to their
+private packages. One of format 4 is read as format 5: without `enabled` and
+`transform.max_parallel`, and with the tools and engine plugin references
+that no longer exist dropped from `disabled`, `plugins` and `plugin_config`.
+It is at format 5 the next time `job.json` is written.
 
 A job folder of an older format was made by a pre-release LangSlice and
 cannot be opened: start a new job in another folder. A key `state.json` does
@@ -179,7 +182,7 @@ application's `method` `landmark_triangulation`; a deformation a tool plugin
 wrote ([tool plugins](../developers/plugins.md)), `{"method": "plugin:<tool>", "start": "linear" |
 "current", "note"?, "settings"?}` (`current`: made on top of the deformation
 the section held, whose steps come first and whose record is its record's
-`parent`; `settings`: the call's, by the tool's names), whose record has the
+`parent`; `settings`: the call's), whose record has the
 engine name `plugin:<tool>`, the engine's own numbers and version where the
 plugin gave them (`engine.native_parameters`, `engine.version`), the
 `inverse_source` `fixed-point inversion of the supplied map`, and in its
@@ -187,8 +190,8 @@ plugin gave them (`engine.native_parameters`, `engine.version`), the
 `note`, `meta`). One a script wrote through the library's `job.context`
 ([your own method](../developers/library.md#your-own-method)) is the same with `script` for
 `plugin:<tool>` and a provenance `script` (`call`, `note`, `meta`, `argv0`: the
-path of the running script); `langslice.engines.fireants` gives its call's settings by
-`fireants_syn`'s names and FireANTs' own numbers. A transform written by a
+path of the running script); `langslice.engines.fireants` gives its call's settings and
+FireANTs' own numbers. A transform written by a
 tool plugin has the `kind` `plugin:<tool>`, by a script `script` (and its
 `note`; from `langslice.engines.elastix`, the call's settings under `fit` in `state.json`).
 A `script_write` line in `logs/events.jsonl` (`property`, `sections`, `notes`,
@@ -304,7 +307,7 @@ job folder's lock and never rewritten. A line is the section's row of
 |---|---|
 | `seq` | the line's number in the file, from 1 |
 | `step` | the job's write that appended it (0: the job's opening) |
-| `by` | the tool whose write it was; `script` for a script's own write or an edit of `state.json` from outside; `undo` and `redo` for theirs; `host` for a state LangSlice found rather than made (each section's opening line, and the state before a write when no line held it yet) |
+| `by` | the tool whose write it was; `script` for a script's own write or an edit of `state.json` from outside (`undo` and `redo` in a job an older LangSlice wrote); `host` for a state LangSlice found rather than made (each section's opening line, and the state before a write when no line held it yet) |
 | `at` | local time, `YYYY-MM-DD HH:MM:SS` |
 | `registration` | the number of the registration the line holds, or null |
 | `digest` | that registration's identity: a digest of the orientation, the transform and the deformation's record key (null while the section holds none) |
@@ -324,21 +327,20 @@ and `at` is left out), and the pictures its write saved: the `views.jsonl`
 pictures drawn by the tool named in `by` whose `registrations` give the
 section that number. A line cut short is skipped.
 
-## Undo (`history/undo.json`)
+## Steps (`history/undo.json`)
 
-The undo and redo steps, oldest first, rewritten after each write:
+The steps the job's writes made, oldest first, rewritten after each write:
 `format_version` (1), `next_step` (the number the job's next write gets),
-`undo` and `redo`. A step is `step`, `by`, `at` (the write's number, tool
+`undo` and `redo` (always empty: nothing takes a step back). A step is `step`, `by`, `at` (the write's number, tool
 and time), `sections` (for each section the write changed, the `seq` of the
 line it held before), `stack_before` (the stack's own fields the write
 changed, such as `interval_breaks`, as they were) and `notes_before` (null
 when the write left the notes alone, else `keep`, how many of the notes
 from the first it left as they were, and `then`, the notes that followed
-them before it). Undo puts each
-section back to its line and the stack fields back, appends a line per
-section, and moves the step to `redo` as the step that takes it back; a
-write clears `redo`. Steps are not capped. A file that does not read, or a
-newer LangSlice's, is left as it is and undo covers the session.
+them before it). A script takes one section back with
+`job.section(name).undo()`, which writes the registration before the one it
+holds from its history lines. Steps are not capped. A file that does not
+read, or a newer LangSlice's, is left as it is.
 
 ## Pictures
 
@@ -352,7 +354,7 @@ a `look` drew under one), and listed in `views.jsonl` (with the same
 `registrations`). A `look` sheet is a picture of mode `sheet` whose recipe
 (`renderer` `sheet`) lists each tile's `picture`, its `box` on the sheet and
 the picture's `size`. A
-placement picture and an `fireants_syn` picture carry
+placement picture and a deformation picture carry
 `labels.tif` (the atlas id under every pixel below the caption, no tissue
 rule), `borders.png` and a frame in `view.json`.
 In a script, a saved picture's `atlas_um()` (`job.pictures.saved(number).atlas_um()`) gives every pixel's atlas
@@ -388,7 +390,7 @@ The tool lines are written for every door: `door` is `agent` (the built-in
 agent and `langslice linear run`), `mcp`, `cli` (the agent
 CLI) or `library` (a script). `execution_id` pairs a call's two lines.
 `target_ids` are the sections the call names (every section for `status`,
-`undo`, `redo`, `submit` and a stack-wide call), as filenames. `args` are the
+`submit` and a stack-wide call), as filenames. `args` are the
 call's arguments as JSON; past 2048 bytes they are that JSON cut to 2048
 bytes, as a string, and the line adds `args_truncated: true`. `step` is the
 undo history's depth after the call, as a picture's `step` in `views.jsonl`.
@@ -667,7 +669,7 @@ its `registration_context` and the exact saved `geometry` used to resolve it.
 Appearance does not enter the correspondence's staleness test.
 
 `sections/<stem>/landmarks.json` is a readable derived copy, regenerated on
-every checkpoint, including undo and redo. It has `format_version: 1`,
+every checkpoint. It has `format_version: 1`,
 `section`, `next_id`, and `pairs`. Editing this file does not change the job.
 A landmark application records its revision in the section's deformation
 reference, with `landmark_pairs` (each applied pair id with a digest of its two
@@ -767,11 +769,9 @@ like every made image, each reader reads the file, resized to its own size.
 
 ## Masks (`sections/<stem>/masks/<name>.npz`)
 
-One file per mask a section holds ([`make_mask`](tools.md#make_mask)). Arrays:
+One file per mask a section holds (made by an earlier LangSlice; nothing makes one now). Arrays:
 `weights` float16 `(rows, cols)` in [0, 1] on the section's fit grid, `grid`
-`[width, height]`, `made` the ISO time. Files are never deleted: undo only hides
-the state reference, and a mask made again under a name that exists gets a new
-file (`<name>.2.npz`). `state.json` holds the entry under the section's
+`[width, height]`, `made` the ISO time. Files are never deleted. `state.json` holds the entry under the section's
 `masks`, absent while empty: `kind` (`em` or `fit`), `section_image`, `atlas_image`
 (resolved), `params` (the EM starting points used), `inputs` (the digest of the section's
 orientation, which the mask's pixels sit on), `registration` (the digest of the

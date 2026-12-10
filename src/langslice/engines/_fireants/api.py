@@ -23,7 +23,7 @@ from langslice.core.sections import images as images_
 from langslice.core.sections.damage import exclusions
 from langslice.engines._fireants.fit import run_prepared
 from langslice.engines._fireants.jobs import Choice
-from langslice.engines._fireants.tool import DETAILS, METRICS, refuse_without_engine
+from langslice.engines._fireants.options import DETAILS, METRICS, refuse_without_engine
 from langslice.engines._shared.candidates import (
     atlas_left_out,
     fit_each,
@@ -48,7 +48,7 @@ if TYPE_CHECKING:
 
 
 def default_settings(workspace: Workspace) -> FitSettings:
-    """``fireants_syn``'s own settings (a
+    """FireANTs' default settings (a
     :class:`~langslice.core.fits.deformable.settings.FitSettings`:
     Nissl, 80 um smoothness, mutual information and edges, standard detail),
     the base :func:`fireants` changes."""
@@ -290,7 +290,7 @@ def fireants(
     """FireANTs SyN on each section at its written placement, as deformation
     proposals not written. *mask* and *atlas_mask* as
     :func:`langslice.engines.elastix` (a dict ``{section id: mask}`` gives
-    each section its own); the rest are the ``fireants_syn`` tool's settings:
+    each section its own); the rest are the fit's settings:
     *smoothness_um*, *metric* (``mutual_information`` or
     ``local_correlation``), *detail* (``coarse``, ``standard``, ``fine``) and
     *start* (``linear`` fits from the linear placement, ``current`` on top of

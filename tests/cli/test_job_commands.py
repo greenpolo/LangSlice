@@ -34,7 +34,7 @@ def test_a_command_refuses_what_it_does_not_take(images: Path) -> None:
     flag = execute(folder, "export-maps", ["--nope"])
     assert flag.error is not None and flag.error["code"] == RefusalCode.BAD_ARGUMENT
     assert "--sections" in flag.error["message"]
-    tool = execute(folder, "elastix_affine", [])
+    tool = execute(folder, "look", [])
     assert tool.error is not None and tool.error["code"] == RefusalCode.TOOL_OFF
     assert "open_job" in tool.error["message"]
     unknown = execute(folder, "ops", [])

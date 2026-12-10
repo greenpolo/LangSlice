@@ -1,7 +1,7 @@
 """In-plane transforms: their calibration and the arithmetic every route shares.
 
 A transform comes from the Elastix affine (:mod:`langslice.engines._elastix`)
-or the agent's own hand (``interactive_transform``,
+or a script's own knobs (``section.adjusted``,
 :mod:`langslice.tools.changing.transforms`); its calibration and the
 decomposition it reports live here.
 
@@ -18,7 +18,6 @@ for the convention).
 from __future__ import annotations
 
 import logging
-from typing import Any
 
 import numpy as np
 from PIL import Image
@@ -59,35 +58,6 @@ def calibrate(
     return plane.shape[1] * atlas_um_per_px(ctx.atlas) / float(section.width), "uncalibrated"
 
 
-def conjugate(matrix: np.ndarray, offset: tuple[float, float]) -> np.ndarray:
-    """The same map read on a frame shifted by *offset*.
-
-    The section sits at ``geometry.section_offset`` on the canvas, so a 2x3
-    written on one frame becomes the other's by conjugating with that shift —
-    which is all that separates the fit's canvas answer from the six numbers,
-    which live on the section.
-    """
-    ox, oy = float(offset[0]), float(offset[1])
-    shift = np.array([[1.0, 0.0, ox], [0.0, 1.0, oy], [0.0, 0.0, 1.0]])
-    inverse = np.array([[1.0, 0.0, -ox], [0.0, 1.0, -oy], [0.0, 0.0, 1.0]])
-    square = np.vstack([np.asarray(matrix, dtype=np.float64), [0.0, 0.0, 1.0]])
-    return (shift @ square @ inverse)[:2]
-
-
-def physical_decomposition(params: Any, size: tuple[int, int]) -> dict[str, Any]:
-    """decompose_affine without its translation fractions.
-
-    In the alignment loop the shift IS the entered millimetres; the matrix's
-    fractional offsets also absorb the pivot-based scale and rotation, so
-    they would read as a contradiction ("+0.04 mm entered, negative fraction
-    reported"). Rotation, scales, shear and mirrored stay.
-    """
-    out = decompose_affine(params, size)
-    out.pop("translate_x_frac", None)
-    out.pop("translate_y_frac", None)
-    return out
-
-
 def physical_params(
     matrix: np.ndarray, *, pivot: tuple[float, float], um_per_px: float
 ) -> dict[str, float]:
@@ -97,7 +67,7 @@ def physical_params(
     :func:`langslice.core.geometry.affine.physical_affine_matrix`: rotation,
     scales and ``shear`` come out of the linear part
     (:func:`langslice.core.geometry.affine.decompose_affine`'s convention, the
-    one the ``shear`` knob of ``interactive_transform`` takes), and the shift
+    one the ``shear`` knob of ``section.adjusted`` takes), and the shift
     is what is left of the translation once the pivot's own displacement is
     taken out.
     """

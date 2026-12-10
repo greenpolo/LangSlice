@@ -119,31 +119,6 @@ def atlas_image_picture(
     return Image.fromarray(np.clip(total, 0, 255).astype(np.uint8), mode="RGB")
 
 
-def regions_in_plane(
-    ctx: Workspace,
-    state: Stack,
-    position_mm: float,
-    options: DisplayOptions,
-    *,
-    angles: Angles | None = None,
-) -> list[str]:
-    """The highlighted regions with at least one pixel in the plane at
-    *position_mm* and *angles* (the stack's when None); a region with a side
-    (``"CTX:left"``) counts only that side of the atlas picture, as it is
-    drawn."""
-    if not options.regions:
-        return []
-    pitch, yaw = plane_angles(state, angles)
-    labels = np.asarray(
-        AtlasPlanes.at(ctx.atlas, state.plane, position_mm, pitch, yaw).sample(ANNOTATION)
-    )
-    sides = options.regions.sides_on(
-        AtlasPlanes.at(ctx.atlas, state.plane, position_mm, pitch, yaw), np.eye(2)
-    )
-    present = options.regions.masks(labels, sides)
-    return [name for name, mask in zip(options.regions.names, present, strict=True) if mask.any()]
-
-
 def _crop_fraction(whole: Rendered, zoom: tuple[float, ...]) -> Rendered:
     box = zoom_box(list(zoom), whole.image.size)
     return whole.cropped(whole.image.crop(box), box)
@@ -342,5 +317,4 @@ __all__ = [
     "atlas_image_picture",
     "framed_atlas",
     "framed_section",
-    "regions_in_plane",
 ]

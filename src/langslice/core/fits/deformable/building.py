@@ -78,14 +78,6 @@ class PreparedFit:
     brain_scale: float = 1.0
 
 
-@dataclass
-class CandidateFailure:
-    """A candidate whose engine raised; the other candidates still return."""
-
-    settings: FitSettings
-    error: str
-
-
 def remap(image: np.ndarray, offset_px: np.ndarray, *, nearest: bool = False) -> np.ndarray:
     """Sample *image* at q + offset_px(q) (pixels), outside = 0."""
     height, width = image.shape

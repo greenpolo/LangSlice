@@ -103,7 +103,6 @@ class Form(BaseModel):
     pixel_size: str = ""
     tasks: list[str] = []
     off: list[str] = []
-    on: list[str] = []
     ordered: bool = False
     damaged: str = ""
     keep: dict[str, bool] = {}
@@ -151,7 +150,6 @@ def _choices() -> dict[str, Any]:
         for key in (
             "tasks",
             "tools",
-            "task_writers",
             "keep",
             "frozen_off",
             "flags",
@@ -227,26 +225,8 @@ class _Run:
         }
 
     def tool_off(self, tool: dict[str, Any]) -> bool:
-        """Whether the form has *tool* off: one that starts off unless ``on``
-        names it, any other when ``off`` does."""
-        if tool["default_off"]:
-            return tool["name"] not in self.form.on
+        """Whether the form has *tool* off."""
         return tool["name"] in self.form.off
-
-    def starts_off(self) -> list[str]:
-        return [tool["name"] for tool in self.tools if tool["default_off"] and self.tool_off(tool)]
-
-    def on_names(self) -> list[str]:
-        """The names ``--enabled`` takes: tools of this run that start off and
-        the form switches on."""
-        return [
-            tool["name"]
-            for tool in self.tools
-            if tool["default_off"]
-            and tool["name"] in self.present
-            and tool["name"] not in self.kept_off
-            and not self.tool_off(tool)
-        ]
 
     def off_names(self) -> list[str]:
         """The names ``--disabled`` takes: tools of this run switched off,
@@ -258,7 +238,6 @@ class _Run:
             and tool["name"] not in self.kept_off
             and tool["disableable"]
             and self.tool_off(tool)
-            and not tool["default_off"]
         ]
 
     def label_of(self, name: str) -> str:
@@ -287,13 +266,7 @@ class _Run:
         if not form.abba and size and not (DECIMAL.match(size) and float(size) > 0):
             out.append("Pixel size is a number of micrometres per pixel, above 0.")
         out.extend(_cell_problems(form))
-        off = {*self.off_names(), *self.starts_off()}
-        for task in self.run_tasks:
-            writers: list[str] = self.data["task_writers"].get(task, [])
-            if writers and not any(name in self.present and name not in off for name in writers):
-                label = next(t["label"] for t in self.data["tasks"] if t["name"] == task)
-                tools = ", ".join(f'"{self.label_of(name)}"' for name in writers)
-                out.append(f'"{label}" needs one of these tools on: {tools}.')
+        off = set(self.off_names())
         needing: dict[tuple[str, ...], list[str]] = {}
         for tool in self.tools:
             if tool["name"] not in self.present or tool["name"] in off:
@@ -345,8 +318,6 @@ class _Run:
             out.append(("inputs.pixel_size_um", form.pixel_size.strip()))
         if off := self.off_names():
             out.append(("disabled", ",".join(off)))
-        if on := self.on_names():
-            out.append(("enabled", ",".join(on)))
         frozen = self.frozen()
         if frozen is not None:
             out.append(("frozen", json.dumps(frozen, separators=(",", ":"))))
@@ -371,7 +342,6 @@ class _Run:
                 image_folder=".",
                 tasks=self.run_tasks,
                 disabled=self.off_names(),
-                enabled=self.on_names(),
                 frozen={"*": self.kept} if self.kept else {},
             )
         except ValidationError as exc:
@@ -446,7 +416,6 @@ def start_form(saved: generator.Prefill | None) -> dict[str, Any]:
         pixel_size=saved.pixel_size,
         tasks=[task for task in ALL_TASKS if task in saved.tasks],
         off=list(saved.off),
-        on=list(saved.on),
         ordered=ORDERED in saved.facts,
         damaged=saved.damaged,
         keep=dict(saved.keep),

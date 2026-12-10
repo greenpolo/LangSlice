@@ -193,7 +193,7 @@ def native_map(source_um: np.ndarray, source: _Source, target: _Target) -> np.nd
 
 
 def sorting_settings(sorting: Mapping[str, Any]) -> tuple[Sorting, str | None]:
-    """Read the tool's ``sorting`` argument as STalign's spreads and mixture classes."""
+    """Read the call's ``sorting`` argument as STalign's spreads and mixture classes."""
     given = dict(sorting)
     method = str(given.pop("method", "classic"))
     if method not in SORTING_METHODS:
@@ -234,7 +234,7 @@ def section_frame(
 
 @dataclass(frozen=True)
 class LddmmCall:
-    """Hold what every section of one ``stalign_lddmm`` call shares.
+    """Hold what every section of one STalign call shares.
 
     Parameters
     ----------

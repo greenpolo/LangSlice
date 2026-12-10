@@ -20,8 +20,8 @@ time by importing a module by name.
 | `agent` | LangSlice's own ADK agent (`langslice linear run`), the fixed loop benchmarks compare models with |
 | `gui` | The LangSlice window (`langslice gui`) |
 | `handle` | The script handle: `langslice.open_job`, `create_job` and the job's tool methods |
-| `toolbox` | Every tool bound to its operation (`catalog.py`), a run's tools built over its job (`build.py`, `jobs.py`), the engines' and plugins' tools (`plugin_tools.py`), the tools MCP serves and the job folder's reference card |
-| `engines` | Every registration engine, one package each (Elastix, FireANTs, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, stackfit): the engine call, the fit, its tool and the call a script makes |
+| `toolbox` | Every tool bound to its operation (`catalog.py`), a run's tools built over its job (`build.py`, `jobs.py`), the plugins' tools (`plugin_tools.py`), the tools MCP serves and the job folder's reference card |
+| `engines` | Every registration engine, one package each (Elastix, FireANTs, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, stackfit): the engine call, the fit and the call a script makes |
 | `library` | What a script and a tool plugin work with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes and the `ToolContext`; `plugin_api.py` lists the names a plugin imports |
 | `tools` | Operations on a job; the call pipeline every way in runs a tool through (`pipeline.py`); the shared declarations and the job statement (`descriptions/`) |
 | `job` | Job folder, checkpoint, undo history, inputs, submit gates and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, `registration.json`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, what is frozen, the tool table, the tools a job has on) and the tool plugins it loads (`plugins.py`) |
@@ -63,21 +63,17 @@ available otherwise. Model-facing text that names a tool or an option is
 built for the job's tools (`ToolsOn`, `job/settings/tools_on.py`). See [tools and options](../reference/tools.md).
 
 Every engine is one package of `engines/`, all of it there: the engine call,
-the fit, the agent's tool and the call a script makes
+the fit and the call a script makes
 (`langslice.engines.elastix`, `fireants`, `spomialign`, `stalign`, `emlddmm`,
 `deepslice`); `engines/stackfit/` holds the pieces for fitting a whole stack
 at once and `engines/_shared/` what the engines share. A deformation as
 LangSlice stores it, and how a field or a map becomes one, stays in
-`core/fits/`. The Elastix affine, FireANTs SyN and the landmark triangulation
-are native tools of the catalog; the other engines' tools are rows of the
-tool table (`ToolDef.engine`), which are the one declaration of each tool:
-the engine builds the `ToolSpec` from the row (`engines/_shared/declared.py`),
-is written against the [plugin API](plugins.md) and is loaded for a run that
-has one of them. Code copied from other labs
+`core/fits/`. The landmark pair (`set_landmarks`, `landmark_triangulation`) is the one
+engine with tools of the catalog; the others are calls a script makes and
+writes with `job.write`, written against the [plugin API](plugins.md). Code copied from other labs
 (STalign, emlddmm) is `src/langslice/_vendor/`, kept as published. A job can also load tools of the user's own: `JobSpec.plugins` names
 modules whose tools join the toolbox. `core/plugins.py` holds the plugin types and
-`job/plugins.py` loads a plugin by its `module:factory` reference (as it loads
-the in-tree engines' tools, which are named the same way), checks its tools and
+`job/plugins.py` loads a plugin by its `module:factory` reference, checks its tools and
 keeps the loaded ones, which `job/settings/tool_table.py` (`tools_for(spec)`)
 and `toolbox/catalog.py` (`verbs_for(spec)`) merge with the native tables for
 that spec; `toolbox/plugin_tools.py` gives each handler a context
@@ -87,18 +83,18 @@ none of this in any declaration, reply or picture.
 
 `state.json` is the checkpoint; every write appends a line to the history of
 each section it changed (`sections/<name>/history.jsonl`, `job/steps/history.py`),
-records one undo step in `history/undo.json` (the line each section held
+records one step in `history/undo.json` (the line each section held
 before it), and rewrites the derived `registration.json` once, as the write's
-hold of the job folder's lock ends. Undo, redo and a written history entry put
-lines of a section's history back on it; a deformation record no line names
+hold of the job folder's lock ends. A written history entry puts a line of a
+section's history back on it; a deformation record no line names
 is deleted. Source images remain immutable. Processes
 share a file lock and reload changed state before calls; a read never waits
 for another process's writer and reads the state as that process last saved
 it; within one process a read waits only for a thread that is writing. Each agent CLI
 call is a process of its own. Within one process the calls an agent makes
 together run together: reads side by side, each write alone
-(`job/folder/lock.py`); long operations (the fits, the plane searches,
-`make_image`, the placement engines) compute outside the lock beside the
+(`job/folder/lock.py`); long operations (the engines' fits,
+`make_image`, `export_maps`) compute outside the lock beside the
 other calls, then validate their inputs before applying; conflicting section
 results are refused as `STALE_INPUT`. A write that waits five minutes for
 another process's writer is answered `BUSY` on every interface, with nothing

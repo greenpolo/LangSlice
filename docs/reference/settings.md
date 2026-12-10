@@ -47,10 +47,9 @@ and discards its work.
 | [`inputs`](#inputs) | none | What is already known per section |
 | [`frozen`](#frozen) | none | What the agent may not change |
 | [`disabled`](#disabled) | none | Tools switched off |
-| [`enabled`](#enabled) | none | Tools that start off, switched on |
-| [`plugins`](#plugins), `plugin_config` | none | Tools of your own, and the engines' options |
+| [`plugins`](#plugins), `plugin_config` | none | Tools of your own and their options |
 | [`position.*`](#position-settings) | | Section thickness and interval, spacing rule, guidance, notes |
-| [`transform.*`](#transform-settings) | | Hemisphere cue, cutting angles, sections per call, notes |
+| [`transform.*`](#transform-settings) | | Hemisphere cue, cutting angles, notes |
 | [`nonlinear.*`](#nonlinear-settings) | | Required deformation, notes |
 | [`facts`](#facts) | none | Free-text facts for the agent |
 | [`image_resolution`, `preprocess`, `force_view`](#pictures) | `auto`, `auto`, off | The pictures the agent is shown, and the image the fits read |
@@ -89,17 +88,17 @@ Default: every task is on unless the job's [`inputs`](#inputs) already
 supply its answer for every section. Flag `--tasks position,transform,nonlinear`;
 library `tasks=`.
 
-| Task | The agent writes | Its tools |
+| Task | The agent writes | How |
 |---|---|---|
-| `position` (Positioning) | each section's position and the stack's cutting angles | `position_sections` |
-| `transform` (Linear) | each section's orientation (flip, quarter turn) and in-plane affine | `interactive_transform`, `elastix_affine` |
-| `nonlinear` (Nonlinear) | each section's deformation on top of its linear placement | `fireants_syn`, `set_landmarks`, `landmark_triangulation` |
+| `position` (Positioning) | each section's position and the stack's cutting angles | a script: `section.placed_at`, `job.write(..., angles=)` |
+| `transform` (Linear) | each section's orientation (flip, quarter turn) and in-plane affine | a script: `section.adjusted`, `section.transform_from`, `langslice.engines.elastix` |
+| `nonlinear` (Nonlinear) | each section's deformation on top of its linear placement | a script (`langslice.engines.fireants` and the other engines), or the tools `set_landmarks` and `landmark_triangulation` |
 
 A task left out brings none of its tools and takes its answer from
 [`inputs`](#inputs); its properties are frozen on every section. Nonlinear
 needs a linear placement: with Positioning and Linear off, `inputs` must
 supply positions and transforms, and a nonlinear fit refuses a section
-without a transform (`no_transform_linear_off`).
+without a transform (`NO_TRANSFORM_LINEAR_OFF`).
 
 One rule gives the default on every door: `position` is off when
 `inputs.positions` names every section, `transform` is off when
@@ -181,9 +180,8 @@ with no pixel size), scaled so its top 0.1% saturates, then
 weighted and blended as images are (no CLAHE by default). At the defaults
 the image is the one STalign makes from the same cells. The image has
 the name the call gives it; `look` draws it and the fits read it by that name
-(`section_image` of `stalign_lddmm`, `emlddmm_stack`, `spomialign` and the
-native fits, or one of `extra_images` of `stalign_lddmm` and
-`emlddmm_stack`). One call per channel keeps channels apart as separate
+(`section_image` of every engine in `langslice.engines`, or one of
+`extra_images` of `stalign` and `emlddmm`). One call per channel keeps channels apart as separate
 `extra_images`; one call with several weighted channels makes one blended
 image. The job statement lists the channels and their markers.
 `export_maps` writes every cell with its atlas position and region
@@ -218,7 +216,7 @@ add up. The properties:
 Every write that would change a frozen property is refused, by every tool and
 every script, with `FROZEN`. A fit under a frozen `orientation` never mirrors
 the section. The cutting angles are one plane for the stack, so
-`position_sections` refuses new angles while any section has `angles` frozen.
+`job.write` refuses new angles while any section has `angles` frozen.
 A section with a frozen `deformation` needs no deformation at `submit`.
 `mark_damage` refuses other regions on a section with `damage` frozen (the
 same regions again write nothing). A tool
@@ -239,13 +237,12 @@ Common freezes:
   whichever way the section is turned or mirrored.
 
 A refused section is not written; the other sections of a per-section call
-still are (`position_sections` refuses the whole call; the library's `job.write`
-answers a refused proposal in its own row). Under a frozen `orientation` a fit keeps the section's
+still are (the library's `job.write` answers a refused proposal in its own
+row). Under a frozen `orientation` a fit keeps the section's
 handedness: the sign of its transform's determinant stays that of the
 transform it replaces (positive without one). A frozen `affine` is never
-rewritten: `elastix_affine` refuses it by name, and `interactive_transform`
-refuses a changed value (the same numbers again write nothing, and the
-orientation may change under it when it is free). A section whose
+rewritten: a transform write refuses a changed value (the same numbers again
+write nothing). A section whose
 `deformation` is free is still deformed on its supplied transform. The job
 statement says what is frozen, grouping sections that share a freeze, and
 each `status` row of a section with something frozen carries `frozen`. A
@@ -277,16 +274,6 @@ valid names, what each removes and the lists that are refused are in
 Switch a tool off to keep the agent from spending its context on it, or to
 take away a choice that does not apply. `disabled` is not a guard against a script; [`frozen`](#frozen) is.
 
-### `enabled`
-
-Default none. Flag `--enabled NAME[,NAME...]` (repeatable; every command
-that makes a job); library `enabled=`.
-
-The tool that starts off and this job switches on: `deepslice_place` (DeepSlice; mouse
-coronal jobs). Any other name is refused: every other tool is on unless
-[`disabled`](#disabled) names it. A tool switched on still needs its task,
-and an atlas and plane it works on.
-
 ### `plugins`
 
 Default none. Flags `--plugins MODULE:FACTORY` (repeatable) and
@@ -300,13 +287,10 @@ runs its code, so they load only in the library and in
 made. Use it to give the agent a registration method of your own or a
 published one wrapped as a tool.
 
-LangSlice's own engines (DeepSlice, STalign, SPOmiAlign, emlddmm)
-are not named here: their tools are in every job
-([Tools](tools.md#which-tools-a-run-has)). A job made when they were named
-here opens with the same tools. `plugin_config` maps a reference to the
-options its factory is called with, an engine's included
-(`{"langslice.engines._stalign.plugin:tools": {"device": "cpu"}}`); each
-engine's README under `src/langslice/engines/` lists its options.
+LangSlice's own engines are not named here: a script calls them as
+`langslice.engines.*`, and a job made when they were named here drops the
+reference when it opens. `plugin_config` maps a reference to the options its
+factory is called with.
 
 ## Task settings
 
@@ -340,8 +324,7 @@ present and the interval was kept exactly.
 | Key | Default | Flag | What it does |
 |---|---|---|---|
 | `transform.hemisphere_cue` | empty | `--transform-hemisphere-cue TEXT` | What marks a hemisphere in these sections (a notch, an injection), shown where the agent may mirror sections. |
-| `transform.angles` | off | `--transform-angles` | Lets the agent set the stack's cutting angles when Positioning is off (`position_sections` with `cutting_angles` only). |
-| `transform.max_parallel` | 4 | (library and `job.json` only) | Most sections one `interactive_transform` or `elastix_affine` call takes, 1 to 4. |
+| `transform.angles` | off | `--transform-angles` | Lets the agent set the stack's cutting angles when Positioning is off (`job.write([], angles=...)` only). |
 | `transform.notes` | empty | `--transform-notes TEXT` | Your notes for this task. |
 
 Give a hemisphere cue whenever the sections carry one: without a visible

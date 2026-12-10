@@ -32,7 +32,7 @@ def spomialign(
     (a deformation on the section's linear placement, or on the deformation it
     holds). *mask* is a ``SectionMask``, a dict of them by section id, or a
     saved mask's name; matches outside it are dropped. The rest are the
-    ``spomialign`` tool's settings."""
+    matcher's settings."""
     from langslice.engines._spomialign.landing import proposals
     from langslice.engines._spomialign.settings import Options
 
@@ -46,7 +46,7 @@ def spomialign(
         }
     made, failed = proposals(
         held[0].context(),
-        Options.from_config(None),
+        Options(),
         [section.id for section in held],
         fit=fit,
         rigid=rigid,

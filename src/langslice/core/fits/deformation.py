@@ -145,7 +145,7 @@ def fit_grid(
     """The section's fit grid (``ValueError`` without a usable linear placement).
 
     *params* stand in for the written transform's six numbers
-    (``elastix_affine`` starts from them).
+    (an Elastix fit starts from them).
     """
     from langslice.core.fits.frame import prepare_linear_registration
 

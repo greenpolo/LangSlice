@@ -6,7 +6,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any
 
 from langslice.core.plain import plain_numbers
-from langslice.engines._elastix.tool import elastix_fit
+from langslice.engines._elastix.script_fit import elastix_fit
 from langslice.engines._shared.candidates import (
     atlas_left_out,
     candidate_planes,
@@ -111,8 +111,8 @@ def elastix(
     (``proposal.at_position_mm``, ``proposal.picture()``); keep one by writing
     it with ``section.placed_at(position_mm)``. *mask* is a ``SectionMask``
     (or a saved mask's name), *atlas_mask* an ``AtlasMask`` (a dict
-    ``{section id: mask}`` gives each section its own); the rest are the
-    ``elastix_affine`` tool's settings: *restrict_to* fits these regions'
+    ``{section id: mask}`` gives each section its own); the rest are the fit's
+    settings: *restrict_to* fits these regions'
     neighbourhood only (``"<acronym>:left"`` for one side), *exclude* leaves
     regions out, *atlas_image* ``"nissl"`` is the atlas's Nissl image where
     it has one, *marked* False leaves the section's marked damage in the fit.

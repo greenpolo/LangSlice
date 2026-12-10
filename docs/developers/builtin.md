@@ -47,23 +47,18 @@ these of its own:
 | `--reasoning` | Reasoning effort (OAuth default `medium`). |
 | `--no-debrief` | No closing call asking what tools the agent missed. |
 | `--trace-dir` | A second folder for the run's trace (also `langslice mcp`). |
-| `--plugins`, `--plugin-config` | Tools of your own, and the engines' options ([tool plugins](plugins.md)). |
+| `--plugins`, `--plugin-config` | Tools of your own and their options ([tool plugins](plugins.md)). |
 | `--gui` | Opens the [LangSlice window](gui.md) on the job. |
-
-`--enabled` (also on `init`) switches on the tool that starts off:
-`deepslice_place`
-([settings](../reference/settings.md#enabled)).
 
 An interrupted job resumes from its checkpoint. Resuming with different
 supplied inputs is refused with `STALE_INPUT`, and `init` with other job
 settings than the saved job's with `STALE_INPUT`; `--no-resume` starts the job
-over. Every write is checkpointed and undoable. Calls through different
+over. Every write is checkpointed. Calls through different
 interfaces pick up each other's saved changes. A write runs alone under the
 job folder's lock, waiting while another writer holds it (up to 300 s, then
-`BUSY`). Reads (`look`, `zoom`, `status`, the atlas and job-folder tools) run
+`BUSY`). Reads (`look`, `zoom`, `status`) run
 side by side and never wait for another process's writer; they read the job
-as it was last saved. A long tool (the fits, the plane searches, `make_image`,
-`export_maps`, `deepslice_place`) computes beside the other
+as it was last saved. A long tool (`make_image`, `export_maps`) computes beside the other
 calls and takes the lock only to save; a section whose inputs changed
 meanwhile is refused with `STALE_INPUT`. The calls an agent makes together in
 one turn run together, on MCP and in the built-in agent.

@@ -17,54 +17,28 @@ folder's `TOOLS.md` lists them all.
 
 ## Summary
 
-The code groups the tools under the task that brings them. Common
-tools are in every run.
+The registration agent places, aligns and deforms sections in Python
+scripts on the library (`section.placed_at`, `section.adjusted`,
+`langslice.engines.*`, then `job.write`); the tools are for looking,
+marking, the landmark pair and submitting. Common tools are in every run.
+"Off" says whether the tool can be switched off.
 
-One table per group. "Off" says whether the tool can be switched off.
-
-**Common**
-
-| Tool | Writes | In a run when | Off | Notes |
-|---|---|---|---|---|
-| [`look`](#look) | no | always | no |  |
-| [`zoom`](#zoom) | no | always | yes | |
-| [`make_image`](#make_image) | yes | always | yes | |
-| [`grep_atlas`](#grep_atlas) | no | always | yes |  |
-| [`grep_atlas_view`](#grep_atlas_view) | no | always | yes | |
-| [`status`](#status) | no | always | no | |
-| [`list_files`, `search_files`, `read_file`](#list_files-search_files-read_file) | no | always | yes | |
-| [`review_comments`](#review_comments) | no | always | yes | |
-| [`mark_damage`](#mark_damage) | yes | always | yes | |
-| [`make_mask`](#make_mask) | yes | Linear or Nonlinear on | yes | |
-| [`note`](#note) | yes | always | yes | |
-| [`undo`](#undo-and-redo) | yes | always | no | |
-| [`redo`](#undo-and-redo) | yes | always | yes | |
-| [`submit`](#submit) | yes | always | no | |
-| [`export_maps`](#export_maps) | files only | agent CLI and library only | yes | |
-
-**Positioning, Linear and Nonlinear**
-
-| Tool | Group | In a run when | Off | Notes |
-|---|---|---|---|---|
-| [`position_sections`](#position_sections) | Positioning | Positioning on, or Linear on with `transform.angles` | yes | |
-| [`interactive_transform`](#interactive_transform) | Linear | Linear on | yes |  |
-| [`elastix_affine`](#elastix_affine) | Linear | Linear on | yes | |
-| [`fireants_syn`](#fireants_syn) | Nonlinear | Nonlinear on | yes |  |
-| [`set_landmarks`](#set_landmarks) | Nonlinear | Nonlinear on | with `landmark_triangulation` | |
-| [`landmark_triangulation`](#landmark_triangulation) | Nonlinear | Nonlinear on | with `set_landmarks` | |
-| `stalign_lddmm`, `emlddmm_stack` | Nonlinear | Nonlinear on | yes | |
-| `spomialign` | Nonlinear | Linear or Nonlinear on | yes | |
-| `stalign_plane_search`, `emlddmm_plane` | Positioning | with `position_sections` | yes | read only |
-| `deepslice_place` | Positioning | with `position_sections`, an Allen mouse atlas or `ccfv3augmented_mouse_25um`, coronal, and [`enabled`](settings.md#enabled) naming it | yes | starts off |
-
-Every tool of these three groups writes, except `stalign_plane_search` and `emlddmm_plane`.
+| Tool | Writes | In a run when | Off |
+|---|---|---|---|
+| [`look`](#look) | no | always | no |
+| [`zoom`](#zoom) | no | always | yes |
+| [`make_image`](#make_image) | yes | always | yes |
+| [`status`](#status) | no | always | no |
+| [`review_comments`](#review_comments) | no | always | yes |
+| [`mark_damage`](#mark_damage) | yes | always | yes |
+| [`submit`](#submit) | yes | always | no |
+| [`export_maps`](#export_maps) | files only | agent CLI and library only | yes |
+| [`set_landmarks`](#set_landmarks) | yes | Nonlinear on | with `landmark_triangulation` |
+| [`landmark_triangulation`](#landmark_triangulation) | yes | Nonlinear on | with `set_landmarks` |
 
 The Positioning task is `position` in the settings, Linear is `transform` and
-Nonlinear is `nonlinear` ([tasks](settings.md#tasks)). The last four rows
-are the in-tree engines' six tools (DeepSlice, STalign, SPOmiAlign,
-emlddmm; [engines](../developers/plugins.md#in-tree-engines)), which every
-door lists after the others; a job's own [plugins](settings.md#plugins) add
-their tools after these.
+Nonlinear is `nonlinear` ([tasks](settings.md#tasks)). A job's own
+[plugins](settings.md#plugins) add their tools after these.
 
 ## Which tools a run has
 
@@ -76,11 +50,8 @@ Four things decide which tools the agent gets.
    the deformation. A task whose properties are all frozen on every section
    counts as off.
 2. **What is frozen.** A tool that writes only properties frozen on every
-   section is not offered: `position_sections`, `interactive_transform`,
-   `elastix_affine`, `fireants_syn`, `set_landmarks`,
-   `landmark_triangulation` and the
-   engines' writing tools (`deepslice_place`,
-   `stalign_lddmm`, `spomialign`, `emlddmm_stack`), by what they write. See
+   section is not offered: `mark_damage`, `set_landmarks` and
+   `landmark_triangulation`, by what they write. See
    [`frozen`](settings.md#frozen).
 3. **The `disabled` list.** It switches off single tools on top
    of what the tasks give. See [`disabled`](settings.md#disabled) and the
@@ -90,8 +61,7 @@ Four things decide which tools the agent gets.
    `look`'s `sheet` argument only in the library, never for a model on MCP
    or the built-in agent.
 
-`look`, `status`, `undo` and `submit` are in every run and cannot be
-switched off.
+`look`, `status` and `submit` are in every run and cannot be switched off.
 
 ## Switching tools off
 
@@ -99,27 +69,17 @@ A name in a job's `disabled` list is a tool (`zoom`). The valid names are:
 
 | Name | What it removes |
 |---|---|
-| `zoom`, `make_image`, `grep_atlas`, `grep_atlas_view`, `list_files`, `search_files`, `read_file`, `review_comments`, `note`, `redo` | the tool |
-| `position_sections`, `interactive_transform`, `elastix_affine`, `fireants_syn`, `mark_damage`, `make_mask` | the tool, as its task or switch would; with `make_mask` off, the `mask` argument of `elastix_affine` and `fireants_syn` and `look`'s `masks` go too |
+| `zoom`, `make_image`, `review_comments`, `mark_damage` | the tool |
 | `set_landmarks`, `landmark_triangulation` | the landmark pair; each needs the other, so both must be switched off together |
 | `export_maps` | the scripting verb |
 
-The engines' tools (`deepslice_place`, `stalign_lddmm`,
-`stalign_plane_search`, `spomialign`, `emlddmm_stack`, `emlddmm_plane`) are
-switched off whole by name, and the tools of the job's own plugins are valid
-names too, for that job. `deepslice_place` starts off; a
-job's [`enabled`](settings.md#enabled) switches it on.
+The tools of the job's own plugins are valid names too, for that job.
 
 A list that cannot work is refused when the job is made, with one line
 saying why. The checks, in order:
 
 - every name is a tool above (or a plugin tool), and none is
-  `look`, `status`, `undo` or `submit`;
-- a task that is on keeps at least one tool that writes its answer:
-  `position_sections` for Positioning; `interactive_transform`,
-  `elastix_affine` or `spomialign` for Linear; `fireants_syn`,
-  `landmark_triangulation`, `stalign_lddmm`, `spomialign`
-  or `emlddmm_stack` for Nonlinear;
+  `look`, `status` or `submit`;
 - a tool that is on keeps the tools it needs (the "Needs" line of each
   tool below).
 
@@ -128,16 +88,15 @@ built, and no sentence of the job statement, a tool description, the
 `status` reply or a refusal names it.
 
 Switching a tool off saves the agent's context; it is not a guard. A script's
-own writes through the library's `job.context` are not checked against
-`disabled`. What a job freezes holds for every tool and every script.
+own writes through the library are not checked against `disabled`. What a
+job freezes holds for every tool and every script.
 
 ## Limits per call
 
 | Where | Limit |
 |---|---|
-| The built-in agent and MCP | `look`, `grep_atlas_view`, `make_image` and `make_mask` show at most 4 pictures per call; the rest are listed under `not_shown` with the call that draws them. `interactive_transform` and `elastix_affine` take at most 4 sections per call. |
-| The library and the agent CLI | No picture limit. `interactive_transform` and `elastix_affine` take any number of sections. |
-| Every door | `fireants_syn` takes at most 20 sections per call (each fitted section is held in memory, about 170 MB, until the call writes them all). `stalign_lddmm` and `spomialign` take at most 20 sections per call and `stalign_plane_search` 8; `emlddmm_stack` and `emlddmm_plane` return at most 4 pictures (the rest counted in `pictures_not_shown`). A job's [`transform.max_parallel`](settings.md#transform-settings) below 4 caps both transform tools at that number. |
+| The built-in agent and MCP | `look` and `make_image` show at most 4 pictures per call; the rest are listed under `not_shown` with the call that draws them. |
+| The library and the agent CLI | No picture limit. |
 
 A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
 
@@ -173,7 +132,7 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
   [`image_resolution`](settings.md#pictures) is `auto`), every tool that can
   answer with a picture takes the same optional `resolution`, the long edge
   in pixels (0, the default, is the job's size): `look`, `zoom`,
-  `grep_atlas_view`, `mark_damage`, `landmark_triangulation`, every tool
+  `mark_damage`, `landmark_triangulation`, every tool
   with a `view` argument, and a tool plugin's tool whose stub has `view`. It
   is held for the call, so every picture the call draws takes it; a size
   outside 128 px to the model's largest image is clamped and the reply says
@@ -194,8 +153,7 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
   thumbnail is framed around the atlas anatomy; neither is stretched to fill
   its tile.
 - **Brain size.** The fits' distances were set on adult mouse sections. For
-  another brain every distance of `elastix_affine`, `fireants_syn`
-  and `make_mask` is multiplied by the atlas brain's
+  another brain every distance of the engines' fits is multiplied by the atlas brain's
   size factor: the cube root of its annotated brain volume over the adult
   Allen mouse's, rounded to 0.05. Measured factors: every adult CCFv3 atlas
   1, `whs_sd_rat_39um` 1.7, `swc_female_rat_50um` 1.4, DeMBA P4 0.7, P10
@@ -204,26 +162,23 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
   so a rat section is fitted as a mouse section drawn smaller;
   `smoothness_um`; the edge channel's blur and the local-correlation
   window; the outline and damage margins; the restricted neighbourhood and
-  its taper; a mask's EM contrast block and how far from the tissue it
-  samples background; the displacement and smallest-region limits of the
+  its taper; the displacement and smallest-region limits of the
   plausibility flags; and the positioning picture's smallest ruler margin
-  and span. The EM's grid stays at the sampling at which holes, tears and
-  debris are seen. A fit's reply reports its engine numbers at the job's
+  and span. A fit's reply reports its engine numbers at the job's
   scale (`core/atlas/brain_size.py`).
 - **`view`.** Every tool that changes the registration returns a picture of
   the result unless called with `view` false. A job with
   [`force_view`](settings.md#pictures) does not offer `view`, so the
   pictures always come.
-- **Undo.** Every write is one undo step and is saved at once.
+- **Saving.** Every write is one step of the job's history and is saved at once.
 - **Calls side by side.** Calls the agent makes together run side by
   side: reads run together, and a write runs alone under the job folder's
   lock.
 - **Background work and conflicts.** Work running in the background
-  (`stalign_lddmm`, `emlddmm_stack`, a plugin's) holds its
+  (a plugin's) holds its
   sections: any write to them is refused `BUSY`, naming the work, until it
-  lands. The long tools (`make_image`, `elastix_affine`, `fireants_syn`,
-  `export_maps`, the plane searches, `deepslice_place`,
-  `spomialign` and the background fits) compute outside the job's write
+  lands. The long tools (`make_image`, `export_maps`, the engines' fits a
+  script writes, and the background work) compute outside the job's write
   lock and check their inputs again before they apply: a section whose
   inputs changed meanwhile is `STALE_INPUT`, and the other sections'
   results still apply.
@@ -244,7 +199,7 @@ Draws pictures of sections and the atlas. Writes nothing.
 | `atlas_opacity` | 0.5 | How strongly an atlas image shows under the section in `overlay`. |
 | `warp` | `applied` | `applied` draws each section with its deformation, `none` with its linear placement only. |
 | `depth` | 6 | Atlas ontology depth whose region boundaries `borders` draws (0 is the root, as in BrainGlobe). |
-| `masks` | none | Masks made with `make_mask`, outlined where their weight is 0.5. |
+| `masks` | none | Masks an earlier job made, outlined where their weight is 0.5. |
 | `layers` | none | Layers left by tool plugins or scripts, or `["all"]`. |
 | `registrations` | none | `{filename: number}`: draw a section under an earlier registration of its own (`job.section(name).history`), writing nothing. |
 | `resolution` | 0 (job's size) | Long edge in pixels. Offered only when the job's [`image_resolution`](settings.md#pictures) is `auto`. |
@@ -414,8 +369,8 @@ the section's working grid in the file's orientation, `uint8` or floats from
 0 to 1, recorded with the note as its source, one undo step.
 
 Every fit reply's `inputs.section_image` is `{name, kind, file, digest}` (for
-a raw channel, the section's image file and no digest); the picture
-`elastix_affine` and `fireants_syn` return is drawn on that image. A fit's
+a raw channel, the section's image file and no digest); a fit's
+picture is drawn on that image. A fit's
 cache key holds the image's digest, so an image made again while a fit
 computes makes that section `STALE_INPUT`. `status` lists the raw channels
 and the made images (`section_images`: each name with its recipe, a script's
@@ -429,44 +384,6 @@ atlas draws, which atlas images there are and which one the fits' default
 `nissl` is, and that a fit compares one section image with one atlas image
 and does best when both show as much internal structure as possible and look
 alike.
-
-### `grep_atlas`
-
-Looks regions up in the atlas hierarchy by acronym, name or id. Text only.
-
-| Argument | Default | What it does |
-|---|---|---|
-| `query` | empty | Text matched against acronyms and names, or an exact acronym or id. |
-| `section` | none | A placed section: each row then says whether the region appears in that section's atlas plane. |
-| `points` | none | Up to 40 `{picture, x, y}` points of saved pictures: the region drawn at each, and the regions containing it. A picture of the section alone draws no atlas and is refused (`BAD_ARGUMENT`). |
-
-Returns at most 40 rows: acronym, id, name, ancestry and descendant count.
-
-**Switch off:** `grep_atlas`.
-
-**Details.** With `points` (`query` may be left empty), each point's answer is
-the region's acronym, name and id, and `within`, the regions containing it,
-nearest first (the root left out, at most six), or `region: null` with a note
-when the point is outside the atlas or outside the picture's image content.
-On a zoom, x and y are the numbers its grid prints and give the same answer as
-on the whole picture. It reads what the picture drew: the saved `labels.tif`
-of an overlay or a zoom of one, the section's atlas plane for an atlas picture
-drawn with `look(mode="atlas", sections=[...])`, and the source picture of a
-crop. An atlas picture not tied to a section is refused with
-`BAD_ARGUMENT`, as is a picture of the section alone.
-
-### `grep_atlas_view`
-
-Draws the atlas at given positions with only the named regions' borders.
-Writes nothing.
-
-| Argument | Default | What it does |
-|---|---|---|
-| `regions` | (required) | Regions, descendants included; `"<acronym>:left"` names one hemisphere of the animal. |
-| `positions_mm` | (required) | Positions; one outside the atlas is clamped into its range. |
-| `cutting_angles` | the stack's | `{"pitch_deg": number, "yaw_deg": number}`: draw the planes at these angles instead of the stack's, writing nothing; either left out keeps the stack's. |
-
-**Switch off:** `grep_atlas_view`.
 
 ### `status`
 
@@ -487,8 +404,7 @@ holds:
 **Switch off:** cannot be switched off.
 
 **Details.** Every status row (here, and the rows of the sections a write
-changed) gives the section's `transform`: its `kind`, the values
-`interactive_transform` takes (`rotation_deg`, `scale_x`, `scale_y`, `shear`,
+changed) gives the section's `transform`: its `kind`, the knobs (`rotation_deg`, `scale_x`, `scale_y`, `shear`,
 `translate_x_mm`, `translate_y_mm`), its `pivot` and `mirrored`; and the
 `deformation` it holds: `method` (its last step's), `steps` (every step's
 method, first first) and `settings` (what the last step was made with, by the
@@ -499,26 +415,6 @@ a script's call settings). A section with landmark pairs carries `landmarks:
 in words whether the applied warp matches the pairs), and `can_change` names
 the landmark tools when they are on. Replies give a transform's values under
 `transform` everywhere.
-
-### `list_files`, `search_files`, `read_file`
-
-Read the job folder. Write nothing. The agent transcripts (`trace/`) are
-never listed, searched or read. A picture file is answered with its entry in
-the picture index (`views.jsonl`), never its pixels.
-
-| Tool | Arguments (default) |
-|---|---|
-| `list_files` | `path` (`.`), `glob` (none): at most 200 entries |
-| `search_files` | `query` (required; a regular expression, or plain text), `path` (`.`), `glob` (none): at most 60 matches |
-| `read_file` | `path` (required), `offset` (0), `limit` (400; at most 2000 lines) |
-
-**Switch off:** each by its own name.
-
-**Details.** A path that does not exist is `NOT_FOUND`, naming the nearest
-folder above it and what it holds; a path under `trace/` is refused
-(`BAD_ARGUMENT`). A picture file's answer says how to see it again: `zoom` by its
-number or, in a job without `zoom`, the `look` call that draws the view again
-on the stack as it is now.
 
 ### `review_comments`
 
@@ -574,69 +470,6 @@ near its place unmarked, for the warp to fit; to move tissue shifted further
 with landmarks; and that marking a whole large region when most of it is
 missing keeps the surrounding anatomy safe.
 
-### `make_mask`
-
-Makes, replaces or deletes a named mask of sections: a weight from 0
-to 1 per section pixel, saved as `sections/<stem>/masks/<name>.npz`. A fit
-that takes the mask by name leaves out the pixels under 0.5. The mask sorts
-the section's pixels into tissue that matches the atlas image, artifact and
-background, after Tward et al. 2025 (three-class EM). It is the only way a
-fit leaves out a hole, a tear or a stain. The damage marks are separate and
-always apply.
-
-| Argument | Default | What it does |
-|---|---|---|
-| `name` | (required) | The mask's name. |
-| `sections` | every section | Each section gets its own mask at its own current registration. |
-| `source` | `em` | `em`: sort now. `fit`: copy the sorting the section's applied deformation saved. |
-| `section_image` | `preprocessed` | The section image to sort (`em` only). |
-| `atlas_image` | `nissl` | The atlas image to compare with (`em` only). |
-| `sorting` | defaults | Starting points `match_sd`, `background_sd`, `artifact_sd`, `background_mean`, `artifact_mean` (`em` only). |
-| `delete` | false | Remove the mask. |
-| `view` | true | Return up to 4 sections with the mask's 0.5 outline. |
-
-A mask stays usable after fits and moves (`status` marks it
-`earlier_registration`); after the section is turned or flipped a fit
-refuses it (`STALE_INPUT`) until it is made again.
-
-**In a run when** Linear or Nonlinear is on. **Switch off:** `make_mask`,
-which also removes the `mask` argument of the fits and `look`'s `masks`.
-
-**Details.** A mask has one of two kinds. `em` is made at each section's
-current registration: the atlas image placed through its transform and
-applied deformation, on a 20 µm working grid. `fit` is copied from the sorting
-the section's applied deformation saved when its engine estimated one
-(`PRECONDITION` when there is none). There is no threshold
-mask and no drawn mask. `elastix_affine` and `fireants_syn` cut the weights at
-0.5 and combine them with the section's own mask; a tool plugin's engine uses
-them as its own limits say. With `mask="none"` every pixel inside the placed
-atlas outline counts. A section that cannot get a mask (no usable transform;
-no deformation for `fit`) is that section's row and the others are written.
-`status` lists each section's masks (name, kind, `stale`,
-`earlier_registration`).
-
-### `note`
-
-Appends one line (`text`) to the run notes, saved with the results.
-
-**Switch off:** `note`.
-
-### `undo` and `redo`
-
-`undo` takes back the last write; `redo` puts back what `undo` took back. A
-tool call, or a finished piece of background work, is one step. Both take
-`steps` (default 1): that many at once, or all the history holds. The history
-is saved and survives a restart.
-
-**Switch off:** `redo`. `undo` cannot be switched off.
-
-**Details.** The reply's `undone` (or `redone`) holds the `sections` the steps
-touched and the `fields` they changed, then those sections' status rows and the
-remaining depth; with more than one step asked, `steps` (how many were taken)
-and, when fewer, a `message`. Undo returns a section to an earlier fit only
-while nothing else was written since; a script's `job.section(name).undo()`
-returns one section alone ([library](../developers/library.md)).
-
 ### `submit`
 
 Ends the run. Waits for background work, checks the run's requirements,
@@ -684,205 +517,7 @@ Tool plugins' layers are copied to `exports/plugins/<tool>/`. See
 
 **Switch off:** `export_maps`.
 
-## Positioning tools
-
-### `position_sections`
-
-Sets where sections sit along the slicing axis, and the stack's cutting
-angles. A value outside the atlas range is clamped into it and reported. The
-stack's order follows the positions. A changed position or angle clears the
-deformation of each section it moves. The reply lists the positions
-`written` and, when `cutting_angles` was given, the stack's angles as
-`cutting_angles_written` (`pitch_deg`, `yaw_deg`) with
-`cutting_angles_apply_to` (`all N sections`).
-
-| Argument | Default | What it does |
-|---|---|---|
-| `sections` | none | `[{"id": filename, "position_mm": number}]`. Offered only with the Positioning task. |
-| `cutting_angles` | unchanged | `{"pitch_deg": number, "yaw_deg": number}`: one plane for the whole stack. |
-| `view` | true | Return a positioning picture of the written sections. |
-
-A picture shows a coronal plane dorsal up and a horizontal plane nose up, each
-with the atlas midline down the picture and the hemispheres left and right of
-it; a sagittal plane lies with the anterior-posterior axis across. A
-horizontal section scanned with its long axis across starts a quarter turn
-from its atlas plane: `interactive_transform`'s `rotate_quarter` turns it.
-
-How a positive angle tilts the plane, with the edges as the pictures show
-them (a negative angle tilts it the other way):
-
-| Plane | Positive pitch puts at a larger position | Positive yaw puts at a larger position |
-|---|---|---|
-| coronal | the top edge (than the bottom) | the right edge (than the left) |
-| sagittal | the left edge (than the right) | the bottom edge (than the top) |
-| horizontal | the bottom edge (than the top) | the left edge (than the right) |
-
-An edge D mm from the picture's centre moves about D x tan(angle) mm along
-the slicing axis: 10 degrees moves an edge 4 mm from the centre about 0.7 mm.
-
-A section starts at its initial position (the job's start and spacing) until
-it is supplied or written; `submit` refuses a stack with a section still
-there. `cutting_angles` is refused while any section has its angles frozen,
-and together with the positions of only some sections: the angles move every
-section, so they go in a call of their own or with every section's position.
-`grep_atlas_view` draws the atlas at other angles without writing them.
-
-**In a run when** Positioning is on, or Linear is on with
-[`transform.angles`](settings.md#transform-settings) (then only
-`cutting_angles`). **Switch off:** `position_sections`.
-
-## Linear tools
-
-### `interactive_transform`
-
-Sets sections' orientation and in-plane transform by hand and shows the
-result. Values are absolute: a value given replaces the section's current
-one, and a value left out keeps it.
-
-| Key of each section | What it does |
-|---|---|
-| `id` | Filename. |
-| `flip` | Mirror the section left-right. |
-| `rotate_quarter` | 0, 90, 180 or 270 degrees counter-clockwise. Applied before the flip. |
-| `rotation_deg` | Degrees counter-clockwise about the canvas centre. |
-| `scale_x`, `scale_y` | Multipliers; 1.0 keeps the size. |
-| `shear` | A slant applied before the rotation. |
-| `translate_x_mm`, `translate_y_mm` | Shift right and down. |
-
-`view` (default true) returns each section under its new transform with the
-atlas borders. A changed orientation keeps the other values: the transform is
-rebuilt on the new orientation. Changing the orientation or transform clears
-the section's deformation.
-
-**In a run when** Linear is on. **Switch off:** `interactive_transform`.
-
-### `elastix_affine`
-
-Refines each section's current placement automatically with
-[Elastix](https://elastix.dev), matching a section image against an atlas
-image. It adjusts from where the section is and does not search from scratch;
-it does not mirror a section. The section's marked damage regions are left
-out. A section that holds a deformation is refused (`PRECONDITION`). The
-sections of a call are fitted at once in worker processes, as many as the
-processor's cores allow at eight threads each (`LANGSLICE_CPU_CORES` sets the
-core count; below 16 cores they are fitted in turn).
-
-| Argument | Default | What it does |
-|---|---|---|
-| `sections` | (required) | Filenames. |
-| `restrict_to` | every region | Fit by these regions only: the atlas within 300 µm of them. |
-| `section_image` | `preprocessed` | The section image to match. |
-| `atlas_image` | `nissl` | One of the atlas's images; `nissl` is its Nissl image where it has one, else its template. |
-| `mask` | `none` | A mask made with `make_mask`. |
-| `edges` | true | Also match the edges (gradient magnitude) of both images, at equal weight. |
-| `view` | true | Return each fitted section's overlay. |
-
-A fit that changes the scale along either axis by more than a factor of 0.8
-to 1.25 is flagged `SCALE_CHANGED`, one that changes the shear by more than
-0.15 `SHEAR`, one that scales one axis more than 1.25 times the other
-`ANISOTROPIC`, and one that turns the section more than 45 degrees says so.
-A flag warns; the fit is written, and `undo` takes it back. A
-region too small for Elastix is refused (`BAD_ARGUMENT`).
-
-**In a run when** Linear is on. **Switch off:** `elastix_affine`.
-
-**Details.** Each ok row carries the `inputs` it read and `estimated: null`.
-Each flag is also worded in the row's `warning`; a section that holds only
-part of the brain (a hemisphere) can be stretched over atlas it does not hold.
-For a deformed section, undo the deformation first or fit a warp on it. A call that fits nothing answers with the code and sentence every
-section was refused for when they share one (`PRECONDITION`, `FROZEN`),
-else `FIT_FAILED`, each row naming its own; `fireants_syn` answers the
-same way. A restricted fit highlights those regions' borders and may zoom its
-picture to them; other borders stay faint. A region is too small when its
-support outside the damage marks spans fewer than four native atlas pixels in
-either in-plane direction or holds fewer than sixteen pixels, checked before
-any padding or fitting; use a larger region or `interactive_transform`.
-Under a frozen `orientation`, a fit keeps the section's handedness (the sign
-of its transform's determinant), and a fit that would mirror it is refused; a
-frozen `affine` is refused by name.
-
 ## Nonlinear tools
-
-### `fireants_syn`
-
-Fits the atlas onto sections with ANTs SyN (symmetric normalization), run by
-[FireANTs](https://github.com/rohitrango/FireANTs) on the GPU when there is
-one, else on the CPU. Each fit starts from the section's current registration,
-so fits build on each other; undo goes back. A piece of tissue displaced more
-than about 0.4 mm from its place is not moved by SyN; landmarks move it. Needs
-a position and a transform.
-
-| Argument | Default | What it does |
-|---|---|---|
-| `sections` | (required) | 1 to 20 filenames, fitted at once (on the GPU, as many as its queue's slots). |
-| `restrict_to` | every region | Refine these regions only: a 0.3 mm neighbourhood around them is fitted, and the change fades to none over a further 0.3 mm. |
-| `section_image` | `preprocessed` | The section image to match. |
-| `atlas_image` | `nissl` | As for `elastix_affine`. |
-| `mask` | `none` | A mask made with `make_mask`. |
-| `smoothness_um` | 80 | Smoothing of each update of the displacement field, in µm; the whole field is smoothed a quarter as much. Larger bends less. |
-| `metric` | `mutual_information` | Or `local_correlation`: how the two images are compared. |
-| `edges` | true | Also match the edges of both images, at equal weight. |
-| `detail` | `standard` | `coarse`, `standard` or `fine` (10 µm working pixels, five pyramid levels): finer is slower. |
-| `view` | true | Return each section's overlay. |
-
-The reply gives displacement, fold fraction and plausibility flags (tissue
-folded, regions vanished or folded over themselves; outsized displacement), which report concerns and reject nothing. Changing a section's
-position, orientation, cutting angles or transform clears its deformation.
-
-**In a run when** Nonlinear is on. **Switch off:** `fireants_syn`.
-
-**Details.** The engine is FireANTs' SyN with ANTs' step rule: mutual
-information (or local correlation) plus an edge channel, four pyramid levels
-(five at `fine`), `smoothness_um` as the Gaussian smoothing of each step and a
-quarter of it for the whole warp; the step size, the iterations per level and
-the pyramid are fixed. About a second per section on a GPU. Identical inputs
-give identical fields. A fit runs once and measures the section inside the
-placed atlas outline widened by 0.2 mm (for a restricted fit, only within the
-regions' neighbourhood), less the section pixels a named mask's weights put
-under 0.5; `elastix_affine` does the same. Marked
-damage is left out, with a margin. A restricted fit's masks limit where it is
-measured, not where its smooth field reaches: the change fades to none over a
-further 0.3 mm and the tissue beyond keeps its earlier fit.
-
-`atlas_image` takes any of the atlas's images: BrainGlobe's `template` and
-every additional reference the atlas ships, under BrainGlobe's names. The
-alias `nissl`, the default, is the atlas's Nissl image where it has or
-borrows one (the template of `ccfv3augmented_mouse_25um`, which is a Nissl;
-an additional reference whose name contains "nissl"), else its template. An
-Allen CCFv3 atlas, which ships no Nissl (one whose BrainGlobe metadata names
-the `allen-adult-mouse-ccf-space` coordinate space, or names none and has its
-grid), is also offered `ccfv3augmented_nissl`, the Blue Brain averaged Nissl
-template of `ccfv3augmented_mouse_25um`, downloaded on first use; `nissl`
-resolves to it. The reply names the image it resolved to, with
-`atlas_image_note` where `nissl` was honoured by the Nissl template of
-`ccfv3augmented_mouse_25um`. The job statement lists the images, quotes
-BrainGlobe's description of the atlas, and asks the agent to fit against the
-image whose contrast is closest to the section's and that lines up with the
-borders.
-
-The reply carries `settings` (the call) and, per section, `inputs` (the
-section image `{name, kind, file, digest}`; the atlas image as asked and as
-resolved; the mask, always an object: `name` (`"none"` for no mask), `kind`,
-`stale`, `earlier_registration`; the damage regions and the margin left
-around them; the regions restricted to; the brightness scaling in words) and
-`estimated` (null: FireANTs sorts nothing itself); the deformation record's
-provenance holds the same blocks. The reply names what was used and nothing
-about how well it worked. The outsized-displacement flag counts only what the
-fit adds beyond the section's landmark warp, so a deliberate landmark move is
-never flagged. Up to 20 sections per call because every fitted section is held
-in memory until the call writes them all as one undo step (20 sections peaked
-at 6.4 GB).
-
-A fit that waited a second or more for the machine's GPU queue (as many at once as the queue's slots (`LANGSLICE_GPU_SLOTS`, else the GPU's memory over 2 GB: 15 on a 32 GB GPU), across every job
-on the machine) says how long in its row
-(`gpu_wait_s`); one that found the GPU's memory taken by another process,
-waited and ran again says so (`retried`). What the engines print goes to the
-job's `logs/engine.log`, never into the reply. A fit whose engine fails is
-that section's row `FIT_FAILED`: its message is the error's first line (a GPU
-out of memory said in words: running the call again fits it from the start)
-and says that `logs/engine.log` holds the whole error. The same holds for
-`elastix_affine`, `make_mask` and the library's `langslice.engines.elastix` and
-`fireants`.
 
 ### `set_landmarks`
 

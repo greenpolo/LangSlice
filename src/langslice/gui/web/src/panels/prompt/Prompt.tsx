@@ -371,13 +371,6 @@ function AbbaBlock({ form, up }: { form: Form; up: (p: Partial<Form>) => void })
 function Tools({ data, form, made, up }: { data: Data; form: Form; made: Made | null; up: (p: Partial<Form>) => void }) {
   const stands = made?.tools ?? {};
   const setOff = (name: string, isOff: boolean) => {
-    const tool = data.tools.find(t => t.name === name);
-    if (tool && tool.default_off) {  // a tool that starts off is named when it is on
-      const on = new Set(form.on || []);
-      if (isOff) on.delete(name); else on.add(name);
-      up({ on: [...on] });
-      return;
-    }
     const names = new Set(form.off);
     if (isOff) names.add(name); else names.delete(name);
     up({ off: [...names] });
@@ -397,7 +390,7 @@ function Tools({ data, form, made, up }: { data: Data; form: Form; made: Made | 
   });
   return (
     <>
-      <p className="help measure">Every tool is on unless you turn it off, except DeepSlice, which starts off. A task’s tools apply only when that task is chosen above. The violet name is the tool’s own name, as the Agent viewer shows it.</p>
+      <p className="help measure">Every tool is on unless you turn it off. A task’s tools apply only when that task is chosen above. The violet name is the tool’s own name, as the Agent viewer shows it.</p>
       {groups}
     </>
   );
@@ -418,7 +411,7 @@ function ToolRows({ tool, stand, setOff }: {
 }) {
   const inRun = !!stand?.present, held = !!stand?.held;
   const note = !tool.disableable ? 'always on' : held ? 'off: you said this stays as it is' : '';
-  const checked = stand ? stand.on : !tool.default_off;
+  const checked = stand ? stand.on : true;
   return (
     <>
       <label className={'tool' + (inRun ? '' : ' absent') + (tool.disableable ? '' : ' fixed')}

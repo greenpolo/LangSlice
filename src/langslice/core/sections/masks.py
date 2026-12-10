@@ -1,18 +1,16 @@
-"""Section masks: where on a section a fit compares, saved per section.
+"""Section masks: where on a section a fit compares, saved per section by earlier jobs.
 
 A mask is a float16 weight image ``(H, W)`` in [0, 1] on the section's fit grid
 (the oriented :func:`langslice.core.fits.frame.prepare_linear_registration`
 frame at :data:`~langslice.core.fits.deformation.FIT_LONG_EDGE`). Two kinds,
 both the three-class EM sorting of the section into tissue that matches the
-atlas image, artifact and background
-(:func:`langslice.core.fits.deformable.masks.em_weights`):
+atlas image, artifact and background:
 
-- ``em``: made by ``make_mask`` at the section's current registration
-  (:func:`em_sorting`);
+- ``em``: made at the section's registration then;
 - ``fit``: copied from the applied deformation record's saved sorting
-  (:func:`fit_weights`).
+  by the fit.
 
-Nothing else: no threshold and no drawn mask. A mask is section-side; the
+Nothing makes one now; a script passes its own ``SectionMask`` to a fit. A mask is section-side; the
 damage marks are atlas-side, always applied, and never mask the section.
 
 A mask is a state entry (``Section.masks[name]``) plus a file
@@ -31,9 +29,8 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
 import numpy as np
 
@@ -42,23 +39,8 @@ from langslice.core.sections.images import images_digest
 from langslice.core.stack.images import MaskRef
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
-from langslice.runtime.files import atomic_file
 
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$")
-RESERVED_NAMES = ("none",)
-KINDS = ("em", "fit")
-
-
-class _Layout(Protocol):
-    """The part of the job's layout a mask file needs (``job.layout.JobLayout``)."""
-
-    folder: Path
-
-    def masks_dir(self, section_id: str) -> Path: ...
-
-    def relative(self, path: str | Path) -> str: ...
-
-    def resolve(self, ref: str | Path) -> Path: ...
 
 
 @dataclass(frozen=True, eq=False)
@@ -128,63 +110,6 @@ def mask_rows(state: Stack, section: Section) -> list[dict[str, Any]]:
         }
         for name, entry in section.masks.items()
     ]
-
-
-def _gray(image: np.ndarray) -> np.ndarray:
-    """*image* as float32 brightness in [0, 1]: uint8 scaled, colour averaged."""
-    array = np.asarray(image)
-    scaled = array.astype(np.float32) / (255.0 if array.dtype == np.uint8 else 1.0)
-    if scaled.ndim == 3:
-        scaled = scaled[..., :3].mean(axis=-1)
-    return np.clip(scaled, 0.0, 1.0).astype(np.float32)
-
-
-def _file_for(layout: _Layout, section: Section, name: str) -> Path:
-    folder = layout.masks_dir(section.id)
-    path = folder / f"{name}.npz"
-    version = 1
-    while path.exists():
-        version += 1
-        path = folder / f"{name}.{version}.npz"
-    return path
-
-
-def write_mask(
-    layout: _Layout,
-    section: Section,
-    name: str,
-    weights: np.ndarray,
-    facts: MaskRef,
-) -> MaskRef:
-    """Save *weights* as *section*'s mask *name* and return its state entry
-    (also set as ``section.masks[name]``): *facts* with the file written.
-    *facts* carries ``kind`` (``em`` or ``fit``), ``section_image``,
-    ``atlas_image`` (resolved), ``params``, ``inputs`` (:func:`grid_digest` at
-    creation), ``registration`` (:func:`registration_digest` at creation) and
-    ``left_out``. ``ValueError`` for a bad name, kind or weights."""
-    if not NAME_PATTERN.match(name) or name in RESERVED_NAMES:
-        raise ValueError(
-            f"A mask name is letters, digits, - and _ (up to 40, not "
-            f"{', '.join(RESERVED_NAMES)}); got {name!r}"
-        )
-    kind = facts.kind
-    if kind not in KINDS:
-        raise ValueError(f"A mask kind is one of {list(KINDS)}; got {kind!r}")
-    array = np.asarray(weights)
-    if array.ndim != 2 or not np.isfinite(array).all():
-        raise ValueError("A mask is a finite (H, W) weight image")
-    stored = np.clip(array.astype(np.float32), 0.0, 1.0).astype(np.float16)
-    path = _file_for(layout, section, name)
-    with atomic_file(path) as handle:
-        np.savez_compressed(
-            handle,
-            weights=stored,
-            grid=np.array([stored.shape[1], stored.shape[0]]),
-            made=np.array(datetime.now(UTC).isoformat()),
-        )
-    entry = facts.model_copy(update={"file": layout.relative(path)})
-    section.masks[name] = entry
-    return entry
 
 
 def read_mask(job_folder: str | Path, state: Stack, section: Section, name: str) -> MaskView:

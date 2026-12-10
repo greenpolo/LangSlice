@@ -96,9 +96,9 @@ class FileRecord:
     asked
         What the call asked.
     chosen
-        What the plugin picked from the stack.
+        What the call picked from the stack.
     plugin
-        The plugin's options.
+        The call's options.
     extra
         What ``A.json`` adds to the matrices.
     """

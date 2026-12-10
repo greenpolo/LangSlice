@@ -74,7 +74,7 @@ def deformation_entry(deformation: DeformationRef | None) -> dict[str, Any] | No
 
 def transform_entry(transform: StoredAffine | None) -> dict[str, Any] | None:
     """What a status row and a registration listing say of a transform: its
-    ``kind``, the knobs ``interactive_transform`` takes (``rotation_deg``,
+    ``kind``, the knobs ``section.adjusted`` reads (``rotation_deg``,
     ``scale_x``, ``scale_y``, ``shear``, ``translate_x_mm``, ``translate_y_mm``
     and their ``pivot``) and ``mirrored``; None without one."""
     if transform is None:
@@ -239,8 +239,7 @@ def with_uniform_rows(reply: Any) -> Any:
 
 def _status_rows(value: Any) -> bool:
     """*value* is a list of status rows: dicts with no field outside
-    :data:`ROW_FIELDS` (``grep_atlas``'s region rows, under the same key, are
-    not)."""
+    :data:`ROW_FIELDS` (region rows under the same key are not)."""
     fields = {*ROW_FIELDS, "layers", "masks"}
     return isinstance(value, list) and all(
         isinstance(row, dict) and set(row) <= fields for row in value

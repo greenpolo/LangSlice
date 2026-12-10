@@ -20,6 +20,7 @@ import langslice
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import PlaneSides, Region, RegionSet
 from langslice.core.stack.part import Shape
+from langslice.engines import elastix
 from langslice.library.picture import Picture
 from langslice.library.proposal import Proposal
 from langslice.library.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
@@ -128,8 +129,8 @@ def test_a_script_sees_a_section_under_an_earlier_deformed_registration(images: 
         assert Path(job.folder, "scripts").is_dir()
         assert Path(job.folder, "scratch").is_dir()
         section = next(iter(POSITIONS))
-        fitted = job.elastix_affine(sections=[section])
-        assert fitted["status"] == "ok", fitted
+        fitted = job.write(elastix([job.section(section)]))
+        assert fitted.written == [section], fitted
         context = job.context
         raster = context.section(section).raster()
         assert raster.um_per_px is not None
@@ -139,8 +140,8 @@ def test_a_script_sees_a_section_under_an_earlier_deformed_registration(images: 
         )
         assert section in warped.written, warped
         held = job.status()["rows"][0]["registration"]
-        undone = job.undo()
-        assert undone["status"] == "ok", undone
+        undone = job.section(section).undo()
+        assert undone.written == [section], undone
         looked = job.look(mode="overlay", sections=[section], registrations={section: held})
     assert looked["status"] == "ok", looked
 
@@ -149,9 +150,9 @@ def test_writing_only_cutting_angles_says_so(images: Path) -> None:
     with langslice.create_job(
         images, pixel_size_um=PIXEL_SIZE_UM, preprocess="none", tasks=["position"]
     ) as job:
-        reply = job.position_sections(cutting_angles={"pitch_deg": 1.0, "yaw_deg": 0.0}, view=False)
-    assert reply["status"] == "ok", reply
-    assert reply["cutting_angles_written"]["pitch_deg"] == 1.0, reply
+        reply = job.write([], angles=(1.0, 0.0))
+    assert reply.ok, reply
+    assert reply.details["angles"] == [1.0, 0.0], reply
 
 
 def test_atlas_pictures_take_cutting_angles_and_write_none(images: Path) -> None:
@@ -161,12 +162,10 @@ def test_atlas_pictures_take_cutting_angles_and_write_none(images: Path) -> None
         before = job.status()["cutting_angles_deg"]
         tilted = {"pitch_deg": 4.0, "yaw_deg": -3.0}
         looked = job.look(mode="atlas", positions_mm=[0.15], cutting_angles=tilted)
-        regions = job.grep_atlas_view(regions=["root"], positions_mm=[0.15], cutting_angles=tilted)
         refused = job.look(mode="overlay", cutting_angles=tilted)
         after = job.status()["cutting_angles_deg"]
     assert looked["status"] == "ok", looked
     assert "yaw -3" in looked["pictures"][0]["caption"], looked["pictures"][0]["caption"]
-    assert regions["status"] == "ok", regions
     assert refused["status"] == "error", refused
     assert before == after
 
@@ -175,7 +174,7 @@ def test_a_collapsed_affine_fit_is_flagged() -> None:
     from types import SimpleNamespace
 
     from langslice.core.fits.flags import FitFlag
-    from langslice.engines._elastix.tool import plausibility_flags
+    from langslice.engines._elastix.script_fit import plausibility_flags
 
     squashed = SimpleNamespace(
         physical=SimpleNamespace(scale_x=1.068, scale_y=1.375, shear=0.0, rotation_deg=0.0)
@@ -228,5 +227,4 @@ def test_the_tool_texts_say_what_the_agent_had_to_guess() -> None:
     assert "<1 brightens" in str(
         declaration("make_image").doc + str(declaration("make_image").arguments)
     )
-    assert "clears deformation" in declaration("interactive_transform").doc
     assert "take effect on the next fit" in declaration("mark_damage").doc

@@ -1,8 +1,10 @@
 # Tools
 
-The registration agent works only through these tools; your agent calls them,
-not you. Ask your agent to leave any tool out of a job (“don't use the image
-model”), except `look`, `status`, `undo` and `submit`. Every argument is in the
+The registration agent looks through these tools and does the rest of the
+work (placing, aligning and warping sections) in Python scripts on
+LangSlice's library; your agent calls them, not you. Ask your agent to leave
+any tool out of a job, except `look`, `status` and `submit`. Every argument
+is in the
 [full reference](https://github.com/greenpolo/LangSlice/blob/main/docs/reference/tools.md).
 
 ## Look
@@ -18,22 +20,9 @@ the stack laid out along the cutting axis.
 
 Draws part of an earlier picture again, at the full detail of your image file.
 
-### `grep_atlas`
-
-Finds atlas regions by name, acronym or id, or names the region at a point of
-a picture.
-
-### `grep_atlas_view`
-
-Draws atlas planes with chosen regions' borders.
-
 ### `status`
 
 Lists each section's placement and what the run may change.
-
-### `list_files`, `search_files`, `read_file`
-
-Read the job folder.
 
 ### `review_comments`
 
@@ -49,63 +38,20 @@ In every run.
 Makes a version of a section to look at and fit: a blend of channels, more
 contrast, less noise, inverted, or the density of your segmented cells.
 
-### `make_mask`
-
-Marks the tissue a fit should compare, leaving out tears, holes and stains.
-When the agent aligns or warps the sections.
-
 ### `mark_damage`
 
 Records atlas regions a section has lost. Every fit leaves them out.
 
-## Place
-
-When the agent places the sections.
-
-### `position_sections`
-
-Sets where each section sits along the cutting axis, and the stack's cutting
-angles.
-
-## Align
-
-When the agent aligns the sections.
-
-### `interactive_transform`
-
-Mirrors, turns, rotates, scales, shears and shifts a section by hand.
-
-### `elastix_affine`
-
-Refines a section's alignment automatically with
-[Elastix](https://elastix.dev).
-
-## Warp
+## Warp by hand
 
 When the agent fits warps, on top of the alignment.
-
-### `fireants_syn`
-
-Bends the atlas onto a section with SyN, the deformable method of ANTs, run by
-[FireANTs](https://github.com/rohitrango/FireANTs) on the graphics card when
-there is one.
 
 ### `set_landmarks`, `landmark_triangulation`
 
 Pairs of matching points on the atlas and the section, applied as a warp as
-VisuAlign does. They move tissue that lies too far off for FireANTs.
+VisuAlign does. They move tissue that lies too far off for an automatic fit.
 
-## Keep track
-
-In every run.
-
-### `note`
-
-Adds a line to the run's notes.
-
-### `undo`, `redo`
-
-Take back the last change, or put it back.
+## Finish
 
 ### `submit`
 
@@ -117,38 +63,19 @@ Writes the region and coordinate maps. From the command line and Python only.
 
 ## Engines
 
-Published methods as tools, all run in LangSlice's own process. Every job
-has them, on the atlases and planes each works on, when the agent does the
-task they serve; switch one off with
-`--disabled`. `deepslice_place` starts off:
-switch it on with `--enabled deepslice_place`. Every engine
-comes with LangSlice; none needs a further install.
+Published methods a script calls, all run in LangSlice's own process, each
+returning proposals the script writes into the job. Every engine comes with
+LangSlice; none needs a further install.
 
-### `deepslice_place`
-
-Places mouse coronal sections and proposes the stack's cutting angles with
-[DeepSlice](https://github.com/PolarBean/DeepSlice).
-
-### `stalign_lddmm`
-
-Fits the atlas onto sections with
-[STalign](https://github.com/JEFworks-Lab/STalign), on one section image or
-several together (a stain and a cell density, for example).
-
-### `stalign_plane_search`
-
-Estimates the cutting angles with STalign.
-
-### `spomialign`
-
-Registers sections with SPOmiAlign.
-
-### `emlddmm_stack`
-
-Fits the whole stack to the atlas at once with
-[emlddmm](https://github.com/twardlab/emlddmm), on one section image or several
-together.
-
-### `emlddmm_plane`
-
-Estimates the stack's cutting angles and spacing with emlddmm.
+- [Elastix](https://elastix.dev): refines a section's in-plane alignment.
+- SyN, the deformable method of ANTs, run by
+  [FireANTs](https://github.com/rohitrango/FireANTs) on the graphics card when
+  there is one: bends the atlas onto a section.
+- [DeepSlice](https://github.com/PolarBean/DeepSlice): places mouse coronal
+  sections and proposes the stack's cutting angles.
+- [STalign](https://github.com/JEFworks-Lab/STalign): fits the atlas onto
+  sections, on one section image or several together (a stain and a cell
+  density, for example).
+- SPOmiAlign: registers sections by matched features.
+- [emlddmm](https://github.com/twardlab/emlddmm): fits the whole stack to the
+  atlas at once, on one section image or several together.

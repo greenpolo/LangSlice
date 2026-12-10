@@ -11,5 +11,5 @@ def test_a_tool_of_a_task_that_is_off_is_off() -> None:
     spec = JobSpec(image_folder=".", tasks=["transform"])
     on = spec.tools_on
     assert isinstance(on, plugin_api.ToolsOn)
-    assert on.has("elastix_affine")
-    assert not on.has("fireants_syn")
+    assert on.has("look")
+    assert not on.has("landmark_triangulation")

@@ -7,7 +7,7 @@
 % _static/hero_section.webp by hand). The section is the PNG of the old web
 % demo (commit 11c3f027's parent, web-demo/public/demo_brain/slice_19.png), atlas
 % allen_mouse_25um: placed at 7.15 mm by comparing atlas planes by eye, then
-% elastix_affine and a FireANTs SyN fit (detail fine, other settings default)
+% an Elastix affine and a FireANTs SyN fit (detail fine, other settings default)
 % through langslice.create_job (figure-factory's
 % scripts/register_card_section.py); labels from job.section_maps. Left of the
 % atlas midline the section's DAPI channel with its atlas region borders in pink;

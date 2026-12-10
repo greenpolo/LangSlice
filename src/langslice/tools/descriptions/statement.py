@@ -50,7 +50,6 @@ from langslice.tools.descriptions.door_text import (
     status_and_notes,
     user_notes_lines,
 )
-from langslice.tools.descriptions.looking import CELL_FITS
 from langslice.tools.descriptions.run_facts import (
     Channels,
     atlas_facts,
@@ -340,7 +339,7 @@ def build_job_statement(facts: StatementFacts) -> str:
         The statement, the same for every door.
     """
     spec, state, names = facts.spec, facts.state, facts.tool_names
-    named_in_facts = ("make_image", "export_maps", *CELL_FITS)
+    named_in_facts = ("make_image", "export_maps")
     absent = [name for name in named_in_facts if name not in names]
     shown = [
         *run_facts(

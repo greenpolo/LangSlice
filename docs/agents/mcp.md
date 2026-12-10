@@ -3,9 +3,8 @@
 `langslice mcp` serves a registration agent the tools it looks with over MCP
 (stdio): `start_job`, `show_stack`, and of the job's tools `look`, `zoom`,
 `set_landmarks`, `status` and `submit` (`langslice.toolbox.served`). The
-agent does the rest of the work in Python scripts on the library, where every
-tool is a method of the job (`langslice.open_job(FOLDER).elastix_affine(...)`),
-so a host needs a shell as well as MCP: Claude Code, Antigravity and Codex.
+agent does the rest of the work in Python scripts on the library (`langslice.open_job(FOLDER)`, `job.section(name).placed_at(...)`,
+`langslice.engines.elastix(...)`, `job.write(...)`), so a host needs a shell as well as MCP: Claude Code, Antigravity and Codex.
 
 ## Configure a host
 
@@ -44,8 +43,7 @@ off. `settings` keep only what LangSlice chose for the call (`nissl` resolved
 to `template`). `status` names each section's transform and warp by their kind
 (`elastix`, `fireants_syn`), and says a position's source only while it is
 still `initial`. The full answer is saved in the job folder's `logs/replies/`,
-for scripts and people. The MCP door has no `list_files`, `search_files` or
-`read_file`: an MCP host reads files with its own tools.
+for scripts and people. An MCP host reads files with its own tools.
 
 Calls the host makes together run together: reads side by side, each write
 alone, a long fit computing beside the other calls and saving under the job's

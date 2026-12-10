@@ -22,7 +22,6 @@ from __future__ import annotations
 
 import json
 import math
-from collections.abc import Sequence
 from typing import Annotated, Any, Literal, cast, get_args
 
 from pydantic import (
@@ -52,8 +51,6 @@ Reasoning = Literal["low", "medium", "high", "xhigh", "max"]
 
 ALL_TASKS: tuple[Task, ...] = get_args(Task)
 
-MAX_PARALLEL_TRANSFORMS = 4
-
 DEFAULT_ATLAS = "allen_mouse_25um"
 
 ANGLE_KEYS: tuple[str, ...] = ("pitch", "yaw")
@@ -61,17 +58,13 @@ ANGLE_KEYS: tuple[str, ...] = ("pitch", "yaw")
 NO_TRANSFORM = "A written affine transform is required: give the section a transform first"
 
 
-def no_transform_linear_off(on: ToolsOn) -> str:
-    """What a fit says of a section with no written transform when Linear is
-    off, for the tools *on* has."""
-    return (
-        "A written affine transform is required, and Linear is off for this job, "
-        "so nothing here writes one. Supply the in-plane transforms with the job "
-        "(inputs.transforms; --transforms on `langslice job FOLDER init`), or "
-        "switch Linear on (task transform)"
-        + on.say("elastix_affine", " and run elastix_affine on the section first")
-        + "."
-    )
+NO_TRANSFORM_LINEAR_OFF = (
+    "A written affine transform is required, and Linear is off for this job, "
+    "so nothing here writes one. Supply the in-plane transforms with the job "
+    "(inputs.transforms; --transforms on `langslice job FOLDER init`), or "
+    "switch Linear on (task transform) and write the section's transform first."
+)
+"""What a fit says of a section with no written transform when Linear is off."""
 
 
 def _degrees(value: Any, where: str) -> float:
@@ -291,14 +284,6 @@ class TransformSpec(Strict):
         Field(description="Let the agent set the cutting angles"),
         Cli(),
     ] = False
-    max_parallel: Annotated[
-        int,
-        Field(
-            ge=1,
-            le=MAX_PARALLEL_TRANSFORMS,
-            description="How many sections one transform call fits at once (a host's cap)",
-        ),
-    ] = MAX_PARALLEL_TRANSFORMS
     notes: Annotated[
         str,
         Field(
@@ -435,20 +420,6 @@ _TOOL_LISTS = (
     "Tools the agent does not get, on top of what the tasks give "
     "(repeatable), for example zoom. Valid names: " + ", ".join(tool_table.valid_names())
 )
-_START_OFF = "Tools that start off and the agent gets in this job (repeatable): " + ", ".join(
-    tool_table.default_off_names()
-)
-
-
-def _given_names(value: object) -> list[str] | None:
-    """The names of a given list setting, stripped; None when it is no list
-    of strings (the field check then refuses it)."""
-    if not isinstance(value, (list, tuple)):
-        return None
-    items = cast("Sequence[object]", value)
-    if not all(isinstance(item, str) for item in items):
-        return None
-    return [str(item).strip() for item in items]
 
 
 class JobSpec(Strict):
@@ -462,8 +433,7 @@ class JobSpec(Strict):
         Field(
             description="Comma-separated subset of position,transform,nonlinear: "
             "position places and orders the sections, transform aligns them "
-            "in-plane, nonlinear deforms each linearly aligned section "
-            "(fireants_syn). A task left "
+            "in-plane, nonlinear deforms each linearly aligned section. A task left "
             "out takes its answer from the flags that supply it (--positions, "
             "--transforms ...). Default: all three, except a task the supplied "
             "answers already settle: position when --positions names every "
@@ -500,11 +470,6 @@ class JobSpec(Strict):
     disabled: Annotated[
         list[str],
         Field(description=_TOOL_LISTS),
-        Cli(kind="repeat_csv", metavar="NAME[,NAME...]"),
-    ] = Field(default_factory=list)
-    enabled: Annotated[
-        list[str],
-        Field(description=_START_OFF),
         Cli(kind="repeat_csv", metavar="NAME[,NAME...]"),
     ] = Field(default_factory=list)
     facts: Annotated[
@@ -622,7 +587,7 @@ class JobSpec(Strict):
         cell_channels(held.get("cells"))
         return held
 
-    @field_validator("disabled", "enabled", mode="after")
+    @field_validator("disabled", mode="after")
     @classmethod
     def _tool_names(cls, value: list[str]) -> list[str]:
         return list(dict.fromkeys(name.strip() for name in value))
@@ -646,51 +611,13 @@ class JobSpec(Strict):
     def _frozen_clean(cls, value: Any) -> dict[str, list[str]]:
         return freeze.clean(value)
 
-    @model_validator(mode="before")
-    @classmethod
-    def _settled_tool_lists(cls, data: Any) -> Any:
-        """Settle ``plugins`` and ``enabled`` from what was given, before the
-        fields are validated, so ``JobSpec(...)`` and ``model_validate`` give
-        the same job: an engine named in ``plugins`` leaves it and switches on
-        that engine's tools that start off (unless ``disabled`` names them).
-        Input that is not a mapping of lists is left to the field checks."""
-        if not isinstance(data, dict):
-            return data
-        held = cast("dict[str, Any]", data)
-        plugins = _given_names(held.get("plugins", []))
-        enabled = _given_names(held.get("enabled", []))
-        disabled = _given_names(held.get("disabled", []))
-        if plugins is None or enabled is None or disabled is None:
-            return data
-        named = [ref for ref in plugins if ref in tool_table.ENGINES]
-        enabled.extend(
-            tool.name
-            for tool in tool_table.TOOLS.values()
-            if tool.default_off and tool.engine in named and tool.name not in disabled
-        )
-        settled = {**held, "enabled": list(dict.fromkeys(enabled))}
-        if named:
-            settled["plugins"] = [ref for ref in plugins if ref not in named]
-        return settled
-
     @model_validator(mode="after")
     def _settled(self) -> JobSpec:
         supplied_damaged_regions(self.inputs.get("damaged_regions"), self.plane)
-        plugins, enabled = self.plugins, self.enabled
-        reason = tool_table.check_enabled(enabled)
-        if reason is not None:
-            raise ValueError(reason)
-        both = [name for name in enabled if name in self.disabled]
-        if both:
-            raise ValueError(f"{both} are in both enabled and disabled")
-        known = {*plugins, *tool_table.ENGINES}
-        stray = sorted(set(self.plugin_config) - known)
+        plugins = self.plugins
+        stray = sorted(set(self.plugin_config) - set(plugins))
         if stray:
-            raise ValueError(
-                f"plugin_config names {stray}, which are no plugin of this "
-                "job and no engine of LangSlice "
-                f"({', '.join(tool_table.ENGINES)})"
-            )
+            raise ValueError(f"plugin_config names {stray}, which are no plugin of this job")
         if plugins:
             tool_table.tools_for(self)
         supplied = self.inputs.get("positions") or {}
@@ -714,7 +641,7 @@ class JobSpec(Strict):
         data = cast("dict[str, Any]", handler(self))
         if data.get("job_dir") is None:
             data.pop("job_dir", None)
-        for key in ("force_view", "disabled", "enabled", "frozen", "plugins", "plugin_config"):
+        for key in ("force_view", "disabled", "frozen", "plugins", "plugin_config"):
             if not data.get(key):
                 data.pop(key, None)
         return data
@@ -811,11 +738,11 @@ class JobSpec(Strict):
         -------
         str
             :data:`NO_TRANSFORM`; for a job whose Linear task is off,
-            :func:`no_transform_linear_off` for its disabled tools.
+            :data:`NO_TRANSFORM_LINEAR_OFF`.
         """
         if self.has("transform"):
             return NO_TRANSFORM
-        return no_transform_linear_off(ToolsOn(frozenset(self.disabled)))
+        return NO_TRANSFORM_LINEAR_OFF
 
     @property
     def thickness_mm(self) -> float | None:

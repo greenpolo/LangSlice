@@ -1,4 +1,4 @@
-"""DeepSlice's answer as per-section rows of the job: what the tool proposes.
+"""DeepSlice's answer as per-section rows of the job: what the call proposes.
 
 The geometry is never computed here: each section's position and two cutting
 angles, and its in-plane transform, come from LangSlice's own registration

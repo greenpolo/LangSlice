@@ -8,7 +8,7 @@ verbs the agent tools and the CLI offer, by the same names and arguments
 
     job = langslice.open_job("/data/brain1")       # the job folder or its images
     job.status()["rows"]
-    reply = job.position_sections(sections=[{"id": "s01.tif", "position_mm": 5.2}])
+    reply = job.look(mode="overlay", sections=["s01.tif"])
     reply.pictures                                  # its pictures: .image, .number, .path
 
 Each method returns the tool's reply as a plain, JSON-safe dict
@@ -29,11 +29,9 @@ settings ``langslice job FOLDER init`` takes, or a :class:`JobSpec`), the
 same ingest every host uses, and gets the same handle
 (``docs/developers/library.md``).
 
-An engine tool that starts
-background work (``stalign_lddmm``, ``emlddmm_stack``, a plugin's) return
-once the call has started (``fireants_syn`` and the other fits return when
-they are done); the work lands in the background and :meth:`JobHandle.wait` returns the
-landing result (notice, pictures). :meth:`JobHandle.close` (or leaving the
+A plugin's tool that starts background work returns once the call has
+started; the work lands in the background and :meth:`JobHandle.wait` returns
+the landing result (notice, pictures). :meth:`JobHandle.close` (or leaving the
 ``with`` block) waits for it, and a script that exits without either has every
 open job closed for it at exit, while threads can still start
 (:func:`langslice.job.pictures.at_exit`).

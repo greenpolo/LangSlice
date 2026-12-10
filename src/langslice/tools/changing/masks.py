@@ -1,20 +1,14 @@
-"""The ``make_mask`` verb: the sections' named section-side masks.
+"""The sections' named section-side masks that earlier jobs made.
 
 A mask is a weight image on the section's fit grid
 (:mod:`langslice.core.sections.masks`) of one of two kinds, both the
-three-class EM sorting of the tissue: ``em`` (made here, at the section's
+three-class EM sorting of the tissue: ``em`` (made at the section's
 current registration) and ``fit`` (copied from the deformation the section
-holds, which saved the sorting its fit made). A fit takes a mask by its name
-(``fireants_syn``, ``elastix_affine`` and the engines of tool plugins). Nothing
-else makes a mask: no threshold and no drawn region; the damage marks are the
-atlas side and never mask the section.
-
-:func:`make_mask` writes ``Section.masks`` of each section named (one undo
-step for the call) and the weights under the job folder
-(``sections/<stem>/masks/<name>.npz``, never deleted: undo hides the state
-reference). :func:`read` and :func:`section_weights` are what the fits and the
-pictures read through. The tool's function (``make_mask_tool``) adds one row
-per section and the picture of the masks made.
+holds, which saved the sorting its fit made). A fit takes a mask by its name;
+a script makes its masks in memory instead (``section.tissue_mask``, the
+library's ``SectionMask``). The weights are under the job folder
+(``sections/<stem>/masks/<name>.npz``). :func:`read` and
+:func:`section_weights` are what the fits and the pictures read through.
 """
 
 from __future__ import annotations
@@ -46,24 +40,18 @@ def read(job: Job, section: Section, name: str) -> MaskView:
     except KeyError as exc:
         raise Refused(
             RefusalCode.NOT_FOUND,
-            message=f"{section.id} has no mask {name!r}"
-            + job.spec.tools_on.say(
-                "make_mask", "; make it with make_mask", "; status lists each section's masks"
-            )
-            + ".",
+            message=f"{section.id} has no mask {name!r}; status lists each section's masks.",
             masks=sorted(section.masks),
         ) from exc
     except ValueError as exc:
         raise Refused(RefusalCode.FIT_FAILED, message=str(exc)) from exc
 
 
-def stale_mask(job: Job, section_id: str, name: str) -> str:
-    """Return the ``STALE_INPUT`` message, worded for the job.
+def stale_mask(section_id: str, name: str) -> str:
+    """Return the ``STALE_INPUT`` message.
 
     Parameters
     ----------
-    job
-        The job (its disabled tools).
     section_id
         The section's filename.
     name
@@ -74,10 +62,10 @@ def stale_mask(job: Job, section_id: str, name: str) -> str:
     str
         What the refusal says.
     """
-    again = job.spec.tools_on.say(
-        "make_mask", "; make it again with make_mask", ", so it no longer fits the section"
+    return (
+        f"{section_id}'s mask {name!r} was made before the section changed, so it no "
+        "longer fits the section."
     )
-    return f"{section_id}'s mask {name!r} was made before the section changed{again}."
 
 
 def section_weights(job: Job, section: Section, name: str) -> np.ndarray | None:
@@ -94,7 +82,7 @@ def section_weights(job: Job, section: Section, name: str) -> np.ndarray | None:
     if view.stale:
         raise Refused(
             RefusalCode.STALE_INPUT,
-            message=stale_mask(job, section.id, label),
+            message=stale_mask(section.id, label),
         )
     return weights_of(view)
 

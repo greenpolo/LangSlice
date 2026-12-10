@@ -83,8 +83,7 @@ def warp_from_map(
     ``engine.version``, as a FireANTs record holds them; *step* adds fields to
     the step, *provenance* to the record's. *weights* is the weighting the
     engine estimated for itself, a float ``(H, W)`` array on the fit grid in
-    [0, 1] (stored as float16 with the record; ``make_mask`` source ``fit``
-    copies it); None when it estimated none.
+    [0, 1] (stored as float16 with the record); None when it estimated none.
 
     Refused (nothing built): ``NOT_FOUND``; ``PRECONDITION``
     (no position or no usable transform, as a fit refuses); ``BAD_ARGUMENT`` (not

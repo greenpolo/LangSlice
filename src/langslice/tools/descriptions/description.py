@@ -30,7 +30,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import KW_ONLY, dataclass, field
 from enum import Enum, auto
 
-from langslice.job.plugins import LoadedPlugin, of_spec
+from langslice.job.plugins import LoadedPlugin, added
 from langslice.job.settings.spec import JobSpec
 from langslice.job.settings.tools_on import ToolsOn
 
@@ -96,7 +96,7 @@ class DescriptionFacts:
         DescriptionFacts
             The facts the run's tool descriptions are rendered with.
         """
-        plugins = tuple(of_spec(spec))
+        plugins = tuple(added(spec))
         if uncapped is None:
             uncapped = door == CLI_DOOR
         return cls(

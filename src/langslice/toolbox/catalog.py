@@ -23,12 +23,9 @@ agent CLI (``langslice job FOLDER schema``, and the three tools it runs:
 ``status``, ``review-comments``, ``export-maps``), the library's job methods
 and the job folder's reference card.
 
-The in-tree engines' tools (``ToolDef.engine``: DeepSlice, STalign,
-SPOmiAlign, emlddmm) are rows of the tool table whose declaration
-and handler live above this layer; they are bound when a run is built:
 :func:`verbs_for` is the per-spec view (:data:`VERBS`, then one
-:class:`Verb` per engine tool of the run and per tool the job's ``plugins``
-add, ``docs/developers/plugins.md``, whose function is its handler).
+:class:`Verb` per tool the job's ``plugins`` add,
+``docs/developers/plugins.md``, whose function is its handler).
 :data:`VERBS` holds the tools whose operation is here.
 """
 
@@ -37,8 +34,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from langslice.engines._elastix import tool as elastix_tool
-from langslice.engines._fireants import tool as fireants_tool
 from langslice.engines._landmarks import tool as landmark_tool
 from langslice.job.settings.tool_table import (
     TOOLS,
@@ -63,36 +58,26 @@ _FUNCTIONS: dict[str, Callable[..., Any]] = {
     "status": status.stack_status,
     "review_comments": review.review_pictures,
     "mark_damage": damage.mark_damage,
-    "elastix_affine": elastix_tool.elastix_affine,
-    "fireants_syn": fireants_tool.fireants_syn,
     "set_landmarks": landmarks.set_landmarks,
     "landmark_triangulation": landmark_tool.landmark_triangulation,
     "submit": submit.submit,
     "export_maps": exports.export_maps,
 }
 
-_LIMITS: dict[str, dict[str, int]] = {
-    "fireants_syn": {"sections": fireants_tool.MAX_FIREANTS_SYN_SECTIONS},
-}
-
-_OWN = {name for name, tool in TOOLS.items() if not tool.engine}
-if set(_FUNCTIONS) != _OWN:
+if set(_FUNCTIONS) != set(TOOLS):
     raise RuntimeError(
-        f"the registry and the tool table name different tools: {sorted(set(_FUNCTIONS) ^ _OWN)}"
+        "the registry and the tool table name different tools: "
+        f"{sorted(set(_FUNCTIONS) ^ set(TOOLS))}"
     )
 
 VERBS: dict[str, Verb] = {
-    name: Verb(name, _FUNCTIONS[name], tool.kind, tool.group, tool, limits=_LIMITS.get(name, {}))
-    for name, tool in TOOLS.items()
-    if not tool.engine
+    name: Verb(name, _FUNCTIONS[name], tool.kind, tool.group, tool) for name, tool in TOOLS.items()
 }
 
 
 def verbs_for(spec: Any = None) -> dict[str, Verb]:
     """Every verb a job of *spec* can have: :data:`VERBS`, then one verb per
-    tool of the in-tree engines the run has a tool of and of the plugins
-    its ``plugins`` name (each loaded when not yet). Without a spec: every
-    engine's."""
+    tool of the plugins its ``plugins`` name (each loaded when not yet)."""
     from langslice.job import plugins
 
     return {
@@ -111,19 +96,15 @@ def verbs_for(spec: Any = None) -> dict[str, Verb]:
     }
 
 
-def enabled(spec: Any, *, scripting: bool = False, host_reads_files: bool = False) -> list[str]:
+def enabled(spec: Any, *, scripting: bool = False) -> list[str]:
     """The verbs a run of *spec*
     (a :class:`~langslice.job.settings.spec.JobSpec`) has, in :data:`VERBS`
     order: the tools every door builds for it: those
     its tasks give, less the ones its ``disabled`` list names. The scripting
     verbs (``Verb.scripting``) only with *scripting*: the agent
-    CLI's and the library's toolbox, never the agent tools or MCP.
-    *host_reads_files*: the door's host reads files with its own tools (MCP),
-    so the host tools (``Verb.host_tool``) are left out."""
+    CLI's and the library's toolbox, never the agent tools or MCP."""
     return [
         name
         for name, tool in tools_for(spec).items()
-        if tool.is_on(spec)
-        and (scripting or not tool.scripting)
-        and not (host_reads_files and tool.host_tool)
+        if tool.is_on(spec) and (scripting or not tool.scripting)
     ]

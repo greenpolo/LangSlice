@@ -43,6 +43,7 @@ def make_job(images: Path) -> Path:
     ) as job:
         assert job.write([job.section(name).placed_at(mm) for name, mm in POSITIONS.items()]).ok
         assert job.write([job.section(TRACED).adjusted(rotate_deg=2.0)]).ok
+        assert job.write([job.section(TRACED).adjusted(rotate_deg=1.0)]).ok
         return Path(job.folder)
 
 
@@ -95,8 +96,9 @@ def test_a_traced_job_opens_without_its_trace_and_says_so_once(images: Path) -> 
     with langslice.open_job(folder, emit=said.append) as job:
         assert job.status()["status"] == "ok"
         assert "trace_borders" not in job.verbs
-        assert job._opened.job.undo.undo()
-        assert job._opened.job.undo.redo()
+        held = next(entry for entry in job.section(TRACED).history if entry.held)
+        assert job.section(TRACED).undo().written == [TRACED]
+        assert job.write([held]).written == [TRACED]
     dropped = [line for line in said if "trace_borders" in line]
     assert len(dropped) == 1
     assert TRACED in dropped[0]
@@ -111,7 +113,7 @@ def test_a_traced_job_opens_without_its_trace_and_says_so_once(images: Path) -> 
     assert held["format_version"] == JOB_FORMAT_VERSION
     assert "image_model" not in held
     assert held["spec"]["nonlinear"] == before["spec"]["nonlinear"]
-    assert held["spec"]["enabled"] == before["spec"].get("enabled", [])
+    assert "enabled" not in held["spec"]
     events = (folder / "logs" / "events.jsonl").read_text(encoding="utf-8").splitlines()
     migrated = [json.loads(line) for line in events if '"migrated"' in line]
     assert [event["migrations"] for event in migrated] == [
@@ -130,7 +132,7 @@ def test_an_untraced_job_opens_silently(images: Path) -> None:
     said: list[str] = []
     with langslice.open_job(folder, emit=said.append) as job:
         assert job.status()["status"] == "ok"
-        assert job._opened.job.undo.undo()
+        assert job.section(TRACED).undo().written
     assert not [line for line in said if "trace" in line or "image" in line.lower()]
     after = read(folder / "state.json")
     assert after["format_version"] == STATE_FORMAT_VERSION

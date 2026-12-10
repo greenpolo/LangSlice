@@ -39,13 +39,11 @@ from string import Template
 from typing import Any
 
 from langslice.core.plugins import ToolSpec
-from langslice.job import plugins
 from langslice.job.settings.tool_table import TOOLS
 from langslice.job.settings.tools_on import ToolsOn
 from langslice.tools.descriptions import (
     bookkeeping,
     changing,
-    fitting,
     landmarks,
     looking,
 )
@@ -67,13 +65,10 @@ from langslice.tools.descriptions.description import (
 _FAMILIES: dict[str, ToolDescription] = {
     **looking.DESCRIPTIONS,
     **changing.DESCRIPTIONS,
-    **fitting.DESCRIPTIONS,
     **landmarks.DESCRIPTIONS,
     **bookkeeping.DESCRIPTIONS,
 }
-DESCRIPTIONS: dict[str, ToolDescription] = {
-    name: _FAMILIES[name] for name, tool in TOOLS.items() if not tool.engine
-}
+DESCRIPTIONS: dict[str, ToolDescription] = {name: _FAMILIES[name] for name in TOOLS}
 
 FULL = DescriptionFacts()
 
@@ -407,8 +402,6 @@ def plugin_tool(name: str, facts: DescriptionFacts) -> ToolSpec:
         for tool in plugin.tools:
             if tool.name == name:
                 return tool
-    if name in TOOLS and TOOLS[name].engine:
-        return plugins.tool_specs(None)[name][1]
     raise KeyError(name)
 
 

@@ -1,87 +1,32 @@
-"""The in-plane transform: its stored record, its write, interactive_transform.
+"""The in-plane transform: its stored record and its write.
 
 Every stored transform has one shape (``Section.transform``): ``kind``
 (``interactive``, ``elastix``, or the host's), ``params`` (the six normalized
 numbers on the section's working frame, the exact map,
 :mod:`langslice.core.geometry.affine`), ``physical`` (the same map as the knobs
 about a pivot in canvas fractions), the ``calibration`` it was drawn with, and
-``mirrored``. :func:`transform_record` builds it from knobs (an Elastix fit's
-is ``engines._elastix.tool.fit_transform``); :func:`set_transforms` writes any
-number of them as one undo step. :func:`interactive_transform` sets
-orientations and knobs; the tool's function (``interactive_transform_tool``)
-adds its rows and the picture of each section written.
+``mirrored``. :func:`transform_record` builds it from knobs; :func:`set_transforms` writes any
+number of them as one undo step (what ``job.write`` makes of a script's
+transform proposals).
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, cast
+from collections.abc import Mapping
+from typing import TYPE_CHECKING
 
 import numpy as np
 
-from langslice.core.fits.affine import physical_decomposition
-from langslice.core.geometry.affine import normalized_physical_affine
-from langslice.core.jsonable import JsonObject
 from langslice.core.refusal import RefusalCode, Refused
-from langslice.core.stack.affine import Calibration, PhysicalAffine, StoredAffine
-from langslice.core.stack.json_reads import flag_at
+from langslice.core.stack.affine import PhysicalAffine, StoredAffine
 from langslice.tools.refusal import (
     check_frozen,
     unknown_sections,
 )
 
 if TYPE_CHECKING:
-    from langslice.core.pictures.placement import Staged
     from langslice.core.stack.section import Section
     from langslice.job.job import Job
-
-
-def transform_record(
-    *,
-    size: tuple[int, int],
-    um_per_px: float,
-    calibration: Mapping[str, Any],
-    pivot: tuple[float, float] | None,
-    pivot_frac: Sequence[float],
-    knobs: Mapping[str, float],
-) -> StoredAffine:
-    """The stored record of a transform given as knobs (``interactive_transform``).
-
-    *size* and *um_per_px* are the section's working frame and its calibration;
-    *pivot* is the rotation/scale centre on that frame (None: its centre) and
-    *pivot_frac* the same point as canvas fractions, which the record keeps
-    beside the knobs. *knobs* are ``rotation_deg``, ``scale_x``, ``scale_y``,
-    ``translate_x_mm``, ``translate_y_mm`` and ``shear``
-    (:func:`langslice.core.geometry.affine.decompose_affine`'s; may be left
-    out: none); the record's ``physical`` lists all six, so a tweak that copies
-    a fit's knobs, shear included, keeps the fit's map.
-    """
-    knobs = {**knobs, "shear": knobs.get("shear", 0.0)}
-    six = normalized_physical_affine(size=size, um_per_px=um_per_px, pivot=pivot, **knobs)
-    pivot_at = (pivot_frac[0], pivot_frac[1])
-    physical = PhysicalAffine(**knobs, pivot=pivot_at)
-    scale = Calibration.from_json(cast("JsonObject", calibration))
-    decomposed = cast("JsonObject", physical_decomposition(six, size))
-    mirrored = flag_at(decomposed, "mirrored")
-    return StoredAffine(
-        kind="interactive",
-        params=tuple(six),
-        physical=physical,
-        calibration=scale,
-        mirrored=mirrored,
-        note="",
-    )
-
-
-def same_transform(held: StoredAffine | None, new: StoredAffine) -> bool:
-    """Whether *new* is the transform already held, its note aside.
-
-    The same numbers again are a look, not a write: no undo step for it.
-    """
-    return held is not None and held.model_copy(update={"note": ""}) == new.model_copy(
-        update={"note": ""}
-    )
 
 
 def physical_knobs(transform: StoredAffine | None) -> PhysicalAffine:
@@ -180,48 +125,3 @@ def set_transforms(job: Job, transforms: Mapping[str, StoredAffine]) -> list[str
             record.transform = transforms[record.id]
         job.commit(before)
         return [record.id for record in records]
-
-
-@dataclass(frozen=True)
-class Adjustment:
-    """One ``interactive_transform`` entry: what it set, or why not."""
-
-    refusal: Refused | None = None
-    staged: Staged | None = None
-    previous: StoredAffine | None = None
-    transform: StoredAffine | None = None
-    written: bool = False
-    id: str = ""
-    orientation: dict[str, Any] | None = None
-    kept: dict[str, float] | None = None
-
-    @property
-    def message(self) -> str:
-        """The reply's line when the orientation changed under a stored transform."""
-        if not self.kept:
-            return ""
-        return (
-            "The orientation changed. The knob values were kept as they were; the "
-            "transform was rebuilt on the new orientation, so the picture moved."
-        )
-
-
-@dataclass(frozen=True)
-class Adjusted:
-    """What :func:`interactive_transform` did: one :class:`Adjustment` per
-    entry, in order, and the sections written."""
-
-    entries: list[Adjustment] = field(default_factory=list)
-    written: list[str] = field(default_factory=list)
-
-
-_ENTRY = "Each entry is an object: the section's id and what to change."
-_ROTATIONS = "rotate_quarter is 0, 90, 180 or 270."
-KNOB_DEFAULTS: dict[str, float] = {
-    "rotation_deg": 0.0,
-    "scale_x": 1.0,
-    "scale_y": 1.0,
-    "translate_x_mm": 0.0,
-    "translate_y_mm": 0.0,
-    "shear": 0.0,
-}

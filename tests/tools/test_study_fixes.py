@@ -15,7 +15,7 @@ from langslice import engines
 from langslice.core.refusal import Refused
 from langslice.plugin_api import SectionMask, map_folds
 from langslice.runtime.gpu import gpu_turn, on_gpu
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 SECTION = "s0.png"
 
@@ -73,7 +73,7 @@ def test_tissue_seen_background_and_unobserved_split_the_section() -> None:
 
 def test_a_script_fits_a_warped_section_from_its_linear_placement() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        fit_affine(job, [SECTION])
         assert job.write(list(engines.stalign(job.section(SECTION), iterations=10))).ok
         assert job.section(SECTION).deformation is not None
         made = engines.elastix(job.section(SECTION))
@@ -82,7 +82,7 @@ def test_a_script_fits_a_warped_section_from_its_linear_placement() -> None:
 
 def test_a_point_read_off_a_picture_lands_on_the_section() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        fit_affine(job, [SECTION])
         section = job.section(SECTION)
         saved = job.pictures.show(section.overlay())[0]
         gridded = saved.gridded(50)

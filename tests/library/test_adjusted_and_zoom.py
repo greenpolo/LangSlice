@@ -1,5 +1,5 @@
-"""The scripting forms of ``interactive_transform`` and ``zoom``: a section's
-transform moved by knobs as a proposal, and a box of a picture drawn again."""
+"""A section's transform moved by knobs as a proposal, and a box of a
+picture drawn again (``zoom``)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ SECTION = "s0.png"
 KNOBS = {"rotation_deg": 4.0, "translate_x_mm": 0.3, "translate_y_mm": -0.2, "scale_x": 1.05}
 
 
-def test_knobs_from_the_identity_are_the_transform_the_tool_writes() -> None:
+def test_knobs_from_the_identity_are_the_transform_written() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         proposed = section.adjusted(
@@ -22,7 +22,7 @@ def test_knobs_from_the_identity_are_the_transform_the_tool_writes() -> None:
             scale=(KNOBS["scale_x"], 1.0),
             start="identity",
         )
-        job.interactive_transform(sections=[{"id": SECTION, **KNOBS}], view=False)
+        assert job.write([proposed]).written == [SECTION]
         written = job.section(SECTION).affine
         assert written is not None and written.params is not None
         assert proposed.transform is not None and proposed.transform.params is not None

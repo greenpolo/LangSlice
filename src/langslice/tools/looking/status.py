@@ -104,11 +104,6 @@ def raw_channels(run: Run) -> list[str] | dict[str, list[str]]:
     return list(next(iter(distinct))) if len(distinct) == 1 else named
 
 
-DEFORMABLE_FITS = tuple(
-    name for name, tool in TOOLS.items() if tool.group == "Nonlinear" and tool.long
-)
-
-
 def can_change(run: Run) -> list[str]:
     """What this run lets the agent change, in words (``status``)."""
     spec = run.spec
@@ -123,22 +118,22 @@ def can_change(run: Run) -> list[str]:
     if positions_on(spec) and "angles" not in frozen:
         out.append("cutting angles")
     if spec.has("transform"):
-        by_hand: list[str] = []
         if "orientation" not in frozen:
-            by_hand.append("orientation and mirroring")
+            out.append("orientation and mirroring")
         if "affine" not in frozen:
-            by_hand.append("in-plane transforms")
-        if by_hand:
-            out.append(" and ".join(by_hand) + " by hand")
-        if has("elastix_affine"):
-            out.append("in-plane transforms by elastix_affine")
+            out.append("in-plane transforms")
     if has("mark_damage"):
         out.append("damaged regions")
     if spec.has("nonlinear"):
-        fits = [name for name in DEFORMABLE_FITS if has(name)]
-        if has("set_landmarks") and has("landmark_triangulation"):
-            fits.append("landmark pairs by set_landmarks, applied by landmark_triangulation")
-        out.append("deformations" + (f" ({', '.join(fits)})" if fits else ""))
+        landmarks = has("set_landmarks") and has("landmark_triangulation")
+        out.append(
+            "deformations"
+            + (
+                " (landmark pairs by set_landmarks, applied by landmark_triangulation)"
+                if landmarks
+                else ""
+            )
+        )
     if has("make_image"):
         out.append("the section images the pictures and fits read (make_image)")
     added = [

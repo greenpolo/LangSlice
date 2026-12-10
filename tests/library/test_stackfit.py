@@ -9,7 +9,7 @@ import pytest
 import torch
 
 from langslice.engines import stackfit
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 
 @pytest.mark.parametrize(
@@ -30,7 +30,7 @@ def test_the_torch_plane_is_the_jobs_plane(position: float, pitch: float, yaw: f
 
 def test_the_placement_starts_where_the_job_holds_the_sections() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=list(POSITIONS))["status"] == "ok"
+        fit_affine(job, list(POSITIONS))
         sections = job.sections
         model = stackfit.StackPlacement(sections)
         assert np.allclose(model.positions_mm.detach().numpy(), list(POSITIONS.values()), atol=1e-6)
@@ -43,7 +43,7 @@ def test_the_placement_starts_where_the_job_holds_the_sections() -> None:
 
 def test_gradients_reach_every_part_of_the_placement() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=list(POSITIONS))["status"] == "ok"
+        fit_affine(job, list(POSITIONS))
         sampler = job.atlas.sampler(device="cpu")
         model = stackfit.StackPlacement(job.sections)
         model.angles_deg.data += 1.0
@@ -70,7 +70,7 @@ def test_the_sampler_reads_what_the_plane_samples() -> None:
 
 def test_a_written_fit_puts_the_sections_where_the_model_has_them() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=list(POSITIONS))["status"] == "ok"
+        fit_affine(job, list(POSITIONS))
         model = stackfit.StackPlacement(job.sections)
         with torch.no_grad():
             model.offset_mm += torch.tensor([0.01, -0.02, 0.0])
@@ -89,7 +89,7 @@ def test_a_written_fit_puts_the_sections_where_the_model_has_them() -> None:
 
 def test_a_fit_from_the_pieces_brings_a_moved_section_back() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=list(POSITIONS))["status"] == "ok"
+        fit_affine(job, list(POSITIONS))
         sections = job.sections
         sampler = job.atlas.sampler(device="cpu", images=("template",))
         images = stackfit.StackImages.read(sections, um_per_px=50.0)
@@ -127,7 +127,7 @@ def test_folds_cost_nothing_for_a_smooth_map_and_most_where_it_folds() -> None:
 
 def test_a_warp_field_starts_flat_and_its_proposal_is_the_map_it_bends() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=list(POSITIONS))["status"] == "ok"
+        fit_affine(job, list(POSITIONS))
         sections = job.sections
         images = stackfit.StackImages.read(sections, um_per_px=50.0)
         model = stackfit.StackPlacement(sections)

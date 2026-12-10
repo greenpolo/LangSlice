@@ -27,7 +27,7 @@ from langslice.tools.descriptions.render import declaration
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
 
 FIRST = next(iter(POSITIONS))
-ALWAYS_DRAW = {"look", "zoom", "grep_atlas_view", "mark_damage", "landmark_triangulation"}
+ALWAYS_DRAW = {"look", "zoom", "mark_damage", "landmark_triangulation"}
 OPENING_STRIP = {"show_stack"}
 ASKED = 300
 
@@ -54,7 +54,7 @@ def test_every_tool_that_draws_takes_the_one_size_where_the_job_offers_it() -> N
     sized = DescriptionFacts.from_spec(spec, auto=True, door="mcp")
     fixed = DescriptionFacts.from_spec(spec, auto=False, door="mcp")
     drawing = [name for name in enabled(spec, scripting=False) if draws(name, sized)]
-    assert len(drawing) > len(ALWAYS_DRAW)
+    assert set(drawing) >= ALWAYS_DRAW
     for name in drawing:
         offered = declaration(name, sized)
         parameter = offered.signature.parameters.get(PICTURE_SIZE_NAME)
@@ -78,7 +78,6 @@ def test_the_size_a_call_asks_for_is_held_only_while_the_call_draws() -> None:
 
 
 def test_tools_whose_bodies_never_name_the_size_draw_at_it(images: Path) -> None:
-    moved = {"sections": [{"id": FIRST, "rotation_deg": 2.0}]}
     with langslice.create_job(
         images,
         pixel_size_um=PIXEL_SIZE_UM,
@@ -86,14 +85,14 @@ def test_tools_whose_bodies_never_name_the_size_draw_at_it(images: Path) -> None
         tasks=["position", "transform", "nonlinear"],
         image_resolution="auto",
     ) as job:
-        placed = [{"id": name, "position_mm": at} for name, at in POSITIONS.items()]
-        assert job.position_sections(sections=placed, view=False)["status"] == "ok"
-        default = widths(job.interactive_transform(**moved))
-        asked = widths(job.interactive_transform(**moved, resolution=ASKED))
-        fitted = widths(job.elastix_affine(sections=[FIRST], resolution=ASKED))
+        placed = [job.section(name).placed_at(at) for name, at in POSITIONS.items()]
+        assert job.write(placed).ok
+        default = widths(job.look(mode="overlay", sections=[FIRST]))
+        asked = widths(job.look(mode="overlay", sections=[FIRST], resolution=ASKED))
+        marked = widths(job.mark_damage(section=FIRST, regions=["root"], resolution=ASKED))
         picture = job.look(mode="overlay", sections=[FIRST])["pictures"][0]["id"]
         zoomed = widths(job.zoom(box=[10, 10, 120, 120], picture=picture, resolution=ASKED))
     assert asked == {ASKED}
-    assert fitted == {ASKED}
+    assert all(2 * ASKED <= width <= 2 * ASKED + ASKED // 10 for width in marked), marked
     assert zoomed == {ASKED}
     assert default and default != {ASKED}

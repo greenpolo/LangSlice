@@ -1,9 +1,9 @@
-"""Call STalign 2.0 in LangSlice's worker processes, for the plugin (``plugin.py``).
+"""Call STalign 2.0 in LangSlice's worker processes, for ``langslice.engines.stalign``.
 
 STalign 2.0.0 (JEFworks-Lab main 8a84bf1f, GPL-3.0) is vendored as
 ``langslice._vendor.stalign`` (its pure-torch engine; the optional C++ engine
-is not included) and imported when a tool runs, never when the plugin
-loads. The plugin prepares every image and frame; this module only calls
+is not included) and imported when a call runs, never when the package
+loads. The call prepares every image and frame; this module only calls
 STalign and samples its result.
 
 Two calls, each a frozen request and a frozen result:
@@ -44,7 +44,6 @@ from typing import TYPE_CHECKING, Literal, Protocol, TypeVar, cast, overload
 
 import numpy as np
 
-from langslice.engines._shared.atlas_average import averaged_image
 from langslice.engines._shared.devices import CPU, on_gpu, resolve_device
 from langslice.engines._shared.sorting import Sorting
 from langslice.plugin_api import gpu_turn
@@ -249,93 +248,6 @@ class LddmmResult:
 
 
 @dataclass(frozen=True)
-class PlaneSettings:
-    """Hold STalign's keyword arguments for the plane search.
-
-    Parameters
-    ----------
-    time_steps
-        The time steps the velocity is integrated over (``nt``).
-    sigma_match, sigma_background, sigma_artifact
-        The three classes' spreads.
-    mu_artifact, mu_background
-        The artifact and background classes' brightnesses.
-    """
-
-    time_steps: int = 4
-    sigma_match: float = 2.0
-    sigma_background: float = 2.0
-    sigma_artifact: float = 2.0
-    mu_artifact: float = 3.0
-    mu_background: float = 0.0
-
-
-@dataclass(frozen=True)
-class PlaneRequest:
-    """Hold one plane search.
-
-    Parameters
-    ----------
-    atlas
-        The BrainGlobe atlas name.
-    atlas_image
-        The atlas image searched with (``template``, one of its additional
-        references or the borrowed Nissl).
-    target
-        The section images, ``(channels, H, W)``.
-    target_rows_um, target_cols_um
-        Its pixel centres, um.
-    start
-        The start affine (4 x 4), atlas um to target um, target = (0, row
-        um, col um).
-    settings
-        STalign's keyword arguments.
-    machine
-        The threads the search may use (it runs on the CPU).
-    """
-
-    atlas: str
-    atlas_image: str
-    target: np.ndarray
-    target_rows_um: np.ndarray
-    target_cols_um: np.ndarray
-    start: np.ndarray
-    settings: PlaneSettings
-    machine: Machine
-
-
-@dataclass(frozen=True)
-class PlaneResult:
-    """Hold what a plane search gives back.
-
-    Parameters
-    ----------
-    affine
-        The fitted affine (4 x 4), atlas um to target um.
-    starts
-        Every start's tilts (degrees) and shift (um).
-    best
-        The winning start's index; None without one.
-    prefit
-        STalign's whole pre-fit record, less the affine (plain values).
-    chosen
-        The settings STalign chose (plain values).
-    device
-        The device and precision the search ran at.
-    seconds
-        How long the call took.
-    """
-
-    affine: np.ndarray
-    starts: list[list[float]]
-    best: int | None
-    prefit: Mapping[str, object]
-    chosen: Mapping[str, object]
-    device: str
-    seconds: float
-
-
-@dataclass(frozen=True)
 class _Precision:
     """Hold the device a call runs on and the precision of its tensors."""
 
@@ -376,22 +288,6 @@ def run_lddmm(request: LddmmRequest) -> LddmmResult:
         :func:`fit_lddmm`'s result.
     """
     return _in_worker(fit_lddmm, request, request.machine.threads)
-
-
-def run_plane_search(request: PlaneRequest) -> PlaneResult:
-    """Run STalign's plane search in a worker (:func:`_in_worker`): :func:`search_plane`.
-
-    Parameters
-    ----------
-    request
-        The atlas image, the section image, the start and the settings.
-
-    Returns
-    -------
-    PlaneResult
-        :func:`search_plane`'s result.
-    """
-    return _in_worker(search_plane, request, request.machine.threads)
 
 
 def _in_worker(task: Callable[[_Q], _R], request: _Q, threads: int) -> _R:
@@ -474,59 +370,6 @@ def fit_lddmm(request: LddmmRequest) -> LddmmResult:
         device=precision.named(),
         seconds=time.monotonic() - started,
         gpu_wait_s=turn.waited_s,
-    )
-
-
-def search_plane(request: PlaneRequest) -> PlaneResult:
-    """Run STalign's 3-D plane search and its refinement, no warp.
-
-    Parameters
-    ----------
-    request
-        The atlas image, the section image, the start and the settings.
-
-    Returns
-    -------
-    PlaneResult
-        The fitted affine, the search's starts and its record.
-    """
-    precision = _Precision.on_cpu()
-    started = time.monotonic()
-    stalign = _stalign()
-    atlas = averaged_image(request.atlas, request.atlas_image)
-    image = atlas.image[None] / np.mean(np.abs(atlas.image))
-    image = np.concatenate((image, (image - image.mean()) ** 2))
-    settings = request.settings
-    fit = stalign.LDDMM_3D_to_slice(
-        atlas.axes,
-        image,
-        [request.target_rows_um, request.target_cols_um],
-        request.target,
-        A=request.start,
-        niter=0,
-        prefit=True,
-        draw=False,
-        device=precision.device,
-        dtype=precision.dtype,
-        num_threads=request.machine.threads,
-        nt=settings.time_steps,
-        sigmaM=settings.sigma_match,
-        sigmaB=settings.sigma_background,
-        sigmaA=settings.sigma_artifact,
-        muA=settings.mu_artifact,
-        muB=settings.mu_background,
-    )
-    prefit = _plain_tree(fit["prefit"])
-    starts = cast("list[list[float]]", prefit.get("starts") or [])
-    best = cast("int | None", prefit.get("best"))
-    return PlaneResult(
-        affine=_plain(fit["A"]),
-        starts=starts,
-        best=None if best is None else int(best),
-        prefit={key: value for key, value in prefit.items() if key != "A"},
-        chosen=_plain_tree(fit["settings"]),
-        device=precision.named(),
-        seconds=time.monotonic() - started,
     )
 
 

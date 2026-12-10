@@ -13,6 +13,7 @@ import pytest
 from PIL import Image
 
 import langslice
+from langslice.core.refusal import Refused
 from langslice.core.sections.cells import (
     cell_channels,
     density_plane,
@@ -21,8 +22,9 @@ from langslice.core.sections.cells import (
     match_files,
     section_cells,
 )
+from langslice.engines import emlddmm, stalign
 from langslice.handle.job import opened_behind
-from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
+from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS, fit_affine
 
 CELLS_PER_SECTION = 60
 
@@ -206,44 +208,34 @@ def test_make_image_draws_cell_maps_as_a_named_image(images: Path) -> None:
 
 def test_stalign_fits_a_cell_image_as_a_further_channel(images: Path) -> None:
     with open_with_cells(images, tasks=["transform", "nonlinear"]) as job:
-        fitted = job.elastix_affine(sections=["s1.png"])
-        assert fitted["status"] == "ok", fitted
+        fit_affine(job, ["s1.png"])
         made_from_cells(job)
-        started = job.stalign_lddmm(
-            sections=["s1.png"], extra_images=["density"], iterations=20, view=False
-        )
-        assert started["status"] == "ok", started
-        row = started["result"]["rows"][0] if "result" in started else started["rows"][0]
-        assert [held["name"] for held in row["inputs"]["extra_images"]] == ["density"]
-        landed = job.wait()
-        assert landed["status"] == "ok", landed
+        proposed = stalign([job.section("s1.png")], extra_images=["density"], iterations=20)
+        assert not proposed.failed, proposed.failed
+        written = job.write(proposed)
+        assert written.ok, written
         section = opened_behind(job).job.state.by_id("s1.png")
         assert section is not None
         assert fitting_channels(
             section, opened_behind(job).job.workspace.settings.cell_channels
         ) == ["nuclei"]
-        refused = job.stalign_lddmm(
-            sections=["s1.png"], section_image="density", extra_images=["density"]
-        )
-        assert refused["status"] == "error", refused
+        with pytest.raises(Refused):
+            stalign([job.section("s1.png")], section_image="density", extra_images=["density"])
 
 
 def test_emlddmm_fits_a_cell_image_as_a_further_channel(images: Path) -> None:
     with open_with_cells(images, tasks=["transform", "nonlinear"]) as job:
-        fitted = job.elastix_affine(sections=list(POSITIONS))
-        assert fitted["status"] == "ok", fitted
+        fit_affine(job, list(POSITIONS))
         made_from_cells(job)
-        started = job.emlddmm_stack(
-            sections=list(POSITIONS),
-            slot_um=50.0,
+        proposed = emlddmm(
+            [job.section(name) for name in POSITIONS],
+            50.0,
             extra_images=["density"],
-            fit="transform",
             iterations=4,
-            view=False,
         )
-        assert started["status"] == "ok", started
-        landed = job.wait()
-        assert landed["status"] == "ok", landed
+        assert not proposed.failed, proposed.failed
+        written = job.write(proposed)
+        assert written.ok, written
         channels = opened_behind(job).job.workspace.settings.cell_channels
         for name in POSITIONS:
             section = opened_behind(job).job.state.by_id(name)
@@ -256,9 +248,8 @@ def test_export_traces_a_fit_image_back_to_its_cell_channels(images: Path) -> No
         made_from_cells(job)
         mixed = job.make_image(name="mixed", weights={"density": 1, "gray": 1}, view=False)
         assert mixed["status"] == "ok", mixed
-        assert job.elastix_affine(sections=["s0.png"])["status"] == "ok"
-        fitted = job.elastix_affine(sections=["s1.png"], section_image="mixed")
-        assert fitted["status"] == "ok", fitted
+        fit_affine(job, ["s0.png"])
+        fit_affine(job, ["s1.png"], section_image="mixed")
         exported = job.export_maps(sections=["s0.png", "s1.png"])
         assert exported["status"] == "ok", exported
         folder = Path(job.folder)

@@ -1,9 +1,9 @@
 """Where sections sit: positions along the slicing axis, the cutting angles,
 and the stack's order, which follows the positions.
 
-:func:`position_sections` is the write (one undo step); the tool's function
-(``position_sections_tool``) adds its rows and the positioning picture of what
-it wrote.
+:func:`position_sections` is the write (one undo step) a script's
+``job.write`` makes of its position proposals and cutting angles;
+:func:`checked_request` holds its checks.
 """
 
 from __future__ import annotations
@@ -146,12 +146,8 @@ def checked_request(
             message=(
                 f"cutting_angles tilt the plane of all {len(job.state.slices)} sections, not "
                 f"only the {len(pairs)} named here: write them in a call of their own, or with "
-                "every section's position."
-                + job.spec.tools_on.say(
-                    "grep_atlas_view",
-                    " To try a tilt on one section, draw the atlas at those angles with "
-                    "grep_atlas_view, which writes nothing.",
-                )
+                "every section's position. To try a tilt on one section, draw the atlas at "
+                "those angles (`look` or `atlas.planes`), which writes nothing."
             ),
         )
     if pairs:

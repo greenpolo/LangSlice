@@ -25,9 +25,6 @@ from langslice.tools.descriptions.description import (
 LookMode = Literal["section", "atlas", "overlay", "positioning"]
 Warp = Literal["applied", "none"]
 
-CELL_FITS = ("stalign_lddmm", "emlddmm_stack", "spomialign")
-CHANNEL_FITS = ("stalign_lddmm", "emlddmm_stack")
-
 
 def _look_numbers(on: ToolsOn) -> str:
     users = on.listed(
@@ -194,20 +191,13 @@ ZOOM = ToolDescription(
 )
 
 
-def cell_fit_words(on: ToolsOn) -> str:
-    """How the fits take an image made from cells, for the tools the run has."""
-    whole = on.listed([(name, name) for name in CELL_FITS], last="or")
-    beside = on.listed([(name, name) for name in CHANNEL_FITS], last="or")
-    if not whole:
-        return ""
-    words = f" A fit reads it by name: section_image of {whole}"
-    if beside:
-        words += (
-            f", or one of extra_images of {beside}, beside a stain. One call per channel "
-            "keeps channels apart, each its own extra_images entry; one call with several "
-            "weighted channels makes one blended image"
-        )
-    return words + "."
+CELL_FIT_WORDS = (
+    " An engine reads it by name: section_image of `langslice.engines.stalign`, "
+    "`emlddmm` or `spomialign`, or one of extra_images of `stalign` or `emlddmm`, beside "
+    "a stain. One image per channel keeps channels apart, each its own extra_images "
+    "entry; one image of several weighted channels is one blended image."
+)
+"""How the engines take an image made from cells."""
 
 
 MAKE_IMAGE = ToolDescription(

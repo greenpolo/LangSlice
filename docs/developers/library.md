@@ -38,8 +38,8 @@ for batch calls, the individual section results. Pictures are saved before
 the method returns. `look(resolution=N)` is bounded by source pixels, with
 no model-viewer cap.
 
-Each write checkpoints the job and is undoable with `undo()` and `redo()`,
-one history for the whole job. A section's own history is
+Each write checkpoints the job and is one step of the job's `undo.json`.
+A section's own history is
 `job.section(name).history`: the registrations written to it, oldest first
 (`Registration`: `number`, `by`, `at`, `transform`, `deformation`, `held`,
 `not_here`, `pictures`). `job.write([entry])` puts one back (orientation,
@@ -55,8 +55,8 @@ The handle reloads other processes' saved changes before each call; a read
 never waits for another process's write lock.
 Registration requirements still apply. See [tools](../reference/tools.md).
 
-`stalign_lddmm`, `emlddmm_stack` and a plugin tool that calls
-`start_work` start background work and answer at once. Subsequent replies deliver its completion notice; `job.wait(timeout=None)`
+A plugin tool that calls
+`start_work` starts background work and answer at once. Subsequent replies deliver its completion notice; `job.wait(timeout=None)`
 waits for it and returns what the agent CLI's call returns: `background` (each finished
 work's notice), `work` (id, kind, sections, status), `running`, and the work's pictures on
 `reply.pictures`; leaving the `with` block or calling `close()` waits for
@@ -93,9 +93,8 @@ untouched.
 | `pixel_size_um` | Source pixel size in µm: one number for every file, or `{filename: um}` (a file it does not name uses its metadata); otherwise file metadata, else uncalibrated (image width mapped onto the atlas plane's width) |
 | `inputs` | Other `JobSpec.inputs`, including `order`, `damaged`, `damaged_regions`, `channel_names` |
 | `frozen` | What the agent may not change, per section: `{filename: ["orientation", "affine"], "*": ["angles"]}`; properties `position`, `angles`, `orientation`, `affine`, `deformation`, `damage`; see [freezing](../reference/settings.md#frozen) |
-| `disabled` | Tool names the job does without, for example `["zoom", "note"]`; see [switching tools off](../reference/tools.md#switching-tools-off) |
-| `enabled` | The tools that start off and this job gets: `deepslice_place` ([settings](../reference/settings.md#enabled)) |
-| `plugins`, `plugin_config` | [Tool plugins](plugins.md) to add to the job's toolbox (LangSlice's own engines are in every job; `plugin_config` holds their options too): `module:factory` references, factory functions defined at module level, or `ToolSpec` objects; options for a factory by reference. Loading runs their code. The references are saved with the job, so reopening it loads the same plugins |
+| `disabled` | Tool names the job does without, for example `["zoom", "review_comments"]`; see [switching tools off](../reference/tools.md#switching-tools-off) |
+| `plugins`, `plugin_config` | [Tool plugins](plugins.md) to add to the job's toolbox (LangSlice's own engines are no plugins: a script calls them as `langslice.engines.*`): `module:factory` references, factory functions defined at module level, or `ToolSpec` objects; options for a factory by reference. Loading runs their code. The references are saved with the job, so reopening it loads the same plugins |
 
 The defaults are those of every door. `tasks` None turns every task on
 except `position` when `positions` names every section and `transform` when
@@ -147,7 +146,7 @@ for: ask `job.section(name)` again after a write. For a script:
   step `method` and record engine, and the record's provenance `script`
   (`call`, `note`, `meta`, and `argv0`, the path of the running script); each
   write that lands is a `script_write` line in `logs/events.jsonl`;
-- each outermost write is one undo step; `with job.writing():` makes several
+- each outermost write is one step; `with job.writing():` makes several
   one step;
 - each read first picks up what another writer saved (a running agent, a CLI
   call), so a frame and a proposal's digest are taken from the job as it stands;
@@ -212,8 +211,7 @@ print(job.pictures.show(sheet)[0].path)
 The written result is `job.look(...)`.
 
 `section.adjusted(shift_mm=(x, y), rotate_deg=0, scale=1 | (sx, sy), shear=0,
-start="current")` moves the section's in-plane transform by the knobs
-`interactive_transform` takes, in plain units (millimetres of tissue, degrees
+start="current")` moves the section's in-plane transform by knobs in plain units (millimetres of tissue, degrees
 counter-clockwise on screen, scale factors, the slant `decompose_affine`
 reads), about the section's centre, and returns a proposal not written.
 `start` is what the knobs move: `"current"` (the written transform, the
@@ -563,11 +561,10 @@ for 47 mouse sections at 50 um.
 section_image="preprocessed", atlas_image="nissl", mask="none",
 atlas_mask=None, edges=True, marked=True)` and
 `langslice.engines.fireants(sections, ..., smoothness_um=80,
-metric="mutual_information", detail="standard", start="linear")` take the
-settings of the tools `elastix_affine` and `fireants_syn`, by their names and
-with their defaults (`restrict_to` fits those regions' neighbourhood only;
+metric="mutual_information", detail="standard", start="linear")` take the fits'
+settings (`restrict_to` fits those regions' neighbourhood only;
 `exclude` adds regions to leave out). `mask` is `"none"`, the NAME of a mask
-of the section that `make_mask` made (`job.section(id).mask(name)` reads one:
+of the section an earlier job made (`job.section(id).mask(name)` reads one:
 `NOT_FOUND`, `STALE_INPUT`), or a `SectionMask`; `atlas_mask` is an
 `AtlasMask` (see Masks above); a plain array is refused (`BAD_ARGUMENT`: make
 it a `SectionMask` with `SectionMask.from_array`). `marked=False` keeps the
@@ -598,10 +595,10 @@ adds further section images on the same grid, gray, under `frame.channels`,
 with what names each under `frame.channel_refs`; `atlas=("nissl",)` asks for
 the atlas's Nissl plane.
 `section.deformation_from(..., weights=)` stores an engine's own sorting (float
-`(H, W)` on the fit grid) with the record, where `make_mask(source="fit")` finds it;
+`(H, W)` on the fit grid) with the record;
 `start="current"` marks a map made on top of the held deformation (read
 through `frame.applied_map`), so the written step keeps the section's chain;
-`settings=` (the call's, by the tool's names), `engine_settings=` and
+`settings=` (the call's), `engine_settings=` and
 `engine_version=` are kept as a native fit keeps its own
 ([plugins](plugins.md#toolcontext)).
 

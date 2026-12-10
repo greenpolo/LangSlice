@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 from typing import Any
@@ -68,3 +68,14 @@ def synthetic_atlas(_name: str) -> SyntheticAtlas:
     """The synthetic atlas for any atlas name: the loader a kernel's child process
     imports by reference (``tests.synthetic_job:synthetic_atlas``)."""
     return SyntheticAtlas()
+
+
+def fit_affine(job: Any, names: Iterable[str], **options: Any) -> Any:
+    """Fit the Elastix affine to the sections *names* and write every fit, as
+    a script does (``langslice.engines.elastix``, then ``job.write``); every
+    row must have been written."""
+    from langslice.engines import elastix
+
+    written = job.write(elastix([job.section(name) for name in names], **options))
+    assert written.ok and all(row["status"] == "ok" for row in written.rows), written
+    return written

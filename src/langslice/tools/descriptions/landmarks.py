@@ -16,8 +16,6 @@ from langslice.tools.descriptions.description import (
     ToolDescription,
 )
 
-LANDMARK_MOVE_UM = 400.0
-
 
 def _landmarks_body(on: ToolsOn) -> str:
     grid = on.say(

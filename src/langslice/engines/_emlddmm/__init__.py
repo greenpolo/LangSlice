@@ -1,1 +1,1 @@
-"""The emlddmm engine as in-tree tools (ref ``langslice.engines._emlddmm.plugin:tools``)."""
+"""emlddmm as a script calls it (``langslice.engines.emlddmm``): the stack fit and its parts."""
