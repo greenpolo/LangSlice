@@ -79,6 +79,12 @@ def _search(call: _PlaneCall, name: str) -> Proposal | Refused:
             machine=call.machine,
         )
         result = run_engine(partial(engine.run_plane_search, request), call.folder / sid)
+        if not result.prefit.get("ran"):
+            raise Refused(
+                RefusalCode.FIT_FAILED,
+                f"STalign's plane search did not run on {sid} "
+                f"({result.prefit.get('reason')}); the section keeps its placement.",
+            )
         basis = np.linalg.inv(result.affine)
         middle = [(gh - 1) / 2 * um, (gw - 1) / 2 * um]
         centre = basis @ np.array([0.0, *middle, 1.0])

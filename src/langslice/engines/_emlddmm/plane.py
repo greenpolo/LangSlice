@@ -47,7 +47,7 @@ class FoundPlane:
 
 
 def found_plane(ctx: ToolContext, stack: Stack, result: engine.FitResult) -> FoundPlane:
-    """Read every section's plane from the fit's 3-D affine."""
+    """Read every section's plane from the fit's 3-D affine, at the slot it was fitted in."""
     atlas = ctx.atlas
     centre = (np.asarray(atlas.shape, float) - 1) / 2.0 * np.asarray(atlas.resolution_um)
     inverse = np.linalg.inv(result.affine)
@@ -56,7 +56,7 @@ def found_plane(ctx: ToolContext, stack: Stack, result: engine.FitResult) -> Fou
             result.affine[0, :3].tolist(),
             ((inverse @ np.array([z, 0.0, 0.0, 1.0]))[:3] + centre).tolist(),
         )
-        for z in stack.depths_um
+        for z in stack.slots * stack.spacing_um
     ]
     return FoundPlane(
         float(found[0]["pitch_deg"]),
