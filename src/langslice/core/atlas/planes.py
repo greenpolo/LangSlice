@@ -374,6 +374,21 @@ class AtlasPlanes:
         resolution = np.asarray(atlas_space_context(self.atlas).resolution_um, dtype=np.float64)
         return np.diag(resolution) @ self.pixel_to_index(order)
 
+    def onto_plane(self, points_um: Any) -> tuple[np.ndarray, np.ndarray]:
+        """One plane: atlas-micrometre points ``(..., 3)`` (the atlas's axis
+        order) as the native pixel ``(x, y)`` each lies over, ``(..., 2)``,
+        and how far each lies off the plane along its normal, um ``(...)``.
+        ``ValueError`` for a batch of planes."""
+        maps = self.pixel_to_um().reshape(-1, 3, 3)
+        if len(maps) != 1:
+            raise ValueError("onto_plane takes one plane")
+        to_um = maps[0]
+        span = to_um[:, :2]
+        normal = np.cross(span[:, 0], span[:, 1])
+        normal /= np.linalg.norm(normal)
+        offset = np.asarray(points_um, dtype=np.float64) - to_um[:, 2]
+        return offset @ np.linalg.pinv(span).T, offset @ normal
+
     def points_um(self, xy: Any, *, xy_per_plane: bool = False) -> np.ndarray:
         """Native pixels *xy* (as :meth:`sample` takes them) in atlas
         micrometres, ``(*batch, ..., 3)``."""

@@ -149,7 +149,8 @@ class Proposal:
         if self.stored.warp is not None:
             raise Refused(
                 RefusalCode.BAD_ARGUMENT,
-                "a deformation holds on the placement it was made on: it has no candidate plane",
+                "a deformation holds on the plane it was made on: make it at a candidate "
+                "plane with section.deformation_from(..., position_mm=, angles=)",
             )
         return replace(
             self,
@@ -453,11 +454,14 @@ def map_proposal(
     engine_settings: Mapping[str, Any] | None = None,
     engine_version: str = "",
     digest: str | None = None,
+    position_mm: float | None = None,
+    angles: tuple[float, float] | None = None,
 ) -> Proposal:
     """The full map *native_xy* (each fit-grid pixel centre's native atlas
     pixel) as the deformation LangSlice stores, the residual over the
-    section's current linear placement with an inverse LangSlice computes
-    (``Section.deformation_from`` says what each argument is)."""
+    section's current linear placement, or its placement moved to the
+    candidate plane *position_mm* / *angles*, with an inverse LangSlice
+    computes (``Section.deformation_from`` says what each argument is)."""
     import json
 
     from langslice.tools.changing import warps
@@ -491,11 +495,16 @@ def map_proposal(
         settings=fitted_with or None,
         engine_settings=engine,
         engine_version=str(engine_version or ""),
+        position_mm=position_mm,
+        angles=angles,
     )
     return Proposal(
         id=record.id,
         digest=taken,
         _at=reach,
+        position_mm=None if position_mm is None else float(position_mm),
         stored=Stored(warp=warp),
+        at_position_mm=None if position_mm is None else float(position_mm),
+        at_angles=None if angles is None else (float(angles[0]), float(angles[1])),
         _native_xy=np.asarray(native_xy),
     )

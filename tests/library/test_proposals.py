@@ -136,5 +136,5 @@ def test_a_proposal_of_ones_own_refuses_what_it_cannot_hold() -> None:
             section.transform_from()
         fit_affine(job, [FIRST])
         frame = job.section(FIRST).frame()
-        with pytest.raises(Refused, match="no candidate plane"):
+        with pytest.raises(Refused, match="make it at a candidate plane"):
             section.deformation_from(frame.native_xy()).at(position_mm=0.2)

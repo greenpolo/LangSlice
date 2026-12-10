@@ -27,8 +27,32 @@ from langslice.tools.refusal import PUT_BACK, named_section, section_refusal, un
 from langslice.tools.stale import stale_refusal
 
 if TYPE_CHECKING:
+    from langslice.core.stack.section import Section
+    from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
+
+
+def trial_placement(
+    state: Stack,
+    record: Section,
+    position_mm: float | None,
+    angles: tuple[float, float] | None,
+) -> tuple[Stack, Section]:
+    """*state* and *record* with the section moved to a candidate plane
+    (None keeps its own position or angles) and its deformation dropped,
+    copies the job never sees: what a fit at a candidate plane reads."""
+    moved = record.model_copy(
+        update={
+            "position_mm": record.position_mm if position_mm is None else float(position_mm),
+            "angles": record.angles if angles is None else (float(angles[0]), float(angles[1])),
+            "deformation": None,
+        }
+    )
+    trial = state.model_copy(
+        update={"slices": [moved if item.id == record.id else item for item in state.slices]}
+    )
+    return trial, moved
 
 
 @dataclass(frozen=True)
@@ -62,6 +86,8 @@ def warp_from_map(
     settings: Mapping[str, Any] | None = None,
     engine_settings: Mapping[str, Any] | None = None,
     engine_version: str = "",
+    position_mm: float | None = None,
+    angles: tuple[float, float] | None = None,
 ) -> MappedWarp:
     """The section's deformation from a full map made elsewhere, not written.
 
@@ -84,6 +110,11 @@ def warp_from_map(
     the step, *provenance* to the record's. *weights* is the weighting the
     engine estimated for itself, a float ``(H, W)`` array on the fit grid in
     [0, 1] (stored as float16 with the record); None when it estimated none.
+    With *position_mm* and/or *angles* ``(pitch_deg, yaw_deg)`` the map is on
+    that candidate plane (its native atlas pixels are that plane's) and the
+    record sits on the section's linear placement moved there
+    (:func:`trial_placement`, *start* ``linear`` only): it is written only once
+    the section is at that plane.
 
     Refused (nothing built): ``NOT_FOUND``; ``PRECONDITION``
     (no position or no usable transform, as a fit refuses); ``BAD_ARGUMENT`` (not
@@ -92,17 +123,26 @@ def warp_from_map(
     ``PRECONDITION`` (``current`` on a section that holds no deformation);
     ``IO_ERROR``.
     """
-    record = named_section(job.state, section)
+    state = job.state
+    record = named_section(state, section)
     if start not in tuple(deformation.FitStart):
         raise Refused(RefusalCode.BAD_ARGUMENT, message="start is 'linear' or 'current'.")
+    if position_mm is not None or angles is not None:
+        if start != deformation.FitStart.LINEAR:
+            raise Refused(
+                RefusalCode.BAD_ARGUMENT,
+                message="a map on a candidate plane is built from the linear placement: "
+                "start is 'linear'.",
+            )
+        state, record = trial_placement(state, record, position_mm, angles)
     try:
-        grid = deformation.fit_grid(job.state, workspace, record)
+        grid = deformation.fit_grid(state, workspace, record)
     except (ValueError, OSError) as exc:
         raise Refused(RefusalCode.PRECONDITION, message=f"{record.id}: {exc}") from exc
     previous: deformation.DeformableRecord | None = None
     if start == deformation.FitStart.CURRENT:
         try:
-            previous = job.deformations.current(job.state, record)
+            previous = job.deformations.current(state, record)
         except ValueError as exc:
             raise Refused(
                 RefusalCode.IO_ERROR,
@@ -118,7 +158,7 @@ def warp_from_map(
         parent_key = record.deformation_key
     array = _checked_map(record.id, native_xy, grid.image.size)
     stored_weights = _stored_weights(record.id, weights, grid.image.size)
-    linear = deformation.linear_key(job.state, record)
+    linear = deformation.linear_key(state, record)
     array = np.ascontiguousarray(array, dtype=np.float64)
     key = digest(
         {

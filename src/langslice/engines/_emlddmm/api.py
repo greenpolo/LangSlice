@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from langslice.core.plain import plain_numbers
+from langslice.core.refusal import RefusalCode, Refused
 from langslice.engines._shared.candidates import sections_of
 from langslice.library.proposals import Failed, Proposals
 
@@ -26,6 +27,8 @@ def emlddmm(
     iterations: int = 100,
     sorting: dict[str, Any] | None = None,
     fit: str = "warp",
+    out_of_plane: bool = False,
+    plane: str = "held",
 ) -> Proposals:
     """emlddmm's joint fit of the placed *sections* (``slice_matching``: one
     3-D affine, each section's rigid motion in its plane and, with the warp,
@@ -36,8 +39,16 @@ def emlddmm(
     deformation; ``transform`` fits the motions alone and proposes each as the
     section's transform (folded into the deformation of a section that holds
     one); ``both`` fits them together and proposes the whole map as the
-    deformation. One fit over the whole stack, in this process; a section left
-    out of the stack or whose answer is frozen is in ``.failed``."""
+    deformation. *out_of_plane* lets the warp move points along the slicing
+    axis too (emlddmm's default); each section keeps the part in its plane,
+    and ``proposal.meta["off_plane_um"]`` says how far the map lies off it.
+    *plane* ``held`` keeps the stack's plane (``lock_slice_axis``); ``free``
+    fits it too, with ``fit`` ``both``: each proposal is the section's map on
+    the stack's found plane, a deformation held there (``at_position_mm``,
+    ``at_angles``) that moves the section when written (the stack's angles go
+    in the same ``job.write(..., angles=)``). One fit over the whole stack, in
+    this process; a section left out of the stack or whose answer is frozen
+    is in ``.failed``."""
     from langslice.engines._emlddmm.call import stack_call
     from langslice.engines._emlddmm.landing import stack_proposals
     from langslice.engines._emlddmm.settings import Options
@@ -56,6 +67,29 @@ def emlddmm(
         need_transform=True,
         extra_images=blocks.extra_tuple(section_image, list(extra_images)),
     )
+    if plane not in ("held", "free"):
+        raise Refused(RefusalCode.BAD_ARGUMENT, f"plane is 'held' or 'free'; got {plane!r}")
+    if plane == "free":
+        from langslice.engines._emlddmm.plane import free_plane_proposals
+
+        if fit != "both":
+            raise Refused(
+                RefusalCode.BAD_ARGUMENT,
+                "plane 'free' fits the plane, each section's motion and the warp together: "
+                "fit is 'both'",
+            )
+        made, failed = free_plane_proposals(
+            ctx,
+            ask,
+            kernel_um=float(kernel_um),
+            warp_freedom=float(warp_freedom),
+            iterations=iterations,
+            sorting=dict(sorting or {}),
+            out_of_plane=bool(out_of_plane),
+        )
+        return Proposals(
+            tuple(made), tuple(Failed(name, None, None, refusal) for name, refusal in failed)
+        )
     with tempfile.TemporaryDirectory(prefix="langslice-emlddmm-") as folder:
         call = stack_call(
             ctx,
@@ -68,6 +102,7 @@ def emlddmm(
             dict(sorting or {}),
             view=False,
             folder=Path(folder),
+            out_of_plane=bool(out_of_plane),
         )
         made, failed = stack_proposals(ctx, call)
     return Proposals(

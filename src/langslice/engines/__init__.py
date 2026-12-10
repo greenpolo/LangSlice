@@ -12,6 +12,8 @@ A script calls an engine on sections and gets
   candidate planes;
 - :func:`spomialign`: SPOmiAlign's feature-matched transform or warp (RoMa);
 - :func:`stalign`: STalign's LDDMM deformations;
+- :func:`stalign_3d`: STalign's 3-D-to-slice fit, the plane and a deformation
+  together;
 - :func:`stalign_plane`: STalign's plane search, each section's position and
   cutting angles;
 - :func:`emlddmm`: emlddmm's joint 3-D warp of the stack;
@@ -40,7 +42,7 @@ from langslice.engines._elastix.api import elastix
 from langslice.engines._emlddmm.api import emlddmm, emlddmm_plane
 from langslice.engines._fireants.api import fireants, fireants_affine
 from langslice.engines._spomialign.api import spomialign
-from langslice.engines._stalign.api import stalign, stalign_plane
+from langslice.engines._stalign.api import stalign, stalign_3d, stalign_plane
 
 __all__ = [
     "deepslice",
@@ -51,5 +53,6 @@ __all__ = [
     "fireants_affine",
     "spomialign",
     "stalign",
+    "stalign_3d",
     "stalign_plane",
 ]

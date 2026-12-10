@@ -3,8 +3,10 @@
 emlddmm (Apache-2.0, vendored as ``langslice._vendor.emlddmm``) runs in
 LangSlice's process: ``engine.py`` imports it when a call runs. The fit is
 emlddmm's joint fit of the placed sections against the 3-D atlas on the
-stack's current plane: one 3-D warp read in each section's own plane
-(``out_of_plane=False``, ``lock_slice_axis``), proposed per section.
+stack's current plane (``lock_slice_axis``): one 3-D warp read in each
+section's own plane, proposed per section. The warp moves points within the
+planes (``out_of_plane=False``), or with ``out_of_plane`` along the slicing
+axis too, emlddmm's default; each section then keeps the part in its plane.
 
 Frames. The stack frame has z along the planes' normal and (row, column) along the displayed
 atlas rows and columns, origin at the most anterior section's plane centre. Section k sits at its
@@ -68,6 +70,7 @@ def stack_call(
     sorting: dict[str, Any],
     view: bool,
     folder: Path,
+    out_of_plane: bool = False,
 ) -> StackCall:
     """One stack fit, checked and built: the stack, the engine's request and
     how each section's result lands; its files go in *folder*."""
@@ -97,6 +100,7 @@ def stack_call(
         mode="stack",
         read_warp=warp,
         points=tuple(lattice.points for lattice in lattices),
+        out_of_plane=out_of_plane,
     )
     settings = {
         "section_image": ask.section_image,
@@ -109,6 +113,7 @@ def stack_call(
         "warp_freedom": warp_freedom,
         "iterations": int(iterations),
         "sorting": sort,
+        **({"out_of_plane": True} if out_of_plane else {}),
     }
     call = StackCall(
         options=options,

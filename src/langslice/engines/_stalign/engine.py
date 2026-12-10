@@ -111,6 +111,16 @@ class _STalign(Protocol):
         XJ: torch.Tensor,
     ) -> torch.Tensor: ...
 
+    def build_transform3D(
+        self,
+        xv: list[torch.Tensor],
+        v: torch.Tensor,
+        A: torch.Tensor,
+        *,
+        direction: str,
+        XJ: torch.Tensor,
+    ) -> torch.Tensor: ...
+
 
 @dataclass(frozen=True)
 class Machine:
@@ -482,6 +492,151 @@ def fit_lddmm(request: LddmmRequest) -> LddmmResult:
         background_weights=_plain(fit["WB"]),
         artifact_weights=_plain(fit["WA"]),
         energy=_plain(fit["Esave"]) if request.settings.iterations > 0 else np.zeros((0, 3)),
+        chosen=_plain_tree(fit["settings"]),
+        device=precision.named(),
+        seconds=time.monotonic() - started,
+        gpu_wait_s=turn.waited_s,
+    )
+
+
+@dataclass(frozen=True)
+class SliceRequest:
+    """Hold one 3-D-to-slice fit with its warp.
+
+    Parameters
+    ----------
+    plane
+        The atlas image, the section image, the start and the class settings,
+        as the plane search takes them.
+    kernel_um
+        The width of the kernel that smooths the velocity (``a``), um.
+    displacement_um
+        The displacement scale (``sigma_disp``), um.
+    iterations
+        Gradient-descent steps after the pre-fit (``niter``).
+    query_um
+        Where the map is read, ``(N, 2)`` target um, row/col.
+    """
+
+    plane: PlaneRequest
+    kernel_um: float
+    displacement_um: float
+    iterations: int
+    query_um: np.ndarray
+
+
+@dataclass(frozen=True)
+class SliceResult:
+    """Hold what a 3-D-to-slice fit gives back.
+
+    Parameters
+    ----------
+    source_um
+        The atlas point (atlas um, the atlas's axis order) each query point
+        maps to, ``(N, 3)``.
+    affine
+        The fitted affine (4 x 4), atlas um to target um.
+    prefit
+        STalign's pre-fit record, less the affine (plain values).
+    chosen
+        The settings STalign chose (plain values).
+    device
+        The device and precision the fit ran at.
+    seconds
+        How long the call took.
+    gpu_wait_s
+        How long it waited for the GPU queue.
+    """
+
+    source_um: np.ndarray
+    affine: np.ndarray
+    prefit: dict[str, object]
+    chosen: dict[str, object]
+    device: str
+    seconds: float
+    gpu_wait_s: float
+
+
+def run_slice_fit(request: SliceRequest) -> SliceResult:
+    """Run STalign's 3-D-to-slice fit in a worker (:func:`_in_worker`): :func:`fit_slice`.
+
+    Parameters
+    ----------
+    request
+        The plane search's request, the warp's settings and the query points.
+
+    Returns
+    -------
+    SliceResult
+        :func:`fit_slice`'s result.
+    """
+    return _in_worker(fit_slice, request, request.plane.machine.threads)
+
+
+def fit_slice(request: SliceRequest) -> SliceResult:
+    """Run STalign's ``LDDMM_3D_to_slice`` as published: its pre-fit of the
+    plane, then the 3-D affine and the 3-D warp together, and read the map at
+    the query points (``build_transform3D``, backward).
+
+    Parameters
+    ----------
+    request
+        The plane search's request, the warp's settings and the query points.
+
+    Returns
+    -------
+    SliceResult
+        The atlas point of every query point, the affine and STalign's records.
+    """
+    import torch
+
+    precision = _Precision.for_fit(request.plane.machine.device)
+    started = time.monotonic()
+    stalign = _stalign()
+    plane = request.plane
+    atlas = averaged_image(plane.atlas, plane.atlas_image)
+    image = atlas.image[None] / np.mean(np.abs(atlas.image))
+    image = np.concatenate((image, (image - image.mean()) ** 2))
+    settings = plane.settings
+    with gpu_turn(precision.device) as turn:
+        fit = stalign.LDDMM_3D_to_slice(
+            atlas.axes,
+            image,
+            [plane.target_rows_um, plane.target_cols_um],
+            plane.target,
+            A=plane.start,
+            niter=int(request.iterations),
+            prefit=True,
+            draw=False,
+            device=precision.device,
+            dtype=precision.dtype,
+            num_threads=plane.machine.threads,
+            a=float(request.kernel_um),
+            sigma_disp=float(request.displacement_um),
+            nt=settings.time_steps,
+            sigmaM=settings.sigma_match,
+            sigmaB=settings.sigma_background,
+            sigmaA=settings.sigma_artifact,
+            muA=settings.mu_artifact,
+            muB=settings.mu_background,
+        )
+        velocity = fit["v"]
+        query = np.asarray(request.query_um, np.float64)
+        sampled = [np.zeros((0, 3))]
+        for first in range(0, len(query), QUERY_CHUNK):
+            chunk = query[first : first + QUERY_CHUNK]
+            points = np.concatenate([np.zeros((len(chunk), 1)), chunk], 1)
+            held = torch.as_tensor(points, dtype=velocity.dtype, device=velocity.device)
+            with torch.no_grad():
+                mapped = stalign.build_transform3D(
+                    fit["xv"], velocity, fit["A"], direction=BACKWARD, XJ=held
+                )
+            sampled.append(_plain(mapped).reshape(-1, 3))
+    prefit = _plain_tree(fit["prefit"])
+    return SliceResult(
+        source_um=np.concatenate(sampled, 0),
+        affine=_plain(fit["A"]),
+        prefit={key: value for key, value in prefit.items() if key != "A"},
         chosen=_plain_tree(fit["settings"]),
         device=precision.named(),
         seconds=time.monotonic() - started,

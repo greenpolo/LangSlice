@@ -1412,6 +1412,8 @@ class Section:
         engine_settings: Mapping[str, Any] | None = None,
         engine_version: str = "",
         digest: str | None = None,
+        position_mm: float | None = None,
+        angles: Sequence[float] | None = None,
     ) -> Proposal:
         """A method's deformable result as a proposal for the section's
         deformation, not written.
@@ -1443,6 +1445,13 @@ class Section:
         record's provenance (the ``inputs`` and ``estimated`` blocks of a fit). *digest*
         is the ``FitFrame.digest`` of the frame the map was computed from;
         without it the proposal takes the section as it stands now.
+        With *position_mm* and/or *angles* ``(pitch_deg, yaw_deg)`` the map is
+        on that candidate plane (its native atlas pixels are that plane's, the
+        section's in-plane transform kept, *start* ``linear``): the proposal
+        holds there (``at_position_mm``, ``at_angles``) and moves the section
+        to *position_mm* when written; the stack's angles are written with
+        ``job.write(..., angles=)``, and the deformation is written only if the
+        section then sits at that plane (``STALE_INPUT`` otherwise).
         ``BAD_ARGUMENT`` for an array of another shape, not float or not
         finite; ``PRECONDITION`` for a section without a position or a
         transform."""
@@ -1466,6 +1475,8 @@ class Section:
             engine_settings=engine_settings,
             engine_version=engine_version,
             digest=digest,
+            position_mm=None if position_mm is None else float(position_mm),
+            angles=None if angles is None else (float(angles[0]), float(angles[1])),
         )
 
     def _resample_to_fit(
