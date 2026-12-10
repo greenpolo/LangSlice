@@ -16,6 +16,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
+from langslice.core.atlas.planes import PlaneCut
 from langslice.core.fits.deformable.geometry import Placement
 
 CTX, STR, TH, HY, VS, VL = 2, 3, 4, 5, 73, 81
@@ -82,10 +83,7 @@ class SyntheticAtlas:
 def placement() -> Placement:
     return Placement(
         atlas_name=SyntheticAtlas.atlas_name,
-        position_mm=0.1,
-        plane="coronal",
-        pitch_deg=0.0,
-        yaw_deg=0.0,
+        cut=PlaneCut("coronal", 0.1),
         atlas_to_section=ATLAS_TO_SECTION,
         section_mm_per_px=SECTION_MM_PER_PX,
     )
@@ -145,12 +143,10 @@ def render_section(
 
 def fit_section(section_image, atlas, placement, settings=None, **options):
     """Prepare, run and record one fit (options as ``prepare_fit``)."""
-    from langslice.core.fits.deformable import (
-        FitSettings,
-        finish_fit,
-        prepare_fit,
-    )
-    from langslice.core.fits.deformable.engines import run_engine
+    from langslice.core.fits.deformable.building import finish_fit
+    from langslice.core.fits.deformable.settings import FitSettings
+    from langslice.engines._fireants.engine import run_engine
+    from langslice.engines._shared.stain import prepare_fit
 
     prepared = prepare_fit(section_image, atlas, placement, settings or FitSettings(), **options)
     return finish_fit(prepared, run_engine(prepared.inputs, prepared.settings))

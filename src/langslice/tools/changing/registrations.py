@@ -1,22 +1,20 @@
-"""``restore_registration``: sections back to registrations they held before.
+"""Sections back to registrations they held before.
 
 Every write's registrations are numbered in each section's history
 (:mod:`langslice.job.steps.history`: a section's orientation, transform and
-deformation, numbered per section). :func:`listing` answers with a
-section's list (numbering the registration it holds now when it never was,
-which writes no state), each row naming its transform, the method and
-settings of its deformation and the pictures the write that left it saved;
-:func:`restore` puts one registration of each section named back, as ONE
-undo step, the other sections untouched. A section is refused, as its own
-row, when it would change a property the job froze (``FROZEN``), names no
-registration of the section (``NOT_FOUND``), or holds a
-deformation fitted with the section at another position or cutting angles
-(``STALE_INPUT``: its linear placement would not be the one it
-was fitted on), or one whose record is gone (``IO_ERROR``).
-:func:`entry_for` is the registration ``look`` draws a section under
-without writing it. The tool's function (``restore_registration_tool``)
-answers with a listing, or with a restore's rows and the overlays of the
-sections put back.
+deformation, numbered per section). :func:`listing` gives a section's list
+(numbering the registration it holds now when it never was, which writes no
+state), each row naming its transform, the method and settings of its
+deformation and the pictures the write that left it saved: what
+``section.history`` reads (:mod:`langslice.library.history`). :func:`restore`
+puts one registration of each section named back, as ONE undo step, the other
+sections untouched: what ``job.write`` does with a history entry. A section is
+refused, as its own row, when it would change a property the job froze
+(``FROZEN``), names no registration of the section (``NOT_FOUND``), or holds
+a deformation fitted with the section at another position or cutting angles
+(``STALE_INPUT``: its linear placement would not be the one it was fitted
+on), or one whose record is gone (``IO_ERROR``). :func:`entry_for` is the
+registration ``look`` draws a section under without writing it.
 """
 
 from __future__ import annotations
@@ -28,7 +26,6 @@ from typing import TYPE_CHECKING, Any, cast
 from langslice.core.fits.deformation import linear_key
 from langslice.core.jsonable import JsonObject
 from langslice.core.refusal import RefusalCode, Refused
-from langslice.core.stack.part import Written
 from langslice.core.stack.section import Angles, Section
 from langslice.core.stack.stack import Stack
 from langslice.core.stack.status import deformation_entry, transform_entry
@@ -41,14 +38,10 @@ from langslice.job.steps.history import (
     registration_value,
     set_head,
 )
-from langslice.tools.looking.look import show_result
 from langslice.tools.refusal import check_frozen, named_section, named_sections
-from langslice.tools.run import as_list, pictured, spread
 
 if TYPE_CHECKING:
     from langslice.job.job import Job
-    from langslice.tools.arguments import SectionRegistration
-    from langslice.tools.run import Run
 
 
 @dataclass(frozen=True)
@@ -218,11 +211,7 @@ def _unknown(job: Job, record: Section, number: object) -> Refused:
         id=record.id,
         registration=number,
         registrations=numbers,
-        message=f"{record.id} has no registration {number}; {listed}."
-        + job.spec.tools_on.say(
-            "restore_registration",
-            " Call restore_registration with the section alone to list them.",
-        ),
+        message=f"{record.id} has no registration {number}; {listed}.",
     )
 
 
@@ -374,112 +363,3 @@ def restore(job: Job, sections: Any) -> RestoredMany:
         if written:
             job.commit(before)
         return RestoredMany(rows=rows, written=written)
-
-
-def restore_registration_tool(
-    run: Run,
-    *,
-    section: str = "",
-    sections: list[SectionRegistration] | None = None,
-    view: bool = True,
-) -> dict[str, Any]:
-    """Run the ``restore_registration`` tool: list, or restore and picture.
-
-    Parameters
-    ----------
-    run
-        The run the tool is called in.
-    section, sections, view
-        The declared arguments as the model sent them
-        (``tools/descriptions/bookkeeping.py``).
-
-    Returns
-    -------
-    dict
-        The listing, or the restore's rows and the rows it changed.
-    """
-    job = run.job
-    entries = as_list(sections)
-    if bool(str(section or "").strip()) == bool(entries):
-        raise Refused(
-            RefusalCode.BAD_ARGUMENT,
-            "Give section alone to list its registrations, "
-            'or sections ([{"id": filename, "registration": number}]) to '
-            "put them back; not both.",
-        )
-    if not entries:
-        listed = listing(job, str(section))
-        reply: dict[str, Any] = {
-            "status": "ok",
-            "id": listed.id,
-            "registrations": listed.rows,
-        }
-        if listed.held is not None:
-            reply["held"] = listed.held
-        return reply
-
-    done = restore(job, entries)
-    ok = [row.id for row in done.rows if row.refusal is None]
-    result = _restored_reply(done, restored=bool(ok))
-    if done.written:
-        result["changed"] = run.changed(done.written)["changed"]
-    if not ok or not run.shows(view):
-        return result
-
-    put_back = [job.state.by_id(section_id) for section_id in ok]
-    in_picture: list[Section] = spread(
-        [one for one in put_back if one is not None], job.picture_cap
-    )
-    looked = show_result(
-        job,
-        run.workspace,
-        "restore_registration",
-        "overlay",
-        [one.id for one in in_picture],
-    )
-    return pictured(result, looked)
-
-
-def _restored_reply(done: RestoredMany, *, restored: bool) -> dict[str, Any]:
-    """Return a restore's ``status`` and rows; when every section was refused,
-    the first one's code and message lead.
-    """
-    status = "ok" if restored else "error"
-    result: dict[str, Any] = {"status": status}
-    first = done.rows[0].refusal
-    if not restored and first is not None:
-        result["error"] = first.code
-        if first.message:
-            result["message"] = first.message
-    result["results"] = [_restored_row(row) for row in done.rows]
-    return result
-
-
-def _restored_row(row: Restored) -> Written:
-    """Return one section's row: its refusal, or the registration it holds
-    now, the one that replaced (when another) and whether it was written.
-    """
-    if row.refusal is not None:
-        return cast("Written", row.refusal.payload(section_id=row.id))
-    out: Written = {
-        "id": row.id,
-        "status": "ok",
-        "registration": row.registration,
-    }
-    if row.replaced not in (None, row.registration):
-        out["replaced"] = row.replaced
-    out["written"] = row.written
-    return out
-
-
-__all__ = [
-    "Listed",
-    "Restored",
-    "RestoredMany",
-    "entry_for",
-    "listing",
-    "restore",
-    "restore_registration_tool",
-    "row",
-    "saved_pictures",
-]

@@ -8,8 +8,8 @@ server (`.mcp.json`: the `langslice` executable with `mcp`, the server
 Claude Desktop uses, [`docs/agents/mcp.md`](../../docs/agents/mcp.md)), and
 the skills use the `langslice job` command line to set a job up and check it
 ([`docs/agents/cli.md`](../../docs/agents/cli.md)). A registration subagent
-never runs `langslice job`: it registers with the MCP tools, and the scripting
-one also with scripts of its own.
+never runs `langslice job`: it registers with the MCP tools and scripts of
+its own.
 
 ## Install
 
@@ -48,9 +48,8 @@ it points at this folder. To try it from a checkout:
 | --- | --- | --- |
 | skill `langslice:register-brain` | main session | prepares the job from the user's choices (tasks, atlas, `--registration FILE`, pixel size), launches one subagent, then checks `status`, `registration.json`, the exports and the pictures, and handles export. It never registers itself. |
 | skill `langslice:setup` | main session, once | puts `langslice`'s folder on PATH and allows LangSlice's MCP tools in `~/.claude/settings.json` |
-| agent `langslice:register` | registers one brain | only LangSlice's MCP tools (`mcp__plugin_langslice_langslice__*`), whose replies carry the pictures; no shell, no file writes, no web |
-| agent `langslice:register-scripting` | registers one brain | LangSlice's MCP tools, and Bash, Read, Write, Edit and the web for scripts of its own with the LangSlice Python library, run with the job's own Python (`env/` in the job folder), into which it may install packages |
-| MCP server `plugin:langslice:langslice` | both registration agents | `langslice mcp`, started with the session; its tools are also listed in the main session, which leaves them to the subagent |
+| agent `langslice:register` | registers one brain | LangSlice's MCP tools, and Bash, Read, Write, Edit and the web for scripts of its own with the LangSlice Python library, run with the job's own Python (`env/` in the job folder), into which it may install packages |
+| MCP server `plugin:langslice:langslice` | the registration agent | `langslice mcp`, started with the session; its tools are also listed in the main session, which leaves them to the subagent |
 | `.claude-plugin/icon.png` | the plugin directory listing | LangSlice's logo, a copy of `assets/logo/logomark_light_512.png` |
 | hook `SubagentStop` | every registration subagent | `langslice session-end --harness claude-code` copies the subagent's transcript into the job's `trace/` folder |
 
@@ -59,23 +58,16 @@ registration (choices, job, checking, import and export with ABBA and other
 software); registration is always a subagent's. A subagent has one job and a
 one fixed system prompt, the same for every job; the job itself (LangSlice's
 job statement, the user's notes) is the message that launched them, made by
-`langslice job <folder> launch --role register` (or `register-scripting`) and
-passed on unchanged. The job card (`AGENTS.md` in the job folder) is the
-scripting subagent's reference.
+`langslice job <folder> launch` and passed on unchanged. The job card
+(`AGENTS.md` in the job folder) is the subagent's reference.
 
-The registration skills (`registration-playbook`, `placement`,
-`damage-and-masks`, `landmarks`, `choosing-engines`) teach the subagents how
-to register, with example pictures. Both subagents preload all five (`skills`
-in their frontmatter, injected in full when the subagent starts) and have no
-`Skill` tool, so no other skill reaches them (below); `Read` lets `register`
-open the example pictures. The skills' one source is `src/langslice/skills/`; each connector
-carries a copy, written by `packaging/build_connector_skills.py` and checked by `tests/test_connector_skills.py`.
+The subagent loads no skill and has no `Skill` tool, so no skill of the
+user's reaches it (below): the launch message is all it is told.
 
-Both start with `start_job(image_folder=<folder>)`, named in the launch
+It starts with `start_job(image_folder=<folder>)`, named in the launch
 message, which also holds LangSlice's job statement for the job (the one its
 own agent gets) and the user's notes; they read the opening pictures with
-`show_stack`. `register-scripting`'s launch message adds a paragraph on
-scripts: the job's own Python (made by `launch`), how to install a package
+`show_stack`. The launch message adds a paragraph on scripts: the job's own Python (made by `launch`), how to install a package
 into it, and how a script opens the job. Each launch
 message is also saved in the job's `logs/launches/`, and the hook checks the
 subagent's first message against those files
@@ -96,15 +88,14 @@ Each agent has a strict `tools` allowlist, `model: inherit` and
 `omitClaudeMd: true` (the subagent starts without your user, project and local
 CLAUDE.md files; managed policy files still load).
 
-- `register`: `mcp__plugin_langslice_langslice__*, Read`.
-- `register-scripting`: `mcp__plugin_langslice_langslice__*, Bash, Read, Write, Edit, WebFetch, WebSearch`.
+- `register`: `mcp__plugin_langslice_langslice__*, Bash, Read, Write, Edit, WebFetch, WebSearch`.
 
 What a registration subagent sees of your own setup:
 
 - Skills: none but LangSlice's five. Claude Code offers every user, project
   and plugin skill through the `Skill` tool (frontmatter `skills` only
   preloads; it restricts nothing), so the agents leave `Skill` out and
-  preload all five instead. `tests/test_connector_agents.py` holds this.
+  preload all five instead. `tests/repo/test_connector_agents.py` holds this.
 - MCP servers and tools: only those in `tools`.
 - CLAUDE.md files: none (`omitClaudeMd`).
 - Output style: none; a subagent runs its own system prompt.
@@ -140,7 +131,7 @@ inherits the session's.
 
 A plugin agent cannot restrict Bash to one command (a `Bash(langslice *)`
 entry in `tools` is not honored per command; `permissionMode` and `hooks` are
-ignored in plugin agents). To make `register-scripting` run only the job's
+ignored in plugin agents). To make `register` run only the job's
 own Python, add permission rules to a settings file, for example
 `.claude/settings.local.json` of a dedicated working directory. They apply to
 the whole session, main agent included:

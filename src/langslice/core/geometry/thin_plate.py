@@ -2,7 +2,7 @@
 
 The kernel is r² log(r), as in BigWarp's
 ``jitk.spline.ThinPlateR2LogRSplineKernelTransform``;
-:mod:`langslice.core.maps.abba` fits the deformation's pull-back with it to
+:mod:`langslice.job.exports.abba` fits the deformation's pull-back with it to
 place and validate the landmark pairs ABBA will build. Squared distances
 are expanded as ``|x|² + |s|² - 2 x·s`` so that evaluating the spline at
 many points is a few matrix products; on the unit-scaled coordinates used

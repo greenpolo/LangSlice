@@ -51,17 +51,18 @@ from PIL import Image
 
 from langslice.core.atlas.borders import atlas_um_per_px
 from langslice.core.atlas.levels import OVERLAY_DEPTH
-from langslice.core.atlas.planes import atlas_section
+from langslice.core.atlas.regions import RegionSet
 from langslice.core.fits.affine import calibrate
 from langslice.core.geometry.pixel_frames import Rendered
 from langslice.core.jsonable import JsonObject, to_jsonable
+from langslice.core.pictures.atlas_plane import atlas_section
 from langslice.core.pictures.canvas import AUTO_BORDER_COLOR
 from langslice.core.pictures.captions import (
     angles_label,
     caption,
     view_angles_label,
 )
-from langslice.core.pictures.drawn import annotate, note
+from langslice.core.pictures.drawn import PictureNote
 from langslice.core.pictures.modes import LOOK_MODES
 from langslice.core.pictures.options import (
     DEFAULT_ATLAS_OPACITY,
@@ -96,6 +97,8 @@ from langslice.core.workspace import Workspace
 if TYPE_CHECKING:
     from langslice.core.fits.deformable.record import DeformableRecord
     from langslice.core.fits.deformation import RecordStore
+    from langslice.core.pictures.canvas import PanelFrame
+    from langslice.core.pictures.placement import CanvasFrame
 
 MODES: tuple[str, ...] = LOOK_MODES
 RENDERER = "look"
@@ -240,7 +243,10 @@ def _angle_pair(value: Any) -> tuple[float, float] | None:
 @dataclass(frozen=True)
 class LookPicture:
     """One picture: the captioned image, its index caption, its recipe, the
-    sections it shows and its mode."""
+    sections it shows and its mode; for a placement picture, the frame and
+    panel it was drawn in and the deformation drawn. ``extra`` is what a
+    reply tells of it; ``noted`` what the job's picture index records of it
+    besides (:attr:`note` is all of it as the job's picture store reads it)."""
 
     image: Image.Image
     caption: str
@@ -250,6 +256,24 @@ class LookPicture:
     um_per_px: float
     stale: bool = False
     extra: dict[str, Any] = field(default_factory=dict)
+    frame: CanvasFrame | None = None
+    panel: PanelFrame | None = None
+    deformation: str | None = None
+    noted: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def note(self) -> PictureNote:
+        """What the picture shows, as the job's picture store saves it."""
+        return PictureNote(
+            sections=self.sections,
+            mode=self.mode,
+            frame=self.frame,
+            panel=self.panel,
+            deformation=self.deformation,
+            extra=self.noted,
+            recipe=self.recipe,
+            caption=self.caption,
+        )
 
 
 def snapshot(state: Stack, ids: Sequence[str], *, view_angles: bool = False) -> dict[str, Any]:
@@ -400,21 +424,15 @@ def _atlas_layers(ws: Workspace, request: LookRequest) -> tuple[str, ...]:
     return tuple(name for name in allowed if name in layers)
 
 
-def _highlighted(ws: Workspace, request: LookRequest) -> tuple[tuple[str, frozenset[int]], ...]:
-    """The request's highlighted regions as the renderers take them,
-    ``(name, ids with descendants)``; :class:`Refused` ``NOT_FOUND``."""
+def _highlighted(ws: Workspace, request: LookRequest) -> RegionSet | None:
+    """The request's highlighted regions as the renderers take them (None
+    when it names none); :class:`Refused` ``NOT_FOUND``."""
     if not request.highlight:
-        return ()
-    from langslice.core.fits.deformable.plane_images import resolve_entries
-
-    names = list(request.highlight)
+        return None
     try:
-        found = resolve_entries(ws.atlas, names)
+        return RegionSet.of(ws.atlas, list(request.highlight))
     except ValueError as exc:
         raise Refused(RefusalCode.NOT_FOUND, message=str(exc)) from None
-    return tuple(
-        (name, frozenset(ids)) for name, (_region, _side, ids) in zip(names, found, strict=True)
-    )
 
 
 def _options(
@@ -425,7 +443,7 @@ def _options(
     layers: tuple[str, ...],
     long_edge: int,
     zoom_px: tuple[float, ...] = (),
-    regions: tuple[tuple[str, frozenset[int]], ...] = (),
+    regions: RegionSet | None = None,
 ) -> DisplayOptions:
     images = [name for name in layers if name != "borders"]
     opacity = (
@@ -620,7 +638,6 @@ def _section_picture(
     recipe = _recipe(one, held, base=base, shown=picture.size, um_per_px=um)
     recipe["endpoint_panels"] = panels
     recipe["registration_context"] = _landmark_context(state, record)
-    note(image, sections=(record.id,), mode="section", recipe=recipe, caption=text)
     return LookPicture(
         image=image,
         caption=text,
@@ -743,7 +760,7 @@ def _overlay_picture(
         atlas_words += f"; borders {panel.border_word}"
     if options.regions:
         emphasis = "only" if request.region_only else "drawn thick, the other borders faint"
-        atlas_words += f"; regions {', '.join(name for name, _ids in options.regions)} {emphasis}"
+        atlas_words += f"; regions {', '.join(options.regions.names)} {emphasis}"
     read = panel.from_file
     calibration = placed.row.get("calibration") or {}
     uncalibrated = UNCALIBRATED if calibration.get("source") == "uncalibrated" else ""
@@ -793,7 +810,6 @@ def _overlay_picture(
     text += _mask_words(drawn_masks, record)
     recipe["endpoint_panels"] = panels
     recipe["registration_context"] = _landmark_context(state, record)
-    annotate(image, recipe=recipe, caption=text)
     return LookPicture(
         image=image,
         caption=text,
@@ -806,6 +822,9 @@ def _overlay_picture(
             **({"layers": drawn_layers} if drawn_layers else {}),
             **({"masks": drawn_masks} if drawn_masks else {}),
         },
+        frame=canvas.frame,
+        panel=canvas.panel,
+        deformation=canvas.frame.deformation,
     )
 
 
@@ -1082,14 +1101,6 @@ def _atlas_picture(
     recipe["endpoint_panels"] = panels
     if section:
         recipe["registration_context"] = _landmark_context(state, section)
-    note(
-        image,
-        sections=(section.id,) if section else (),
-        mode="atlas",
-        recipe=recipe,
-        caption=text,
-        extra={"position_mm": float(position_mm)},
-    )
     return LookPicture(
         image=image,
         caption=text,
@@ -1098,6 +1109,7 @@ def _atlas_picture(
         mode="atlas",
         um_per_px=um,
         extra={"position_mm": float(position_mm)},
+        noted={"position_mm": float(position_mm)},
     )
 
 
@@ -1171,7 +1183,6 @@ def _positioning(
             "positions_mm": [slot.position_mm for slot in layout.atlas],
             "range_mm": [float(v) for v in layout.range_mm],
         }
-        note(one.image, sections=ids, mode="positioning", recipe=recipe, caption=text, extra=extra)
         out.append(
             LookPicture(
                 image=one.image,
@@ -1181,6 +1192,7 @@ def _positioning(
                 mode="positioning",
                 um_per_px=one.um_per_px,
                 extra=extra,
+                noted=extra,
             )
         )
     return out

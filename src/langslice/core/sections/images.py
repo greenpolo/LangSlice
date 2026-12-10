@@ -8,7 +8,7 @@ One noun, two kinds, one namespace per section:
   (:meth:`langslice.core.workspace.Workspace.section_channels`);
 - **made**: an image produced from the section's other images by a recipe
   (``make_image``, :func:`validate_recipe` and :func:`make`) or handed in by a
-  script (``job.context.add_image``), saved as a file
+  script (``job.context.writes.add_image``), saved as a file
   ``sections/<stem>/images/<name>.png`` (8-bit gray, the working copy's size,
   unoriented: the quarter turn and flip are applied where it is drawn) with an
   entry in ``Section.images``
@@ -56,7 +56,6 @@ from typing import Any, Protocol, cast
 import numpy as np
 from PIL import Image
 
-from langslice.core.hardware import global_threads, simpleitk_threader
 from langslice.core.jsonable import JsonObject
 from langslice.core.sections.cells import DENSITY, cell_plane
 from langslice.core.sections.reading import (
@@ -68,11 +67,12 @@ from langslice.core.sections.reading import (
     custom_appearance,
     enhance_plane,
 )
-from langslice.core.shared_files import atomic_file
 from langslice.core.stack.images import ImageRef
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import ImageSettings, Workspace
+from langslice.runtime.files import atomic_file
+from langslice.runtime.machine import global_threads, simpleitk_threader
 
 logger = logging.getLogger(__name__)
 

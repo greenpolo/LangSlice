@@ -128,7 +128,7 @@ own flag:
 | `orientation` | `--orientation JSON` | `{filename: {"flip": true or false, "rotation_deg": 0, 90, 180 or 270}}`. |
 | `transforms` | `--transforms JSON` | `{filename: transform}`: in-plane transforms. In the library, six numbers `[a, b, tx, c, d, ty]` or a transform record. |
 | `damaged` | `--damaged JSON` | `{filename: note}`: notes for the agent. A note excludes no region from the fits; marked regions do (`damaged_regions`, or the agent's `mark_damage`). |
-| `damaged_regions` | `--damaged-regions JSON` | `{filename: [region, ...]}`: the section's damage marks, which every fit leaves out, as `mark_damage` takes them: atlas acronyms or ids, each optionally one side of the section as it is shown (`"CTX:left"`, `"root:right"`). Checked when the job opens: an unknown region, an unknown side, a side on a sagittal job, or a side the section's placement does not have is refused. |
+| `damaged_regions` | `--damaged-regions JSON` | `{filename: [region, ...]}`: the section's damage marks, which every fit leaves out, as `mark_damage` takes them: atlas acronyms or ids, each optionally one hemisphere of the animal (`"<acronym>:left"`, `"root:right"`) or one half of the section's picture (`"<acronym>:shown_left"`). Checked when the job opens: an unknown region, an unknown side, a side on a sagittal job, or a half of the picture the section's placement does not have is refused. |
 | `pixel_size_um` | `--pixel-size-um UM or JSON` | Micrometres per pixel: one number for every file, or `{filename: um}`; a file the mapping does not name reads its own TIFF or OME tags. |
 | `channel_names` | (hosts only) | One name per page of a multi-page image. |
 | `cells` | `--cells JSON` | Cell maps: the cells a segmentation found, `[{channel, ...}, ...]`, one entry per channel (see [cell maps](#cell-maps)). |
@@ -235,13 +235,12 @@ Common freezes:
 - A section left out of the deformation: `{"s_007.tif": ["deformation"]}`.
 - A hemisection, the half of the atlas it lacks left out of every fit:
   `inputs.damaged_regions` `{"s_007.tif": ["root:right"]}` with
-  `{"s_007.tif": ["damage", "orientation"]}`. A side is the section's as it
-  is shown under its placement, so freeze the orientation with it: a
-  mirrored section would put the mark on the other half.
+  `{"s_007.tif": ["damage"]}`. `right` is the animal's right hemisphere,
+  whichever way the section is turned or mirrored.
 
 A refused section is not written; the other sections of a per-section call
-still are (`position_sections` and the library's `set_transforms` refuse the
-whole call). Under a frozen `orientation` a fit keeps the section's
+still are (`position_sections` refuses the whole call; the library's `job.write`
+answers a refused proposal in its own row). Under a frozen `orientation` a fit keeps the section's
 handedness: the sign of its transform's determinant stays that of the
 transform it replaces (positive without one). A frozen `affine` is never
 rewritten: `elastix_affine` refuses it by name, and `interactive_transform`
@@ -306,7 +305,7 @@ are not named here: their tools are in every job
 ([Tools](tools.md#which-tools-a-run-has)). A job made when they were named
 here opens with the same tools. `plugin_config` maps a reference to the
 options its factory is called with, an engine's included
-(`{"langslice.engines.stalign.plugin:tools": {"device": "cpu"}}`); each
+(`{"langslice.engines._stalign.plugin:tools": {"device": "cpu"}}`); each
 engine's README under `src/langslice/engines/` lists its options.
 
 ## Task settings
@@ -358,6 +357,8 @@ mark, a mirrored section can be told only from an oblique cutting angle.
 Leave `require_deformation` off unless every section must leave with a
 deformation; off, the agent gives one where it improves on the linear
 placement.
+
+## Agent mode
 
 ## Pictures
 

@@ -14,28 +14,38 @@ another subagent run on the same job.
 
 ## 1. The user's choices
 
-If the user's message holds a `langslice job FOLDER init` command from the
-LangSlice window's prompt generator, those settings are the user's choices:
-run that command as given (change only its quoting to suit your shell, and add
-any setting it names as left to you), and ask only about what its request says
-it leaves out, and which subagent to use.
+The LangSlice window's prompt generator is optional. If the user's message
+holds a `langslice job FOLDER init` command from it, those settings are the
+user's choices: run that command as given (change only its quoting to suit
+your shell, and add any setting it names as left to you), and ask only about
+what its request says it leaves out.
 
-What `init` needs from the user, when the message and the files do not say:
+Otherwise ask these four, in one message, leaving out any the user's message
+or the files already answer:
 
-- The folder of section images.
-- The section pixel size in um, when the files do not carry it
-  (`--pixel-size-um`).
+1. **Section thickness**, in um (`--position-thickness-um`).
+2. **Section interval**: the distance from one section to the next, in um,
+   or which sections of the series were imaged, such as every sixth
+   (`--position-interval-um`).
+3. **The experiment**: species and strain, the stain or label, the regions
+   the study cares about, whether the sections carry a hemisphere marking,
+   and anything wrong with the brain (a tear, lost tissue, sections out of
+   order). It goes into `--notes`, and the species
+   picks the atlas.
+4. **Full or partial registration**: the sections placed, aligned in plane
+   and warped (full, the default), or only part of it, such as positions
+   only, or an existing registration kept and only warped (`--tasks`,
+   `--registration FILE`).
 
-Everything else has a default or is optional; ask only where the user's
-message leaves a real choice open, and use what they mention:
+`init` also needs the folder of section images, and the pixel size in um
+when the files do not carry it (`--pixel-size-um`); ask for those only when
+they are missing. Everything else has a default; use what the user mentions:
 
 - Tasks: Positioning (order and position along the atlas), Linear (in-plane
   alignment), Nonlinear (a deformation per section). `init` without `--tasks`
   runs all three.
-- Atlas (default `allen_mouse_25um`) and cutting plane (coronal, sagittal,
-  horizontal).
-- Section thickness and interval (`--position-thickness-um`,
-  `--position-interval-um`).
+- Atlas (default `allen_mouse_25um`; a rat brain takes a rat atlas) and
+  cutting plane (coronal, sagittal, horizontal).
 - An existing registration to start from (QuickNII or VisuAlign JSON/XML,
   DeepSlice CSV/JSON/XML, or a LangSlice `registration.json`): `--registration
   FILE`. With it and no `--tasks`, the placement is kept and only the
@@ -43,8 +53,6 @@ message leaves a real choice open, and use what they mention:
 - Cell maps, if the user has segmented cells per section: `--cells` (each
   channel's name, what it marks, and its tables or label masks; `langslice job
   FOLDER schema init` gives the form).
-- Notes about the brain (a tear, a damaged section): `--notes`.
-- Which subagent (step 3).
 
 `init` takes the job flags `langslice job FOLDER schema init` lists (each with its
 help, default and choices), among them `--notes TEXT` (the user's notes,
@@ -68,17 +76,11 @@ before starting over.
 
 ## 3. Launch exactly one registration subagent
 
-Pick the agent the user allows:
-
-| Subagent | Can do | Use when |
-| --- | --- | --- |
-| `langslice:register` | only LangSlice's MCP tools, whose replies carry the pictures, and its registration skills (with `Read` for their example pictures); no shell, writing or web | default |
-| `langslice:register-scripting` | the same MCP tools, plus Bash + Read + Write + Edit for scripts of its own with the LangSlice Python library in the job folder (a starting transform it computes, an image it cleans, a method no tool has) | the user wants scripting |
+Launch the `langslice:register` subagent (`launch` gives `role` `register`). It has LangSlice's MCP tools, plus Bash + Read + Write + Edit for scripts of its own with the LangSlice Python library in the job folder (a starting transform it computes, an image it cleans, a method no tool has).
 
 Use the Agent tool with that `subagent_type`, and the `model` and `effort`
 the user chose, if any (otherwise it inherits this session's). Make its
-prompt with `langslice job FOLDER launch --role register` (or `--role
-register-scripting` for `langslice:register-scripting`) and pass `result.prompt`
+prompt with `langslice job FOLDER launch` and pass `result.prompt`
 at the start of the subagent's prompt, unchanged. After it, on a run that
 follows up the user's requests or review comments, add your own brief of what
 to change (step 4). Notes about the brain itself belong in `init --notes`
@@ -86,7 +88,7 @@ to change (step 4). Notes about the brain itself belong in `init --notes`
 Run `launch` again for each launch: it reflects the job as it stands. Do not
 give the subagent any other task. Run one subagent per job at a time. The
 plugin's MCP server holds one job at a time for this session, so run one
-registration subagent at a time, of either kind; brains registered side by
+registration subagent at a time; brains registered side by
 side each need a Claude Code session of their own.
 
 LangSlice's MCP tools are the subagent's. `langslice job` is yours: it sets the job up and checks
@@ -96,7 +98,7 @@ When the subagent finishes, the plugin copies its transcript into
 `FOLDER/trace/`.
 
 Shell restriction: a plugin subagent cannot limit Bash to one command. If the
-user wants `langslice:register-scripting` to run only the job's own Python,
+user wants `langslice:register` to run only the job's own Python,
 tell them to add the permission rules from the plugin README to their
 settings before launching.
 
@@ -186,8 +188,7 @@ put it elsewhere.
 
   import langslice
 
-  if __name__ == "__main__":
-      print(langslice.open_job(sys.argv[1]).export_abba())
+  print(langslice.open_job(sys.argv[1]).export_abba())
   ```
 
   and run it with `langslice job FOLDER python scripts/export_abba.py

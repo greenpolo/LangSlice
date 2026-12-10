@@ -15,6 +15,7 @@ import numpy as np
 from hypothesis import assume, given
 from hypothesis import strategies as st
 
+from langslice.core.atlas.planes import AtlasPlanes, build_rotation_matrix
 from langslice.core.fits.deformable.fields import compose_forward, compose_inverse
 from langslice.core.geometry.affine import (
     affine_matrix,
@@ -24,11 +25,6 @@ from langslice.core.geometry.affine import (
     normalized_physical_affine,
     pixel_center_map,
     pixel_fraction_map,
-)
-from langslice.core.geometry.oblique import (
-    build_rotation_matrix,
-    plane_index_affine,
-    plane_index_coordinates,
 )
 from langslice.core.geometry.thin_plate import ThinPlateKernel
 from langslice.core.geometry.triangulation import PiecewiseAffine
@@ -181,8 +177,8 @@ def test_the_plane_matrix_names_the_voxels_the_plane_grid_samples(
     cut = as_plane(plane)
     low, high = get_position_range_mm(ATLAS, plane=cut)
     position = low + along * (high - low)
-    grid = plane_index_coordinates(ATLAS, position, cut, pitch, yaw)
-    matrix = plane_index_affine(ATLAS, position, cut, pitch, yaw)
+    grid = AtlasPlanes.at(ATLAS, cut, position, pitch, yaw).index_grid()
+    matrix = AtlasPlanes.at(ATLAS, cut, position, pitch, yaw).pixel_to_index("row_col")
     rows, cols = np.indices(grid.shape[1:], dtype=float)
     pixels = np.stack([rows, cols, np.ones_like(rows)], axis=0)
     named = np.einsum("ij,jhw->ihw", matrix, pixels)

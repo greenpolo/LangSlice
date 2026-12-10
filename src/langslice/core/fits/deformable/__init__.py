@@ -1,51 +1,11 @@
-"""Deformable fit of a linearly placed atlas plane onto one section.
+"""A section's deformation as LangSlice stores it, and how a field or a map becomes one.
 
-Shared by the linear agent's tooling and nonlinear, like
-``core/geometry/affine.py``: library engines (FireANTs SyN), atlas images,
-masks, and the canonical per-section record. See ``CLAUDE.md`` in this package.
+The canonical per-section record (:mod:`.record`: the field, its inverse,
+labels and diagnostics, saved as OME-Zarr by :mod:`.ome_warp`), the placed
+atlas plane it is measured on (:mod:`.geometry`), the fields' arithmetic
+(:mod:`.fields`), the pictures and points drawn through it (:mod:`.render`),
+the masks a fit leaves out (:mod:`.masks`), the settings a fit is asked with
+(:mod:`.settings`) and the record an engine's field, a landmark mesh or a
+map made elsewhere becomes (:mod:`.building`). The engines that fit one are
+:mod:`langslice.engines`.
 """
-
-from langslice.core.fits.deformable.fit import (
-    CandidateFailure,
-    PreparedFit,
-    finish_fit,
-    fit_prepared,
-    prepare_fit,
-    prepare_warp,
-    warp_from_native_map,
-)
-from langslice.core.fits.deformable.geometry import (
-    Placement,
-    placement_from_handoff,
-)
-from langslice.core.fits.deformable.plane_images import ventricle_ids
-from langslice.core.fits.deformable.record import DeformableRecord, diagnose
-from langslice.core.fits.deformable.render import (
-    draw_warped_borders,
-    resampled_record,
-    warp_section_image,
-    warp_source_points,
-    warped_border_layers,
-)
-from langslice.core.fits.deformable.settings import FitSettings
-
-__all__ = [
-    "CandidateFailure",
-    "DeformableRecord",
-    "FitSettings",
-    "Placement",
-    "PreparedFit",
-    "diagnose",
-    "draw_warped_borders",
-    "finish_fit",
-    "fit_prepared",
-    "placement_from_handoff",
-    "prepare_fit",
-    "prepare_warp",
-    "resampled_record",
-    "ventricle_ids",
-    "warp_from_native_map",
-    "warp_section_image",
-    "warp_source_points",
-    "warped_border_layers",
-]

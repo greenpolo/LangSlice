@@ -23,8 +23,13 @@ import SimpleITK as sitk
 from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
-from langslice.core.exports.dmc_brainmap import dmc_depth, dmc_frame, dmc_placement
-from langslice.core.exports.quint import (
+from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.maps import itk
+from langslice.core.maps.section_maps import section_frame
+from langslice.handle.job import opened_behind
+from langslice.job.exports.abba_world import abba_placement, atlas_um_to_world, rotations
+from langslice.job.exports.dmc_brainmap import dmc_depth, dmc_frame, dmc_placement
+from langslice.job.exports.quint import (
     AnchoringVector,
     anchoring_from_pixel_map,
     atlas_um_to_quicknii_points,
@@ -34,10 +39,6 @@ from langslice.core.exports.quint import (
     quicknii_points_to_atlas_um,
     to_target_grid,
 )
-from langslice.core.geometry.oblique import plane_index_affine
-from langslice.core.maps import itk
-from langslice.core.maps.abba_world import abba_placement, atlas_um_to_world, rotations
-from langslice.core.maps.section_maps import section_frame
 from tests.synthetic_job import POSITIONS, synthetic_job
 
 SECTIONS = list(POSITIONS)
@@ -152,7 +153,7 @@ def plane_map(
     """A file pixel ``[row, col, 1]`` to atlas micrometres for an image of
     *size* at *um* per pixel, centred on the stand-in's coronal plane at the
     position and cutting angles and turned by *turn* degrees in it."""
-    native = plane_index_affine(ALLEN, position_mm, "coronal", cut[0], cut[1])
+    native = AtlasPlanes.at(ALLEN, "coronal", position_mm, cut[0], cut[1]).pixel_to_index("row_col")
     scale = um / ALLEN.resolution[0]
     cos, sin = scale * math.cos(math.radians(turn)), scale * math.sin(math.radians(turn))
     linear = np.array([[cos, -sin], [sin, cos]])
@@ -529,7 +530,11 @@ def test_an_abba_project_places_every_pixel_where_the_maps_do(
             apart_in_atlas = np.linalg.norm(atlas_um[:, None] - atlas_um[None], axis=-1) / 1000.0
             apart_in_abba = np.linalg.norm(world[:, None, :2] - world[None, :, :2], axis=-1)
             assert np.allclose(apart_in_abba, apart_in_atlas, atol=1e-6)
-            frame = section_frame(job.state, job.workspace, job.state.by_id(name))
+            frame = section_frame(
+                opened_behind(job).job.state,
+                opened_behind(job).ctx,
+                opened_behind(job).job.state.by_id(name),
+            )
             held = abba_placement(frame, *rotations(*cut))
             assert np.allclose(held.native_to_world @ frame.file_to_native(), held.file_to_world)
             assert np.allclose(held.affine_mm[:2, :2], affine[:2, :2])
@@ -573,27 +578,27 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
     section point and the point the deformation takes it to, there are no
     more pairs than asked for, and the spline through them stays near the
     deformation."""
-    from langslice.core.maps.abba import world_landmarks
     from langslice.core.maps.section_maps import native_points
+    from langslice.job.exports.abba import world_landmarks
     from langslice.tools.bookkeeping.applied import applied_record
 
     section = SECTIONS[1]
     with placed_job() as job:
         place(job, [4.0, 6.0, 8.0], cut, [{}, turn, {}])
-        fit = job.context.frames.fit_frame(section)
+        fit = job.context.section(section).frame()
         height, width = fit.image.shape[:2]
         cols, rows = np.meshgrid(np.arange(width, dtype=float), np.arange(height, dtype=float))
         points = np.stack([cols, rows, np.ones_like(cols)], axis=-1)
         native = (points @ np.linalg.inv(fit.placed_atlas_to_section).T)[..., :2]
         away = (cols - where * width) ** 2 + (rows - where * height) ** 2
         native[..., 0] += push_px * np.exp(-away / (2.0 * (width / 6.0) ** 2))
-        stored = job.context.writes.set_deformations(
-            [{"id": section, "map": native.astype(np.float32), "note": "bump"}]
+        stored = job.write(
+            [job.section(section).deformation_from(native.astype(np.float32), note="bump")]
         )
         assert section in stored.written, stored
-        record = job.state.by_id(section)
-        frame = section_frame(job.state, job.workspace, record)
-        warp = applied_record(job.job, job.state, record)
+        record = opened_behind(job).job.state.by_id(section)
+        frame = section_frame(opened_behind(job).job.state, opened_behind(job).ctx, record)
+        warp = applied_record(opened_behind(job).job, opened_behind(job).job.state, record)
         placed = abba_placement(frame, *rotations(*cut))
         marks = world_landmarks(
             frame, warp, placed.file_to_world, placed.native_to_world, max_points=most

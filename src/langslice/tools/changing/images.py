@@ -15,20 +15,21 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import Executor
 from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.hardware import map_processes, map_sections, process_pool
 from langslice.core.jsonable import JsonObject
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.sections import images
 from langslice.core.sections.images import NAME_PATTERN, PREPROCESSED
 from langslice.core.sections.reading import ITK_THREADS
 from langslice.core.stack.images import ImageRef
+from langslice.runtime.machine import map_sections
+from langslice.runtime.pool import map_processes, process_pool
 from langslice.tools.looking.look import show_result
 from langslice.tools.refusal import named_sections
 from langslice.tools.run import as_list, pictured, spread
@@ -404,7 +405,7 @@ def _sources_of(record: Section, recipe: Mapping[str, object]) -> str:
 class _InProcesses:
     """N4 in worker processes (:data:`images.Enhance`)."""
 
-    pool: ProcessPoolExecutor | None
+    pool: Executor | None
 
     def __call__(self, planes: list[np.ndarray]) -> list[np.ndarray]:
         return map_processes(images.n4_plane, planes, self.pool)

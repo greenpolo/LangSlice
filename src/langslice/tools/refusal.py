@@ -19,21 +19,17 @@ from langslice.core.stack.stack import (
     unknown_sections as state_unknown_sections,
 )
 from langslice.job.settings.tool_table import TOOLS
-from langslice.job.settings.tools_on import ToolsOn
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import Section
     from langslice.job.job import Job
 
 
-def put_back_words(on: ToolsOn) -> str:
-    """The sentence that says how to leave a deformation that cannot be
-    read: another registration (where *on* has the tool), or undo."""
-    return (
-        "Put the section back on another registration"
-        + on.say("restore_registration", " (restore_registration)")
-        + ", or undo the step that applied it."
-    )
+PUT_BACK = (
+    "Put the section back on another registration "
+    "(job.write([job.section(name).history[n]])), or undo the step that applied it."
+)
+"""How to leave a deformation that cannot be read: another registration, or undo."""
 
 
 def unknown_sections(state: Stack, refs: object) -> Refused:
@@ -183,7 +179,7 @@ def check_section_count(
 
     ``BAD_ARGUMENT``, with ``max_sections`` and ``requested``, when
     *count* sections is more than *cap*, the tool's own limit (its ``limits["sections"]`` in
-    :data:`langslice.tools.catalog.VERBS`), held for *reason*; or, for the
+    :data:`langslice.toolbox.catalog.VERBS`), held for *reason*; or, for the
     transform tools, more than the door lets one call take
     (``Job.picture_cap``) or the job lets one transform call take
     (``Job.transform_cap``). A cap that is None is no cap. The message says

@@ -1,36 +1,28 @@
 # The MCP server
 
-`langslice mcp` serves the registration tools over MCP (stdio) to a host that
-brings its own model.
+`langslice mcp` serves a registration agent the tools it looks with over MCP
+(stdio): `start_job`, `show_stack`, and of the job's tools `look`, `zoom`,
+`set_landmarks`, `status` and `submit` (`langslice.toolbox.served`). The
+agent does the rest of the work in Python scripts on the library, where every
+tool is a method of the job (`langslice.open_job(FOLDER).elastix_affine(...)`),
+so a host needs a shell as well as MCP: Claude Code, Antigravity and Codex.
 
 ## Configure a host
 
 Configure an MCP host to launch the `langslice` executable from its installed
 environment, with `mcp` as its argument. The coding-agent connectors' `register`
-role works through this server ([ready-made setups](cli.md#ready-made-setups)). The server
+agent works through this server ([ready-made setups](cli.md#ready-made-setups)). The server
 advertises that its tool list changes, so a host takes the job's tools once
-`start_job` has opened it. In Claude Desktop, open Settings >
-Developer > Edit Config and add this to `claude_desktop_config.json`, then
-restart Desktop:
-
-```json
-{
-  "mcpServers": {
-    "langslice": {
-      "command": "/absolute/path/to/langslice-env/bin/langslice",
-      "args": ["mcp"]
-    }
-  }
-}
-```
-
-Use the environment's `Scripts/langslice.exe` on Windows.
+`start_job` has opened it. Use the environment's `Scripts/langslice.exe` on
+Windows.
 
 ## Start a job
 
 Create a job with `langslice job FOLDER init`, then launch the host's agent
-with `langslice job FOLDER launch --role register`'s `result.prompt`, which
-names the folder and holds the job statement. The agent calls
+with `langslice job FOLDER launch`'s `result.prompt`, which
+names the folder and holds the job statement (with the status table once
+any section has a position of its own; before that every position is a
+placeholder and the table says nothing). The agent calls
 `start_job(image_folder="/absolute/path/to/FOLDER")`; its reply says only that
 the job is open, its section count and the pages of its opening (the server's
 instructions are one short text, the same for every job). The agent must read every `show_stack(page=...)` page before writing.

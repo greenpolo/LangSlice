@@ -2,8 +2,8 @@
 
 A section's damage is the atlas regions whose tissue it is missing, or has
 folded over other anatomy (``Section.damaged_regions``):
-acronyms or ids, each optionally one side (``"CTX:left"``,
-:mod:`langslice.core.atlas.sides`, the section's displayed left and right).
+acronyms or ids, each optionally one side (``"<acronym>:left"``,
+:mod:`langslice.core.atlas.regions`, the section's displayed left and right).
 Named by atlas region, a mark moves with the registration. Every fit
 takes its regions through :func:`exclusions`, so the
 marked regions are left out without the caller repeating them.
@@ -18,23 +18,25 @@ from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
 from dataclasses import replace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING
 
 import numpy as np
 from PIL import Image
 
-from langslice.core.atlas.sides import (
+from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.regions import (
     SEPARATOR,
+    SHOWN_TOP_BOTTOM,
     UNSIDED_PLANE,
+    RegionSet,
     has_sides,
+    is_shown,
+    sides_for,
     split_side,
-)
-from langslice.core.fits.deformable.plane_images import (
-    placement_left,
-    resolve_entries,
 )
 from langslice.core.fits.deformation import fit_grid
 from langslice.core.pictures.canvas import AUTO_BORDER_COLOR
+from langslice.core.pictures.drawn import Drawn, PictureNote
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.space import Plane
 
@@ -59,9 +61,9 @@ def entry_key(entry: str | int) -> tuple[str, str | None]:
 
 
 def normalized_entries(entries: Iterable[str | int]) -> list[str]:
-    """Region entries stripped, the side lowercased (``"CTX:left"``), blanks
-    and repeats (case-insensitive) dropped, in order. ``ValueError`` for an
-    unknown side."""
+    """Region entries stripped, the side lowercased (``"<acronym>:left"``),
+    blanks and repeats (case-insensitive) dropped, in order. ``ValueError``
+    for an unknown side."""
     out: dict[tuple[str, str | None], str] = {}
     for entry in entries:
         if not str(entry).strip():
@@ -84,7 +86,7 @@ def checked_entries(atlas: object, regions: Sequence[str | int], plane: Plane) -
     atlas
         The job's atlas.
     regions
-        Acronyms or ids, each optionally with a side (``"CTX:left"``).
+        Acronyms or ids, each optionally with a side (``"<acronym>:left"``).
     plane
         The stack's plane: a side on a sagittal stack is refused.
 
@@ -106,10 +108,7 @@ def checked_entries(atlas: object, regions: Sequence[str | int], plane: Plane) -
         raise Refused(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
     if not names:
         return names
-    try:
-        resolve_entries(atlas, names)
-    except ValueError as exc:
-        raise Refused(RefusalCode.NOT_FOUND, message=str(exc)) from exc
+    RegionSet.of(atlas, names)
     if plane == UNSIDED_PLANE and has_sides(names):
         raise Refused(
             RefusalCode.PRECONDITION,
@@ -124,9 +123,11 @@ def side_pair_refusal(
 ) -> Refused | None:
     """Refuse a side the section's current placement does not have.
 
-    Sides are the section's as it is shown: ``left`` and ``right`` where its
-    placement runs the atlas midline closer to vertical, ``top`` and
-    ``bottom`` where closer to horizontal.
+    ``left`` and ``right`` are the animal's hemispheres and fit every
+    placement. A half of the picture is the section's as it is shown:
+    ``shown_left`` and ``shown_right`` where its placement runs the atlas
+    midline closer to vertical, ``shown_top`` and ``shown_bottom`` where
+    closer to horizontal.
 
     Parameters
     ----------
@@ -149,22 +150,22 @@ def side_pair_refusal(
         placement = fit_grid(state, workspace, section).placement
     except ValueError:
         return None
-    atlas = cast("object", workspace.atlas)
-    left = placement_left(atlas, placement, names)
-    pair = getattr(left, "names", None)
+    sides = sides_for(names, placement.on(workspace.atlas), placement.atlas_to_section)
+    pair = None if sides is None else sides.shown_names
     for name in names:
         region, side = split_side(name)
-        if side is None or pair is None or side in pair:
+        if not is_shown(side) or pair is None or side in pair:
             continue
         runs = "horizontally"
-        if side in ("top", "bottom"):
+        if side in SHOWN_TOP_BOTTOM:
             runs = "vertically"
         return Refused(
             RefusalCode.PRECONDITION,
             message=(
                 f"On this section the midline runs {runs}, so its halves "
                 f"are {pair[0]!r} and {pair[1]!r}, not {side!r}: name one "
-                f'of those (e.g. "{region}:{pair[0]}").'
+                f'of those (e.g. "{region}:{pair[0]}"), or a hemisphere '
+                f'("{region}:left" or "{region}:right").'
             ),
         )
     return None
@@ -180,7 +181,7 @@ def exclusions(
     given. *exclude* is the section's marked regions, except a marked entry
     that *restrict_to* names exactly (same region, same side or none): an
     explicit request for that region wins. Repeats are dropped
-    (case-insensitive). Every fit (``tools.affine_fit.elastix_affine``,
+    (case-insensitive). Every fit (``engines._elastix.tool.elastix_affine``,
     ``tools.deformable.fit_deformable``) takes its regions through here.
     """
     restrict = tuple(str(name).strip() for name in restrict_to if str(name).strip())
@@ -222,10 +223,7 @@ def marked_area(ws: Workspace, state: Stack, record: Section, panel: PanelFrame)
     entries = list(record.damaged_regions)
     if not entries:
         return np.zeros((height, width), dtype=bool)
-    resolved = resolve_entries(ws.atlas, entries)
-    regions = tuple(
-        (name, ids) for name, (_region, _side, ids) in zip(entries, resolved, strict=True)
-    )
+    regions = RegionSet.of(ws.atlas, entries)
     native = _native_marks(
         ws,
         panel,
@@ -271,7 +269,7 @@ def _hatched(image: Image.Image, mask: np.ndarray) -> Image.Image:
 def _native_marks(
     ws: Workspace,
     panel: PanelFrame,
-    regions: Sequence[tuple[str, frozenset[int]]],
+    regions: RegionSet,
     position_mm: float,
     plane: Plane,
     pitch_deg: float,
@@ -280,24 +278,13 @@ def _native_marks(
     """The marked regions on the panel's native atlas plane, sides resolved
     through its placement exactly as ``canvas.physical_layers`` resolves them
     for the highlighted outlines."""
-    from langslice.core.atlas.sides import restrict
-    from langslice.core.pictures.canvas import regions_left
-
     annotation = np.asarray(panel.geometry.annotation)
     linear = np.asarray(panel.section_matrix, dtype=np.float64)[:2, :2]
-    left = regions_left(
-        ws.atlas,
-        regions,
-        position_mm,
-        plane,
-        pitch_deg,
-        yaw_deg,
+    sides = regions.sides_on(
+        AtlasPlanes.at(ws.atlas, plane, position_mm, pitch_deg, yaw_deg),
         np.linalg.inv(linear) * panel.geometry.atlas_scale,
     )
-    native = np.zeros(annotation.shape[:2], dtype=bool)
-    for name, ids in regions:
-        native |= restrict(np.isin(annotation, list(ids)), split_side(name)[1], left)
-    return native
+    return regions.mask(annotation, sides)
 
 
 def beside(left: Image.Image, right: Image.Image) -> Image.Image:
@@ -319,7 +306,7 @@ def damage_picture(
     long_edge: int | None = None,
     border_color: str = AUTO_BORDER_COLOR,
     border_thickness: float | None = None,
-) -> Image.Image:
+) -> Drawn:
     """The section's marked regions, hatched, on the section and on the atlas.
 
     Left: the section under its current registration (the stored transform,
@@ -333,13 +320,11 @@ def damage_picture(
     when None). Captioned with the marked regions and the note.
 
     :class:`Refused` ``PRECONDITION`` for one without marked regions;
-    ``ValueError`` (unknown regions) and the side refusals (a side the
+    ``NOT_FOUND`` (unknown regions) and the side refusals (a side the
     placement cannot define) pass through.
     """
     from langslice.core.fits.affine import calibrate
-    from langslice.core.fits.deformable.plane_images import resolve_entries
     from langslice.core.pictures.captions import caption
-    from langslice.core.pictures.drawn import note
     from langslice.core.pictures.options import (
         DEFAULT_BORDER_THICKNESS,
         default_options,
@@ -355,10 +340,7 @@ def damage_picture(
     entries = list(record.damaged_regions)
     if not entries:
         raise Refused(RefusalCode.PRECONDITION, "The section has no marked regions.")
-    resolved = resolve_entries(ws.atlas, entries)
-    regions = tuple(
-        (name, ids) for name, (_region, _side, ids) in zip(entries, resolved, strict=True)
-    )
+    regions = RegionSet.of(ws.atlas, entries)
     base = (
         default_options("overlay")
         if long_edge is None
@@ -420,4 +402,4 @@ def damage_picture(
         + (f"; borders {border_word}" if border_word else "")
         + "\nleft: the section under its current registration; right: the atlas"
     )
-    return note(caption(beside(*panels), text), sections=(record.id,), mode="damage")
+    return Drawn(caption(beside(*panels), text), PictureNote(sections=(record.id,), mode="damage"))

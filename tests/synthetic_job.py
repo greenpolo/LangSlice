@@ -41,7 +41,7 @@ def synthetic_job(stand_in: Any = None, **kwargs: Any) -> Iterator[Any]:
     synthetic atlas or on *stand_in*, the atlas object the job's atlas name
     opens."""
     import langslice
-    import langslice.doors.jobs as jobs
+    import langslice.toolbox.jobs as jobs
 
     held = SyntheticAtlas() if stand_in is None else stand_in
     make_context = jobs.context
@@ -62,3 +62,9 @@ def synthetic_job(stand_in: Any = None, **kwargs: Any) -> Iterator[Any]:
             folder, pixel_size_um=PIXEL_SIZE_UM, preprocess="none", **kwargs
         ) as job:
             yield job
+
+
+def synthetic_atlas(_name: str) -> SyntheticAtlas:
+    """The synthetic atlas for any atlas name: the loader a kernel's child process
+    imports by reference (``tests.synthetic_job:synthetic_atlas``)."""
+    return SyntheticAtlas()

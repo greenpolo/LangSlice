@@ -132,6 +132,11 @@ class Refused(Exception):
         self.facts = told
         super().__init__(self.message or code)
 
+    def __reduce__(self) -> tuple[Any, tuple[str, str, dict[str, object]]]:
+        """Pickle the refusal whole (code, status and facts), so one raised in
+        another process (the engine service) is raised the same here."""
+        return _refused, (self.code, self.status, self.facts)
+
     @property
     def message(self) -> str:
         """Return the refusal's message, empty when it has none."""
@@ -180,3 +185,8 @@ class Refused(Exception):
         if section_id is None:
             return reply
         return {"id": section_id, **reply}
+
+
+def _refused(code: str, status: str, facts: dict[str, object]) -> Refused:
+    """The refusal :meth:`Refused.__reduce__` pickled."""
+    return Refused(code, status=status, **facts)

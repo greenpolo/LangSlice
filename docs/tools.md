@@ -107,10 +107,6 @@ Adds a line to the run's notes.
 
 Take back the last change, or put it back.
 
-### `restore_registration`
-
-Puts one section back on a registration it held before.
-
 ### `submit`
 
 Ends the run and writes the results.

@@ -80,6 +80,7 @@ from langslice.job.state_file import (
 from langslice.job.steps.history import SCRIPT, SectionHistories
 from langslice.job.steps.undo import UndoStore
 from langslice.job.steps.undo_steps import UndoFile, UndoLists
+from langslice.runtime.files import Records
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
@@ -237,6 +238,7 @@ class Job:
             self.views,
             acting=self.acting,
             workspace=lambda: self.workspace,
+            records=Records(self.layout.work_dir) if persist else None,
         )
         self._deformations: deformation.RecordStore | None = None
         self._acting = threading.local()
@@ -678,7 +680,9 @@ class Job:
             return None
         works = list({work.id: work for work in busy.values()}.values())
         running = "; ".join(
-            f"{work.kind} is running on {', '.join(work.sections)} (work {work.id})"
+            f"{work.kind} is running on {', '.join(work.sections)} (work {work.id}"
+            + (f" in process {work.pid}" if work.pid != os.getpid() else "")
+            + ")"
             for work in works
         )
         return Refused(

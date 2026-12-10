@@ -10,15 +10,14 @@ door is built from the declaration:
 door                reads
 ==================  =================================================
 agent tools, MCP    ``doc`` and ``signature``, through :func:`declare`
-``langslice job``   ``summary`` (``ops``), :func:`arguments_schema` and
-                    ``doc`` (``schema``), ``text`` (``TOOLS.md``),
-                    ``arguments`` (the fix of an unknown argument)
+``langslice job``   :func:`arguments_schema` and ``doc`` (``schema``),
+                    ``text`` (``TOOLS.md``)
 reference card      ``summary``
 ==================  =================================================
 
 ADK and FastMCP send a function's ``__doc__`` as it is, so ``doc`` is laid
-out as a docstring: the summary, then every other line indented eight
-spaces; ``Args:`` entries four more, their continuation lines eight more.
+out flush left without docstring padding: the summary, blank line, body
+paragraphs, ``Args:`` with entries indented two spaces, and ``Returns:``.
 A run's declaration words each text for what the job switches off (a
 text that is a function of the run's
 :class:`~langslice.job.settings.tools_on.ToolsOn` is called with it), fills
@@ -26,8 +25,8 @@ its slots, leaves out the arguments the run does not offer and narrows the
 ones whose values the job switches off. A tool plugin's tool
 is declared from its stub's signature and its description: the spec's
 ``description`` (a string, or a function of ``ToolsOn``), else the stub's
-docstring, indented as above. Door-only parameters (ADK's
-``tool_context``) are the tool body's, never declared.
+docstring, cleaned with :func:`inspect.cleandoc`. Door-only parameters
+(ADK's ``tool_context``) are the tool body's, never declared.
 """
 
 from __future__ import annotations
@@ -80,11 +79,7 @@ FULL = DescriptionFacts()
 
 RETURNS = dict[str, Any]
 
-DOC_INDENT = 8
-
-ENTRY_INDENT = 4
-
-STUB_INDENT = 4
+ENTRY_INDENT = 2
 
 
 @dataclass(frozen=True)
@@ -141,10 +136,13 @@ def _native(name: str, description: ToolDescription, facts: DescriptionFacts) ->
         blocks.append(_arguments_block(texts))
     returns = _worded(description.returns, on, slots)
     if returns:
-        blocks.append(f"Returns:\n{_indented(returns, ENTRY_INDENT)}")
+        if "\n" in returns:
+            blocks.append(f"Returns:\n{_indented(returns, ENTRY_INDENT)}")
+        else:
+            blocks.append(f"Returns: {returns}")
     below = "\n\n".join(blocks)
     summary = _worded(description.summary, on, slots)
-    doc = f"{summary}\n\n{_indented(below, DOC_INDENT)}\n{' ' * DOC_INDENT}"
+    doc = f"{summary}\n\n{below}" if below else summary
 
     annotations: dict[str, object] = {
         argument: entry.annotation for argument, entry in offered.items()
@@ -250,17 +248,10 @@ def _plugin(name: str, facts: DescriptionFacts) -> Declaration:
     stub = tool.stub
     if tool.description:
         written = tool.description(facts.on) if callable(tool.description) else tool.description
-        first, newline, rest = written.strip().partition("\n")
-        doc = first
-        if newline:
-            doc = f"{first}\n{_indented(rest, DOC_INDENT)}\n{' ' * DOC_INDENT}"
-        below = rest
+        doc = inspect.cleandoc(written)
     else:
-        doc = stub.__doc__ or ""
-        first, newline, rest = doc.partition("\n")
-        if newline:
-            doc = f"{first}\n{_indented(rest, DOC_INDENT - STUB_INDENT)}"
-        _, _, below = inspect.cleandoc(stub.__doc__ or "").partition("\n")
+        doc = inspect.cleandoc(stub.__doc__ or "")
+    _, _, below = doc.partition("\n")
     annotations = dict(inspect.get_annotations(stub, eval_str=True))
     signature = inspect.signature(stub, eval_str=True)
     below = below.strip()
@@ -278,8 +269,8 @@ def _plugin(name: str, facts: DescriptionFacts) -> Declaration:
         signature = signature.replace(parameters=[*declared, size])
         annotations[PICTURE_SIZE_NAME] = PICTURE_SIZE.annotation
         text = str(PICTURE_SIZE.text)
-        doc = _with_argument(doc, PICTURE_SIZE_NAME, text, DOC_INDENT + ENTRY_INDENT)
-        below = _with_argument(below, PICTURE_SIZE_NAME, text, ENTRY_INDENT)
+        doc = _with_argument(doc, PICTURE_SIZE_NAME, text)
+        below = _with_argument(below, PICTURE_SIZE_NAME, text)
     annotations["return"] = RETURNS
     return Declaration(
         name,
@@ -305,17 +296,17 @@ def _sizes_its_pictures(signature: inspect.Signature, facts: DescriptionFacts) -
     )
 
 
-def _with_argument(text: str, name: str, entry: str, indent: int) -> str:
+def _with_argument(text: str, name: str, entry: str, indent: int = ENTRY_INDENT) -> str:
     """Return ``text`` with one more entry at the end of its ``Args`` block.
 
     Parameters
     ----------
     text
-        A description whose ``Args`` entries start ``indent`` spaces in.
+        A description with an ``Args:`` section.
     name, entry
         The argument and its text.
     indent
-        The entries' indentation.
+        Fallback entry indentation relative to ``Args:`` when empty.
 
     Returns
     -------
@@ -323,13 +314,24 @@ def _with_argument(text: str, name: str, entry: str, indent: int) -> str:
         The description with the entry added; unchanged without an ``Args`` block.
     """
     lines = text.split("\n")
-    pad = " " * indent
     heads = [i for i, line in enumerate(lines) if line.strip() == "Args:"]
     if not heads:
         return text
-    end = heads[0] + 1
-    while end < len(lines) and lines[end].startswith(pad):
+    head = heads[0]
+    head_indent = len(lines[head]) - len(lines[head].lstrip(" "))
+    end = head + 1
+    detected: int | None = None
+    while end < len(lines):
+        line = lines[end]
+        if not line.strip():
+            break
+        line_indent = len(line) - len(line.lstrip(" "))
+        if line_indent <= head_indent:
+            break
+        if detected is None:
+            detected = line_indent
         end += 1
+    pad = " " * (detected if detected is not None else head_indent + indent)
     first, *rest = entry.split("\n")
     added = [f"{pad}{name}: {first}", *(f"{pad}{' ' * ENTRY_INDENT}{line}" for line in rest)]
     return "\n".join([*lines[:end], *added, *lines[end:]])
@@ -338,8 +340,8 @@ def _with_argument(text: str, name: str, entry: str, indent: int) -> str:
 def argument_texts(doc: str) -> dict[str, str]:
     """Return each ``Args`` entry of a plugin tool's declared ``doc``.
 
-    A plugin's stub writes its arguments as a Google-style docstring does;
-    declared, each entry starts twelve spaces in and continues sixteen.
+    Reads the ``Args:`` section at whatever entry indentation it uses
+    (two spaces for in-tree engines, four for Google-style plugin stubs).
 
     Parameters
     ----------
@@ -352,17 +354,31 @@ def argument_texts(doc: str) -> dict[str, str]:
         Each argument's text on one line, by name.
     """
     texts: dict[str, str] = {}
-    name = None
-    for line in doc.split("\n"):
-        if line.startswith(" " * 16) and name is not None:
+    lines = doc.split("\n")
+    heads = [i for i, line in enumerate(lines) if line.strip() == "Args:"]
+    if not heads:
+        return texts
+    head = heads[0]
+    head_indent = len(lines[head]) - len(lines[head].lstrip(" "))
+    entry_indent: int | None = None
+    name: str | None = None
+    for line in lines[head + 1 :]:
+        if not line.strip():
+            break
+        line_indent = len(line) - len(line.lstrip(" "))
+        if line_indent <= head_indent:
+            break
+        if entry_indent is None:
+            entry_indent = line_indent
+        if line_indent > entry_indent and name is not None:
             texts[name] += " " + line.strip()
             continue
         name = None
-        head = line[12:] if line.startswith(" " * 12) and not line.startswith(" " * 13) else ""
-        key, colon, text = head.partition(":")
-        if colon and key.isidentifier():
-            name = key
-            texts[name] = text.strip()
+        if line_indent == entry_indent:
+            key, colon, text = line[entry_indent:].partition(":")
+            if colon and key.isidentifier():
+                name = key
+                texts[name] = text.strip()
     return texts
 
 

@@ -4,8 +4,8 @@ Every knob is a short named ladder rather than a raw engine number, so an agent
 or a host dialog can pick "firmer" without knowing that FireANTs and Elastix
 regularize in different units. Physical units (millimetres) are used wherever
 an engine allows it, so changing the detail level does not change how stiff a
-fit is. The similarity metric follows from the image pairing, the engine and,
-for stain fits, ``stain_metric`` (:func:`metric_for`); the step size is fixed.
+fit is. The similarity metric follows from the engine and ``stain_metric``
+(:func:`metric_for`); the step size is fixed.
 The smoothness of the warp is one number in micrometres (``smoothness_um``).
 
 Every distance here is the adult mouse brain's. A fit multiplies them by the
@@ -28,8 +28,6 @@ SectionImage = Literal["stain", "lines"]
 Metric = Literal["local_correlation", "mutual_information", "mean_squares"]
 StainMetric = Literal["local_correlation", "mutual_information"]
 Labels = Literal["none", "model"]
-
-BORDER_IMAGES: frozenset[str] = frozenset({"borders", "borders_merged"})
 
 
 DEFAULT_SMOOTHNESS_UM = 80.0
@@ -56,8 +54,6 @@ DETAIL: dict[str, DetailLevel] = {
     "fine": DetailLevel(working_um=10.0, iterations=(100, 70, 50, 25, 10)),
 }
 
-LINE_SOFTENING_UM = 60.0
-
 CORRELATION_RADIUS_UM = 80.0
 ELASTIX_STAIN_METRIC: Metric = "mutual_information"
 EDGE_SIGMA_UM = 30.0
@@ -70,8 +66,13 @@ DEFAULT_NEIGHBOURHOOD_UM = 300.0
 class FitSettings:
     """One candidate's choices. ``exclude`` names regions (BrainGlobe acronyms
     or ids) left out of the fit with all their descendants; an entry may name
-    one side only (``"CTX:left"``, :mod:`langslice.core.atlas.sides`), as may a
-    ``structures`` entry."""
+    one side only (``"<acronym>:left"``, :mod:`langslice.core.atlas.regions`),
+    as may a ``structures`` entry.
+
+    A fit is made of the section's stain image with no label channels
+    (``section_image`` ``stain``, ``labels`` ``none``); a deformation record
+    from a LangSlice that traced the section's borders with an image model
+    keeps the ``lines`` and ``model`` it was made with."""
 
     engine: Engine = "fireants"
     smoothness_um: float = DEFAULT_SMOOTHNESS_UM
@@ -110,19 +111,11 @@ class FitSettings:
             raise ValueError("neighbourhood_um must be a non-negative width below 5 mm")
         for name in ("exclude", "structures"):
             object.__setattr__(self, name, tuple(getattr(self, name)))
-        if self.labels != "none" and self.engine != "fireants":
-            raise ValueError(
-                "Label-map channels are SyN-only: Elastix has no multi-label metric "
-                "with per-channel masks that matches the label-map channels"
-            )
-        metric_for(self.section_image, self.atlas_image)
 
     @property
     def metric(self) -> Metric:
         """The similarity metric this setting fits with (:func:`metric_for`)."""
-        return metric_for(
-            self.section_image, self.atlas_image, engine=self.engine, stain_metric=self.stain_metric
-        )
+        return metric_for(self.section_image, engine=self.engine, stain_metric=self.stain_metric)
 
     def to_dict(self) -> dict[str, Any]:
         result = asdict(self)
@@ -149,35 +142,23 @@ def neighbourhood_um_for(scale: float) -> float:
 
 def metric_for(
     section_image: str,
-    atlas_image: str,
     *,
     engine: str = "fireants",
     stain_metric: str = "mutual_information",
 ) -> Metric:
-    """The similarity metric for an image pairing, engine and stain metric.
+    """The similarity metric of a stain fit, by engine and stain metric.
 
-    Lines against borders are the same kind of picture (soft ridges on zero),
-    so intensities should simply agree: mean squares. A photograph against a
-    grayscale atlas image has an unknown intensity relationship (brightfield
-    tissue is dark where the template is bright, and stains differ region by
-    region): mutual information over the section by default, which asks only
-    that intensities be predictable from each other, or local
-    correlation, which asks that they agree up to a scale and offset within
-    each small window. Elastix has no local correlation metric, so its stain
-    fits use :data:`ELASTIX_STAIN_METRIC`. The crossed pairings are refused: model
-    lines against a grayscale image share no structure, and a stain against
-    atlas borders is the worst pairing (it stays at the linear placement and
-    leaves enlarged ventricles unfilled): borders are for traced lines.
+    A photograph against a grayscale atlas image has an unknown intensity
+    relationship (brightfield tissue is dark where the template is bright, and
+    stains differ region by region): mutual information over the section by
+    default, which asks only that intensities be predictable from each other,
+    or local correlation, which asks that they agree up to a scale and offset
+    within each small window. Elastix has no local correlation metric, so its
+    stain fits use :data:`ELASTIX_STAIN_METRIC`. Only a stain is fitted:
+    ``ValueError`` for another section image.
     """
-    if section_image == "lines":
-        if atlas_image not in BORDER_IMAGES:
-            raise ValueError("Model lines can only be fitted against a borders atlas image")
-        return "mean_squares"
-    if atlas_image in BORDER_IMAGES:
-        raise ValueError(
-            "Atlas borders are fitted against traced lines only; fit a stain "
-            "against a grayscale atlas image"
-        )
+    if section_image != "stain":
+        raise ValueError(f"Only the section's stain image is fitted, not {section_image!r}")
     if stain_metric == "mutual_information":
         return "mutual_information"
     return "local_correlation" if engine == "fireants" else ELASTIX_STAIN_METRIC

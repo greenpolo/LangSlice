@@ -43,15 +43,15 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 import langslice
-from langslice.core.exports.quint_images import QUICKNII_FILE, VISUALIGN_FILE
 from langslice.core.jsonable import to_jsonable
-from langslice.core.shared_files import atomic_file, write_json_atomic
+from langslice.job.exports.quint_images import QUICKNII_FILE, VISUALIGN_FILE
 from langslice.job.folder.layout import (
     IMAGES_ARE_PARENT,
     REGISTRATION_FILE,
     JobLayout,
     job_folder_for,
 )
+from langslice.runtime.files import atomic_file, write_json_atomic
 
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionFrame, SectionMaps
@@ -109,8 +109,8 @@ CONVENTION = (
 )
 NOTE = (
     "Derived from state.json on every change and never read back: edit nothing "
-    "here. Change a registration through the verbs (langslice job FOLDER VERB, or "
-    "langslice.open_job in Python). Edited maps or label images become a "
+    "here. Change a registration through the tools (langslice.open_job in Python, "
+    "or a registration agent's MCP tools). Edited maps or label images become a "
     "registration only through a fit (see docs/reference/file_formats.md)."
 )
 
@@ -191,7 +191,7 @@ def parameters(
             "params": list(transform.params),
             "params_convention": (
                 "normalized 2x3 [a, b, tx, c, d, ty] on the oriented section render: "
-                "x as a fraction of its width, y of its height (langslice.core.affine)"
+                "x as a fraction of its width, y of its height (langslice.core.geometry.affine)"
             ),
             "physical": physical,
             "mirrored": bool(transform.mirrored),

@@ -17,11 +17,11 @@ import cv2
 import numpy as np
 
 from langslice.core.atlas.levels import labels_at
-from langslice.core.atlas.load import voxel_plane, voxel_plane_index
+from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.space import Plane
 
 __all__ = [
-    "annotation_slice",
     "atlas_um_per_px",
     "is_dark_background",
     "placed_border_coverage",
@@ -34,29 +34,6 @@ __all__ = [
 ]
 
 HIGHLIGHT_WIDTH = 2.0
-
-
-def annotation_slice(
-    atlas: Any,
-    position_mm: float,
-    *,
-    plane: Plane = "coronal",
-    pitch_deg: float = 0.0,
-    yaw_deg: float = 0.0,
-) -> np.ndarray:
-    """The atlas annotation on the plane at *position_mm*, oriented for display.
-
-    A plane on a voxel plane is read off the grid; any other (a cutting angle,
-    or a position between voxel planes) is sampled by nearest label
-    (:class:`langslice.core.atlas.load.VoxelPlaneRule`): on a block cut at 4
-    degrees, matching the plane is worth far more than any fit tuning.
-    """
-    index = voxel_plane_index(atlas, position_mm, plane, pitch_deg, yaw_deg)
-    if index is None:
-        from langslice.core.geometry.oblique import sample_oblique_annotation
-
-        return sample_oblique_annotation(atlas, position_mm, plane, pitch_deg, yaw_deg)
-    return voxel_plane(np.asarray(atlas.annotation), atlas, index, plane)
 
 
 def atlas_um_per_px(atlas: Any) -> float:
@@ -333,7 +310,7 @@ def region_outlines(
 ) -> list[np.ndarray]:
     """Polylines of every region at ontology *depth*
     (:func:`~langslice.core.atlas.levels.labels_at`), in atlas-native pixels."""
-    labels = annotation_slice(atlas, position_mm, plane=plane, pitch_deg=pitch_deg, yaw_deg=yaw_deg)
+    labels = AtlasPlanes.at(atlas, plane, position_mm, pitch_deg, yaw_deg).sample(ANNOTATION)
     contours = region_contours(
         labels_at(labels, atlas, depth), smooth_window=smooth_window, min_area_px=min_area_px
     )

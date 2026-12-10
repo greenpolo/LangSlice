@@ -26,16 +26,17 @@ without an id. Inside::
                          quicknii.json and visualign.json
     logs/                events.jsonl (opens, plugins, every tool call's
                          tool_start / tool_end on every door), runs/ (the agent
-                         CLI's background runs), calls.jsonl (the agent CLI's calls),
+                         CLI's background runs), work/ (each process's background
+                         work, so every process sees it), calls.jsonl (the agent CLI's calls),
                          calls/ (each call's envelope), launches/ (the exact
                          launch prompts of `langslice job FOLDER launch`)
     trace/               agent transcripts: LangSlice's own agent's trace (also
                          when --trace-dir sends it elsewhere), and a coding
                          agent's session copied in by its harness plugin
-                         (langslice.doors.commands.transcripts)
+                         (langslice.cli.transcripts)
     env/                 the job's own Python environment, made by
                          `langslice job FOLDER env`
-                         (langslice.doors.commands.job.environment)
+                         (langslice.cli.job.environment)
     scripts/, scratch/   a coding agent's own scripts and other files
     AGENTS.md, CLAUDE.md the reference card for coding agents
     TOOLS.md             every verb's description and arguments (by `launch`)
@@ -74,6 +75,7 @@ VIEWS_DIR = "views"
 VIEWS_INDEX = "views.jsonl"
 EXPORTS_DIR = "exports"
 LOGS_DIR = "logs"
+WORK_DIR = "work"
 SCRIPTS_DIR = "scripts"
 SCRATCH_DIR = "scratch"
 EVENTS_FILE = "events.jsonl"
@@ -90,7 +92,7 @@ SECTION_VIEWS_DIR = "views"
 REGISTRATION_FILE = "registration.json"
 REVIEW_FILE = "review.json"
 
-JOB_FORMAT_VERSION = 2
+JOB_FORMAT_VERSION = 4
 FORMAT_KEY = "format_version"
 
 
@@ -443,6 +445,11 @@ class JobLayout:
         return self.folder / LOGS_DIR
 
     @property
+    def work_dir(self) -> Path:
+        """Where each process records its background work (:mod:`langslice.job.background`)."""
+        return self.logs_dir / WORK_DIR
+
+    @property
     def launches_dir(self) -> Path:
         return self.logs_dir / LAUNCHES_DIR
 
@@ -561,11 +568,104 @@ class JobLayout:
             pass
 
 
+PICTURE_HALVES = {
+    "left": "shown_left",
+    "right": "shown_right",
+    "top": "shown_top",
+    "bottom": "shown_bottom",
+}
+
+
+def entries_2_to_3(entries: Any) -> Any:
+    """Return a format-2 list of region entries as format 3.
+
+    Up to format 2 (state format 8) a side named a half of the section's
+    picture: ``left``, ``right``, ``top`` or ``bottom``. From format 3,
+    ``left`` and ``right`` are the animal's hemispheres and a half of the
+    picture is ``shown_left``, ``shown_right``, ``shown_top`` or
+    ``shown_bottom``. An old entry keeps its meaning under its new name.
+
+    Parameters
+    ----------
+    entries
+        The entries as written; anything but a list is returned as it is.
+
+    Returns
+    -------
+    list or the value given
+    """
+    if not isinstance(entries, list):
+        return entries
+    renamed: list[Any] = []
+    for entry in entries:
+        region, colon, side = str(entry).rpartition(":")
+        half = PICTURE_HALVES.get(side.strip().lower())
+        renamed.append(f"{region}:{half}" if colon and half else entry)
+    return renamed
+
+
+def settings_2_to_3(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a format-2 job's settings as format 3: the sides of
+    ``inputs.damaged_regions`` renamed (:func:`entries_2_to_3`).
+
+    Parameters
+    ----------
+    spec
+        The settings as written at format 2; not changed.
+
+    Returns
+    -------
+    dict
+    """
+    settings = dict(spec)
+    inputs = settings.get("inputs")
+    if isinstance(inputs, Mapping) and isinstance(inputs.get("damaged_regions"), Mapping):
+        marks = {name: entries_2_to_3(held) for name, held in inputs["damaged_regions"].items()}
+        settings["inputs"] = {**inputs, "damaged_regions": marks}
+    return settings
+
+
+ENGINE_REFS_3_TO_4: dict[str, str] = {
+    f"langslice.engines.{name}.plugin:tools": f"langslice.engines._{name}.plugin:tools"
+    for name in ("deepslice", "stalign", "spomialign", "emlddmm")
+}
+
+
+def settings_3_to_4(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a format-3 job's settings as format 4: ``agent_mode`` gone, as
+    every registering agent now works one way, and the in-tree engines named
+    by their private packages (:data:`ENGINE_REFS_3_TO_4`), as
+    ``langslice.engines`` now holds the engines a script calls.
+
+    Parameters
+    ----------
+    spec
+        The settings as written at format 3; not changed.
+
+    Returns
+    -------
+    dict
+    """
+    settings = {key: value for key, value in spec.items() if key != "agent_mode"}
+    plugins = settings.get("plugins")
+    if isinstance(plugins, list):
+        settings["plugins"] = [ENGINE_REFS_3_TO_4.get(str(ref), ref) for ref in plugins]
+    config = settings.get("plugin_config")
+    if isinstance(config, Mapping):
+        settings["plugin_config"] = {
+            ENGINE_REFS_3_TO_4.get(str(ref), ref): value for ref, value in config.items()
+        }
+    return settings
+
+
 def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
     """``job.json``, or None when the folder has none.
 
-    A format-1 file is returned as format 2: its settings without the image
-    model (:func:`settings_1_to_2`) and without the image model's profile.
+    An older file is returned at the current format: a format-1 file's
+    settings without the image model (:func:`settings_1_to_2`) and without the
+    image model's profile, a format-2 file's region sides renamed
+    (:func:`settings_2_to_3`), a format-3 file's ``agent_mode`` dropped
+    (:func:`settings_3_to_4`).
     Nothing is written. Raises ``ValueError`` for a folder written by a newer
     LangSlice: it is refused, never guessed at.
     """
@@ -583,18 +683,22 @@ def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
             f"This job folder was written by a newer LangSlice (format {version}; this "
             f"version reads up to {JOB_FORMAT_VERSION}). Update LangSlice to open it."
         )
-    if version < JOB_FORMAT_VERSION:
+    if version < 2:
         data = {key: value for key, value in data.items() if key != FORMAT_1.profile_key}
         if isinstance(data.get("spec"), Mapping):
             data["spec"] = settings_1_to_2(data["spec"])
-        data[FORMAT_KEY] = JOB_FORMAT_VERSION
+    if version < 3 and isinstance(data.get("spec"), Mapping):
+        data["spec"] = settings_2_to_3(data["spec"])
+    if version < 4 and isinstance(data.get("spec"), Mapping):
+        data["spec"] = settings_3_to_4(data["spec"])
+    data[FORMAT_KEY] = JOB_FORMAT_VERSION
     return data
 
 
 def write_job_file(layout: JobLayout, **fields: Any) -> dict[str, Any]:
     """Write ``job.json``: *fields* over what it holds (``created_at`` and any
     field not given are kept), at the current format version."""
-    from langslice.core.shared_files import write_json_atomic
+    from langslice.runtime.files import write_json_atomic
 
     held = read_job_file(layout) or {}
     record = {**held, **fields, FORMAT_KEY: JOB_FORMAT_VERSION}

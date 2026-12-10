@@ -15,6 +15,14 @@ and keeps a notice per finished work until it is asked for:
   such a section is refused, ``BUSY`` (:meth:`langslice.job.job.Job.busy_refusal`);
 - :meth:`BackgroundWork.wait_all` waits for every piece (submit).
 
+**Other processes.** The registry lives in one process, but a job is open in
+several at once (the MCP server, an agent's scripts, a kernel). Each piece of
+work is also recorded as a file under ``logs/work/`` (``<pid>-<id>.json``),
+written when it starts and when it finishes, so :meth:`BackgroundWork.elsewhere`
+reads the work another live process is running: :meth:`BackgroundWork.busy`
+refuses a write to its sections in every process, and status lists it. A
+record of a process that has died counts as nothing running.
+
 The callable is the caller's (an operation's fit), so this module imports
 no operation and no provider.
 
@@ -29,6 +37,7 @@ from __future__ import annotations
 
 import contextvars
 import logging
+import os
 import threading
 import time
 from collections.abc import Callable, Iterable, Iterator, Sequence
@@ -37,10 +46,12 @@ from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from langslice.core.pictures.drawn import collecting, note_for
+from langslice.core.pictures.drawn import Drawn
 from langslice.job.folder.lock import FolderLock, LockYielded
 from langslice.job.pictures import ViewStore, view_number
 from langslice.job.steps.undo import UndoStore
+from langslice.runtime.files import Records
+from langslice.runtime.processes import process_alive
 
 if TYPE_CHECKING:
     from PIL import Image
@@ -64,7 +75,7 @@ class Landed:
 
     status: str
     text: str
-    pictures: list[Image.Image] = field(default_factory=list)
+    pictures: list[Drawn] = field(default_factory=list)
     result: dict[str, Any] = field(default_factory=dict)
 
 
@@ -86,10 +97,14 @@ class Work:
     registrations: dict[str, int] = field(default_factory=dict)
     delivered: bool = False
 
+    pid: int = field(default_factory=os.getpid)
+
     def summary(self) -> dict[str, Any]:
-        """The work as plain data (status, a script's view)."""
+        """The work as plain data (status, a script's view); work of another
+        process names that process."""
         return {
             "id": self.id,
+            **({"process": self.pid} if self.pid != os.getpid() else {}),
             "kind": self.kind,
             "sections": list(self.sections),
             "status": self.status,
@@ -144,7 +159,9 @@ class BackgroundWork:
         *,
         acting: Callable[[str], AbstractContextManager[None]],
         workspace: Callable[[], Workspace | None],
+        records: Records | None = None,
     ) -> None:
+        self._records = records
         self._folder_lock = lock
         self._undo = undo
         self._views = views
@@ -178,6 +195,7 @@ class BackgroundWork:
             )
             entry = _Entry(work=work, land=land)
             self._entries[work.id] = entry
+            self._record(work)
             if self._executor is None:
                 self._executor = ThreadPoolExecutor(
                     max_workers=MAX_WORKERS, thread_name_prefix="background-work"
@@ -198,18 +216,40 @@ class BackgroundWork:
             return [entry.work for entry in self._entries.values()]
 
     def running(self) -> list[Work]:
-        """The work still running, oldest first."""
+        """The work still running in this process, oldest first."""
         return [work for work in self.all() if work.status == RUNNING]
 
+    def elsewhere(self) -> list[Work]:
+        """The work other live processes are running on this job, oldest first
+        (their records under ``logs/work/``)."""
+        if self._records is None:
+            return []
+        found: list[Work] = []
+        for held in self._records.all():
+            pid = int(held.get("pid", 0))
+            if pid == os.getpid() or held.get("status") != RUNNING or not process_alive(pid):
+                continue
+            found.append(
+                Work(
+                    id=str(held.get("id", "")),
+                    kind=str(held.get("kind", "")),
+                    sections=tuple(str(name) for name in held.get("sections", [])),
+                    started=float(held.get("started", 0.0)),
+                    pid=pid,
+                )
+            )
+        return sorted(found, key=lambda work: work.started)
+
     def busy(self, sections: Iterable[str]) -> dict[str, Work]:
-        """The running work on each of *sections* that has one, by section,
-        leaving out the work whose landing is running on the calling thread
-        (its own writes are what it was started for)."""
+        """The running work on each of *sections* that has one, by section, in
+        this process or another, leaving out the work whose landing is running
+        on the calling thread (its own writes are what it was started for)."""
         landing = getattr(_WORKER, "landing", None)
+        everywhere = [*self.running(), *self.elsewhere()]
         found: dict[str, Work] = {}
         for section in sections:
-            for work in self.running():
-                if section in work.sections and work.id != landing:
+            for work in everywhere:
+                if section in work.sections and (work.id != landing or work.pid != os.getpid()):
                     found[str(section)] = work
                     break
         return found
@@ -344,29 +384,27 @@ class BackgroundWork:
         self._finish(entry, landed)
 
     @contextmanager
-    def _pictures(self, entry: _Entry) -> Iterator[list[Image.Image]]:
-        """Collect what the core notes while the landing draws, then save the
-        pictures it hands back among the job's pictures (their numbers on the
-        work). Saving never fails the work."""
-        drawn: list[Image.Image] = []
-        with collecting() as notes:
-            yield drawn
+    def _pictures(self, entry: _Entry) -> Iterator[list[Drawn]]:
+        """Save the pictures the landing hands back, each with what it shows,
+        among the job's pictures (their numbers on the work). Saving never
+        fails the work."""
+        drawn: list[Drawn] = []
+        yield drawn
         if not drawn:
             return
         workspace = self._workspace()
-        held = [note_for(image, notes) for image in drawn]
-        entry.work.captions = [str(note.caption or "") if note is not None else "" for note in held]
+        entry.work.captions = [str(picture.note.caption or "") for picture in drawn]
         try:
-            names = self._views.save(
+            names = self._views.save_new(
                 tool=entry.work.kind,
-                pictures=list(zip(drawn, held, strict=True)),
+                pictures=[(picture.image, picture.note) for picture in drawn],
                 arguments={"work": entry.work.id, "sections": list(entry.work.sections)},
                 atlas=workspace.atlas if workspace is not None else None,
             )
             entry.work.pictures = [view_number(name) for name in names]
         except Exception:
             logger.warning("Could not save the pictures of %s", entry.work.id, exc_info=True)
-        entry.work.images = list(drawn)
+        entry.work.images = [picture.image for picture in drawn]
 
     def _finish(self, entry: _Entry, landed: Landed) -> None:
         work = entry.work
@@ -375,7 +413,26 @@ class BackgroundWork:
             work.result = dict(landed.result)
             work.finished = time.time()
             work.notice = notice_text(work, landed.text)
+        self._record(work)
         entry.finished.set()
+
+    def _record(self, work: Work) -> None:
+        """Write *work*'s record for other processes; a failure is only logged."""
+        if self._records is None:
+            return
+        held = {
+            "id": work.id,
+            "pid": work.pid,
+            "kind": work.kind,
+            "sections": list(work.sections),
+            "status": work.status,
+            "started": work.started,
+            "finished": work.finished,
+        }
+        try:
+            self._records.write(f"{work.pid}-{work.id}", held)
+        except OSError:
+            logger.warning("Could not record background work %s", work.id, exc_info=True)
 
     def close(self) -> None:
         """Wait for every piece of work, then stop the work threads."""

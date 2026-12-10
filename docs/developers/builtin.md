@@ -15,8 +15,7 @@ langslice linear run sections/ --registration quicknii.json
 
 One session handles the whole stack and ends at `submit`. Its system prompt
 is one short text, the same for every job (the coding-agent connectors'
-`register` subagent uses the same text, and `register-scripting` the same with
-its scripts added); the job statement, the user's notes, the opening pictures and the
+`register` subagent uses the same text with its scripts added); the job statement, the user's notes, the opening pictures and the
 status table are its first message.
 All three tasks are on by default, except those the supplied inputs settle
 (`--positions`, `--transforms`); `--registration` imports a linear
@@ -80,7 +79,7 @@ has spent. Spend is reported to whoever runs LangSlice, never to the model:
   dollar estimate from per-token list prices (input, cached input, output;
   thinking tokens as output; Claude input that is not a cache read as a cache
   write) is warned at $5, $10, $20, $40 and so on, doubling. A model without a
-  price in `doors/agent/spend.py` is said so once, with no estimate.
+  price in `agent/spend.py` is said so once, with no estimate.
 - Each warning also reaches the live event stream as a `spend` event and the
   trace as a `spend` record. The account so
   far is written to `exports/spend.json` in the job folder after every model

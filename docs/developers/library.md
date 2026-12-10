@@ -14,8 +14,9 @@ with langslice.open_job("/scans/brain1") as job:
     print(job.verbs)
     print(job.status()["rows"])
     reply = job.look(mode="overlay", sections=["s07.tif"])
-    print(reply["pictures"], reply["artifacts"])
-    images = reply.images  # PIL images, in reply order
+    for picture in reply.pictures:  # saved pictures, in reply order
+        print(picture.number, picture.path, picture.caption)
+    image = reply.pictures[0].image  # a PIL image
     detail = job.zoom(region="CA1:left")
 ```
 
@@ -26,20 +27,28 @@ verb's arguments, `job.verbs` their names. `help(langslice)` is the index of
 the rest of the library.
 Sections are named by filename or a unique filename stem.
 
-A reply is a JSON-safe dict: the full tool result plus `artifacts` (saved
-file paths, kinds and picture numbers). `reply.images` is an attribute,
-not a JSON key. Refusals are replies too: check `status` and `error` and,
+A reply is a JSON-safe dict: the full tool result, each entry of its
+`pictures` with the `path` of its file. `reply.pictures` is an attribute, not
+a JSON key: the reply's pictures as `Picture` objects, each saved (`image`,
+the PIL image; `number`, what `zoom` takes; `path`, its `view.jpg`, beside
+which the folder holds its `view.json` and atlas layers; `caption`;
+`atlas_um()`). A sheet's tiles are numbered under `reply["tiled"]`, and
+`job.pictures.saved(number)` gives any saved picture. Refusals are replies too: check `status` and `error` and,
 for batch calls, the individual section results. Pictures are saved before
 the method returns. `look(resolution=N)` is bounded by source pixels, with
 no model-viewer cap.
 
-Each write checkpoints the job and is undoable with `undo()` and `redo()`.
-`restore_registration(sections=[{"id": ..., "registration": n}, ...])` puts
-sections back to registrations they held earlier (their status rows'
-`registration`), whatever was written since, as one undo step;
-`restore_registration(section=...)` lists one section's, and `look(...,
-registrations={id: n})` draws one without writing it
-([writes](../reference/tools.md#restore_registration)). `look(...,
+Each write checkpoints the job and is undoable with `undo()` and `redo()`,
+one history for the whole job. A section's own history is
+`job.section(name).history`: the registrations written to it, oldest first
+(`Registration`: `number`, `by`, `at`, `transform`, `deformation`, `held`,
+`not_here`, `pictures`). `job.write([entry])` puts one back (orientation,
+transform and deformation together), whatever was written since, as one undo
+step that touches no other section; a deformation fitted at another position
+or cutting angles is refused `STALE_INPUT`. `job.section(name).undo()`
+writes the entry before the one held, so undoing one section never reverts
+work that landed on another. `look(..., registrations={id: n})` draws an entry
+without writing it. `look(...,
 sheet=True)` tiles the pictures into sheets
 ([looking](../reference/tools.md#look)).
 The handle reloads other processes' saved changes before each call; a read
@@ -49,8 +58,8 @@ Registration requirements still apply. See [tools](../reference/tools.md).
 `stalign_lddmm`, `emlddmm_stack` and a plugin tool that calls
 `start_work` start background work and answer at once. Subsequent replies deliver its completion notice; `job.wait(timeout=None)`
 waits for it and returns what the agent CLI's call returns: `background` (each finished
-work's notice), `work` (id, kind, sections, status), `running`, and the pictures under
-`artifacts` and `images`; leaving the `with` block or calling `close()` waits for
+work's notice), `work` (id, kind, sections, status), `running`, and the work's pictures on
+`reply.pictures`; leaving the `with` block or calling `close()` waits for
 pending work and picture writes. `submit(...)` checks the job and writes
 the QuickNII and VisuAlign exports, not the per-section maps.
 `export_maps(full_resolution=False)` writes the maps of placed sections at
@@ -118,49 +127,106 @@ unmatched, missing or refused sections and warnings. See
 
 A method of the script's own (an affine from a feature matcher, a
 displacement field from SimpleITK, an outside engine's answer) goes into the
-job through `job.context`. It is the context a [tool plugin](plugins.md#toolcontext)'s
-handler gets, handed to the script, in the same parts: `c.reads`
-(`section_raster`, `section_inputs`, ...), `c.frames` (`fit_frame`,
-`atlas_slice`, `to_atlas_um`, ...), `c.proposals` (`transform_from_matrix`,
-`deformation_from_map`), `c.fits` (`read_registration`, `map_from_itk`,
-`fit_fireants`, ...), `c.writes` (`set_positions`, `set_transforms`,
-`set_deformations`, `mark_damage`, `add_layer`, `add_image`) and
-`c.pictures`, through the operations the native tools use. `help(job.context)`
-lists them. For a script:
+job from the job's own things. It reads through `job.atlas` (`planes`,
+`regions`, `find`, `partition`, `volume`), `job.sections`
+and `job.section(name)` (a section's facts, `fit_size`, `fit_um_per_px`,
+`frame`, `raster`, `tissue_mask`, `plane`, `to_atlas_um`, ...); its result is
+a `Proposal` the section makes (`placed_at`, `transform_from`,
+`deformation_from`, `fit`), which `proposal.picture()` draws and
+`job.write([proposal, ...])` writes; `job.pictures` tiles and saves pictures
+(`sheet`, `show`). `help(job)` indexes all of them with their arguments. The
+rest is on `job.context`, the context a [tool plugin](plugins.md#toolcontext)'s
+handler gets, which holds the same things (`c.atlas`, `c.section(name)`,
+`c.pictures`, `c.writes.write`) and two parts: `c.exchange` (`write_frame`,
+`map_from_itk`, `transform_from_itk`, `read_registration`) and `c.writes`
+(`mark_damage`, `add_layer`, `add_image`). Every write goes through the
+operations the native tools use. A section is as it stood when it was asked
+for: ask `job.section(name)` again after a write. For a script:
 
 - each write is recorded as `script`: a transform's `kind`, a deformation's
   step `method` and record engine, and the record's provenance `script`
   (`call`, `note`, `meta`, and `argv0`, the path of the running script); each
   write that lands is a `script_write` line in `logs/events.jsonl`;
-- each outermost write is one undo step; `with job.context.writes.writing():` makes
-  several one step;
+- each outermost write is one undo step; `with job.writing():` makes several
+  one step;
 - each read first picks up what another writer saved (a running agent, a CLI
-  call), so `section_inputs` digests are taken from the job as it stands;
+  call), so a frame and a proposal's digest are taken from the job as it stands;
 - a write to a property the job freezes, or that a task that is off
-  supplies, is that section's row `FROZEN`; a placement write drops the
+  supplies, is that proposal's row `FROZEN`; a placement write drops the
   deformations it made stale in the same undo step; the job's `disabled` list
   does not gate a script's writes (it switches tools off to save the agent's
   context, [switching tools off](../reference/tools.md#switching-tools-off));
 - `work_dir()` and `start_work()` are refused (`TOOL_OFF`): a script
   keeps its files in `scripts/` and `scratch/` and is its own computation.
 
-A long computation takes `digest = c.reads.section_inputs(id)` first and passes
-`expect={id: digest}` to the write: a section whose placement, made images or
-damage changed meanwhile is that row's `STALE_INPUT`, nothing written for it.
-Without `expect=` the write lands on the section as it now stands.
+A proposal carries the digest of the section it was computed from. A
+computation reads `f = job.section(id).frame()` first and makes its proposal
+with `digest=f.digest`; a proposal made without one takes the section as it
+stands when it is made. `job.write(proposals, angles=None)` writes the
+positions, then the transforms, then the deformations as one undo step and
+answers a `WriteResult` with one row per proposal, in order: a section whose
+placement, made images, damage or deformation changed since the proposal's
+digest is that row's `STALE_INPUT`, nothing written for it. `angles=(pitch_deg,
+yaw_deg)` sets the stack's cutting angles, alone or with every section's
+position (they are one plane for the whole stack).
 
-`c.preview_overlay(id, proposal, resolution=None)` draws the overlay `look`
-draws (atlas borders on the section) with a proposal NOT written
-(`{"deformation": map or DeformationProposal}`, or `{"transform": ...,
-"position_mm": ..., "angles": (pitch, yaw)}`) and a caption band saying so,
-and saves it as a numbered picture of the job (tool `script`, mode
-`overlay`) before it returns: a `SavedPicture` (`path` of its `view.jpg`,
-`index`, the picture number `zoom` takes, `caption`, `image`). `zoom` crops
-it from the saved picture. A linear proposal's picture keeps its layers
-(`labels.tif`, `borders.png`, the frame); a deformation's has none, its
-record not being in the job. `c.preview_positioning(proposal, sections=None,
-resolution=None, part=None)` does the same for the positioning picture,
-`{id: {"position_mm", "angles"}}`. The written result is `job.look(...)`.
+`section.overlay(proposal=None, resolution=None)` draws the overlay `look`
+draws (atlas borders on the section), as it stands or with a proposal NOT
+written; `proposal.picture()` is the same picture.
+`proposal.at(position_mm=, angles=(pitch, yaw))` is the proposal at a
+candidate plane: its picture, `matrix` and `map` hold there, and a write
+ignores the candidate plane (`section.placed_at(mm)` proposes a position).
+`c.pictures.positioning_picture(ids, proposals=[...], angles=None)` draws the
+positioning picture the same way. None of them saves anything.
+Every one of these is a `Picture`, the type a reply's pictures have: one a
+section or a proposal drew is not saved yet (`number` and `path` are None).
+`job.pictures.sheet(tiles, labels=(), title="", long_edge=None)` tiles up to 16
+pictures into one, each under its label: pictures these calls drew, a reply's,
+saved pictures, PIL images, or arrays (`uint8` as they are, a mask white on
+black, other numbers stretched); `job.pictures.sheets(tiles, labels=(),
+title="", per_sheet=None)` pages any number of them into sheets, each titled
+with its page. `job.pictures.show(pictures, caption="",
+sections=())` saves one picture or several as numbered pictures of the job
+(tool `script`) before it returns, and gives them back saved (`path` of its
+`view.jpg`, `number`, the picture number `zoom` takes, `caption`, `image`);
+`job.pictures.caption(picture, text)` adds a caption band. A saved picture's
+`gridded(step=100)` draws a labelled pixel grid on a copy (same number, same
+coordinates) to read a point's `[x, y]` off, and `to_section(xy, section,
+grid="fit")` carries such pixels onto the section, through the atlas point
+under each and the section's registration. A proposal's
+picture is saved with a caption band saying it is NOT written and with no
+registration; a linear proposal's keeps its layers (`labels.tif`,
+`borders.png`, the frame); a deformation's has none, its record not being in
+the job. A sheet whose tiles are all saved pictures keeps their numbers, so a
+`zoom` box on it reads the picture under the box at full detail; any other
+sheet is zoomed as the pixels it has. So one section against several
+candidate planes is one picture to open:
+
+```python
+section = job.section(sid)
+tiles = [section.placed_at(mm).picture() for mm in candidates]
+sheet = job.pictures.sheet(tiles, labels=[f"{mm:.2f} mm" for mm in candidates])
+print(job.pictures.show(sheet)[0].path)
+```
+
+The written result is `job.look(...)`.
+
+`section.adjusted(shift_mm=(x, y), rotate_deg=0, scale=1 | (sx, sy), shear=0,
+start="current")` moves the section's in-plane transform by the knobs
+`interactive_transform` takes, in plain units (millimetres of tissue, degrees
+counter-clockwise on screen, scale factors, the slant `decompose_affine`
+reads), about the section's centre, and returns a proposal not written.
+`start` is what the knobs move: `"current"` (the written transform, the
+identity when there is none), `"identity"` (the knobs are the whole
+transform) or an unwritten transform proposal, so adjustments chain before a
+single `job.write`.
+
+`job.pictures.zoom(picture, box=[x0, y0, x1, y1], region="", long_edge=None)`
+draws a box of a picture again at more detail, as the `zoom` tool does, and
+returns it saved and numbered: `box` is in the picture's pixels above its
+caption band, `region` (an acronym, optionally with a side) zooms on that
+region's whole extent on an overlay instead. `picture` is a `Picture` (saved
+first when it is not) or a saved picture's number.
 
 ### A worked example
 
@@ -173,8 +239,8 @@ import numpy as np, cv2, SimpleITK as sitk, langslice
 
 job = langslice.open_job("/scans/brain1")
 c, sid = job.context, "s07.tif"
-digest = c.reads.section_inputs(sid)                # taken before computing: for expect=
-f = c.frames.fit_frame(sid, stain=True)             # the section and its atlas plane
+section = job.section(sid)
+f = section.frame(stain=True)                        # the section and its atlas plane; f.digest marks this read
 h, w = f.image.shape[:2]
 placed = f.placed_atlas_to_section                   # 3x3: native atlas px -> fit-grid px (current placement)
 atlas_on_grid = cv2.warpAffine(f.atlas["template"], placed[:2], (w, h), flags=cv2.INTER_LINEAR)
@@ -189,12 +255,12 @@ reg.SetShrinkFactorsPerLevel([4, 2, 1]); reg.SetSmoothingSigmasPerLevel([2, 1, 0
 reg.SetInitialTransform(sitk.BSplineTransformInitializer(fixed, [8, 8]), inPlace=True)
 reg.SetInterpolator(sitk.sitkLinear)
 found = reg.Execute(fixed, moving)                   # a B-spline: section point -> placed-atlas point
-native_xy = c.fits.map_from_itk(sid, found)         # the full map: fit-grid px -> native atlas px
+native_xy = c.exchange.map_from_itk(sid, found)         # the full map: fit-grid px -> native atlas px
 
-print(c.preview_overlay(sid, {"deformation": native_xy}).path)        # look before writing
-done = c.writes.set_deformations(
-    [{"id": sid, "map": native_xy, "note": "SimpleITK B-spline, MI"}], expect={sid: digest}
-)
+proposal = section.deformation_from(native_xy, note="SimpleITK B-spline, MI", digest=f.digest)
+print(proposal.summary)                              # displacement, fold fraction, flags
+print(job.pictures.show(proposal.picture())[0].path) # look before writing
+done = job.write([proposal])
 print(done.reply())                                                     # rows: ok with the warp's numbers, or why not
 job.look(mode="overlay", sections=[sid])                                # the written result, numbered
 ```
@@ -210,7 +276,7 @@ a fixed mask (`reg.SetMetricFixedMask`).
 
 ### An outside engine's files
 
-`c.fits.write_frame(id, folder, format="tif")` writes what an engine outside
+`c.exchange.write_frame(id, folder, format="tif")` writes what an engine outside
 LangSlice registers: on the fit grid `section` (RGB), `stain` (the
 preprocessed channel the native fits read) and `placed_template` /
 `placed_annotation` (the atlas plane drawn there at the section's current
@@ -220,75 +286,318 @@ placement), on the native atlas grid `template` and `annotation`, and
 `nii.gz`, `nii`, `mha` or `nrrd`; every image has spacing 1 and origin 0, so
 an engine's answer is in pixels.
 
-`c.fits.map_from_itk(id, source, fixed="section", atlas="placed", spacing=1.0)`
-reads the answer back as the full map `set_deformations` takes: a
+`c.exchange.map_from_itk(id, source, fixed="section", atlas="placed", spacing=1.0)`
+reads the answer back as the full map `section.deformation_from` takes: a
 displacement-field image (`.nii.gz`, `.mha`, `.nrrd`), a transform file
 (`.mat`, `.txt`, `.tfm`, `.h5`, as ANTs and ITK write them), a SimpleITK
 transform or vector image, or a `(H, W, 2)` array of `(dx, dy)` pixels. It is
 read in ITK's convention (a fixed point to its moving point); `fixed="atlas"`
 says the engine had the atlas fixed (the map is inverted on the fit grid),
 `atlas="native"` that it registered against `template` rather than
-`placed_template`. `c.fits.transform_from_itk(id, source, ...)` reads an affine
-(ANTs' `0GenericAffine.mat`, either way round) as a `TransformProposal`;
+`placed_template`. `c.exchange.transform_from_itk(id, source, ...)` reads an affine
+(ANTs' `0GenericAffine.mat`, either way round) as a transform proposal;
 a transform that is not affine is `BAD_ARGUMENT`. For Elastix, `transformix
 -def all` writes the deformation field file.
 
 ### Points, regions and atlas planes
 
-`c.frames.to_atlas_um(id, xy, frame="file")` takes `(N, 2)` `[x, y]` pixels of the
-image file (`frame="fit"`: of the fit grid) to `(N, 3)` atlas micrometres
+`LIBRARY.md` in the job folder (written by `init` and `launch`) lists every
+class and function a script uses, each with its signature and the first
+paragraph of its help. A section is named by its filename, its filename
+without the extension, its short name, or the start of exactly one filename;
+a region by its acronym or its full name, in any case.
+
+`section.map_points(xy, src=, dst=, proposal=None)` is the one route
+between a section's coordinate frames and the atlas. A frame is one of
+`langslice.core.geometry.frames.Frame` (or its name): `file` (the image file's
+pixels as stored), `working` (the working copy, unoriented), `oriented` (the
+working copy turned and flipped as the section is), `fit` (the fit grid every
+fit uses), `native` (the section's native atlas plane) and `atlas_um` (atlas
+micrometres, the atlas's axis order); a `SectionRaster` stands for its own
+pixels. `xy` is `(..., 2)` pixels, or `(..., 3)` micrometres for `atlas_um`.
+Between the section and the atlas the points go through the section's
+registration, its deformation included, or through `proposal` (at its
+candidate plane when it has one); points off the atlas volume are NaN. From
+the atlas back to the section, a proposal holding a deformation is refused
+(`PRECONDITION`); the section's own registration is inverted, deformation and
+all.
+
+`job.section(id).to_atlas_um(xy, grid="file")` takes `(N, 2)` `[x, y]` pixels of the
+image file (`grid="fit"`: of the fit grid) to `(N, 3)` atlas micrometres
 through the section's current registration, its deformation included (NaN
-outside the atlas). `c.frames.from_atlas_um(id, xyz_um, frame="file")` goes back,
+outside the atlas). `job.section(id).from_atlas_um(xyz_um, grid="file")` goes back,
 each atlas point projected onto the section's plane and carried through the
-deformation's inverse; `c.frames.plane_distance_um(id, xyz_um)` says how far off the
-plane each lies. `c.frames.region_at(id, xy, frame="file")` gives `{"id", "acronym",
+deformation's inverse; `job.section(id).plane_distance_um(xyz_um)` says how far off the
+plane each lies. `job.section(id).region_at(xy, grid="file")` gives `{"id", "acronym",
 "name"}` under each point, None outside the atlas.
 
-`c.frames.atlas_plane(position_mm, pitch_deg=0, yaw_deg=0, kinds=("template",
-"annotation"))` samples the atlas plane at any placement (an `AtlasPlane`:
-`atlas`, the arrays on the native grid, and `plane`, with `native_to_um`, as
-`fit_frame` gives it), so a script can search positions and angles itself.
-`c.frames.atlas_volume(kind)` is a whole atlas volume (`annotation` or an atlas
-image), read only.
+`job.atlas.planes(position_mm, pitch_deg=0, yaw_deg=0)` gives atlas planes at any
+placements, one from plain numbers or many from arrays (broadcast against each
+other; every result leads with their shape), and `job.atlas.planes(sections=[...])`
+the planes the sections are placed on now. They are `AtlasPlanes`
+(`help(planes)`), so a script can search positions and angles itself:
+
+- `planes.sample(what, xy=None, order=1, device="cpu")` reads the atlas on the
+  planes: `"annotation"` (the region ids, exact), an atlas image (`"template"`,
+  `"nissl"`), regions (below), or a volume of your own on the atlas grid. With
+  `xy=None` it reads every pixel of each plane's native grid, `(*planes, rows,
+  columns)`; with native pixels `xy` `(..., 2)` it reads those points on every
+  plane, and with `xy_per_plane=True` each plane has its own `(*planes, ...,
+  2)`. `device="cuda"` does the work on the GPU and takes a slot of the
+  machine's GPU queue for the call; a torch tensor `xy` gives a tensor back,
+  differentiable in `xy`.
+- `planes.masks(regions, xy=None, xy_per_plane=False, device="cpu")` and
+  `planes.mask(...)` return boolean per-region (`(*planes, R, ...)`) and union
+  (`(*planes, ...)`) masks with each entry's hemisphere side applied;
+  `regions` may be a `RegionSet` or a sequence of names/ids.
+- `planes.areas_mm2(regions, device="cpu")` is each region's area on each
+  plane (chunked to stay within memory budget on CPU and GPU): a table over
+  depths and angles says where a structure appears and ends.
+- `planes.placements()` flattens the batch into a tuple of `PlaneCut` values;
+  `planes.pixel_to_um()` (3x3 on a native `[x, y, 1]`), `planes.points_um(xy)`,
+  `planes.px_um` and `planes.grid_shape` say where the planes lie;
+  `planes.left_hemisphere()` marks the animal's left.
+- `f = section.frame()` carries `f.plane` (the section's own plane),
+  `f.fit_um_per_px`, `f.linear_section_to_atlas` (2x3 fit px -> native atlas
+  px under the current linear placement), `f.identity_section_to_atlas` (2x3
+  unplaced calibrated map), `f.linear_atlas_to_section` (3x3 inverse), and
+  `f.native_xy(M=None, warp="applied", stride=1)` (the native pixel under each
+  fit-grid pixel for a candidate map `M`, or the current applied deformation
+  with `warp="applied"`, or the linear placement alone with `warp="linear"`,
+  optionally subsampled by `stride`), so
+  `planes.sample("annotation", xy=f.native_xy(M))` is the atlas on the
+  section's grid at any candidate plane.
+
+`job.atlas.regions(["<acronym>:left", "<acronym2>"])` resolves region entries
+(acronyms or ids, descendants included, optionally one hemisphere of the
+animal) into a `RegionSet`, an immutable set of the atlas's regions. Unknown
+names are refused (`NOT_FOUND`) with the closest structures in the job's
+atlas listed. `job.atlas.find(text, section=None, limit=40)` searches the
+regions' ids, acronyms and names (best match first; with `section=`, only
+those its atlas plane shows) and returns a `RegionSet` too, and
+`job.atlas.partition("major_divisions" | "summary_structures")` the partition
+an atlas publishes as data (Allen, Kim and SilvaLab mouse atlases;
+`NOT_FOUND` names them for any other). A `RegionSet`:
+
+- holds `entries` (each with `entry` as given, `name`, `side`, `root`, the
+  id it names, and `ids`, sorted `int64` with descendants), `ids` (their
+  union, ready for `np.isin`), `names`, `acronyms`, `depths`, `colours`, and
+  iterates, indexes by position or name, and answers `in` for a name or an id;
+- walks the hierarchy, each step a new set that keeps each member's side:
+  `children()`, `descendants()`, `parents()`, `ancestors()`, `siblings()`,
+  `leaves()`, `at_depth(n)`;
+- reduces: `cover()` is the minimum tree cover (while every child of a region
+  is a member, the region takes their place), and `partition_of(labels)`
+  replaces each label id of a label map by the member that holds it (0 where
+  none does), so a label plane collapses to the set's regions in one call;
+- filters: `referenced()` keeps the members the annotation volume has voxels
+  of at this atlas's resolution, `present_in(labels)` those a label map shows,
+  `partition(name)` the published partition within the members;
+- combines with `|`, `&` and `-`;
+- masks a label map: `mask(labels, sides=None, left_hemisphere=None)`,
+  `masks(...)`, and `merged()` joins the members into one region.
+
+`job.atlas.volume(kind)` is a whole atlas volume (`annotation` or an
+atlas image), read only.
+
+### Masks: what a fit leaves out
+
+A fit compares the section (fixed) with the atlas placed on it (moving).
+`SectionMask` and `AtlasMask` (`from langslice.plugin_api import SectionMask,
+AtlasMask`) say what it leaves out on each side, `True` (1.0) for left out;
+making one writes nothing.
+
+- `SectionMask` holds `excluded`, float on the section's fit grid. Build one
+  with `SectionMask.empty(section)`, `outside_tissue(section)` (LangSlice's
+  tissue mask), `unobserved(section, edge_um=100)` (the band along the image's
+  border, a crop or cut edge that says nothing about where the brain ends),
+  `seen_background(section, edge_um=100)` (outside the tissue and off that
+  band: with the two before it, tissue, seen background and unobserved),
+  `from_regions(section, regions, proposal=None)` (the section
+  pixels a `RegionSet` falls on, through the registration or a proposal,
+  sides applied), `from_polygon(section, points, grid="fit")`,
+  `from_brush(section, strokes, radius_um=, grid="fit")` or
+  `from_array(section, array, grid="fit", invert=False)`; `grid` is any frame
+  `map_points` knows, or a `SectionRaster`. Combine with `|`, `&`, `-` and
+  `~`; `grow(um)`, `shrink(um)`, `paint(strokes, radius_um=)` and
+  `erase(...)` give new masks. `left_out`, `weights` and `excluded_fraction`
+  read it.
+- `AtlasMask` leaves out whole regions (`AtlasMask.from_regions(regions,
+  margin_um=None)`, with LangSlice's brain-scaled margin around them unless
+  `margin_um` is given) and pixels painted on or erased from one section's
+  native atlas plane (`from_brush(section, strokes, radius_um=,
+  grid="native")`, `from_polygon(...)`, `.paint(section, ...)`,
+  `.erase(section, ...)`; strokes in any frame `map_points` knows). `|`
+  joins two. `atlas_mask.on(section, margin=True)` is the bool mask on that
+  section's native plane.
+- `job.pictures.masks(section, mask, atlas_mask)` draws the section with its
+  mask hatched beside its atlas plane with the atlas mask hatched, so the
+  two can be painted until they match; `job.pictures.show` saves it.
+- `langslice.engines.elastix(section, mask=section_mask,
+  atlas_mask=atlas_mask)` (and `fireants`) fits with them: the section
+  mask's pixels are left out of the fixed image and the atlas mask's regions
+  and painted pixels out of the moving one, with the fit's own brain-scaled
+  margin around them.
+
+### Engines over many sections and planes
+
+`langslice.engines.elastix(sections, at=None, mask="none", atlas_mask=None,
+...)` and `langslice.engines.fireants(sections, mask="none", atlas_mask=None,
+smoothness_um=80, metric="mutual_information", detail="standard",
+start="linear", ...)` run an engine on one section or a list of them and
+return `Proposals`, nothing written. For the Elastix affine, `at` is None
+(each section's own plane), a position in millimetres or several,
+`(position_mm, (pitch_deg, yaw_deg))` pairs, or `job.atlas.planes(...)`:
+every section is fitted at every plane, each proposal holding there. `mask`
+and `atlas_mask` are a `SectionMask` / `AtlasMask`, or a dict of them by
+section id. `Proposals` iterates in the order the fits were made; `failed`
+holds each candidate that gave none with its refusal, so one bad section never
+loses the rest; `for_section(name)`, `by_section`, `best_per_section(score)`
+(a score ranks candidates to look at; the pictures decide) and `pictures()`
+read it, and `job.write(proposals)` writes a batch. `proposals.save(path)`
+keeps a batch for a later script and `Proposals.load(path, job)` reads it
+back bound to the job, each proposal with the digest it was computed from, so
+a write still refuses one whose section changed since (`STALE_INPUT`).
+`langslice.plugin_api.map_folds(xy, mask=None)` measures a pixel map of your
+own (`fold_fraction`, where it turns over, as a deformation's record counts
+it; `min_area_ratio`, `max_area_ratio`). The engine calls and a section's
+`raster`, `tissue_mask`, `native_xy`, `adjusted` and `placed_at` take numpy
+numbers as plain ones, and `gpu_turn` takes a `torch.device`.
+`langslice.engines.spomialign(sections, fit="transform", rigid=False,
+mask="none", smoothness_um=150, matches=5000, ...)` matches each section with
+its atlas plane (RoMa, one model load for all of them) and proposes a
+transform (`fit="transform"`, rigid with `rigid=True`) or a deformation
+(`fit="warp"`); `fit="both"` is refused, since its warp holds on the
+transform it fits: propose the transform, write it, then propose the warp.
+`langslice.engines.stalign(sections, kernel_um=500, displacement_um=94,
+sorting=None, iterations=2000, ...)` proposes STalign's LDDMM deformation of
+each section at its written placement, one section after another, its EM
+sorting weights travelling with each proposal.
+`langslice.engines.emlddmm(sections, slot_um, kernel_um=500,
+warp_freedom=10000, iterations=100, ...)` fits one 3-D warp to the placed
+sections together (at least two with transforms, `slot_um` apart along the
+slicing axis) and proposes each section's cut of it as its deformation; a
+section left out of the stack, or whose deformation is frozen, is in `failed`.
+`langslice.engines.deepslice(sections, order=(), bad_sections=None)` runs
+DeepSlice once over the sections (Allen mouse coronal jobs) and proposes, at
+DeepSlice's plane (`at_position_mm`, the stack's voted `at_angles`), each
+section's in-plane transform read there, or its position alone where the
+affine is frozen; keep a plane by writing `section.placed_at(position_mm)`.
+None of these writes or keeps a file in the job.
+The engines' own code is in the private packages `langslice.engines._stalign`,
+`_spomialign`, `_emlddmm` and `_deepslice`.
+
+### Fitting the whole stack at once
+
+The engines fit one section at one plane. `langslice.engines.stackfit` holds the
+pieces for moving every section's position, the stack's cutting angles and
+every in-plane map together, in torch, against the 3-D atlas; the loss, its
+weights and the loop are the script's:
+
+```python
+import torch
+from langslice.engines import stackfit
+
+sections = sorted(job.sections, key=lambda s: s.position_mm)
+sampler = job.atlas.sampler(images=("template",), regions=("HF",), um=50)
+images = stackfit.StackImages.read(sections, um_per_px=50.0, device=sampler.device)
+model = stackfit.StackPlacement(sections, device=sampler.device)
+optimizer = torch.optim.Adam([
+    {"params": [model.shift], "lr": 0.3},
+    {"params": [model.matrix], "lr": 0.002},
+    {"params": [model.offset_mm, model.start_mm], "lr": 0.003},
+    {"params": [model.spacing_mm], "lr": 0.0003},
+    {"params": [model.angles_deg], "lr": 0.03},
+])
+for step in range(400):
+    optimizer.zero_grad()
+    read = sampler(model.points(images.fit_xy))
+    inside, atlas = read.inside[:, None], read["template"][:, None]
+    loss = (
+        stackfit.losses.outline(inside, images.tissue, images.background)
+        - stackfit.losses.correlation(images.stain, atlas, images.tissue)
+    ).mean() + 20.0 * model.drift().mean()
+    loss.backward()
+    optimizer.step()
+job.write(model.proposals(), angles=model.angles)
+```
+
+- `job.atlas.sampler(images=, regions=, device=, um=)` reads the atlas at any
+  tensor of atlas micrometres with gradients: each image (divided by its 99th
+  percentile in the brain), `inside` (1 in the brain, its outline softened by a
+  voxel), `distance(region)` in millimetres (0 inside, clipped at 2 mm, kept in
+  the atlas disk cache), and `labels(points)` (region ids, no gradient). `um`
+  averages the volumes by a whole number of voxels first.
+- `StackImages.read(sections, um_per_px=, image=, edge_px=, device=)` gives the
+  sections on one padded grid: `stain` (tissue bright; a white slide's image is
+  inverted), `tissue`, `background` (seen background only: the `edge_px` band
+  along the image border is unobserved, neither tissue nor background),
+  `valid`, `fit_xy` (each pixel's fit-grid position) and `rasters`.
+- `StackPlacement(sections)` starts from the job's placement: `start_mm` and
+  `spacing_mm` (a depth line through the positions), `offset_mm` per section,
+  `angles_deg`, and per section `matrix` (2x2) and `shift` (native pixels).
+  `points(fit_xy)` maps section pixels to atlas micrometres exactly as the
+  job does (`plane_to_um` is `AtlasPlanes.pixel_to_um` with gradients);
+  `drift()` measures how far each matrix moved from its start, the term that
+  keeps a partial or damaged section from stretching over the atlas.
+  `proposals()` gives each section's position and its transform held at its
+  new plane; `job.write(model.proposals(), angles=model.angles)` writes them
+  as one undo step.
+- `WarpField(n, grid)` is a smooth warp per section on a coarse grid of
+  native-pixel displacements (`native(model.native(fit_xy))`, `smoothness()`);
+  `warp_proposals(sections, images.rasters, native)` proposes each section's
+  deformation once its placement is written.
+- `stackfit.losses`: `outline`, `correlation` (masked, at several blurs,
+  `high_pass=` for the inner contrast alone), `anchors` (the mean distance of
+  points to the regions they should lie in, from `sampler(points).distance`)
+  and `folds` (where a map folds or tears against the one it bends). Each
+  gives one value per section.
+
+Run the loop inside `with langslice.plugin_api.gpu_turn(device):` to take a
+slot of the machine's GPU queue. On the lab PC the loop above takes about 9 s
+for 47 mouse sections at 50 um.
 
 ### The native engines with settings of your own
 
-`c.fits.fit_fireants(id, restrict_to=(), exclude=(), section_image="preprocessed",
-atlas_image="nissl", mask="none", smoothness_um=80.0,
-metric="mutual_information", edges=True, detail="standard", start="linear",
-marked=True, note="")` runs FireANTs SyN, the engine `fireants_syn` runs, and
-returns a `DeformationProposal` NOT written. Its settings are `fireants_syn`'s,
-by its names and with its defaults (`restrict_to` fits those regions'
-neighbourhood only; `exclude` adds regions to leave out). `mask` is `"none"` or
-the NAME of a mask of the section that `make_mask` made (`c.reads.mask(id, name)`
-reads one: `NOT_FOUND`, `STALE_INPUT`); an array is refused (`BAD_ARGUMENT`, make
-the mask with `make_mask` so the job holds it). `start="current"` fits on top
-of the applied deformation and the written step keeps the chain; `marked=False`
-keeps the section's marked damage regions in the fit. The proposal's provenance
-holds the fit's `inputs` and `estimated` blocks, as a tool's reply does.
-`c.fits.fit_elastix(id, restrict_to=(), exclude=(), section_image="preprocessed",
-atlas_image="nissl", mask="none", edges=True, marked=True, note="", position_mm=None,
-angles=None)` runs the Elastix affine `elastix_affine` runs, with its names and
-defaults, from the current placement, and returns a `TransformProposal` (refused
-`PRECONDITION` on a section that holds a deformation). With `position_mm` and/or
-`angles` (`(pitch_deg, yaw_deg)`) it fits at that candidate plane instead, from
-the section's current transform with its deformation left out, writing nothing:
-draw each candidate with `c.pictures.overlay_picture(id, proposal={"transform":
-p.record, "position_mm": mm, "angles": a})`, and keep one by writing its position,
-then its transform. The record's `fit` holds the plane it was made at.
-`set_deformations` / `set_transforms` write them as the script's: the
+`langslice.engines.elastix(sections, at=None, restrict_to=(), exclude=(),
+section_image="preprocessed", atlas_image="nissl", mask="none",
+atlas_mask=None, edges=True, marked=True)` and
+`langslice.engines.fireants(sections, ..., smoothness_um=80,
+metric="mutual_information", detail="standard", start="linear")` take the
+settings of the tools `elastix_affine` and `fireants_syn`, by their names and
+with their defaults (`restrict_to` fits those regions' neighbourhood only;
+`exclude` adds regions to leave out). `mask` is `"none"`, the NAME of a mask
+of the section that `make_mask` made (`job.section(id).mask(name)` reads one:
+`NOT_FOUND`, `STALE_INPUT`), or a `SectionMask`; `atlas_mask` is an
+`AtlasMask` (see Masks above); a plain array is refused (`BAD_ARGUMENT`: make
+it a `SectionMask` with `SectionMask.from_array`). `marked=False` keeps the
+section's marked damage regions in the fit. A setting out of range is
+`BAD_ARGUMENT`, in the candidate's `failed` entry.
+
+`fireants` proposes a deformation; `start="current"` fits on top of the
+applied deformation and the written step keeps the chain. The proposal's
+provenance holds the fit's `inputs` and `estimated` blocks, as a tool's reply
+does. `elastix` fits from the current placement and proposes a transform
+(refused `PRECONDITION` on a section that holds a deformation). At a
+candidate plane (`at`) it fits there instead, from the section's current
+transform with its deformation left out, writing nothing, and the proposal is
+at that plane (`proposal.at_position_mm`, `proposal.at_angles`):
+`proposal.picture()` draws each candidate, and one is kept with
+`job.write([section.placed_at(mm), proposal])`. The record's `fit` holds the
+plane it was made at.
+`job.write` writes them as the script's: the
 FireANTs call's settings as the deformation step's `settings` (what `status`
 and the registration list show) and in the record's provenance, the engine's
 own numbers in its `engine.native_parameters`, the start and runtime in
 provenance `meta`; the Elastix call's settings under the transform record's
-`fit`. `c.reads.image_names(id)` lists the section images a fit can read, and
-`c.frames.fit_frame(id, image="preprocessed")` gives one of them on the fit grid
+`fit`. `job.section(id).image_names` lists the section images a fit can read, and
+`job.section(id).frame(image="preprocessed")` gives one of them on the fit grid
 (`frame.section_image`, and `frame.section_image_ref`: `{name, kind, file,
 digest}`; `stain=True` is the same for `preprocessed`); `channels=[name, ...]`
 adds further section images on the same grid, gray, under `frame.channels`,
 with what names each under `frame.channel_refs`; `atlas=("nissl",)` asks for
 the atlas's Nissl plane.
-`c.proposals.deformation_from_map(..., weights=)` stores an engine's own sorting (float
+`section.deformation_from(..., weights=)` stores an engine's own sorting (float
 `(H, W)` on the fit grid) with the record, where `make_mask(source="fit")` finds it;
 `start="current"` marks a map made on top of the held deformation (read
 through `frame.applied_map`), so the written step keeps the section's chain;
@@ -300,21 +609,23 @@ through `frame.applied_map`), so the written step keeps the section's chain;
 
 A script hands the fits and the pictures an image it computed (a colour
 deconvolution of a brightfield stain, a cell-density map, an edge map) with
-`c.writes.add_image(id, name, array, note="")`: `array` is `(H, W)` on the section's
-working grid, `c.reads.working_grid(id)`, in the image file's orientation, before the
-section's quarter turn and flip. Compute it from `c.reads.raw_plane(id, name)` (one raw
-channel, `uint8` `(H, W)`) or `c.reads.working_rgb(id)` (the working copy as read,
-`(H, W, 3)`), which are in that frame; never from `c.reads.section_raster(...)`, which
-is turned and flipped as the section is (a flipped section's raster handed back
-would be a mirror image). It is `uint8`, or floats from 0 to 1. The image is saved as `sections/<stem>/images/<name>.png`
-with `note` as its source, one undo step; then `job.look(mode="section",
-sections=[id], images=[name])` draws it and every fit reads it as
-`section_image=name`. A haematoxylin channel, for example:
+`c.writes.add_image(id, name, array, note="")`: `array` is `(H, W)` on the
+section's working grid in the image file's orientation, before the section's
+quarter turn and flip. Compute it from
+`job.section(id).raster(name, oriented=False).array[..., 0]` (one channel) or
+`job.section(id).raster(raw=True, oriented=False).array` (the working copy as
+read, `(H, W, 3)`), which are in that frame; never from an oriented `raster()`,
+which is turned and flipped as the section is (a flipped section's oriented
+raster handed back would be a mirror image). It is `uint8`, or floats from 0
+to 1. The image is saved as `sections/<stem>/images/<name>.png` with `note` as
+its source, one undo step; then `job.look(mode="section", sections=[id],
+images=[name])` draws it and every fit reads it as `section_image=name`. A
+haematoxylin channel, for example:
 
 ```python
 from skimage.color import rgb2hed
 
-rgb = c.reads.working_rgb(sid)              # the file's orientation, working size
+rgb = job.section(sid).raster(raw=True, oriented=False).array  # file orientation, working size
 hema = rgb2hed(rgb)[..., 0]
 hema = (hema - hema.min()) / (hema.max() - hema.min())
 c.writes.add_image(sid, "hema", hema, note="haematoxylin, skimage rgb2hed")
@@ -332,14 +643,23 @@ write hides it.
 
 ### Already in reach
 
-A proposal's numbers without writing it: `c.proposals.deformation_from_map(id,
-xy).summary` (displacement, fold fraction, flags), the same numbers a native
-fit's reply carries. The current composed map: `c.frames.fit_frame(id).applied_map`,
-`job.section_maps(id)`. Raw and preprocessed rasters at any size:
-`c.reads.section_raster(id, level=, images=["preprocessed"])`, `raw=True`. The
-damage masks every native fit leaves out: `c.frames.fit_frame(id).excluded`,
-`.damage_zone`. A registration made elsewhere: `c.fits.read_registration(path)`.
-The atlas object: `job.workspace.atlas`, `langslice.load_atlas(name)`. Run
+A proposal's numbers without writing it: `section.deformation_from(xy).summary`
+(displacement, fold fraction, flags), the same numbers a native fit's reply
+carries. Both `section.transform_from(M, from_grid=raster)` and
+`section.deformation_from(xy, from_grid=raster | "oriented")` accept results
+computed on a `SectionRaster` (or any oriented grid for `deformation_from`)
+and map them onto the fit grid automatically. The current composed map:
+`job.section(id).frame().applied_map`, `job.section_maps(id)`. Raw and
+preprocessed rasters at any physical scale or pixel size:
+`job.section(id).raster(image=None, um_per_px=, long_edge=, level=, raw=False,
+oriented=True)`, returning a `SectionRaster` with exact 3x3 pixel-centre
+matrices `to_file`, `from_file`, `to_fit`, and `from_fit`. Brightfield and
+darkfield tissue segmentation: `job.section(id).tissue_mask(image="preprocessed",
+grid="fit" | "working" | raster, soft=False, threshold=0.5)`. Fit-grid
+dimensions and scale without building a full frame: `section.fit_size`,
+`section.fit_um_per_px`. The damage masks every native fit leaves out:
+`job.section(id).frame().excluded`, `.damage_zone`. A registration made
+elsewhere: `c.exchange.read_registration(path)`. The atlas: `job.atlas`. Run
 notes: `job.note(text=...)`.
 
 `read_registration` reads any file the script names: a benchmark that keeps a
@@ -348,9 +668,10 @@ through it, so answer keys are kept out of the job folder.
 
 ## Reading results
 
-`langslice.coordinate_map(view_json)` returns a saved picture's pixel-to-atlas
+`picture.atlas_um()` returns a saved picture's pixel-to-atlas
 coordinates as a `(rows, cols, 3)` float32 array in atlas micrometres,
-including its deformation.
+including its deformation (a reply's picture, one `job.pictures.show` saved,
+or `job.pictures.saved(number)`).
 
 `job.section_maps(section, full_resolution=False)` returns one section's
 maps in memory, writing nothing: the arrays `export_maps` writes, as a
@@ -380,11 +701,11 @@ and its applied deformation as a BigWarp landmark registration
 pairs per warp: 1089 for about 2.5 um from the deformation, 100 for
 about 45 um), and returns a
 `langslice.tools.bookkeeping.abba_export.AbbaExported`: `path`, `sections`, `warped`,
-`skipped` and `warp_error_um`; the warps are converted in worker processes,
-so a script calling it runs under `if __name__ == "__main__":`.
-`langslice.load_atlas(name)` loads a cached
-BrainGlobe atlas. The handle exposes `folder`, `imported`
-and, for lower-level work, `job`, `state` and `workspace`.
+`skipped` and `warp_error_um`; the warps are converted in LangSlice's worker
+processes, which never run the calling script again.
+The handle exposes `folder`, `imported` and `verbs`; the job's state is
+read through `job.sections`, `job.status()` and the job folder's files, and
+changed through the tools and `job.context.writes`.
 
 [File formats](../reference/file_formats.md) defines the coordinate conventions, map
 arrays and exports. Change a registration through the tools; editing

@@ -20,7 +20,7 @@ pictures below):
   Images are drawn under the section at ``atlas_opacity`` (overlay modes) or
   as the atlas picture; two images are added in two colours. No ``borders``
   means no lines.
-- ``atlas_opacity``, ``regions`` (one side allowed, ``"CTX:left"``),
+- ``atlas_opacity``, ``regions`` (one side allowed, ``"<acronym>:left"``),
   ``outlines`` (which lines ``borders`` draws: all or none), ``border_color``,
   ``border_thickness``, ``zoom`` (``[x0, y0, x1, y1]`` pixels of the picture
   the same call returns unzoomed, top-left origin: :func:`zoom_fractions`),
@@ -36,6 +36,7 @@ from dataclasses import dataclass
 
 from langslice.core.atlas.images import atlas_images
 from langslice.core.atlas.levels import OVERLAY_DEPTH
+from langslice.core.atlas.regions import RegionSet
 from langslice.core.pictures.canvas import (
     AUTO_BORDER_COLOR,
 )
@@ -107,7 +108,7 @@ class DisplayOptions:
     image: str
     atlas_channels: tuple[str, ...]
     atlas_opacity: float
-    regions: tuple[tuple[str, frozenset[int]], ...]
+    regions: RegionSet | None
     outlines: str
     border_color: str
     border_thickness: float
@@ -191,7 +192,7 @@ def default_options(
         image="",
         atlas_channels=rule.atlas_default if atlas_channels is None else atlas_channels,
         atlas_opacity=0.0,
-        regions=(),
+        regions=None,
         outlines="all",
         border_color=AUTO_BORDER_COLOR,
         border_thickness=DEFAULT_BORDER_THICKNESS,

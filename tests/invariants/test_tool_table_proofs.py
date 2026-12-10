@@ -16,10 +16,11 @@ from pathlib import Path
 
 from langslice import plugin_api
 from langslice.core.refusal import RefusalCode
-from langslice.job.settings import frozen, labels
+from langslice.gui import labels
+from langslice.job.settings import frozen
 from langslice.job.settings.spec import JobSpec
 from langslice.job.settings.tool_table import TOOLS
-from langslice.tools.catalog import enabled, verbs_for
+from langslice.toolbox.catalog import enabled, verbs_for
 from langslice.tools.descriptions.description import DescriptionFacts
 from langslice.tools.descriptions.render import declaration
 
@@ -34,7 +35,7 @@ FORWARDED_CODES = {
     "str(self.error)",
     "str(payload.get('error'))",
 }
-RAISERS = {"Refused", "ToolError"}
+RAISERS = {"Refused"}
 
 
 def subsets(names: tuple[str, ...], least: int = 0) -> Iterator[list[str]]:

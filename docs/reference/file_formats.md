@@ -60,8 +60,9 @@ Windows.
 
 ### Old job folders
 
-A job folder of `state.json` format 5, 6 or 7 opens as the current format (8),
-unless its stack is horizontal: format 8 lays a horizontal plane with the
+A job folder of `state.json` format 5, 6, 7 or 8 opens as the current format
+(9), unless it is of format 7 or older and its stack is horizontal: format 8
+lays a horizontal plane with the
 midline down the picture (anterior up, the hemispheres left and right), and a
 horizontal registration written in the older layout, with the
 anterior-posterior axis across, is refused with a message that says to start a
@@ -76,12 +77,17 @@ settings `nonlinear.provider`, `nonlinear.image_model` and
 `disabled`; the deformation a section holds stays, and the files under
 `sections/<name>/border_trace/` are left as they are. When a section held a
 trace or the settings named an image model, the open says so in one progress
-line. An open that writes (the agent CLI, the library, MCP,
-`Job.open`) writes `state.json` again at format 8 once, and logs a `migrated`
+line. From format 8, a region's side keeps its meaning under a new name: up
+to format 8 `left`, `right`, `top` and `bottom` named halves of the section's
+picture, and from format 9 `left` and `right` are the animal's hemispheres, so
+a stored `"CTX:left"` becomes `"CTX:shown_left"` (and so `shown_right`,
+`shown_top`, `shown_bottom`) in every section's `damaged_regions` and in
+`inputs.damaged_regions`. An open that writes (the agent CLI, the library, MCP,
+`Job.open`) writes `state.json` again at format 9 once, and logs a `migrated`
 event; a dry run (`--dry-run`) changes nothing on disk. A `job.json` of
-format 1 is read as format 2, by the same rule for its settings and without
-its `image_model` entry, and is at format 2 the next time `job.json` is
-written.
+format 1 or 2 is read as format 3, by the same rules for its settings and
+without a format 1's `image_model` entry, and is at format 3 the next time
+`job.json` is written.
 
 A job folder of an older format was made by a pre-release LangSlice and
 cannot be opened: start a new job in another folder. A key `state.json` does
@@ -154,7 +160,7 @@ Each section:
 | `orientation` | `rotation_deg` (counter-clockwise quarter turn), `flip` (left-right, after the turn), `order` (that rule in words) |
 | `affine` | Null without a transform; otherwise `kind`, `params`, `params_convention`, `physical` and `mirrored` |
 | `deformation` | Null, or a residual record with `kind`, `record`, `key`, `steps`, `inverse_source` |
-| `damaged_regions` | Atlas regions excluded from fits, optionally with a side (`"CTX:left"`) |
+| `damaged_regions` | Atlas regions excluded from fits, optionally with a side (`"CTX:left"`: the animal's left hemisphere) |
 | `damaged` | True exactly when `damaged_regions` is nonempty |
 
 Affine `params` are `[a,b,tx,c,d,ty]` on the oriented section render:
@@ -181,10 +187,10 @@ plugin gave them (`engine.native_parameters`, `engine.version`), the
 `note`, `meta`). One a script wrote through the library's `job.context`
 ([your own method](../developers/library.md#your-own-method)) is the same with `script` for
 `plugin:<tool>` and a provenance `script` (`call`, `note`, `meta`, `argv0`: the
-path of the running script); `fit_fireants` gives its call's settings by
+path of the running script); `langslice.engines.fireants` gives its call's settings by
 `fireants_syn`'s names and FireANTs' own numbers. A transform written by a
 tool plugin has the `kind` `plugin:<tool>`, by a script `script` (and its
-`note`; from `fit_elastix`, the call's settings under `fit` in `state.json`).
+`note`; from `langslice.engines.elastix`, the call's settings under `fit` in `state.json`).
 A `script_write` line in `logs/events.jsonl` (`property`, `sections`, `notes`,
 `argv0`, `call`) marks each write a script landed.
 
@@ -222,7 +228,7 @@ Every deformation a section held (each fit, landmark application and
 plugin warp; `<key>` the first 24 hex digits of the record's input digest)
 is a folder that stays as long as a line of the section's history names it
 (or names a record whose `parent` chain leads to it), so undo and
-`restore_registration` can return to it. A folder no line names, a fit saved
+a written history entry can return to it. A folder no line names, a fit saved
 and never applied, is deleted after the section's next write. It holds:
 
 - `record.json`, written last (a folder without it is incomplete):
@@ -298,7 +304,7 @@ job folder's lock and never rewritten. A line is the section's row of
 |---|---|
 | `seq` | the line's number in the file, from 1 |
 | `step` | the job's write that appended it (0: the job's opening) |
-| `by` | the tool whose write it was; `script` for a script's own write or an edit of `state.json` from outside; `undo`, `redo` and `restore_registration` for theirs; `host` for a state LangSlice found rather than made (each section's opening line, and the state before a write when no line held it yet) |
+| `by` | the tool whose write it was; `script` for a script's own write or an edit of `state.json` from outside; `undo` and `redo` for theirs; `host` for a state LangSlice found rather than made (each section's opening line, and the state before a write when no line held it yet) |
 | `at` | local time, `YYYY-MM-DD HH:MM:SS` |
 | `registration` | the number of the registration the line holds, or null |
 | `digest` | that registration's identity: a digest of the orientation, the transform and the deformation's record key (null while the section holds none) |
@@ -308,10 +314,10 @@ A section's registration is its orientation (`flip`, `rotation_deg`), its
 `transform` and its `deformation` while that still sits on the same linear
 placement. Each distinct one is numbered per section, from 1, when a write
 changes the section's registration to it (the one it replaced is numbered
-first when it never was), or when `restore_registration` lists the one the
+first when it never was), or when `section.history` lists the one the
 section holds; a later line holding the same one repeats its number. A
 status row's `registration` is the number of the one the section holds.
-`restore_registration` lists the first line of each number: `by` and `at`
+`section.history` lists the first line of each number: `by` and `at`
 are that line's (for a `host` line, `by` is what the content says made it:
 the deformation's last method, else the transform's tool, else `supplied`,
 and `at` is left out), and the pictures its write saved: the `views.jsonl`
@@ -349,16 +355,16 @@ the picture's `size`. A
 placement picture and an `fireants_syn` picture carry
 `labels.tif` (the atlas id under every pixel below the caption, no tissue
 rule), `borders.png` and a frame in `view.json`.
-`langslice.coordinate_map(".../view.json")` gives every pixel's atlas
+In a script, a saved picture's `atlas_um()` (`job.pictures.saved(number).atlas_um()`) gives every pixel's atlas
 micrometres. The frame of a deformable-fit picture names its deformation record (`deformation`, relative
 to the job folder) and, when it shows the deformation, says in `residual`
 how the record's grid was resized (`grid_size`) and cropped (`box`) to the
-picture; `coordinate_map` resamples the record so and applies its field.
+picture; `atlas_um` resamples the record so and applies its field.
 A picture an earlier LangSlice saved with a `residual.tif` beside it
 (float32, `(2, rows, cols)`, `(d_row, d_col)` in picture pixels), which its
-frame's `residual` names, is read from that file. A script's preview of a proposal not written
-(`preview_overlay`, `preview_positioning`) is tool `script`
-(`<number>_script_overlay`, `<number>_script_positioning`), its caption
+frame's `residual` names, is read from that file. A picture a script saves (`pictures.show`) is tool
+`script` (`<number>_script_overlay`, `<number>_script_positioning`,
+`<number>_script_sheet`); one of a proposal not written has its caption
 saying `NOT written`, its recipe a `transport_snapshot` (a zoom crops the
 saved picture); a linear proposal's overlay keeps its layers and frame, a
 deformation proposal's has none.
@@ -372,7 +378,7 @@ follow the job through it.
 | `kind` | When | Other fields |
 |---|---|---|
 | `open` | the job is opened (`Job.open`: created or resumed) | `resumed` |
-| `migrated` | a job folder of state format 5, 6 or 7 was written again at format 8 ([old job folders](#old-job-folders)) | `migrations` (the steps that ran: `state_5_to_6`, `state_6_to_7`, `state_7_to_8`) |
+| `migrated` | a job folder of state format 5, 6, 7 or 8 was written again at format 9 ([old job folders](#old-job-folders)) | `migrations` (the steps that ran: `state_5_to_6`, `state_6_to_7`, `state_7_to_8`, `state_8_to_9`) |
 | `plugins` | the tool plugins' record in `job.json` changed | `plugins` |
 | `script_write` | a script's `job.context` write landed | `property`, `sections`, `notes`, `argv0`, `call` |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
@@ -434,7 +440,6 @@ Outside the job folder: what the LangSlice window's Settings tab saves
 {
  "version": 1,
  "connection": "openai-oauth",
- "runs_in": "langslice",
  "agent": {
   "openai-oauth": {"model": "openai-oauth/gpt-6.1-sol", "reasoning": null},
   "anthropic-api": {"model": "anthropic-api/claude-opus-5-5", "reasoning": "high"}
@@ -443,8 +448,7 @@ Outside the job folder: what the LangSlice window's Settings tab saves
 ```
 
 `connection` is one of `openai-oauth`, `openai-api`, `anthropic-api`,
-`gemini-api`, or null. `runs_in` is `app`, `langslice`, or null (not chosen);
-nothing reads it yet. `agent` keeps a model per connection, spelled as
+`gemini-api`, or null. `agent` keeps a model per connection, spelled as
 `langslice linear run --model` takes it, and a `reasoning` effort (`low`,
 `medium`, `high`, `xhigh`, `max`, or null for the provider's own).
 `langslice linear run` started without `--model` runs on the chosen
@@ -531,7 +535,7 @@ Written only on request, by the window's **Export ‣ ABBA project** (or
 **ABBA project, linear only**, without warps) or the library's `job.export_abba(warps=, landmarks=)` (`tools/bookkeeping/abba_export.py`): an ABBA 0.25
 state file, which ABBA's File ‣ Load State opens on its Allen Brain Adult
 Mouse Brain CCF 2017 (v3p1) atlas, started coronal (x RL, y SI, z AP). It is
-a zip of the three files ABBA's own save writes (`core/exports/abba_project.py`):
+a zip of the three files ABBA's own save writes (`job/exports/abba_project.py`):
 
 | File | Holds |
 |---|---|
@@ -541,13 +545,13 @@ a zip of the three files ABBA's own save writes (`core/exports/abba_project.py`)
 
 The frame. ABBA's world is `A(rx, ry) (atlas_mm - (5.69, 4.0, 0)) + (0, 0,
 0.985)`, `atlas_mm` the atlas point in (ML, DV, AP) millimetres (BrainGlobe
-`asr` reversed) and `A` ABBA's reslicing (`core/maps/abba_world.py`); every
+`asr` reversed) and `A` ABBA's reslicing (`job/exports/abba_world.py`); every
 section, cut at the stack's angles, lies in one world plane, its location. A
 file pixel `(x, y)` is first ABBA's centred source point `((x - (W - 1)/2)
 v, (y - (H - 1)/2) v)`, then the affine registration takes it to world `x,
 y`, exactly LangSlice's linear map. The warp registration is a thin-plate
 spline through at most `landmarks` pairs (16 to 1089, 1089 by default) placed where it errs most
-(`core/maps/abba.py`), stored as ABBA
+(`job/exports/abba.py`), stored as ABBA
 stores BigWarp's: `srcPts` the atlas side (where the deformation takes each
 point), `tgtPts` the section side (the point as the affine step placed it).
 

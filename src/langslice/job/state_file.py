@@ -29,13 +29,18 @@ from collections.abc import Callable, Mapping
 from typing import Any, NamedTuple, cast
 
 from langslice.core.jsonable import JsonObject, JsonValue, to_jsonable
-from langslice.core.shared_files import write_json_atomic
 from langslice.core.stack.section import FLAT, INPUT, WRITTEN
 from langslice.core.stack.stack import Stack
-from langslice.job.folder.layout import image_model_named, settings_1_to_2
+from langslice.job.folder.layout import (
+    entries_2_to_3,
+    image_model_named,
+    settings_1_to_2,
+    settings_2_to_3,
+)
+from langslice.runtime.files import write_json_atomic
 
 FORMAT_KEY = "format_version"
-STATE_FORMAT_VERSION = 8
+STATE_FORMAT_VERSION = 9
 OLDEST_FORMAT = 5
 BORDER_TRACE_KEY = "border_trace"
 ANGLES_KEY = "cutting_angles_deg"
@@ -326,6 +331,39 @@ def state_7_to_8(data: Mapping[str, Any]) -> dict[str, Any]:
     return dict(data)
 
 
+def state_8_to_9(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a format-8 state's fields (or a history line's ``slices``) as format 9.
+
+    From format 9 a region's ``left`` and ``right`` are the animal's
+    hemispheres; up to format 8 they named halves of the section's picture.
+    Every section's ``damaged_regions`` and the settings'
+    ``inputs.damaged_regions`` keep their meaning under the picture halves'
+    new names (:func:`langslice.job.folder.layout.entries_2_to_3`).
+
+    Parameters
+    ----------
+    data
+        The fields at format 8; not changed.
+
+    Returns
+    -------
+    dict
+    """
+    fields = dict(data)
+    rows = fields.get("slices")
+    if isinstance(rows, list):
+        fields["slices"] = [
+            {**row, "damaged_regions": entries_2_to_3(row["damaged_regions"])}
+            if isinstance(row, Mapping) and "damaged_regions" in row
+            else row
+            for row in rows
+        ]
+    spec = fields.get("spec")
+    if isinstance(spec, Mapping):
+        fields["spec"] = settings_2_to_3(cast("Mapping[str, Any]", spec))
+    return fields
+
+
 def dropped_from_6(data: Mapping[str, Any]) -> str:
     """Return what :func:`state_6_to_7` drops of a state that used an image model.
 
@@ -383,7 +421,9 @@ def upgraded_row(version: int, row: JsonObject) -> JsonObject:
         held = state_5_to_6(held)
     if version < 7:
         held = state_6_to_7(held)
-    return state_7_to_8(held)["slices"][0]
+    if version < 8:
+        held = state_7_to_8(held)
+    return state_8_to_9(held)["slices"][0]
 
 
 class Checkpoint(NamedTuple):
@@ -452,6 +492,9 @@ def checkpoint_of(data: Mapping[str, Any]) -> Checkpoint:
     if version < 8:
         fields = state_7_to_8(fields)
         migrations.append(state_7_to_8.__name__)
+    if version < 9:
+        fields = state_8_to_9(fields)
+        migrations.append(state_8_to_9.__name__)
     return Checkpoint(fields, tuple(migrations), notice)
 
 

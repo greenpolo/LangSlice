@@ -1,7 +1,7 @@
 """The tools a job can have, and what of them can be switched off.
 
 One :class:`ToolDef` per agent tool (the verbs of
-:data:`langslice.tools.catalog.VERBS`, which binds each to its operation):
+:data:`langslice.toolbox.catalog.VERBS`, which binds each to its operation):
 whether it writes, its task group, when a spec has it (``when``), whether it
 can be switched off at all (``essential``) and what it needs while it is on
 (``needs``). Every door is built from this list.
@@ -21,7 +21,7 @@ declaration is written: ``engine`` names the engine that holds the tool's
 handler, ``tasks`` the tasks it serves (from which ``when`` is made),
 ``limits`` its per-call caps, ``atlases`` and ``planes`` the jobs it is
 offered on. The engine builds its :class:`~langslice.core.plugins.ToolSpec`
-from the row (:func:`langslice.plugins.declared.engine_tool`), so the table
+from the row (:func:`langslice.engines._shared.declared.engine_tool`), so the table
 is available without importing any engine. A tool with
 ``default_off`` is off unless the job's ``enabled`` list
 (:attr:`langslice.job.settings.spec.JobSpec.enabled`) names it.
@@ -171,10 +171,10 @@ TASK_WRITERS: dict[str, tuple[str, ...]] = {
 }
 
 _ENGINES = "langslice.engines."
-DEEPSLICE = _ENGINES + "deepslice.plugin:tools"
-STALIGN = _ENGINES + "stalign.plugin:tools"
-SPOMIALIGN = _ENGINES + "spomialign.plugin:tools"
-EMLDDMM = _ENGINES + "emlddmm.plugin:tools"
+DEEPSLICE = _ENGINES + "_deepslice.plugin:tools"
+STALIGN = _ENGINES + "_stalign.plugin:tools"
+SPOMIALIGN = _ENGINES + "_spomialign.plugin:tools"
+EMLDDMM = _ENGINES + "_emlddmm.plugin:tools"
 
 
 TOOLS: dict[str, ToolDef] = {
@@ -246,13 +246,6 @@ TOOLS: dict[str, ToolDef] = {
         ToolDef("note", "write", "Common"),
         ToolDef("undo", "write", "Common", essential=True),
         ToolDef("redo", "write", "Common"),
-        ToolDef(
-            "restore_registration",
-            "write",
-            "Common",
-            when=_task_on("transform", "nonlinear"),
-            writes=("orientation", "affine", "deformation"),
-        ),
         ToolDef("submit", "write", "Common", essential=True),
         ToolDef("export_maps", "read", "Common", scripting=True, long=True),
         _engine_tool(

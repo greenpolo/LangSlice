@@ -63,8 +63,10 @@ order.
     clamped and the reply says so under ``resolution_note``.
 
 Tools report data: no advice, no interpretation, no strategy in any reply.
-Their pictures are plain PIL images under ``TOOL_MEDIA_PARTS_KEY``; each
-door packages them (ADK message parts, MCP content blocks, file paths).
+Their pictures are under ``TOOL_MEDIA_PARTS_KEY``: plain PIL images, or
+:class:`~langslice.core.pictures.drawn.Drawn` pictures that say what they
+show; each door packages them (ADK message parts, MCP content blocks, file
+paths).
 """
 
 from __future__ import annotations
@@ -79,8 +81,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from PIL import Image
-
+from langslice.core.pictures.drawn import Drawn, drawn_of
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.opening import DEFAULT_IMAGE_LIMIT
 from langslice.core.pictures.sizes import AUTO_RESOLUTION, asked_edge, clamp_resolution
@@ -93,8 +94,12 @@ from langslice.core.refusal import (
 from langslice.job.folder.lock import JobBusy
 from langslice.job.job import Job
 from langslice.job.pictures import PICTURE_FILE, captured
+from langslice.job.settings.tool_table import (
+    Group,
+    Kind,
+    ToolDef,
+)
 from langslice.tools.arguments import argument_refusal
-from langslice.tools.catalog import Verb
 from langslice.tools.descriptions.description import PICTURE_SIZE_NAME, DescriptionFacts
 from langslice.tools.descriptions.render import declare
 from langslice.tools.events import (
@@ -108,7 +113,43 @@ from langslice.tools.events import (
 if TYPE_CHECKING:
     from langslice.tools.run import Run
 
+
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Verb:
+    """One tool: its name, its operation, read or write, its task group, and
+    the rest of its :class:`~langslice.job.settings.tool_table.ToolDef`."""
+
+    name: str
+    function: Callable[..., Any]
+    kind: Kind
+    group: Group
+    tool: ToolDef
+    limits: Mapping[str, int] = field(default_factory=dict)
+
+    @property
+    def long(self) -> bool:
+        """A long verb computes outside the job's write lock and takes it
+        only to apply, re-checking each section's inputs (``tools.stale``);
+        every other verb runs whole under the lock (the doors hold it)."""
+        return self.tool.long
+
+    @property
+    def scripting(self) -> bool:
+        """A scripting verb is offered by the doors a script or a coding agent
+        uses (the agent CLI, the library) and never to a model through the
+        agent tools or MCP (:func:`enabled` with ``scripting``)."""
+        return self.tool.scripting
+
+    @property
+    def host_tool(self) -> bool:
+        """A host tool does what the program hosting an MCP agent already does
+        with its own tools (reading the job folder's files): MCP leaves it
+        out (:func:`enabled` with ``host_reads_files``) and only LangSlice's
+        own agent gets it."""
+        return self.tool.host_tool
 
 
 @dataclass
@@ -507,8 +548,9 @@ def declared_tool(name: str, body: Callable[..., object], box: ToolBox) -> Calla
     return tool
 
 
-def _new_pictures(reply: object) -> list[Image.Image]:
-    """Return the pictures a reply carries that no operation saved yet."""
+def _new_pictures(reply: object) -> list[Drawn]:
+    """Return the pictures a reply carries that no operation saved yet, each
+    with what it shows (nothing known of a plain image)."""
     if not isinstance(reply, dict):
         return []
     fields = cast("dict[str, object]", reply)
@@ -516,7 +558,7 @@ def _new_pictures(reply: object) -> list[Image.Image]:
     if "pictures" in fields or not isinstance(media, list):
         return []
     items = cast("list[object]", media)
-    return [item for item in items if isinstance(item, Image.Image)]
+    return [held for held in map(drawn_of, items) if held is not None]
 
 
 def registrations_named(job: Job, reply: object, mark: int) -> object:

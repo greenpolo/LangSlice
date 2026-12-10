@@ -7,7 +7,7 @@ section's current position at the stack's cutting angles: a few strips
 instead of two images per section.
 
 Each strip's long edge is the model lane's largest image
-(:func:`langslice.doors.agent.media.strip_edge`), its tiles the host's
+(:func:`langslice.toolbox.view_options.image_limit`), its tiles the host's
 ``image_resolution`` opening size
 (:func:`langslice.core.pictures.sizes.opening_edge`), so a larger level means
 fewer tiles per strip and more strips. A strip also stays inside the lane's
@@ -203,7 +203,7 @@ def opening_items(
 ) -> list[str | Image.Image]:
     """The stack's opening as strips, each preceded by a short text: texts and
     pictures in the order they are read (a door packages them,
-    :func:`langslice.doors.agent.media.opening_parts`).
+    :func:`langslice.agent.media.opening_parts`).
 
     *limit* is ``(long edge, patch budget)`` of one image, the model lane's
     (:data:`IMAGE_LIMITS`). Tiles are the run's opening size. *max_bytes*

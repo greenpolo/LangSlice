@@ -19,16 +19,16 @@ from langslice.job.folder.layout import JobLayout, read_job_file
 from langslice.job.review import read_comments, revised
 from langslice.job.settings.tool_table import is_off
 
-OPENING_SHOWS = (
-    "They show every section in strips, in the stack's current order, each "
-    "labelled, with the atlas at its current position beneath it at the same "
-    "scale."
-)
 OPENING_PAGES = (
     "Opening pictures: read every page with show_stack(page=1) through "
     "show_stack(page={pages}) before any write. "
 )
 OPENING_PAGE = "Opening pictures: read show_stack(page=1) before any write. "
+MCP_SERVED = (
+    "Your MCP tools are {served}. Every other tool named here is a method of the "
+    "job in your scripts (`job.TOOL(...)`, with the same arguments; "
+    "TOOLS.md in the job folder describes each)."
+)
 SCRIPTS = "Scripts:"
 SCRIPT_PYTHON = (
     "- You also have a shell and file tools, and you are not limited to "
@@ -38,25 +38,80 @@ SCRIPT_PYTHON = (
     "the job's own Python: it imports LangSlice and every package LangSlice "
     "is installed with; `{install} PACKAGE [PACKAGE ...]` adds another."
 )
+SCRIPT_WAIT = (
+    "- A script that may run longer than your shell lets a command run: where "
+    "your shell has a background mode that tells you when a command ends, use "
+    "it and wait for that notice; otherwise start it with "
+    '`"{python}" -m langslice job "{folder}" python --background SCRIPT [ARGS ...]` '
+    'and `"{python}" -m langslice job "{folder}" wait` blocks until it ends (or '
+    "nine minutes pass), answering its exit code and last lines. Either way, "
+    "do not poll its log or sleep in a loop."
+)
 SCRIPT_LIBRARY = (
     '- In a script, `langslice.open_job(r"{folder}")` opens this job: every '
-    "tool is a method of it (`help(job)` lists them all; `help(job.look)` "
+    "tool is a method of it (`{folder}/LIBRARY.md` lists every class and "
+    "function a script uses with its signature: read it before `help`; "
+    "`help(job.look)` "
     "gives one's arguments, which can be more than the tool's: look's "
     "`resolution` and `sheet`), without the tools' "
-    "limit on pictures or sections per call, and `job.context` holds the "
-    "parts for a method of your own (`help(job.context)`: the section "
-    "images and the atlas as arrays, a transform or a deformation of your "
-    "own, a preview that writes nothing, a section image you computed). "
-    "What you compute counts once it is written into the job this way or "
-    "through a tool."
+    "limit on pictures or sections per call. A method of your own is built "
+    "from the job's own things, which `help(job)` indexes with their "
+    "arguments: `job.atlas.planes` gives atlas planes at any depths and "
+    "cutting angles, one or many at once, to sample the template, the region "
+    "ids or named regions on (on the CPU or the GPU) and to measure each "
+    "region's area on; `job.atlas.regions` resolves region names, "
+    'descendants included, "<acronym>:left" for one hemisphere of the animal; '
+    "`job.section(name)` gives a section's facts (position, angles, pixel "
+    "size), its images and its fit grid with the atlas on it, and makes "
+    "your result for it as a proposal, not written (`transform_from`, "
+    "`deformation_from`, `placed_at`; `proposal.picture()` draws it, at a "
+    "candidate plane with `proposal.at`); `job.pictures.sheet` tiles "
+    "several pictures (a section against candidate planes) into one and "
+    "`job.pictures.show` saves it for you to open. "
+    "`job.write([proposal, ...])` writes proposals as one undo step and "
+    "refuses one whose section changed since it was computed. `job.context` "
+    "holds the rest (`help(job.context)`: a section image you computed, an "
+    "outside engine's files). What you compute counts once it is written into "
+    "the job this way or through a tool."
 )
 SCRIPT_SHARED = (
     "- The tools and your scripts work on the one job: each sees what the "
     "other wrote, and every write of either is one undo step."
 )
 SCRIPT_PICTURES = (
-    "- A script's pictures are files (a method's reply lists them under "
-    "`artifacts`): open them with your file tool to see them."
+    "- A script's pictures are files (a method's `reply.pictures` gives each "
+    "one's `.path`, and `job.pictures.show` the ones you draw): open them "
+    "with your file tool to see them."
+)
+SCRIPT_ENGINES = (
+    "- `langslice.engines` has six engines. Each is one call over sections "
+    "(and candidate planes) that returns proposals, nothing written: "
+    "`elastix`, an in-plane affine fitted on brightness, pixel by pixel, on "
+    "the CPU; `fireants`, a SyN deformation fitted on brightness, on the GPU; "
+    "`stalign`, an LDDMM deformation, or the transform and a deformation "
+    "together, fitted on brightness with its own sorting of each pixel into "
+    "tissue, background and artifact, on the GPU; `spomialign`, a "
+    "transform, a deformation or both, fitted to distinctive points a "
+    "pretrained image matcher pairs, so the stain need not look like the "
+    "atlas, on the GPU; `emlddmm`, one smooth 3-D deformation of the whole "
+    "stack and each section's transform in one fit, with the same pixel "
+    "sorting, on the GPU; and `deepslice`, positions, cutting angles and a "
+    "first in-plane transform for whole coronal mouse sections, read from "
+    "each section alone, on the CPU. `langslice.engines.stackfit` holds "
+    "pieces for fitting the whole stack at once in torch. Each one's `help` "
+    "gives its arguments, among them the masks for missing tissue that some take."
+)
+SCRIPT_MACHINE = (
+    "- This computer has {machine}. LangSlice's engines run in one service "
+    "the machine's agents share, up to {slots} fits on the GPU at once, its "
+    "models kept loaded between calls: one engine call over many sections "
+    "and candidate planes costs less than many calls. Without a GPU, the "
+    "engines that run on torch (FireANTs, STalign, emlddmm, SPOmiAlign) run "
+    "on the CPU and take many times longer, and Elastix is the quick one. "
+    "GPU work of your own "
+    "takes a slot when it runs inside "
+    "`with langslice.plugin_api.gpu_turn(device):`, so it waits its turn "
+    "instead of crowding the fits."
 )
 SCRIPT_FILES = (
     "- Keep your scripts in `{folder}/scripts/` and your other files in "
@@ -67,9 +122,12 @@ SCRIPTING = "\n".join(
     (
         SCRIPTS,
         SCRIPT_PYTHON,
+        SCRIPT_WAIT,
         SCRIPT_LIBRARY,
         SCRIPT_SHARED,
         SCRIPT_PICTURES,
+        SCRIPT_ENGINES,
+        SCRIPT_MACHINE,
         SCRIPT_FILES,
     )
 )
@@ -147,13 +205,16 @@ def read_notes(layout: JobLayout) -> str:
     return str(record.get(NOTES_KEY) or "")
 
 
-def opening_for_mcp(pages: int) -> list[str]:
-    """Return the MCP door's opening paragraph: the ``show_stack`` pages.
+def opening_for_mcp(pages: int, served: Collection[str]) -> list[str]:
+    """Return the MCP door's opening paragraph: the ``show_stack`` pages, then
+    which tools are MCP tools and where the others are.
 
     Parameters
     ----------
     pages
         How many ``show_stack`` pages the opening has.
+    served
+        The job's tools the MCP door serves, in order.
 
     Returns
     -------
@@ -161,7 +222,9 @@ def opening_for_mcp(pages: int) -> list[str]:
         The paragraph, as statement lines.
     """
     first = OPENING_PAGE if pages == 1 else OPENING_PAGES.format(pages=pages)
-    return [first + OPENING_SHOWS]
+    names = ["start_job", "show_stack", *served]
+    listed = f"{', '.join(names[:-1])} and {names[-1]}"
+    return [first.rstrip(), MCP_SERVED.format(served=listed)]
 
 
 def review_lines(layout: JobLayout, state: Stack, switched_off: Collection[str]) -> list[str]:

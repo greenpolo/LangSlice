@@ -6,7 +6,7 @@ the few settings the core reads (:class:`ImageSettings`), the image folder,
 the atlas, each section's working copy, raw channels and pixel size, and the
 render caches. It knows nothing of the agent: no model, no message images,
 and nothing of the job's form beyond its :class:`ImageSettings`. The agent
-driver wraps it (:class:`langslice.doors.agent.engine.EngineContext` adds the
+driver wraps it (:class:`langslice.agent.engine.EngineContext` adds the
 model and the cache of encoded message images), and every core module takes
 a ``Workspace``, so a script can build one and call them without the agent
 framework loaded.

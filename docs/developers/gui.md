@@ -327,12 +327,6 @@ Three cards, in this order:
   started without `--model` uses the chosen connection's saved model, and its
   saved effort unless `--reasoning` is given; with nothing saved it uses its
   own default model.
-- **Registration runs in.** *This app* (your agent app runs registration) or
-  *LangSlice, using the connection above* (LangSlice's own agent runs it). It
-  is greyed until the chosen connection is signed in or has a key, and then
-  starts at LangSlice. The choice is saved in the settings file; nothing in
-  LangSlice reads it: it changes neither your agent app nor
-  `langslice linear run`.
 
 The choices are saved in `~/.langslice/settings.json`
 ([file formats](../reference/file_formats.md#settings-langslicesettingsjson)); `LANGSLICE_SETTINGS` names another file, or
@@ -340,7 +334,7 @@ The choices are saved in `~/.langslice/settings.json`
 
 ## How it works
 
-The page is built from `src/langslice/hosts/gui/web/` (React, TypeScript,
+The page is built from `src/langslice/gui/web/` (React, TypeScript,
 Motion) by `npx vite build` into `static/index.html`, `ui.js` and `ui.css`,
 which are committed, so installing LangSlice needs no Node.
 

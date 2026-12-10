@@ -37,6 +37,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from PIL import Image
 
+from langslice.core.atlas.planes import PlaneCut
 from langslice.core.fits.affine import calibrate
 from langslice.core.fits.deformable.record import DeformableRecord
 from langslice.core.geometry.affine import (
@@ -55,7 +56,7 @@ from langslice.core.pictures.canvas import (
     pivot_on_canvas,
     unzoomed_content_size,
 )
-from langslice.core.pictures.drawn import note
+from langslice.core.pictures.drawn import PictureNote
 from langslice.core.pictures.options import MODE_RULES, DisplayOptions
 from langslice.core.pictures.panels import atlas_image_picture
 from langslice.core.refusal import RefusalCode, Refused
@@ -66,13 +67,13 @@ from langslice.core.sections.renders import (
     rescale_section_matrix,
     shown_section,
 )
-from langslice.core.space import Plane
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 
 if TYPE_CHECKING:
     from langslice.core.fits.deformation import RecordStore
+
 
 logger = logging.getLogger(__name__)
 
@@ -91,8 +92,8 @@ class CanvasFrame:
     """Everything one physical picture's canvas is drawn from.
 
     The canvas itself is :func:`langslice.core.pictures.canvas.canvas_geometry`
-    of (``section.size``, ``um_per_px``, the atlas, ``position_mm``, ``plane``,
-    ``pitch_deg``, ``yaw_deg``); the section sits on it under ``params`` (the
+    of (``section.size``, ``um_per_px``, the atlas and ``cut``, the plane it is
+    cut at); the section sits on it under ``params`` (the
     knobs about ``pivot`` / ``pivot_in_section``, or a ready 2x3 on
     ``section``'s frame), then ``warp`` (an applied deformation record)
     resamples it; ``deformation`` is the folder (relative to the job folder)
@@ -105,10 +106,7 @@ class CanvasFrame:
     section_id: str
     section: Image.Image
     um_per_px: float
-    position_mm: float
-    plane: Plane
-    pitch_deg: float
-    yaw_deg: float
+    cut: PlaneCut
     params: dict[str, float] | np.ndarray
     pivot: tuple[float, float] | None
     pivot_in_section: tuple[float, float] | None
@@ -137,6 +135,17 @@ class Canvas:
     image: Image.Image
     frame: CanvasFrame
     panel: PanelFrame
+
+    @property
+    def note(self) -> PictureNote:
+        """What the picture shows, as the job's picture store saves it."""
+        return PictureNote(
+            sections=(self.frame.section_id,),
+            mode=self.panel.mode,
+            frame=self.frame,
+            panel=self.panel,
+            deformation=self.frame.deformation,
+        )
 
 
 def canvas_label(
@@ -248,10 +257,7 @@ def canvas_layers(
         section_id=record.id,
         section=shown,
         um_per_px=shown_um,
-        position_mm=position,
-        plane=state.plane,
-        pitch_deg=record.pitch_deg,
-        yaw_deg=record.yaw_deg,
+        cut=PlaneCut(state.plane, position, record.pitch_deg, record.yaw_deg),
         params=params,
         pivot=pivot if in_section is None else None,
         pivot_in_section=in_section,
@@ -266,7 +272,7 @@ def canvas_layers(
         else None
     )
     if warp_record is not None:
-        from langslice.core.fits.deformable import warp_section_image
+        from langslice.core.fits.deformable.render import warp_section_image
 
         shown = warp_section_image(shown, warp_record)
     layers = physical_layers(
@@ -304,17 +310,9 @@ def canvas_layers(
 
 
 def compose_canvas(canvas: CanvasLayers) -> Canvas:
-    """The captioned picture of *canvas* (:func:`compose_view`), noted for
-    the job's saved layers."""
+    """The captioned picture of *canvas* (:func:`compose_view`), with the
+    frame and panel the job's saved layers are computed from."""
     view = compose_view(canvas.layers)
-    note(
-        view.image,
-        sections=(canvas.frame.section_id,),
-        mode=view.frame.mode,
-        frame=canvas.frame,
-        panel=view.frame,
-        deformation=canvas.frame.deformation,
-    )
     return Canvas(image=view.image, frame=canvas.frame, panel=view.frame)
 
 
@@ -378,7 +376,7 @@ def _file_detail(
     def detail(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray, float] | None:
         try:
             if warp_record is not None:
-                from langslice.core.fits.deformable import warp_source_points
+                from langslice.core.fits.deformable.render import warp_source_points
 
                 x, y = warp_source_points(warp_record, size, x, y)
             ux, uy = native.unoriented_points(x, y, size, record.rotation_deg, record.flip)

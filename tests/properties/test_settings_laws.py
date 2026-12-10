@@ -17,7 +17,7 @@ from langslice import plugin_api
 from langslice.job.settings import frozen
 from langslice.job.settings.spec import JobSpec
 from langslice.job.settings.tool_table import TOOLS
-from langslice.tools.catalog import enabled, verbs_for
+from langslice.toolbox.catalog import enabled, verbs_for
 from langslice.tools.descriptions.description import DescriptionFacts
 from langslice.tools.descriptions.render import declaration
 

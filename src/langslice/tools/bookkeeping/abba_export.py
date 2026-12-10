@@ -3,12 +3,12 @@
 :func:`export_abba` (the library's ``job.export_abba``, the window's Export
 menu; not a model-facing verb, not written at submit) writes, from the stack
 as it stands, ``exports/<image folder>.abba``: ABBA 0.25's state file
-(:mod:`langslice.core.exports.abba_project`), which ABBA's File > Load State
+(:mod:`langslice.job.exports.abba_project`), which ABBA's File > Load State
 opens on
 its Allen CCFv3 atlas with the job's own image files. Each placed section is
 a slice at its position and the stack's cutting angles, with LangSlice's
 in-plane placement as ABBA's affine registration and an applied deformation
-as a BigWarp landmark registration on top (``core/maps/abba.py``'s
+as a BigWarp landmark registration on top (``job/exports/abba.py``'s
 ``world_landmarks``, in worker processes, one per core: each takes
 10 to 20 s), so the
 project reopens and edits in ABBA without LangSlice. Beside it,
@@ -19,9 +19,7 @@ ABBA slices a whole stack at one pair of angles, so a stack whose sections'
 angles differ is refused (``BAD_ARGUMENT``); so is an atlas other than the Allen
 mouse CCFv3 or a plane other than coronal. A section without a placement,
 or that cannot be carried, is left out with its reason. Nothing in the
-state changes; a job that persists nothing writes nothing. A script that
-calls it runs its body under ``if __name__ == "__main__":``, as for any
-call that starts worker processes.
+state changes; a job that persists nothing writes nothing.
 
 ``MAX_WARP_PROCESSES`` caps the processes placing the deformations'
 landmark pairs side by side, at most one per core and one thread each: most
@@ -33,38 +31,37 @@ from __future__ import annotations
 
 import copy
 import logging
-import multiprocessing
-import os
 import time
-from concurrent.futures import Future, ProcessPoolExecutor
+from concurrent.futures import Future
 from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from langslice.core.exports.abba_project import (
-    AbbaSlice,
-    AbbaWarp,
-    image_channels,
-    project_bytes,
-)
-from langslice.core.maps.abba import (
+from langslice.core.maps.section_maps import placement_problem, section_frame
+from langslice.core.refusal import RefusalCode, Refused
+from langslice.job.exports.abba import (
     MAX_POINTS,
     WarpLandmarks,
     budget,
     world_landmarks,
 )
-from langslice.core.maps.abba_world import (
+from langslice.job.exports.abba_project import (
+    AbbaSlice,
+    AbbaWarp,
+    image_channels,
+    project_bytes,
+)
+from langslice.job.exports.abba_world import (
     LOCATION_TO_ATLAS_Z_MM,
     AbbaPlacement,
     abba_placement,
     check_atlas,
     rotations,
 )
-from langslice.core.maps.section_maps import placement_problem, section_frame
-from langslice.core.refusal import RefusalCode, Refused
-from langslice.core.shared_files import atomic_file, write_json_atomic
-from langslice.core.worker_threads import started_with_threads, thread_share
+from langslice.runtime.files import atomic_file, write_json_atomic
+from langslice.runtime.machine import cpu_cores
+from langslice.runtime.pool import WorkerPool
 from langslice.tools.bookkeeping.applied import applied_record
 
 if TYPE_CHECKING:
@@ -284,11 +281,8 @@ def _with_warps(prepared: list[_Section], landmarks: int) -> _Warped:
     futures: dict[str, Future[WarpLandmarks]] = {}
     with ExitStack() as stack:
         if warped:
-            cores = os.cpu_count() or 1
-            workers = max(1, min(MAX_WARP_PROCESSES, cores, len(warped)))
-            stack.enter_context(started_with_threads(thread_share(cores)))
-            context = multiprocessing.get_context("spawn")
-            pool = stack.enter_context(ProcessPoolExecutor(workers, mp_context=context))
+            workers = max(1, min(MAX_WARP_PROCESSES, cpu_cores(), len(warped)))
+            pool = stack.enter_context(WorkerPool(workers, threads=1))
             for entry, record in warped:
                 futures[entry.section.id] = pool.submit(
                     warp_pairs, entry.frame, record, entry.placement, landmarks
@@ -363,7 +357,7 @@ def export_abba(
             skipped=skipped,
         )
     first = framed[0][1]
-    angles = rotations(first.pitch_deg, first.yaw_deg)
+    angles = rotations(first.cut.pitch_deg, first.cut.yaw_deg)
     prepared: list[_Section] = []
     for entry in framed:
         try:

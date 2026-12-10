@@ -59,7 +59,7 @@ import numpy as np
 
 from langslice.core.fits.deformable.fields import EngineStep
 from langslice.core.fits.deformable.geometry import WorkingGrid
-from langslice.core.shared_files import remove_tree
+from langslice.runtime.files import remove_tree
 
 if TYPE_CHECKING:
     from langslice.core.fits.deformable.record import DeformableRecord

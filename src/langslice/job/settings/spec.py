@@ -1,7 +1,7 @@
 """The job spec: one filled form per ``langslice linear`` run.
 
 A host (the commands, MCP, the library) fills a :class:`JobSpec` and hands
-it to :func:`langslice.doors.agent.engine.run`. Every checkbox a user sees maps
+it to :func:`langslice.agent.engine.run`. Every checkbox a user sees maps
 to a field here; nothing else is user-facing. ``tasks`` switches whole
 capabilities on and off — a task that is OFF takes its answer from ``inputs``
 instead of from the agent, and its tools are not built at all. ``disabled``
@@ -36,7 +36,7 @@ from pydantic import (
     model_validator,
 )
 
-from langslice.core.atlas.sides import UNSIDED_PLANE, split_side
+from langslice.core.atlas.regions import UNSIDED_PLANE, split_side
 from langslice.core.sections.cells import cell_channels
 from langslice.core.space import Plane, as_plane
 from langslice.core.workspace import ImageSettings
@@ -165,7 +165,7 @@ def supplied_damaged_regions(value: object, plane: str) -> dict[str, list[str]]:
     """Read ``inputs.damaged_regions``: ``{filename: [region entry, ...]}``.
 
     The host's damage marks per section: atlas region acronyms or ids, each
-    optionally one side as the section is shown (``"root:right"``), as
+    optionally one hemisphere of the animal (``"root:right"``), as
     ``mark_damage`` takes them. The atlas checks the names when the job
     opens; here the shape and the sides.
 
@@ -395,8 +395,8 @@ class Inputs(Strict):
         Any,
         Field(
             description="Damage marks: JSON file or inline mapping of filenames to "
-            'atlas region entries ("CTX", "root:right": a side of the section as '
-            "it is shown), which every fit leaves out, as mark_damage takes them"
+            'atlas region entries ("CTX", "root:right": a hemisphere of the '
+            "animal), which every fit leaves out, as mark_damage takes them"
         ),
         Cli(kind="json", metavar="JSON"),
     ] = None

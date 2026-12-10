@@ -27,32 +27,37 @@ as JSON. `langslice job FOLDER schema init` lists the initialization flags.
 | Command | What it does |
 |---|---|
 | `init` | Create the job for a folder of section images, or continue the one there |
-| `launch --role register\|register-scripting` | The message that launches a registration agent |
+| `launch` | The message that launches the registration agent |
 | `status` | The job's sections, their positions, transforms and deformations, and whether it is submitted |
-| `export_maps` | Write the job's maps (and `cells_ccf.csv` when the job has cell maps), the QuickNII and VisuAlign files and their PNGs, from its present state |
-| `runs [ID]`, `wait [ID]` | A long call's background run |
-| `env`, `python SCRIPT` | The job's own Python environment |
-| `ops`, `schema [TOOL ...]` | What the command line runs, and every tool's description and arguments |
+| `review-comments` | The comments left in the LangSlice window, with their pictures saved as files |
+| `export-maps [--sections NAME ...] [--full-resolution]` | Write the job's maps (and `cells_ccf.csv` when the job has cell maps), the QuickNII and VisuAlign files and their PNGs, from its present state |
+| `runs [ID]`, `wait [ID]` | A long call's or a script's background run |
+| `env`, `python [--background] SCRIPT` | The job's own Python environment |
+| `schema [TOOL ...]` | Every tool's description and arguments, or a command's flags |
+
+`status`, `review-comments` and `export-maps` (snake case works too:
+`export_maps`) each take `--dry-run` (`export-maps` lists the files it would
+write and writes none), `--background` and `--verbose`.
 
 ## Launch prompts
 
 A registering agent's instructions are never in a command's output it reads
-itself: they are the message that launched it. `langslice job FOLDER launch
---role register|register-scripting` prints that message as `result.prompt`
-and saves the exact text in `logs/launches/<six-digit number>_<role>.md`; the
+itself: they are the message that launched it. `langslice job FOLDER launch`
+prints that message as `result.prompt` and the agent it is for as
+`result.role`, `register`, the one registering agent: the MCP tools and a
+shell. It saves the exact text in `logs/launches/<six-digit number>_<role>.md`; the
 main session passes it unchanged as the registration subagent's whole prompt.
-`register` (the agent with the MCP tools alone) gets one line naming the job
-folder and `start_job`, then the job statement worded for MCP.
-`register-scripting` (the agent with the MCP tools and a shell) gets the same
-message with a paragraph on scripts after the opening's: the interpreter of
+It is one line naming the job folder and `start_job`, then the job statement
+worded for MCP, with a paragraph on scripts after the opening's: the interpreter of
 the job's own Python environment (`launch` makes `env/` when it is missing),
 the command that installs a package into it, how a script opens the job
-(`langslice.open_job`: every tool as a method, `job.context` for a method of
-its own), that the tools and the scripts see each other's writes, and where
+(`langslice.open_job`: every tool as a method; for a method of its own, the
+proposals `job.section(name)` makes and `job.write` writes), that the tools and the scripts see each other's writes, and where
+the machine (cores, memory and the GPU, and that GPU code of its own runs
+inside `langslice.plugin_api.gpu_turn` to share the GPU queue) and where
 its files go (`scripts/`, `scratch/`). Run `launch` again for each launch: it
 reflects the job as it stands. The `register` subagent's system prompt is
-the built-in agent's fixed text, the same for every job; `register-scripting`'s
-is the same text with its scripts added.
+the built-in agent's fixed text with its scripts added, the same for every job.
 
 Every job has the in-tree engines' tools (STalign, SPOmiAlign, emlddmm;
 DeepSlice with `init --enabled deepslice_place`) after the others in `schema`, `TOOLS.md` and the
@@ -62,13 +67,11 @@ MODULE:FACTORY`, or `create_job(plugins=...)` in Python) has those after them.
 
 ## The tools are not commands
 
-`langslice job FOLDER TOOL` runs `status`, `export_maps` and `review_comments`
-(the comments left in the LangSlice window, with their pictures saved as
-files) only. Any other
-tool (`look`, `position_sections`, the fits, `undo`, `submit` and the rest)
-is refused with `TOOL_OFF`, its message saying where it is: a registration
-agent's MCP tool, or `langslice.open_job(FOLDER).TOOL(...)` in a script.
-`langslice job FOLDER ops` lists what the command line runs.
+The command line runs three tools, `status`, `review-comments` and
+`export-maps`. Any other tool (`look`, `position_sections`, the fits, `undo`,
+`submit` and the rest) is refused with `TOOL_OFF`, its message saying where it
+is: a registration agent's MCP tool, or `langslice.open_job(FOLDER).TOOL(...)`
+in a script. `langslice job --help` lists the commands.
 
 Tool names and arguments are shared by MCP, the library and the built-in
 agent. `langslice job FOLDER schema TOOL [TOOL ...]` gives the exact arguments
@@ -102,10 +105,18 @@ that ends a command it has left running (Codex does, about ten seconds after
 the agent's own code stops waiting on it, however long the command had run)
 ends only the waiting; `runs` lists the run and `wait` collects it. Ctrl-C on
 the call ends the run too. `--background` answers at once with the run id.
-`runs ID` and `wait ID` address a particular run. `wait` answers within 30
-seconds the same way: the run's answer, or its state `running` (`ok`, exit 0)
-and the command that waits again; a run whose process ended without an
-answer is `INTERNAL` (exit 4). `--timeout SECONDS` sets how long it waits.
+`runs ID` and `wait ID` address a particular run. `wait` answers within 540
+seconds (nine minutes, under a shell's ten-minute command limit) the same
+way: the run's answer, or its state `running` (`ok`, exit 0) and the command
+that waits again; a run whose process ended without an answer is `INTERNAL`
+(exit 4). `--timeout SECONDS` sets how long it waits.
+
+`python --background SCRIPT [ARGS ...]` starts a script of the agent's as a
+run of its own: it answers at once with the run id and the log
+(`logs/runs/<id>.log`, the script's output), and `wait` answers when the
+script ends with its `exit` code and `log_tail`, its log's last 40 lines (also
+while it still runs), so an agent blocks on one command instead of polling
+the log.
 A detached run needs a shell that lets a process outlive the command that
 started it; a sandbox that ends them when the command returns (Claude Code's)
 loses every run (`INTERNAL`). `LANGSLICE_DETACH=0` runs the call in the
@@ -122,8 +133,8 @@ Stdout contains one JSON envelope; diagnostics go to stderr:
 
 `result` contains the reply; `--verbose` includes its full text and stack
 rows. `artifacts` lists absolute file paths and kinds. A failed call has an
-`error` with a `code` and a `message` that says what to do next (an
-unknown flag adds a `fix`, the corrected call).
+`error` with a `code` and a `message` that says what to do next (an unknown
+flag's message ends with the command's usage).
 
 | Exit code | Meaning |
 |---|---|
@@ -133,8 +144,8 @@ unknown flag adds a `fix`, the corrected call).
 | 4 | Internal error or background run that ended without an answer |
 
 A coding agent that writes its own method (an affine, a displacement field, an
-outside engine's answer) puts its result into the job through the library's
-`job.context` ([your own method](../developers/library.md#your-own-method)); the job folder's
+outside engine's answer) puts its result into the job as a proposal through the library's
+`job.write` ([your own method](../developers/library.md#your-own-method)); the job folder's
 card points to it.
 
 The library caps no pictures or sections per call: `look`,
@@ -206,6 +217,5 @@ connector:
 
 | Role | Tools |
 |---|---|
-| `register` | LangSlice's MCP tools only, no shell. The Claude Code and Antigravity plugins ship the MCP server; for Codex the plugin's `setup` skill writes it into Codex's `config.toml` with `[features] mcp_tool_list_changed = true`, so the job's tools appear after `start_job`. The server holds one job at a time: one `register` per session |
-| `register-scripting` (`register_scripting` in Codex) | LangSlice's MCP tools, and a shell and file tools for scripts of its own with the [Python library](../developers/library.md), run with the job's own Python |
+| `register` | LangSlice's MCP tools, and a shell and file tools for scripts of its own with the [Python library](../developers/library.md), run with the job's own Python. The Claude Code and Antigravity plugins ship the MCP server; for Codex the plugin's `setup` skill writes it into Codex's `config.toml` with `[features] mcp_tool_list_changed = true`, so the job's tools appear after `start_job`. The server holds one job at a time: one `register` per session |
 

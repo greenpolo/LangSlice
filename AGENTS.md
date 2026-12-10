@@ -4,37 +4,38 @@ LangSlice registers histology section images to BrainGlobe atlases. An agent
 (or a script) orders the sections, places each at its atlas position and
 cutting angles, aligns it in plane, and optionally fits a deformation.
 The command is `langslice`, the
-package `src/langslice/` (imports are `langslice.*`). `AGENTS.md` beside this
-file and beside each package note is a byte-identical copy
-(`tests/test_markdown_files.py` checks it): edit `CLAUDE.md`, then
-`cp CLAUDE.md AGENTS.md` in that folder.
+package `src/langslice/` (imports are `langslice.*`). This file and each
+package note is an `AGENTS.md`; the `CLAUDE.md` beside it holds only
+`@AGENTS.md`, so Claude Code reads the same text
+(`tests/repo/test_markdown_files.py` checks it).
 
 ## Layers
 
-`hosts > doors > engines > plugins > tools > job > core`: a layer imports only
-the layers below it. The one rule that matters: domain code (`core`, `job`,
-`tools`, `plugins`, `engines`) never imports `providers`, `google.*`, `litellm`,
-`openai` or `mcp`, and nothing below `hosts` imports a host.
+`cli > mcp | agent | gui | handle > toolbox > engines > library > tools > job >
+core > runtime`: a layer imports only the layers below it, and the four ways in
+of the second level never import each other. Domain code (`runtime`, `core`,
+`job`, `tools`, `library`, `engines`) never imports `providers`, `google.*`,
+`litellm`, `openai` or the `mcp` SDK.
 import-linter enforces this
-(`[tool.importlinter]` in `pyproject.toml`, run by `tests/test_import_layers.py`
+(`[tool.importlinter]` in `pyproject.toml`, run by `tests/repo/test_import_layers.py`
 and CI) with no exceptions: a violation is fixed by moving code.
 
 | Package | Role |
 |---|---|
-| `core/` | the science and the stack's shapes: stack, geometry, atlas, section files and renders, pictures, fits (affine, deformable engine, landmarks), maps; `refusal.py` |
+| `core/` | the science and the stack's shapes: stack, geometry, atlas, section files and renders, pictures, fits (transforms, deformations and landmarks as stored), maps; `refusal.py` |
 | `job/` | the `Job` and its folder: state, undo, checkpoint, inputs, submit gates; `settings/` (`JobSpec`, the tool table `tool_table.py`, `ToolsOn` in `tools_on.py`) |
-| `tools/` | the operations, as functions on a job; `catalog.py` lists them for every door; the declarations and the job statement (`descriptions/`) |
-| `plugins/` | the tool-plugin machinery and `ToolContext`; the public facade is `plugin_api.py` |
-| `engines/` | the first-party engines' tools (DeepSlice, STalign, SPOmiAlign, emlddmm), each declared once in the tool table |
-| `doors/` | the ways in: the built-in agent (`agent/`), MCP (`mcp/`), the `langslice` command with its `job` group for coding agents (`commands/`, `commands/job/`), the library (`library/`); the toolbox that builds a run's tools over its job (`tools/`) |
-| `providers/` | the built-in agent's model access (OpenAI OAuth, OpenAI API, Anthropic API, Gemini API); imports `core` only |
-| `hosts/` | code in LangSlice's own environment: the `gui` command and the window (`gui/`) |
-| `skills/` | the source of the connectors' generated skills (registration-playbook, placement, damage-and-masks, landmarks, choosing-engines) |
+| `tools/` | the operations, as functions on a job; the call pipeline (`pipeline.py`); the declarations and the job statement (`descriptions/`) |
+| `library/` | what a script and a tool plugin work with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes, `ToolContext`; the public facade is `plugin_api.py` |
+| `engines/` | every registration engine, one package each (Elastix, FireANTs, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, `stackfit`): its fit, its tool and `langslice.engines.<name>` for scripts; `_shared/` what they share |
+| `toolbox/` | every tool bound to its operation (`catalog.py`), the run's tools built over its job (`build.py`, `jobs.py`), the engines' and plugins' tools (`plugin_tools.py`), the tools MCP serves and the job folder's reference card |
+| `mcp/`, `agent/`, `handle/`, `gui/` | the ways in: the MCP server, LangSlice's own benchmark agent, the script handle (`open_job`, `create_job`) and the LangSlice window |
+| `cli/` | the `langslice` command: `linear run`, `mcp`, `gui`, and the `job` group for coding agents (`cli/job/`) |
+| `runtime/` | processes, worker pools, the engine service, the GPU queue, machine facts, file writes; imports nothing of LangSlice's |
+| `providers/` | the built-in agent's model access (OpenAI OAuth, OpenAI API, Anthropic API, Gemini API), its keys and the user's settings file; imports `core` and `runtime` only |
 | `_vendor/` | STalign and emlddmm as published; never edited |
 
-`connectors/` holds what is installed into someone else's program:
-`claude-desktop/` (MCP configuration) and the `claude-code/`, `antigravity/`
-and `codex/` plugins. `packaging/` and `environment.yml` hold the source
+`connectors/` holds what is installed into someone else's program: the
+`claude-code/`, `antigravity/` and `codex/` plugins. `packaging/` and `environment.yml` hold the source
 installation.
 
 ## Rules that hold in the code
@@ -57,9 +58,10 @@ installation.
   switch.
 - A tool of the user's own (`JobSpec.plugins`, `docs/developers/plugins.md`)
   is written against `langslice.plugin_api`, the API the engines use; it
-  writes job state only through the `ToolContext` parts (`reads`, `frames`,
-  `proposals`, `fits`, `writes`, `pictures`) and files only under
-  `plugins/<tool>/`.
+  reads the job through `ctx.atlas`, `ctx.sections` and `ctx.section(name)`,
+  makes changes as `Proposal`s (from a section, or `ctx.exchange` for files made
+  elsewhere), writes job state only through `ctx.writes`, and writes files
+  only under `plugins/<tool>/`.
 - Every write is one undo step and checkpoints `state.json`. `registration.json`,
   pictures and maps are derived from it and never read back.
 - A refusal is `Refused(code, message, **facts)` with one of the twelve
@@ -76,13 +78,13 @@ installation.
 - Judge image output by looking at it: open the raw output, describe what is
   anatomically right and wrong, and report a disagreement between the picture
   and a metric as a finding. Metrics are secondary diagnostics.
-- The built-in agent's rules are in `src/langslice/doors/agent/CLAUDE.md`,
-  the window's in `src/langslice/hosts/gui/CLAUDE.md`.
+- The built-in agent's rules are in `src/langslice/agent/AGENTS.md`,
+  the window's in `src/langslice/gui/AGENTS.md`.
 - New code follows `STYLE.md`. ruff (100 columns), basedpyright (standard mode)
   and import-linter run with no baseline: a finding is fixed in the code, never
   waived and never answered with a new lint rule where the design is what is
   wrong.
-- No code comments and no waivers (`tests/test_no_comments_or_waivers.py`, over
+- No code comments and no waivers (`tests/repo/test_no_comments_or_waivers.py`, over
   `src/langslice` and `tests`): only docstrings stay. A name says what a line
   or a constant is, the docstring says why. A `# noqa`, `# type: ignore`,
   `# pyright: ignore`, `# pragma` or `# fmt` switch is never added: the code is
@@ -91,18 +93,15 @@ installation.
   published.
 - No Markdown file is written unless the owner asked for that file: no notes,
   plans, summaries or reports in the repository. The allowed kinds are listed
-  in `tests/test_markdown_files.py`, which fails on any other; a new kind is
+  in `tests/repo/test_markdown_files.py`, which fails on any other; a new kind is
   added there only on the owner's word.
 - Markdown states what the code does now, without plans or history, and is
   literal to the code: a behavior change updates the relevant page in `docs/`
   in the same change. Do not document or commit `_local/`, `references/`,
   `out/` or `archive/`.
-- The skills `registration-playbook`, `placement`, `damage-and-masks`,
-  `landmarks` and `choosing-engines` of `connectors/*/skills/` are generated
-  from `src/langslice/skills/`: edit the source, then run
-  `python packaging/build_connector_skills.py`
-  (`tests/test_connector_skills.py` fails when a copy differs).
-  `register-brain` and `setup` exist per connector and are edited in place.
+- The connectors' skills (`register-brain`, `setup`) are for the main
+  session and exist per connector. The registration agent loads no skill:
+  what it needs is in the launch prompt (`tools/descriptions/`).
 - Debug output: `langslice linear run` writes a JSONL trace of the agent
   session to `<job folder>/trace`; every tool call on every door is a
   `tool_start` / `tool_end` line in `<job folder>/logs/events.jsonl`.

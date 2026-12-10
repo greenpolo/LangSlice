@@ -1,6 +1,6 @@
 """Points of a section and the atlas, both ways, through the section's registration.
 
-What a script's ``job.context.to_atlas_um`` / ``from_atlas_um`` / ``region_at``
+What a script's ``job.section(name).to_atlas_um`` / ``from_atlas_um`` / ``region_at``
 read: a section's points (pixels of the image file as stored, or of its fit
 grid, ``FitFrame.image``) carried to atlas micrometres through the section's
 current registration, its applied deformation included
@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from langslice.core.refusal import RefusalCode, Refused
-from langslice.tools.refusal import named_section, put_back_words
+from langslice.tools.refusal import PUT_BACK, named_section
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
@@ -68,7 +68,7 @@ def _placed(job: Job, workspace: Workspace, section: Any) -> tuple[Any, Any, Any
         name = record.id
         raise Refused(
             RefusalCode.IO_ERROR,
-            message=f"{name}: {exc} {put_back_words(job.spec.tools_on)}",
+            message=f"{name}: {exc} {PUT_BACK}",
         ) from exc
     return record, frame, warp
 
@@ -158,7 +158,7 @@ def section_points(
         name = record.id
         raise Refused(
             RefusalCode.IO_ERROR,
-            message=f"{name}: {exc} {put_back_words(job.spec.tools_on)}",
+            message=f"{name}: {exc} {PUT_BACK}",
         ) from exc
     if _frame_of(frame) == "fit":
         x, y = apply(_fit_matrix(job, workspace, record, held, warp), x, y)
