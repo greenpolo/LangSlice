@@ -57,3 +57,13 @@ def test_a_refused_write_leaves_the_history_entry_it_came_with_unwritten() -> No
         assert result.written == []
         assert job.section(SECTION).affine == held
         assert len(job.section(SECTION).history) == steps
+
+
+def test_the_held_entry_with_every_position_and_angles_writes_the_positions() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        held = next(e for e in job.section(SECTION).history if e.held)
+        placed = [s.placed_at(s.position_mm + 0.05) for s in job.sections]
+        result = job.write([held, *placed], angles=(1.0, 0.0))
+        assert result.ok, result.message
+        assert set(result.written) >= {s.id for s in job.sections}

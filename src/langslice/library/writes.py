@@ -286,7 +286,9 @@ class Writes:
         rest = [item for item in asked if isinstance(item, Proposal)]
         with self.writing():
             self._require(*_properties(rest, _tilt(angles)))
-            refusal = self._placement_refusal(rest, _tilt(angles), {item.id for item in backs})
+            refusal = self._placement_refusal(
+                rest, _tilt(angles), {item.id for item in backs if not item.held}
+            )
             if refusal is not None:
                 return WriteResult.refused(refusal)
             back_rows = written_back(self._run.job, backs)
