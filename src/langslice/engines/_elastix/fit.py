@@ -1,9 +1,8 @@
-"""One Elastix affine of a section: from its prepared images to its six numbers.
+"""What the Elastix affine fits with and what a proposal reports from it.
 
-:func:`fit_elastix` refines the section's current linear placement (or its
-placement at a candidate plane) on the fit grid; :func:`affine_on_grid` is
-the one fit on the grid, :class:`FittedAffine` what a proposal holds and
-reports from it.
+:func:`elastix_settings` is the stain-fit inputs the Elastix affine reads;
+:class:`FittedAffine` what a proposal holds and reports from a fit. The fit
+on the grid is :func:`langslice.engines._shared.affine.affine_on_grid`.
 """
 
 from __future__ import annotations
@@ -11,18 +10,10 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Any
 
-import numpy as np
-
-from langslice.core.atlas.regions import RegionSet, sides_for
-from langslice.core.fits.inputs import InputsBlock
+from langslice.core.fits.deformable.settings import FitSettings, neighbourhood_um_for
 from langslice.core.jsonable import JsonObject
-from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.stack.affine import Calibration, PhysicalAffine
-from langslice.core.stack.section import Section
-from langslice.core.stack.stack import Stack
-from langslice.core.workspace import Workspace
 
 logger = logging.getLogger(__name__)
 
@@ -49,35 +40,13 @@ ELASTIX_ATLAS_IMAGE = "nissl"
 ELASTIX_DETAIL = "standard"
 
 
-ELASTIX_MIN_REGION_SPAN = 4
-
-
-def _check_elastix_region(prepared: Any, atlas: Any, include: Sequence[str]) -> None:
-    if not include:
-        return
-    placement = prepared.placement
-    sides = sides_for(include, placement.on(atlas), placement.atlas_to_section)
-    mask = RegionSet.of(atlas, include).mask(prepared.native, sides)
-    if prepared.excluded_mask is not None:
-        mask &= ~prepared.excluded_mask
-    ys, xs = np.nonzero(mask)
-    span = (int(np.ptp(xs)) + 1, int(np.ptp(ys)) + 1) if xs.size else (0, 0)
-    if min(span) < ELASTIX_MIN_REGION_SPAN or xs.size < ELASTIX_MIN_REGION_SPAN**2:
-        raise Refused(
-            RefusalCode.BAD_ARGUMENT,
-            f"Region is too small for elastix. Select a larger region; "
-            "no fit was run. "
-            f"Selected atlas support: {span[0]} x {span[1]} pixels, {xs.size} pixels total.",
-        )
-
-
 def elastix_settings(
     include: Sequence[str] = (),
     exclude: Sequence[str] = (),
     atlas_image: str = ELASTIX_ATLAS_IMAGE,
     brain_scale: float = 1.0,
     edges: bool = True,
-) -> Any:
+) -> FitSettings:
     """The deformable package's stain-fit inputs the Elastix affine reads.
 
     The section image (default ``preprocessed``) against *atlas_image* (one of the
@@ -89,8 +58,6 @@ def elastix_settings(
     regions; one-sided entries such as ``"CTX:left"`` resolve as in every
     deformable fit.
     """
-    from langslice.core.fits.deformable.settings import FitSettings, neighbourhood_um_for
-
     return FitSettings(
         engine="elastix",
         detail=ELASTIX_DETAIL,
@@ -101,104 +68,4 @@ def elastix_settings(
         exclude=tuple(exclude),
         structures=tuple(include),
         neighbourhood_um=neighbourhood_um_for(brain_scale),
-    )
-
-
-@dataclass
-class ElastixFit:
-    """One Elastix affine on the section's fit grid.
-
-    ``params`` and ``start_params`` are the six normalized numbers (the
-    section's frame, as stored); the placements map native atlas-plane pixels
-    onto the fit grid (``deformable.Placement``) before and after.
-    """
-
-    params: list[float]
-    start_params: list[float]
-    report: dict[str, Any]
-    placement: Any
-    engine: dict[str, Any]
-    inputs: InputsBlock | None = None
-
-
-def affine_on_grid(
-    state: Stack,
-    ctx: Workspace,
-    record: Section,
-    start_params: Sequence[float],
-    *,
-    include: Sequence[str] = (),
-    exclude: Sequence[str] = (),
-    atlas_image: str = ELASTIX_ATLAS_IMAGE,
-    section_image: str = "preprocessed",
-    edges: bool = True,
-    section_weights: np.ndarray | None = None,
-    atlas_excluded: np.ndarray | None = None,
-) -> ElastixFit:
-    """Refine one section's placement with an Elastix intensity affine.
-
-    Starts from *start_params* (the section's current six numbers, at the scale
-    its pictures draw it, :func:`calibrate`) and never searches from scratch:
-    the atlas plane is placed there on the deformable fit grid
-    (``deformation.fit_grid``), the *section_image*
-    (:func:`langslice.core.fits.deformation.section_image`) and the placed
-    atlas image are prepared exactly as a deformable stain fit prepares them
-    (section and atlas masks, excluded regions blanked, the edge channel;
-    ``deformable.prepare_fit``), and
-    :func:`langslice.engines._elastix.engine.run_elastix_affine` fits an
-    affine from the identity. *section_weights* (float, the fit grid's ``(H,
-    W)``; a section mask's weights) narrow the section's mask: pixels under 0.5
-    are left out; *atlas_excluded* (bool, the native atlas plane's) is atlas
-    left out as excluded regions are. *edges* False drops the edge channel pair. Raises on a
-    placement, region or engine failure.
-    """
-    from dataclasses import replace
-
-    from langslice.core.fits import deformation
-    from langslice.engines._elastix.engine import fit_elastix_affine
-    from langslice.engines._shared.stain import prepare_fit
-
-    start = [float(v) for v in start_params]
-    grid = deformation.fit_grid(state, ctx, record, params=start)
-    image, look = deformation.section_image(ctx, state, grid, section_image)
-    prepared = prepare_fit(
-        image,
-        ctx.atlas,
-        grid.placement,
-        elastix_settings(include, exclude, atlas_image, ctx.brain_scale, edges),
-        section_weights=section_weights,
-        atlas_excluded=atlas_excluded,
-    )
-    _check_elastix_region(prepared, ctx.atlas, include)
-    assert prepared.inputs is not None
-    result = fit_elastix_affine(prepared.inputs)
-    mm = grid.placement.section_mm_per_px
-    to_mm = np.diag([mm, mm, 1.0])
-    step = np.linalg.inv(to_mm) @ result.matrix_mm @ to_mm
-    params = grid.params_after(start, step)
-    fitted = replace(
-        grid.placement, atlas_to_section=np.linalg.inv(step) @ grid.placement.atlas_to_section
-    )
-    footprint = float((prepared.native != 0).sum())
-    kept = footprint - (
-        float((prepared.excluded_mask & (prepared.native != 0)).sum())
-        if prepared.excluded_mask is not None
-        else 0.0
-    )
-    report: dict[str, Any] = {
-        "include": list(include),
-        "exclude": list(exclude),
-        "atlas_kept_fraction": round(kept / footprint, 3) if footprint else 0.0,
-    }
-    return ElastixFit(
-        params=params,
-        start_params=start,
-        report=report,
-        placement=fitted,
-        engine={
-            "version": result.engine_version,
-            "runtime_s": round(result.runtime_s, 2),
-            "section_image": look,
-            "native_parameters": result.native_parameters,
-        },
     )

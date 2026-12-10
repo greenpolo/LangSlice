@@ -68,15 +68,17 @@ returning proposals the script writes into the job. Every engine comes with
 LangSlice; none needs a further install.
 
 - [Elastix](https://elastix.dev): refines a section's in-plane alignment.
-- SyN, the deformable method of ANTs, run by
-  [FireANTs](https://github.com/rohitrango/FireANTs) on the graphics card when
-  there is one: bends the atlas onto a section.
+- [FireANTs](https://github.com/rohitrango/FireANTs), on the graphics card
+  when there is one: SyN, the deformable method of ANTs, or Greedy bends the
+  atlas onto a section, and its affine refines a section's in-plane alignment.
 - [DeepSlice](https://github.com/PolarBean/DeepSlice): places mouse coronal
   sections and proposes the stack's cutting angles.
 - [STalign](https://github.com/JEFworks-Lab/STalign): fits the atlas onto
   sections, on one section image or several together (a stain and a cell
-  density, for example), and searches each section's plane.
+  density, for example), with or without refitting the affine and pulled by
+  landmark pairs if asked, and searches each section's plane.
 - SPOmiAlign: registers sections by matched features.
 - [emlddmm](https://github.com/twardlab/emlddmm): fits the whole stack to the
-  atlas at once, on one section image or several together, and estimates the
-  stack's cutting angles and positions.
+  atlas at once, on one section image or several together (each section's
+  rigid motion, the warp, or both), and estimates the stack's cutting angles
+  and positions.

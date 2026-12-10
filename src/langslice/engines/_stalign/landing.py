@@ -60,6 +60,8 @@ def fitted(call: LddmmCall, section: Prepared) -> engine.LddmmResult:
         query_um=grid_query(section.target.size, section.target.um_per_px),
         settings=call.fit,
         machine=call.machine,
+        points_source=None if section.points is None else section.points[0],
+        points_target=None if section.points is None else section.points[1],
     )
     return run_engine(partial(engine.run_lddmm, request), call.folder / section.sid)
 
@@ -97,6 +99,8 @@ def lddmm_call(
     iterations: int,
     view: bool,
     folder: Path,
+    landmarks: bool = False,
+    landmark_sd_um: float = 20.0,
 ) -> LddmmCall:
     """One STalign call's settings, checked; its files go in *folder*."""
     if fit not in FITS:
@@ -114,6 +118,7 @@ def lddmm_call(
         "sorting": sorting or {"method": "classic"},
         "iterations": iterations,
         "device": machine.device,
+        **({"landmarks": True, "landmark_sd_um": landmark_sd_um} if landmarks else {}),
     }
     return LddmmCall(
         settings=settings,
@@ -124,6 +129,7 @@ def lddmm_call(
             refit_transform=fit == "both",
             sorting=spreads,
             mixture_classes=classes,
+            landmark_sd_um=float(landmark_sd_um),
         ),
         machine=machine,
         atlas_image=atlas_image,
@@ -132,6 +138,7 @@ def lddmm_call(
         folder=folder,
         view=view,
         sorts=sorting.get("method", "classic") != "none",
+        landmarks=bool(landmarks),
     )
 
 
@@ -143,13 +150,9 @@ def proposals(
 ) -> tuple[list[Proposal], list[tuple[str, Refused]]]:
     """STalign's LDDMM of *sections* as deformation proposals not written, one
     section after another, and each section that gave none with its refusal:
-    what ``langslice.engines.stalign`` returns. ``fit`` ``both`` is refused:
-    its warp holds on the transform it refits."""
-    if settings.get("fit") == "both":
-        raise Refused(
-            RefusalCode.BAD_ARGUMENT,
-            'fit "both" is not proposed: it writes the transform it refits; propose "warp"',
-        )
+    what ``langslice.engines.stalign`` returns. With ``fit`` ``both`` the
+    affine is refitted with the warp, and the whole map, affine and warp
+    together, is the deformation proposed over the section's linear placement."""
     with TemporaryDirectory(prefix="langslice-stalign-") as scratch:
         call = lddmm_call(ctx, machine, view=False, folder=Path(scratch), **settings)
         return _proposed(ctx, call, sections)

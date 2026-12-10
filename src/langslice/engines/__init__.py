@@ -7,7 +7,9 @@ A script calls an engine on sections and gets
 
 - :func:`elastix`: the Elastix affine, at each section's plane or at
   candidate planes;
-- :func:`fireants`: FireANTs SyN deformations;
+- :func:`fireants`: FireANTs SyN (or Greedy) deformations;
+- :func:`fireants_affine`: FireANTs' affine, at each section's plane or at
+  candidate planes;
 - :func:`spomialign`: SPOmiAlign's feature-matched transform or warp (RoMa);
 - :func:`stalign`: STalign's LDDMM deformations;
 - :func:`stalign_plane`: STalign's plane search, each section's position and
@@ -36,7 +38,7 @@ from __future__ import annotations
 from langslice.engines._deepslice.api import deepslice
 from langslice.engines._elastix.api import elastix
 from langslice.engines._emlddmm.api import emlddmm, emlddmm_plane
-from langslice.engines._fireants.api import fireants
+from langslice.engines._fireants.api import fireants, fireants_affine
 from langslice.engines._spomialign.api import spomialign
 from langslice.engines._stalign.api import stalign, stalign_plane
 
@@ -46,6 +48,7 @@ __all__ = [
     "emlddmm",
     "emlddmm_plane",
     "fireants",
+    "fireants_affine",
     "spomialign",
     "stalign",
     "stalign_plane",

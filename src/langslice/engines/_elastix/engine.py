@@ -12,8 +12,7 @@ from __future__ import annotations
 import logging
 import time
 from concurrent.futures.process import BrokenProcessPool
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -23,6 +22,7 @@ from langslice.core.fits.deformable.building import (
 from langslice.core.fits.deformable.settings import (
     ELASTIX_STAIN_METRIC,
 )
+from langslice.engines._shared.affine import AffineResult
 from langslice.engines._shared.stain import FIT_THREADS, MUTUAL_INFORMATION_BINS, RANDOM_SEED
 from langslice.runtime.machine import cpu_cores, global_threads
 from langslice.runtime.pool import drop_process_pool, kept_process_pool
@@ -99,21 +99,6 @@ ELASTIX_AFFINE_RESOLUTIONS = 3
 
 
 ELASTIX_AFFINE_ITERATIONS = 500
-
-
-@dataclass
-class AffineResult:
-    """An affine on the working grid's millimetres, section -> placed atlas.
-
-    ``matrix_mm`` (3x3) maps a section point (fixed) to the placed-atlas point
-    it corresponds to (moving), the direction of a deformable field:
-    ``atlas_point = matrix_mm @ section_point``.
-    """
-
-    matrix_mm: np.ndarray
-    native_parameters: dict[str, Any]
-    runtime_s: float
-    engine_version: str
 
 
 ELASTIX_PROCESSES = True

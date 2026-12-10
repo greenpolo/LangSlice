@@ -10,6 +10,7 @@ from typing import Any
 import cv2
 import numpy as np
 
+from langslice.core.fits.landmarks import orientation, section_pairs, transform
 from langslice.engines._shared import blocks
 from langslice.engines._shared.pixels import (
     area_average,
@@ -254,6 +255,8 @@ class LddmmCall:
         Whether pictures are sent.
     sorts
         Whether STalign's final sorting is saved with the deformation.
+    landmarks
+        Whether each section's landmark pairs pull the fit (STalign's point term).
     """
 
     settings: Mapping[str, Any]
@@ -265,6 +268,7 @@ class LddmmCall:
     folder: Path
     view: bool
     sorts: bool
+    landmarks: bool = False
 
 
 @dataclass(frozen=True)
@@ -283,6 +287,9 @@ class Prepared:
         The ``inputs`` block of its reply.
     target, source
         The two images.
+    points
+        The section's landmark pairs, source um and target um (row/col), when
+        the call fits with landmarks.
     """
 
     sid: str
@@ -291,6 +298,7 @@ class Prepared:
     inputs: dict[str, Any]
     target: _Target
     source: _Source
+    points: tuple[np.ndarray, np.ndarray] | None = None
 
 
 def prepare_section(ctx: ToolContext, call: LddmmCall, name: str) -> Prepared | dict[str, object]:
@@ -311,6 +319,17 @@ def prepare_section(ctx: ToolContext, call: LddmmCall, name: str) -> Prepared | 
         refusal = Refused(RefusalCode.PRECONDITION, "the section needs a transform first")
         return {"id": sid, **refusal.payload()}
     target = section_target(frame)
+    source = _source(frame, plane_image, target.um_per_px)
+    points = None
+    if call.landmarks:
+        points = landmark_points(section.reach.records.get(sid), source, target)
+        if points is None:
+            refusal = Refused(
+                RefusalCode.PRECONDITION,
+                f"{sid} has no landmark pairs on its current plane: place pairs, "
+                "or fit without landmarks",
+            )
+            return {"id": sid, **refusal.payload()}
     return Prepared(
         sid=sid,
         frame=frame,
@@ -325,5 +344,34 @@ def prepare_section(ctx: ToolContext, call: LddmmCall, name: str) -> Prepared | 
             brightness=BRIGHTNESS,
         ),
         target=target,
-        source=_source(frame, plane_image, target.um_per_px),
+        source=source,
+        points=points,
     )
+
+
+def landmark_points(
+    record: Any, source: _Source, target: _Target
+) -> tuple[np.ndarray, np.ndarray] | None:
+    """The section's landmark pairs on its current plane as STalign's points:
+    each atlas end in source um and each section end in target um (row/col);
+    None when it has none. Where the atlas image is on the fit grid through
+    the section's deformation, an atlas end is the fit-grid pixel that
+    deformation takes nearest to it."""
+    pairs = [pair for pair in section_pairs(record) if not pair.stale]
+    if not pairs:
+        return None
+    gw, gh = target.size
+    um = target.um_per_px
+    fractions = [pair.section_fraction_xy for pair in pairs]
+    grid_px = transform(np.linalg.inv(orientation(record)), fractions) * np.array([gw, gh]) - 0.5
+    on_target = np.stack([grid_px[:, 1] * um, grid_px[:, 0] * um], -1)
+    native = np.array([pair.atlas_native_xy for pair in pairs], np.float64)
+    if source.applied is None:
+        px_x, px_y = source.atlas_px_um
+        return np.stack([native[:, 1] * px_y, native[:, 0] * px_x], -1), on_target
+    flat = source.applied.reshape(-1, 2).astype(np.float64)
+    width = source.applied.shape[1]
+    nearest = [int(np.argmin(((flat - point) ** 2).sum(-1))) for point in native]
+    rows = np.array([index // width for index in nearest], np.float64)
+    cols = np.array([index % width for index in nearest], np.float64)
+    return np.stack([rows * um, cols * um], -1), on_target

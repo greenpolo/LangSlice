@@ -25,13 +25,19 @@ def emlddmm(
     warp_freedom: float = 10000.0,
     iterations: int = 100,
     sorting: dict[str, Any] | None = None,
+    fit: str = "warp",
 ) -> Proposals:
-    """emlddmm's joint 3-D warp of the placed *sections*, at their written
-    transforms, as one deformation proposal per section not written
-    (*slot_um* is the slot grid along the slicing axis: the section thickness,
-    or about half the interval between neighbours). One fit over the whole stack, in this process; a
-    section left out of the stack or with its deformation frozen is in
-    ``.failed``."""
+    """emlddmm's joint fit of the placed *sections* (``slice_matching``: one
+    3-D affine, each section's rigid motion in its plane and, with the warp,
+    one 3-D warp), at their written transforms, proposed per section and not
+    written (*slot_um* is the slot grid along the slicing axis: the section
+    thickness, or about half the interval between neighbours). *fit* ``warp``
+    holds each section's motion and proposes its cut of the warp as its
+    deformation; ``transform`` fits the motions alone and proposes each as the
+    section's transform (folded into the deformation of a section that holds
+    one); ``both`` fits them together and proposes the whole map as the
+    deformation. One fit over the whole stack, in this process; a section left
+    out of the stack or whose answer is frozen is in ``.failed``."""
     from langslice.engines._emlddmm.call import stack_call
     from langslice.engines._emlddmm.landing import stack_proposals
     from langslice.engines._emlddmm.settings import Options
@@ -56,7 +62,7 @@ def emlddmm(
             Options(),
             ask,
             float(kernel_um),
-            "warp",
+            fit,
             float(warp_freedom),
             iterations,
             dict(sorting or {}),
