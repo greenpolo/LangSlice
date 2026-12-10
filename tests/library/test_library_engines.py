@@ -12,6 +12,7 @@ import pytest
 
 from langslice import engines
 from langslice.core.fits.landmarks import orientation, section_pairs, transform
+from langslice.core.refusal import RefusalCode, Refused
 from langslice.library.proposal import Proposal
 from langslice.library.proposals import Proposals
 from langslice.plugin_api import SectionMask
@@ -218,6 +219,72 @@ def test_emlddmm_plane_proposes_one_pair_of_angles_for_the_stack() -> None:
         assert len({proposal.at_angles for proposal in made}) == 1
         assert all(proposal.position_mm == proposal.at_position_mm for proposal in made)
         assert [job.section(name).position_mm for name in POSITIONS] == list(POSITIONS.values())
+
+
+def test_a_deformation_made_at_a_new_plane_moves_the_section_in_the_same_write() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, [SECTION])
+        section = job.section(SECTION)
+        moved_to = POSITIONS[SECTION] + 0.05
+        bent = section.deformation_from(section.frame().native_xy() + 0.5, position_mm=moved_to)
+        assert bent.at_position_mm == bent.position_mm == pytest.approx(moved_to)
+        written = job.write([bent])
+        assert written.ok and written.rows[0]["status"] == "ok", written
+        assert job.section(SECTION).position_mm == pytest.approx(moved_to)
+        assert job.section(SECTION).deformation is not None
+        held = job.section(SECTION)
+        tilted = held.deformation_from(
+            held.frame().native_xy(), position_mm=moved_to, angles=(3.0, 0.0)
+        )
+        assert job.write([tilted]).rows[0]["error"] == "STALE_INPUT"
+
+
+def test_a_section_placed_in_the_atlas_lands_back_on_its_own_pixels() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        plane = job.atlas.planes(POSITIONS[SECTION])
+        xy = np.array([[3.0, 4.0], [40.5, 12.25], [0.0, 0.0]])
+        back, off = plane.onto_plane(plane.points_um(xy))
+        assert np.allclose(back, xy) and np.allclose(off, 0.0)
+
+
+def test_stalign_3d_answers_for_every_section_and_a_made_fit_writes_whole() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        held = [job.section(name) for name in POSITIONS]
+        made = engines.stalign_3d(held, iterations=0)
+        named = [proposal.id for proposal in made] + [miss.section for miss in made.failed]
+        assert sorted(named) == sorted(POSITIONS)
+        assert all(miss.refusal.code == "FIT_FAILED" for miss in made.failed)
+        for proposal in made:
+            assert proposal.deformation is not None and proposal.at_angles is not None
+            written = job.write([proposal])
+            assert written.ok and written.rows[0]["status"] == "ok", written
+
+
+def test_emlddmm_lets_the_warp_bend_out_of_plane_and_report_it() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        held = [job.section(name) for name in POSITIONS]
+        made = engines.emlddmm(held, slot_um=50.0, iterations=4, out_of_plane=True)
+        assert sorted(proposal.id for proposal in made) == sorted(POSITIONS), made.failed
+        assert job.write(made).ok
+
+
+def test_emlddmm_free_plane_finds_the_plane_and_the_warp_in_one_write() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        held = [job.section(name) for name in POSITIONS]
+        made = engines.emlddmm(held, slot_um=50.0, iterations=4, plane="free", fit="both")
+        assert sorted(proposal.id for proposal in made) == sorted(POSITIONS), made.failed
+        assert len({proposal.at_angles for proposal in made}) == 1
+        found = {proposal.id: proposal.position_mm for proposal in made}
+        assert found == pytest.approx(POSITIONS, abs=0.01)
+        written = job.write(made, angles=made[0].at_angles)
+        assert written.ok and all(row["status"] == "ok" for row in written.rows), written
+        assert all(job.section(name).deformation is not None for name in POSITIONS)
+        with pytest.raises(Refused) as refused:
+            engines.emlddmm(held, slot_um=50.0, iterations=4, plane="free")
+        assert refused.value.code == RefusalCode.BAD_ARGUMENT
 
 
 def test_a_saved_batch_loads_in_a_later_script_and_still_refuses_when_stale(

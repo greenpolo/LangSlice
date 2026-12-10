@@ -26,6 +26,7 @@ from langslice.engines._shared.inputs import inputs_block
 from langslice.engines._shared.regions import region_entries
 from langslice.tools.changing import masks as ops_masks
 from langslice.tools.changing.images import check_image
+from langslice.tools.changing.warps import trial_placement
 from langslice.tools.refusal import named_section
 
 if TYPE_CHECKING:
@@ -169,28 +170,6 @@ def affine_on_grid(
             "native_parameters": result.native_parameters,
         },
     )
-
-
-def trial_placement(
-    state: Stack,
-    record: Section,
-    position_mm: float | None,
-    angles: tuple[float, float] | None,
-) -> tuple[Stack, Section]:
-    """*state* and *record* with the section moved to a candidate plane
-    (None keeps its own position or angles) and its deformation dropped,
-    copies the job never sees: what a fit at a candidate plane reads."""
-    moved = record.model_copy(
-        update={
-            "position_mm": record.position_mm if position_mm is None else float(position_mm),
-            "angles": record.angles if angles is None else (float(angles[0]), float(angles[1])),
-            "deformation": None,
-        }
-    )
-    trial = state.model_copy(
-        update={"slices": [moved if item.id == record.id else item for item in state.slices]}
-    )
-    return trial, moved
 
 
 def affine_fit(

@@ -3,9 +3,11 @@
 STalign 2.0 (Clifton et al. 2023, Nat Commun; JEFworks-Lab main 8a84bf1f, GPL-3.0) as a
 script calls it: `langslice.engines.stalign(sections, ...)` returns deformation proposals and
 `langslice.engines.stalign_plane(sections, ...)` position proposals at each section's searched
-plane, nothing written; `job.write` writes the ones the script keeps.
+plane and `langslice.engines.stalign_3d(sections, ...)` deformation proposals held at the plane
+its 3-D fit finds, nothing written; `job.write` writes the ones the script keeps.
 
-- `api.py`: the calls; `plane.py`: the plane search over the sections.
+- `api.py`: the calls; `plane.py`: the plane search over the sections; `slice3d.py`: the
+  3-D-to-slice fit, read onto a plane.
 - `settings.py` (constants, `Options`), `prepare.py` (a section's target image and the atlas
   source), `landing.py` (each section's fit and its proposal).
 - `engine.py`: the STalign calls, in LangSlice's process; STalign is imported when a call runs.
@@ -31,6 +33,20 @@ side. Each proposal moves the section to the position found and holds at the pla
 (`at_position_mm`, `at_angles`, the section's own pair); a section whose search fails, or whose
 plane is past the atlas's tilt limit, is in `.failed`. The cutting angles are written for the
 whole stack with `job.write(..., angles=)`.
+
+## The 3-D-to-slice fit
+
+`stalign_3d(sections, section_image="preprocessed", atlas_image="nissl", kernel_um=500.0,
+displacement_um=94.0, iterations=2000)`: STalign's `LDDMM_3D_to_slice` whole, per section, from
+its written placement: the pre-fit above, then `iterations` steps of the 3-D affine and the 3-D
+warp (`a` `kernel_um`, `sigma_disp` `displacement_um`, the sorting as in the call below). The fit
+carries each section pixel to an atlas point (`build_transform3D`); those points lie on a curved
+surface. A LangSlice deformation lies on one plane, so the proposal keeps the plane at the
+stack's cutting angles through the tissue's centre (its position, held there with `at_angles`)
+and each pixel's point projected onto it as the deformation; `meta` holds how far the points lie
+off that plane (`off_plane_um`: median and max) and the angles of the surface's own best plane
+(`own_angles`, none past the tilt limit). `LDDMM_3D_to_slice` has no landmark term. Sections run
+one after another; a section whose surface leaves the atlas is in `.failed`.
 
 ## The call
 

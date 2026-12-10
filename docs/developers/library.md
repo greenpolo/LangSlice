@@ -483,15 +483,31 @@ term over the section's landmark pairs on its current plane (`sigmaP`
 (`LDDMM_3D_to_slice`'s pre-fit over a grid of tilts and shifts, no warp) from
 each section's written placement and proposes its position, held at the plane
 found (`at_position_mm`, `at_angles`).
+`langslice.engines.stalign_3d(sections, kernel_um=500, displacement_um=94,
+iterations=2000, ...)` runs STalign's `LDDMM_3D_to_slice` whole (its plane
+pre-fit, then the 3-D affine and warp) from each section's written placement.
+The fit carries the section to a curved surface in the atlas; the proposal
+keeps the plane through it at the stack's cutting angles (its position, held
+there) and the section's in-plane map on that plane as the deformation, and
+`meta` reports how far the surface bends off the plane (`off_plane_um`) and
+the angles the surface's own plane would have (`own_angles`). STalign has no
+landmark term in 3-D. A section whose surface leaves the atlas is in `failed`.
 `langslice.engines.emlddmm(sections, slot_um, kernel_um=500,
-warp_freedom=10000, iterations=100, fit="warp", ...)` fits one 3-D warp to the
+warp_freedom=10000, iterations=100, fit="warp", out_of_plane=False,
+plane="held", ...)` fits one 3-D warp to the
 placed sections together (at least two with transforms, `slot_um` apart along
 the slicing axis) and proposes each section's cut of it as its deformation; a
 section left out of the stack, or whose answer is frozen, is in `failed`.
 `fit="transform"` fits each section's rigid motion alone and proposes it as
 the section's transform (folded into the deformation of a section that holds
 one); `fit="both"` fits the motions and the warp together and proposes the
-whole map as the deformation.
+whole map as the deformation. `out_of_plane=True` lets the warp move points
+along the slicing axis too (emlddmm's `out_of_plane`); each section keeps the
+in-plane part and `meta` reports the largest bend off its plane
+(`off_plane_um`). `plane="free"` (with `fit="both"` only) fits the stack's
+3-D affine, each section's motion and the warp together and proposes each
+section's deformation held at the plane found, with its position: write them
+with that plane's angles (`job.write(made, angles=made[0].at_angles)`).
 `langslice.engines.emlddmm_plane(sections, slot_um, iterations=100)` runs
 emlddmm's joint fit of one 3-D affine and each section's rigid motion, with no
 warp, and proposes each section's position held at the stack's one plane.

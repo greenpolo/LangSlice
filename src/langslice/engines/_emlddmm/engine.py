@@ -205,6 +205,9 @@ class FitRequest:
         ``auto``, ``cpu``, ``cuda`` or a numbered GPU.
     single_precision
         Whether the fit runs at float32 rather than float64.
+    out_of_plane
+        Whether the warp may move points along the slicing axis (emlddmm's
+        ``out_of_plane``; its default), not only within each section's plane.
     """
 
     atlas: str
@@ -220,6 +223,7 @@ class FitRequest:
     device: str
     single_precision: bool
     up_vector: tuple[float, ...] | None = None
+    out_of_plane: bool = False
 
 
 @dataclass(frozen=True)
@@ -229,7 +233,10 @@ class FitResult:
     Parameters
     ----------
     affine, start_affine
-        The fitted and the starting affine of the stack (4 x 4).
+        The fitted and the starting affine of the stack (4 x 4), from atlas um
+        about ``centre_um``.
+    centre_um
+        The atlas volume's centre the affines are about, um.
     slice_affines
         Each slot's in-plane affine (slots x 3 x 3).
     match_weights, background_weights, artifact_weights
@@ -261,6 +268,7 @@ class FitResult:
 
     affine: Array
     start_affine: Array
+    centre_um: Array
     slice_affines: Array
     match_weights: np.ndarray
     background_weights: np.ndarray
@@ -365,7 +373,7 @@ def run(request: FitRequest) -> FitResult:
         **sorted_keywords,
         "lock_slice_axis": [not plane],
         "slice_matching": [True],
-        "out_of_plane": [False],
+        "out_of_plane": [bool(request.out_of_plane)],
         "A": atlas.start,
         "n_draw": 0,
         "full_outputs": True,
@@ -492,6 +500,7 @@ def _read_fit(
     return FitResult(
         affine=affine.numpy(),
         start_affine=atlas.start,
+        centre_um=atlas.centre,
         slice_affines=turns.numpy(),
         match_weights=_half(fit["WM"]),
         background_weights=_half(fit["WB"]),

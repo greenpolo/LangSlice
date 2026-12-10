@@ -80,6 +80,7 @@ def build_request(
     mode: engine.Mode,
     read_warp: bool,
     points: tuple[Array, ...],
+    out_of_plane: bool = False,
 ) -> engine.FitRequest:
     """Build the engine's request for a stack."""
     return engine.FitRequest(
@@ -100,6 +101,7 @@ def build_request(
         device=options.device,
         single_precision=options.dtype == "float32",
         up_vector=tuple((-stack.dy).tolist()) if mode == "plane" else None,
+        out_of_plane=out_of_plane,
     )
 
 

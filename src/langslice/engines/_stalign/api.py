@@ -93,3 +93,44 @@ def stalign_plane(
     return Proposals(
         tuple(made), tuple(Failed(name, None, None, refusal) for name, refusal in failed)
     )
+
+
+@plain_numbers
+def stalign_3d(
+    sections: Any,
+    *,
+    section_image: str = "preprocessed",
+    atlas_image: str = "nissl",
+    kernel_um: float = 500.0,
+    displacement_um: float = 94.0,
+    iterations: int = 2000,
+) -> Proposals:
+    """STalign's ``LDDMM_3D_to_slice`` as published, on each section alone
+    from its written placement: its pre-fit of the plane, then the 3-D affine
+    and the 3-D warp together. A section stays on one plane cut at the stack's
+    angles, so each proposal is the fitted map read on the plane at the
+    stack's angles through the tissue's fitted centre: a deformation held
+    there (``at_position_mm``, ``at_angles``) that moves the section to that
+    position when written. ``proposal.meta["off_plane_um"]`` says how far the
+    tissue lies off that plane (``median``, ``max``) and ``meta["own_angles"]``
+    the angles of the plane that fits it best. One section after another, on
+    the GPU when there is one; a section that cannot be fitted is in
+    ``.failed``."""
+    from langslice.engines._stalign.settings import Options
+    from langslice.engines._stalign.slice3d import slice_proposals
+
+    held = sections_of(sections)
+    made, failed = slice_proposals(
+        held[0].context(),
+        Options().machine,
+        [section.id for section in held],
+        section_image=section_image,
+        atlas_image=atlas_image,
+        kernel_um=kernel_um,
+        displacement_um=displacement_um,
+        iterations=iterations,
+    )
+    return Proposals(
+        tuple(made),
+        tuple(Failed(name, None, None, refusal) for name, refusal in failed),
+    )

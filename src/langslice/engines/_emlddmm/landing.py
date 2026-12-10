@@ -233,7 +233,11 @@ class _StackLanding:
             expand(record.native, *section.size),
             digest=call.digests[sid] if from_current else None,
             note=call.note,
-            meta={"inputs": section.inputs, "estimated": record.estimated},
+            meta={
+                "inputs": section.inputs,
+                "estimated": record.estimated,
+                "off_plane_um": {"max": round(record.off_plane_um, 1)},
+            },
             weights=record.weights,
             settings=call.settings,
             engine_settings=call.chosen,
