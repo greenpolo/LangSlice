@@ -159,8 +159,8 @@ class ToolDef:
 
 
 TASK_WRITERS: dict[str, tuple[str, ...]] = {
-    "position": ("position_sections",),
-    "transform": ("interactive_transform", "elastix_affine", "spomialign"),
+    "position": (),
+    "transform": ("elastix_affine", "spomialign"),
     "nonlinear": (
         "fireants_syn",
         "landmark_triangulation",
@@ -183,34 +183,9 @@ TOOLS: dict[str, ToolDef] = {
         ToolDef("look", "read", "Common", essential=True),
         ToolDef("zoom", "read", "Common"),
         ToolDef("make_image", "write", "Common", long=True),
-        ToolDef("grep_atlas", "read", "Common"),
-        ToolDef("grep_atlas_view", "read", "Common"),
         ToolDef("status", "read", "Common", essential=True),
-        ToolDef("list_files", "read", "Common", host_tool=True),
-        ToolDef("search_files", "read", "Common", host_tool=True),
-        ToolDef("read_file", "read", "Common", host_tool=True),
         ToolDef("review_comments", "read", "Common"),
-        ToolDef(
-            "position_sections",
-            "write",
-            "Positioning",
-            when=positions_on,
-            writes=("position", "angles"),
-        ),
-        ToolDef(
-            "interactive_transform",
-            "write",
-            "Linear",
-            when=_task_on("transform"),
-            writes=("orientation", "affine"),
-        ),
         ToolDef("mark_damage", "write", "Common", writes=("damage",)),
-        ToolDef(
-            "make_mask",
-            "write",
-            "Common",
-            when=_task_on("transform", "nonlinear"),
-        ),
         ToolDef(
             "elastix_affine",
             "write",
@@ -243,9 +218,6 @@ TOOLS: dict[str, ToolDef] = {
             needs=(("set_landmarks",),),
             writes=("deformation",),
         ),
-        ToolDef("note", "write", "Common"),
-        ToolDef("undo", "write", "Common", essential=True),
-        ToolDef("redo", "write", "Common"),
         ToolDef("submit", "write", "Common", essential=True),
         ToolDef("export_maps", "read", "Common", scripting=True, long=True),
         _engine_tool(

@@ -57,10 +57,10 @@ STARTING_ANGLES = (
 
 def mixed_angles(on: ToolsOn) -> str:
     """The fact on a stack whose sections' cutting angles differ."""
-    one_angle = on.say("position_sections", " position_sections sets one angle for every section.")
     return (
         "- Cutting angles: these differ between sections, as supplied; each "
-        f"status row carries its own cutting_angles_deg.{one_angle}"
+        "status row carries its own cutting_angles_deg. Writing angles sets one angle for "
+        "every section."
     )
 
 
@@ -259,7 +259,7 @@ def _change_facts(spec: JobSpec) -> list[str]:
 
 def _transform_facts(spec: JobSpec) -> list[str]:
     frozen_everywhere = freeze.everywhere(spec.frozen)
-    mirrors = not spec.off("interactive_transform") and "orientation" not in frozen_everywhere
+    mirrors = "orientation" not in frozen_everywhere
     facts: list[str] = [CANVAS]
     cap = spec.transform.max_parallel
     if cap < MAX_PARALLEL_TRANSFORMS:

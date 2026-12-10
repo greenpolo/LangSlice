@@ -12,39 +12,6 @@ from langslice.tools.descriptions.description import (
     ToolDescription,
 )
 
-NOTE = ToolDescription(
-    summary="Append one line to run notes saved with results.",
-    arguments={
-        "text": Argument(
-            str,
-            REQUIRED,
-            "Note.",
-        ),
-    },
-)
-
-UNDO = ToolDescription(
-    summary="Undo last write(s). One tool call or landed background job is one step.",
-    arguments={
-        "steps": Argument(
-            int,
-            1,
-            "Steps to undo (newest first).",
-        ),
-    },
-)
-
-REDO = ToolDescription(
-    summary="Redo write(s) reversed by undo.",
-    arguments={
-        "steps": Argument(
-            int,
-            1,
-            "Undone steps to redo.",
-        ),
-    },
-)
-
 SUBMIT = ToolDescription(
     summary="End the run. Call once, last.",
     body=(
@@ -96,9 +63,6 @@ EXPORT_MAPS = ToolDescription(
 )
 
 DESCRIPTIONS: dict[str, ToolDescription] = {
-    "note": NOTE,
-    "undo": UNDO,
-    "redo": REDO,
     "submit": SUBMIT,
     "export_maps": EXPORT_MAPS,
 }

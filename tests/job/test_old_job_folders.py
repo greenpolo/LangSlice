@@ -41,11 +41,8 @@ def make_job(images: Path) -> Path:
         preprocess="none",
         tasks=["position", "transform", "nonlinear"],
     ) as job:
-        job.position_sections(
-            sections=[{"id": name, "position_mm": mm} for name, mm in POSITIONS.items()],
-            view=False,
-        )
-        job.interactive_transform(sections=[{"id": TRACED, "rotation_deg": 2.0}], view=False)
+        assert job.write([job.section(name).placed_at(mm) for name, mm in POSITIONS.items()]).ok
+        assert job.write([job.section(TRACED).adjusted(rotate_deg=2.0)]).ok
         return Path(job.folder)
 
 
@@ -98,8 +95,8 @@ def test_a_traced_job_opens_without_its_trace_and_says_so_once(images: Path) -> 
     with langslice.open_job(folder, emit=said.append) as job:
         assert job.status()["status"] == "ok"
         assert "trace_borders" not in job.verbs
-        assert job.undo()["status"] == "ok"
-        assert job.redo()["status"] == "ok"
+        assert job._opened.job.undo.undo()
+        assert job._opened.job.undo.redo()
     dropped = [line for line in said if "trace_borders" in line]
     assert len(dropped) == 1
     assert TRACED in dropped[0]
@@ -133,7 +130,7 @@ def test_an_untraced_job_opens_silently(images: Path) -> None:
     said: list[str] = []
     with langslice.open_job(folder, emit=said.append) as job:
         assert job.status()["status"] == "ok"
-        assert job.undo()["status"] == "ok"
+        assert job._opened.job.undo.undo()
     assert not [line for line in said if "trace" in line or "image" in line.lower()]
     after = read(folder / "state.json")
     assert after["format_version"] == STATE_FORMAT_VERSION

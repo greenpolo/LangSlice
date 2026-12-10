@@ -1236,7 +1236,7 @@ class Section:
         note: str = "",
     ) -> Proposal:
         """The section's in-plane transform moved by knobs in plain units, as
-        a proposal not written: the knobs ``interactive_transform`` takes.
+        a proposal not written.
 
         *shift_mm* ``(x, y)`` moves the section right and down in millimetres
         of tissue, *rotate_deg* turns it counter-clockwise on screen, *scale*

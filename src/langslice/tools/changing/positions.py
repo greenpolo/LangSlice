@@ -13,16 +13,12 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
 from langslice.core.refusal import RefusalCode, Refused
-from langslice.tools.looking.look import show_result
-from langslice.tools.refusal import check_frozen, unknown_sections
-from langslice.tools.run import as_list, pictured
+from langslice.tools.refusal import check_frozen
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import Section
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
-    from langslice.tools.arguments import CuttingAngles, SectionPosition
-    from langslice.tools.run import Run
 
 
 def _write_positions(
@@ -242,86 +238,3 @@ def distinct_positions(values: Sequence[float]) -> list[float]:
         if all(abs(value - kept) > SAME_POSITION_MM for kept in out):
             out.append(value)
     return out
-
-
-def position_sections_tool(
-    run: Run,
-    *,
-    sections: Sequence[SectionPosition] = (),
-    cutting_angles: CuttingAngles | None = None,
-    view: bool = True,
-) -> dict[str, Any]:
-    """Run the ``position_sections`` tool: write, answer, picture.
-
-    Parameters
-    ----------
-    run
-        The run the tool is called in.
-    sections, cutting_angles, view
-        The declared arguments as the model sent them
-        (``tools/descriptions/changing.py``).
-
-    Returns
-    -------
-    dict
-        The reply: what was written, clamped and reordered, and the rows
-        the write changed.
-    """
-    job = run.job
-    angles = cutting_angles if cutting_angles else None
-    done = position_sections(job, run.workspace, as_list(sections), angles)
-    unknown = unknown_sections(job.state, done.unknown) if done.unknown else None
-    if unknown is not None and not done.written and done.cutting_angles is None:
-        raise unknown
-
-    result = _positioned_reply(done, unknown)
-    result.update(run.answered(*done.touched))
-    if not run.shows(view):
-        return result
-
-    in_picture = done.touched or [section.id for section in job.state.in_order()]
-    in_stack = [job.state.by_id(name) for name in in_picture]
-    positions = distinct_positions(
-        [section.position_mm for section in in_stack if section is not None]
-    )
-    looked = show_result(
-        job,
-        run.workspace,
-        "position_sections",
-        "positioning",
-        in_picture,
-        positions_mm=positions,
-    )
-    return pictured(result, looked)
-
-
-def _positioned_reply(done: SectionsPositioned, unknown: Refused | None) -> dict[str, Any]:
-    """Return the positions written, the cutting angles written, those
-    clamped into the atlas range (with the range), the unknown names, the
-    order and the sections reordered.
-    """
-    result: dict[str, Any] = {
-        "written": [{"id": name, "position_mm": round(value, 3)} for name, value in done.written],
-    }
-    if done.cutting_angles is not None:
-        result["cutting_angles_written"] = {
-            f"{name}_deg": round(float(value), 3) for name, value in done.cutting_angles.items()
-        }
-        result["cutting_angles_apply_to"] = f"all {len(done.order)} sections"
-    if done.clamped:
-        result["clamped"] = [
-            {
-                "id": name,
-                "requested_mm": round(requested, 3),
-                "clamped_to_mm": round(value, 3),
-            }
-            for name, requested, value in done.clamped
-        ]
-        result["atlas_range_mm"] = [round(v, 3) for v in done.position_range]
-    if unknown is not None:
-        result["unknown_ids"] = done.unknown
-        result["unknown_message"] = unknown.message
-    result["order"] = done.order
-    if done.reordered:
-        result["reordered"] = done.reordered
-    return result

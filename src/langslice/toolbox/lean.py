@@ -84,7 +84,6 @@ class LeanRules:
             "stalign_lddmm",
             "spomialign",
             "emlddmm_stack",
-            "interactive_transform",
             "landmark_triangulation",
         }
     )

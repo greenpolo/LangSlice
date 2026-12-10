@@ -44,16 +44,13 @@ from langslice.job.settings.tool_table import (
     TOOLS,
     tools_for,
 )
-from langslice.tools.bookkeeping import exports, history, notes, submit
+from langslice.tools.bookkeeping import exports, submit
 from langslice.tools.changing import (
     damage,
     images,
-    masks,
-    positions,
-    transforms,
 )
 from langslice.tools.landmarking import landmarks
-from langslice.tools.looking import atlas, files, look, review, status, zoom
+from langslice.tools.looking import look, review, status, zoom
 from langslice.tools.pipeline import Verb
 
 __all__ = ["VERBS", "enabled", "verbs_for"]
@@ -63,24 +60,13 @@ _FUNCTIONS: dict[str, Callable[..., Any]] = {
     "look": look.look_pictures,
     "zoom": zoom.zoom_picture,
     "make_image": images.make_section_image,
-    "grep_atlas": atlas.search_regions,
-    "grep_atlas_view": atlas.draw_regions,
     "status": status.stack_status,
-    "list_files": files.list_folder,
-    "search_files": files.search_folder,
-    "read_file": files.read_folder_file,
     "review_comments": review.review_pictures,
-    "position_sections": positions.position_sections,
-    "interactive_transform": transforms.interactive_transform,
     "mark_damage": damage.mark_damage,
-    "make_mask": masks.make_mask,
     "elastix_affine": elastix_tool.elastix_affine,
     "fireants_syn": fireants_tool.fireants_syn,
     "set_landmarks": landmarks.set_landmarks,
     "landmark_triangulation": landmark_tool.landmark_triangulation,
-    "note": notes.add_note,
-    "undo": history.undo,
-    "redo": history.redo,
     "submit": submit.submit,
     "export_maps": exports.export_maps,
 }

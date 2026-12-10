@@ -180,8 +180,6 @@ NARRATE = (
 
 def playbook(on: ToolsOn) -> list[str]:
     """The step-by-step positioning method, for the tools *on* has."""
-    locate = on.listed([("grep_atlas", "`grep_atlas`"), ("grep_atlas_view", "`grep_atlas_view`")])
-    use = f"Use {locate} to locate distinguishing anatomy; use" if locate else "Use"
     views = on.listed([("look", "section or atlas views"), ("zoom", "`zoom`")])
     return [
         "- Start from the opening stack and identify anatomical progression, "
@@ -189,8 +187,8 @@ def playbook(on: ToolsOn) -> list[str]:
         "orientations. Form initial position hypotheses from the anatomy.",
         "- Use `look` in mode positioning to compare sections "
         "with candidate atlas positions and their neighbours. "
-        f"{use} {views} when you need more detail.",
-        "- Write supported placements with `position_sections`, in groups that "
+        f"Use {views} when you need more detail.",
+        "- Write supported placements (`section.placed_at` through `job.write`), in groups that "
         "you can assess together. Revisit uncertain sections as their neighbours "
         "become clearer; the nominal interval informs the search but does not "
         "replace anatomical evidence.",
@@ -342,7 +340,7 @@ def build_job_statement(facts: StatementFacts) -> str:
         The statement, the same for every door.
     """
     spec, state, names = facts.spec, facts.state, facts.tool_names
-    named_in_facts = ("make_image", "export_maps", "list_files", *CELL_FITS)
+    named_in_facts = ("make_image", "export_maps", *CELL_FITS)
     absent = [name for name in named_in_facts if name not in names]
     shown = [
         *run_facts(

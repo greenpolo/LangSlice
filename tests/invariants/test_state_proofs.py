@@ -120,29 +120,25 @@ def test_undo_redo_and_the_derived_file_follow_the_model_on_every_order() -> Non
         writes = 0
         for call in every_order_once(len(CALLS), ORDER):
             name = CALLS[call]
+            steps = job._opened.job.undo
             if name == "undo":
-                reply = job.undo()
-                assert (reply["status"] == OK) is (len(past) > 1), reply
+                assert steps.undo() is (len(past) > 1), name
                 if len(past) > 1:
                     ahead.append(past.pop())
             elif name == "redo":
-                reply = job.redo()
-                assert (reply["status"] == OK) is bool(ahead), reply
+                assert steps.redo() is bool(ahead), name
                 if ahead:
                     past.append(ahead.pop())
             else:
                 writes += 1
                 if name == "place":
                     place = round(0.05 + 0.001 * (writes % 97), 3)
-                    reply = job.position_sections(
-                        sections=[{"id": SECTIONS[0], "position_mm": place}], view=False
-                    )
+                    proposal = job.section(SECTIONS[0]).placed_at(place)
                 else:
                     turn = round(0.25 * (writes % 113) - 14.0, 2)
-                    reply = job.interactive_transform(
-                        sections=[{"id": SECTIONS[1], "rotation_deg": turn}], view=False
-                    )
-                assert reply["status"] == OK, reply
+                    proposal = job.section(SECTIONS[1]).adjusted(rotate_deg=turn, start="identity")
+                written = job.write([proposal])
+                assert written.ok and written.written, written
                 now = registered(job)
                 assert now != past[-1], (name, writes)
                 past.append(now)

@@ -13,4 +13,3 @@ def test_a_tool_of_a_task_that_is_off_is_off() -> None:
     assert isinstance(on, plugin_api.ToolsOn)
     assert on.has("elastix_affine")
     assert not on.has("fireants_syn")
-    assert not on.has("position_sections")

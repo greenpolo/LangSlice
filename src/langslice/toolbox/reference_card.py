@@ -76,14 +76,7 @@ def transform_cap_line(layout: JobLayout) -> str:
     cap = int((held.get("transform") or {}).get("max_parallel") or MAX_PARALLEL_TRANSFORMS)
     if cap >= MAX_PARALLEL_TRANSFORMS:
         return ""
-    fits = off_tools(job_spec(layout)).listed(
-        [
-            ("elastix_affine", "`elastix_affine`"),
-            ("interactive_transform", "`interactive_transform`"),
-        ],
-        last="or",
-    )
-    return f"\nThis job: at most {cap} sections per {fits} call."
+    return f"\nThis job: at most {cap} sections per transform call."
 
 
 def card_text(layout: JobLayout) -> str:
@@ -105,17 +98,9 @@ def card_text(layout: JobLayout) -> str:
     served = ", ".join(
         f"`{name}`" for name in enabled(spec, host_reads_files=True) if name in SERVED
     )
-    example = (
-        "(`job.status()`"
-        + on.say(
-            "position_sections",
-            ',\n`job.position_sections(sections=[{"id": "<file>", "position_mm": 5.2}])`',
-        )
-        + ")"
-    )
-    history = on.say("redo", "undo and redo", "undo")
+    example = "(`job.status()`)"
     histories = (
-        f"`history/undo.json`: the {history} steps; "
+        "`history/undo.json`: the undo steps; "
         "`sections/<name>/history.jsonl`: every registration a section held."
     )
     exported = on.say(

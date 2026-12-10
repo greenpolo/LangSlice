@@ -9,7 +9,7 @@ arguments and returns the reply.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -22,19 +22,15 @@ from langslice.core.atlas.regions import RegionSet, has_sides
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.atlas.search import (
     GREP_ATLAS_LIMIT,
-    grep_structures,
-    plane_structure_ids,
 )
-from langslice.core.atlas.tree import ancestry, path, structure_table
+from langslice.core.atlas.tree import structure_table
 from langslice.core.pictures import look as looks
-from langslice.core.pictures import zoom as zooms
 from langslice.core.pictures.atlas_plane import atlas_section
 from langslice.core.pictures.captions import (
     angles_label,
     caption,
     view_angles_label,
 )
-from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.options import default_options
 from langslice.core.pictures.panels import (
     atlas_caption,
@@ -46,110 +42,17 @@ from langslice.core.pictures.sizes import picture_edge
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.stack.section import Angles
 from langslice.core.stack.stack import Stack
-from langslice.tools.arguments import PicturePoint, asked_angles
 from langslice.tools.looking.look import not_shown, save_pictures, split_shown
-from langslice.tools.refusal import named_section
-from langslice.tools.run import as_list
 
 if TYPE_CHECKING:
     from langslice.core.fits.deformation import RecordStore
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
-    from langslice.tools.run import Run
 
 REGIONS_RENDERER = "grep_atlas_view"
 
 
 MAX_POINTS = GREP_ATLAS_LIMIT
-MAX_CHAIN = 6
-
-
-def grep_atlas_tool(
-    run: Run, query: str, section: str, points: list[PicturePoint]
-) -> dict[str, object]:
-    """Search the region hierarchy; return the ``grep_atlas`` reply.
-
-    Parameters
-    ----------
-    run
-        The run the tool is called in.
-    query, section, points
-        The declared arguments as the model sent them
-        (``tools/descriptions/looking.py``).
-
-    Returns
-    -------
-    dict
-        ``status`` and what :func:`search_regions` finds.
-    """
-    matches = search_regions(run.job, run.workspace, query, section, as_list(points))
-    return {"status": "ok", **matches}
-
-
-def search_regions(
-    job: Job,
-    workspace: Workspace,
-    query: str = "",
-    section: object = "",
-    points: Sequence[Mapping[str, float]] = (),
-) -> dict[str, Any]:
-    """Regions whose acronym or name matches *query*
-    (:func:`langslice.core.atlas.search.grep_structures`).
-
-    With *section* (a section's filename), each row says whether the region
-    or a descendant appears in the atlas plane at its placement. Returns
-    ``query``, ``matches`` (the total), ``rows`` (at most
-    :data:`~langslice.core.atlas.search.GREP_ATLAS_LIMIT`), ``more`` when some
-    were left out. Refused: ``BAD_ARGUMENT`` (empty query), ``PRECONDITION``,
-    ``NOT_FOUND``.
-
-    With *points* (``{picture, x, y}`` of saved pictures; x, y as everywhere:
-    on a zoom, the numbers its grid prints), ``points`` in the result says, per
-    point, the region drawn there and the regions containing it
-    (:func:`region_at_points`); *query* may then be empty.
-    """
-    text = str(query).strip()
-    if not text and not points:
-        raise Refused(
-            RefusalCode.BAD_ARGUMENT, message="Empty query: give a query, points, or both."
-        )
-    found = region_at_points(job, workspace, points) if points else None
-    if not text:
-        return {"points": found}
-    result = _grep_regions(job, workspace, text, section)
-    if found is not None:
-        result["points"] = found
-    return result
-
-
-def _grep_regions(job: Job, workspace: Workspace, text: str, section: object) -> dict[str, Any]:
-    entries = list(structure_table(workspace.atlas).values())
-    if not entries:
-        raise Refused(RefusalCode.PRECONDITION, message="This atlas has no region hierarchy.")
-    state = job.state
-    present: set[int] | None = None
-    if section != "":
-        record = named_section(state, section)
-        present = plane_structure_ids(state, workspace, record.position_mm, record.angles)
-    rows, total = grep_structures(entries, text, present, limit=GREP_ATLAS_LIMIT)
-    result: dict[str, Any] = {"query": text, "matches": total, "rows": rows}
-    if total > len(rows):
-        result["more"] = total - len(rows)
-    return result
-
-
-def _label_layer(job: Job, record: Any) -> Any:
-    """The atlas ids a saved picture drew, per picture pixel (its ``labels.tif``),
-    or None when it saved none."""
-    import tifffile
-
-    if not record.layers or not record.path:
-        return None
-    path = job.layout.resolve(record.path) / "labels.tif"
-    try:
-        return tifffile.imread(path)
-    except (OSError, ValueError):
-        return None
 
 
 def plane_annotation(workspace: Workspace, plane: dict[str, Any]) -> np.ndarray:
@@ -178,163 +81,6 @@ def region_words(structures: dict[int, Any], label: int) -> str:
     """``ACRONYM (name)`` of annotation id *label*."""
     entry = structures.get(label)
     return f"{entry['acronym']} ({entry['name']})" if entry is not None else f"region {label}"
-
-
-def _chain(table: dict[int, Any], region_id: int) -> list[str]:
-    """The regions containing *region_id*, nearest first, as ``acronym (name)``."""
-    entry = table.get(region_id)
-    if entry is None:
-        return []
-    out = []
-    for parent in reversed(ancestry(entry)):
-        held = table.get(parent)
-        if held is None or len(path(held)) <= 1:
-            continue
-        out.append(region_words(table, parent))
-    return out[:MAX_CHAIN]
-
-
-def region_at_points(
-    job: Job, workspace: Workspace, points: Sequence[Mapping[str, float]]
-) -> list[dict[str, Any]]:
-    """The atlas region drawn at each of *points* (``{picture, x, y}``) of saved
-    pictures, one row each: ``region`` (acronym, name, id) and ``within`` (the
-    regions containing it, nearest first), or ``region`` null with the reason
-    (outside the atlas, or outside the picture's image). Reads what the
-    picture drew: its saved ``labels.tif`` for a section on its atlas (the
-    drawn atlas, whatever deformation the section carries), the section's atlas
-    plane for an atlas picture drawn for a section, the source picture of a crop.
-    Refused: ``BAD_ARGUMENT`` (including a picture that draws no atlas),
-    ``NOT_FOUND``, ``PRECONDITION``."""
-    from langslice.core.geometry.pixel_frames import source_frame
-
-    structures = structure_table(workspace.atlas)
-    if not structures:
-        raise Refused(RefusalCode.PRECONDITION, message="This atlas has no region hierarchy.")
-    if (
-        isinstance(points, (str, bytes))
-        or not isinstance(points, Sequence)
-        or any(not isinstance(p, dict) for p in points)
-    ):
-        raise Refused(
-            RefusalCode.BAD_ARGUMENT, message="points is a list of {picture, x, y} objects."
-        )
-    if len(points) > MAX_POINTS:
-        raise Refused(
-            RefusalCode.BAD_ARGUMENT,
-            message=f"At most {MAX_POINTS} points per call; you sent "
-            f"{len(points)}. Send them in calls of {MAX_POINTS} or fewer.",
-        )
-    job.views.flush()
-    layers: dict[int, Any] = {}
-    rows: list[dict[str, Any]] = []
-    for index, point in enumerate(points):
-        here = f"points[{index}]"
-        try:
-            seq, x, y = int(point["picture"]), float(point["x"]), float(point["y"])
-        except (KeyError, TypeError, ValueError):
-            raise Refused(
-                RefusalCode.BAD_ARGUMENT,
-                message=f"{here}: a point needs picture (a saved picture "
-                "number), x and y in pixels.",
-            ) from None
-        if set(point) - {"picture", "x", "y"} or isinstance(point["picture"], bool):
-            raise Refused(
-                RefusalCode.BAD_ARGUMENT, message=f"{here}: a point is picture, x and y only."
-            )
-        record = job.views.lookup(seq)
-        if record is None:
-            raise Refused(
-                RefusalCode.NOT_FOUND,
-                picture=seq,
-                message=f"{here}: there is no saved picture {seq}. Use "
-                "the picture number a look"
-                + job.spec.tools_on.say("zoom", " or zoom")
-                + " reply gave.",
-            )
-        recipe = record.recipe or {}
-        row: dict[str, Any] = {"picture": seq, "x": x, "y": y}
-        if recipe.get("renderer") == zooms.CROP_RENDERER:
-            source = job.views.lookup(int(recipe.get("source") or 0))
-            if source is not None:
-                record, recipe = source, source.recipe or {}
-        frame = source_frame(recipe)
-        px, py = (float(v) for v in frame.to_picture([x, y])) if frame is not None else (x, y)
-        panels = recipe.get("endpoint_panels") or []
-        if record.seq not in layers:
-            layers[record.seq] = _label_layer(job, record)
-        labels = layers[record.seq]
-        label = None
-        if labels is not None:
-            r, c = int(np.rint(py)), int(np.rint(px))
-            on_image = (
-                0 <= r < labels.shape[0]
-                and 0 <= c < labels.shape[1]
-                and (
-                    not panels
-                    or any(
-                        b[0] <= px < b[2] and b[1] <= py < b[3]
-                        for b in (p["bounds"] for p in panels)
-                    )
-                )
-            )
-            label = int(labels[r, c]) if on_image else None
-            if not on_image:
-                row["region"] = None
-                row["note"] = (
-                    f"({x:g}, {y:g}) is outside the image content of picture {seq} "
-                    "(a caption, a margin or off the picture)."
-                )
-        else:
-            label = _plane_label(workspace, recipe, px, py, seq, record.mode)
-        if "region" not in row:
-            entry = structures.get(label) if label else None
-            if not label:
-                row["region"] = None
-                row["note"] = "Outside the atlas: no brain is drawn there."
-            elif entry is None:
-                row["region"] = {"id": label}
-            else:
-                row["region"] = {
-                    "acronym": str(entry["acronym"]),
-                    "name": str(entry["name"]),
-                    "id": int(label),
-                }
-                row["within"] = _chain(structures, int(label))
-        rows.append(row)
-    return rows
-
-
-def _plane_label(
-    workspace: Workspace, recipe: dict[str, Any], px: float, py: float, seq: int, mode: str | None
-) -> int | None:
-    """The annotation id at picture pixel (*px*, *py*) of an atlas picture drawn
-    for a section (its endpoint panel gives the plane's pixels); refused for a
-    picture that draws no atlas or no section's plane."""
-    from langslice.core.fits.landmarks import transform
-
-    panels = [p for p in recipe.get("endpoint_panels") or [] if p.get("role") == "atlas"]
-    held = (recipe.get("registration_context") or {}).get("plane")
-    if not panels or not held:
-        sectionless = mode == "section"
-        raise Refused(
-            RefusalCode.BAD_ARGUMENT,
-            picture=seq,
-            message=(
-                f"Picture {seq} shows the section alone, with no atlas drawn on it, so no "
-                "region is drawn at its points. Use an overlay picture of the section (its "
-                "atlas is drawn on it), or an atlas picture drawn for the section."
-                if sectionless
-                else f"Picture {seq} has no atlas plane tied to a section, so no region is drawn "
-                "at its points. Use an overlay picture of the section, or an atlas picture "
-                "drawn for the section."
-            ),
-        )
-    panel = panels[0]
-    native = transform(panel["pixel_to_native"], [px, py])
-    label = label_at(plane_annotation(workspace, held), native)
-    inside = all(b[0] <= px < b[2] and b[1] <= py < b[3] for b in [panel["bounds"]])
-    return label if inside else None
 
 
 @dataclass(frozen=True)
@@ -504,49 +250,6 @@ def redraw_regions(
         base_um=base_um,
     )
     return replace(picture, stale=stale)
-
-
-def grep_atlas_view_tool(
-    run: Run,
-    regions: list[str],
-    positions_mm: list[float],
-    cutting_angles: Mapping[str, Any] | None = None,
-) -> dict[str, object]:
-    """Draw the atlas with only named regions' borders; return the reply.
-
-    Parameters
-    ----------
-    run
-        The run the tool is called in.
-    regions, positions_mm, cutting_angles
-        The declared arguments as the model sent them
-        (``tools/descriptions/looking.py``).
-
-    Returns
-    -------
-    dict
-        The regions drawn, the ones absent from each plane, the positions
-        moved into the atlas range, and the pictures with their numbers.
-    """
-    done = draw_regions(
-        run.job,
-        run.workspace,
-        as_list(regions),
-        as_list(positions_mm),
-        asked_angles(run.job.state, cutting_angles),
-    )
-    reply: dict[str, object] = {"status": "ok", "regions": done.regions}
-    if done.regions_not_in_plane:
-        reply["regions_not_in_plane"] = done.regions_not_in_plane
-    if done.clamped:
-        reply["clamped"] = [
-            {"asked_mm": round(given, 3), "used_mm": round(used, 3)} for given, used in done.clamped
-        ]
-    reply["pictures"] = list(done.entries)
-    if done.not_shown:
-        reply["not_shown"] = list(done.not_shown)
-    reply[TOOL_MEDIA_PARTS_KEY] = list(done.pictures)
-    return reply
 
 
 def draw_regions(
