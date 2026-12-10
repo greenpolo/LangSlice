@@ -2,10 +2,11 @@
 
 emlddmm (Tward et al. 2025, Nat Commun; twardlab/emlddmm @ 9c4dc80 plus our fork's e426ece and
 6ff62b0, Apache-2.0) as a script calls it: `langslice.engines.emlddmm(sections, slot_um, ...)`
-returns one deformation proposal per section, nothing written; `job.write` writes the ones the
-script keeps.
+returns one deformation proposal per section, and `langslice.engines.emlddmm_plane(sections,
+slot_um, ...)` the stack's cutting angles and each section's position on them, nothing written;
+`job.write` writes the ones the script keeps.
 
-- `api.py`: the call; `call.py`: one stack fit, checked and built.
+- `api.py`: the calls; `call.py`: one stack fit, checked and built; `plane.py`: the plane fit.
 - `settings.py` (constants, `Options`), `stack.py` (the sections read onto the stack's grid),
   `run.py` (the engine's request and its answer read onto each section), `files.py` (the fit's
   readable files and pictures), `landing.py` (each section's proposal).
@@ -20,6 +21,17 @@ script keeps.
   the calling thread in a list. Nothing else of the file is changed.
 - The atlas image is read from BrainGlobe in LangSlice's process at 50 um
   (`../_shared/atlas_average.py`, kept in the core's atlas cache).
+
+## The plane fit
+
+`emlddmm_plane(sections, slot_um, section_image="preprocessed", atlas_image="nissl",
+iterations=100)`: emlddmm's own slice-matching fit of the stack with the plane free
+(`lock_slice_axis` off) and no warp, from the sections' written placements, at the published
+example's `a` and warp freedom. The 3-D affine it ends at is read as the stack's cutting angles
+and each section's position on them: one position proposal per section, held at that plane
+(`at_position_mm`, `at_angles`, one pair for the stack); `job.write(proposals,
+angles=proposals[0].at_angles)` keeps it. A gradient descent that ends where it began measured
+nothing: fits from angles either side that end together are the answer.
 
 ## The call
 

@@ -10,7 +10,11 @@ A script calls an engine on sections and gets
 - :func:`fireants`: FireANTs SyN deformations;
 - :func:`spomialign`: SPOmiAlign's feature-matched transform or warp (RoMa);
 - :func:`stalign`: STalign's LDDMM deformations;
+- :func:`stalign_plane`: STalign's plane search, each section's position and
+  cutting angles;
 - :func:`emlddmm`: emlddmm's joint 3-D warp of the stack;
+- :func:`emlddmm_plane`: emlddmm's stack fit with the plane free, the stack's
+  cutting angles and each section's position;
 - :func:`deepslice`: DeepSlice's positions, angles and in-plane transforms.
 
 :mod:`.stackfit` holds the pieces for fitting a whole stack at once in torch.
@@ -31,9 +35,18 @@ from __future__ import annotations
 
 from langslice.engines._deepslice.api import deepslice
 from langslice.engines._elastix.api import elastix
-from langslice.engines._emlddmm.api import emlddmm
+from langslice.engines._emlddmm.api import emlddmm, emlddmm_plane
 from langslice.engines._fireants.api import fireants
 from langslice.engines._spomialign.api import spomialign
-from langslice.engines._stalign.api import stalign
+from langslice.engines._stalign.api import stalign, stalign_plane
 
-__all__ = ["deepslice", "elastix", "emlddmm", "fireants", "spomialign", "stalign"]
+__all__ = [
+    "deepslice",
+    "elastix",
+    "emlddmm",
+    "emlddmm_plane",
+    "fireants",
+    "spomialign",
+    "stalign",
+    "stalign_plane",
+]

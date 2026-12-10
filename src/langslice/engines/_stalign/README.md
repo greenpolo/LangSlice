@@ -1,10 +1,11 @@
 # STalign in LangSlice
 
 STalign 2.0 (Clifton et al. 2023, Nat Commun; JEFworks-Lab main 8a84bf1f, GPL-3.0) as a
-script calls it: `langslice.engines.stalign(sections, ...)` returns deformation proposals,
-nothing written; `job.write` writes the ones the script keeps.
+script calls it: `langslice.engines.stalign(sections, ...)` returns deformation proposals and
+`langslice.engines.stalign_plane(sections, ...)` position proposals at each section's searched
+plane, nothing written; `job.write` writes the ones the script keeps.
 
-- `api.py`: the call.
+- `api.py`: the calls; `plane.py`: the plane search over the sections.
 - `settings.py` (constants, `Options`), `prepare.py` (a section's target image and the atlas
   source), `landing.py` (each section's fit and its proposal).
 - `engine.py`: the STalign calls, in LangSlice's process; STalign is imported when a call runs.
@@ -18,6 +19,18 @@ engine (`STalign/_cpp`, the compiled `_stalign_cpp`) is not included, so STalign
 pure-torch engine on the CPU as on the GPU (`backend_info()` reports `torch`). It needs nothing
 beyond LangSlice's own dependencies (numpy, torch, matplotlib); `pandas`, `requests` and `pynrrd`
 are imported only by STalign's atlas download and analysis helpers, which LangSlice does not call.
+
+## The plane search
+
+`stalign_plane(sections, section_image="preprocessed", atlas_image="nissl")`: STalign's own 3-D
+`LDDMM_3D_to_slice` with `niter=0` and `prefit=True` per section, from its written placement: its
+pre-fit tries a grid of starts (tilts of -6, 0 and 6 degrees about either in-plane axis, shifts
+of -300, 0 and 300 um along the slicing axis) and refines the best, with no warp, against the
+atlas image read at 50 um. It runs on the CPU in STalign's worker processes, sections side by
+side. Each proposal moves the section to the position found and holds at the plane found
+(`at_position_mm`, `at_angles`, the section's own pair); a section whose search fails, or whose
+plane is past the atlas's tilt limit, is in `.failed`. The cutting angles are written for the
+whole stack with `job.write(..., angles=)`.
 
 ## The call
 

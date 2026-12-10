@@ -1,4 +1,4 @@
-"""STalign as a script calls it: ``langslice.engines.stalign``."""
+"""STalign as a script calls it: ``langslice.engines.stalign`` and ``stalign_plane``."""
 
 from __future__ import annotations
 
@@ -45,6 +45,40 @@ def stalign(
         displacement_um=displacement_um,
         sorting=dict(sorting or {}),
         iterations=iterations,
+    )
+    return Proposals(
+        tuple(made), tuple(Failed(name, None, None, refusal) for name, refusal in failed)
+    )
+
+
+@plain_numbers
+def stalign_plane(
+    sections: Any,
+    *,
+    section_image: str = "preprocessed",
+    atlas_image: str = "nissl",
+) -> Proposals:
+    """STalign's own plane search for each section (``LDDMM_3D_to_slice``'s
+    pre-fit: a grid of starts, tilts of -6, 0 and 6 degrees about either
+    in-plane axis and shifts of -300, 0 and 300 um along the slicing axis,
+    from the section's written placement, the best one refined, no warp), as
+    position proposals not written. Each holds at the plane found
+    (``proposal.at_position_mm`` and its own ``proposal.at_angles``;
+    ``proposal.picture()`` draws the section there): writing it moves the
+    section to that position, and ``job.write(..., angles=)`` sets the
+    stack's one pair of cutting angles. A plane at the edge of the grid may
+    lie beyond it: search again from there. Sections run side by side on the
+    CPU; a section the search failed on is in ``.failed``."""
+    from langslice.engines._stalign.plane import plane_proposals
+    from langslice.engines._stalign.settings import Options
+
+    held = sections_of(sections)
+    made, failed = plane_proposals(
+        held[0].context(),
+        Options().machine,
+        [section.id for section in held],
+        section_image,
+        atlas_image,
     )
     return Proposals(
         tuple(made), tuple(Failed(name, None, None, refusal) for name, refusal in failed)

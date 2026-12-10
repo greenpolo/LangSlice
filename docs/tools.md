@@ -75,7 +75,8 @@ LangSlice; none needs a further install.
   sections and proposes the stack's cutting angles.
 - [STalign](https://github.com/JEFworks-Lab/STalign): fits the atlas onto
   sections, on one section image or several together (a stain and a cell
-  density, for example).
+  density, for example), and searches each section's plane.
 - SPOmiAlign: registers sections by matched features.
 - [emlddmm](https://github.com/twardlab/emlddmm): fits the whole stack to the
-  atlas at once, on one section image or several together.
+  atlas at once, on one section image or several together, and estimates the
+  stack's cutting angles and positions.
