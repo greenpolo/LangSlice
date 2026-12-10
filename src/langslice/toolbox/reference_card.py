@@ -125,6 +125,7 @@ def card_text(layout: JobLayout) -> str:
         "export_maps",
         "`export_maps` (answers within 30 s: its result, or its run id; `wait [id]`, `runs`), ",
     )
+    review_command = on.say("review_comments", "`review_comments` (the window's review comments), ")
     return f"""# LangSlice job folder
 
 One registration job: the sections in `{images}` placed in a BrainGlobe atlas.
@@ -157,7 +158,7 @@ Maps and pictures are derived, never read back: editing one changes no registrat
 ## Pictures and coordinates
 Each picture folder holds `view.jpg` (what was shown), `view.json` (its frame) and, for a section
 on its atlas, `labels.tif` (uint32 atlas ids per pixel) and `borders.png` (the drawn borders).
-`job.pictures.atlas_um("<picture>/view.json")` in a script: every
+`job.pictures.saved(NUMBER).atlas_um()` in a script: every
 pixel's atlas position, (rows, cols, 3) float32. Coordinates are BrainGlobe atlas micrometres in
 the atlas's own axis order (its orientation string; packaged atlases are `asr`: 0 anterior to
 posterior, 1 superior to inferior, 2 right to left), voxel i's centre at i * resolution. Pixels
@@ -167,7 +168,7 @@ millimetres along the slicing axis.
 ## Command line (JSON on stdout: ok, result, artifacts, warnings, next)
 For the session that sets a job up and checks it, not for registering:
 `langslice job {layout.folder} COMMAND`: `init` (`schema init`: its flags), `launch`,
-`status`, {export_command}`env`, `python SCRIPT`.
+`status`, {review_command}{export_command}`env`, `python SCRIPT`.
 Exit codes: 0 ok, 2 bad arguments, 3 refused by the job (`error.code`, `error.message`), 4 internal.
 
 ## Tools
