@@ -136,7 +136,10 @@ def look(on: ToolsOn) -> str:
         "- Looking is the only test of correctness: at the section, at the "
         "atlas, and above all at the atlas borders drawn over the section. "
         f"Look often{zoom}. Judge every change by its picture, never by a "
-        "fit's numbers."
+        "fit's numbers: overlap and similarity scores such as Dice, IoU or "
+        "image correlation can rate a wrong registration as good (Rohlfing "
+        "2012, IEEE Transactions on Medical Imaging 31:153), so experts judge "
+        "a registration by its overlay."
     )
 
 
@@ -157,6 +160,14 @@ DAMAGE = (
     "- Some fitting methods cannot handle missing or damaged tissue: mark the "
     "atlas regions a section has lost with `mark_damage`, and every fit leaves "
     "them out."
+)
+LANDMARKS = (
+    "- A whole-section fit can leave a local error: a piece of tissue that "
+    "moved off its place, or one structure beside its outline. "
+    "`set_landmarks` pairs points on the section with their places on the "
+    "atlas, with anchors (pairs whose two ends are one point) on the tissue "
+    "around that should stay; `landmark_triangulation` then moves the tissue "
+    "inside the anchors and leaves the rest, one section at a time."
 )
 NARRATE = (
     "- Before each step, write one short plain sentence on what you are about "
@@ -436,6 +447,8 @@ def _method(spec: JobSpec, names: Collection[str]) -> list[str]:
         method += playbook(spec.tools_on)
     if "mark_damage" in names:
         method.append(DAMAGE)
+    if {"set_landmarks", "landmark_triangulation"} <= set(names):
+        method.append(LANDMARKS)
     method.append(NARRATE)
     return method
 

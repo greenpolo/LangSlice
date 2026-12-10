@@ -146,8 +146,8 @@ deleted at any time.
 ## Verification and diagnostics
 
 The tests cover the layer contracts (`tests/repo/test_import_layers.py`), the
-import graph, the state records, the rules on comments and Markdown files, the
-connectors' skill copies and one registration from start to export on a
+import graph, the state records, the rules on comments and Markdown files and
+one registration from start to export on a
 small synthetic brain (`tests/tools/test_smoke.py`); it pins no pixel and no
 wording. Picture changes are reviewed by looking at them. Image correctness
 requires inspecting raw output and fitted anatomy, not only metrics.

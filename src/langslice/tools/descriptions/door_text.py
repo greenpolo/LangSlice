@@ -83,6 +83,24 @@ SCRIPT_PICTURES = (
     "one's `.path`, and `job.pictures.show` the ones you draw): open them "
     "with your file tool to see them."
 )
+SCRIPT_ENGINES = (
+    "- `langslice.engines` has six engines. Each is one call over sections "
+    "(and candidate planes) that returns proposals, nothing written: "
+    "`elastix`, an in-plane affine fitted on brightness, pixel by pixel, on "
+    "the CPU; `fireants`, a SyN deformation fitted on brightness, on the GPU; "
+    "`stalign`, an LDDMM deformation, or the transform and a deformation "
+    "together, fitted on brightness with its own sorting of each pixel into "
+    "tissue, background and artifact, on the GPU; `spomialign`, a "
+    "transform, a deformation or both, fitted to distinctive points a "
+    "pretrained image matcher pairs, so the stain need not look like the "
+    "atlas, on the GPU; `emlddmm`, one smooth 3-D deformation of the whole "
+    "stack and each section's transform in one fit, with the same pixel "
+    "sorting, on the GPU; and `deepslice`, positions, cutting angles and a "
+    "first in-plane transform for whole coronal mouse sections, read from "
+    "each section alone, on the CPU. `langslice.engines.stackfit` holds "
+    "pieces for fitting the whole stack at once in torch. Each one's `help` "
+    "gives its arguments, among them the masks for missing tissue that some take."
+)
 SCRIPT_MACHINE = (
     "- This computer has {machine}. LangSlice's engines run in one service "
     "the machine's agents share, up to {slots} fits on the GPU at once, its "
@@ -108,6 +126,7 @@ SCRIPTING = "\n".join(
         SCRIPT_LIBRARY,
         SCRIPT_SHARED,
         SCRIPT_PICTURES,
+        SCRIPT_ENGINES,
         SCRIPT_MACHINE,
         SCRIPT_FILES,
     )
