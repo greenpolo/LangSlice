@@ -42,3 +42,18 @@ def test_a_section_with_one_registration_has_nothing_to_undo() -> None:
         with pytest.raises(Refused) as raised:
             job.section("s2.png").undo()
         assert raised.value.code == RefusalCode.NOT_FOUND
+
+
+def test_a_refused_write_leaves_the_history_entry_it_came_with_unwritten() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        assert job.write([job.section(SECTION).adjusted(shift_mm=(0.2, 0.0))]).ok
+        held = job.section(SECTION).affine
+        back = next(e for e in job.section(SECTION).history if e.by == "elastix_affine")
+        steps = len(job.section(SECTION).history)
+        placed = job.section(OTHER).placed_at(job.section(OTHER).position_mm + 0.1)
+        result = job.write([back, placed], angles=(2.0, 0.0))
+        assert not result.ok and result.error == RefusalCode.BAD_ARGUMENT
+        assert result.written == []
+        assert job.section(SECTION).affine == held
+        assert len(job.section(SECTION).history) == steps

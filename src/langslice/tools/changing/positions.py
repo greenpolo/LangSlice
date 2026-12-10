@@ -97,34 +97,15 @@ def order_by_position(job: Job) -> list[str]:
     return renumber(sorted(ordered, key=lambda record: record.position_mm))
 
 
-def position_sections(
+def checked_request(
     job: Job,
-    workspace: Workspace,
     sections: Iterable[Any],
     cutting_angles: Any = None,
-) -> SectionsPositioned:
-    """Set where sections sit and the stack's cutting angles; ONE undo step.
-
-    *sections* is a list of ``{"id", "position_mm"}`` (an id is a filename,
-    ``Stack.resolve``; values are clamped into the atlas range
-    (``workspace.position_range``) and reported) and *cutting_angles* ``{"pitch_deg",
-    "yaw_deg"}`` for the whole stack, or None. Afterwards the stack runs in
-    the order of the positions (:func:`order_by_position`); the answer lists
-    that order. Either part may be left out; nothing written commits nothing.
-
-    Refused, nothing written: ``BAD_ARGUMENT`` (an entry that is not an id with a
-    finite number, angles that are not two finite numbers, nothing asked, angles
-    asked together with the positions of only some sections: they would move
-    every section, which a call naming a few does not mean), and
-    ``FROZEN`` (a section named has its position frozen, or the angles are
-    asked while any section has its cutting angles frozen: the angles are one
-    plane for the whole stack; a task that is off freezes what it supplies, the
-    positions without Positioning, the angles without Positioning or
-    ``transform.angles``). A frozen position does not stop the angles, nor
-    frozen angles the positions. Unknown ids are reported (``unknown``), the
-    rest written. The tool door draws the picture of what was written
-    (:func:`langslice.tools.looking.look.show_result`).
-    """
+) -> tuple[list[tuple[object, float]], tuple[float, float] | None]:
+    """The positions and cutting angles :func:`position_sections` would
+    write, read from its arguments, or its whole-call refusal: a caller that
+    writes something else in the same step checks here first, so a refusal
+    leaves that write undone too."""
     import math
 
     pairs: list[tuple[object, float]] = []
@@ -185,6 +166,38 @@ def position_sections(
     if angles is not None:
         check_frozen(job, [record.id for record in job.state.slices], "angles")
 
+    return pairs, angles
+
+
+def position_sections(
+    job: Job,
+    workspace: Workspace,
+    sections: Iterable[Any],
+    cutting_angles: Any = None,
+) -> SectionsPositioned:
+    """Set where sections sit and the stack's cutting angles; ONE undo step.
+
+    *sections* is a list of ``{"id", "position_mm"}`` (an id is a filename,
+    ``Stack.resolve``; values are clamped into the atlas range
+    (``workspace.position_range``) and reported) and *cutting_angles* ``{"pitch_deg",
+    "yaw_deg"}`` for the whole stack, or None. Afterwards the stack runs in
+    the order of the positions (:func:`order_by_position`); the answer lists
+    that order. Either part may be left out; nothing written commits nothing.
+
+    Refused, nothing written: ``BAD_ARGUMENT`` (an entry that is not an id with a
+    finite number, angles that are not two finite numbers, nothing asked, angles
+    asked together with the positions of only some sections: they would move
+    every section, which a call naming a few does not mean), and
+    ``FROZEN`` (a section named has its position frozen, or the angles are
+    asked while any section has its cutting angles frozen: the angles are one
+    plane for the whole stack; a task that is off freezes what it supplies, the
+    positions without Positioning, the angles without Positioning or
+    ``transform.angles``). A frozen position does not stop the angles, nor
+    frozen angles the positions. Unknown ids are reported (``unknown``), the
+    rest written. The tool door draws the picture of what was written
+    (:func:`langslice.tools.looking.look.show_result`).
+    """
+    pairs, angles = checked_request(job, sections, cutting_angles)
     low, high = workspace.position_range
     before = job.snapshot()
     written, clamped, unknown = _write_positions(job, workspace, pairs)
