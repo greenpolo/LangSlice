@@ -558,6 +558,22 @@ class SliceResult:
 
 
 def run_slice_fit(request: SliceRequest) -> SliceResult:
+    """Run STalign's 3-D-to-slice fit in a worker (:func:`_in_worker`): :func:`fit_slice`.
+
+    Parameters
+    ----------
+    request
+        The plane search's request, the warp's settings and the query points.
+
+    Returns
+    -------
+    SliceResult
+        :func:`fit_slice`'s result.
+    """
+    return _in_worker(fit_slice, request, request.plane.machine.threads)
+
+
+def fit_slice(request: SliceRequest) -> SliceResult:
     """Run STalign's ``LDDMM_3D_to_slice`` as published: its pre-fit of the
     plane, then the 3-D affine and the 3-D warp together, and read the map at
     the query points (``build_transform3D``, backward).
