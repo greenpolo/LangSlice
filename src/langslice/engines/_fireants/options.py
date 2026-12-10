@@ -1,8 +1,8 @@
 """FireANTs' choices a script names and whether the engine can run here.
 
-:data:`METRICS` and :data:`DETAILS` are the values ``langslice.engines.fireants``
-takes; :func:`engine_ready` and :func:`refuse_without_engine` check that torch
-and FireANTs import.
+:data:`METRICS`, :data:`DETAILS` and :data:`METHODS` are the values
+``langslice.engines.fireants`` takes; :func:`engine_ready` and
+:func:`refuse_without_engine` check that torch and FireANTs import.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ logger = logging.getLogger(__name__)
 
 METRICS = ("mutual_information", "local_correlation")
 DETAILS = ("coarse", "standard", "fine")
+METHODS = ("syn", "greedy")
 
 
 DEFORMABLE_ENGINE_UNIMPORTABLE = (

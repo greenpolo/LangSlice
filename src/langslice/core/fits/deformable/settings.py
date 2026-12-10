@@ -28,6 +28,7 @@ SectionImage = Literal["stain", "lines"]
 Metric = Literal["local_correlation", "mutual_information", "mean_squares"]
 StainMetric = Literal["local_correlation", "mutual_information"]
 Labels = Literal["none", "model"]
+Method = Literal["syn", "greedy"]
 
 
 DEFAULT_SMOOTHNESS_UM = 80.0
@@ -72,7 +73,10 @@ class FitSettings:
     A fit is made of the section's stain image with no label channels
     (``section_image`` ``stain``, ``labels`` ``none``); a deformation record
     from a LangSlice that traced the section's borders with an image model
-    keeps the ``lines`` and ``model`` it was made with."""
+    keeps the ``lines`` and ``model`` it was made with. ``method`` is the
+    FireANTs registration: ``syn`` (two half-warps meeting in the middle,
+    inverse-consistent) or ``greedy`` (one forward warp, faster and lighter
+    on the GPU)."""
 
     engine: Engine = "fireants"
     smoothness_um: float = DEFAULT_SMOOTHNESS_UM
@@ -85,6 +89,7 @@ class FitSettings:
     neighbourhood_um: float = DEFAULT_NEIGHBOURHOOD_UM
     stain_metric: StainMetric = "mutual_information"
     stain_edges: bool = True
+    method: Method = "syn"
 
     def __post_init__(self) -> None:
         if not (
@@ -101,6 +106,7 @@ class FitSettings:
             ("section_image", SectionImage),
             ("labels", Labels),
             ("stain_metric", StainMetric),
+            ("method", Method),
         ):
             value = getattr(self, name)
             if value not in get_args(kind):

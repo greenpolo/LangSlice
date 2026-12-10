@@ -399,12 +399,13 @@ sections it could not fit under `.failed`:
 | Call | Proposes |
 |---|---|
 | `elastix(sections, ...)` | an in-plane transform (Elastix) |
-| `fireants(sections, ...)` | a deformation (FireANTs SyN) |
+| `fireants(sections, ..., method="syn")` | a deformation (FireANTs SyN, or Greedy with `method="greedy"`) |
+| `fireants_affine(sections, at=None, ...)` | an in-plane transform (FireANTs' affine), at each section's plane or at candidate planes |
 | `deepslice(sections, order=(), bad_sections=None)` | a position and the stack's voted cutting angles, with a transform where the affine is free; Allen mouse atlases and `ccfv3augmented_mouse_25um`, coronal jobs only (`PRECONDITION` elsewhere) |
-| `stalign(sections, section_image, extra_images, atlas_image, kernel_um=500, displacement_um=94, sorting=None, iterations=2000)` | a deformation (STalign's LDDMM) |
+| `stalign(sections, section_image, extra_images, atlas_image, kernel_um=500, displacement_um=94, sorting=None, iterations=2000, fit="warp", landmarks=False, landmark_sd_um=20)` | a deformation (STalign's LDDMM; with `fit="both"` the affine refitted with it, the whole map proposed; with `landmarks` the section's landmark pairs pull the fit) |
 | `stalign_plane(sections, section_image, atlas_image)` | a position at the plane STalign's own search finds for each section, held there with its angles (`at_position_mm`, `at_angles`) |
 | `spomialign(sections, fit="transform", rigid=False, mask, section_image, atlas_image, smoothness_um=150, matches=5000)` | a transform (`fit="transform"`, `rigid=True` for a rotation and a shift alone) or a warp on the section's registration (`fit="warp"`) |
-| `emlddmm(sections, slot_um, section_image, extra_images, atlas_image, mask, kernel_um=500, warp_freedom=10000, iterations=100, sorting=None)` | a deformation per section from one fit over the whole stack |
+| `emlddmm(sections, slot_um, section_image, extra_images, atlas_image, mask, kernel_um=500, warp_freedom=10000, iterations=100, sorting=None, fit="warp")` | a deformation per section from one fit over the whole stack; with `fit="transform"` each section's rigid motion as its transform, with `fit="both"` the motion and the warp as one deformation |
 | `emlddmm_plane(sections, slot_um, section_image, atlas_image, iterations=100)` | a position per section on the cutting angles emlddmm's stack fit finds with the plane free, held there (one `at_angles` for the stack) |
 
 They are first-party code, a layer above `langslice.library`, written against

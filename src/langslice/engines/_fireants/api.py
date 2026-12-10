@@ -1,12 +1,13 @@
-"""FireANTs SyN as a script calls it: ``langslice.engines.fireants``, and the
-one fit of a section with settings of the caller's that it runs
-(:func:`fit_record`)."""
+"""FireANTs as a script calls it: ``langslice.engines.fireants`` (SyN or
+Greedy), the one fit of a section with settings of the caller's that it runs
+(:func:`fit_record`), and ``langslice.engines.fireants_affine``."""
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any
+from functools import partial
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -15,17 +16,25 @@ from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.fits import deformation
 from langslice.core.fits.deformable.record import DeformableRecord
 from langslice.core.fits.deformable.render import composed_native_grid
-from langslice.core.fits.deformable.settings import FitSettings
+from langslice.core.fits.deformable.settings import (
+    FitSettings,
+    Method,
+    StainMetric,
+    neighbourhood_um_for,
+)
 from langslice.core.fits.engine_log import engine_output, failure_message
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.sections import images as images_
 from langslice.core.sections.damage import exclusions
+from langslice.engines._fireants.engine import run_affine
 from langslice.engines._fireants.fit import run_prepared
 from langslice.engines._fireants.jobs import Choice
-from langslice.engines._fireants.options import DETAILS, METRICS, refuse_without_engine
+from langslice.engines._fireants.options import DETAILS, METHODS, METRICS, refuse_without_engine
+from langslice.engines._shared.affine import affine_fit
 from langslice.engines._shared.candidates import (
     atlas_left_out,
+    candidate_planes,
     fit_each,
     for_section,
     mask_for,
@@ -34,7 +43,7 @@ from langslice.engines._shared.candidates import (
 from langslice.engines._shared.inputs import estimated_block, inputs_block, resolved_atlas_image
 from langslice.engines._shared.regions import region_entries
 from langslice.engines._shared.stain import prepare_fit
-from langslice.library.proposal import digest_now, map_proposal
+from langslice.library.proposal import digest_now, map_proposal, params_proposal
 from langslice.tools.changing import masks as ops_masks
 from langslice.tools.changing.images import check_image
 from langslice.tools.refusal import named_section
@@ -188,6 +197,7 @@ def fireants_proposal(
     detail: str = "standard",
     start: str = "linear",
     marked: bool = True,
+    method: str = "syn",
 ) -> Proposal:
     """Run FireANTs SyN on *section* and return its deformation as a proposal,
     with the digest of the section as the fit found it."""
@@ -201,6 +211,11 @@ def fireants_proposal(
         raise Refused(
             RefusalCode.BAD_ARGUMENT,
             f"metric is one of {list(METRICS)}; got {metric!r}",
+        )
+    if str(method) not in METHODS:
+        raise Refused(
+            RefusalCode.BAD_ARGUMENT,
+            f"method is one of {list(METHODS)}; got {method!r}",
         )
     if str(detail) not in DETAILS:
         raise Refused(
@@ -217,6 +232,7 @@ def fireants_proposal(
             stain_metric=str(metric),
             stain_edges=bool(edges),
             detail=str(detail),
+            method=cast("Method", str(method)),
             structures=regions,
             exclude=left_out,
         )
@@ -246,6 +262,7 @@ def fireants_proposal(
         "metric": str(metric),
         "edges": bool(edges),
         "detail": str(detail),
+        "method": str(method),
         "marked": bool(marked),
     }
     meta = {
@@ -258,7 +275,7 @@ def fireants_proposal(
         reach,
         record,
         native_xy,
-        note="FireANTs SyN, settings of the caller's",
+        note=f"FireANTs {'Greedy' if method == 'greedy' else 'SyN'}, settings of the caller's",
         meta=meta,
         weights=fitted.weights,
         settings=settings,
@@ -286,9 +303,10 @@ def fireants(
     start: str = "linear",
     edges: bool = True,
     marked: bool = True,
+    method: str = "syn",
 ) -> Proposals:
-    """FireANTs SyN on each section at its written placement, as deformation
-    proposals not written. *mask* and *atlas_mask* as
+    """FireANTs SyN (or Greedy, *method* ``greedy``) on each section at its written placement, as
+    deformation proposals not written. *mask* and *atlas_mask* as
     :func:`langslice.engines.elastix` (a dict ``{section id: mask}`` gives
     each section its own); the rest are the fit's settings:
     *smoothness_um*, *metric* (``mutual_information`` or
@@ -311,6 +329,139 @@ def fireants(
             start=start,
             edges=edges,
             marked=marked,
+            method=method,
         )
 
     return fit_each(sections, [(None, None)], fit)
+
+
+def fireants_affine_proposal(
+    section: Section,
+    *,
+    restrict_to: Sequence[str] = (),
+    exclude: Sequence[str] = (),
+    section_image: str = "preprocessed",
+    atlas_image: str = "nissl",
+    mask: Any = "none",
+    atlas_mask: Any = None,
+    metric: str = "mutual_information",
+    edges: bool = True,
+    marked: bool = True,
+    position_mm: float | None = None,
+    angles: tuple[float, float] | None = None,
+) -> Proposal:
+    """Run FireANTs' affine on *section*, at a candidate plane when one is
+    given, and return its transform as a proposal at that plane, with the
+    digest of the section as the fit found it."""
+    if str(metric) not in METRICS:
+        raise Refused(
+            RefusalCode.BAD_ARGUMENT,
+            f"metric is one of {list(METRICS)}; got {metric!r}",
+        )
+    reach = section.reach
+    record = reach.records.get(section.id)
+    digest = digest_now(reach, record)
+    workspace = reach.run.workspace
+    refuse_without_engine()
+    label, weights = section_mask(mask, record)
+    chosen = cast("StainMetric", str(metric))
+
+    def settings_of(include: Sequence[str], dropped: Sequence[str], resolved: str) -> FitSettings:
+        return FitSettings(
+            engine="fireants",
+            atlas_image=resolved,
+            section_image="stain",
+            stain_metric=chosen,
+            stain_edges=bool(edges),
+            exclude=tuple(dropped),
+            structures=tuple(include),
+            neighbourhood_um=neighbourhood_um_for(workspace.brain_scale),
+        )
+
+    fitted = affine_fit(
+        reach.run.job,
+        workspace,
+        record.id,
+        label="FireANTs affine",
+        settings_of=settings_of,
+        fit=partial(run_affine, metric=chosen),
+        restrict_to=list(restrict_to),
+        exclude=list(exclude),
+        atlas_image=str(atlas_image),
+        mask=label,
+        marked=bool(marked),
+        section_image=str(section_image),
+        position_mm=position_mm,
+        angles=angles,
+        weights=weights,
+        atlas_excluded=atlas_left_out(reach, record, atlas_mask),
+    )
+    read = fitted.inputs
+    resolved, inputs = atlas_image, None
+    if read is not None:
+        resolved, inputs = read.atlas_image_resolved, read.payload()
+    proposal = params_proposal(
+        reach,
+        record,
+        fitted.params,
+        note="FireANTs affine, settings of the caller's",
+        digest=digest,
+        fit={
+            "engine": "fireants",
+            "registration": "affine",
+            "restrict_to": list(fitted.report.get("include") or ()),
+            "exclude": list(fitted.report.get("exclude") or ()),
+            "atlas_image": resolved,
+            "section_image": str(section_image),
+            "metric": str(metric),
+            "edges": bool(edges),
+            "marked": bool(marked),
+            "mask": label,
+            "inputs": inputs,
+            "position_mm": record.position_mm if position_mm is None else float(position_mm),
+            "angles": list(record.angles if angles is None else angles),
+        },
+    )
+    return proposal.at(position_mm=position_mm, angles=angles)
+
+
+@plain_numbers
+def fireants_affine(
+    sections: Any,
+    *,
+    at: Any = None,
+    mask: Any = "none",
+    atlas_mask: Any = None,
+    restrict_to: Sequence[str] = (),
+    exclude: Sequence[str] = (),
+    section_image: str = "preprocessed",
+    atlas_image: str = "nissl",
+    metric: str = "mutual_information",
+    edges: bool = True,
+    marked: bool = True,
+) -> Proposals:
+    """FireANTs' affine (``AffineRegistration``) of each section at each
+    candidate plane, from the section's current transform, as transform
+    proposals not written; the arguments are
+    :func:`langslice.engines.elastix`'s, and *metric* is
+    ``mutual_information`` or ``local_correlation``. On the GPU when there
+    is one."""
+    planes = candidate_planes(at)
+
+    def fit(section: Section, position: float | None, angles: Any) -> Proposal:
+        return fireants_affine_proposal(
+            section,
+            restrict_to=restrict_to,
+            exclude=exclude,
+            section_image=section_image,
+            atlas_image=atlas_image,
+            mask=mask_for(mask, section),
+            atlas_mask=atlas_mask if atlas_mask is None else for_section(atlas_mask, section),
+            metric=metric,
+            edges=edges,
+            marked=marked,
+            position_mm=position,
+            angles=None if angles is None else (float(angles[0]), float(angles[1])),
+        )
+
+    return fit_each(sections, planes, fit)

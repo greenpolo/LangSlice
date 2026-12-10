@@ -150,6 +150,8 @@ class LddmmSettings:
     mixture_classes
         The classes of STalign's mixture (``MAB``, ``MB`` or ``M``), or None
         for its published sorting.
+    landmark_sd_um
+        How far a landmark pair may stay apart (``sigmaP``, um; STalign's default).
     """
 
     kernel_um: float
@@ -159,6 +161,7 @@ class LddmmSettings:
     sorting: Sorting = field(default_factory=Sorting)
     mixture_classes: str | None = None
     time_steps: int = 4
+    landmark_sd_um: float = 20.0
 
     def keywords(self) -> dict[str, object]:
         """Return the keyword arguments STalign's ``LDDMM`` takes."""
@@ -168,6 +171,7 @@ class LddmmSettings:
             "sigma_disp": self.displacement_um,
             "niter": self.iterations,
             "nt": self.time_steps,
+            "sigmaP": self.landmark_sd_um,
         }
         if self.mixture_classes is not None:
             keywords["mixture"] = {"classes": self.mixture_classes}
@@ -199,6 +203,9 @@ class LddmmRequest:
         STalign's keyword arguments.
     machine
         Where the fit runs.
+    points_source, points_target
+        Landmark pairs, ``(N, 2)`` source um and target um, row/col; None
+        without landmarks.
     """
 
     source: np.ndarray
@@ -211,6 +218,8 @@ class LddmmRequest:
     query_um: np.ndarray
     settings: LddmmSettings
     machine: Machine
+    points_source: np.ndarray | None = None
+    points_target: np.ndarray | None = None
 
 
 @dataclass(frozen=True)
@@ -443,6 +452,8 @@ def fit_lddmm(request: LddmmRequest) -> LddmmResult:
             request.source,
             [request.target_rows_um, request.target_cols_um],
             request.target,
+            pointsI=request.points_source,
+            pointsJ=request.points_target,
             L=start[:2, :2].copy(),
             T=start[:2, 2].copy(),
             prefit=False,

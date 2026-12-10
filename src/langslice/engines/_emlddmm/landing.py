@@ -427,16 +427,28 @@ class _StackLanding:
 def stack_proposals(
     ctx: ToolContext, call: StackCall
 ) -> tuple[list[Proposal], list[tuple[str, Refused]]]:
-    """The stack's fit as one deformation proposal per section, not written,
-    each section's cut of the 3-D warp on top of what it held, and each section
-    that gave none with its refusal: what ``langslice.engines.emlddmm`` returns.
-    Run in this process."""
+    """The stack's fit as one proposal per section, not written, and each
+    section that gave none with its refusal: what ``langslice.engines.emlddmm``
+    returns. A section's slice motion alone (``fit`` ``transform``, on a section
+    with no deformation) is its transform; otherwise its cut of the fit, the
+    slice motion folded in, is its deformation on top of what it held. Run in
+    this process."""
     landing = _StackLanding(call)
     result = run_engine(call.request, call.folder)
     made: list[Proposal] = []
     failed = list(call.stack.refused)
     for record in landing.records(result):
-        if call.routes[record.id] == "deformation":
+        route = call.routes[record.id]
+        if route == "transform" and not call.warp:
+            made.append(
+                ctx.section(record.id).transform_from(
+                    record.matrix,
+                    note=call.note,
+                    images=call.images,
+                    digest=call.digests[record.id],
+                )
+            )
+        elif route in ("transform", "deformation"):
             made.append(landing.proposal(ctx, record, from_current=True))
         else:
             refusal = Refused(

@@ -440,9 +440,12 @@ making one writes nothing.
 ### Engines over many sections and planes
 
 `langslice.engines.elastix(sections, at=None, mask="none", atlas_mask=None,
-...)` and `langslice.engines.fireants(sections, mask="none", atlas_mask=None,
-smoothness_um=80, metric="mutual_information", detail="standard",
-start="linear", ...)` run an engine on one section or a list of them and
+...)`, `langslice.engines.fireants_affine(sections, at=None,
+metric="mutual_information", ...)` (FireANTs' `AffineRegistration`, Elastix's
+arguments) and `langslice.engines.fireants(sections, mask="none",
+atlas_mask=None, smoothness_um=80, metric="mutual_information",
+detail="standard", start="linear", method="syn", ...)` (`method="greedy"`
+fits FireANTs' one forward warp in place of SyN's two halves) run an engine on one section or a list of them and
 return `Proposals`, nothing written. For the Elastix affine, `at` is None
 (each section's own plane), a position in millimetres or several,
 `(position_mm, (pitch_deg, yaw_deg))` pairs, or `job.atlas.planes(...)`:
@@ -468,18 +471,27 @@ transform (`fit="transform"`, rigid with `rigid=True`) or a deformation
 (`fit="warp"`); `fit="both"` is refused, since its warp holds on the
 transform it fits: propose the transform, write it, then propose the warp.
 `langslice.engines.stalign(sections, kernel_um=500, displacement_um=94,
-sorting=None, iterations=2000, ...)` proposes STalign's LDDMM deformation of
-each section at its written placement, one section after another, its EM
-sorting weights travelling with each proposal.
+sorting=None, iterations=2000, fit="warp", landmarks=False,
+landmark_sd_um=20, ...)` proposes STalign's LDDMM deformation of each section
+at its written placement, one section after another, its EM sorting weights
+travelling with each proposal. `fit="both"` refits the affine with the warp
+(STalign's default) and proposes the whole map as the deformation; a section
+that holds a deformation is refused it. `landmarks=True` adds STalign's point
+term over the section's landmark pairs on its current plane (`sigmaP`
+`landmark_sd_um`); a section without pairs is refused.
 `langslice.engines.stalign_plane(sections)` runs STalign's own plane search
 (`LDDMM_3D_to_slice`'s pre-fit over a grid of tilts and shifts, no warp) from
 each section's written placement and proposes its position, held at the plane
 found (`at_position_mm`, `at_angles`).
 `langslice.engines.emlddmm(sections, slot_um, kernel_um=500,
-warp_freedom=10000, iterations=100, ...)` fits one 3-D warp to the placed
-sections together (at least two with transforms, `slot_um` apart along the
-slicing axis) and proposes each section's cut of it as its deformation; a
-section left out of the stack, or whose deformation is frozen, is in `failed`.
+warp_freedom=10000, iterations=100, fit="warp", ...)` fits one 3-D warp to the
+placed sections together (at least two with transforms, `slot_um` apart along
+the slicing axis) and proposes each section's cut of it as its deformation; a
+section left out of the stack, or whose answer is frozen, is in `failed`.
+`fit="transform"` fits each section's rigid motion alone and proposes it as
+the section's transform (folded into the deformation of a section that holds
+one); `fit="both"` fits the motions and the warp together and proposes the
+whole map as the deformation.
 `langslice.engines.emlddmm_plane(sections, slot_um, iterations=100)` runs
 emlddmm's joint fit of one 3-D affine and each section's rigid motion, with no
 warp, and proposes each section's position held at the stack's one plane.

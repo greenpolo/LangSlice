@@ -35,11 +35,18 @@ whole stack with `job.write(..., angles=)`.
 ## The call
 
 `stalign(sections, section_image="preprocessed", extra_images=(), atlas_image="nissl",
-kernel_um=500.0, displacement_um=94.0, sorting=None, iterations=2000)`: STalign's 2-D `LDDMM`
-per section at its written placement, one section after another. It runs on the GPU at float32
+kernel_um=500.0, displacement_um=94.0, sorting=None, iterations=2000, fit="warp",
+landmarks=False, landmark_sd_um=20.0)`: STalign's 2-D `LDDMM` per section at its written
+placement, one section after another. It runs on the GPU at float32
 when there is one, else on the CPU at float64 (`Options`: `device` `auto`, `threads` 4, STalign's
 `num_threads`). `kernel_um` is STalign's `a`, the width of the kernel that smooths the velocity,
-not a Gaussian sigma on the displacement. The fit holds the transform and bends only; on a
+not a Gaussian sigma on the displacement. With `fit="both"` the affine is refitted with the
+warp (`epL` and `epT` at STalign's own steps) and the whole map is the deformation proposed
+over the section's linear placement; a section that holds a deformation is refused it
+(`PRECONDITION`). With `landmarks=True` the section's landmark pairs on its current plane are
+STalign's `pointsI` and `pointsJ` (`sigmaP` is `landmark_sd_um`; on a section that holds a
+deformation each atlas end is the fit-grid pixel that deformation carries nearest it); a
+section without pairs is refused (`PRECONDITION`). `fit="warp"` holds the transform and bends only; on a
 section that holds a deformation (a landmark warp, an earlier fit) the atlas is first carried
 through it, so the landmark move is kept (the 2026-10-18 test: kept on all six
 displaced-tissue sections, while STalign's own landmark term failed on one). The fit draws no

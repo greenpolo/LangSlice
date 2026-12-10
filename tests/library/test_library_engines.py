@@ -5,11 +5,14 @@ chooses."""
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
 from langslice import engines
+from langslice.core.fits.landmarks import orientation, section_pairs, transform
+from langslice.library.proposal import Proposal
 from langslice.library.proposals import Proposals
 from langslice.plugin_api import SectionMask
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
@@ -70,6 +73,29 @@ def test_fireants_proposes_a_deformation_per_section() -> None:
         assert made[0].deformation is not None and made[0].map.ndim == 3
 
 
+def test_fireants_greedy_proposes_a_deformation_and_an_unknown_method_is_refused() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, [SECTION])
+        made = engines.fireants(job.section(SECTION), detail="coarse", method="greedy")
+        assert len(made) == 1 and not made.failed
+        assert made[0].map.ndim == 3
+        refused = engines.fireants(job.section(SECTION), method="lddmm")
+        assert not refused and refused.failed[0].refusal.code == "BAD_ARGUMENT"
+
+
+def test_fireants_affine_agrees_with_elastix_and_writes_nothing() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        section = job.section(SECTION)
+        before = section.affine
+        elastix = engines.elastix(section)
+        made = engines.fireants_affine(section, at=[POSITIONS[SECTION]])
+        assert len(made) == 1 and not made.failed
+        assert job.section(SECTION).affine == before
+        assert np.allclose(made[0].matrix[:, :2], elastix[0].matrix[:, :2], atol=0.02)
+        assert np.allclose(made[0].matrix[:, 2], elastix[0].matrix[:, 2], atol=0.5)
+        assert job.write(made).ok
+
+
 def test_spomialign_proposes_transforms_without_writing() -> None:
 
     from langslice.engines._spomialign.matching import weights_missing
@@ -98,6 +124,54 @@ def test_stalign_proposes_a_deformation_without_writing() -> None:
         assert len(unplaced) + len(unplaced.failed) == 1
 
 
+def test_stalign_both_proposes_the_whole_map_and_refuses_a_bent_section() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, [SECTION])
+        made = engines.stalign(job.section(SECTION), iterations=20, fit="both")
+        assert len(made) == 1 and not made.failed
+        assert job.write(made).ok
+        again = engines.stalign(job.section(SECTION), iterations=20, fit="both")
+        assert not again and again.failed[0].refusal.code == "PRECONDITION"
+
+
+def landmark_error(proposal: Proposal, record: Any) -> np.ndarray:
+    gh, gw = proposal.map.shape[:2]
+    pairs = section_pairs(record)
+    fractions = [pair.section_fraction_xy for pair in pairs]
+    ends = transform(np.linalg.inv(orientation(record)), fractions) * np.array([gw, gh]) - 0.5
+    reached = np.array([proposal.map[round(y), round(x)] for x, y in ends])
+    wanted = np.array([pair.atlas_native_xy for pair in pairs])
+    return np.linalg.norm(reached - wanted, axis=1)
+
+
+def test_stalign_landmarks_pull_each_pair_together() -> None:
+    ends = [((100.0, 100.0), (112.0, 108.0)), ((200.0, 120.0), (212.0, 128.0))]
+    ends.append(((150.0, 200.0), (162.0, 208.0)))
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, [SECTION, "s1.png"])
+        picture = job.look(mode="overlay", sections=[SECTION])["pictures"][0]["id"]
+        placed = job.set_landmarks(
+            section=SECTION,
+            pairs=[
+                {
+                    "atlas": {"picture": picture, "x": atlas[0], "y": atlas[1]},
+                    "section": {"picture": picture, "x": section[0], "y": section[1]},
+                }
+                for atlas, section in ends
+            ],
+            view=False,
+        )
+        assert placed["status"] == "ok", placed
+        section = job.section(SECTION)
+        record = section.reach.records.get(section.id)
+        free = engines.stalign(section, iterations=60)
+        pulled = engines.stalign(section, iterations=60, landmarks=True, landmark_sd_um=5.0)
+        assert len(pulled) == 1 and not pulled.failed
+        assert landmark_error(pulled[0], record).max() < landmark_error(free[0], record).min() / 4
+        bare = engines.stalign(job.section("s1.png"), iterations=20, landmarks=True)
+        assert not bare and bare.failed[0].refusal.code == "PRECONDITION"
+
+
 def test_emlddmm_proposes_each_sections_cut_of_one_warp_without_writing() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -107,6 +181,20 @@ def test_emlddmm_proposes_each_sections_cut_of_one_warp_without_writing() -> Non
         assert not made.failed
         assert all(proposal.deformation is not None for proposal in made)
         assert all(job.section(name).deformation is None for name in POSITIONS)
+
+
+def test_emlddmm_proposes_slice_motions_as_transforms_and_both_as_deformations() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        held = [job.section(name) for name in POSITIONS]
+        moved = engines.emlddmm(held, slot_um=50.0, iterations=4, fit="transform")
+        assert sorted(proposal.id for proposal in moved) == sorted(POSITIONS)
+        assert all(proposal.deformation is None for proposal in moved)
+        assert job.write(moved).ok
+        both = engines.emlddmm(held, slot_um=50.0, iterations=4, fit="both")
+        assert sorted(proposal.id for proposal in both) == sorted(POSITIONS)
+        assert all(proposal.deformation is not None for proposal in both)
+        assert job.write(both).ok
 
 
 def test_stalign_plane_proposes_each_sections_plane_and_writes_it_whole() -> None:
