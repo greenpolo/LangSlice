@@ -1,8 +1,7 @@
 """The shapes of the toolbox's arguments, and the one check that refuses strays.
 
-An argument whose value is an object or a list of objects (``sections`` of
-``position_sections`` and ``interactive_transform``, ``cutting_angles``)
-is a typed dict. Typed dicts, not ``dict[str,
+An argument whose value is an object or a list of objects
+(``cutting_angles``, a landmark pair) is a typed dict. Typed dicts, not ``dict[str,
 Any]``: ADK and FastMCP
 both turn them into a JSON schema that names every key and its type, so the
 model sees the shape in the tool list, and the keys this module checks are
@@ -39,48 +38,16 @@ if TYPE_CHECKING:
 
 
 @with_config(ConfigDict(extra="forbid"))
-class SectionPosition(TypedDict, total=False):
-    """One ``position_sections`` section: where it sits along the slicing axis."""
-
-    id: str
-    position_mm: float
-
-
-@with_config(ConfigDict(extra="forbid"))
 class CuttingAngles(TypedDict, total=False):
-    """``position_sections``' cutting angles, for the whole stack."""
+    """Cutting angles for the whole stack, as ``look`` takes them."""
 
     pitch_deg: float
     yaw_deg: float
 
 
 @with_config(ConfigDict(extra="forbid"))
-class SectionTransform(TypedDict, total=False):
-    """One ``interactive_transform`` section: absolute values, each optional."""
-
-    id: str
-    flip: bool
-    rotate_quarter: int
-    rotation_deg: float
-    scale_x: float
-    scale_y: float
-    shear: float
-    translate_x_mm: float
-    translate_y_mm: float
-
-
-@with_config(ConfigDict(extra="forbid"))
 class LandmarkPoint(TypedDict):
     """Pixel centre of a returned saved picture (whole image's top-left)."""
-
-    picture: int
-    x: float
-    y: float
-
-
-@with_config(ConfigDict(extra="forbid"))
-class PicturePoint(TypedDict):
-    """A point of a saved picture: its number and x, y in pixels."""
 
     picture: int
     x: float

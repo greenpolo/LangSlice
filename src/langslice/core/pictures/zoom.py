@@ -28,7 +28,7 @@ from __future__ import annotations
 
 import copy
 import io
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -171,11 +171,8 @@ def _redraw_look(
     return looks.redraw(recipe, window, ws, state, store=store, zoom_edge=edge)
 
 
-def redrawers(extra: Mapping[str, Redrawer] | None = None) -> dict[str, Redrawer]:
-    """The renderers a recipe can be drawn again by: ``look``'s own and the
-    *extra* ones a caller names (a tool's pictures that
-    :mod:`langslice.core.pictures.look` does not draw)."""
-    return {looks.RENDERER: _redraw_look, **(extra or {})}
+REDRAWERS: dict[str, Redrawer] = {looks.RENDERER: _redraw_look}
+"""The renderers a recipe can be drawn again by: ``look``'s."""
 
 
 STALE_NOTE = "drawn as the stack was then; it has changed since"
@@ -200,15 +197,13 @@ def redraw(
     long_edge: int | None = None,
     size: int | None = None,
     region: str = "",
-    extra: Mapping[str, Redrawer] | None = None,
 ) -> Zoomed:
     """*box* of the picture *recipe* describes, drawn again.
 
     *size* is the long edge the caller chose for the new picture (None: as
     large as the picture the box was read on).
 
-    With a recipe a renderer knows (``look``'s, or one of *extra*, renderer
-    name -> :data:`Redrawer`) and the stack *state*,
+    With a recipe a renderer knows (:data:`REDRAWERS`) and the stack *state*,
     the box is redrawn from the source (*store*: an overlay's applied
     deformations); *long_edge* is a positioning zoom's long edge (None: the
     picture's own). Otherwise *picture* (the saved picture: image, bytes or
@@ -242,13 +237,12 @@ def redraw(
             )
         recipe, window = looks.overlay_region_window(workspace, state, recipe, region, store=store)
     source = _image(picture)
-    known = redrawers(extra)
-    if recipe is not None and renderer in known and state is not None:
+    if recipe is not None and renderer in REDRAWERS and state is not None:
         if window is None:
             inner = box_fractions(box, _shown(recipe, None))
             window = compose((recipe.get("args") or {}).get("zoom") or (), inner)
         try:
-            drawn = known[renderer](
+            drawn = REDRAWERS[renderer](
                 _sized(recipe, size), window, workspace, state, store, long_edge or size
             )
         except looks.SectionGone as exc:
@@ -390,5 +384,5 @@ __all__ = [
     "box_fractions",
     "compose",
     "redraw",
-    "redrawers",
+    "REDRAWERS",
 ]

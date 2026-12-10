@@ -486,25 +486,6 @@ def _to_screen(
     return np.asarray(image, dtype=np.uint8).copy(), factor
 
 
-def pivot_on_canvas(pivot: Any, geometry: CanvasGeometry) -> tuple[float, float] | None:
-    """A pivot spec as CANVAS pixels, or ``None`` for the canvas centre.
-
-    ``"canvas"`` (or empty) is the centre and ``[fx, fy]`` fractions of the
-    canvas.
-
-    Raises ``ValueError`` on anything else.
-    """
-    if pivot is None or (isinstance(pivot, str) and pivot.strip().lower() in ("", "canvas")):
-        return None
-    width, height = geometry.size
-    if isinstance(pivot, str):
-        raise ValueError(f"pivot must be 'canvas' or [fx, fy]; got {pivot!r}")
-    values = [float(v) for v in pivot]
-    if len(values) != 2:
-        raise ValueError("pivot fractions must be [fx, fy] of the canvas")
-    return (values[0] * width, values[1] * height)
-
-
 def placement_matrices(
     section_size: tuple[int, int],
     um_per_px: float,

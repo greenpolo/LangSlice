@@ -193,24 +193,8 @@ def atlas_extent_um(ctx: ToolContext) -> tuple[float, float, float]:
     return extent[0], extent[1], extent[2]
 
 
-def still_warning(pitch_moved_deg: float, yaw_moved_deg: float) -> str:
-    """What a plane fit that stayed at its start says, or nothing when it moved.
-
-    A gradient descent that ends where it began cannot tell a right start from a step too small
-    to leave it; only fits from starts either side that end in the same place measure the plane.
-    """
-    still = EXAMPLE.still_deg
-    if abs(pitch_moved_deg) >= still or abs(yaw_moved_deg) >= still:
-        return ""
-    return (
-        f"STILL: the plane moved less than {still} deg from its start, so this is no measurement "
-        "of the cutting angles. Run emlddmm_plane again from angles a few degrees either side; "
-        "where those runs end together is its answer."
-    )
-
-
 def chosen_settings(stack: Stack, options: Options, schedule: engine.Schedule) -> dict[str, Any]:
-    """What the plugin picked from the stack, kept in settings.json."""
+    """What the call picked from the stack, kept in settings.json."""
     return {
         "slot_um": stack.slot_um,
         "slot_spacing_along_normal_um": round(stack.spacing_um, 3),
@@ -225,46 +209,3 @@ def chosen_settings(stack: Stack, options: Options, schedule: engine.Schedule) -
         "memory_limit_gb": options.memory_limit_gb,
         "emlddmm": schedule.keywords(),
     }
-
-
-@dataclass(frozen=True)
-class _FoundPlane:
-    """Hold the plane emlddmm found for the stack.
-
-    Parameters
-    ----------
-    pitch_deg, yaw_deg
-        The stack's cutting angles.
-    positions
-        Each section's plane at the found affine (position, angles).
-    scale, shift_mm
-        The spacing's stretch and shift as a whole.
-    """
-
-    pitch_deg: float
-    yaw_deg: float
-    positions: list[dict[str, float]]
-    scale: float
-    shift_mm: float
-
-
-def found_plane(ctx: ToolContext, stack: Stack, result: engine.FitResult) -> _FoundPlane:
-    """Read the found plane of every section from the fit's affine."""
-    atlas = ctx.atlas
-    centre = (np.asarray(atlas.shape, float) - 1) / 2.0 * np.asarray(atlas.resolution_um)
-    inverse = np.linalg.inv(result.affine)
-    found = [
-        ctx.atlas.placement_of(
-            result.affine[0, :3].tolist(),
-            ((inverse @ np.array([z, 0.0, 0.0, 1.0]))[:3] + centre).tolist(),
-        )
-        for z in stack.depths_um
-    ]
-    old = np.array([float(p.section.view.position_mm) for p in stack.sections])
-    new = np.array([f["position_mm"] for f in found])
-    scale, shift_mm = (
-        np.polyfit(old, new, 1) if np.ptp(old) > 0 else (1.0, float(np.mean(new - old)))
-    )
-    return _FoundPlane(
-        found[0]["pitch_deg"], found[0]["yaw_deg"], found, float(scale), float(shift_mm)
-    )

@@ -271,7 +271,7 @@ class Stack(Shape):
         """Set every section's cutting angles to *angles*.
 
         A stack whose sections differed then has one plane
-        (``position_sections``).
+        (``job.write`` with ``angles``).
 
         Parameters
         ----------

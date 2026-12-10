@@ -36,15 +36,15 @@ method; it is guidance, not enforcement.
 - Gates are constraints, not coaching: a refusal states the numbers that caused
   it; a failed `submit` neither writes nor ends the run.
 - One transform representation: every stored transform and fit payload carries
-  `physical` (the knobs `interactive_transform` takes) next to the six
-  normalized numbers, so a fit's numbers hand straight to the manual controls.
+  `physical` (shift, turn, scale and shear about a pivot) next to the six
+  normalized numbers.
   A value left out keeps the current one.
 - Corrections are data: positions, flips, rotations, angles and transforms are
   proposals on the state; the user's image files are never modified.
-- The order follows the positions: `position_sections` numbers the stack by
-  position after every call, so there is no ordering tool and no order gate.
-- Every write is one undo step; a batch undoes as one; a landed piece of
-  background work is a step of its own.
+- The order follows the positions: a position write numbers the stack by
+  position, so there is no ordering tool and no order gate.
+- Every write is one undo step; a landed piece of background work is a step
+  of its own.
 - Spend is the operator's: warnings go to the log and the trace, NEVER into a
   message or a tool reply (`spend.py`). No budget stops a run.
 

@@ -180,21 +180,35 @@ def quint_file(job: Any, name: str) -> dict[str, Any]:
     }
 
 
+def oriented(turned: list[Any]) -> dict[str, dict[str, Any]]:
+    """The orientation the knobs name, by section, as a host supplies it."""
+    return {
+        name: {"flip": bool(turn.get("flip")), "rotation_deg": int(turn.get("rotate_quarter", 0))}
+        for name, turn in zip(SECTIONS, turned, strict=True)
+    }
+
+
 def place(job: Any, places: list[float], cut: tuple[float, float], turned: list[Any]) -> None:
-    """Write every section's position, the cutting angles and the knobs."""
-    positioned = job.position_sections(
-        sections=[
-            {"id": name, "position_mm": mm} for name, mm in zip(SECTIONS, places, strict=True)
-        ],
-        cutting_angles={"pitch_deg": cut[0], "yaw_deg": cut[1]},
-        view=False,
+    """Write every section's position, the cutting angles and the in-plane knobs
+    (the orientation is the job's, :func:`oriented`)."""
+    positioned = job.write(
+        [job.section(name).placed_at(mm) for name, mm in zip(SECTIONS, places, strict=True)],
+        angles=cut,
     )
-    assert positioned["status"] == OK, positioned
-    moved = job.interactive_transform(
-        sections=[{"id": name, **turn} for name, turn in zip(SECTIONS, turned, strict=True)],
-        view=False,
+    assert positioned.ok, positioned
+    moved = job.write(
+        [
+            job.section(name).adjusted(
+                shift_mm=(turn.get("translate_x_mm", 0.0), turn.get("translate_y_mm", 0.0)),
+                rotate_deg=turn.get("rotation_deg", 0.0),
+                scale=(turn.get("scale_x", 1.0), turn.get("scale_y", 1.0)),
+                shear=turn.get("shear", 0.0),
+                start="identity",
+            )
+            for name, turn in zip(SECTIONS, turned, strict=True)
+        ]
     )
-    assert moved["status"] == OK, moved
+    assert moved.ok and all(row["status"] == OK for row in moved.rows), moved
 
 
 def corners(size: Any) -> np.ndarray:
@@ -398,7 +412,7 @@ def test_a_registration_read_back_places_every_section_where_it_was(
     """b0ed7477 and 3fe87aa8: quicknii.json and registration.json, imported
     into a new job, give every section its position, cutting angles,
     orientation, six numbers and map again, whatever they were."""
-    with placed_job(tasks=["position", "transform"]) as job:
+    with placed_job(tasks=["position", "transform"], orientation=oriented(turned)) as job:
         place(job, places, cut, turned)
         written = registration(job)
         files = (
@@ -441,7 +455,7 @@ def test_the_exported_anchorings_name_the_atlas_points_of_the_maps(
     give them; a sheared section's markers carry its shear, and only a
     sheared section has markers."""
     turned = [{**turned[0], "shear": slant}, *turned[1:]]
-    with placed_job(tasks=["position", "transform"]) as job:
+    with placed_job(tasks=["position", "transform"], orientation=oriented(turned)) as job:
         place(job, places, cut, turned)
         written = registration(job)
         linear, marked = quint_file(job, "quicknii.json"), quint_file(job, "visualign.json")
@@ -502,7 +516,7 @@ def test_an_abba_project_places_every_pixel_where_the_maps_do(
     ABBA's world at the stack's cutting angles, its affine step takes each
     pixel to the world point of the atlas point registration.json gives it,
     and distances on the section stay what they are in the atlas."""
-    with placed_job(tasks=["position", "transform"]) as job:
+    with placed_job(tasks=["position", "transform"], orientation=oriented(turned)) as job:
         place(job, places, cut, turned)
         written = registration(job)
         order = [row["id"] for row in job.status()["rows"]]
@@ -549,7 +563,7 @@ def test_a_mirrored_section_exports_as_mirrored(
     over in every export and no other is: a QuickNII image's right, its down
     and the way to the front of the brain make a left hand exactly then, and
     an ABBA affine step turns the image over exactly then."""
-    with placed_job(tasks=["position", "transform"]) as job:
+    with placed_job(tasks=["position", "transform"], orientation=oriented(turned)) as job:
         place(job, places, cut, turned)
         registration(job)
         order = [row["id"] for row in job.status()["rows"]]
@@ -583,7 +597,7 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
     from langslice.tools.bookkeeping.applied import applied_record
 
     section = SECTIONS[1]
-    with placed_job() as job:
+    with placed_job(orientation=oriented([{}, turn, {}])) as job:
         place(job, [4.0, 6.0, 8.0], cut, [{}, turn, {}])
         fit = job.context.section(section).frame()
         height, width = fit.image.shape[:2]

@@ -40,7 +40,7 @@ logger = logging.getLogger(__name__)
 
 LiveCallback = Callable[[dict[str, Any]], None]
 
-_STACK_TOOLS = frozenset({"status", "undo", "redo", "submit"})
+_STACK_TOOLS = frozenset({"status", "submit"})
 EVENT_ARGS_BYTES = 2048
 _HIDDEN_KEYS = frozenset({TOOL_MEDIA_PARTS_KEY, "thought_signature", "encrypted_content"})
 
@@ -126,9 +126,7 @@ def target_ids(state: Stack, name: str, args: Mapping[str, object]) -> list[str]
     sections = args.get("sections")
     if name in _STACK_TOOLS:
         return every
-    if name == "position_sections" and not sections:
-        return every
-    if name in ("make_image", "make_mask") and not sections:
+    if name == "make_image" and not sections:
         return every
     if name == "look" and not sections and args.get("mode") != "atlas":
         return every

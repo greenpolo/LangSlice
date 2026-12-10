@@ -1,1 +1,1 @@
-"""DeepSlice as an in-tree tool (``plugin:tools`` in this package)."""
+"""DeepSlice as a script calls it (``langslice.engines.deepslice``): the run and its proposals."""

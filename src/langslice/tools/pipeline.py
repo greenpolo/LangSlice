@@ -143,14 +143,6 @@ class Verb:
         agent tools or MCP (:func:`enabled` with ``scripting``)."""
         return self.tool.scripting
 
-    @property
-    def host_tool(self) -> bool:
-        """A host tool does what the program hosting an MCP agent already does
-        with its own tools (reading the job folder's files): MCP leaves it
-        out (:func:`enabled` with ``host_reads_files``) and only LangSlice's
-        own agent gets it."""
-        return self.tool.host_tool
-
 
 @dataclass
 class ToolBox:

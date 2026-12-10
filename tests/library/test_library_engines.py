@@ -11,14 +11,14 @@ import numpy as np
 from langslice import engines
 from langslice.library.proposals import Proposals
 from langslice.plugin_api import SectionMask
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 SECTION = "s0.png"
 
 
 def test_elastix_over_sections_and_candidate_planes_writes_nothing() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=list(POSITIONS))["status"] == "ok"
+        fit_affine(job, list(POSITIONS))
         before = {name: job.section(name).affine for name in POSITIONS}
         planes = [POSITIONS[SECTION], POSITIONS[SECTION] + 0.05]
         made = engines.elastix([job.section(SECTION), job.section("s1.png")], at=planes)
@@ -35,7 +35,7 @@ def test_elastix_over_sections_and_candidate_planes_writes_nothing() -> None:
 
 def test_a_failed_candidate_keeps_the_rest_and_says_why() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        fit_affine(job, [SECTION])
         section = job.section(SECTION)
         made = engines.elastix(section, at=[POSITIONS[SECTION], 1e6])
         assert len(made) == 1 and len(made.failed) == 1
@@ -44,7 +44,7 @@ def test_a_failed_candidate_keeps_the_rest_and_says_why() -> None:
 
 def test_each_section_can_take_its_own_mask() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=list(POSITIONS))["status"] == "ok"
+        fit_affine(job, list(POSITIONS))
         section = job.section(SECTION)
         width, height = section.fit_size
         left = SectionMask.from_polygon(
@@ -63,7 +63,7 @@ def test_each_section_can_take_its_own_mask() -> None:
 
 def test_fireants_proposes_a_deformation_per_section() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        fit_affine(job, [SECTION])
         made = engines.fireants(job.section(SECTION), detail="coarse")
         assert len(made) == 1 and not made.failed
         assert made[0].deformation is not None and made[0].map.ndim == 3
@@ -77,7 +77,7 @@ def test_spomialign_proposes_transforms_without_writing() -> None:
     if weights_missing():
         pytest.skip("SPOmiAlign's RoMa weights are not downloaded")
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=list(POSITIONS))["status"] == "ok"
+        fit_affine(job, list(POSITIONS))
         before = job.section(SECTION).affine
         made = engines.spomialign([job.section(SECTION), job.section("s1.png")])
         assert len(made) + len(made.failed) == 2
@@ -89,7 +89,7 @@ def test_spomialign_proposes_transforms_without_writing() -> None:
 
 def test_stalign_proposes_a_deformation_without_writing() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        fit_affine(job, [SECTION])
         made = engines.stalign(job.section(SECTION), iterations=20)
         assert len(made) == 1 and not made.failed
         assert made[0].deformation is not None
@@ -100,7 +100,7 @@ def test_stalign_proposes_a_deformation_without_writing() -> None:
 
 def test_emlddmm_proposes_each_sections_cut_of_one_warp_without_writing() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=list(POSITIONS))["status"] == "ok"
+        fit_affine(job, list(POSITIONS))
         held = [job.section(name) for name in POSITIONS]
         made = engines.emlddmm(held, slot_um=50.0, iterations=4)
         assert sorted(proposal.id for proposal in made) == sorted(POSITIONS)
@@ -113,7 +113,7 @@ def test_a_saved_batch_loads_in_a_later_script_and_still_refuses_when_stale(
     tmp_path: Path,
 ) -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=list(POSITIONS))["status"] == "ok"
+        fit_affine(job, list(POSITIONS))
         made = engines.elastix([job.section(SECTION), job.section("s1.png")])
         saved = made.save(tmp_path / "batch.pkl")
         back = Proposals.load(saved, job)

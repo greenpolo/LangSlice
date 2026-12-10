@@ -23,16 +23,13 @@ from langslice.core.fits.inputs import (
     damage_block,
     mask_block,
 )
-from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.sections import images as images_
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 from langslice.tools.changing import masks as ops_masks
-from langslice.tools.changing.images import check_image
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
-    from langslice.job.job import Job
 
 
 def damage_margin_mm(workspace: Workspace) -> float:
@@ -94,7 +91,7 @@ def estimated_block(record: deformation.DeformableRecord) -> EstimatedBlock | No
         else sorted_out.ravel()
     )
     return EstimatedBlock(
-        sorting="saved with the deformation; make_mask source fit",
+        sorting="saved with the deformation",
         left_out_fraction=round(float(inside.mean()), 4) if inside.size else 0.0,
     )
 
@@ -115,37 +112,3 @@ def resolved_atlas_image(workspace: Workspace, atlas_image: str) -> str:
         The atlas's own image name.
     """
     return resolve_image(workspace.atlas, atlas_image)
-
-
-def refuse_unknown_inputs(
-    job: Job,
-    workspace: Workspace,
-    records: Sequence[Section],
-    section_image: object,
-    mask: object,
-) -> str:
-    """The section image a fit reads, after checking every one of *records* has
-    it and has the mask *mask* unless it is ``"none"``
-    (``NOT_FOUND`` for either); a stale mask is the section's own row, later."""
-    image = check_image(job, workspace, records, section_image)
-    label = mask_label(mask)
-    if label != ops_masks.NO_MASK:
-        lacking = [record.id for record in records if label not in record.masks]
-        if lacking:
-            named = ", ".join(lacking)
-            raise Refused(
-                RefusalCode.NOT_FOUND,
-                sections=lacking,
-                message=f"No mask {label!r} on {named}"
-                + job.spec.tools_on.say(
-                    "make_mask",
-                    "; make it with make_mask",
-                    "; status lists each section's masks",
-                )
-                + ".",
-            )
-    return image
-
-
-def mask_label(mask: object) -> str:
-    return str(mask or ops_masks.NO_MASK).strip()

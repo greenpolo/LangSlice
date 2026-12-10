@@ -1,4 +1,4 @@
-"""One DeepSlice run in LangSlice's process, on the images the plugin wrote.
+"""One DeepSlice run in LangSlice's process, on the images the call wrote.
 
 DeepSlice 1.2.8's inference is vendored beside this module (``network.py``,
 ``alignment.py``; MIT, ``LICENSE``). TensorFlow and ``tf_keras`` are

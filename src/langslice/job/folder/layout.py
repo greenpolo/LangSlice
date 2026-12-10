@@ -86,13 +86,12 @@ PLUGINS_DIR = "plugins"
 RESULTS_FILE = "linear_results.json"
 SPEND_FILE = "spend.json"
 DEFORMABLE_DIR = "deformable"
-MASKS_DIR = "masks"
 IMAGES_DIR = "images"
 SECTION_VIEWS_DIR = "views"
 REGISTRATION_FILE = "registration.json"
 REVIEW_FILE = "review.json"
 
-JOB_FORMAT_VERSION = 4
+JOB_FORMAT_VERSION = 5
 FORMAT_KEY = "format_version"
 
 
@@ -520,10 +519,6 @@ class JobLayout:
         """Where a section's applied deformation records live (one per key)."""
         return self.section_dir(section_id) / DEFORMABLE_DIR
 
-    def masks_dir(self, section_id: str) -> Path:
-        """Where a section's masks live (``<name>.npz``; never deleted)."""
-        return self.section_dir(section_id) / MASKS_DIR
-
     def images_dir(self, section_id: str) -> Path:
         """Where a section's made images live (``<name>.png``; never deleted)."""
         return self.section_dir(section_id) / IMAGES_DIR
@@ -658,6 +653,73 @@ def settings_3_to_4(spec: Mapping[str, Any]) -> dict[str, Any]:
     return settings
 
 
+TOOLS_GONE_AT_5 = frozenset(
+    {
+        "grep_atlas",
+        "grep_atlas_view",
+        "list_files",
+        "search_files",
+        "read_file",
+        "position_sections",
+        "interactive_transform",
+        "make_mask",
+        "note",
+        "undo",
+        "redo",
+        "elastix_affine",
+        "fireants_syn",
+        "deepslice_place",
+        "stalign_lddmm",
+        "stalign_plane_search",
+        "spomialign",
+        "emlddmm_stack",
+        "emlddmm_plane",
+    }
+)
+"""The tools a format-4 job could name that format 5 no longer has: the job
+methods a script already has in the library, the file tools, and the engine
+tools, whose engines a script calls through ``langslice.engines``."""
+
+ENGINE_REFS_GONE_AT_5 = frozenset(ENGINE_REFS_3_TO_4.values())
+"""The in-tree engines' tool plugins, which format 5 no longer has."""
+
+
+def settings_4_to_5(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a format-4 job's settings as format 5: ``enabled`` gone, as no
+    tool starts off, ``transform.max_parallel`` gone, as no transform call
+    takes sections, and the tools and engine plugins that no longer exist
+    (:data:`TOOLS_GONE_AT_5`, :data:`ENGINE_REFS_GONE_AT_5`) dropped from
+    ``disabled``, ``plugins`` and ``plugin_config``.
+
+    Parameters
+    ----------
+    spec
+        The settings as written at format 4; not changed.
+
+    Returns
+    -------
+    dict
+    """
+    settings = {key: value for key, value in spec.items() if key != "enabled"}
+    disabled = settings.get("disabled")
+    if isinstance(disabled, list):
+        settings["disabled"] = [name for name in disabled if name not in TOOLS_GONE_AT_5]
+    plugins = settings.get("plugins")
+    if isinstance(plugins, list):
+        settings["plugins"] = [ref for ref in plugins if ref not in ENGINE_REFS_GONE_AT_5]
+    config = settings.get("plugin_config")
+    if isinstance(config, Mapping):
+        settings["plugin_config"] = {
+            ref: value for ref, value in config.items() if ref not in ENGINE_REFS_GONE_AT_5
+        }
+    transform = settings.get("transform")
+    if isinstance(transform, Mapping):
+        settings["transform"] = {
+            key: value for key, value in transform.items() if key != "max_parallel"
+        }
+    return settings
+
+
 def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
     """``job.json``, or None when the folder has none.
 
@@ -665,7 +727,8 @@ def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
     settings without the image model (:func:`settings_1_to_2`) and without the
     image model's profile, a format-2 file's region sides renamed
     (:func:`settings_2_to_3`), a format-3 file's ``agent_mode`` dropped
-    (:func:`settings_3_to_4`).
+    (:func:`settings_3_to_4`), a format-4 file's removed tools and
+    ``enabled`` dropped (:func:`settings_4_to_5`).
     Nothing is written. Raises ``ValueError`` for a folder written by a newer
     LangSlice: it is refused, never guessed at.
     """
@@ -691,6 +754,8 @@ def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
         data["spec"] = settings_2_to_3(data["spec"])
     if version < 4 and isinstance(data.get("spec"), Mapping):
         data["spec"] = settings_3_to_4(data["spec"])
+    if version < 5 and isinstance(data.get("spec"), Mapping):
+        data["spec"] = settings_4_to_5(data["spec"])
     data[FORMAT_KEY] = JOB_FORMAT_VERSION
     return data
 

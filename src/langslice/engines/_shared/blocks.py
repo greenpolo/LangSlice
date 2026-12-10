@@ -18,29 +18,11 @@ import cv2
 import numpy as np
 
 from langslice.core.sections.masks import MaskView
-from langslice.plugin_api import FitFrame, RefusalCode, Refused, ToolContext, ToolsOn
+from langslice.plugin_api import FitFrame, RefusalCode, Refused, ToolContext
 
 NISSL = "nissl"
 BORROWED_NISSL = "ccfv3augmented_nissl"
-MASK_ENGINES = "fireants_syn, elastix_affine, emlddmm_stack and spomialign"
-SORTING_SAVED = "saved with the deformation; make_mask source fit"
-NO_IMAGES: list[str] = []
-
-
-def call_folder(ctx: ToolContext, name: str) -> Path:
-    """A new folder for one call's files, ``<tool's folder>/calls/NNNN_<name>``, made here so
-    two calls running at once never share one."""
-    calls = ctx.work_dir() / "calls"
-    calls.mkdir(parents=True, exist_ok=True)
-    n = len([path for path in calls.iterdir() if path.is_dir()])
-    while True:
-        folder = calls / f"{n:04d}_{name}"
-        try:
-            folder.mkdir()
-        except FileExistsError:
-            n += 1
-            continue
-        return folder
+SORTING_SAVED = "saved with the deformation"
 
 
 def job_path(context: ToolContext, path: Path) -> str:
@@ -119,11 +101,6 @@ class ChannelScale:
 CHANNEL_SCALE = ChannelScale()
 
 
-def cell_image_words(on: ToolsOn) -> str:
-    """Where an image of the user's cell maps comes from, for a fit's extra_images text."""
-    return on.say("make_image", " (e.g. cell maps from make_image)")
-
-
 def extra_tuple(section_image: str, given: Sequence[str] | None) -> tuple[str, ...]:
     """A fit's ``extra_images`` as given, each once; ``BAD_ARGUMENT`` when it names the
     section image itself."""
@@ -159,16 +136,6 @@ def section_mask(ctx: ToolContext, sid: str, mask: str) -> MaskView | None:
     if mask == "none":
         return None
     return ctx.section(sid).mask(mask)
-
-
-def refuse_mask(tool: str, mask: str, why: str) -> None:
-    """``BAD_ARGUMENT`` for an engine that takes no section mask."""
-    if mask != "none":
-        raise Refused(
-            RefusalCode.BAD_ARGUMENT,
-            f'{tool} {why}; mask is "none" for it. Engines '
-            f"that take a section mask: {MASK_ENGINES}.",
-        )
 
 
 def inputs_block(

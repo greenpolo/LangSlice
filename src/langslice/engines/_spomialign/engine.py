@@ -12,7 +12,7 @@ SPOmiAlign's ``bspline`` mode: each pair's displacement on the grid (pairs
 that share a pixel averaged), filled in between the pairs by TELEA
 inpainting and smoothed by a Gaussian of ``smoothing_px``.
 
-Damage and the section mask are the plugin's: matches whose atlas end lies
+Damage and the section mask are the call's: matches whose atlas end lies
 in the damage zone (``keep`` False), or whose section end lies where the
 section mask is below one half (``section_keep`` False), are dropped before
 the ``top_k`` most confident are taken. Coordinates on the way in and out

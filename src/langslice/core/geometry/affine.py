@@ -3,7 +3,7 @@
 Shared by every reader of a stored transform. Pure functions only — no CLI,
 no agent, no model calls, no file writes. :func:`affine_matrix` builds the
 2x3 from human-readable knobs (rotation, per-axis scale, translation), which
-is what the interactive transform proposes; :func:`decompose_affine` reads
+is what ``section.adjusted`` proposes; :func:`decompose_affine` reads
 the knobs back.
 
 PARAMETER CONVENTION. Matrices are OpenCV 2x3 row-major, in PIXELS of a

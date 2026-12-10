@@ -26,8 +26,8 @@ and CI) with no exceptions: a violation is fixed by moving code.
 | `job/` | the `Job` and its folder: state, undo, checkpoint, inputs, submit gates; `settings/` (`JobSpec`, the tool table `tool_table.py`, `ToolsOn` in `tools_on.py`) |
 | `tools/` | the operations, as functions on a job; the call pipeline (`pipeline.py`); the declarations and the job statement (`descriptions/`) |
 | `library/` | what a script and a tool plugin work with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes, `ToolContext`; the public facade is `plugin_api.py` |
-| `engines/` | every registration engine, one package each (Elastix, FireANTs, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, `stackfit`): its fit, its tool and `langslice.engines.<name>` for scripts; `_shared/` what they share |
-| `toolbox/` | every tool bound to its operation (`catalog.py`), the run's tools built over its job (`build.py`, `jobs.py`), the engines' and plugins' tools (`plugin_tools.py`), the tools MCP serves and the job folder's reference card |
+| `engines/` | every registration engine, one package each (Elastix, FireANTs, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, `stackfit`): its fit and `langslice.engines.<name>` for scripts (the landmarks engine also its tools); `_shared/` what they share |
+| `toolbox/` | every tool bound to its operation (`catalog.py`), the run's tools built over its job (`build.py`, `jobs.py`), the plugins' tools (`plugin_tools.py`), the tools MCP serves and the job folder's reference card |
 | `mcp/`, `agent/`, `handle/`, `gui/` | the ways in: the MCP server, LangSlice's own benchmark agent, the script handle (`open_job`, `create_job`) and the LangSlice window |
 | `cli/` | the `langslice` command: `linear run`, `mcp`, `gui`, and the `job` group for coding agents (`cli/job/`) |
 | `runtime/` | processes, worker pools, the engine service, the GPU queue, machine facts, file writes; imports nothing of LangSlice's |

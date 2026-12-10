@@ -161,7 +161,7 @@ def prepare_linear_registration(
 
     *params* stand in for the six numbers of the section's written transform,
     for a fit that starts from a placement it has not written:
-    ``elastix_affine`` on a section with no transform yet
+    an Elastix fit on a section with no transform yet
     starts from the identity.
 
     The image is the section's ``preprocessed`` image

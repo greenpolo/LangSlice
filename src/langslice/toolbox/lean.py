@@ -79,12 +79,6 @@ class LeanRules:
     )
     fit_tools: frozenset[str] = frozenset(
         {
-            "elastix_affine",
-            "fireants_syn",
-            "stalign_lddmm",
-            "spomialign",
-            "emlddmm_stack",
-            "interactive_transform",
             "landmark_triangulation",
         }
     )

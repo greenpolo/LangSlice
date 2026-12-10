@@ -22,7 +22,7 @@ from langslice.core.refusal import RefusalCode, Refused
 from langslice.engines import elastix
 from langslice.library.picture import Picture, array_tile
 from langslice.library.pictures import NOT_WRITTEN
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 SECTION = "s0.png"
 
@@ -104,7 +104,7 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
 
 def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        fit_affine(job, [SECTION])
         section = job.section(SECTION)
         frame = section.frame()
         height, width = frame.image.shape[:2]
@@ -147,7 +147,7 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> No
 
 def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        fit_affine(job, [SECTION])
         pictures = job.pictures
         before = job.status()["rows"]
         candidates = [POSITIONS[SECTION] + step for step in (0.0, 0.05)]
@@ -220,22 +220,11 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
 
 
 def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
-        assert (
-            job.interactive_transform(
-                sections=[
-                    {
-                        "id": SECTION,
-                        "rotate_quarter": 90,
-                        "flip": True,
-                        "rotation_deg": 5.0,
-                        "scale_x": 1.05,
-                    }
-                ],
-                view=False,
-            )["status"]
-            == "ok"
-        )
+    with synthetic_job(
+        positions=POSITIONS, orientation={SECTION: {"rotation_deg": 90, "flip": True}}
+    ) as job:
+        turned = job.section(SECTION).adjusted(rotate_deg=5.0, scale=(1.05, 1.0))
+        assert job.write([turned]).ok
         section = job.section(SECTION)
         frame = section.frame()
         fit_h, fit_w = frame.image.shape[:2]

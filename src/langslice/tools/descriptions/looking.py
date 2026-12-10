@@ -12,7 +12,7 @@ from langslice.core.atlas.levels import OVERLAY_DEPTH
 from langslice.core.sections import images
 from langslice.core.sections.cells import DENSITY
 from langslice.job.settings.tools_on import ToolsOn
-from langslice.tools.arguments import CuttingAngles, PicturePoint
+from langslice.tools.arguments import CuttingAngles
 from langslice.tools.descriptions.description import (
     PICTURE_SIZE,
     REQUIRED,
@@ -25,15 +25,11 @@ from langslice.tools.descriptions.description import (
 LookMode = Literal["section", "atlas", "overlay", "positioning"]
 Warp = Literal["applied", "none"]
 
-CELL_FITS = ("stalign_lddmm", "emlddmm_stack", "spomialign")
-CHANNEL_FITS = ("stalign_lddmm", "emlddmm_stack")
-
 
 def _look_numbers(on: ToolsOn) -> str:
     users = on.listed(
         [
             ("zoom", "zoom"),
-            ("grep_atlas", "grep_atlas"),
             ("set_landmarks", "set_landmarks"),
         ]
     )
@@ -62,31 +58,11 @@ def _zoom_body(on: ToolsOn) -> str:
     )
 
 
-def _grep_atlas_body(on: ToolsOn) -> str:
-    zoom = on.say("zoom", ", zoom of overlay")
-    return (
-        "Text only. With points, returns region and ancestry per pixel "
-        f"(requires an atlas-bearing picture: overlay{zoom}, or section-specific atlas; "
-        "section-only refused)."
-    )
-
-
-def _grep_atlas_points(on: ToolsOn) -> str:
-    grid = on.say("zoom", " (grid numbers on zoom)")
-    return f"<=40 {{picture, x, y}} in whole-picture px from top-left{grid}."
-
-
 def _status_summary(on: ToolsOn) -> str:
-    masks = on.say("make_mask", ", masks")
     return (
-        f"Return stack state (sections, transforms, deformations, damage, images{masks}, "
+        "Return stack state (sections, transforms, deformations, damage, images, masks, "
         "angles, running work, writable tasks). Writes nothing."
     )
-
-
-def _read_file_body(on: ToolsOn) -> str:
-    zoom = on.say("zoom", " (use zoom with its number)")
-    return f"Image files return their views.jsonl index entry, never pixels{zoom}."
 
 
 def _review_body(on: ToolsOn) -> str:
@@ -154,7 +130,6 @@ LOOK = ToolDescription(
             list[str],
             [],
             "Mask names outlined at 0.5 on section/overlay.",
-            requires="make_mask",
         ),
         "registrations": Argument(
             dict[str, int],
@@ -216,20 +191,13 @@ ZOOM = ToolDescription(
 )
 
 
-def cell_fit_words(on: ToolsOn) -> str:
-    """How the fits take an image made from cells, for the tools the run has."""
-    whole = on.listed([(name, name) for name in CELL_FITS], last="or")
-    beside = on.listed([(name, name) for name in CHANNEL_FITS], last="or")
-    if not whole:
-        return ""
-    words = f" A fit reads it by name: section_image of {whole}"
-    if beside:
-        words += (
-            f", or one of extra_images of {beside}, beside a stain. One call per channel "
-            "keeps channels apart, each its own extra_images entry; one call with several "
-            "weighted channels makes one blended image"
-        )
-    return words + "."
+CELL_FIT_WORDS = (
+    " An engine reads it by name: section_image of `langslice.engines.stalign`, "
+    "`emlddmm` or `spomialign`, or one of extra_images of `stalign` or `emlddmm`, beside "
+    "a stain. One image per channel keeps channels apart, each its own extra_images "
+    "entry; one image of several weighted channels is one blended image."
+)
+"""How the engines take an image made from cells."""
 
 
 MAKE_IMAGE = ToolDescription(
@@ -316,129 +284,11 @@ MAKE_IMAGE = ToolDescription(
     },
 )
 
-GREP_ATLAS = ToolDescription(
-    summary=(
-        "Look up atlas regions by text/id or at pixel coordinates of saved pictures. "
-        "Writes nothing."
-    ),
-    body=(_grep_atlas_body,),
-    arguments={
-        "query": Argument(
-            str,
-            "",
-            "Substring on acronym/name, exact acronym, or id (empty if only points).",
-        ),
-        "section": Argument(
-            str,
-            "",
-            "Optional filename; flags whether each match appears in its atlas plane.",
-        ),
-        "points": Argument(
-            list[PicturePoint],
-            [],
-            _grep_atlas_points,
-        ),
-    },
-    returns="<=40 matching rows and/or per-point regions.",
-)
-
-GREP_ATLAS_VIEW = ToolDescription(
-    summary="Draw atlas planes with only the named regions' borders highlighted. Writes nothing.",
-    arguments={
-        "regions": Argument(
-            list[str],
-            REQUIRED,
-            'Acronyms/names/ids (descendants included; "X:left"/"X:right" = one hemisphere '
-            "of the animal).",
-        ),
-        "positions_mm": Argument(
-            list[float],
-            REQUIRED,
-            "Atlas mm along slicing axis (clamped).",
-        ),
-        "cutting_angles": Argument(
-            CuttingAngles,
-            {},
-            "Preview tilt (omitted key keeps stack's).",
-        ),
-        "resolution": PICTURE_SIZE,
-    },
-    returns="${pictures}, plus absent regions per position.",
-    slots={
-        "pictures": PerCap(
-            capped="Up to 4 pictures",
-            uncapped="One picture per position",
-        ),
-    },
-)
 
 STATUS = ToolDescription(
     summary=_status_summary,
 )
 
-LIST_FILES = ToolDescription(
-    summary="List files and folders in the job folder. Writes nothing.",
-    body=(
-        "Key files: views.jsonl (picture index), state.json (stack/notes), job.json (settings).",
-    ),
-    arguments={
-        "path": Argument(
-            str,
-            ".",
-            'Relative folder ("."=job root).',
-        ),
-        "glob": Argument(
-            str,
-            "",
-            'Glob filter below path (e.g. "*.json"); empty lists path directly.',
-        ),
-    },
-    returns="<=200 entries (folders first).",
-)
-
-SEARCH_FILES = ToolDescription(
-    summary="Search text files in the job folder. Writes nothing.",
-    arguments={
-        "query": Argument(
-            str,
-            REQUIRED,
-            "Regex or plain text, case-insensitive.",
-        ),
-        "path": Argument(
-            str,
-            ".",
-            "Relative folder or file.",
-        ),
-        "glob": Argument(
-            str,
-            "",
-            "Filename/path glob filter.",
-        ),
-    },
-    returns='<=60 "file:line: text" matches (skips binary/image files).',
-)
-
-READ_FILE = ToolDescription(
-    summary="Read a text file in the job folder with line numbers. Writes nothing.",
-    body=(_read_file_body,),
-    arguments={
-        "path": Argument(
-            str,
-            REQUIRED,
-            "Relative file path.",
-        ),
-        "offset": Argument(
-            int,
-            0,
-            "0-based starting line.",
-        ),
-        "limit": Argument(
-            int,
-            400,
-            "Max lines (<=2000).",
-        ),
-    },
-)
 
 REVIEW_COMMENTS = ToolDescription(
     summary="Read human review comments left in the LangSlice window. Writes nothing.",
@@ -449,11 +299,6 @@ DESCRIPTIONS: dict[str, ToolDescription] = {
     "look": LOOK,
     "zoom": ZOOM,
     "make_image": MAKE_IMAGE,
-    "grep_atlas": GREP_ATLAS,
-    "grep_atlas_view": GREP_ATLAS_VIEW,
     "status": STATUS,
-    "list_files": LIST_FILES,
-    "search_files": SEARCH_FILES,
-    "read_file": READ_FILE,
     "review_comments": REVIEW_COMMENTS,
 }

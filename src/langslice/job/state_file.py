@@ -123,22 +123,6 @@ def stack_fields(state: Stack) -> dict[str, JsonValue]:
     return state.model_dump(mode="json", exclude={"slices"}, fallback=to_jsonable)
 
 
-def set_stack_fields(state: Stack, fields: JsonObject) -> None:
-    """Put some of the stack's own fields back, from their JSON form.
-
-    Parameters
-    ----------
-    state
-        The stack written, in place.
-    fields
-        Keys of the stack's fields but ``slices``, as :func:`stack_fields`
-        gives them.
-    """
-    read = stack_from_json(fields)
-    for key in fields:
-        setattr(state, key, getattr(read, key))
-
-
 def stack_from_json(data: JsonObject) -> Stack:
     """Return the stack a state's JSON form holds.
 
@@ -397,33 +381,6 @@ def dropped_from_6(data: Mapping[str, Any]) -> str:
         "This job was made with trace_borders, which this LangSlice does not have: "
         f"{' and '.join(dropped)} dropped; every applied deformation is kept."
     )
-
-
-def upgraded_row(version: int, row: JsonObject) -> JsonObject:
-    """Return a history line's section row at the current state format.
-
-    Parameters
-    ----------
-    version
-        The line's ``format_version``.
-    row
-        The line's section row.
-
-    Returns
-    -------
-    JsonObject
-        *row* itself when it is at the current format.
-    """
-    if version == STATE_FORMAT_VERSION:
-        return row
-    held: Mapping[str, Any] = {"slices": [row]}
-    if version < 6:
-        held = state_5_to_6(held)
-    if version < 7:
-        held = state_6_to_7(held)
-    if version < 8:
-        held = state_7_to_8(held)
-    return state_8_to_9(held)["slices"][0]
 
 
 class Checkpoint(NamedTuple):

@@ -936,9 +936,7 @@ def _draw_masks(
         entry: dict[str, Any] = {"name": name}
         notes.append(entry)
         if name not in held:
-            entry.update(
-                drawn=False, reason=f"{record.id} has no mask {name!r}; make it with make_mask"
-            )
+            entry.update(drawn=False, reason=f"{record.id} has no mask {name!r}")
             continue
         try:
             if ws.job_folder is None:
@@ -966,9 +964,7 @@ def _draw_masks(
                 earlier_registration=bool(view.earlier_registration),
             )
         except KeyError:
-            entry.update(
-                drawn=False, reason=f"{record.id} has no mask {name!r}; make it with make_mask"
-            )
+            entry.update(drawn=False, reason=f"{record.id} has no mask {name!r}")
         except (OSError, ValueError) as exc:
             logger.warning("mask %s of %s could not be drawn", name, record.id, exc_info=True)
             entry.update(drawn=False, reason=f"the mask could not be read or placed ({exc})")

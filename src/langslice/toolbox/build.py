@@ -20,26 +20,21 @@ from langslice.core.pictures.sizes import (
     resolution_level,
 )
 from langslice.core.stack.stack import Stack
-from langslice.engines._elastix import tool as elastix_tool
-from langslice.engines._fireants import tool as fireants_tool
 from langslice.engines._landmarks import tool as landmark_tool
 from langslice.job.job import Job
 from langslice.job.settings.spec import JobSpec
 from langslice.toolbox import plugin_tools as runtime
 from langslice.toolbox.catalog import enabled, verbs_for
 from langslice.toolbox.view_options import view_edge_limit
-from langslice.tools.bookkeeping import exports, history, notes, submit
+from langslice.tools.bookkeeping import exports, submit
 from langslice.tools.changing import (
     damage,
     images,
-    masks,
-    positions,
-    transforms,
 )
 from langslice.tools.descriptions.description import DescriptionFacts
 from langslice.tools.events import EventLog, LiveCallback
 from langslice.tools.landmarking import landmarks
-from langslice.tools.looking import atlas, files, look, review, status, zoom
+from langslice.tools.looking import look, review, status, zoom
 from langslice.tools.pipeline import ToolBox, declared_tool
 from langslice.tools.run import Run
 
@@ -51,23 +46,10 @@ TOOL_BODIES: dict[str, Callable[..., object]] = {
     "look": look.look_tool,
     "zoom": zoom.zoom_tool,
     "make_image": images.make_image_tool,
-    "grep_atlas": atlas.grep_atlas_tool,
-    "grep_atlas_view": atlas.grep_atlas_view_tool,
     "status": status.status_tool,
-    "list_files": files.list_files_tool,
-    "search_files": files.search_files_tool,
-    "read_file": files.read_file_tool,
     "review_comments": review.review_comments_tool,
-    "position_sections": positions.position_sections_tool,
-    "interactive_transform": transforms.interactive_transform_tool,
     "mark_damage": damage.mark_damage_tool,
-    "make_mask": masks.make_mask_tool,
-    "note": notes.note_tool,
-    "undo": history.undo_tool,
-    "redo": history.redo_tool,
     "submit": submit.submit_tool,
-    "elastix_affine": elastix_tool.elastix_affine_tool,
-    "fireants_syn": fireants_tool.fireants_syn_tool,
     "set_landmarks": landmarks.set_landmarks_tool,
     "landmark_triangulation": landmark_tool.landmark_triangulation_tool,
     "export_maps": exports.export_maps_tool,
@@ -105,9 +87,7 @@ def build_tools(
     ``image_resolution``; the CLI passes "auto": its caller sizes every
     picture). *scripting* adds the verbs only scripts get (``Verb.scripting``:
     ``export_maps``), for the CLI and the library. *door* is who reads the
-    declarations (``agent``, ``mcp``, ``cli``); MCP's host reads files with its
-    own tools, so MCP has no host tools
-    (:attr:`langslice.tools.pipeline.Verb.host_tool`). *event_door*
+    declarations (``agent``, ``mcp``, ``cli``). *event_door*
     is the door the job folder's ``logs/events.jsonl`` names for every call
     (None: *door*; the library's is ``library``). *only* names the tools to
     build of those the run has (None: all of them; MCP builds the ones it
@@ -168,7 +148,7 @@ def build_tools(
         runtime.record_plugins(job, box.plugins)
     box.tools = [
         declared_tool(name, bodies[name], box)
-        for name in enabled(spec, scripting=scripting, host_reads_files=door == "mcp")
+        for name in enabled(spec, scripting=scripting)
         if only is None or name in only
     ]
     return box

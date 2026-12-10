@@ -9,7 +9,6 @@ from typing import Any
 
 import numpy as np
 
-from langslice.core.failures import ENGINE_FAILURES
 from langslice.engines._emlddmm import engine
 from langslice.engines._emlddmm.files import FileRecord, write_files
 from langslice.engines._emlddmm.run import (
@@ -20,7 +19,7 @@ from langslice.engines._emlddmm.run import (
     summary_flags,
     weights_on_grid,
 )
-from langslice.engines._emlddmm.settings import ENGINE_VERSION, GETS, OVERLAYS, Array, Options
+from langslice.engines._emlddmm.settings import ENGINE_VERSION, OVERLAYS, Array, Options
 from langslice.engines._emlddmm.stack import Placed, Stack
 from langslice.engines._shared import blocks
 from langslice.plugin_api import (
@@ -35,12 +34,12 @@ from langslice.plugin_api import (
 
 @dataclass(frozen=True)
 class StackCall:
-    """Hold what one ``emlddmm_stack`` call shares across its landing.
+    """Hold what one ``langslice.engines.emlddmm`` call shares across its landing.
 
     Parameters
     ----------
     options
-        The plugin's options, the device resolved.
+        The call's options, the device resolved.
     stack
         The stack.
     request
@@ -52,7 +51,7 @@ class StackCall:
     asked
         What the call asked, for ``settings.json``.
     chosen
-        What the plugin picked, for ``settings.json`` and the deformation record.
+        What the call picked, for ``settings.json`` and the deformation record.
     routes
         How each section's result is written.
     digests
@@ -446,42 +445,3 @@ def stack_proposals(
             )
             failed.append((record.id, refusal))
     return made, failed
-
-
-def start_stack(ctx: ToolContext, call: StackCall) -> ToolResult:
-    """Start the stack's fit as background work and answer at once."""
-    stack = call.stack
-    try:
-        work = ctx.start_work([placed.id for placed in stack.sections], _StackLanding(call))
-    except (Refused, *ENGINE_FAILURES) as exc:
-        payload = (
-            exc.payload()
-            if isinstance(exc, Refused)
-            else {"error": RefusalCode.ENGINE_UNAVAILABLE, "message": str(exc)}
-        )
-        details = {k: v for k, v in payload.items() if k not in ("status", "error", "message")}
-        raise Refused(
-            str(payload.get("error")), str(payload.get("message") or exc), **details
-        ) from exc
-    other = [
-        {"id": sid, "gets": GETS[route]}
-        for sid, route in call.routes.items()
-        if route != "transform"
-    ]
-    device = call.options.device
-    return ToolResult(
-        {
-            "work": work,
-            "stack": len(stack.sections),
-            "left_out": stack.left_out,
-            "settings": call.settings,
-            "rows": [
-                {"id": placed.id, "inputs": placed.section.inputs, "estimated": None}
-                for placed in stack.sections
-            ],
-            **({"other_routes": other} if other else {}),
-            "largest_snap_um": round(max(abs(p.snap_um) for p in stack.sections), 1),
-            "device": device + (" (the fit takes tens of minutes)" if device == "cpu" else ""),
-            "files": blocks.job_path(ctx, call.folder),
-        }
-    )

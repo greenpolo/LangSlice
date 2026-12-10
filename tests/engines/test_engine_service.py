@@ -18,7 +18,7 @@ from langslice import engines
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.engines._emlddmm.settings import check_iterations
 from langslice.runtime import service
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 
 def test_the_queue_takes_each_callers_line_in_turn() -> None:
@@ -81,7 +81,7 @@ def test_the_engines_answer_the_same_through_the_service(
     running_service: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=list(POSITIONS))["status"] == "ok"
+        fit_affine(job, list(POSITIONS))
         held = [job.section(name) for name in POSITIONS]
         served = engines.emlddmm(held, slot_um=50.0, iterations=4)
         bent = engines.stalign(held[0], iterations=20)

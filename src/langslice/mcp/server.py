@@ -191,7 +191,7 @@ def open_job(
         only=SERVED,
     )
     box.answers_crashes = True
-    return Session(job, ctx, box, trace, tools=enabled(spec, host_reads_files=True))
+    return Session(job, ctx, box, trace, tools=enabled(spec))
 
 
 def mcp_statement(session: Session, *, scripting: str = "") -> str:

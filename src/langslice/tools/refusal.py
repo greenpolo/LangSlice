@@ -9,7 +9,7 @@ takes is refused whole (:func:`check_section_count`).
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable, Mapping, Sequence
+from collections.abc import Collection, Iterable
 from typing import TYPE_CHECKING, cast
 
 from langslice.core.refusal import RefusalCode, Refused
@@ -18,7 +18,6 @@ from langslice.core.stack.stack import Stack
 from langslice.core.stack.stack import (
     unknown_sections as state_unknown_sections,
 )
-from langslice.job.settings.tool_table import TOOLS
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import Section
@@ -142,96 +141,3 @@ def refused_row(section_id: str, refusal: Refused) -> Written:
     if "id" in refusal.facts:
         return cast("Written", refusal.payload())
     return cast("Written", refusal.payload(section_id=section_id))
-
-
-def reworded(refusal: Refused, message: str) -> Refused:
-    """Return *refusal* with another message, its other facts in place.
-
-    Parameters
-    ----------
-    refusal
-        The refusal whose message changes.
-    message
-        Its new message.
-
-    Returns
-    -------
-    Refused
-        The same code, status and facts, the message replaced where it
-        stood (after the facts when it had none).
-    """
-    facts = {**refusal.facts, "message": message, "status": refusal.status}
-    return Refused(refusal.code, **facts)
-
-
-TRANSFORM_TOOLS = tuple(name for name, tool in TOOLS.items() if tool.group == "Linear")
-
-
-def check_section_count(
-    job: Job,
-    name: str,
-    count: int,
-    *,
-    cap: int | None = None,
-    reason: str = "",
-) -> None:
-    """Refuse a call of tool *name* naming too many sections.
-
-    ``BAD_ARGUMENT``, with ``max_sections`` and ``requested``, when
-    *count* sections is more than *cap*, the tool's own limit (its ``limits["sections"]`` in
-    :data:`langslice.toolbox.catalog.VERBS`), held for *reason*; or, for the
-    transform tools, more than the door lets one call take
-    (``Job.picture_cap``) or the job lets one transform call take
-    (``Job.transform_cap``). A cap that is None is no cap. The message says
-    why the cap holds."""
-    why = f" ({reason})"
-    if name in TRANSFORM_TOOLS:
-        caps = (job.picture_cap, job.transform_cap)
-        held = [value for value in caps if value is not None]
-        cap = min(held) if held else None
-        why = " here"
-    if cap is not None and count > cap:
-        raise Refused(
-            RefusalCode.BAD_ARGUMENT,
-            max_sections=cap,
-            requested=count,
-            message=f"{name} takes at most {cap} sections per call{why}; "
-            f"{count} were named. Nothing was done: split them over calls.",
-        )
-
-
-NOTHING_FITTED = "Nothing was fitted: each section's row under results names its problem."
-NOTHING_WRITTEN = "Nothing was written: each section's row under results names its problem."
-
-
-def nothing_done(
-    rows: Sequence[Mapping[str, object]], code: RefusalCode, message: str
-) -> dict[str, object]:
-    """Return the top-level error of a per-section call that did nothing.
-
-    Parameters
-    ----------
-    rows
-        The call's per-section rows, each refused.
-    code, message
-        What the call answers when the rows were refused for different
-        reasons.
-
-    Returns
-    -------
-    dict
-        When every section was refused for the same reason, that reason's
-        ``error`` and ``message`` (the rows keep theirs), so a call refused
-        only because its sections are frozen answers ``FROZEN``; otherwise
-        *code* and *message*, each row naming its own.
-    """
-    codes = {str(row.get("error")) for row in rows if row.get("error")}
-    if not rows or len(codes) != 1 or not all(row.get("error") for row in rows):
-        return {"error": code, "message": message}
-    shared = codes.pop()
-    said = str(rows[0].get("message") or "")
-    if said and len(rows) > 1:
-        said = f"Every section was refused for this reason. {said}"
-    if not said:
-        return {"error": shared}
-    return {"error": shared, "message": said}

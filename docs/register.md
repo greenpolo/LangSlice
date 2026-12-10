@@ -60,9 +60,9 @@ hippocampus, not only the outline. On the positioning picture, the sections
 should sit in cutting order, each at the atlas level with the same structures.
 
 Tell your agent what is wrong, by filename: “M04_s07.tif is placed too far
-anterior.” It runs again from where the job stands. Every change is a step you
-can undo (“undo the last two steps”). Earlier registrations for each section
-are also kept (“put M04_s07.tif back to registration 2”).
+anterior.” It runs again from where the job stands. Earlier registrations for each
+section are kept, so any section can go back (“put M04_s07.tif back to
+registration 2”, or “undo the last change to M04_s07.tif”).
 
 ## Get the results
 

@@ -23,15 +23,13 @@ from. No undo, no gates, no message types.
 - :func:`placement_layers` / :func:`placement_pictures` — one section at one
   position on the physical canvas, under its complete current registration,
   as layers and as the finished picture.
-- :func:`stage` / :class:`Staged` — the interactive transform's section, its
-  calibrated canvas and the resolved pivot.
 """
 
 from __future__ import annotations
 
 import logging
 import math
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -42,10 +40,8 @@ from langslice.core.fits.affine import calibrate
 from langslice.core.fits.deformable.record import DeformableRecord
 from langslice.core.geometry.affine import (
     denormalized_affine,
-    physical_affine_matrix,
 )
 from langslice.core.pictures.canvas import (
-    CanvasGeometry,
     PanelFrame,
     PlacementLayers,
     SectionDetail,
@@ -53,13 +49,11 @@ from langslice.core.pictures.canvas import (
     compose_view,
     knob_words,
     physical_layers,
-    pivot_on_canvas,
     unzoomed_content_size,
 )
 from langslice.core.pictures.drawn import PictureNote
 from langslice.core.pictures.options import MODE_RULES, DisplayOptions
 from langslice.core.pictures.panels import atlas_image_picture
-from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.sections.images import Look
 from langslice.core.sections.renders import (
     PREVIEW_LONG_EDGE,
@@ -561,92 +555,3 @@ def placement_pictures(
     )
     canvas = compose_canvas(placed.canvas)
     return Placed(image=canvas.image, row=placed.row, canvas=canvas)
-
-
-@dataclass(frozen=True)
-class Staged:
-    """One section ready to be drawn or measured on its physical canvas."""
-
-    record: Section
-    section: Any
-    um_per_px: float
-    calibration_source: str
-    geometry: CanvasGeometry
-    params: dict[str, float]
-    pivot: tuple[float, float] | None
-    pivot_frac: list[float] = field(default_factory=list)
-
-    @property
-    def pivot_in_section(self) -> tuple[float, float] | None:
-        """The pivot on the SECTION's frame, which the six numbers live on."""
-        if self.pivot is None:
-            return None
-        ox, oy = self.geometry.section_offset
-        return (self.pivot[0] - ox, self.pivot[1] - oy)
-
-    @property
-    def calibration(self) -> dict[str, Any]:
-        return {
-            "section_um_per_px": round(self.um_per_px, 4),
-            "source": self.calibration_source,
-        }
-
-    def matrix(self, params: dict[str, float] | None = None) -> Any:
-        """The canvas-pixel 2x3 of *params* (default: the staged ones).
-
-        Built on the canvas frame directly: width and height cancel out of the
-        physical translation, so this is the very map the picture shows.
-        """
-        return physical_affine_matrix(
-            size=self.geometry.size,
-            um_per_px=self.um_per_px,
-            pivot=self.pivot,
-            **(params if params is not None else self.params),
-        )
-
-
-def stage(
-    ws: Workspace,
-    state: Stack,
-    record: Section,
-    params: dict[str, float],
-    pivot: object,
-) -> Staged:
-    """*record* with the knobs *params*, its working
-    frame, calibration and canvas, and *pivot* ("canvas" or ``[fx, fy]``
-    fractions of the canvas) resolved onto it.
-
-    Raises :class:`Refused` ``IO_ERROR`` when the atlas plane
-    cannot be drawn there, ``BAD_ARGUMENT`` when the pivot is not one of those.
-    """
-    section = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
-    um_per_px, source = calibrate(state, ws, record, section)
-    try:
-        geometry = canvas_geometry(
-            section.size,
-            um_per_px,
-            ws.atlas,
-            record.position_mm,
-            state.plane,
-            record.pitch_deg,
-            record.yaw_deg,
-        )
-    except Exception as exc:
-        logger.warning("transform: atlas render failed for %s: %s", record.id, exc)
-        raise Refused(RefusalCode.IO_ERROR, message=str(exc)) from exc
-    try:
-        point = pivot_on_canvas(pivot, geometry)
-    except ValueError as exc:
-        raise Refused(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
-    width, height = geometry.size
-    centre = point or (width / 2.0, height / 2.0)
-    return Staged(
-        record=record,
-        section=section,
-        um_per_px=um_per_px,
-        calibration_source=source,
-        geometry=geometry,
-        params=params,
-        pivot=point,
-        pivot_frac=[round(centre[0] / width, 4), round(centre[1] / height, 4)],
-    )

@@ -16,7 +16,7 @@ from langslice.core.sections import images as section_images
 from langslice.core.stack.stack import break_ids
 from langslice.core.stack.status import stack_angles_entry, status_rows
 from langslice.job.settings import frozen as freeze
-from langslice.job.settings.tool_table import TOOLS, tools_for
+from langslice.job.settings.tool_table import TOOLS, positions_on, tools_for
 
 if TYPE_CHECKING:
     from langslice.job.job import Job
@@ -104,11 +104,6 @@ def raw_channels(run: Run) -> list[str] | dict[str, list[str]]:
     return list(next(iter(distinct))) if len(distinct) == 1 else named
 
 
-DEFORMABLE_FITS = tuple(
-    name for name, tool in TOOLS.items() if tool.group == "Nonlinear" and tool.long
-)
-
-
 def can_change(run: Run) -> list[str]:
     """What this run lets the agent change, in words (``status``)."""
     spec = run.spec
@@ -120,29 +115,27 @@ def can_change(run: Run) -> list[str]:
     out: list[str] = []
     if spec.has("position") and "position" not in frozen:
         out.append("positions (the order follows them)")
-    if has("position_sections") and "angles" not in frozen:
+    if positions_on(spec) and "angles" not in frozen:
         out.append("cutting angles")
     if spec.has("transform"):
-        if has("interactive_transform"):
-            by_hand: list[str] = []
-            if "orientation" not in frozen:
-                by_hand.append("orientation and mirroring")
-            if "affine" not in frozen:
-                by_hand.append("in-plane transforms")
-            out.append(" and ".join(by_hand) + " by hand")
-        if has("elastix_affine"):
-            out.append("in-plane transforms by elastix_affine")
+        if "orientation" not in frozen:
+            out.append("orientation and mirroring")
+        if "affine" not in frozen:
+            out.append("in-plane transforms")
     if has("mark_damage"):
         out.append("damaged regions")
     if spec.has("nonlinear"):
-        fits = [name for name in DEFORMABLE_FITS if has(name)]
-        if has("set_landmarks") and has("landmark_triangulation"):
-            fits.append("landmark pairs by set_landmarks, applied by landmark_triangulation")
-        out.append("deformations" + (f" ({', '.join(fits)})" if fits else ""))
+        landmarks = has("set_landmarks") and has("landmark_triangulation")
+        out.append(
+            "deformations"
+            + (
+                " (landmark pairs by set_landmarks, applied by landmark_triangulation)"
+                if landmarks
+                else ""
+            )
+        )
     if has("make_image"):
         out.append("the section images the pictures and fits read (make_image)")
-    if has("make_mask"):
-        out.append("masks for the fits")
     added = [
         name
         for name, tool in tools_for(spec).items()

@@ -1,18 +1,16 @@
-"""Section masks: where on a section a fit compares, saved per section.
+"""Section masks: where on a section a fit compares, saved per section by earlier jobs.
 
 A mask is a float16 weight image ``(H, W)`` in [0, 1] on the section's fit grid
 (the oriented :func:`langslice.core.fits.frame.prepare_linear_registration`
 frame at :data:`~langslice.core.fits.deformation.FIT_LONG_EDGE`). Two kinds,
 both the three-class EM sorting of the section into tissue that matches the
-atlas image, artifact and background
-(:func:`langslice.core.fits.deformable.masks.em_weights`):
+atlas image, artifact and background:
 
-- ``em``: made by ``make_mask`` at the section's current registration
-  (:func:`em_sorting`);
+- ``em``: made at the section's registration then;
 - ``fit``: copied from the applied deformation record's saved sorting
-  (:func:`fit_weights`).
+  by the fit.
 
-Nothing else: no threshold and no drawn mask. A mask is section-side; the
+Nothing makes one now; a script passes its own ``SectionMask`` to a fit. A mask is section-side; the
 damage marks are atlas-side, always applied, and never mask the section.
 
 A mask is a state entry (``Section.masks[name]``) plus a file
@@ -31,49 +29,18 @@ import hashlib
 import json
 import re
 from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any
 
-import cv2
 import numpy as np
 
-from langslice.core.atlas.brain_size import brain_scale
-from langslice.core.atlas.images import normalize_intensity, resolve_image
-from langslice.core.atlas.sampling import ANNOTATION
-from langslice.core.fits.deformable.geometry import WorkingGrid, sample_native
-from langslice.core.fits.deformable.masks import (
-    EM_MATCH_THRESHOLD,
-    MASK_MARGIN_MM,
-    SORTING_KEYS,
-    dilate,
-    em_weights,
-)
-from langslice.core.fits.deformable.render import composed_native_grid
-from langslice.core.fits.deformation import RecordStore, fit_grid, linear_key
+from langslice.core.fits.deformation import linear_key
 from langslice.core.sections.images import images_digest
 from langslice.core.stack.images import MaskRef
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
-from langslice.core.workspace import Workspace
-from langslice.runtime.files import atomic_file
 
 NAME_PATTERN = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,39}$")
-RESERVED_NAMES = ("none",)
-KINDS = ("em", "fit")
-WORKING_UM = 20.0
-
-
-class _Layout(Protocol):
-    """The part of the job's layout a mask file needs (``job.layout.JobLayout``)."""
-
-    folder: Path
-
-    def masks_dir(self, section_id: str) -> Path: ...
-
-    def relative(self, path: str | Path) -> str: ...
-
-    def resolve(self, ref: str | Path) -> Path: ...
 
 
 @dataclass(frozen=True, eq=False)
@@ -143,156 +110,6 @@ def mask_rows(state: Stack, section: Section) -> list[dict[str, Any]]:
         }
         for name, entry in section.masks.items()
     ]
-
-
-def _gray(image: np.ndarray) -> np.ndarray:
-    """*image* as float32 brightness in [0, 1]: uint8 scaled, colour averaged."""
-    array = np.asarray(image)
-    scaled = array.astype(np.float32) / (255.0 if array.dtype == np.uint8 else 1.0)
-    if scaled.ndim == 3:
-        scaled = scaled[..., :3].mean(axis=-1)
-    return np.clip(scaled, 0.0, 1.0).astype(np.float32)
-
-
-def em_sorting(
-    ws: Workspace,
-    state: Stack,
-    record: Section,
-    store: RecordStore,
-    *,
-    section_image: np.ndarray,
-    atlas_image: str,
-    params: dict[str, float],
-) -> tuple[np.ndarray, dict[str, Any]]:
-    """The EM sorting of *record*'s section against *atlas_image* at its CURRENT
-    registration: ``(WM, facts)``, WM the float32 P(match) on the fit grid and
-    *facts* ``{"params", "left_out"}``.
-
-    *section_image* is the section image being sorted on the fit grid
-    (brightness 0-1, or uint8; colour is averaged). The atlas image is placed
-    through the section's linear placement and, when it holds one, its applied
-    deformation (``store.current``); the footprint is the placed outline
-    widened by :data:`~langslice.core.fits.deformable.masks.MASK_MARGIN_MM`.
-    The EM runs on the 20 um working grid and its P(match) is upsampled.
-    *params* may carry ``match_sd``, ``background_sd``, ``artifact_sd`` (class
-    widths) and ``background_mean``, ``artifact_mean`` (brightness 0-1), each
-    optional; the values used are in ``facts["params"]`` under the same keys.
-    ``left_out`` is the fraction of the footprint with P(match) below 0.5.
-    ``ValueError`` for an unknown key, a bad atlas image or no placement.
-    """
-    unknown = sorted(set(params) - set(SORTING_KEYS))
-    if unknown:
-        raise ValueError(f"Unknown sorting key(s) {unknown}; the keys are {list(SORTING_KEYS)}")
-    grid = fit_grid(state, ws, record)
-    width, height = grid.image.size
-    placement = grid.placement
-    scale = brain_scale(ws.atlas)
-    resolved = resolve_image(ws.atlas, atlas_image)
-
-    section = _gray(section_image)
-    if section.shape != (height, width):
-        section = cv2.resize(section, (width, height), interpolation=cv2.INTER_AREA)
-
-    labels = placement.on(ws.atlas).sample(ANNOTATION)
-    native = normalize_intensity(placement.on(ws.atlas).sample(resolved), labels > 0)
-    held = store.current(state, record)
-    if held is not None and tuple(held.section_size) == (width, height):
-        nx, ny = composed_native_grid(held, 1)
-        coordinates = np.stack([nx, ny], axis=-1).astype(np.float64)
-    else:
-        yy, xx = np.indices((height, width), dtype=np.float64)
-        inverse = np.linalg.inv(placement.atlas_to_section)
-        coordinates = np.stack(
-            [inverse[k, 0] * xx + inverse[k, 1] * yy + inverse[k, 2] for k in range(2)], axis=-1
-        )
-    placed_image = sample_native(native.astype(np.float32), coordinates, nearest=False)
-    placed_labels = sample_native(labels, coordinates)
-
-    mm = placement.section_mm_per_px
-    footprint = dilate(placed_labels != 0, MASK_MARGIN_MM * scale / mm)
-    working = WorkingGrid.for_section((width, height), mm, WORKING_UM * scale / 1000.0)
-    spacing = float(np.mean(working.spacing_mm))
-    weights = em_weights(
-        working.to_working(section),
-        working.to_working(placed_image),
-        working.to_working(footprint.astype(np.uint8), nearest=True) > 0,
-        spacing,
-        scale,
-        dict(params) or None,
-    )
-    match = cv2.resize(weights["WM"], (width, height), interpolation=cv2.INTER_LINEAR)
-    match = np.clip(match, 0.0, 1.0).astype(np.float32)
-    used = weights["params"]
-    left_out = float((match[footprint] < EM_MATCH_THRESHOLD).mean()) if footprint.any() else 0.0
-    facts = {
-        "params": {
-            "match_sd": float(used["sigmaM"]),
-            "background_sd": float(used["sigmaB"]),
-            "artifact_sd": float(used["sigmaA"]),
-            "background_mean": float(used["muB"]),
-            "artifact_mean": float(used["muA"]),
-        },
-        "left_out": left_out,
-    }
-    return match, facts
-
-
-def fit_weights(store: RecordStore, state: Stack, record: Section) -> np.ndarray | None:
-    """The applied deformation record's saved sorting as float32 on the fit
-    grid, or None when the section holds no deformation or its record saved no
-    sorting (``make_mask`` source ``fit``: ``PRECONDITION``)."""
-    held = store.current(state, record)
-    if held is None or held.weights is None:
-        return None
-    return np.asarray(held.weights, dtype=np.float32)
-
-
-def _file_for(layout: _Layout, section: Section, name: str) -> Path:
-    folder = layout.masks_dir(section.id)
-    path = folder / f"{name}.npz"
-    version = 1
-    while path.exists():
-        version += 1
-        path = folder / f"{name}.{version}.npz"
-    return path
-
-
-def write_mask(
-    layout: _Layout,
-    section: Section,
-    name: str,
-    weights: np.ndarray,
-    facts: MaskRef,
-) -> MaskRef:
-    """Save *weights* as *section*'s mask *name* and return its state entry
-    (also set as ``section.masks[name]``): *facts* with the file written.
-    *facts* carries ``kind`` (``em`` or ``fit``), ``section_image``,
-    ``atlas_image`` (resolved), ``params``, ``inputs`` (:func:`grid_digest` at
-    creation), ``registration`` (:func:`registration_digest` at creation) and
-    ``left_out``. ``ValueError`` for a bad name, kind or weights."""
-    if not NAME_PATTERN.match(name) or name in RESERVED_NAMES:
-        raise ValueError(
-            f"A mask name is letters, digits, - and _ (up to 40, not "
-            f"{', '.join(RESERVED_NAMES)}); got {name!r}"
-        )
-    kind = facts.kind
-    if kind not in KINDS:
-        raise ValueError(f"A mask kind is one of {list(KINDS)}; got {kind!r}")
-    array = np.asarray(weights)
-    if array.ndim != 2 or not np.isfinite(array).all():
-        raise ValueError("A mask is a finite (H, W) weight image")
-    stored = np.clip(array.astype(np.float32), 0.0, 1.0).astype(np.float16)
-    path = _file_for(layout, section, name)
-    with atomic_file(path) as handle:
-        np.savez_compressed(
-            handle,
-            weights=stored,
-            grid=np.array([stored.shape[1], stored.shape[0]]),
-            made=np.array(datetime.now(UTC).isoformat()),
-        )
-    entry = facts.model_copy(update={"file": layout.relative(path)})
-    section.masks[name] = entry
-    return entry
 
 
 def read_mask(job_folder: str | Path, state: Stack, section: Section, name: str) -> MaskView:

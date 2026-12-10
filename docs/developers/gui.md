@@ -239,9 +239,8 @@ blank, the agent decides or asks you about.
   told. ABBA is not listed: a job reaches ABBA only by starting from ABBA.
   A job prepared in ABBA has no such card.
 - **Advanced** (closed to start with): every tool the registration agent can
-  use, grouped by task, each with a short description and its own name; all
-  are on except `deepslice_place`, which starts off. Turning a tool off takes it away from the agent; turning on one
-  that starts off adds it.
+  use, grouped, each with a short description and its own name; all
+  start on. Turning a tool off takes it away from the agent.
   The tools of a task you did not choose are greyed; so are the tools that
   something you said in *What you already know* leaves nothing to do. Some
   tools cannot be turned off.
@@ -274,7 +273,7 @@ langslice job /data/brain1 init \
 
 Each line of the command is one of `init`'s settings (`langslice job FOLDER schema
 init` lists them all): `--tasks` what to do, `--disabled` the tools
-turned off, `--enabled` the tools that start off and were turned on, `--frozen` what stays as it is on every section,
+turned off, `--frozen` what stays as it is on every section,
 `--damaged` the damage notes, `--facts` the cutting order and `--notes` your
 notes. A choice of tools the job would refuse (a task
 with none of the tools that do it, a tool without the pictures it needs,

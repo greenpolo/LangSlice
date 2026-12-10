@@ -7,8 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 export type Task = { name: string; label: string; about: string; default: boolean };
 export type Group = { name: string; label: string; task: string | null };
 export type Tool = {
-  name: string; group: string; label: string; disableable: boolean; needs: string[][];
-  default_off: boolean; runs_in: string[];
+  name: string; group: string; label: string; disableable: boolean; needs: string[][]; runs_in: string[];
 };
 export type Atlas = { name: string; about: string; species: string };
 export type Integration = { name: string; label: string; words: string };
@@ -18,7 +17,7 @@ export type Abba = {
 };
 export type Form = {
   folder: string; atlas: string; plane: string; thickness: string; interval: string;
-  pixelSize: string; tasks: string[]; off: string[]; on: string[]; ordered: boolean;
+  pixelSize: string; tasks: string[]; off: string[]; ordered: boolean;
   damaged: string; keep: Record<string, boolean>; notes: string;
   abba: Abba | null; keepRegistrations: boolean;
   frozen: Record<string, unknown>; integrations: string[]; cells: CellRow[];

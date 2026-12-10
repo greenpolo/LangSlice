@@ -36,14 +36,6 @@ def optional_at(data: JsonObject, key: str, read: Callable[[JsonObject, str], _T
     return read(data, key)
 
 
-def flag_at(data: JsonObject, key: str) -> bool:
-    """Return the boolean under *key*."""
-    value = data.get(key)
-    if not isinstance(value, bool):
-        raise _wrong_type(key, "true or false", value)
-    return value
-
-
 def integer_at(data: JsonObject, key: str) -> int:
     """Return the whole number under *key* (a boolean is not one)."""
     value = data.get(key)

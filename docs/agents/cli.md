@@ -59,17 +59,16 @@ its files go (`scripts/`, `scratch/`). Run `launch` again for each launch: it
 reflects the job as it stands. The `register` subagent's system prompt is
 the built-in agent's fixed text with its scripts added, the same for every job.
 
-Every job has the in-tree engines' tools (STalign, SPOmiAlign, emlddmm;
-DeepSlice with `init --enabled deepslice_place`) after the others in `schema`, `TOOLS.md` and the
-reference card. A job made with tools of your own
+The engines (Elastix, FireANTs, STalign, SPOmiAlign, emlddmm, DeepSlice) are
+no tools: a script calls them as `langslice.engines.*` and writes their
+proposals with `job.write`. A job made with tools of your own
 ([plugins](../developers/plugins.md): `langslice linear run FOLDER --plugins
-MODULE:FACTORY`, or `create_job(plugins=...)` in Python) has those after them.
+MODULE:FACTORY`, or `create_job(plugins=...)` in Python) has those after the others in `schema`, `TOOLS.md` and the reference card.
 
 ## The tools are not commands
 
 The command line runs three tools, `status`, `review-comments` and
-`export-maps`. Any other tool (`look`, `position_sections`, the fits, `undo`,
-`submit` and the rest) is refused with `TOOL_OFF`, its message saying where it
+`export-maps`. Any other tool (`look`, `mark_damage`, `submit` and the rest) is refused with `TOOL_OFF`, its message saying where it
 is: a registration agent's MCP tool, or `langslice.open_job(FOLDER).TOOL(...)`
 in a script. `langslice job --help` lists the commands.
 
@@ -148,17 +147,11 @@ outside engine's answer) puts its result into the job as a proposal through the 
 `job.write` ([your own method](../developers/library.md#your-own-method)); the job folder's
 card points to it.
 
-The library caps no pictures or sections per call: `look`,
-`grep_atlas_view`, `make_image`, `make_mask` and the change tools
-save and return every picture they draw, and `interactive_transform` and
-`elastix_affine` take any number of sections. What still limits a call is the
-job's own `transform.max_parallel` for those two, `fireants_syn`'s section cap
-(20: each fitted section is held in memory until the call writes them all),
-the engines' own (`stalign_lddmm` and `spomialign` 20 sections,
-`stalign_plane_search` 8, `emlddmm_stack` and `emlddmm_plane` 4 pictures) and
-any limit a tool plugin declares; the job card states them, and the
-refusal (`BAD_ARGUMENT`) says why. (LangSlice's
-own agent and MCP keep four pictures, and four transform sections, per call.)
+The library caps no pictures per call: `look`, `make_image` and the change
+tools save and return every picture they draw. What still limits a call is
+any limit a tool plugin declares; the job card states it, and the refusal
+(`BAD_ARGUMENT`) says why. (LangSlice's own agent and MCP keep four pictures
+per call.)
 
 ## The job's own Python environment
 

@@ -3,10 +3,10 @@
 **Undo.** One pattern: ``before = job.snapshot()`` before a write, then
 ``job.commit(before)`` once it succeeded: a line in the history of each
 section the write changed, one undo step naming the lines they held before
-(:mod:`langslice.job.steps.history`), then the checkpoint. Undo and redo put
-those lines back (:meth:`UndoStore.undo`, :meth:`UndoStore.redo`), each
-appending lines of its own; a resumed job reads its steps back, a fresh one
-starts without any. There is no cap on the number of steps.
+(:mod:`langslice.job.steps.history`), then the checkpoint. A script puts a
+section's earlier registration back through its history (``section.undo()``,
+:mod:`langslice.library.history`); a resumed job reads its steps back, a
+fresh one starts without any. There is no cap on the number of steps.
 
 :class:`UndoStore` is the job's ``undo``. It holds the steps, writes the
 history lines they name and keeps the journal of the registrations the writes
@@ -18,8 +18,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable, Iterable, Mapping
-from contextlib import AbstractContextManager
+from collections.abc import Iterable, Mapping
 
 from langslice.core.jsonable import Json, JsonObject
 from langslice.core.stack.section import Section
@@ -27,11 +26,8 @@ from langslice.core.stack.stack import Stack
 from langslice.job.checkpoint import Stamp, file_stamp
 from langslice.job.folder.lock import FolderLock
 from langslice.job.state_file import (
-    set_stack_fields,
     stack_fields,
     stack_from_json,
-    stack_to_json,
-    upgraded_row,
 )
 from langslice.job.steps.history import (
     HOST,
@@ -40,7 +36,6 @@ from langslice.job.steps.history import (
     now,
     registration_key,
     section_row,
-    set_head,
 )
 from langslice.job.steps.undo_steps import (
     NotesBefore,
@@ -70,13 +65,6 @@ class UndoStore:
         ``history/undo.json``.
     persist
         False: nothing is written (a dry run).
-    actor
-        Returns the tool this thread runs, ``script`` for none.
-    writing
-        Holds the job's write lock around a step taken back or again
-        (``Job.writing``).
-    checkpoint
-        Writes the state (``Checkpoints.write``).
     lists
         The steps already read from *file*; None starts without any.
     seen
@@ -91,9 +79,6 @@ class UndoStore:
         file: UndoFile,
         *,
         persist: bool,
-        actor: Callable[[], str],
-        writing: Callable[[], AbstractContextManager[object]],
-        checkpoint: Callable[[], None],
         lists: UndoLists | None = None,
         seen: Stamp = None,
     ) -> None:
@@ -108,9 +93,6 @@ class UndoStore:
         self._lock = lock
         self._file = file
         self._persist = persist
-        self._actor = actor
-        self._writing = writing
-        self._checkpoint = checkpoint
 
     @property
     def path(self) -> str:
@@ -171,55 +153,6 @@ class UndoStore:
         self.steps.append(merged)
         self.pushed -= count - 1
         self.save()
-
-    def undo(self) -> bool:
-        """Take the last step back; False when there is none."""
-        with self._writing():
-            if not self.steps:
-                return False
-            self.redo_steps.append(self._take(self.steps.pop()))
-            self._end_step()
-            return True
-
-    def redo(self) -> bool:
-        """Take the last undone step again; False when there is none."""
-        with self._writing():
-            if not self.redo_steps:
-                return False
-            self.steps.append(self._take(self.redo_steps.pop()))
-            self._end_step()
-            return True
-
-    def _end_step(self) -> None:
-        """Save the undo steps, then checkpoint the state."""
-        self.save()
-        self._checkpoint()
-
-    def _take(self, step: UndoStep) -> UndoStep:
-        """Put back the lines and stack fields *step* names; return the
-        step that puts the state back as it was before.
-        """
-        before = stack_to_json(self._state)
-        for section_id, seq in step.sections.items():
-            section = self._state.by_id(section_id)
-            row = self._histories.row(section_id, seq)
-            if section is None or row is None:
-                logger.warning(
-                    "Undo: line %s of %s is not in its history; the section stays as it is",
-                    seq,
-                    section_id,
-                )
-                continue
-            set_head(section, self._current_row(row))
-        set_stack_fields(self._state, step.stack_before)
-        if step.notes_before is not None:
-            self._state.notes = step.notes_before.put_back(self._state.notes)
-        back = self.record(before, self._actor(), also=step)
-        return back.model_copy(update={"step": step.step, "by": step.by, "at": step.at})
-
-    def _current_row(self, row: Row) -> JsonObject:
-        """Return a line's section row at the current state format."""
-        return upgraded_row(row.format_version, row.section)
 
     def record(
         self,

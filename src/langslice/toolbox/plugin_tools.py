@@ -36,7 +36,6 @@ from langslice.core.plugins import ToolResult, ToolSpec
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.job import plugins as core
 from langslice.job.job import Job
-from langslice.job.settings.tool_table import ENGINES
 from langslice.library.caller import Caller
 from langslice.library.context import ToolContext
 from langslice.library.picture import handed_over
@@ -167,8 +166,6 @@ def plugin_records(facts: DescriptionFacts) -> list[dict[str, Any]]:
     """The provenance record of every plugin the run of *facts* holds."""
     out: list[dict[str, Any]] = []
     for plugin in facts.plugins:
-        if plugin.ref in ENGINES:
-            continue
         tools = []
         for tool in plugin.tools:
             declared = declaration(tool.name, facts)

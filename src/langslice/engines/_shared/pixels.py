@@ -14,9 +14,6 @@ import numpy as np
 from langslice.core.maps.section_maps import point_rows
 from langslice.plugin_api import FitFrame
 
-OUTLINE_COLOUR = (230, 30, 160)
-OUTLINE_WIDTH_DIVISOR = 600
-
 
 def area_average(image: np.ndarray, factor: float) -> tuple[np.ndarray, tuple[float, float]]:
     """Average an image down by an area factor, never up.
@@ -137,26 +134,3 @@ def sample_pixels(
     if array.ndim == 3:
         return np.stack(read, -1).reshape(*shape, len(read))
     return read[0].reshape(shape)
-
-
-def outlined(image: np.ndarray, mask: np.ndarray) -> np.ndarray:
-    """Return a copy of an RGB image with the outlines of a mask drawn on it.
-
-    Parameters
-    ----------
-    image
-        The image, ``(h, w, 3)`` uint8.
-    mask
-        The region to outline, ``(h, w)``.
-
-    Returns
-    -------
-    numpy.ndarray
-        The image with every outline of the mask drawn in the engines'
-        outline colour, a line of about a six-hundredth of the width.
-    """
-    drawn = image.copy()
-    contours, _ = cv2.findContours(mask.astype(np.uint8), cv2.RETR_LIST, cv2.CHAIN_APPROX_SIMPLE)
-    width = max(1, image.shape[1] // OUTLINE_WIDTH_DIVISOR)
-    cv2.drawContours(drawn, contours, -1, OUTLINE_COLOUR, width)
-    return drawn

@@ -38,10 +38,8 @@ from langslice.core.tool_kinds import GROUPS
 from langslice.job.settings import frozen as freeze
 from langslice.job.settings.tool_table import (
     ANGLES,
-    ENGINES,
     TOOLS,
     ToolDef,
-    engines_on,
     positions_on,
 )
 
@@ -57,22 +55,16 @@ SIGNATURE_FAILURES = (
 )
 
 
-def check_tool(tool: object, *, taken: Sequence[str] = (), engine: str = "") -> str | None:
+def check_tool(tool: object, *, taken: Sequence[str] = ()) -> str | None:
     """One line saying why *tool* is no valid :class:`ToolSpec`, or None.
-    *taken* are the names of the other plugin tools of the same job;
-    *engine* is the in-tree engine being loaded, whose tools are the rows
-    of the tool table that name it."""
+    *taken* are the names of the other plugin tools of the same job."""
     if not isinstance(tool, ToolSpec):
         return f"the factory returned {type(tool).__name__}, not a ToolSpec"
     name = tool.name
     where = f"tool {name!r}"
     if not isinstance(name, str) or not NAME_PATTERN.match(name):
         return f"tool name {name!r} is not an identifier (letters, digits, underscores)"
-    if engine:
-        row = TOOLS.get(name)
-        if row is None or row.engine != engine:
-            return f"{where} is no tool the tool table lists for {engine}"
-    elif name in TOOLS:
+    if name in TOOLS:
         return f"{where} clashes with the native tool of that name"
     if name == SCRIPT_CALLER:
         return f"{where} is the name a script's own writes are recorded under"
@@ -143,9 +135,6 @@ def not_offered(spec: Any) -> list[str]:
 
 def tool_def(tool: ToolSpec) -> ToolDef:
     """The core's definition of a plugin tool (what the per-spec views list)."""
-    row = TOOLS.get(tool.name)
-    if row is not None:
-        return row
     task = tool.task
 
     def when(spec: Any, _task: str | None = task) -> bool:
@@ -240,30 +229,6 @@ def added(spec: object) -> list[LoadedPlugin]:
     return loaded(refs, getattr(spec, "plugin_config", None)) if refs else []
 
 
-def engines(spec: object) -> list[LoadedPlugin]:
-    """Load the in-tree engines a run has a tool of.
-
-    Parameters
-    ----------
-    spec
-        The job's settings; None: every engine.
-
-    Returns
-    -------
-    list of LoadedPlugin
-        The engines, in table order, each loaded with the options the
-        job's ``plugin_config`` gives it.
-    """
-    refs = list(ENGINES) if spec is None else engines_on(spec)
-    return loaded(refs, getattr(spec, "plugin_config", None)) if refs else []
-
-
-def of_spec(spec: Any) -> list[LoadedPlugin]:
-    """The in-tree engines a run of *spec* has a tool of, then its plugins."""
-    settings = cast("object", spec)
-    return [*engines(settings), *added(settings)]
-
-
 def tool_defs(spec: Any) -> dict[str, ToolDef]:
     """The :class:`ToolDef` of every tool the ``plugins`` of *spec* add."""
     return {
@@ -272,8 +237,8 @@ def tool_defs(spec: Any) -> dict[str, ToolDef]:
 
 
 def tool_specs(spec: Any) -> dict[str, tuple[LoadedPlugin, ToolSpec]]:
-    """Every engine and plugin tool of *spec*, with what it came from."""
-    sources = engines(spec) if spec is None else of_spec(spec)
+    """Every plugin tool of *spec*, with what it came from."""
+    sources = added(cast("object", spec)) if spec is not None else []
     return {tool.name: (plugin, tool) for plugin in sources for tool in plugin.tools}
 
 
@@ -334,9 +299,8 @@ def build(
             f"plugin {ref}: the factory returns a list of ToolSpec; got {type(made).__name__}"
         )
     taken: list[str] = []
-    engine = ref if ref in ENGINES else ""
     for tool in made:
-        reason = check_tool(cast("object", tool), taken=taken, engine=engine)
+        reason = check_tool(cast("object", tool), taken=taken)
         if reason is not None:
             raise PluginError(f"plugin {ref}: {reason}")
         taken.append(tool.name)

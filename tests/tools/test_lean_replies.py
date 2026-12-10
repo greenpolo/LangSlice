@@ -137,21 +137,10 @@ def test_a_fit_without_pictures_says_only_what_it_wrote() -> None:
             }
         ],
     }
-    lean = lean_reply(body, tool="elastix_affine", names={"a__s05.png": "s05"})
+    lean = lean_reply(body, tool="landmark_triangulation", names={"a__s05.png": "s05"})
     assert lean["results"] == [{"status": "ok", "id": "s05", "position_mm": 5.62}]
     assert lean["settings"] == {"atlas_image_resolved": "template"}
     assert lean["seen"].startswith("written, not yet looked at")
-
-
-def test_mcp_door_leaves_the_file_tools_to_its_host() -> None:
-    from langslice.job.settings.spec import JobSpec
-    from langslice.toolbox.catalog import enabled
-
-    spec = JobSpec(image_folder=".", atlas="allen_mouse_25um")
-    assert "read_file" in enabled(spec)
-    assert not {"read_file", "list_files", "search_files"} & set(
-        enabled(spec, host_reads_files=True)
-    )
 
 
 def test_status_names_transform_and_warp_by_kind() -> None:

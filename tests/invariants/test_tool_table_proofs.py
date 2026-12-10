@@ -45,15 +45,12 @@ def subsets(names: tuple[str, ...], least: int = 0) -> Iterator[list[str]]:
 
 
 def every_job() -> Iterator[JobSpec]:
-    """Every choice of tasks, with each tool switched off alone and each
-    tool that starts off switched on alone; a choice the settings refuse is
-    no job."""
+    """Every choice of tasks, with each tool switched off alone; a choice the
+    settings refuse is no job."""
     assert plugin_api.ToolsOn is not None
     can_be_off = [name for name, tool in TOOLS.items() if not tool.essential]
-    starts_off = [name for name, tool in TOOLS.items() if tool.default_off]
     for tasks in subsets(TASKS, least=1):
         switches = [{}, *({"disabled": [name]} for name in can_be_off)]
-        switches += [{"enabled": [name]} for name in starts_off]
         for switch in switches:
             try:
                 yield JobSpec(image_folder=".", atlas="allen_mouse_25um", tasks=tasks, **switch)
@@ -63,8 +60,8 @@ def every_job() -> Iterator[JobSpec]:
 
 def test_every_door_builds_the_tools_the_texts_are_worded_for() -> None:
     """Invariant: the tools a door builds, the tools the texts call on and
-    the tools the job leaves on are one set; a disabled tool and a tool
-    whose tasks are all off are in none; an essential tool is in all."""
+    the tools the job leaves on are one set; a disabled tool is in none; an
+    essential tool is in all."""
     jobs = 0
     for spec in every_job():
         jobs += 1
@@ -74,10 +71,7 @@ def test_every_door_builds_the_tools_the_texts_are_worded_for() -> None:
         assert {name for name, tool in TOOLS.items() if tool.essential} <= built
         for name in set(enabled(spec)) ^ built:
             assert TOOLS[name].scripting
-        for name in built:
-            served = set(TOOLS[name].tasks) - {"angles"}
-            assert not served or served & {task for task in TASKS if spec.has(task)}, name
-    assert jobs > 100
+    assert jobs > 40
 
 
 def test_no_tool_text_names_a_tool_its_job_lacks() -> None:

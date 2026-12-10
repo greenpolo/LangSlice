@@ -28,9 +28,9 @@ from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.job.settings import frozen as freeze
-from langslice.job.settings.spec import MAX_PARALLEL_TRANSFORMS, JobSpec
+from langslice.job.settings.spec import JobSpec
 from langslice.job.settings.tools_on import ToolsOn
-from langslice.tools.descriptions.looking import cell_fit_words
+from langslice.tools.descriptions.looking import CELL_FIT_WORDS
 
 Channels = list[str] | dict[str, list[str]]
 
@@ -57,10 +57,10 @@ STARTING_ANGLES = (
 
 def mixed_angles(on: ToolsOn) -> str:
     """The fact on a stack whose sections' cutting angles differ."""
-    one_angle = on.say("position_sections", " position_sections sets one angle for every section.")
     return (
         "- Cutting angles: these differ between sections, as supplied; each "
-        f"status row carries its own cutting_angles_deg.{one_angle}"
+        "status row carries its own cutting_angles_deg. Writing angles sets one angle for "
+        "every section."
     )
 
 
@@ -88,7 +88,6 @@ CANVAS = (
     "- Sections are drawn at their physical size from their pixel size (scale "
     "1.0); a reply says so when a section has none."
 )
-TRANSFORM_CAP = "- Each transform tool call takes at most {cap} {sections}."
 HEMISPHERE_CUE = "- What marks a hemisphere, from the user: {cue}"
 USER_FACT = "- {fact}"
 
@@ -133,7 +132,7 @@ def cell_facts(channels: Sequence[CellChannel], on: ToolsOn) -> list[str]:
         " Nothing is drawn from them until you make an image: make_image with cells "
         "({channel: weight}) and cell_kernel_um draws their density as a section image "
         "you name, for a section with a cell table and no useful stain, or a marker used "
-        f"as an anatomical landmark.{cell_fit_words(on)}",
+        f"as an anatomical landmark.{CELL_FIT_WORDS}",
     )
     counted = on.say(
         "export_maps",
@@ -259,12 +258,8 @@ def _change_facts(spec: JobSpec) -> list[str]:
 
 def _transform_facts(spec: JobSpec) -> list[str]:
     frozen_everywhere = freeze.everywhere(spec.frozen)
-    mirrors = not spec.off("interactive_transform") and "orientation" not in frozen_everywhere
+    mirrors = "orientation" not in frozen_everywhere
     facts: list[str] = [CANVAS]
-    cap = spec.transform.max_parallel
-    if cap < MAX_PARALLEL_TRANSFORMS:
-        sections = "section" if cap == 1 else "sections"
-        facts.append(TRANSFORM_CAP.format(cap=cap, sections=sections))
     cue = spec.transform.hemisphere_cue.strip()
     if cue and mirrors:
         facts.append(HEMISPHERE_CUE.format(cue=cue))

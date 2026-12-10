@@ -14,32 +14,13 @@ TOOL_LABELS: dict[str, str] = {
     "look": "See sections and the atlas",
     "zoom": "Enlarge part of a picture",
     "make_image": "Make clearer versions of a section (contrast, channel mixes)",
-    "grep_atlas": "Look up brain region names",
-    "grep_atlas_view": "Show chosen regions' outlines in the atlas",
     "status": "Read the progress table",
-    "list_files": "List the job folder's files",
-    "search_files": "Search the job folder for words",
-    "read_file": "Read one of the job folder's text files",
     "review_comments": "Read the comments you left in the LangSlice window",
-    "position_sections": "Place sections along the atlas, and tilt the cutting plane",
-    "interactive_transform": "Move, turn and stretch a section by hand",
     "mark_damage": "Mark brain regions a section has lost",
-    "make_mask": "Leave dirt, bubbles and folds out of the automatic fits",
-    "elastix_affine": "Automatic alignment without bending (Elastix)",
-    "fireants_syn": "Automatic warp (FireANTs SyN)",
     "set_landmarks": "Pin matching points on a section and the atlas",
     "landmark_triangulation": "Warp a section by its pinned points",
-    "note": "Write a line in the run notes",
-    "undo": "Take back the last changes",
-    "redo": "Put back changes taken back",
     "submit": "Finish the run",
     "export_maps": "Write the per-section coordinate maps",
-    "deepslice_place": "DeepSlice places the series (mouse, coronal)",
-    "stalign_lddmm": "Automatic warp (STalign LDDMM)",
-    "stalign_plane_search": "STalign searches the cutting angles",
-    "spomialign": "Alignment and warp by matched points (SPOmiAlign)",
-    "emlddmm_stack": "One 3-D warp of the atlas to the whole series (emlddmm)",
-    "emlddmm_plane": "emlddmm finds the series' positions and cutting angles",
 }
 
 TASK_LABELS: dict[str, str] = {
@@ -55,7 +36,7 @@ TASK_ABOUT: dict[str, str] = {
 }
 
 GROUP_LABELS: dict[str, tuple[str, str | None]] = {
-    "Common": ("Every run: looking, notes and undo", None),
+    "Common": ("Every run: looking and reviewing", None),
     "Positioning": ("Place along the atlas", "position"),
     "Linear": ("Align in the plane", "transform"),
     "Nonlinear": ("Warp to fit", "nonlinear"),

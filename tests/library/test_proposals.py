@@ -9,12 +9,15 @@ answers one row per proposal.
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
 import numpy as np
 import pytest
 
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.library.pictures import NOT_WRITTEN
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 FIRST, SECOND, THIRD = POSITIONS
 TURNED = [1.0, 0.02, 0.01, -0.02, 1.0, 0.03]
@@ -24,9 +27,15 @@ def registered(job: object) -> object:
     return job.status()["rows"]
 
 
+def undo_steps(job: object) -> int:
+    """How many undo steps the job folder holds."""
+    path = Path(job.folder, "history", "undo.json")
+    return len(json.loads(path.read_text(encoding="utf-8"))["undo"]) if path.is_file() else 0
+
+
 def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=[FIRST])["status"] == "ok"
+        fit_affine(job, [FIRST])
         before = registered(job)
         frame = job.section(FIRST).frame()
         bent = job.section(FIRST).deformation_from(
@@ -46,6 +55,7 @@ def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() 
         assert moved.position_mm == 0.23
         assert registered(job) == before
 
+        steps = undo_steps(job)
         result = job.write([bent, turned, moved])
         assert result.ok and [row["status"] for row in result.rows] == ["ok"] * 3
         assert [row["id"] for row in result.rows] == [FIRST, SECOND, THIRD]
@@ -56,17 +66,15 @@ def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() 
         assert job.section(FIRST).deformation is not None
         held = job.section(SECOND).affine
         assert held is not None and held.kind == "script" and held.params == tuple(TURNED)
-
-        assert job.undo()["status"] == "ok"
-        assert registered(job) == before
+        assert undo_steps(job) == steps + 1
 
 
 def test_a_proposal_whose_section_changed_is_that_rows_refusal() -> None:
     with synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
         early = job.section(SECOND).placed_at(0.17)
         other = job.section(THIRD).placed_at(0.23)
-        moved = job.position_sections(sections=[{"id": SECOND, "position_mm": 0.16}], view=False)
-        assert moved["status"] == "ok", moved
+        moved = job.write([job.section(SECOND).placed_at(0.16)])
+        assert moved.written == [SECOND], moved
         result = job.write([early, other])
         stale, landed = result.rows
         assert stale["id"] == SECOND and stale["error"] == RefusalCode.STALE_INPUT
@@ -113,13 +121,12 @@ def test_the_stacks_angles_are_written_for_every_section_or_not_at_all() -> None
         tilted = job.write([], angles=(3.0, -2.0))
         assert tilted.ok and tilted.details["angles"] == [3.0, -2.0]
         assert {section.angles for section in job.sections} == {(3.0, -2.0)}
+        steps = undo_steps(job)
         with job.writing():
             everywhere = [job.section(name).placed_at(mm + 0.01) for name, mm in POSITIONS.items()]
             assert job.write(everywhere, angles=(0.0, 0.0)).ok
             assert job.write([job.section(FIRST).transform_from(params=TURNED)]).ok
-        assert job.undo()["status"] == "ok"
-        assert {section.angles for section in job.sections} == {(3.0, -2.0)}
-        assert job.section(FIRST).affine is None
+        assert undo_steps(job) == steps + 1
 
 
 def test_a_proposal_of_ones_own_refuses_what_it_cannot_hold() -> None:
@@ -127,7 +134,7 @@ def test_a_proposal_of_ones_own_refuses_what_it_cannot_hold() -> None:
         section = job.section(FIRST)
         with pytest.raises(Refused, match="matrix"):
             section.transform_from()
-        assert job.elastix_affine(sections=[FIRST])["status"] == "ok"
+        fit_affine(job, [FIRST])
         frame = job.section(FIRST).frame()
         with pytest.raises(Refused, match="no candidate plane"):
             section.deformation_from(frame.native_xy()).at(position_mm=0.2)

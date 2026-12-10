@@ -67,8 +67,7 @@ _CUBLAS_ENV = ("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
 def run_engine(inputs: EngineInputs, settings: FitSettings) -> EngineResult:
     """Fit one deformation with FireANTs' SyN. Raises when FireANTs is not
-    installed or fails, and for any other engine (Elastix fits affines only:
-    :func:`run_elastix_affine`)."""
+    installed or fails, and for any other engine (Elastix fits affines only)."""
     if settings.engine != "fireants":
         raise ValueError(
             f"No deformable fit with {settings.engine!r}: the deformable engine is SyN (FireANTs)"
@@ -140,12 +139,6 @@ def fit_device() -> str:
     """``cuda`` when torch sees a GPU, else ``cpu``."""
     torch = import_fireants()
     return "cuda" if torch.cuda.is_available() else "cpu"
-
-
-def engine_worker() -> None:
-    """Process-pool initializer for CPU fits: torch on :data:`FIT_THREADS` threads."""
-    torch = import_fireants()
-    torch.set_num_threads(FIT_THREADS)
 
 
 @dataclass

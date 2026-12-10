@@ -67,25 +67,6 @@ def off_tools(spec: Any) -> ToolsOn:
     )
 
 
-def transform_cap_line(layout: JobLayout) -> str:
-    """The job's own lower cap on the transform verbs
-    (``transform.max_parallel``), when its settings set one."""
-    from langslice.job.settings.spec import MAX_PARALLEL_TRANSFORMS
-
-    held = (read_job_file(layout) or {}).get("spec") or {}
-    cap = int((held.get("transform") or {}).get("max_parallel") or MAX_PARALLEL_TRANSFORMS)
-    if cap >= MAX_PARALLEL_TRANSFORMS:
-        return ""
-    fits = off_tools(job_spec(layout)).listed(
-        [
-            ("elastix_affine", "`elastix_affine`"),
-            ("interactive_transform", "`interactive_transform`"),
-        ],
-        last="or",
-    )
-    return f"\nThis job: at most {cap} sections per {fits} call."
-
-
 def card_text(layout: JobLayout) -> str:
     """The card for the job folder *layout* (see the module text)."""
     images = str(layout.image_folder) if layout.image_folder is not None else "the images"
@@ -101,21 +82,11 @@ def card_text(layout: JobLayout) -> str:
         f"{summary(name) if name in VERBS else summary(name, variant)}"
         for name, verb in verbs_for(spec).items()
         if name in run
-    ) + transform_cap_line(layout)
-    served = ", ".join(
-        f"`{name}`" for name in enabled(spec, host_reads_files=True) if name in SERVED
     )
-    example = (
-        "(`job.status()`"
-        + on.say(
-            "position_sections",
-            ',\n`job.position_sections(sections=[{"id": "<file>", "position_mm": 5.2}])`',
-        )
-        + ")"
-    )
-    history = on.say("redo", "undo and redo", "undo")
+    served = ", ".join(f"`{name}`" for name in enabled(spec) if name in SERVED)
+    example = "(`job.status()`)"
     histories = (
-        f"`history/undo.json`: the {history} steps; "
+        "`history/undo.json`: the undo steps; "
         "`sections/<name>/history.jsonl`: every registration a section held."
     )
     exported = on.say(

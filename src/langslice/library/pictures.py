@@ -192,10 +192,9 @@ class Pictures:
         resolution: int | None = None,
         part: int | None = None,
     ) -> list[Picture]:
-        """The positioning picture ``position_sections`` shows (``look`` mode
-        ``positioning``: the sections in order beside the atlas planes at
-        their positions, captioned), as it stands, or as proposed and not
-        written: with *proposals* each section at the position its proposal
+        """The positioning picture (``look`` mode ``positioning``: the
+        sections in order beside the atlas planes at their positions, captioned), as it stands, or
+        as proposed and not written: with *proposals* each section at the position its proposal
         gives (its candidate plane's, ``Proposal.at``, else the one it
         proposes), and with *angles* ``(pitch_deg, yaw_deg)`` the whole stack
         at those cutting angles. A proposed picture has a last caption band

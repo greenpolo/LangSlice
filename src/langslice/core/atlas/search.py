@@ -1,4 +1,4 @@
-"""Text lookup in the atlas region hierarchy, for the agent's `grep_atlas` tool."""
+"""Text lookup in the atlas region hierarchy (``atlas.find`` in a script)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.atlas.tree import ancestry, descendants, path
 from langslice.core.space import Plane
 
-GREP_ATLAS_LIMIT = 40
+FOUND_LIMIT = 40
 
 
 def plane_structure_ids(
@@ -36,7 +36,7 @@ def grep_structures(
     query: str,
     present: set[int] | None = None,
     *,
-    limit: int = GREP_ATLAS_LIMIT,
+    limit: int = FOUND_LIMIT,
 ) -> tuple[list[dict[str, Any]], int]:
     """Rows for the regions matching *query*, and the total match count.
 

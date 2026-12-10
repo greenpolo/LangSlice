@@ -25,8 +25,8 @@ def stalign(
     iterations: int = 2000,
 ) -> Proposals:
     """STalign's LDDMM on each section at its written placement, as
-    deformation proposals not written (the ``stalign_lddmm`` tool's settings;
-    its own EM sorting weights travel with each proposal). One section after
+    deformation proposals not written (its own EM sorting weights travel
+    with each proposal). One section after
     another, in this process; a section that cannot be fitted is in
     ``.failed``."""
     from langslice.engines._stalign.landing import proposals
@@ -35,7 +35,7 @@ def stalign(
     held = sections_of(sections)
     made, failed = proposals(
         held[0].context(),
-        Options.from_config(None).machine,
+        Options().machine,
         [section.id for section in held],
         section_image=section_image,
         extra_images=list(extra_images),

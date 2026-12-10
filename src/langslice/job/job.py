@@ -69,7 +69,7 @@ from langslice.job.host_inputs import (
 )
 from langslice.job.pictures import DiscardedViews, ViewStore
 from langslice.job.settings import frozen as freeze
-from langslice.job.settings.spec import MAX_PARALLEL_TRANSFORMS, JobSpec
+from langslice.job.settings.spec import JobSpec
 from langslice.job.state_file import (
     Checkpoint,
     read_checkpoint,
@@ -223,9 +223,6 @@ class Job:
             self.lock,
             undo_file if undo_file is not None else UndoFile(layout),
             persist=persist,
-            actor=lambda: self.actor,
-            writing=self.writing,
-            checkpoint=self.checkpoints.write,
             lists=undo_lists,
             seen=undo_seen,
         )
@@ -638,12 +635,6 @@ class Job:
             if self.undo.amend(before, self.actor):
                 self.undo.save()
             self.checkpoints.write()
-
-    @property
-    def transform_cap(self) -> int | None:
-        """Below the maximum, the most sections one transform call may take."""
-        cap = self.spec.transform.max_parallel
-        return cap if cap < MAX_PARALLEL_TRANSFORMS else None
 
     def frozen_refusal(
         self,

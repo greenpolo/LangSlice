@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 import langslice
+from langslice.engines import elastix
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
 
 
@@ -24,8 +25,8 @@ def test_a_brain_registers_from_start_to_export(images: Path) -> None:
     ) as job:
         looked = job.look(mode="overlay", sections=list(POSITIONS))
         assert looked["status"] == "ok", looked
-        fitted = job.elastix_affine(sections=list(POSITIONS))
-        assert fitted["status"] == "ok", fitted
+        fitted = job.write(elastix([job.section(name) for name in POSITIONS]))
+        assert fitted.ok and fitted.written, fitted
         submitted = job.submit(summary="Smoke run.", notes=[], interval_breaks=[])
         assert submitted["status"] == "ok", submitted
         folder = Path(job.folder)

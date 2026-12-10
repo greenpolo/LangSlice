@@ -55,7 +55,7 @@ LOOK_TOOL = "look"
 
 @dataclass(frozen=True)
 class Looked:
-    """What :func:`look_pictures` (and ``grep_atlas_view``) showed."""
+    """What :func:`look_pictures` showed."""
 
     pictures: list[Image.Image] = field(default_factory=list)
     entries: list[dict[str, Any]] = field(default_factory=list)
@@ -456,8 +456,7 @@ def _check_masks(job: Job, mode: str, ids: Sequence[str], names: Sequence[str]) 
             masks=held,
             message=f"No drawn section has a mask named "
             f"{', '.join(unknown)}; the masks: "
-            f"{', '.join(held) or 'none'}."
-            + job.spec.tools_on.say("make_mask", " Make one with make_mask."),
+            f"{', '.join(held) or 'none'}.",
         )
 
 
@@ -633,7 +632,7 @@ def show_result(
     draws them), and a section whose picture fails is ``failed``. *resolution*
     is the long edge of each picture, as ``look``'s (None: the job's level).
     *masks* names masks of the sections outlined on a ``section`` or ``overlay``
-    picture (``make_mask``'s picture); *images* the section image drawn
+    picture (a mask an earlier job made); *images* the section image drawn
     (``make_image``'s picture; empty: ``preprocessed``).
     """
     state = job.state

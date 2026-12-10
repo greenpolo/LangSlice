@@ -29,7 +29,7 @@ def _tools_in_brackets(on: ToolsOn, tools: tuple[str, ...]) -> str:
     return f" ({named})" if named else ""
 
 
-def missing_positions(state: Stack, on: ToolsOn) -> Refused | None:
+def missing_positions(state: Stack) -> Refused | None:
     """``None`` when every section's position was supplied or written, else
     the refusal naming the sections still at their initial position."""
     missing = [record.id for record in state.in_order() if record.position_source == INITIAL]
@@ -40,7 +40,7 @@ def missing_positions(state: Stack, on: ToolsOn) -> Refused | None:
         f"{len(missing)} of {len(state.slices)} section(s) are still at their "
         "initial position (the job's start and spacing); every section needs "
         "a position written, damaged ones included: write every section's own position "
-        "first" + on.say("position_sections", " with position_sections") + ".",
+        "first (`section.placed_at`, then `job.write`).",
         missing_ids=missing,
     )
 
@@ -150,7 +150,7 @@ def unsupported_breaks(state: Stack, breaks: list[int]) -> Refused | None:
     )
 
 
-def missing_transforms(state: Stack, on: ToolsOn) -> Refused | None:
+def missing_transforms(state: Stack) -> Refused | None:
     """``None`` when every section carries a transform, else the refusal."""
     missing = [record.id for record in state.in_order() if record.transform is None]
     if not missing:
@@ -159,7 +159,8 @@ def missing_transforms(state: Stack, on: ToolsOn) -> Refused | None:
         RefusalCode.GATE_REFUSED,
         f"{len(missing)} of {len(state.slices)} section(s) carry no "
         "transform; every section needs one, damaged ones included: give every section a "
-        "transform" + _tools_in_brackets(on, ("elastix_affine", "interactive_transform")) + ".",
+        "transform (`langslice.engines.elastix`, `section.adjusted` or `section.transform_from`, "
+        "then `job.write`).",
         missing_ids=missing,
     )
 
@@ -192,7 +193,9 @@ def missing_deformations(
         RefusalCode.GATE_REFUSED,
         f"{len(missing)} of {len(state.slices)} section(s) carry no deformation at their "
         "current placement. The user requires a deformation on every section: give every "
-        "section a deformation" + _tools_in_brackets(on, ("fireants_syn",)) + ".",
+        "section a deformation"
+        + _tools_in_brackets(on, ("landmark_triangulation",))
+        + " (or an engine of `langslice.engines`, then `job.write`).",
         sections=missing,
     )
 
@@ -205,7 +208,7 @@ def submit_errors(
     """Every gate that applies to this run, in order. The deformation gate
     applies only when the host requires one (``NonlinearSpec.require_deformation``)."""
     if spec.has("position"):
-        refusal = missing_positions(state, spec.tools_on) or (
+        refusal = missing_positions(state) or (
             strict_interval_error(state, breaks)
             if spec.position.strict_interval
             else unsupported_breaks(state, breaks)
@@ -213,7 +216,7 @@ def submit_errors(
         if refusal is not None:
             return refusal
     if spec.has("transform"):
-        refusal = missing_transforms(state, spec.tools_on)
+        refusal = missing_transforms(state)
         if refusal is not None:
             return refusal
     if spec.has("nonlinear") and spec.nonlinear.require_deformation:

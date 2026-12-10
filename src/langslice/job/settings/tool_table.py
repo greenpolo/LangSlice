@@ -15,16 +15,8 @@ The valid names are derived from this table (:func:`valid_names`).
 it when it is made. The text a tool appears in is built for the job's tools
 (:class:`langslice.job.settings.tools_on.ToolsOn`).
 
-The in-tree engines' tools (DeepSlice, STalign, SPOmiAlign,
-emlddmm) are rows of this table like every other, and the one place their
-declaration is written: ``engine`` names the engine that holds the tool's
-handler, ``tasks`` the tasks it serves (from which ``when`` is made),
-``limits`` its per-call caps, ``atlases`` and ``planes`` the jobs it is
-offered on. The engine builds its :class:`~langslice.core.plugins.ToolSpec`
-from the row (:func:`langslice.engines._shared.declared.engine_tool`), so the table
-is available without importing any engine. A tool with
-``default_off`` is off unless the job's ``enabled`` list
-(:attr:`langslice.job.settings.spec.JobSpec.enabled`) names it.
+The registration engines are no tools: a script calls them
+(``langslice.engines``) and writes what they propose.
 
 A job that loads tools of the user's own (``JobSpec.plugins``,
 :mod:`langslice.job.plugins`) has them beside these: :func:`tools_for`
@@ -35,18 +27,17 @@ the one :data:`TOOLS` gives.
 
 from __future__ import annotations
 
-import fnmatch
-from collections.abc import Callable, Collection, Mapping, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection, Mapping
+from dataclasses import dataclass
 from functools import partial
-from typing import Any, Protocol, cast
+from typing import Any, Protocol
 
 from langslice.core.tool_kinds import GROUPS as GROUPS
 from langslice.core.tool_kinds import Group, Kind
 
 
 def positions_on(spec: Any) -> bool:
-    """Whether a run has ``position_sections``: the Positioning task, or the
+    """Whether a run may write positions or cutting angles: the Positioning task, or the
     stack's cutting angles left to the agent (``transform.angles``)."""
     return bool(spec.has("position") or (spec.has("transform") and spec.transform.angles))
 
@@ -74,43 +65,6 @@ def _task_on(*tasks: str) -> Callable[[_Tasks], bool]:
     return partial(_has_any, tasks)
 
 
-def _tasks_on(tasks: tuple[str, ...]) -> Callable[[Any], bool]:
-    """Return the switch of a tool that serves *tasks* (none: every job;
-    :data:`ANGLES`: the jobs that have ``position_sections``)."""
-    if not tasks:
-        return _always
-    if tasks == (ANGLES,):
-        return positions_on
-    return _task_on(*tasks)
-
-
-def _engine_tool(
-    name: str,
-    kind: Kind,
-    group: Group,
-    tasks: tuple[str, ...],
-    engine: str,
-    **fields: Any,
-) -> ToolDef:
-    """Return the row of an engine's tool: its ``when`` is made from *tasks*."""
-    return ToolDef(name, kind, group, when=_tasks_on(tasks), tasks=tasks, engine=engine, **fields)
-
-
-def _str_names(value: object) -> frozenset[str]:
-    """Return the strings of a list, tuple or set setting, else none."""
-    if not isinstance(value, (list, tuple, set, frozenset)):
-        return frozenset()
-    items = cast("Collection[object]", value)
-    return frozenset(item for item in items if isinstance(item, str))
-
-
-class _AtlasAndPlane(Protocol):
-    """A job's settings, as far as an atlas and plane fit reads them."""
-
-    atlas: str
-    plane: str
-
-
 @dataclass(frozen=True)
 class ToolDef:
     """One tool, as far as a spec can switch it (see the module text)."""
@@ -121,60 +75,14 @@ class ToolDef:
     when: Callable[[Any], bool] = _always
     long: bool = False
     scripting: bool = False
-    host_tool: bool = False
     essential: bool = False
     needs: tuple[tuple[str, ...], ...] = ()
     writes: tuple[str, ...] = ()
-    engine: str = ""
-    default_off: bool = False
-    atlases: tuple[str, ...] = ()
-    planes: tuple[str, ...] = ()
-    tasks: tuple[str, ...] = ()
-    limits: Mapping[str, int] = field(default_factory=dict[str, int])
-
-    def fits(self, spec: _AtlasAndPlane) -> bool:
-        """Tell whether the tool is offered on a job's atlas and plane.
-
-        Parameters
-        ----------
-        spec
-            The job's settings.
-
-        Returns
-        -------
-        bool
-            True when ``atlases`` and ``planes`` each hold the job's, or
-            are empty.
-        """
-        atlas, plane = str(spec.atlas), str(spec.plane)
-        on_atlas = not self.atlases or any(
-            fnmatch.fnmatchcase(atlas, pattern) for pattern in self.atlases
-        )
-        return on_atlas and (not self.planes or plane in self.planes)
 
     def is_on(self, spec: Any) -> bool:
         """Whether a run of *spec* has this tool: its ``when`` and not
         switched off (disabled, or with all it writes frozen)."""
         return bool(self.when(spec)) and not is_off(spec.switched_off, self.name)
-
-
-TASK_WRITERS: dict[str, tuple[str, ...]] = {
-    "position": ("position_sections",),
-    "transform": ("interactive_transform", "elastix_affine", "spomialign"),
-    "nonlinear": (
-        "fireants_syn",
-        "landmark_triangulation",
-        "stalign_lddmm",
-        "spomialign",
-        "emlddmm_stack",
-    ),
-}
-
-_ENGINES = "langslice.engines."
-DEEPSLICE = _ENGINES + "_deepslice.plugin:tools"
-STALIGN = _ENGINES + "_stalign.plugin:tools"
-SPOMIALIGN = _ENGINES + "_spomialign.plugin:tools"
-EMLDDMM = _ENGINES + "_emlddmm.plugin:tools"
 
 
 TOOLS: dict[str, ToolDef] = {
@@ -183,50 +91,9 @@ TOOLS: dict[str, ToolDef] = {
         ToolDef("look", "read", "Common", essential=True),
         ToolDef("zoom", "read", "Common"),
         ToolDef("make_image", "write", "Common", long=True),
-        ToolDef("grep_atlas", "read", "Common"),
-        ToolDef("grep_atlas_view", "read", "Common"),
         ToolDef("status", "read", "Common", essential=True),
-        ToolDef("list_files", "read", "Common", host_tool=True),
-        ToolDef("search_files", "read", "Common", host_tool=True),
-        ToolDef("read_file", "read", "Common", host_tool=True),
         ToolDef("review_comments", "read", "Common"),
-        ToolDef(
-            "position_sections",
-            "write",
-            "Positioning",
-            when=positions_on,
-            writes=("position", "angles"),
-        ),
-        ToolDef(
-            "interactive_transform",
-            "write",
-            "Linear",
-            when=_task_on("transform"),
-            writes=("orientation", "affine"),
-        ),
         ToolDef("mark_damage", "write", "Common", writes=("damage",)),
-        ToolDef(
-            "make_mask",
-            "write",
-            "Common",
-            when=_task_on("transform", "nonlinear"),
-        ),
-        ToolDef(
-            "elastix_affine",
-            "write",
-            "Linear",
-            long=True,
-            when=_task_on("transform"),
-            writes=("affine",),
-        ),
-        ToolDef(
-            "fireants_syn",
-            "write",
-            "Nonlinear",
-            long=True,
-            when=_task_on("nonlinear"),
-            writes=("deformation",),
-        ),
         ToolDef(
             "set_landmarks",
             "write",
@@ -243,130 +110,10 @@ TOOLS: dict[str, ToolDef] = {
             needs=(("set_landmarks",),),
             writes=("deformation",),
         ),
-        ToolDef("note", "write", "Common"),
-        ToolDef("undo", "write", "Common", essential=True),
-        ToolDef("redo", "write", "Common"),
         ToolDef("submit", "write", "Common", essential=True),
         ToolDef("export_maps", "read", "Common", scripting=True, long=True),
-        _engine_tool(
-            "deepslice_place",
-            "write",
-            "Positioning",
-            (ANGLES,),
-            DEEPSLICE,
-            writes=("position", "angles", "affine"),
-            default_off=True,
-            atlases=("allen_mouse_*um", "ccfv3augmented_mouse_25um"),
-            planes=("coronal",),
-            long=True,
-        ),
-        _engine_tool(
-            "stalign_lddmm",
-            "write",
-            "Nonlinear",
-            ("nonlinear",),
-            STALIGN,
-            long=True,
-            writes=("affine", "deformation"),
-            limits={"sections": 20},
-        ),
-        _engine_tool(
-            "stalign_plane_search",
-            "read",
-            "Positioning",
-            (ANGLES,),
-            STALIGN,
-            limits={"sections": 8},
-            long=True,
-        ),
-        _engine_tool(
-            "spomialign",
-            "write",
-            "Nonlinear",
-            ("transform", "nonlinear"),
-            SPOMIALIGN,
-            long=True,
-            writes=("affine", "deformation"),
-            limits={"sections": 20},
-        ),
-        _engine_tool(
-            "emlddmm_stack",
-            "write",
-            "Nonlinear",
-            ("nonlinear",),
-            EMLDDMM,
-            long=True,
-            writes=("affine", "deformation"),
-            limits={"pictures": 4},
-        ),
-        _engine_tool(
-            "emlddmm_plane",
-            "read",
-            "Positioning",
-            (ANGLES,),
-            EMLDDMM,
-            limits={"pictures": 4},
-            long=True,
-        ),
     )
 }
-
-ENGINES: tuple[str, ...] = tuple(
-    dict.fromkeys(tool.engine for tool in TOOLS.values() if tool.engine)
-)
-
-
-def default_off_names() -> list[str]:
-    """List the tools that are off unless a job's ``enabled`` names them.
-
-    Returns
-    -------
-    list of str
-        Their names, in table order.
-    """
-    return [tool.name for tool in TOOLS.values() if tool.default_off]
-
-
-def engines_on(spec: object) -> list[str]:
-    """List the engines a run has a tool of.
-
-    Parameters
-    ----------
-    spec
-        The job's settings.
-
-    Returns
-    -------
-    list of str
-        The engines' references, in table order.
-    """
-    on = [tool.engine for tool in TOOLS.values() if tool.engine and tool.is_on(spec)]
-    return list(dict.fromkeys(on))
-
-
-def check_enabled(names: Sequence[object]) -> str | None:
-    """Say why a list is no ``enabled`` list.
-
-    Parameters
-    ----------
-    names
-        The list a job gives as ``enabled``.
-
-    Returns
-    -------
-    str or None
-        One line naming the first name that is no tool that starts off;
-        None when every name is one.
-    """
-    known = default_off_names()
-    for name in names:
-        if name not in known:
-            return (
-                f"enabled: {name!r} is not a tool that starts off; the "
-                f"tools that do: {', '.join(known)}. Every other tool "
-                "is on unless disabled names it"
-            )
-    return None
 
 
 def tools_for(spec: Any = None) -> Mapping[str, ToolDef]:
@@ -405,25 +152,14 @@ def catalog(spec: Any = None) -> list[dict[str, Any]]:
 
 def off_names(spec: Any) -> list[str]:
     """Every name that is off for *spec*: its ``disabled`` list, then the tools
-    that start off and its ``enabled`` list does not name and the tools the
-    job's atlas or plane does not fit (:meth:`ToolDef.fits`;
-    :func:`langslice.job.plugins.not_offered` for a tool the job's ``plugins``
-    add), so no text names them, then the tools the run has that can change
+    the job's ``plugins`` add that its atlas or plane does not fit
+    (:func:`langslice.job.plugins.not_offered`), so no text names them, then
+    the tools the run has that can change
     nothing because everything they write (:attr:`ToolDef.writes`) is frozen
     on every section
     (:attr:`~langslice.job.settings.spec.JobSpec.frozen_everywhere`).
     A tool a task switched off is not listed: it is not in the run at all."""
     names = list(spec.disabled)
-    enabled = _str_names(getattr(cast("object", spec), "enabled", ()))
-    names.extend(
-        tool.name
-        for tool in TOOLS.values()
-        if tool.when(spec)
-        and not (
-            tool.fits(cast("_AtlasAndPlane", spec))
-            and (tool.name in enabled or not tool.default_off)
-        )
-    )
     if getattr(spec, "plugins", None):
         from langslice.job import plugins
 
@@ -468,23 +204,14 @@ def check_names(names: list[Any], spec: Any = None) -> str | None:
 
 def refusal(spec: Any) -> str | None:
     """One line saying why *spec*'s disabled list cannot work, or None when
-    it can. The checks, in order: the names; every
-    task that is on keeps a tool that writes its answer; a tool that is on
-    keeps what it needs."""
+    it can. The checks, in order: the names; a tool that is on keeps what it
+    needs."""
     disabled = spec.disabled
     if not disabled:
         return None
     reason = check_names(disabled, spec)
     if reason is not None:
         return reason
-    for task in spec.active_tasks:
-        writers = TASK_WRITERS.get(task, ())
-        if writers and not any(TOOLS[name].is_on(spec) for name in writers):
-            return (
-                f"disabled: the {task} task is on and every tool that writes its answer "
-                f"({', '.join(writers)}) is off here; keep one of them on or leave the "
-                "task out"
-            )
     for tool in tools_for(spec).values():
         if not tool.is_on(spec):
             continue

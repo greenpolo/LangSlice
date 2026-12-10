@@ -33,4 +33,4 @@ def test_angles_with_the_positions_of_some_sections_are_refused() -> None:
             {"pitch_deg": -4.0, "yaw_deg": 0.0},
         )
     assert "all 3 sections" in str(refused.value)
-    assert "grep_atlas_view" in str(refused.value)
+    assert "writes nothing" in str(refused.value)

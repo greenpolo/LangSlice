@@ -8,7 +8,7 @@ import pytest
 
 from langslice.core.geometry.frames import Frame
 from langslice.core.refusal import RefusalCode, Refused
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 SECTION = "s0.png"
 SECTION_FRAMES = ("file", "working", "oriented", "fit")
@@ -42,7 +42,7 @@ def test_section_frames_round_trip_and_agree_with_a_rasters_own_matrices() -> No
 
 def test_points_go_to_the_atlas_and_back_through_the_registration() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        fit_affine(job, [SECTION])
         section = job.section(SECTION)
         width, height = section.fit_size
         fit = _fit_points(width, height)
@@ -63,7 +63,7 @@ def test_points_go_to_the_atlas_and_back_through_the_registration() -> None:
 
 def test_a_proposal_carries_the_points_at_its_own_plane() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        fit_affine(job, [SECTION])
         section = job.section(SECTION)
         frame = section.frame()
         width, height = section.fit_size
@@ -96,7 +96,7 @@ def test_an_unknown_frame_or_a_wrong_point_shape_is_refused() -> None:
 
 def test_a_deformed_section_maps_through_its_deformation_both_ways() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        assert job.elastix_affine(sections=[SECTION])["status"] == "ok"
+        fit_affine(job, [SECTION])
         section = job.section(SECTION)
         frame = section.frame()
         bent = frame.native_xy().copy()

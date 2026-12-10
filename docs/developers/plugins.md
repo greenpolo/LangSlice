@@ -1,8 +1,8 @@
 # Tool plugins
 
-LangSlice's own engines (DeepSlice, STalign, SPOmiAlign, emlddmm)
-are tools of every job, not plugins a job names
-([in-tree engines](#in-tree-engines)); they are written against the API on
+LangSlice's own engines (Elastix, FireANTs, DeepSlice, STalign, SPOmiAlign,
+emlddmm) are no tools: a script calls them as `langslice.engines.*`
+([in-tree engines](#in-tree-engines)). They are written against the API on
 this page. The page is for a tool of your own.
 
 A tool plugin adds tools to a job's toolbox when the job is made. An added tool
@@ -13,10 +13,10 @@ same operations. LangSlice supplies the seam; the code of the tool lives in the
 plugin.
 
 A plugin has two parts. The **adapter** is a small Python module that runs in
-LangSlice's process and imports `langslice.plugin_api` (the in-tree engines also use `langslice.engines._shared.declared`). The **engine** is
+LangSlice's process and imports `langslice.plugin_api`. The **engine** is
 the method itself, imported into LangSlice's process when a tool runs: a
 package from LangSlice's dependencies, or code vendored beside its
-adapter or in `langslice._vendor`, as the five in-tree engines are (below). An
+adapter or in `langslice._vendor`, as the in-tree engines are (below). An
 engine whose dependencies cannot install beside LangSlice's can instead run in
 its own environment as a subprocess that exchanges files or JSON with the
 adapter and never imports LangSlice.
@@ -70,11 +70,11 @@ another version is refused.
 | `handler` | `handler(ctx, **arguments)`, returns a `ToolResult` |
 | `kind` | `read` or `write` |
 | `group` | `Common`, `Positioning`, `Linear` or `Nonlinear`: where a host lists it |
-| `task` | `position`, `transform`, `nonlinear` or `None`: the tool exists only while that task is on; `angles`: while the agent may write the cutting angles, as `position_sections` does (the position task on, or the transform task leaving the angles to the agent) |
+| `task` | `position`, `transform`, `nonlinear` or `None`: the tool exists only while that task is on; `angles`: while the agent may write the cutting angles (the position task on, or the transform task leaving the angles to the agent) |
 | `writes` | The section properties it may write (`position`, `angles`, `orientation`, `affine`, `deformation`, `damage`). A write outside this set is refused; a tool that writes only properties frozen on every section is not offered |
 | `long` | Computes outside the job's write lock and applies under it (see [long tools](#long-tools-and-stale_input)). A write tool not declared `long` runs whole under the write lock, so the agent's other calls in the process wait for it; a read tool runs beside the other reads |
 | `limits` | The most one call takes: `{"sections": 4}` refuses a longer `sections` argument (`BAD_ARGUMENT`); `{"pictures": 2}` sends at most two pictures |
-| `needs` | What the tool needs while it is on: groups of tool names, one of each on (`(("fireants_syn",),)`), as for native tools |
+| `needs` | What the tool needs while it is on: groups of tool names, one of each on (`(("zoom",),)`), as for native tools |
 | `version` | The plugin's own version, kept in the provenance |
 | `meta` | JSON values kept with the tool in the provenance |
 | `atlases` | Shell-style patterns for the job's atlas name (`("allen_mouse_*um", "ccfv3augmented_mouse_25um")`); the tool is offered on a job whose atlas matches one. Empty: every atlas |
@@ -92,8 +92,8 @@ that names it in the other tools' descriptions (built from the job's
 the two fields.
 
 A plugin's `description` is also called by the tools the job's tasks leave out:
-`on.has("elastix_affine")` is true only where the Linear task is on and
-`elastix_affine` is not disabled or frozen away. The native tools' texts are
+`on.has("landmark_triangulation")` is true only where the Nonlinear task is
+on and `landmark_triangulation` is not disabled or frozen away. The native tools' texts are
 built the same way.
 
 The checks run when the factory is called: a name that clashes (with a native
@@ -111,8 +111,7 @@ values; the tool's reply is `{"status": "ok", **reply}` (a handler may set
 (`ctx.section(id).overlay()`, `proposal.picture()`, `ctx.pictures`), or PIL images
 or arrays of the handler's own, with their captions burned in
 (`ctx.pictures.caption(picture, text)`); they are sent with the reply and saved in the job
-folder, numbered, like every picture a tool shows, so `zoom` and `read_file`
-reach them. A `Picture` keeps what it shows with its image (the section, its frame
+folder, numbered, like every picture a tool shows, so `zoom` reaches them. A `Picture` keeps what it shows with its image (the section, its frame
 and layers), through a caption too,
 and `ctx.pictures.caption(image, text, sections=[id])` names the sections a picture of
 the handler's own shows: the saved picture then records the registration each
@@ -171,8 +170,8 @@ refused (`TOOL_OFF`).
 **Proposing.** `ctx.section(id).transform_from(matrix)` takes the 2x3 map from
 the fit grid's pixels to native atlas pixels that registration engines return
 and gives a `Proposal`: the transform as an Elastix fit would store it
-(`proposal.transform`, as `section.affine` gives a section's: its `params`, and its `knobs`, what
-`interactive_transform` takes about the section's pivot), refining the
+(`proposal.transform`, as `section.affine` gives a section's: its `params`, and its `knobs`, the
+shift, turn, scale and shear about the section's pivot), refining the
 section's current placement. `ctx.section(id).transform_from(params=params)`
 does the same for six normalized numbers `[a, b, tx, c, d, ty]`. Both take
 `images=`, the section images the method read, stored with the transform
@@ -210,7 +209,7 @@ run the native engines with settings and a section mask of the caller's own,
 by the tools' names and with their defaults, and return proposals, not written
 ([the native engines](library.md#the-native-engines-with-settings-of-your-own)).
 
-`ctx.section(id).deformation_from(native_xy, note="", meta=None, weights=None, provenance=None, start="linear", settings=None, engine_settings=None, engine_version="", digest=None)` (`weights`: the float `(H, W)` sorting the engine estimated, kept with the record for `make_mask(source="fit")`; `provenance`: the fit's `inputs` and `estimated` blocks; `settings`: the call's settings by the tool's names, the step's `settings` that `status` and the registration list show; `engine_settings` and `engine_version`: what the engine ran at, in its own units, kept as the record's `engine.native_parameters` and `engine.version`, as a FireANTs record keeps its own) takes a
+`ctx.section(id).deformation_from(native_xy, note="", meta=None, weights=None, provenance=None, start="linear", settings=None, engine_settings=None, engine_version="", digest=None)` (`weights`: the float `(H, W)` sorting the engine estimated, kept with the record; `provenance`: the fit's `inputs` and `estimated` blocks; `settings`: the call's settings, the step's `settings` that `status` and the registration list show; `engine_settings` and `engine_version`: what the engine ran at, in its own units, kept as the record's `engine.native_parameters` and `engine.version`, as a FireANTs record keeps its own) takes a
 deformable method's result: `native_xy` is a float array `(H, W, 2)`, `H` by
 `W` the fit grid's `image`, giving for each fit-grid pixel centre `(x, y)` the
 native atlas pixel `(x, y)` it corresponds to. It is the whole map, linear
@@ -268,8 +267,7 @@ that section's row `PRECONDITION`, as a native fit refuses it; a
 map of another shape, not float or not finite is `BAD_ARGUMENT`. Maps are
 converted before the job's write lock is taken.
 
-Everything a write tool's call writes is one undo step: `undo` reverts it
-whole, the checkpoint and `registration.json` follow, a property the job froze
+Everything a write tool's call writes is one undo step: the checkpoint and `registration.json` follow, a property the job froze
 is refused for that section, and a write that changes a section's placement
 clears its deformation as it does for a native tool. `with ctx.writes.writing():`
 holds the job's write lock around several writes.
@@ -279,7 +277,7 @@ draws, as it stands or with a proposal not written yet (its position or
 candidate plane, its transform, or its deformation on the current placement);
 `proposal.picture()` is the same picture.
 `ctx.pictures.positioning_picture(ids, proposals=(), angles=None, resolution=None, part=None)` is
-the positioning picture `position_sections` shows (`look` mode `positioning`:
+the positioning picture (`look` mode `positioning`:
 the sections in position order under their atlas planes, captioned) as a list of
 PIL images, one per part of a long stack (`part=` picks one, 0-based; the
 caption says which part). With `proposals` (each section at the position its
@@ -353,7 +351,7 @@ with ctx.writes.writing():                                    # one undo step
 Positions and angles go first: `transform_from` builds its record on the placement
 the section holds when it is called, and takes its digest then. `write` takes one
 stack-wide angle pair (`angles`). A frozen affine is that row's `FROZEN`, a transform
-write clears the deformation, and `undo` takes the whole block back.
+write clears the deformation, and the whole block is one step.
 
 ### Long tools and `STALE_INPUT`
 
@@ -368,7 +366,7 @@ it; the others are written. A tool that writes a transform and then a
 deformation on it makes the second proposal after the first write, so it
 takes the section as the tool's own write left it. A long call's writes are one undo step too, unless
 another write landed on the job between two of them: then they stay separate
-steps, so `undo` never takes back a write that was not the call's.
+steps, so no step holds a write that was not the call's.
 
 ### Background work
 
@@ -393,92 +391,62 @@ already has some. The work's own landing is not refused.
 
 ## In-tree engines
 
-The five engines in `langslice.engines` are tools of every job, on every
-door (`langslice job FOLDER init`, `langslice linear run`, the MCP server's
-`start_job`, the library); no job names them in `plugins`.
-Each tool is a row of the tool table (`job/settings/tool_table.py`,
-`ToolDef.engine`, with the atlases and planes it is offered on), listed
-after the other tools, switched off by the job's
-[`disabled`](../reference/settings.md#disabled) like any tool, and declared
-once, by that row (kind, group, task, writes, long, limits, needs, atlases,
-planes); the engine's adapter (`langslice/engines/<engine>/plugin.py`) builds
-its `ToolSpec` from the row (`langslice.engines._shared.declared.engine_tool`) and
-binds the stub and the handler, and is imported only for a run that has one
-of its tools. The engines are first-party code in `langslice.engines`, a layer
-above `langslice.library`. `stalign_lddmm`, `stalign_plane_search`,
-`spomialign`, `emlddmm_stack` and `emlddmm_plane` are on;
-`deepslice_place` starts off
-and is switched on by the job's
-[`enabled`](../reference/settings.md#enabled) (`--enabled deepslice_place`). An engine's options are its entry of `plugin_config`, by
-its reference (`{"langslice.engines._stalign.plugin:tools": {"device":
-"cpu"}}`; `--plugin-config REF=JSON` on `linear run`). A job made when the
-engines were named in `plugins` opens with the same tools: the references
-are dropped and a tool that starts off is switched on. Their provenance is
-LangSlice's version; `job.json`'s `plugins` records only the job's own
-plugins.
+The engines in `langslice.engines` are no tools and no plugins: a script calls
+them and writes what they return with `job.write`. Each is a function of
+sections that returns `Proposals`, not written, one per section, and the
+sections it could not fit under `.failed`:
 
-DeepSlice is `langslice.engines._deepslice.plugin:tools`, one tool,
-`deepslice_place` (Positioning, with `position_sections`; offered on the
-Allen mouse atlases and `ccfv3augmented_mouse_25um`, coronal jobs only): DeepSlice places each
-section as the agent oriented it, votes the stack's cutting angles and, with
-an `order`, spaces the sections; `write` names the parts written as one undo
-step (`positions`, `angles`, and `transform` where the transform task and
-`elastix_affine` are on), an empty `write` proposes. It runs in LangSlice's
-process: DeepSlice 1.2.8's inference (its network, its angle vote and its
-spacing) is vendored in `langslice/engines/_deepslice/` under the MIT licence,
-and runs on CPU TensorFlow (`tensorflow` and `tf-keras`, dependencies of
-LangSlice), imported only when the tool runs. Its weights are fetched once from the EBRAINS bucket
-DeepSlice names, checked by SHA-256, into `~/.cache/langslice/deepslice`
-(`plugin_config` `cache_folder`); a call whose weights cannot be fetched is
-refused `ENGINE_UNAVAILABLE`. Options (`plugin_config`):
-`ensemble` (true), `long_edge` (3072), `cache_folder`; any other is refused
-when the plugin loads. Its README (`src/langslice/engines/_deepslice/README.md`)
-gives the reply, the files of each call and its parity with DeepSlice.
+| Call | Proposes |
+|---|---|
+| `elastix(sections, ...)` | an in-plane transform (Elastix) |
+| `fireants(sections, ...)` | a deformation (FireANTs SyN) |
+| `deepslice(sections, order=(), bad_sections=None)` | a position and the stack's voted cutting angles, with a transform where the affine is free; Allen mouse atlases and `ccfv3augmented_mouse_25um`, coronal jobs only (`PRECONDITION` elsewhere) |
+| `stalign(sections, section_image, extra_images, atlas_image, kernel_um=500, displacement_um=94, sorting=None, iterations=2000)` | a deformation (STalign's LDDMM) |
+| `spomialign(sections, fit="transform", rigid=False, mask, section_image, atlas_image, smoothness_um=150, matches=5000)` | a transform (`fit="transform"`, `rigid=True` for a rotation and a shift alone) or a warp on the section's registration (`fit="warp"`) |
+| `emlddmm(sections, slot_um, section_image, extra_images, atlas_image, mask, kernel_um=500, warp_freedom=10000, iterations=100, sorting=None)` | a deformation per section from one fit over the whole stack |
 
-STalign, SPOmiAlign and emlddmm are `langslice.engines._stalign.plugin:tools`, `langslice.engines._spomialign.plugin:tools` and `langslice.engines._emlddmm.plugin:tools`. All three run in LangSlice's process, their method imported when a tool runs, never when the plugin loads. SPOmiAlign runs on RoMa (`romatch`, a dependency of LangSlice); its one option is `device`. STalign and emlddmm need nothing beyond LangSlice's own dependencies either: both are vendored, STalign (GPL-3.0) as `langslice._vendor.stalign` (its pure-torch engine, without its optional C++ engine) and emlddmm (Apache-2.0) as `langslice._vendor.emlddmm`. Their 3-D fits read the atlas image from BrainGlobe at 50 um (`langslice/engines/_atlas_average.py`, kept in the core's atlas cache). Each engine's README lists its `plugin_config` options. Each takes `section_image`, `atlas_image` (`"nissl"`), and STalign's and emlddmm's fits `extra_images` (further section images, such as an image `make_image` made from cell maps, each one more channel of the target their contrast map matches to the atlas image; 0 where it holds nothing, 1 at its 99th percentile in the tissue; recorded in the reply's `inputs.extra_images`; an extra image with nothing in the tissue is refused), a section `mask` by name where it can use one (STalign refuses one with `BAD_ARGUMENT`, naming the engines that take one), and answers with the `settings`, `inputs` and `estimated` blocks of the native fits
-(the same shapes: `inputs.mask` an object, `inputs.damage.margin_mm` the margin the engine leaves
-around marked damage, no `restrict_to` where the engine takes none). `ctx.pictures.caption` also
-sets the caption its picture's entry in the reply's `pictures` carries.
+They are first-party code, a layer above `langslice.library`, written against
+`langslice.plugin_api` as a plugin is, and run with their defaults on this
+machine (no options file). DeepSlice 1.2.8's inference (its network, its
+angle vote and its spacing) is vendored in `langslice/engines/_deepslice/`
+under the MIT licence and runs on CPU TensorFlow (`tensorflow` and
+`tf-keras`, dependencies of LangSlice), imported only when a call runs; its
+weights are fetched once from the EBRAINS bucket DeepSlice names, checked by
+SHA-256, into `~/.cache/langslice/deepslice`, and a call whose weights cannot
+be fetched is refused `ENGINE_UNAVAILABLE`. SPOmiAlign runs on RoMa
+(`romatch`, a dependency of LangSlice). STalign and emlddmm are vendored,
+STalign (GPL-3.0) as `langslice._vendor.stalign` (its pure-torch engine,
+without its optional C++ engine) and emlddmm (Apache-2.0) as
+`langslice._vendor.emlddmm`. Their 3-D fits read the atlas image from
+BrainGlobe at 50 um (`langslice/engines/_atlas_average.py`, kept in the
+core's atlas cache). Each engine's README under `src/langslice/engines/`
+gives its call, its files and how it was checked.
 
-One vocabulary runs across them and the native fits. `fit` says what is fitted:
-`"transform"`, `"warp"` (on top of the section's registration) or `"both"`
-(`spomialign`: all three, required, and `rigid=True` with `"transform"` for a
-rotation and a shift alone; `stalign_lddmm`: `"warp"` (default) or `"both"`;
-`emlddmm_stack`: all three, default `"both"`). `smoothness_um` is a Gaussian
-sigma on the displacement field wherever it appears (`fireants_syn`'s update
-field, 80; `spomialign`'s matched-pair field, 150); the LDDMM engines' velocity
-kernel is `kernel_um` (`stalign_lddmm`'s and `emlddmm_stack`'s `a`, 500 each).
-`iterations` is one whole number (`stalign_lddmm`: its steps, 2000;
-`emlddmm_stack` and `emlddmm_plane`: the 200 um scale's steps, 100, the 100 and
-50 um scales taking half and a quarter, [100, 50, 25] as published). `sorting`
-is one shape everywhere (`make_mask`'s, `stalign_lddmm`'s and `emlddmm_stack`'s):
-the five starting points `match_sd`, `background_sd`, `artifact_sd`,
-`background_mean`, `artifact_mean`, plus `method` and `artifact` where the
-engine takes them (STalign alone); a key a tool cannot honour is refused by
-name. A transform's knobs come back under `transform` in every reply that
-carries them. Each writes its deformation with its call's `settings`, its own
-numbers (`engine_settings`: SPOmiAlign's matcher, working grid and smoothing in
-its pixels; STalign's target and atlas grids and the settings it chose;
-emlddmm's stack, slots and per-scale configuration) and its version, as a
-FireANTs record holds them; a warp made on the deformation the section holds
-(`spomialign`'s and `stalign_lddmm`'s warp on a held deformation, an
-`emlddmm_stack` section read through its deformation) is written with
-`start="current"`, keeping the section's chain. All three are long tools: an engine computes
-outside the job's write lock, so its minutes never hold up the other commands, and writes
-proposals that carry the digest of the frame they were computed from. Each call's files go in a folder of its own,
-`plugins/<tool>/calls/NNNN_<kind>/`, made when the call starts, so calls running at once
-never share one. A notice words a fit's plausibility flags as the native fits do: each code
-once, a region code with its regions (`flag_words(summary)` of `langslice.plugin_api`,
-on a proposal's `summary`: `FOLDS, REGION_VANISHED (CA1, DG)`).
+`extra_images` of `stalign` and `emlddmm` are further section images, such as
+an image `make_image` made from cell maps, each one more channel of the
+target their contrast map matches to the atlas image (0 where it holds
+nothing, 1 at its 99th percentile in the tissue); an extra image with nothing
+in the tissue is refused. `smoothness_um` is a Gaussian sigma on the
+displacement field wherever it appears (FireANTs' update field, 80;
+SPOmiAlign's matched-pair field, 150); the LDDMM engines' velocity kernel is
+`kernel_um` (STalign's and emlddmm's `a`, 500 each). `iterations` is one
+whole number (STalign: its steps, 2000; emlddmm: the 200 um scale's steps,
+100, the 100 and 50 um scales taking half and a quarter, [100, 50, 25] as
+published). `sorting` is one shape for both: the five starting points
+`match_sd`, `background_sd`, `artifact_sd`, `background_mean`,
+`artifact_mean`, plus `method` and `artifact` where the engine takes them
+(STalign alone); a key an engine cannot honour is refused by name. Each
+deformation is written with its call's `settings`, its own numbers
+(`engine_settings`) and its version, as a FireANTs record holds them; a warp
+made on the deformation the section holds is written with
+`start="current"`, keeping the section's chain. A call's files go in a
+temporary folder deleted after it.
 
-Every GPU fit on the machine, these engines' and `fireants_syn`'s, takes a slot of one queue (file locks: `~/.cache/langslice/gpu.lock`, or `LANGSLICE_GPU_LOCK`, and `gpu.1.lock`, `gpu.2.lock` and so on beside it), as many at once as the queue's slots (`LANGSLICE_GPU_SLOTS`, else the GPU's memory over 2 GB: 15 on a 32 GB GPU), whatever job, process or thread they come from; a fit beyond them waits for a free slot, and a fit that still runs out of GPU memory waits and runs again. A plugin that fits in LangSlice's process takes the queue with `gpu_turn(device)` of `langslice.plugin_api` (a context manager; a device whose name starts with `cuda` takes a slot, any other none; it yields how long it waited as `waited_s`) and runs a fit again while the GPU is out of memory with `retried_on_oom(gpu, call)` (`call()` again up to four times, waiting longer each time, while `gpu` is True and the error is the GPU's memory; it returns the value and how many times it ran again), as SPOmiAlign and `fireants_syn` do. A wait of a second or more for the queue is in the reply: `gpu_wait_s` on each SPOmiAlign row (the call's one wait) and on an STalign or emlddmm notice's result, and in the notice's words; a SPOmiAlign section that ran again after the GPU ran out of memory says so in its row's `retried`. `spomialign` and `stalign_lddmm` take up to 20 sections a call (`stalign_plane_search` 8).
+Every GPU fit on the machine takes a slot of one queue (file locks: `~/.cache/langslice/gpu.lock`, or `LANGSLICE_GPU_LOCK`, and `gpu.1.lock`, `gpu.2.lock` and so on beside it), as many at once as the queue's slots (`LANGSLICE_GPU_SLOTS`, else the GPU's memory over 2 GB: 15 on a 32 GB GPU), whatever job, process or thread they come from; a fit beyond them waits for a free slot, and a fit that still runs out of GPU memory waits and runs again. A plugin that fits in LangSlice's process takes the queue with `gpu_turn(device)` of `langslice.plugin_api` (a context manager; a device whose name starts with `cuda` takes a slot, any other none; it yields how long it waited as `waited_s`) and runs a fit again while the GPU is out of memory with `retried_on_oom(gpu, call)` (`call()` again up to four times, waiting longer each time, while `gpu` is True and the error is the GPU's memory; it returns the value and how many times it ran again), as SPOmiAlign and FireANTs do.
 
 The engines' fits (SPOmiAlign, STalign, emlddmm, DeepSlice, FireANTs) run in the machine's engine service (`langslice.runtime.service`): one process per LangSlice build, `python -m langslice.runtime.service`, started by the first fit that finds none and ended after 30 minutes with nothing to do. Its queue takes the next task from each calling process in turn, so a script that sends forty sections does not hold back an agent that sends one; it runs as many tasks at once as the GPU queue has slots. What is slow to load stays loaded there between calls (torch, the RoMa matcher for ten minutes after its last use, STalign's worker pool, TensorFlow), so a script run afresh pays none of it again. A task is a module-level function and its pickled arguments, and its answer and its refusal come back to the caller as if it had run there. Where the service cannot start, or with `LANGSLICE_SERVICE=off`, a fit runs in the caller's own process. Its address and key are in `~/.cache/langslice/service/` (`LANGSLICE_SERVICE_FOLDER` moves it), with its log `service.log`.
 
-A tool that works on several sections runs them at once with `map_sections(step, items, threads_each)`: `step` of each item, in order, on as many threads as the machine's cores divided by the threads one step keeps busy (`LANGSLICE_CPU_CORES` sets the core count; `1` runs them in turn), each in a copy of the caller's context so its pictures are kept; the first error is raised once every step has finished. GPU fits inside the steps still take the queue in turn, so what runs beside them is each section's reading, preparation and pictures. `stalign_plane_search` searches its sections this way, on the CPU. Threads help only where the work releases Python's lock (numpy, OpenCV, torch); a library that holds it (ITK's Python wrapping, SimpleITK) runs in worker processes instead (`langslice.runtime.pool`).
-
-Each engine's description opens with what the method is and where it comes from (its paper),
-as `fireants_syn`'s does; the job statement does not describe the engines.
+A tool that works on several sections runs them at once with `map_sections(step, items, threads_each)`: `step` of each item, in order, on as many threads as the machine's cores divided by the threads one step keeps busy (`LANGSLICE_CPU_CORES` sets the core count; `1` runs them in turn), each in a copy of the caller's context so its pictures are kept; the first error is raised once every step has finished. GPU fits inside the steps still take the queue in turn, so what runs beside them is each section's reading, preparation and pictures. Threads help only where the work releases Python's lock (numpy, OpenCV, torch); a library that holds it (ITK's Python wrapping, SimpleITK) runs in worker processes instead (`langslice.runtime.pool`).
 
 ## Layers
 
@@ -546,7 +514,7 @@ the layers the sections show to `exports/plugins/<tool>/` with a manifest.
 
 | Where | How |
 |---|---|
-| Job spec | `JobSpec.plugins`: `["module:factory", ...]`, saved in `job.json` (an in-tree engine's reference is dropped: its tools are in every job); `JobSpec.plugin_config`: options for a factory, by reference (the factory is called with the options object when it has one) |
+| Job spec | `JobSpec.plugins`: `["module:factory", ...]`, saved in `job.json` (an in-tree engine's reference is dropped: the engines are no plugins); `JobSpec.plugin_config`: options for a factory, by reference (the factory is called with the options object when it has one) |
 | `langslice linear run` | `--plugins MODULE:FACTORY` (repeatable); `--plugin-config 'MODULE:FACTORY=JSON-or-file'` |
 | Python | `langslice.create_job(folder, plugins=[...], plugin_config={...})`: references, factory functions defined at module level, or `ToolSpec` objects |
 | Reopening | `open_job(folder)` and the `langslice job` commands read `plugins` from `job.json` and load them again |
@@ -580,8 +548,6 @@ the same content; plugin tool calls and replies are traced like native ones.
 A plugin is loaded, in the process that opens the job, by every door that opens
 a job naming it: the library, `langslice linear run`, the agent CLI and the
 MCP server.
-The in-tree engines load the same way on every door, for every job that has
-one of their tools.
 A plugin keeps its files under `plugins/<tool>/` of the job (`ctx.work_dir()`).
 
 ## Errors a plugin tool can reply
