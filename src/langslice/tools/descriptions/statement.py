@@ -136,7 +136,10 @@ def look(on: ToolsOn) -> str:
         "- Looking is the only test of correctness: at the section, at the "
         "atlas, and above all at the atlas borders drawn over the section. "
         f"Look often{zoom}. Judge every change by its picture, never by a "
-        "fit's numbers."
+        "fit's numbers: overlap and similarity scores such as Dice, IoU or "
+        "image correlation can rate a wrong registration as good (Rohlfing "
+        "2012, IEEE Transactions on Medical Imaging 31:153), so experts judge "
+        "a registration by its overlay."
     )
 
 
