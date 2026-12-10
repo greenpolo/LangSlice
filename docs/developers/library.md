@@ -471,11 +471,18 @@ transform it fits: propose the transform, write it, then propose the warp.
 sorting=None, iterations=2000, ...)` proposes STalign's LDDMM deformation of
 each section at its written placement, one section after another, its EM
 sorting weights travelling with each proposal.
+`langslice.engines.stalign_plane(sections)` runs STalign's own plane search
+(`LDDMM_3D_to_slice`'s pre-fit over a grid of tilts and shifts, no warp) from
+each section's written placement and proposes its position, held at the plane
+found (`at_position_mm`, `at_angles`).
 `langslice.engines.emlddmm(sections, slot_um, kernel_um=500,
 warp_freedom=10000, iterations=100, ...)` fits one 3-D warp to the placed
 sections together (at least two with transforms, `slot_um` apart along the
 slicing axis) and proposes each section's cut of it as its deformation; a
 section left out of the stack, or whose deformation is frozen, is in `failed`.
+`langslice.engines.emlddmm_plane(sections, slot_um, iterations=100)` runs
+emlddmm's joint fit of one 3-D affine and each section's rigid motion, with no
+warp, and proposes each section's position held at the stack's one plane.
 `langslice.engines.deepslice(sections, order=(), bad_sections=None)` runs
 DeepSlice once over the sections (Allen mouse coronal jobs) and proposes, at
 DeepSlice's plane (`at_position_mm`, the stack's voted `at_angles`), each

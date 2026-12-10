@@ -7,6 +7,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import numpy as np
+import pytest
 
 from langslice import engines
 from langslice.library.proposals import Proposals
@@ -70,7 +71,6 @@ def test_fireants_proposes_a_deformation_per_section() -> None:
 
 
 def test_spomialign_proposes_transforms_without_writing() -> None:
-    import pytest
 
     from langslice.engines._spomialign.matching import weights_missing
 
@@ -107,6 +107,29 @@ def test_emlddmm_proposes_each_sections_cut_of_one_warp_without_writing() -> Non
         assert not made.failed
         assert all(proposal.deformation is not None for proposal in made)
         assert all(job.section(name).deformation is None for name in POSITIONS)
+
+
+def test_stalign_plane_proposes_each_sections_plane_and_writes_it_whole() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        held = [job.section(name) for name in POSITIONS]
+        made = engines.stalign_plane(held)
+        named = [proposal.id for proposal in made] + [miss.section for miss in made.failed]
+        assert made and sorted(named) == sorted(POSITIONS), made.failed
+        assert all(proposal.position_mm == proposal.at_position_mm for proposal in made)
+        assert all(proposal.at_angles is not None for proposal in made)
+        assert [job.section(name).position_mm for name in POSITIONS] == list(POSITIONS.values())
+        written = job.write(made)
+        assert written.ok and all(row["status"] == "ok" for row in written.rows), written
+
+
+def test_emlddmm_plane_proposes_one_pair_of_angles_for_the_stack() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        held = [job.section(name) for name in POSITIONS]
+        made = engines.emlddmm_plane(held, slot_um=50.0, iterations=4)
+        assert sorted(proposal.id for proposal in made) == sorted(POSITIONS), made.failed
+        assert len({proposal.at_angles for proposal in made}) == 1
+        assert all(proposal.position_mm == proposal.at_position_mm for proposal in made)
+        assert [job.section(name).position_mm for name in POSITIONS] == list(POSITIONS.values())
 
 
 def test_a_saved_batch_loads_in_a_later_script_and_still_refuses_when_stale(

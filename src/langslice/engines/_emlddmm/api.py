@@ -1,4 +1,4 @@
-"""emlddmm as a script calls it: ``langslice.engines.emlddmm``."""
+"""emlddmm as a script calls it: ``langslice.engines.emlddmm`` and ``emlddmm_plane``."""
 
 from __future__ import annotations
 
@@ -64,6 +64,44 @@ def emlddmm(
             folder=Path(folder),
         )
         made, failed = stack_proposals(ctx, call)
+    return Proposals(
+        tuple(made), tuple(Failed(name, None, None, refusal) for name, refusal in failed)
+    )
+
+
+@plain_numbers
+def emlddmm_plane(
+    sections: Any,
+    slot_um: float,
+    *,
+    section_image: str = "preprocessed",
+    atlas_image: str = "nissl",
+    iterations: int = 100,
+) -> Proposals:
+    """emlddmm's own stack fit with the plane free and no warp, from the
+    *sections*' written placements, as position proposals not written: the
+    stack's cutting angles and each section's position on them. Each proposal
+    holds at the plane found (``proposal.at_position_mm``, and the stack's
+    pair as ``proposal.at_angles``; ``proposal.picture()`` draws the section
+    there); ``job.write(proposals, angles=proposals[0].at_angles)`` keeps it.
+    *slot_um* is the slot grid along the slicing axis, as for
+    :func:`emlddmm`. A gradient descent that ends where it began measured
+    nothing: fits from angles either side that end together are the answer.
+    One fit over the whole stack, in this process; a section left out of the
+    stack is in ``.failed``."""
+    from langslice.engines._emlddmm.plane import plane_proposals
+    from langslice.engines._emlddmm.stack import Ask
+
+    held = sections_of(sections)
+    ask = Ask(
+        list(dict.fromkeys(section.id for section in held)),
+        float(slot_um),
+        section_image,
+        atlas_image,
+        "none",
+        need_transform=False,
+    )
+    made, failed = plane_proposals(held[0].context(), ask, iterations)
     return Proposals(
         tuple(made), tuple(Failed(name, None, None, refusal) for name, refusal in failed)
     )
