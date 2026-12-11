@@ -35,7 +35,9 @@ Where everything is:
 - The job folder's ``AGENTS.md``: its files (``state.json`` is the truth,
   the rest is derived) and its coordinates.
 
-Each name is loaded on first use, so ``import langslice`` stays light.
+Each name is loaded on first use, so ``import langslice`` stays light:
+``langslice.engines`` and ``langslice.plugin_api`` are there without an
+import of their own, and ``langslice.Proposals`` reads a saved batch.
 ``docs/developers/library.md`` is the scripting guide.
 """
 
@@ -45,6 +47,7 @@ from typing import TYPE_CHECKING, Any
 
 __version__ = "0.2.1"
 __all__ = [
+    "Proposals",
     "__version__",
     "create_job",
     "open_job",
@@ -53,11 +56,14 @@ __all__ = [
 if TYPE_CHECKING:
     from langslice.handle.job import create_job as create_job
     from langslice.handle.job import open_job as open_job
+    from langslice.library.proposals import Proposals as Proposals
 
 _PUBLIC = {
     "open_job": ("langslice.handle.job", "open_job"),
     "create_job": ("langslice.handle.job", "create_job"),
+    "Proposals": ("langslice.library.proposals", "Proposals"),
 }
+_MODULES = ("engines", "plugin_api")
 
 
 def __getattr__(name: str) -> Any:
@@ -68,4 +74,10 @@ def __getattr__(name: str) -> Any:
         value = getattr(importlib.import_module(module), attribute)
         globals()[name] = value
         return value
+    if name in _MODULES:
+        import importlib
+
+        module = importlib.import_module(f"langslice.{name}")
+        globals()[name] = module
+        return module
     raise AttributeError(f"module 'langslice' has no attribute {name!r}")

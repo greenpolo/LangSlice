@@ -458,13 +458,19 @@ every section is fitted at every plane, each proposal holding there. `mask`
 and `atlas_mask` are a `SectionMask` / `AtlasMask`, or a dict of them by
 section id. `Proposals` iterates in the order the fits were made; `failed`
 holds each candidate that gave none with its refusal, so one bad section never
-loses the rest; `for_section(name)`, `by_section`, `best_per_section(score)`
+loses the rest; `select(include=(), exclude=())` (filenames, with or without
+the extension, or sections), `for_section(name)`, `by_section`,
+`best_per_section(score)`
 (a score ranks candidates to look at; the pictures decide) and `pictures()`
 read it, and `job.write(proposals)` writes a batch. `proposals.save(path)`
 keeps a batch for a later script (a gzip-compressed pickle; a deformation
 proposal carries its fields and full map) and `Proposals.load(path, job)` reads it
 back bound to the job, each proposal with the digest it was computed from, so
-a write still refuses one whose section changed since (`STALE_INPUT`).
+a write still refuses one whose section changed since (`STALE_INPUT`);
+`langslice.Proposals` is the class. An engine call over more than one
+candidate writes a line to standard error as each ends (flushed) and keeps the
+batch so far in `logs/partial/<engine>-<time>.pkl`, a path it names first, so
+`Proposals.load(path, job)` reads the finished sections while the rest run.
 `langslice.plugin_api.map_folds(xy, mask=None)` measures a pixel map of your
 own (`fold_fraction`, where it turns over, as a deformation's record counts
 it; `min_area_ratio`, `max_area_ratio`). The engine calls and a section's

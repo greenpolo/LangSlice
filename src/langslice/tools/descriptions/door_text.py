@@ -45,7 +45,10 @@ SCRIPT_WAIT = (
     '`"{python}" -m langslice job "{folder}" python --background SCRIPT [ARGS ...]` '
     'and `"{python}" -m langslice job "{folder}" wait` blocks until it ends (or '
     "nine minutes pass), answering its exit code and last lines. Either way, "
-    "do not poll its log or sleep in a loop."
+    "do not poll its log or sleep in a loop. An engine call over several "
+    "sections prints a line as each section ends and keeps the sections done "
+    "so far in a file it names first: `Proposals.load(path, job)` reads them, "
+    "so you can look at the first sections while the rest run."
 )
 SCRIPT_LIBRARY = (
     '- In a script, `langslice.open_job(r"{folder}")` opens this job: every '
