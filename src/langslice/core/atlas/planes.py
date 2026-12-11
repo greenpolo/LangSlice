@@ -700,7 +700,7 @@ class AtlasPlanes:
             covered *= inside_volume(index_volume.shape, coords)[..., None]
         covered = np.moveaxis(covered, -1, 0)
         if any(regions.sides):
-            left = self._left_of(coords)
+            left = self.left_of_voxels(coords)
             for row, side in enumerate(regions.sides):
                 if side is not None:
                     covered[row] *= left if side == LEFT else ~left
@@ -809,7 +809,9 @@ class AtlasPlanes:
             covered = covered.movedim(-1, 0)
             if any(held.sides):
                 left = torch.as_tensor(
-                    self._left_of(coords.detach().cpu().numpy()), dtype=coords.dtype, device=where
+                    self.left_of_voxels(coords.detach().cpu().numpy()),
+                    dtype=coords.dtype,
+                    device=where,
                 )
                 scale = torch.stack(
                     [
@@ -844,21 +846,23 @@ class AtlasPlanes:
         if xy is None:
             return self._batched(
                 [
-                    self._left_of(self._grid_coords(self._basis(*placement)))
+                    self.left_of_voxels(self._grid_coords(self._basis(*placement)))
                     for placement in self._placements()
                 ]
             )
         points, _shape = self._points(np.asarray(xy, dtype=np.float64), xy_per_plane)
         return self._batched(
             [
-                self._left_of(self._point_coords(self._basis(*placement), held, snapped=False))
+                self.left_of_voxels(
+                    self._point_coords(self._basis(*placement), held, snapped=False)
+                )
                 for placement, held in zip(self._placements(), points, strict=True)
             ]
         )
 
-    def _left_of(self, coords: np.ndarray) -> np.ndarray:
-        """Which index coordinates *coords* (``(3, ...)``) lie in the left
-        hemisphere."""
+    def left_of_voxels(self, coords: np.ndarray) -> np.ndarray:
+        """Which atlas voxel index coordinates *coords* (``(3, ...)``, the
+        atlas's axis order) lie in the animal's left hemisphere."""
         context = atlas_space_context(self.atlas)
         axis = context.ml_axis_index
         ml = np.asarray(coords[axis], dtype=np.float64)
@@ -921,7 +925,7 @@ class AtlasPlanes:
                 None: np.bincount(index.ravel(), minlength=len(ids))
             }
             if any(resolved.sides):
-                left = self._left_of(self._grid_coords(basis))
+                left = self.left_of_voxels(self._grid_coords(basis))
                 counts[LEFT] = np.bincount(index[left], minlength=len(ids))
                 counts[RIGHT] = counts[None] - counts[LEFT]
             areas.append(
@@ -1012,7 +1016,7 @@ class AtlasPlanes:
                         left_mask = high if self.left_is_high_index else ~high
                     else:
                         left_mask = torch.as_tensor(
-                            self._left_of(coords.detach().cpu().numpy()),
+                            self.left_of_voxels(coords.detach().cpu().numpy()),
                             dtype=torch.bool,
                             device=where,
                         )

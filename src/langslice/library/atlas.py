@@ -23,6 +23,7 @@ from langslice.core.space import Plane
 from langslice.library.section import Records
 
 if TYPE_CHECKING:
+    from langslice.core.atlas.extent import RegionExtent
     from langslice.tools.run import Run
 
 
@@ -275,6 +276,34 @@ class Atlas:
             read_image=lambda name: atlas_volume(atlas, name),
             classes=classes,
         )
+
+    def extents(
+        self,
+        regions: RegionSet | str | Iterable[str],
+        *,
+        pitch_deg: float = 0.0,
+        yaw_deg: float = 0.0,
+    ) -> list[RegionExtent]:
+        """Where each region begins and ends along the slicing axis at cutting
+        angles *pitch_deg* and *yaw_deg*: the position of the first and the
+        last plane that cuts it (:class:`~langslice.core.atlas.extent.RegionExtent`,
+        in the stack's positions), one per entry of *regions* (a region set, or
+        names as :meth:`regions` takes them; ``"HF:left"`` counts one side).
+        Comparing where a section first shows a structure with these says
+        where it was cut; the two sides of one structure differ with the yaw."""
+        from langslice.core.atlas.extent import region_extents
+
+        held = regions if isinstance(regions, RegionSet) else self.regions(regions)
+        try:
+            return region_extents(
+                self._run.workspace.atlas,
+                self._run.state.plane,
+                held,
+                pitch_deg=float(pitch_deg),
+                yaw_deg=float(yaw_deg),
+            )
+        except ValueError as exc:
+            raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
 
     def placement_of(
         self, normal_um: Sequence[float], point_um: Sequence[float]

@@ -80,3 +80,17 @@ def test_the_ordered_choice_keeps_the_order_and_the_spacing() -> None:
     assert spaced.tolist() == [0, 1]
     falling = cost[[1, 0]]
     assert stackfit.ordered_choice(falling, positions, descending=True).tolist() == [3, 0]
+
+
+def test_region_extents_are_the_first_and_last_planes_that_cut_them() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        extents = job.atlas.extents(["STR", "CTX:left", "CTX:right"])
+        striatum = extents[0]
+        assert striatum.voxels > 0
+        assert np.isclose(striatum.first_mm, 0.0, atol=1e-6)
+        assert np.isclose(striatum.last_mm, 0.25, atol=1e-6)
+        for extent in extents[1:]:
+            assert extent.voxels > 0
+            assert extent.first_mm <= extent.last_mm
+        tilted = job.atlas.extents("STR", pitch_deg=10.0)[0]
+        assert tilted.last_mm - tilted.first_mm > striatum.last_mm - striatum.first_mm
