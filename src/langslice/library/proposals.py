@@ -9,6 +9,7 @@ loses the rest. Nothing in a batch is written: ``job.write(batch)`` (or
 
 from __future__ import annotations
 
+import gzip
 import os
 import pickle
 from collections.abc import Callable, Iterator, Sequence
@@ -24,6 +25,13 @@ if TYPE_CHECKING:
 
 SAVE_FORMAT = 1
 """The layout :meth:`Proposals.save` writes; a file of another is refused."""
+
+SAVE_COMPRESSION = 1
+"""The gzip level of a saved batch. A deformation proposal carries its fields
+and full map as float32 and its labels as integers (about 58 MB on a 1536 px
+section); the fastest level halves the file, in about a second per 100 MB."""
+
+_GZIP_MAGIC = b"\x1f\x8b"
 
 
 @dataclass(frozen=True)
@@ -77,7 +85,8 @@ class Proposals(Sequence["Proposal"]):
         """Keep the batch in the file *path* for a later script
         (:meth:`load`): every proposal with the digest of the section it was
         computed from, so a write after loading still refuses one whose
-        section changed since (``STALE_INPUT``), and the failures."""
+        section changed since (``STALE_INPUT``), and the failures. The file
+        is a gzip-compressed pickle (:data:`SAVE_COMPRESSION`)."""
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         kept = [
@@ -92,7 +101,7 @@ class Proposals(Sequence["Proposal"]):
             }
             for p in self.items
         ]
-        with target.open("wb") as handle:
+        with gzip.open(target, "wb", compresslevel=SAVE_COMPRESSION) as handle:
             pickle.dump({"format": SAVE_FORMAT, "items": kept, "failed": self.failed}, handle)
         return target
 
@@ -101,10 +110,13 @@ class Proposals(Sequence["Proposal"]):
         """The batch :meth:`save` kept in *path*, its proposals bound to
         *job* (``langslice.open_job(...)``) again, ready to draw and to
         ``job.write``. Read only files of your own: a saved batch is a
-        pickle."""
+        pickle. A batch saved before batches were compressed reads too."""
         from langslice.library.proposal import Proposal
 
-        with Path(path).open("rb") as handle:
+        source = Path(path)
+        with source.open("rb") as handle:
+            compressed = handle.read(2) == _GZIP_MAGIC
+        with gzip.open(source, "rb") if compressed else source.open("rb") as handle:
             held = pickle.load(handle)
         if not isinstance(held, dict) or held.get("format") != SAVE_FORMAT:
             raise Refused(RefusalCode.BAD_ARGUMENT, f"{path} is not a saved batch of proposals")

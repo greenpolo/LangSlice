@@ -456,7 +456,8 @@ holds each candidate that gave none with its refusal, so one bad section never
 loses the rest; `for_section(name)`, `by_section`, `best_per_section(score)`
 (a score ranks candidates to look at; the pictures decide) and `pictures()`
 read it, and `job.write(proposals)` writes a batch. `proposals.save(path)`
-keeps a batch for a later script and `Proposals.load(path, job)` reads it
+keeps a batch for a later script (a gzip-compressed pickle; a deformation
+proposal carries its fields and full map) and `Proposals.load(path, job)` reads it
 back bound to the job, each proposal with the digest it was computed from, so
 a write still refuses one whose section changed since (`STALE_INPUT`).
 `langslice.plugin_api.map_folds(xy, mask=None)` measures a pixel map of your
