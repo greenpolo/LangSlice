@@ -5,19 +5,24 @@ with the answers they give in the caller's own process."""
 from __future__ import annotations
 
 import json
+import logging
 import os
 import pickle
 import signal
+import subprocess
+import sys
 from collections.abc import Iterator
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+import langslice
 from langslice import engines
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.engines._emlddmm.settings import check_iterations
 from langslice.runtime import service
+from langslice.runtime.processes import child_environment, start_detached
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 
@@ -119,3 +124,44 @@ def test_a_second_open_reads_the_brain_scale_from_the_disk_cache(
     monkeypatch.setattr(brain_size, "_scales", {})
     assert brain_size.brain_scale(Atlas()) == first == 1.0
     assert measured == [1]
+
+
+def test_a_service_that_ends_at_start_is_reported_with_its_log_and_not_retried(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    monkeypatch.setenv(service.SWITCH_VARIABLE, "on")
+    monkeypatch.setenv(service.FOLDER_VARIABLE, str(tmp_path / "service"))
+    monkeypatch.setattr(service, "_FAILED_AT", [])
+    starts: list[int] = []
+
+    def failing_start() -> subprocess.Popen[bytes]:
+        starts.append(1)
+        script = "import sys; print('No module named langslice.gone'); sys.exit(3)"
+        return start_detached([sys.executable, "-c", script], tmp_path / "service" / "service.log")
+
+    monkeypatch.setattr(service, "_start", failing_start)
+    with caplog.at_level(logging.WARNING, logger=service.__name__):
+        assert service.run(os.getpid) == os.getpid()
+        assert service.run(os.getpid) == os.getpid()
+    assert len(starts) == 1
+    assert "exit code 3" in caplog.text
+    assert "No module named langslice.gone" in caplog.text
+
+
+def test_a_started_process_imports_the_callers_langslice() -> None:
+    root = str(Path(service.__file__).resolve().parents[2])
+    environment = child_environment({"PYTHONPATH": "elsewhere"})
+    first = "elsewhere" if Path(root).name == "site-packages" else root
+    assert environment["PYTHONPATH"].split(os.pathsep)[0] == first
+    found = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            "import langslice, pathlib; print(pathlib.Path(langslice.__file__).resolve())",
+        ],
+        capture_output=True,
+        text=True,
+        env=child_environment(),
+        check=True,
+    )
+    assert Path(found.stdout.strip()) == Path(langslice.__file__).resolve()

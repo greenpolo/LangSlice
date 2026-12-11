@@ -12,24 +12,33 @@ hand (``1`` runs every section in turn, in this process).
 
 What grows with the machine besides (:class:`MachineScale`): the threads that
 open images and run separable filters (:func:`io_threads`), the entries the
-in-memory caches keep (:func:`memory_scaled`, by the machine's memory) and the
-atlas volumes kept on the GPU (:func:`gpu_scaled`, by the GPU's memory).
+in-memory caches keep (:func:`memory_scaled`, by this process's share of the
+machine's memory) and the atlas volumes kept on the GPU (:func:`gpu_scaled`,
+by its share of the GPU's memory). The share is the memory over the live
+LangSlice processes that keep caches (:func:`sharers`), so several agents
+running at once keep no more between them than one would alone.
 """
 
 from __future__ import annotations
 
+import atexit
 import contextlib
 import contextvars
 import functools
 import os
 import sys
 import threading
+import time
 from collections.abc import Callable, Generator, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Protocol, TypeVar
 
+from langslice.runtime.processes import process_alive
+
 CORES_VARIABLE = "LANGSLICE_CPU_CORES"
+SHARERS_FOLDER_VARIABLE = "LANGSLICE_SHARERS_FOLDER"
 GIB = 2**30
 
 _T = TypeVar("_T")
@@ -128,15 +137,99 @@ def _steps(gib: float | None, per_step: float) -> int:
 
 
 @functools.cache
-def memory_scaled(base: int) -> int:
-    """*base* cache entries times the machine's memory steps (:class:`MachineScale`)."""
-    return base * _steps(memory_gib(), SCALE.gib_per_step)
+def machine_memory_gib() -> float | None:
+    """:func:`memory_gib`, read once per process."""
+    return memory_gib()
 
 
 @functools.cache
+def gpu_memory_gib() -> float:
+    """The first GPU's memory in GiB (0 without one), read once per process."""
+    return first_gpu()[1]
+
+
+def memory_scaled(base: int) -> int:
+    """*base* cache entries times the memory steps of this process's share of
+    the machine's memory (:class:`MachineScale`, :func:`sharers`)."""
+    total = machine_memory_gib()
+    share = total / sharers() if total else None
+    return base * _steps(share, SCALE.gib_per_step)
+
+
 def gpu_scaled(base: int) -> int:
-    """*base* GPU cache entries times the GPU's memory steps (:class:`MachineScale`)."""
-    return base * _steps(first_gpu()[1], SCALE.gpu_gib_per_step)
+    """*base* GPU cache entries times the steps of this process's share of the
+    GPU's memory (:class:`MachineScale`, :func:`sharers`)."""
+    return base * _steps(gpu_memory_gib() / sharers(), SCALE.gpu_gib_per_step)
+
+
+SHARERS_COUNT_S = 30.0
+
+_JOINED: list[Path] = []
+_COUNT_LOCK = threading.Lock()
+_COUNTED: list[float] = []
+
+
+def sharers_folder() -> Path:
+    """The folder where each LangSlice process that keeps caches leaves its
+    process id (``LANGSLICE_SHARERS_FOLDER`` moves it)."""
+    given = os.environ.get(SHARERS_FOLDER_VARIABLE, "").strip()
+    return Path(given) if given else Path.home() / ".cache" / "langslice" / "sharers"
+
+
+def _leave() -> None:
+    for marker in _JOINED:
+        with contextlib.suppress(OSError):
+            marker.unlink()
+
+
+def _join() -> None:
+    if _JOINED:
+        return
+    with contextlib.suppress(OSError):
+        sharers_folder().mkdir(parents=True, exist_ok=True)
+        marker = sharers_folder() / str(os.getpid())
+        marker.touch()
+        _JOINED.append(marker)
+        atexit.register(_leave)
+
+
+def _count() -> int:
+    alive = 0
+    with contextlib.suppress(OSError):
+        for marker in sharers_folder().iterdir():
+            pid = int(marker.name) if marker.name.isdigit() else 0
+            if pid == os.getpid() or process_alive(pid):
+                alive += 1
+                continue
+            with contextlib.suppress(OSError):
+                marker.unlink()
+    return max(1, alive)
+
+
+def sharers() -> int:
+    """Count the live LangSlice processes that keep caches, this one among them.
+
+    A process joins on its first ask and leaves when it ends; a marker left
+    by a process that ended without leaving is removed. The count is read
+    again at most every :data:`SHARERS_COUNT_S` (caches ask on every insert).
+
+    Returns
+    -------
+    int
+        At least one.
+    """
+    _join()
+    with _COUNT_LOCK:
+        now = time.monotonic()
+        if not _COUNTED or now - _COUNTED[0] >= SHARERS_COUNT_S:
+            _COUNTED[:] = [now, float(_count())]
+        return int(_COUNTED[1])
+
+
+def forget_sharers() -> None:
+    """Drop the held count, so the next :func:`sharers` reads the folder."""
+    with _COUNT_LOCK:
+        _COUNTED.clear()
 
 
 def io_threads() -> int:

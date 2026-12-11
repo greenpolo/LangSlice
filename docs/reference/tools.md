@@ -308,7 +308,9 @@ gives, else `ch1`, `ch2`, and so on), never edited. **Made** images are made
 here, by a script, or when the job opens, and saved as
 `sections/<stem>/images/<name>.png`. The sections of a call are made at once;
 `n4` runs in worker processes of eight threads each, as many as the
-processor's cores allow (`LANGSLICE_CPU_CORES` sets the core count). The
+processor's cores allow (`LANGSLICE_CPU_CORES` sets the core count), each
+section taking eight cores of the machine's CPU queue, which every LangSlice
+process on the machine shares. The
 images are made beside the agent's other calls and saved together, one undo
 step; a section whose source images (the made images `weights` names) were
 remade meanwhile is left out and listed under `stale`, and the call is
