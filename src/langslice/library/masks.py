@@ -152,10 +152,11 @@ class SectionMask:
         parts of at least *min_area_mm2*), largest first, each a mask that
         leaves out everything but that piece: a detached piece's own fit, or
         :func:`pieces_deformation`, starts from one."""
-        from scipy import ndimage
+        import cv2
 
-        tissue = np.asarray(section.tissue_mask(image=image, grid="fit"), dtype=bool)
-        labels, count = ndimage.label(tissue)
+        tissue = np.asarray(section.tissue_mask(image=image, grid="fit"), dtype=np.uint8)
+        found, labels = cv2.connectedComponents(tissue, connectivity=8)
+        count = int(found) - 1
         px_mm2 = (section.fit_um_per_px / 1000.0) ** 2
         sizes = np.bincount(labels.ravel(), minlength=count + 1)[1:] * px_mm2
         order = [int(k) + 1 for k in np.argsort(-sizes) if sizes[k] >= min_area_mm2]
