@@ -75,6 +75,7 @@ from langslice.core.space import (
     slice_axis_index,
 )
 from langslice.runtime.gpu import gpu_turn
+from langslice.runtime.machine import memory_scaled
 
 if TYPE_CHECKING:
     from langslice.core.atlas.regions import RegionSet
@@ -84,7 +85,7 @@ CPU = "cpu"
 LEFT = "left"
 RIGHT = "right"
 HEMISPHERES: tuple[str, str] = (LEFT, RIGHT)
-ANNOTATION_PLANE_CACHE_SIZE = 256
+ANNOTATION_PLANE_CACHE_BASE = 256
 DEVICE_CHUNK_POINTS = 1 << 23
 _annotation_plane_cache: OrderedDict[tuple[Any, ...], np.ndarray] = OrderedDict()
 _annotation_plane_lock = threading.RLock()
@@ -636,7 +637,8 @@ class AtlasPlanes:
         self, basis: _Basis, placement: tuple[float, float, float], *, cache: bool = True
     ) -> np.ndarray:
         """One plane's dense annotation indices on the native grid, the last
-        :data:`ANNOTATION_PLANE_CACHE_SIZE` planes kept when *cache* is True."""
+        :data:`ANNOTATION_PLANE_CACHE_BASE` planes (times the machine's memory
+        steps) kept when *cache* is True."""
         _ids, index_volume = compact_annotation(self.atlas)
         if basis.on_voxel_plane is not None:
             return np.asarray(
@@ -660,7 +662,7 @@ class AtlasPlanes:
             if cache:
                 with _annotation_plane_lock:
                     _annotation_plane_cache[key] = index
-                    while len(_annotation_plane_cache) > ANNOTATION_PLANE_CACHE_SIZE:
+                    while len(_annotation_plane_cache) > memory_scaled(ANNOTATION_PLANE_CACHE_BASE):
                         _annotation_plane_cache.popitem(last=False)
         return index
 
@@ -916,7 +918,7 @@ class AtlasPlanes:
         member = resolved.membership(ids).astype(np.float64)
         x_um, y_um = self.px_um
         pixel_mm2 = x_um * y_um / 1e6
-        keep_cached = total_planes <= ANNOTATION_PLANE_CACHE_SIZE
+        keep_cached = total_planes <= memory_scaled(ANNOTATION_PLANE_CACHE_BASE)
         areas = []
         for placement in self._placements():
             basis = self._basis(*placement)

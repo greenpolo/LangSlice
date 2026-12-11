@@ -50,10 +50,11 @@ from langslice.core.stack.deformation import DeformationRef
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
+from langslice.runtime.machine import memory_scaled
 
 FIT_LONG_EDGE = 1536
 DETAIL_LEVEL = "standard"
-CACHE_SIZE = 8
+CACHE_BASE = 8
 MAX_FLAGS = 12
 _STORE_LOCK = threading.Lock()
 
@@ -272,7 +273,7 @@ class RecordStore:
         with _STORE_LOCK:
             self.cache[key] = record
             self.cache.move_to_end(key)
-            while len(self.cache) > CACHE_SIZE:
+            while len(self.cache) > memory_scaled(CACHE_BASE):
                 self.cache.popitem(last=False)
 
     def save(self, section_id: str, key: str, record: DeformableRecord) -> Path:

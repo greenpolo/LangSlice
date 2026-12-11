@@ -30,6 +30,7 @@ from langslice.core.pictures.sizes import opening_edge
 from langslice.core.stack.section import INITIAL, Section
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
+from langslice.runtime.machine import io_threads
 
 OPENAI_MAX_IMAGE_EDGE = 2048
 OPENAI_MAX_IMAGE_PATCHES = 2500
@@ -187,8 +188,6 @@ def pack_strips(
 
 ANGLES_WORDS = " (pitch {:.1f}, yaw {:.1f} degrees)"
 
-OPENING_THREADS = 8
-
 
 def _angles(state: Stack) -> str:
     return angles_label(state.stack_angles, ANGLES_WORDS)
@@ -224,7 +223,7 @@ def opening_items(
         ]
 
     columns = [column(record) for record in ordered[:1]]
-    with ThreadPoolExecutor(OPENING_THREADS) as pool:
+    with ThreadPoolExecutor(io_threads()) as pool:
         columns += pool.map(column, ordered[1:])
     strips = pack_strips(columns, tile, count, budget, max_bytes)
 

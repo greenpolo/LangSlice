@@ -51,6 +51,7 @@ from langslice.job.folder.lock import FolderLock, LockYielded
 from langslice.job.pictures import ViewStore, view_number
 from langslice.job.steps.undo import UndoStore
 from langslice.runtime.files import Records
+from langslice.runtime.machine import cpu_cores
 from langslice.runtime.processes import process_alive
 
 if TYPE_CHECKING:
@@ -61,7 +62,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 RUNNING, DONE, FAILED = "running", "done", "failed"
-MAX_WORKERS = 32
 ID_PREFIX = "w"
 
 _WORKER = threading.local()
@@ -198,7 +198,7 @@ class BackgroundWork:
             self._record(work)
             if self._executor is None:
                 self._executor = ThreadPoolExecutor(
-                    max_workers=MAX_WORKERS, thread_name_prefix="background-work"
+                    max_workers=max(32, cpu_cores()), thread_name_prefix="background-work"
                 )
             entry.future = self._executor.submit(
                 contextvars.copy_context().run, self._thread, entry

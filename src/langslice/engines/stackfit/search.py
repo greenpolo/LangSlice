@@ -33,7 +33,7 @@ from langslice.engines.stackfit.images import StackImages
 from langslice.library.proposal import Proposal
 from langslice.library.sampler import AtlasSample, AtlasSampler
 from langslice.library.section import Section
-from langslice.runtime.gpu import gpu_turn
+from langslice.runtime.gpu import GIB_PER_GPU_FIT, gpu_turn
 
 
 @dataclass(frozen=True)
@@ -57,7 +57,11 @@ class SearchSettings:
     rotation (radians), log scale, stretch and shear; *keep_shape* weighs each
     of those squared, so a section does not shrink or stretch onto a plane
     it does not belong to; *centre_step_px* is the native-pixel step of the
-    grid the brain's centre at a plane is measured on."""
+    grid the brain's centre at a plane is measured on. A batch takes as many
+    pairs as fit in one GPU fit's share of memory
+    (:data:`~langslice.runtime.gpu.GIB_PER_GPU_FIT`) at *bytes_per_pair_pixel*
+    (measured: the default loss at 120 iterations peaks near 140 bytes per
+    pixel of a pair), at most *max_pairs_per_batch*."""
 
     iterations: int = 120
     rate_shift_px: float = 1.5
@@ -65,6 +69,8 @@ class SearchSettings:
     keep_shape: float = 3.0
     centre_step_px: int = 4
     template_weight: float = 0.3
+    bytes_per_pair_pixel: int = 160
+    max_pairs_per_batch: int = 4096
 
 
 SEARCH = SearchSettings()
@@ -170,7 +176,7 @@ def fit_at_planes(
     yaw_deg: Any = 0.0,
     loss: Loss = default_loss,
     shear: bool = False,
-    pairs_per_batch: int = 64,
+    pairs_per_batch: int | None = None,
     iterations: int = SEARCH.iterations,
 ) -> CandidateFits:
     """Fit every section of *sections* (read as *images*, in the same order) at
@@ -187,7 +193,8 @@ def fit_at_planes(
     shear
         Also fit a shear (an affine instead of a stretched similarity).
     pairs_per_batch
-        How many pairs one descent runs at once (memory against speed).
+        How many pairs one descent runs at once; None fits as many as one
+        GPU fit's share of memory holds (:class:`SearchSettings`).
     """
     device = sampler.device
     n = len(sections)
@@ -205,6 +212,11 @@ def fit_at_planes(
         :, None
     ].clamp_min(1e-6)
     pairs = [(i, k) for i in range(n) for k in range(candidates)]
+    if pairs_per_batch is None:
+        pixels = int(images.stain.shape[-1]) * int(images.stain.shape[-2])
+        budget = GIB_PER_GPU_FIT * 2**30
+        pairs_per_batch = int(budget // max(1, pixels * SEARCH.bytes_per_pair_pixel))
+        pairs_per_batch = max(1, min(SEARCH.max_pairs_per_batch, pairs_per_batch))
     out_loss = np.zeros((n, candidates), np.float64)
     out_linear = np.zeros((n, candidates, 2, 3), np.float64)
     with gpu_turn(device):

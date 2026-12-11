@@ -9,17 +9,24 @@ threads, in order; a library that holds Python's lock while it runs
 (SimpleITK, ITK's Python wrapping) runs in worker processes instead
 (:mod:`langslice.runtime.pool`). ``LANGSLICE_CPU_CORES`` sets the core count by
 hand (``1`` runs every section in turn, in this process).
+
+What grows with the machine besides (:class:`MachineScale`): the threads that
+open images and run separable filters (:func:`io_threads`), the entries the
+in-memory caches keep (:func:`memory_scaled`, by the machine's memory) and the
+atlas volumes kept on the GPU (:func:`gpu_scaled`, by the GPU's memory).
 """
 
 from __future__ import annotations
 
 import contextlib
 import contextvars
+import functools
 import os
 import sys
 import threading
 from collections.abc import Callable, Generator, Sequence
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass
 from typing import Protocol, TypeVar
 
 CORES_VARIABLE = "LANGSLICE_CPU_CORES"
@@ -90,6 +97,52 @@ def memory_gib() -> float | None:
         return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / GIB
     except (AttributeError, OSError, ValueError):
         return None
+
+
+@dataclass(frozen=True)
+class MachineScale:
+    """How caches and thread pools grow with the machine.
+
+    A cache keeps its base count of entries per *gib_per_step* of the
+    machine's memory (at least one step, at most *max_steps*): a 128 GB
+    machine keeps four times what a 32 GB one does. An atlas volume cache on
+    the GPU keeps its base count per *gpu_gib_per_step* of the GPU's memory
+    (at least one step, at most *max_steps*). Threads that open images or run
+    a separable filter (work that splits without changing a value) take every
+    core, up to *max_io_threads*.
+    """
+
+    gib_per_step: float = 32.0
+    gpu_gib_per_step: float = 16.0
+    max_steps: int = 8
+    max_io_threads: int = 32
+
+
+SCALE = MachineScale()
+
+
+def _steps(gib: float | None, per_step: float) -> int:
+    if not gib:
+        return 1
+    return max(1, min(SCALE.max_steps, round(gib / per_step)))
+
+
+@functools.cache
+def memory_scaled(base: int) -> int:
+    """*base* cache entries times the machine's memory steps (:class:`MachineScale`)."""
+    return base * _steps(memory_gib(), SCALE.gib_per_step)
+
+
+@functools.cache
+def gpu_scaled(base: int) -> int:
+    """*base* GPU cache entries times the GPU's memory steps (:class:`MachineScale`)."""
+    return base * _steps(first_gpu()[1], SCALE.gpu_gib_per_step)
+
+
+def io_threads() -> int:
+    """Threads for opening images and splitting a separable filter: every
+    core, at most ``MachineScale.max_io_threads``."""
+    return max(1, min(SCALE.max_io_threads, cpu_cores()))
 
 
 def machine_words() -> str:
