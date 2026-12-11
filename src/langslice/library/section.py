@@ -1173,6 +1173,32 @@ class Section:
 
         return self._points(section_points, xyz_um, "file").off_plane_um
 
+    def coverage(
+        self,
+        regions: RegionSet,
+        *,
+        tissue: Any = None,
+        proposal: Proposal | None = None,
+    ) -> list[Any]:
+        """How much of each region's footprint on this section lies on its
+        tissue (:func:`langslice.library.masks.region_coverage`: area mm2 and
+        covered share per entry of *regions*, through the registration or
+        *proposal*; *tissue* a ``SectionMask`` whose kept pixels are tissue,
+        default the tissue mask). A region with little tissue under it is one
+        the cut lost, for ``mark_damage``, or one placed wrong."""
+        from langslice.library.masks import region_coverage
+
+        return list(region_coverage(self, regions, tissue=tissue, proposal=proposal))
+
+    def pieces_deformation(self, moves: Sequence[tuple[Any, Any]], *, note: str = "") -> Proposal:
+        """A deformation carrying each tissue piece by its own map, the ground
+        between blended (:func:`langslice.library.masks.pieces_deformation`):
+        *moves* pairs each piece (``SectionMask.pieces(section)``) with its 2x3
+        fit-grid to native map. A proposal, not written."""
+        from langslice.library.masks import pieces_deformation
+
+        return pieces_deformation(self, list(moves), note=note)
+
     def region_at(
         self,
         xy: Any,

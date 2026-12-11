@@ -94,3 +94,24 @@ def test_region_extents_are_the_first_and_last_planes_that_cut_them() -> None:
             assert extent.first_mm <= extent.last_mm
         tilted = job.atlas.extents("STR", pitch_deg=10.0)[0]
         assert tilted.last_mm - tilted.first_mm > striatum.last_mm - striatum.first_mm
+
+
+def test_tissue_pieces_coverage_and_a_deformation_per_piece() -> None:
+    from langslice.plugin_api import SectionMask
+
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        section = job.section("s1.png")
+        pieces = SectionMask.pieces(section, min_area_mm2=0.05)
+        assert pieces and all(p.section_id == section.id for p in pieces)
+        whole = SectionMask.outside_tissue(section)
+        assert np.all(pieces[0].weights <= whole.weights + 1e-6)
+        found = section.coverage(job.atlas.regions(["CTX", "STR"]))
+        assert [c.name for c in found] == ["CTX", "STR"]
+        for coverage in found:
+            assert coverage.area_mm2 > 0 and 0.5 < coverage.covered <= 1.0
+        moved = section.fit_to_native.copy()
+        moved[:, 2] += [2.0, 0.0]
+        proposal = section.pieces_deformation([(pieces[0], moved)])
+        assert proposal.deformation is not None
+        assert job.write([proposal]).ok

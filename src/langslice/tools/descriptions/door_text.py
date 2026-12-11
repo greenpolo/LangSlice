@@ -99,7 +99,11 @@ SCRIPT_ENGINES = (
     "sorting, on the GPU; and `deepslice`, positions, cutting angles and a "
     "first in-plane transform for whole coronal mouse sections, read from "
     "each section alone, on the CPU. `langslice.engines.stackfit` holds "
-    "pieces for fitting the whole stack at once in torch. Each one's `help` "
+    "pieces for fitting the whole stack at once in torch, among them "
+    "`fit_at_planes` (every section's in-plane fit at many candidate depths "
+    "and angles at once, on the GPU), `ordered_choice` (one candidate per "
+    "section in cutting order) and the loss `unexplained` (how much of a "
+    "stain the atlas regions leave unexplained). Each one's `help` "
     "gives its arguments, among them the masks for missing tissue that some take."
 )
 SCRIPT_MACHINE = (

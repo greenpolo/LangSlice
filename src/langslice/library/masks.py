@@ -145,6 +145,31 @@ class SectionMask:
         return replace(seen, source=f"seen background ({image})")
 
     @classmethod
+    def pieces(
+        cls, section: Section, *, min_area_mm2: float = 0.5, image: str = "preprocessed"
+    ) -> list[SectionMask]:
+        """The tissue's separate pieces (LangSlice's tissue mask, connected
+        parts of at least *min_area_mm2*), largest first, each a mask that
+        leaves out everything but that piece: a detached piece's own fit, or
+        :func:`pieces_deformation`, starts from one."""
+        from scipy import ndimage
+
+        tissue = np.asarray(section.tissue_mask(image=image, grid="fit"), dtype=bool)
+        labels, count = ndimage.label(tissue)
+        px_mm2 = (section.fit_um_per_px / 1000.0) ** 2
+        sizes = np.bincount(labels.ravel(), minlength=count + 1)[1:] * px_mm2
+        order = [int(k) + 1 for k in np.argsort(-sizes) if sizes[k] >= min_area_mm2]
+        return [
+            cls(
+                section.id,
+                (labels != k).astype(np.float32),
+                section.fit_um_per_px,
+                f"tissue piece {rank + 1} ({sizes[k - 1]:.2f} mm2)",
+            )
+            for rank, k in enumerate(order)
+        ]
+
+    @classmethod
     def from_regions(
         cls, section: Section, regions: RegionSet, *, proposal: Proposal | None = None
     ) -> SectionMask:
@@ -470,6 +495,111 @@ def _brain_scale(section: Section) -> float:
     from langslice.core.atlas.brain_size import brain_scale
 
     return float(brain_scale(section.plane.atlas))
+
+
+@dataclass(frozen=True)
+class RegionCoverage:
+    """One region entry on a section: the area its footprint covers there
+    (mm2 of tissue scale) and the share of it that lies on the tissue."""
+
+    name: str
+    area_mm2: float
+    covered: float
+
+
+def region_coverage(
+    section: Section,
+    regions: RegionSet,
+    *,
+    tissue: SectionMask | None = None,
+    proposal: Proposal | None = None,
+) -> list[RegionCoverage]:
+    """How much of each entry of *regions* the section's tissue covers, through
+    the section's registration (or *proposal*), hemisphere sides applied: a
+    region the placement puts on the section with little tissue under it is
+    one the cut lost (``mark_damage``), or one the placement puts in the wrong
+    place. *tissue* counts its kept pixels as tissue (default
+    :meth:`SectionMask.outside_tissue`, whose kept pixels are the tissue)."""
+    height, width = _shape(section)
+    native = section.map_points(
+        _grid_points(width, height), src="fit", dst="native", proposal=proposal
+    )
+    planes = section.plane_of(proposal)
+    footprints = np.asarray(planes.masks(regions, xy=native, xy_per_plane=False)).reshape(
+        len(regions.entries), height, width
+    )
+    held = SectionMask.outside_tissue(section) if tissue is None else tissue
+    on_tissue = held.weights
+    px_mm2 = (section.fit_um_per_px / 1000.0) ** 2
+    found: list[RegionCoverage] = []
+    for region, footprint in zip(regions.entries, footprints, strict=True):
+        area = float(footprint.sum())
+        covered = float(on_tissue[footprint].sum() / area) if area else float("nan")
+        found.append(RegionCoverage(region.entry, area * px_mm2, covered))
+    return found
+
+
+@dataclass(frozen=True)
+class _PieceBlend:
+    """How :func:`pieces_deformation` fills the ground between pieces: each
+    pixel takes each piece's map weighed by one over its distance to the piece
+    (fit pixels, plus *soften_px*) to the power *power*; inside a piece its own
+    map holds."""
+
+    soften_px: float = 1.0
+    power: float = 2.0
+
+
+PIECE_BLEND = _PieceBlend()
+
+
+def pieces_deformation(
+    section: Section,
+    moves: list[tuple[SectionMask, Any]],
+    *,
+    note: str = "",
+) -> Proposal:
+    """A deformation that carries each tissue piece by its own map, as a
+    proposal, not written: *moves* pairs a piece (a :class:`SectionMask`
+    whose kept pixels are the piece, as :meth:`SectionMask.pieces` makes) with
+    its 2x3 map from fit-grid pixels to native atlas pixels (the form
+    ``section.transform_from`` takes). The ground between pieces blends the
+    maps by distance (:data:`PIECE_BLEND`), so the result is one smooth map a
+    torn or displaced piece needs and a diffeomorphic warp cannot make."""
+    from scipy import ndimage
+
+    if not moves:
+        raise Refused(RefusalCode.BAD_ARGUMENT, "give at least one (piece, map) pair")
+    height, width = _shape(section)
+    y, x = np.mgrid[0:height, 0:width].astype(np.float64)
+    total = np.zeros((height, width, 2))
+    weight_sum = np.zeros((height, width))
+    for piece, matrix in moves:
+        if piece.section_id != section.id or piece.shape != (height, width):
+            raise Refused(
+                RefusalCode.BAD_ARGUMENT, f"a piece belongs to {piece.section_id}, not {section.id}"
+            )
+        to_native = np.asarray(matrix, dtype=np.float64)
+        if to_native.shape not in ((2, 3), (3, 3)) or not np.isfinite(to_native).all():
+            raise Refused(
+                RefusalCode.BAD_ARGUMENT,
+                "each map is the 2x3 map from fit-grid pixels to native atlas pixels",
+            )
+        inside = ~piece.left_out
+        distance = np.asarray(ndimage.distance_transform_edt(~inside))
+        weight = 1.0 / np.power(distance + PIECE_BLEND.soften_px, PIECE_BLEND.power)
+        weight = np.where(inside, 1e12, weight)
+        mapped = np.stack(
+            [
+                to_native[0, 0] * x + to_native[0, 1] * y + to_native[0, 2],
+                to_native[1, 0] * x + to_native[1, 1] * y + to_native[1, 2],
+            ],
+            axis=-1,
+        )
+        total += weight[..., None] * mapped
+        weight_sum += weight
+    native = total / weight_sum[..., None]
+    return section.deformation_from(native, from_grid="fit", note=note or "per-piece maps")
 
 
 def masks_picture(
