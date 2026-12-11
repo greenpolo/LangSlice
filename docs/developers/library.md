@@ -589,14 +589,29 @@ job.write(model.proposals(), angles=model.angles)
   the regions they should lie in, from `sampler(points).distance`) and `folds`
   (where a map folds or tears against the one it bends). Each gives one value
   per section.
+- `search_depths(sections, images, sampler, positions_mm=, pitch_deg=,
+  yaw_deg=, spacing_mm=)` finds where each section of a stack lies: every
+  section is fitted at every candidate position at a few stack sizes (the
+  tissue's size over its physical size, held hard), one candidate per section
+  is kept in cutting order, and the size whose choice costs least is the
+  stack's. It returns `DepthSearch` (`scale`, `positions_mm`, `totals` per
+  size, `fits`, `proposals()`). `spacing_mm` is one number or one per step
+  (a gap between section numbers is a wider step). Run it at each candidate
+  pitch and yaw and compare `min(totals)`. `DepthSearchSettings` holds the
+  sizes tried and the weights.
 - `fit_at_planes(sections, images, sampler, positions_mm=, pitch_deg=,
-  yaw_deg=, loss=, shear=False)` fits every section's in-plane map at every
-  candidate plane (a number, `(D,)` or `(n, D)` each) as one batched descent,
-  starting from the tissue's centre on the brain's centre at each plane; it
-  returns `CandidateFits` (`loss` `(n, D)`, `linear`, `best()`,
-  `proposals(choice)`). `ordered_choice(fits.loss, fits.positions_mm,
-  spacing_mm=)` picks one candidate per section with the positions in cutting
-  order, near a spacing when given.
+  yaw_deg=, loss=, shear=False, settings=)` fits every section's in-plane map
+  at every candidate plane (a number, `(D,)` or `(n, D)` each) as one batched
+  descent, starting from the tissue's centre on the brain's centre at each
+  plane; it returns `CandidateFits` (`loss` `(n, D)`, `linear`, `best()`,
+  `proposals(choice)`, two per section: position, then transform).
+  `SearchSettings` holds every part of the descent a script may change: the
+  size the sections are held near (`scale`, relative to their physical size)
+  and how hard (`keep_scale`), the rotations each pair starts from
+  (`turns_deg`), the steps and rates. A free size per section lets a section
+  shrink onto a smaller plane; `search_depths` is the way to find depths.
+  `ordered_choice(fits.loss, fits.positions_mm, spacing_mm=)` picks one
+  candidate per section with the positions in cutting order.
 - `job.atlas.extents(regions, pitch_deg=, yaw_deg=)` gives where each region
   begins and ends along the slicing axis at those angles (`"HF:left"` counts
   one side); `section.coverage(regions)` how much of each region's footprint

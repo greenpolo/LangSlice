@@ -4,10 +4,13 @@ once, and one candidate per section chosen in cutting order."""
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import numpy as np
 import torch
 
 from langslice.engines import stackfit
+from langslice.engines.stackfit.search import SEARCH
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 
@@ -54,7 +57,11 @@ def test_candidate_planes_find_the_plane_and_bring_a_moved_section_back() -> Non
         sampler = job.atlas.sampler(device="cpu", images=("template",))
         images = stackfit.StackImages.read(sections, um_per_px=50.0)
         fits = stackfit.fit_at_planes(
-            sections, images, sampler, positions_mm=[0.15, 0.9], iterations=150
+            sections,
+            images,
+            sampler,
+            positions_mm=[0.15, 0.9],
+            settings=replace(SEARCH, iterations=150),
         )
         assert fits.loss.shape == (3, 2)
         assert (fits.best() == 0).all()
@@ -115,3 +122,27 @@ def test_tissue_pieces_coverage_and_a_deformation_per_piece() -> None:
         proposal = section.pieces_deformation([(pieces[0], moved)])
         assert proposal.deformation is not None
         assert job.write([proposal]).ok
+
+
+def test_search_depths_keeps_one_stack_size_and_orders_the_sections() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        sections = sorted(job.sections, key=lambda s: s.position_mm)
+        sampler = job.atlas.sampler(images=("template",))
+        images = stackfit.StackImages.read(sections, um_per_px=50.0, device=sampler.device)
+        found = stackfit.search_depths(
+            sections,
+            images,
+            sampler,
+            positions_mm=[0.0, 0.1, 0.2, 0.25],
+            settings=replace(SEARCH, iterations=40),
+            search=stackfit.DepthSearchSettings(scales=(0.9, 1.0, 1.1)),
+        )
+        assert found.scale in found.scales
+        assert len(found.scales) == len(found.totals) == len(found.fits)
+        assert np.all(np.diff(found.positions_mm) > 0)
+        assert len(found.proposals()) == 2 * len(sections)
+        steps = stackfit.ordered_choice(
+            np.zeros((3, 4)), [0.0, 1.0, 2.0, 3.0], spacing_mm=[1.0, 2.0]
+        )
+        assert steps.tolist() == [0, 1, 3]
