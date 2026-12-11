@@ -143,9 +143,10 @@ For the session that sets a job up and checks it, not for registering:
 Exit codes: 0 ok, 2 bad arguments, 3 refused by the job (`error.code`, `error.message`), 4 internal.
 
 ## Tools
-A script has these as methods (Python, below); a registration agent's MCP serves {served}.
-`{TOOLS_FILE}` (from `init`) describes each and its arguments;
-`langslice job {layout.folder} schema TOOL [TOOL ...]` as JSON (every tool without one).
+A script has these as methods (Python, below, `help(job.TOOL)` for one's arguments); a
+registration agent's MCP serves {served} and no other, so the rest are called from a script.
+`langslice job {layout.folder} schema TOOL [TOOL ...]` gives each one's arguments as JSON
+(every tool without one); `{TOOLS_FILE}`, where `init` or `launch` wrote it, holds the same.
 {verbs}
 
 ## Python
