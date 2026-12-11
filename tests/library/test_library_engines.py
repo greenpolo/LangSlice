@@ -4,6 +4,7 @@ chooses."""
 
 from __future__ import annotations
 
+import gzip
 from pathlib import Path
 from typing import Any
 
@@ -294,6 +295,11 @@ def test_a_saved_batch_loads_in_a_later_script_and_still_refuses_when_stale(
         fit_affine(job, list(POSITIONS))
         made = engines.elastix([job.section(SECTION), job.section("s1.png")])
         saved = made.save(tmp_path / "batch.pkl")
+        assert saved.read_bytes()[:2] == b"\x1f\x8b"
+        uncompressed = tmp_path / "uncompressed.pkl"
+        with gzip.open(saved, "rb") as packed:
+            uncompressed.write_bytes(packed.read())
+        assert [p.id for p in Proposals.load(uncompressed, job)] == [p.id for p in made]
         back = Proposals.load(saved, job)
         assert [p.id for p in back] == [p.id for p in made]
         assert back[0].transform == made[0].transform
