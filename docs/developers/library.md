@@ -215,6 +215,12 @@ print(job.pictures.show(sheet)[0].path)
 
 The written result is `job.look(...)`.
 
+`section.initial_transform(regions=None, size=None, turn=True)` proposes a
+first in-plane transform from the tissue's shape: its centre on the centre of
+`regions` on the section's plane (region names or a `RegionSet`; None, the
+whole brain), its size matched by area or held at `size` times the physical
+size (`search_depths`' `scale`), turned so the long axes agree; a start for
+Elastix or FireANTs' affine, or for a piece placed on its own regions.
 `section.adjusted(shift_mm=(x, y), rotate_deg=0, scale=1 | (sx, sy), shear=0,
 start="current")` moves the section's in-plane transform by knobs in plain units (millimetres of tissue, degrees
 counter-clockwise on screen, scale factors, the slant `decompose_affine`

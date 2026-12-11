@@ -146,3 +146,17 @@ def test_search_depths_keeps_one_stack_size_and_orders_the_sections() -> None:
             np.zeros((3, 4)), [0.0, 1.0, 2.0, 3.0], spacing_mm=[1.0, 2.0]
         )
         assert steps.tolist() == [0, 1, 3]
+
+
+def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        section = job.sections[0]
+        whole = section.initial_transform()
+        sized = section.initial_transform(size=1.1, turn=False)
+        on_cortex = section.initial_transform(["CTX"])
+        for proposal in (whole, sized, on_cortex):
+            assert proposal.matrix is not None
+            assert np.all(np.isfinite(proposal.matrix))
+        physical = section.fit_um_per_px / float(np.sqrt(np.prod(section.plane.px_um)))
+        assert np.isclose(np.sqrt(abs(np.linalg.det(sized.matrix[:2, :2]))), 1.1 * physical)
+        assert job.write([whole]).ok

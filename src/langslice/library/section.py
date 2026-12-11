@@ -471,6 +471,37 @@ class Reach:
 
 
 @dataclass(frozen=True)
+class _Moments:
+    """A mask's area (pixels), centre ``[x, y]``, long-axis angle (radians)
+    and whether it is long enough for that angle to mean anything
+    (:data:`ELONGATED`: the axes' ratio of spread)."""
+
+    area: float
+    centre: np.ndarray
+    angle: float
+    elongated: bool
+
+
+ELONGATED = 1.15
+
+
+def _moments(mask: np.ndarray) -> _Moments:
+    rows, cols = np.nonzero(mask)
+    centre = np.array([cols.mean(), rows.mean()])
+    spread = np.cov(np.stack([cols - centre[0], rows - centre[1]]))
+    values, vectors = np.linalg.eigh(spread)
+    major = vectors[:, int(np.argmax(values))]
+    ratio = float(np.sqrt(values.max() / max(values.min(), 1e-12)))
+    return _Moments(
+        float(rows.size), centre, float(np.arctan2(major[1], major[0])), ratio > ELONGATED
+    )
+
+
+def _names(regions: Any) -> list[object]:
+    return [regions] if isinstance(regions, str) else list(regions)
+
+
+@dataclass(frozen=True)
 class Section:
     """One section as the job held it when it was asked for
     (``job.section(name)``, ``job.sections``).
@@ -1258,6 +1289,57 @@ class Section:
         from langslice.library.proposal import position_proposal
 
         return position_proposal(self._at, self._record(), position_mm)
+
+    @plain_numbers
+    def initial_transform(
+        self,
+        regions: Any = None,
+        *,
+        size: float | None = None,
+        turn: bool = True,
+        note: str = "",
+    ) -> Proposal:
+        """A first in-plane transform from the tissue's shape, as a proposal
+        not written: the tissue mask's centre on the centre of *regions* on the
+        section's atlas plane (a ``RegionSet``, region names, or None for the
+        whole brain), its size matched to theirs by area, or held at *size*
+        times its physical size when given (``search_depths``' ``scale``), and
+        turned so the two shapes' long axes agree (the smaller of the two
+        turns that do; none when either shape is near round, or *turn* is
+        False). A start for Elastix or FireANTs' affine where the identity
+        lies too far off, and for a piece of tissue placed on its own regions
+        (``regions=["Cx:left"]``)."""
+        mask = np.asarray(self.tissue_mask(grid="fit"), dtype=np.float64) > 0.5
+        plane = self.plane
+        if regions is None:
+            target = np.asarray(plane.sample(ANNOTATION)).reshape(-1, *plane.grid_shape)[0] > 0
+        else:
+            chosen = regions if isinstance(regions, RegionSet) else self._at.run.workspace.atlas
+            held = (
+                regions
+                if isinstance(regions, RegionSet)
+                else RegionSet.of(chosen, [str(name) for name in _names(regions)])
+            )
+            target = np.asarray(plane.mask(held)).reshape(-1, *plane.grid_shape)[0] > 0
+        if not mask.any() or not target.any():
+            raise Refused(
+                RefusalCode.PRECONDITION,
+                f"{self.id}: "
+                + ("the tissue mask is empty" if not mask.any() else "the regions miss this plane"),
+            )
+        tissue, atlas = _moments(mask), _moments(target)
+        physical = self.fit_um_per_px / float(np.sqrt(np.prod(plane.px_um)))
+        factor = (
+            float(np.sqrt(atlas.area / tissue.area)) if size is None else float(size) * physical
+        )
+        angle = 0.0
+        if turn and tissue.elongated and atlas.elongated:
+            angle = float(np.angle(np.exp(2j * (atlas.angle - tissue.angle))) / 2.0)
+        cos, sin = np.cos(angle), np.sin(angle)
+        linear = factor * np.array([[cos, -sin], [sin, cos]])
+        offset = atlas.centre - linear @ tissue.centre
+        matrix = np.hstack([linear, offset[:, None]])
+        return self.transform_from(matrix, note=note or "start from the tissue's shape")
 
     @plain_numbers
     def adjusted(
