@@ -232,7 +232,10 @@ class Options:
     device
         ``auto``, ``cpu``, ``cuda`` or a numbered GPU such as ``cuda:1``.
     dtype
-        ``float32`` or ``float64``.
+        ``float32`` or ``float64``. Single precision by default: a GeForce
+        GPU runs double precision at a small fraction of its speed (the F25
+        rat plane fit took 332 s in double and 53 s in single, its positions
+        within 0.02 mm of each other).
     section_um
         The pixel of the stack grid, um.
     section_weight
@@ -243,7 +246,7 @@ class Options:
     """
 
     device: str = "auto"
-    dtype: str = "float64"
+    dtype: str = "float32"
     section_um: float = 58.88
     section_weight: float | None = None
     memory_limit_gb: float = 24.0
