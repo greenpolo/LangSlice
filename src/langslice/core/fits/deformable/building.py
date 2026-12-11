@@ -173,8 +173,9 @@ def warp_from_native_map(
     Stored as every record is, a residual over *placement*: ``field_mm =
     (atlas_to_section @ native - pixel) * mm_per_px``, so ``native =
     inverse(atlas_to_section) @ (pixel + field_mm / mm_per_px)`` gives the map
-    back. The inverse field is the fixed-point inversion :func:`~langslice.core.fits.deformable.inversion.invert_px`
-    makes of a tapered step (its error is the record's
+    back. The inverse field is the fixed-point inversion
+    :func:`~langslice.core.fits.deformable.inversion.invert_px` makes of a
+    tapered step (its error is the record's
     ``inverse_consistency_mm``). Labels, footprint and diagnostics as
     :func:`finish_fit` makes them for any warp (:func:`prepare_warp` at
     *detail*); ``engine["name"]`` is *engine*."""

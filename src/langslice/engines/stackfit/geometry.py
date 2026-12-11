@@ -69,7 +69,9 @@ def _turn(axis: int, angle: torch.Tensor) -> torch.Tensor:
 
 
 @functools.lru_cache(maxsize=64)
-def _frame_constants(frame: PlaneFrame, dtype: torch.dtype, device: torch.device) -> tuple[Any, ...]:
+def _frame_constants(
+    frame: PlaneFrame, dtype: torch.dtype, device: torch.device
+) -> tuple[Any, ...]:
     """The tensors :func:`plane_to_um` builds from *frame* alone, made once per
     frame, dtype and device: a new tensor on a GPU per call copies from the host
     and waits for the work already queued there."""

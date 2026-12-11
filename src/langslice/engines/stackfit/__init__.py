@@ -7,8 +7,10 @@ gradients (``job.atlas.sampler(...)``), :class:`StackImages` holds the
 sections as tensors with their unobserved edges marked,
 :class:`StackPlacement` is the stack's placement as parameters,
 :class:`WarpField` a smooth warp per section, and :mod:`.losses` the terms a
-loss is built from. The loss, its weights and the loop are the script's; the
-results are proposals for ``job.write``.
+loss is built from. :func:`fit_at_planes` fits every section at many
+candidate planes at once and :func:`ordered_choice` picks one candidate per
+section in cutting order. The loss, its weights and the loop are the
+script's; the results are proposals for ``job.write``.
 """
 
 from __future__ import annotations
@@ -17,16 +19,28 @@ from langslice.engines.stackfit import losses
 from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
 from langslice.engines.stackfit.images import StackImages
 from langslice.engines.stackfit.model import StackPlacement
+from langslice.engines.stackfit.search import (
+    CandidateFits,
+    PairImages,
+    default_loss,
+    fit_at_planes,
+    ordered_choice,
+)
 from langslice.engines.stackfit.warp import WarpField, warp_proposals
 from langslice.library.sampler import AtlasSample, AtlasSampler
 
 __all__ = [
     "AtlasSample",
     "AtlasSampler",
+    "CandidateFits",
+    "PairImages",
     "PlaneFrame",
     "StackImages",
     "StackPlacement",
     "WarpField",
+    "default_loss",
+    "fit_at_planes",
+    "ordered_choice",
     "losses",
     "plane_to_um",
     "warp_proposals",

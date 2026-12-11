@@ -12,6 +12,16 @@ points and to whatever placed them. It reads:
 - for each region named, the distance to it in millimetres (0 inside it,
   clipped at :attr:`AtlasSampler.clip_mm`): a point a loss wants inside the
   hippocampus is pulled there by ``sample.distance("HF")``;
+- for a set of classes (``classes=``, a
+  :class:`~langslice.core.atlas.regions.RegionSet` whose entries are the
+  classes, such as ``job.atlas.partition("major_divisions")``), the fraction of
+  each point's neighbourhood in each class (``sample.classes``, last axis one
+  per entry): a section's stain explained by classes
+  (:func:`langslice.engines.stackfit.losses.explained`) needs no intensity
+  model of the stain. A voxel belongs to the entry nearest it on its path to
+  the root; entries' sides are not applied. Each class is a volume on the
+  device (``4`` bytes per voxel of the coarsened grid), so a long list wants a
+  coarser ``um``;
 - the region ids under the points (:meth:`AtlasSampler.labels`, nearest voxel,
   no gradient).
 
@@ -31,6 +41,7 @@ import torch
 import torch.nn.functional as F
 
 from langslice.core.atlas.disk_cache import cached_volume
+from langslice.core.atlas.regions import RegionSet
 from langslice.core.atlas.sampling import compact_annotation
 from langslice.core.refusal import RefusalCode, Refused
 
@@ -56,6 +67,7 @@ class AtlasSample:
     images: dict[str, torch.Tensor]
     inside: torch.Tensor
     distances: dict[str, torch.Tensor] = field(default_factory=dict[str, torch.Tensor])
+    classes: torch.Tensor | None = None
 
     def __getitem__(self, image: str) -> torch.Tensor:
         """The atlas image *image* at the points."""
@@ -85,6 +97,9 @@ class AtlasSampler:
     regions
         Region names (as ``job.atlas.regions`` takes them) to measure
         distances to.
+    classes
+        A region set whose entries are the classes ``sample.classes`` reads
+        (module text); None reads none.
     device
         The torch device.
     um
@@ -106,6 +121,7 @@ class AtlasSampler:
         um: float | None,
         find_regions: Any,
         read_image: Any,
+        classes: RegionSet | None = None,
     ) -> None:
         self.device = torch.device(device)
         self.resolution_um = tuple(float(r) for r in atlas.resolution)
@@ -128,7 +144,24 @@ class AtlasSampler:
             for name in regions
         ]
         self._distances = torch.cat(distance_volumes, dim=1) if distance_volumes else None
+        self.class_names = () if classes is None else tuple(classes.names)
+        self._classes = None if classes is None else self._class_volumes(classes, ids, indices)
         self.shape = tuple(int(n) for n in self._inside.shape[-3:])
+
+    def _class_volumes(self, classes: RegionSet, ids: Any, indices: np.ndarray) -> torch.Tensor:
+        """``(1, K, D, H, W)``: each class's share of every coarsened voxel."""
+        roots = np.asarray([region.root for region in classes.entries], dtype=np.int64)
+        member = np.asarray(classes.partition_of(np.asarray(ids, dtype=np.int64)))
+        class_of_index = np.zeros(len(member), dtype=np.int16)
+        for k, root in enumerate(roots, start=1):
+            class_of_index[member == root] = k
+        labelled = torch.as_tensor(
+            class_of_index[np.asarray(indices)].astype(np.int16), device=self.device
+        )
+        channels = [
+            self._put_tensor((labelled == k).to(torch.float32)) for k in range(1, len(roots) + 1)
+        ]
+        return torch.cat(channels, dim=1)
 
     def __repr__(self) -> str:
         return (
@@ -140,7 +173,13 @@ class AtlasSampler:
     def _put(self, volume: np.ndarray, *, mode: str = "mean") -> torch.Tensor:
         """``(1, 1, D, H, W)`` on the device, averaged by :attr:`factor`
         (``nearest`` keeps every factor-th voxel)."""
-        tensor = torch.as_tensor(np.ascontiguousarray(volume), device=self.device)[None, None]
+        return self._put_tensor(
+            torch.as_tensor(np.ascontiguousarray(volume), device=self.device), mode=mode
+        )
+
+    def _put_tensor(self, volume: torch.Tensor, *, mode: str = "mean") -> torch.Tensor:
+        """*volume* ``(D, H, W)`` already on the device, as :meth:`_put` makes it."""
+        tensor = volume[None, None]
         if self.factor == 1:
             return tensor
         if mode == "nearest":
@@ -204,7 +243,10 @@ class AtlasSampler:
                 self._distances, grid, align_corners=True, padding_mode="border"
             ).reshape(len(self.region_names), *shape)
             distances = {name: far[i] for i, name in enumerate(self.region_names)}
-        return AtlasSample(images, inside, distances)
+        classes = None
+        if self._classes is not None:
+            classes = self._read(self._classes, grid, shape).movedim(0, -1)
+        return AtlasSample(images, inside, distances, classes)
 
     def labels(self, points_um: torch.Tensor) -> torch.Tensor:
         """The atlas region id at each point (nearest voxel; 0 outside)."""

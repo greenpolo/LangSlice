@@ -70,9 +70,7 @@ def invert_px(field_px: np.ndarray, guess_px: np.ndarray) -> np.ndarray:
 
     height, width = field_px.shape[:2]
     device = "cuda" if torch.cuda.is_available() else "cpu"
-    scale = np.array(
-        [2.0 / max(width - 1, 1), 2.0 / max(height - 1, 1)], dtype=np.float32
-    )
+    scale = np.array([2.0 / max(width - 1, 1), 2.0 / max(height - 1, 1)], dtype=np.float32)
     with gpu_turn(device):
         u = torch.from_numpy(np.ascontiguousarray(field_px * scale, dtype=np.float32))
         v0 = torch.from_numpy(np.ascontiguousarray(guess_px * scale, dtype=np.float32))

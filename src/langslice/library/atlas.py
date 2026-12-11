@@ -242,13 +242,16 @@ class Atlas:
         regions: Sequence[str] = (),
         device: Any = None,
         um: float | None = None,
+        classes: RegionSet | None = None,
     ) -> Any:
         """The atlas as a differentiable function of 3-D points
         (:class:`langslice.engines.stackfit.AtlasSampler`): *images* read in
-        ``[0, 1]``-ish, ``inside`` the brain, and the distance in millimetres to
-        each region of *regions*, at any torch tensor of atlas micrometres, on
-        *device* (the GPU when torch sees one). *um* averages the volumes to
-        about that many micrometres per voxel first."""
+        ``[0, 1]``-ish, ``inside`` the brain, the distance in millimetres to
+        each region of *regions*, and with *classes* (a region set, one class
+        per entry, such as :meth:`partition`) each point's share of each class,
+        at any torch tensor of atlas micrometres, on *device* (the GPU when
+        torch sees one). *um* averages the volumes to about that many
+        micrometres per voxel first."""
         import torch
 
         from langslice.core.atlas.images import atlas_volume
@@ -270,6 +273,7 @@ class Atlas:
             um=um,
             find_regions=lambda name: [int(i) for i in self.regions(name).ids],
             read_image=lambda name: atlas_volume(atlas, name),
+            classes=classes,
         )
 
     def placement_of(
