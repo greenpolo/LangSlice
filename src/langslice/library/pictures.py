@@ -255,6 +255,53 @@ class Pictures:
         looked = looks.look(self._run.workspace, state, request, store=self._run.job.deformations)
         return [Drawn(picture.image, picture.note) for picture in looked]
 
+    def planes(
+        self,
+        section: object,
+        *,
+        positions_mm: Sequence[float],
+        angles: Any = None,
+        resolution: int | None = None,
+    ) -> list[Picture]:
+        """*section* beside the atlas plane at each of *positions_mm*, every
+        tile at one scale with the section at its registered size (``look``
+        mode ``planes``): one picture per pair of cutting angles in *angles*
+        (one ``(pitch_deg, yaw_deg)``, several, or None for the section's
+        own), at most 15 positions each. Not saved (:meth:`show` saves
+        them)."""
+        import numpy as np
+
+        from langslice.core.pictures import look as looks
+
+        name = self._records.get(getattr(section, "id", section)).id
+        pairs: list[tuple[float, float] | None] = [None]
+        if angles is not None:
+            table = np.asarray(angles, dtype=np.float64)
+            table = table[None, :] if table.ndim == 1 else table
+            if table.ndim != 2 or table.shape[1] != 2 or not len(table):
+                raise Refused(
+                    RefusalCode.BAD_ARGUMENT,
+                    "angles is one (pitch_deg, yaw_deg) pair or a list of them",
+                )
+            pairs = [(float(pitch), float(yaw)) for pitch, yaw in table]
+        edge = int(resolution) if resolution else None
+        made: list[Picture] = []
+        for pair in pairs:
+            request = looks.LookRequest(
+                mode="planes",
+                sections=(name,),
+                positions_mm=tuple(float(value) for value in positions_mm),
+                long_edge=edge,
+                cutting_angles=pair,
+            )
+            made += pictures_of(
+                lambda request=request: [
+                    Drawn(shown.image, shown.note)
+                    for shown in looks.look(self._run.workspace, self._run.state, request)
+                ]
+            )
+        return made
+
     def caption(self, picture: Any, text: str, *, sections: Sequence[object] = ()) -> Picture:
         """*picture* (a :class:`~langslice.library.picture.Picture`, or a PIL
         image or array of your own) with *text* in a caption band below it:

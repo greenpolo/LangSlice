@@ -170,6 +170,24 @@ def test_atlas_pictures_take_cutting_angles_and_write_none(images: Path) -> None
     assert before == after
 
 
+def test_planes_draws_one_section_beside_the_atlas_at_each_position(images: Path) -> None:
+    with langslice.create_job(
+        images, positions=POSITIONS, pixel_size_um=PIXEL_SIZE_UM, preprocess="none"
+    ) as job:
+        name = job.sections[0].id
+        tilted = {"pitch_deg": 2.0, "yaw_deg": 0.0}
+        looked = job.look(
+            mode="planes", sections=[name], positions_mm=[0.05, 0.15], cutting_angles=tilted
+        )
+        two = job.look(mode="planes", sections=[], positions_mm=[0.05])
+        drawn = job.pictures.planes(name, positions_mm=[0.05, 0.1], angles=[(0, 0), (3, 0)])
+    assert looked["status"] == "ok", looked
+    caption = looked["pictures"][0]["caption"]
+    assert "one scale" in caption and "0.15 mm" in caption, caption
+    assert two["status"] == "error", two
+    assert len(drawn) == 2
+
+
 def test_a_collapsed_affine_fit_is_flagged() -> None:
     from types import SimpleNamespace
 

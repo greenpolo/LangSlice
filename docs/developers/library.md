@@ -176,7 +176,12 @@ written; `proposal.picture()` is the same picture.
 candidate plane: its picture, `matrix` and `map` hold there, and a write
 ignores the candidate plane (`section.placed_at(mm)` proposes a position).
 `c.pictures.positioning_picture(ids, proposals=[...], angles=None)` draws the
-positioning picture the same way. None of them saves anything.
+positioning picture the same way. `job.pictures.planes(section,
+positions_mm=[...], angles=None)` draws the section beside the atlas plane at
+each position (at most 15), every tile at one scale with the section at its
+registered size: one picture per `(pitch, yaw)` pair in `angles` (one pair,
+several, or None for the section's own), what `look` mode `planes` draws. None
+of them saves anything.
 Every one of these is a `Picture`, the type a reply's pictures have: one a
 section or a proposal drew is not saved yet (`number` and `path` are None).
 `job.pictures.sheet(tiles, labels=(), title="", long_edge=None)` tiles up to 16
