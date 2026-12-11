@@ -1,4 +1,6 @@
-"""Keep the test jobs off the user's own LangSlice settings and caches, and
+"""Keep the test jobs off the user's own LangSlice settings, caches and machine
+queues (the CPU queue's slots and the cache sharers live in a folder of the
+run), and
 make the synthetic job they open (``images``).
 
 The settings are switched off before any test imports LangSlice, so the
@@ -12,6 +14,7 @@ so a failure is a change in the code and never the luck of the draw;
 from __future__ import annotations
 
 import os
+import tempfile
 from pathlib import Path
 
 import pytest
@@ -24,6 +27,9 @@ os.environ.setdefault("LANGSLICE_CLAUDE_TRANSCRIPTS", "off")
 os.environ.setdefault("LANGSLICE_SERVICE", "off")
 os.environ.setdefault("LANGSLICE_COMPILE", "off")
 os.environ["LANGSLICE_DETACH"] = "0"
+_MACHINE_FILES = Path(tempfile.mkdtemp(prefix="langslice-test-machine-"))
+os.environ.setdefault("LANGSLICE_CPU_FOLDER", str(_MACHINE_FILES / "cpu"))
+os.environ.setdefault("LANGSLICE_SHARERS_FOLDER", str(_MACHINE_FILES / "sharers"))
 
 settings.register_profile("repeatable", derandomize=True, deadline=None)
 settings.register_profile("explore", deadline=None)

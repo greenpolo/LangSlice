@@ -24,6 +24,7 @@ from langslice.core.fits.deformable.settings import (
 )
 from langslice.engines._shared.affine import AffineResult
 from langslice.engines._shared.stain import FIT_THREADS, MUTUAL_INFORMATION_BINS, RANDOM_SEED
+from langslice.runtime.cores import cpu_turn
 from langslice.runtime.machine import cpu_cores, global_threads
 from langslice.runtime.pool import drop_process_pool, kept_process_pool
 
@@ -124,7 +125,9 @@ def fit_elastix_affine(inputs: EngineInputs) -> AffineResult:
 
     Several sections fit at once from threads, each in a worker that loaded
     ITK once; without workers (one would do, or :data:`ELASTIX_PROCESSES` is
-    off) the fit runs here, and so does a fit whose worker died.
+    off) the fit runs here, and so does a fit whose worker died. Either way
+    the fit holds :data:`FIT_THREADS` slots of the machine's CPU queue while
+    it runs (:func:`langslice.runtime.cores.cpu_turn`).
 
     Parameters
     ----------
@@ -139,13 +142,13 @@ def fit_elastix_affine(inputs: EngineInputs) -> AffineResult:
     pool = None
     if elastix_in_workers():
         pool = kept_process_pool(ELASTIX_POOL, threads_each=FIT_THREADS)
-    if pool is None:
-        return run_elastix_affine(inputs)
-    try:
-        return pool.submit(run_elastix_affine, inputs).result()
-    except BrokenProcessPool as exc:
-        logger.warning("an Elastix worker failed (%s): fitting here", exc)
-        drop_process_pool(ELASTIX_POOL, pool)
+    if pool is not None:
+        try:
+            return pool.submit(run_elastix_affine, inputs).result()
+        except BrokenProcessPool as exc:
+            logger.warning("an Elastix worker failed (%s): fitting here", exc)
+            drop_process_pool(ELASTIX_POOL, pool)
+    with cpu_turn(FIT_THREADS):
         return run_elastix_affine(inputs)
 
 

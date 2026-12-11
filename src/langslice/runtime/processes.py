@@ -18,7 +18,7 @@ import os
 import pickle
 import subprocess
 import sys
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -64,9 +64,30 @@ def module_command(module: str, *arguments: str) -> list[str]:
     return [sys.executable, "-m", module, *arguments]
 
 
+def child_environment(extra: Mapping[str, str] | None = None) -> dict[str, str]:
+    """This process's environment for a LangSlice process it starts, with
+    this process's LangSlice first on ``PYTHONPATH``.
+
+    A caller that runs a newer LangSlice source than the one its Python has
+    installed (a script beside a checkout, ``PYTHONPATH`` set by a harness)
+    would otherwise start a child that imports the older one: a module the
+    caller names may not exist there, and the child's :func:`build` differs
+    from the caller's, so the caller never finds it. An installed LangSlice
+    (in ``site-packages``) is the child's own already and is left off.
+    """
+    root = Path(__file__).resolve().parents[2]
+    environment = {**os.environ, **(extra or {})}
+    if root.name == "site-packages":
+        return environment
+    given = [path for path in environment.get("PYTHONPATH", "").split(os.pathsep) if path]
+    environment["PYTHONPATH"] = os.pathsep.join(dict.fromkeys([str(root), *given]))
+    return environment
+
+
 def start_detached(command: Sequence[str], log: Path) -> subprocess.Popen[bytes]:
     """Start *command* as a process that outlives this one: its standard input
-    the null device, its output and errors appended to *log*."""
+    the null device, its output and errors appended to *log*, the caller's
+    LangSlice on its path (:func:`child_environment`)."""
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("ab") as out:
         return subprocess.Popen(
@@ -74,6 +95,7 @@ def start_detached(command: Sequence[str], log: Path) -> subprocess.Popen[bytes]
             stdin=subprocess.DEVNULL,
             stdout=out,
             stderr=subprocess.STDOUT,
+            env=child_environment(),
             creationflags=DETACHED.creationflags,
             start_new_session=DETACHED.start_new_session,
             close_fds=True,

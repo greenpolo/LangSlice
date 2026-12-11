@@ -50,6 +50,7 @@ from langslice.engines._shared.devices import CPU, on_gpu, resolve_device
 from langslice.engines._shared.sorting import Sorting
 from langslice.plugin_api import gpu_turn
 from langslice.runtime import service
+from langslice.runtime.cores import cpu_turn
 from langslice.runtime.pool import drop_process_pool, kept_process_pool
 
 if TYPE_CHECKING:
@@ -427,7 +428,7 @@ def _in_worker(task: Callable[[_Q], _R], request: _Q, threads: int) -> _R:
         return service.run(_in_worker, task, request, threads)
     pool = kept_process_pool(STALIGN_POOL, threads_each=threads)
     if pool is None:
-        with _HERE_ALONE:
+        with _HERE_ALONE, cpu_turn(threads):
             return task(request)
     try:
         return pool.submit(task, request).result()

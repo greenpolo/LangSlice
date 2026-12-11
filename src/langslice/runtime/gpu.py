@@ -11,7 +11,6 @@ queue holds it) waits and runs again; :func:`out_of_memory` tells that error.
 from __future__ import annotations
 
 import contextlib
-import functools
 import os
 import threading
 import time
@@ -22,7 +21,7 @@ from typing import TypeVar
 
 from filelock import FileLock, Timeout
 
-from langslice.runtime.machine import first_gpu
+from langslice.runtime.machine import gpu_memory_gib
 
 GPU_SLOTS_VARIABLE = "LANGSLICE_GPU_SLOTS"
 GIB_PER_GPU_FIT = 2.0
@@ -36,11 +35,6 @@ Result = TypeVar("Result")
 GPU_LOCK = Path(
     os.environ.get("LANGSLICE_GPU_LOCK") or Path.home() / ".cache" / "langslice" / "gpu.lock"
 )
-
-
-@functools.cache
-def _gpu_memory_gib() -> float:
-    return first_gpu()[1]
 
 
 def gpu_slots() -> int:
@@ -57,7 +51,7 @@ def gpu_slots() -> int:
     given = os.environ.get(GPU_SLOTS_VARIABLE, "").strip()
     if given.isdigit() and int(given) > 0:
         return int(given)
-    return max(1, int(_gpu_memory_gib() // GIB_PER_GPU_FIT))
+    return max(1, int(gpu_memory_gib() // GIB_PER_GPU_FIT))
 
 
 @dataclass

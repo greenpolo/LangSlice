@@ -18,6 +18,12 @@ does, so a caller falls back to working in its own process.
 :func:`process_pool` starts one for a call's tasks; :func:`kept_process_pool`
 keeps one for the life of the process, so its workers load a slow library
 once.
+
+Each task takes its share of the machine's CPU queue while a worker runs it
+(:func:`langslice.runtime.cores.cpu_turn`, as many slots as the pool's
+*threads_each*), so the pools of every LangSlice process on the machine
+together run as many tasks as the cores hold; a pool that waits for slots
+holds none. A task submitted from inside a turn runs in that turn.
 """
 
 from __future__ import annotations
@@ -37,8 +43,14 @@ from dataclasses import dataclass
 from multiprocessing.connection import Client, Listener
 from typing import Any, TypeVar
 
+from langslice.runtime.cores import holding_cores, in_turn
 from langslice.runtime.machine import cpu_cores, section_workers
-from langslice.runtime.processes import module_command, outcome, send_outcome
+from langslice.runtime.processes import (
+    child_environment,
+    module_command,
+    outcome,
+    send_outcome,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -61,33 +73,39 @@ class _Task:
     function: Callable[..., Any]
     args: tuple[Any, ...]
     kwargs: dict[str, Any]
+    in_turn: bool
 
 
 class WorkerPool(Executor):
     """*workers* LangSlice worker processes, each running *initializer* first
     (a module-level function) and then the tasks it is sent, one at a time.
 
-    *threads* is how many threads each worker's numerical libraries may use
-    (OpenMP, OpenBLAS, MKL, numexpr, set before the worker loads numpy); None
-    leaves them as this process's environment has them.
+    *threads_each* is how many slots of the machine's CPU queue a task takes
+    while it runs (the threads it keeps busy). *threads* is how many threads
+    each worker's numerical libraries may use (OpenMP, OpenBLAS, MKL, numexpr,
+    set before the worker loads numpy); None leaves them as this process's
+    environment has them.
     """
 
     def __init__(
         self,
         workers: int,
         *,
+        threads_each: int = 1,
         initializer: Callable[[], None] | None = None,
         threads: int | None = None,
     ) -> None:
+        self._threads_each = max(1, threads_each)
         self._tasks: queue.Queue[_Task | None] = queue.Queue()
         self._broken = threading.Event()
         self._closed = False
         self._lock = threading.Lock()
         key = secrets.token_bytes(32)
         listener = Listener(authkey=key)
-        environment = {**os.environ, KEY_VARIABLE: key.hex()}
+        extra = {KEY_VARIABLE: key.hex()}
         if threads is not None:
-            environment.update(dict.fromkeys(THREAD_VARIABLES, str(max(1, threads))))
+            extra.update(dict.fromkeys(THREAD_VARIABLES, str(max(1, threads))))
+        environment = child_environment(extra)
         command = module_command("langslice.runtime.pool", str(listener.address))
         self._processes = [
             subprocess.Popen(
@@ -125,7 +143,7 @@ class WorkerPool(Executor):
             if self._closed:
                 raise RuntimeError("cannot submit to a pool that was shut down")
             future: Future[Any] = Future()
-            self._tasks.put(_Task(future, fn, args, kwargs))
+            self._tasks.put(_Task(future, fn, args, kwargs, holding_cores()))
             return future
 
     def shutdown(self, wait: bool = True, *, cancel_futures: bool = False) -> None:
@@ -153,8 +171,9 @@ class WorkerPool(Executor):
             if not task.future.set_running_or_notify_cancel():
                 continue
             try:
-                connection.send((task.function, task.args, task.kwargs))
-                ok, value = connection.recv()
+                with in_turn(task.in_turn, self._threads_each):
+                    connection.send((task.function, task.args, task.kwargs))
+                    ok, value = connection.recv()
             except (OSError, EOFError):
                 broken = BrokenProcessPool("a LangSlice worker process died")
                 task.future.set_exception(broken)
@@ -212,11 +231,14 @@ def _serve_worker(address: str) -> None:
 def _started(
     workers: int,
     *,
+    threads_each: int,
     initializer: Callable[[], None] | None = None,
     threads: int | None = None,
 ) -> Executor | None:
     try:
-        return WorkerPool(workers, initializer=initializer, threads=threads)
+        return WorkerPool(
+            workers, threads_each=threads_each, initializer=initializer, threads=threads
+        )
     except OSError as exc:
         logger.warning("no worker processes (%s): working here", exc)
         return None
@@ -248,7 +270,7 @@ def process_pool(
         be started here (the caller then runs the tasks itself).
     """
     workers = section_workers(tasks, threads_each)
-    pool = _started(workers, threads=threads) if workers > 1 else None
+    pool = _started(workers, threads_each=threads_each, threads=threads) if workers > 1 else None
     if pool is None:
         yield None
         return
@@ -323,7 +345,7 @@ def kept_process_pool(
     with _KEPT_POOLS_LOCK:
         pool = _KEPT_POOLS.get(name)
         if pool is None:
-            pool = _started(workers, initializer=initializer)
+            pool = _started(workers, threads_each=threads_each, initializer=initializer)
             if pool is not None:
                 _KEPT_POOLS[name] = pool
         return pool

@@ -17,9 +17,11 @@ GPU queue (:func:`langslice.runtime.gpu.gpu_turn`).
 
 A task is a module-level function and its arguments, pickled, as the worker
 pool takes one (:mod:`langslice.runtime.processes`). Where the service cannot be
-reached or started, :func:`run` runs the task in the caller's own process;
-``LANGSLICE_SERVICE=off`` always does. Each LangSlice build (:func:`build`)
-has its own service, whose address and key are in
+reached or started, :func:`run` runs the task in the caller's own process and
+says why in a warning, with the end of the service's log when it ended at
+start; it tries the service again after :data:`SERVICE.retry_s`.
+``LANGSLICE_SERVICE=off`` always runs tasks in the caller's process. Each
+LangSlice build (:func:`build`) has its own service, whose address and key are in
 ``~/.cache/langslice/service/address-<build>.json`` (``LANGSLICE_SERVICE_FOLDER``
 moves it), readable by the user alone.
 """
@@ -32,6 +34,7 @@ import logging
 import os
 import pickle
 import secrets
+import subprocess
 import sys
 import threading
 import time
@@ -67,13 +70,18 @@ class _Service:
 
     ``start_timeout_s`` is how long a caller waits for a service it started
     to write its address; ``idle_exit_s`` how long the service lives with no
-    task; ``keep_s`` how long a kept model stays loaded after its last use.
+    task; ``keep_s`` how long a kept model stays loaded after its last use;
+    ``retry_s`` how long a caller that could not reach the service runs its
+    tasks itself before it tries again; ``log_lines`` how much of the
+    service's log a failed start reports.
     """
 
     start_timeout_s: float = 120.0
     idle_exit_s: float = 1800.0
     keep_s: float = 600.0
+    retry_s: float = 600.0
     poll_s: float = 0.2
+    log_lines: int = 12
 
 
 SERVICE = _Service()
@@ -99,13 +107,20 @@ def run(function: Callable[..., _R], /, *args: Any, **kwargs: Any) -> _R:
     pickled. An error the task raises is raised here. Where the service is
     switched off, cannot start or dies, the task runs in this process.
     """
-    if not switched_on():
+    if not switched_on() or _failed_lately():
         return function(*args, **kwargs)
     try:
         connection = _connected()
     except OSError as error:
-        logger.info("the engine service is not reachable (%s); running here", error)
+        _FAILED_AT[:] = [time.monotonic()]
+        logger.warning(
+            "the engine service is not reachable, so fits run in this process, "
+            "one queue per process, for the next %.0f s: %s",
+            SERVICE.retry_s,
+            error,
+        )
         return function(*args, **kwargs)
+    _FAILED_AT.clear()
     try:
         with connection:
             connection.send((os.getpid(), function, args, kwargs))
@@ -114,6 +129,25 @@ def run(function: Callable[..., _R], /, *args: Any, **kwargs: Any) -> _R:
         logger.warning("the engine service stopped during a task (%s); running here", error)
         return function(*args, **kwargs)
     return returned(reply)
+
+
+_FAILED_AT: list[float] = []
+
+
+def _failed_lately() -> bool:
+    return bool(_FAILED_AT) and time.monotonic() - _FAILED_AT[0] < SERVICE.retry_s
+
+
+def _log_file() -> Path:
+    return folder() / "service.log"
+
+
+def _log_end() -> str:
+    try:
+        lines = _log_file().read_text(encoding="utf-8", errors="replace").splitlines()
+    except OSError:
+        return "(no log)"
+    return "\n".join(lines[-SERVICE.log_lines :])
 
 
 def _address_file() -> Path:
@@ -150,19 +184,28 @@ def _connected() -> Any:
         connection = _connect(_read_address())
         if connection is not None:
             return connection
-        _start()
+        started = _start()
         deadline = time.monotonic() + SERVICE.start_timeout_s
         while time.monotonic() < deadline:
             connection = _connect(_read_address())
             if connection is not None:
                 return connection
+            code = started.poll()
+            if code is not None:
+                raise OSError(
+                    f"the engine service ended at start (exit code {code}); "
+                    f"the end of {_log_file()}:\n{_log_end()}"
+                )
             time.sleep(SERVICE.poll_s)
-    raise OSError("the engine service did not start")
+    raise OSError(
+        f"the engine service wrote no address in {SERVICE.start_timeout_s:.0f} s; "
+        f"the end of {_log_file()}:\n{_log_end()}"
+    )
 
 
-def _start() -> None:
+def _start() -> subprocess.Popen[bytes]:
     """Start the service as a process of its own that outlives this one."""
-    start_detached(module_command("langslice.runtime.service"), folder() / "service.log")
+    return start_detached(module_command("langslice.runtime.service"), _log_file())
 
 
 @dataclass
