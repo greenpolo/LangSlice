@@ -72,7 +72,7 @@ from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import ImageSettings, Workspace
 from langslice.runtime.files import atomic_file
-from langslice.runtime.machine import global_threads, simpleitk_threader
+from langslice.runtime.machine import global_threads, io_threads, memory_scaled, simpleitk_threader
 
 logger = logging.getLogger(__name__)
 
@@ -87,8 +87,7 @@ MAX_CLAHE_TILES = 32
 MIN_GAMMA, MAX_GAMMA = 0.1, 10.0
 AUTO = "auto"
 PNG_COMPRESS_LEVEL = 3
-OPENING_THREADS = 8
-IMAGE_CACHE_SIZE = 64
+IMAGE_CACHE_BASE = 64
 MIN_CELL_KERNEL_UM, MAX_CELL_KERNEL_UM = 2.0, 1000.0
 CELL_CLAHE_CLIP = 0.0
 
@@ -446,7 +445,8 @@ _CACHE_LOCK = threading.Lock()
 
 def _cached(ws: Workspace, key: tuple[str, str], make: Callable[[], np.ndarray]) -> np.ndarray:
     """*key*'s plane from the workspace's cache, least recently used out past
-    :data:`IMAGE_CACHE_SIZE` planes."""
+    :data:`IMAGE_CACHE_BASE` planes times the machine's memory steps
+    (:func:`~langslice.runtime.machine.memory_scaled`)."""
     cache = ws.image_cache
     with _CACHE_LOCK:
         held: np.ndarray | None = cache.get(key)
@@ -456,7 +456,7 @@ def _cached(ws: Workspace, key: tuple[str, str], make: Callable[[], np.ndarray])
     made = make()
     with _CACHE_LOCK:
         cache[key] = made
-        while len(cache) > IMAGE_CACHE_SIZE:
+        while len(cache) > memory_scaled(IMAGE_CACHE_BASE):
             cache.popitem(last=False)
     return made
 
@@ -733,7 +733,7 @@ def ensure_opening(ws: Workspace, layout: ImageLayout, state: Stack) -> list[str
             logger.warning("the opening image of %s could not be made", section.id, exc_info=True)
             return section, None
 
-    with ThreadPoolExecutor(max_workers=max(1, min(OPENING_THREADS, len(missing)))) as pool:
+    with ThreadPoolExecutor(max_workers=max(1, min(io_threads(), len(missing)))) as pool:
         done = list(pool.map(one, missing))
     written: list[str] = []
     for section, entry in done:

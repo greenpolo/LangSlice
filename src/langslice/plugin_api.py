@@ -28,7 +28,13 @@ from langslice.core.refusal import RefusalCode
 from langslice.job.settings.tools_on import ToolsOn
 from langslice.library.atlas import Atlas
 from langslice.library.context import ToolContext
-from langslice.library.masks import AtlasMask, SectionMask
+from langslice.library.masks import (
+    AtlasMask,
+    RegionCoverage,
+    SectionMask,
+    pieces_deformation,
+    region_coverage,
+)
 from langslice.library.picture import Picture
 from langslice.library.proposal import Proposal
 from langslice.library.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
@@ -56,8 +62,11 @@ __all__ = [
     "RefusalCode",
     "Refused",
     "RegionSet",
+    "pieces_deformation",
+    "region_coverage",
     "retried_on_oom",
     "Section",
+    "RegionCoverage",
     "SectionMask",
     "SectionRaster",
     "ToolContext",

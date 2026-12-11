@@ -32,11 +32,12 @@ from langslice.core.sections.reading import mask_box
 from langslice.core.stack.section import Angles
 from langslice.core.stack.stack import Stack, plane_angles
 from langslice.core.workspace import Workspace
+from langslice.runtime.machine import memory_scaled
 
 logger = logging.getLogger(__name__)
 
 
-PLANE_CACHE_SIZE = 128
+PLANE_CACHE_BASE = 128
 _plane_lock = threading.Lock()
 
 
@@ -156,7 +157,7 @@ def atlas_plane(
                 plane = plane.cropped(image.crop(box), box)
     with _plane_lock:
         cache[key] = plane
-        while len(cache) > PLANE_CACHE_SIZE:
+        while len(cache) > memory_scaled(PLANE_CACHE_BASE):
             cache.popitem(last=False)
     return replace(plane, image=plane.image.copy())
 

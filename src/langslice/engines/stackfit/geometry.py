@@ -12,6 +12,7 @@ the two equal.
 
 from __future__ import annotations
 
+import functools
 from dataclasses import dataclass
 from typing import Any
 
@@ -67,6 +68,21 @@ def _turn(axis: int, angle: torch.Tensor) -> torch.Tensor:
     return torch.stack([torch.stack(row, dim=-1) for row in rows], dim=-2)
 
 
+@functools.lru_cache(maxsize=64)
+def _frame_constants(
+    frame: PlaneFrame, dtype: torch.dtype, device: torch.device
+) -> tuple[Any, ...]:
+    """The tensors :func:`plane_to_um` builds from *frame* alone, made once per
+    frame, dtype and device: a new tensor on a GPU per call copies from the host
+    and waits for the work already queued there."""
+    resolution = torch.tensor(frame.resolution_um, dtype=dtype, device=device)
+    res_mm = resolution / 1000.0
+    unit = torch.eye(3, dtype=dtype, device=device)
+    height, width = frame.shape[frame.row], frame.shape[frame.col]
+    centre = unit[frame.row] * (height - 1) / 2.0 + unit[frame.col] * (width - 1) / 2.0
+    return resolution, res_mm, unit, centre, unit[frame.normal] / res_mm[frame.normal]
+
+
 def plane_to_um(
     frame: PlaneFrame, position_mm: torch.Tensor, pitch_deg: torch.Tensor, yaw_deg: torch.Tensor
 ) -> torch.Tensor:
@@ -74,18 +90,15 @@ def plane_to_um(
     in atlas micrometres (atlas axis order), as ``AtlasPlanes.pixel_to_um``.
     The three tensors broadcast against each other."""
     position_mm, pitch_deg, yaw_deg = torch.broadcast_tensors(position_mm, pitch_deg, yaw_deg)
-    dtype, device = position_mm.dtype, position_mm.device
+    resolution, res_mm, unit, centre, normal_step = _frame_constants(
+        frame, position_mm.dtype, position_mm.device
+    )
     rotation = _turn(frame.row, torch.deg2rad(yaw_deg)) @ _turn(frame.col, torch.deg2rad(pitch_deg))
-    resolution = torch.tensor(frame.resolution_um, dtype=dtype, device=device)
-    res_mm = resolution / 1000.0
-    unit = torch.eye(3, dtype=dtype, device=device)
     step_row = (rotation @ unit[frame.row]) * res_mm[frame.row] / res_mm
     step_col = (rotation @ unit[frame.col]) * res_mm[frame.col] / res_mm
     height, width = frame.shape[frame.row], frame.shape[frame.col]
-    centre = torch.zeros((*position_mm.shape, 3), dtype=dtype, device=device)
-    centre = centre + unit[frame.row] * (height - 1) / 2.0 + unit[frame.col] * (width - 1) / 2.0
-    centre = centre + unit[frame.normal] * (position_mm / res_mm[frame.normal])[..., None]
-    origin = centre - (height - 1) / 2.0 * step_row - (width - 1) / 2.0 * step_col
+    middle = centre + normal_step * position_mm[..., None]
+    origin = middle - (height - 1) / 2.0 * step_row - (width - 1) / 2.0 * step_col
     down, across = (step_col, step_row) if frame.transposed else (step_row, step_col)
     to_index = torch.stack([across, down, origin], dim=-1)
     return resolution[:, None] * to_index

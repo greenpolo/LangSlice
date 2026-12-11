@@ -75,6 +75,7 @@ from langslice.core.space import (
     slice_axis_index,
 )
 from langslice.runtime.gpu import gpu_turn
+from langslice.runtime.machine import memory_scaled
 
 if TYPE_CHECKING:
     from langslice.core.atlas.regions import RegionSet
@@ -84,7 +85,7 @@ CPU = "cpu"
 LEFT = "left"
 RIGHT = "right"
 HEMISPHERES: tuple[str, str] = (LEFT, RIGHT)
-ANNOTATION_PLANE_CACHE_SIZE = 256
+ANNOTATION_PLANE_CACHE_BASE = 256
 DEVICE_CHUNK_POINTS = 1 << 23
 _annotation_plane_cache: OrderedDict[tuple[Any, ...], np.ndarray] = OrderedDict()
 _annotation_plane_lock = threading.RLock()
@@ -636,7 +637,8 @@ class AtlasPlanes:
         self, basis: _Basis, placement: tuple[float, float, float], *, cache: bool = True
     ) -> np.ndarray:
         """One plane's dense annotation indices on the native grid, the last
-        :data:`ANNOTATION_PLANE_CACHE_SIZE` planes kept when *cache* is True."""
+        :data:`ANNOTATION_PLANE_CACHE_BASE` planes (times the machine's memory
+        steps) kept when *cache* is True."""
         _ids, index_volume = compact_annotation(self.atlas)
         if basis.on_voxel_plane is not None:
             return np.asarray(
@@ -660,7 +662,7 @@ class AtlasPlanes:
             if cache:
                 with _annotation_plane_lock:
                     _annotation_plane_cache[key] = index
-                    while len(_annotation_plane_cache) > ANNOTATION_PLANE_CACHE_SIZE:
+                    while len(_annotation_plane_cache) > memory_scaled(ANNOTATION_PLANE_CACHE_BASE):
                         _annotation_plane_cache.popitem(last=False)
         return index
 
@@ -700,7 +702,7 @@ class AtlasPlanes:
             covered *= inside_volume(index_volume.shape, coords)[..., None]
         covered = np.moveaxis(covered, -1, 0)
         if any(regions.sides):
-            left = self._left_of(coords)
+            left = self.left_of_voxels(coords)
             for row, side in enumerate(regions.sides):
                 if side is not None:
                     covered[row] *= left if side == LEFT else ~left
@@ -809,7 +811,9 @@ class AtlasPlanes:
             covered = covered.movedim(-1, 0)
             if any(held.sides):
                 left = torch.as_tensor(
-                    self._left_of(coords.detach().cpu().numpy()), dtype=coords.dtype, device=where
+                    self.left_of_voxels(coords.detach().cpu().numpy()),
+                    dtype=coords.dtype,
+                    device=where,
                 )
                 scale = torch.stack(
                     [
@@ -844,21 +848,23 @@ class AtlasPlanes:
         if xy is None:
             return self._batched(
                 [
-                    self._left_of(self._grid_coords(self._basis(*placement)))
+                    self.left_of_voxels(self._grid_coords(self._basis(*placement)))
                     for placement in self._placements()
                 ]
             )
         points, _shape = self._points(np.asarray(xy, dtype=np.float64), xy_per_plane)
         return self._batched(
             [
-                self._left_of(self._point_coords(self._basis(*placement), held, snapped=False))
+                self.left_of_voxels(
+                    self._point_coords(self._basis(*placement), held, snapped=False)
+                )
                 for placement, held in zip(self._placements(), points, strict=True)
             ]
         )
 
-    def _left_of(self, coords: np.ndarray) -> np.ndarray:
-        """Which index coordinates *coords* (``(3, ...)``) lie in the left
-        hemisphere."""
+    def left_of_voxels(self, coords: np.ndarray) -> np.ndarray:
+        """Which atlas voxel index coordinates *coords* (``(3, ...)``, the
+        atlas's axis order) lie in the animal's left hemisphere."""
         context = atlas_space_context(self.atlas)
         axis = context.ml_axis_index
         ml = np.asarray(coords[axis], dtype=np.float64)
@@ -912,7 +918,7 @@ class AtlasPlanes:
         member = resolved.membership(ids).astype(np.float64)
         x_um, y_um = self.px_um
         pixel_mm2 = x_um * y_um / 1e6
-        keep_cached = total_planes <= ANNOTATION_PLANE_CACHE_SIZE
+        keep_cached = total_planes <= memory_scaled(ANNOTATION_PLANE_CACHE_BASE)
         areas = []
         for placement in self._placements():
             basis = self._basis(*placement)
@@ -921,7 +927,7 @@ class AtlasPlanes:
                 None: np.bincount(index.ravel(), minlength=len(ids))
             }
             if any(resolved.sides):
-                left = self._left_of(self._grid_coords(basis))
+                left = self.left_of_voxels(self._grid_coords(basis))
                 counts[LEFT] = np.bincount(index[left], minlength=len(ids))
                 counts[RIGHT] = counts[None] - counts[LEFT]
             areas.append(
@@ -1012,7 +1018,7 @@ class AtlasPlanes:
                         left_mask = high if self.left_is_high_index else ~high
                     else:
                         left_mask = torch.as_tensor(
-                            self._left_of(coords.detach().cpu().numpy()),
+                            self.left_of_voxels(coords.detach().cpu().numpy()),
                             dtype=torch.bool,
                             device=where,
                         )

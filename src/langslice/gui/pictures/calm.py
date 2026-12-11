@@ -146,7 +146,7 @@ def calm(section: Image.Image, lines: npt.NDArray[np.float32] | None) -> Image.I
         The tissue tinted on the stage, the borders a soft light layer.
     """
     stain = stain_of(section)
-    weight = tissue_mask(stain.signal)
+    weight = tissue_mask(stain.signal, scanned=stain.scanned)
     ground = np.array(STAGE.ground, np.float32)
     tissue = tone(stain.signal, weight)[..., None] * np.array(STAGE.tint, np.float32)
     cover = weight[..., None]

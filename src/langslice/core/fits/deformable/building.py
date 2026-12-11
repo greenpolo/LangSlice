@@ -27,8 +27,6 @@ from langslice.core.atlas.brain_size import brain_scale
 from langslice.core.atlas.regions import structure_acronyms, ventricle_ids
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.fits.deformable.fields import (
-    INVERSE_ITERATIONS,
-    INVERSE_RELAXATION,
     EngineStep,
     carry_to_section,
     compose_forward,
@@ -40,6 +38,7 @@ from langslice.core.fits.deformable.geometry import (
     WorkingGrid,
     sample_native,
 )
+from langslice.core.fits.deformable.inversion import invert_px
 from langslice.core.fits.deformable.masks import (
     MASK_MARGIN_MM,
     dilate,
@@ -125,26 +124,6 @@ def _atlas_meta(atlas: Any, placement: Placement, native: np.ndarray) -> dict[st
     }
 
 
-def _invert_step(field_px: np.ndarray, guess_px: np.ndarray) -> np.ndarray:
-    """v with v(q) = -w(q + v(q)) for a step w (section pixels): damped fixed point
-    from *guess_px*."""
-    height, width = field_px.shape[:2]
-    yy, xx = np.indices((height, width), dtype=np.float32)
-    channels = [np.ascontiguousarray(field_px[..., k], dtype=np.float32) for k in range(2)]
-    inverse = guess_px.astype(np.float32).copy()
-    for _ in range(INVERSE_ITERATIONS):
-        mx, my = xx + inverse[..., 0], yy + inverse[..., 1]
-        sampled = np.stack(
-            [
-                cv2.remap(c, mx, my, cv2.INTER_LINEAR, borderMode=cv2.BORDER_REPLICATE)
-                for c in channels
-            ],
-            -1,
-        )
-        inverse += INVERSE_RELAXATION * (-sampled - inverse)
-    return inverse
-
-
 def prepare_warp(
     atlas: Any,
     placement: Placement,
@@ -194,8 +173,9 @@ def warp_from_native_map(
     Stored as every record is, a residual over *placement*: ``field_mm =
     (atlas_to_section @ native - pixel) * mm_per_px``, so ``native =
     inverse(atlas_to_section) @ (pixel + field_mm / mm_per_px)`` gives the map
-    back. The inverse field is the fixed-point inversion :func:`_invert_step`
-    makes of a tapered step (its error is the record's
+    back. The inverse field is the fixed-point inversion
+    :func:`~langslice.core.fits.deformable.inversion.invert_px` makes of a
+    tapered step (its error is the record's
     ``inverse_consistency_mm``). Labels, footprint and diagnostics as
     :func:`finish_fit` makes them for any warp (:func:`prepare_warp` at
     *detail*); ``engine["name"]`` is *engine*."""
@@ -213,7 +193,7 @@ def warp_from_native_map(
         ],
         axis=-1,
     )
-    inverse_px = _invert_step(forward_px, -forward_px)
+    inverse_px = invert_px(forward_px, -forward_px)
     prepared = prepare_warp(atlas, placement, size, detail)
     prepared.grid = WorkingGrid(size, mm, size)
     record = finish_fit(
@@ -303,7 +283,7 @@ def finish_fit(
         weight = prepared.step_weight[..., None]
         step_field = (step_field * weight).astype(np.float32)
         guess = step_inverse * weight / mm
-        inverse_px = _invert_step(step_field / mm, guess)
+        inverse_px = invert_px(step_field / mm, guess)
         step_inverse = (inverse_px * mm).astype(np.float32)
     yy, xx = np.indices((height, width), dtype=np.float64)
     previous = prepared.previous

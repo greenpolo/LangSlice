@@ -581,10 +581,27 @@ job.write(model.proposals(), angles=model.angles)
   `warp_proposals(sections, images.rasters, native)` proposes each section's
   deformation once its placement is written.
 - `stackfit.losses`: `outline`, `correlation` (masked, at several blurs,
-  `high_pass=` for the inner contrast alone), `anchors` (the mean distance of
-  points to the regions they should lie in, from `sampler(points).distance`)
-  and `folds` (where a map folds or tears against the one it bends). Each
-  gives one value per section.
+  `high_pass=` for the inner contrast alone), `unexplained` (the share of the
+  stain's variance one brightness per atlas class leaves; the classes come
+  from `job.atlas.sampler(classes=job.atlas.partition("major_divisions"))` or
+  any region set, `sample.classes`), `anchors` (the mean distance of points to
+  the regions they should lie in, from `sampler(points).distance`) and `folds`
+  (where a map folds or tears against the one it bends). Each gives one value
+  per section.
+- `fit_at_planes(sections, images, sampler, positions_mm=, pitch_deg=,
+  yaw_deg=, loss=, shear=False)` fits every section's in-plane map at every
+  candidate plane (a number, `(D,)` or `(n, D)` each) as one batched descent,
+  starting from the tissue's centre on the brain's centre at each plane; it
+  returns `CandidateFits` (`loss` `(n, D)`, `linear`, `best()`,
+  `proposals(choice)`). `ordered_choice(fits.loss, fits.positions_mm,
+  spacing_mm=)` picks one candidate per section with the positions in cutting
+  order, near a spacing when given.
+- `job.atlas.extents(regions, pitch_deg=, yaw_deg=)` gives where each region
+  begins and ends along the slicing axis at those angles (`"HF:left"` counts
+  one side); `section.coverage(regions)` how much of each region's footprint
+  on the section lies on tissue; `SectionMask.pieces(section)` the tissue's
+  separate pieces and `section.pieces_deformation([(piece, map), ...])` one
+  deformation that carries each piece by its own map.
 
 Run the loop inside `with langslice.plugin_api.gpu_turn(device):` to take a
 slot of the machine's GPU queue. On the lab PC the loop above takes about 9 s

@@ -8,6 +8,10 @@ A script adds them with its own weights and steps with its own optimizer:
 - :func:`correlation`: masked normalized cross-correlation of two images, at
   several blurs, optionally of their high-pass bands (the inner contrast,
   without the outline's);
+- :func:`unexplained`: the share of the stain's variance a least-squares
+  fit of one brightness per atlas class (``sample.classes``) leaves, so any
+  stain whose regions differ in brightness scores without a model of how
+  the stain looks;
 - :func:`anchors`: the mean distance in millimetres of points to the regions
   they should lie in (``sampler`` distances), for "this point is in the
   hippocampus" rather than "this point is that point";
@@ -15,12 +19,14 @@ A script adds them with its own weights and steps with its own optimizer:
   against the one it started from.
 
 All take ``(n, 1, H, W)`` images and masks (``StackImages``) except
-:func:`anchors` and :func:`folds`.
+:func:`anchors` and :func:`folds`, and :func:`unexplained`'s classes
+``(n, H, W, K)``.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
 
 import torch
 import torch.nn.functional as F
@@ -73,6 +79,50 @@ def correlation(
         atlas = atlas - blur(atlas * weight, high_pass) / blur(weight, high_pass).clamp_min(0.1)
     scores = [_ncc(blur(section, w), blur(atlas, w), weight) for w in blurs]
     return torch.stack(scores).mean(dim=0)
+
+
+@dataclass(frozen=True)
+class _Explained:
+    """``ridge`` keeps the least-squares system of :func:`unexplained` solvable
+    when a class is absent from a section (its column all zero)."""
+
+    ridge: float = 1e-3
+
+
+EXPLAINED = _Explained()
+
+
+def unexplained(
+    stain: torch.Tensor,
+    classes: torch.Tensor,
+    weight: torch.Tensor,
+    *,
+    extra: Sequence[torch.Tensor] = (),
+) -> torch.Tensor:
+    """``(n,)``: the share of *stain*'s weighted variance (``0`` to ``1``;
+    lower is better) left after fitting it, per section, as a weighted sum of
+    the class shares *classes* ``(n, H, W, K)`` (``sample.classes`` at the
+    section's pixels), the rest of the brain (one minus their sum) and *extra*
+    images ``(n, 1, H, W)`` (an atlas template, say). The fit is closed form,
+    so the score follows the placement's gradient."""
+    n = stain.shape[0]
+    shares = classes.reshape(n, -1, classes.shape[-1])
+    rest = (1.0 - shares.sum(dim=-1, keepdim=True)).clamp_min(0.0)
+    columns = [shares, rest] + [image.reshape(n, -1, 1) for image in extra]
+    design = torch.cat(columns, dim=-1)
+    root = weight.reshape(n, -1, 1).clamp_min(0.0).sqrt()
+    target = stain.reshape(n, -1, 1) * root
+    weighted = design * root
+    gram = weighted.transpose(1, 2) @ weighted
+    eye = torch.eye(gram.shape[-1], dtype=gram.dtype, device=gram.device)
+    solved = torch.linalg.solve(gram + EXPLAINED.ridge * eye, weighted.transpose(1, 2) @ target)
+    residual = target - weighted @ solved
+    flat = weight.reshape(n, -1)
+    total = flat.sum(dim=-1).clamp_min(1e-6)
+    values = stain.reshape(n, -1)
+    mean = (values * flat).sum(dim=-1, keepdim=True) / total[:, None]
+    spread = ((values - mean).square() * flat).sum(dim=-1).clamp_min(1e-12)
+    return residual.square().sum(dim=(-1, -2)) / spread
 
 
 def anchors(distance_mm: torch.Tensor, weight: torch.Tensor | None = None) -> torch.Tensor:

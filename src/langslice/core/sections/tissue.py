@@ -167,12 +167,16 @@ class Stain:
     stands under the slide's white (0 where nothing was scanned). *brightfield*
     says which, and *balanced* is a brightfield picture divided by the white
     of its slide in each channel (rows by columns by three, 0 to 1; None for
-    darkfield).
+    darkfield). *scanned* marks a brightfield picture's scanned pixels, the
+    bare glass among them: its signal is 0 there as it is off the scan, so
+    the cut reads the glass from this and not from the signal (None for
+    darkfield, whose dark floor is scanned).
     """
 
     signal: npt.NDArray[np.float32]
     brightfield: bool
     balanced: npt.NDArray[np.float32] | None = None
+    scanned: npt.NDArray[np.bool_] | None = None
 
 
 def is_brightfield(picture: Image.Image, slide: SlideTest = SLIDE) -> bool:
@@ -226,12 +230,24 @@ def stain_of(picture: Image.Image, slide: SlideTest = SLIDE) -> Stain:
     if not is_brightfield(picture, slide):
         return Stain(grey, False)
     rgb = np.asarray(picture.convert("RGB")).astype(np.float32)
-    scanned = grey > slide.unscanned_level
+    scanned = ~off_scan(grey <= slide.unscanned_level)
     white = np.percentile(rgb[scanned], slide.white_percentile, axis=0)
     balanced = np.clip(rgb / np.maximum(white, 1.0), 0, 1).astype(np.float32)
     darkest = cast("npt.NDArray[np.float32]", np.min(balanced, axis=2))
     dark = np.where(scanned, (1.0 - darkest) * GREY_MAX, 0.0).astype(np.float32)
-    return Stain(dark, True, balanced)
+    return Stain(dark, True, balanced, scanned)
+
+
+def off_scan(black: npt.NDArray[np.bool_]) -> npt.NDArray[np.bool_]:
+    """The black pixels the scanner left unscanned: those joined to the
+    picture's border. Black inside a brightfield section is stain the scanner
+    read as black, not ground."""
+    count, labels = cv2.connectedComponents(black.astype(np.uint8), connectivity=8)
+    if count <= 1:
+        return np.zeros_like(black)
+    rim = np.concatenate([labels[0], labels[-1], labels[:, 0], labels[:, -1]])
+    touching = np.unique(rim[rim > 0])
+    return np.isin(labels, touching)
 
 
 def tissue_alpha(picture: Image.Image) -> npt.NDArray[np.float32]:
@@ -248,11 +264,15 @@ def tissue_alpha(picture: Image.Image) -> npt.NDArray[np.float32]:
         The tissue's weight, 0 to 1, float32, the picture's size, its edge
         feathered (``Segmentation.feather_px``).
     """
-    return tissue_mask(stain_of(picture).signal)
+    stain = stain_of(picture)
+    return tissue_mask(stain.signal, scanned=stain.scanned)
 
 
 def tissue_mask(
-    grey: npt.NDArray[np.float32], cut: Segmentation = SEGMENTATION
+    grey: npt.NDArray[np.float32],
+    cut: Segmentation = SEGMENTATION,
+    *,
+    scanned: npt.NDArray[np.bool_] | None = None,
 ) -> npt.NDArray[np.float32]:
     """Find the tissue: textured and brighter than the scanner's tile floor.
 
@@ -262,6 +282,18 @@ def tissue_mask(
         The picture's one channel, 0 to 255.
     cut
         The segmentation's thresholds.
+    scanned
+        A brightfield picture's scanned pixels (:attr:`Stain.scanned`): the
+        floor is read over them, the glass included, where the glass's signal
+        is 0, and the tissue is every piece large enough (``piece_fraction``)
+        standing above it as read lightly blurred (``fine_blur_px``): a
+        brightfield signal is already even (a dense stain is even and dark,
+        not grainy), the wide blur would spread the tissue over the glass, and
+        a brightfield section's pictures are cut close to its pieces, so the
+        darkfield rules for blurred pieces and pieces at the border would take
+        tissue off. Without it the floor
+        is read over the signal above ``SLIDE.unscanned_level``, the scanner's
+        floor of a darkfield picture.
 
     Returns
     -------
@@ -279,11 +311,21 @@ def tissue_mask(
     image = GetImageFromArray(small)
     wide = cut.floor_blur_px * scale + cut.blur_margin_px
     smooth = GetArrayFromImage(SmoothingRecursiveGaussian(image, [wide, wide]))
-    values = smooth[smooth > SLIDE.unscanned_level]
+    if scanned is None:
+        values = smooth[smooth > SLIDE.unscanned_level]
+    else:
+        held = np.asarray(
+            Image.fromarray(scanned.astype(np.uint8) * np.uint8(GREY_MAX)).resize(
+                (smooth.shape[1], smooth.shape[0]), Image.Resampling.NEAREST
+            )
+        )
+        values = smooth[held > 0]
     floor = float(np.percentile(values, cut.floor_percentile)) if values.size else cut.floor_default
-    bright = smooth > max(cut.floor_minimum, floor * cut.floor_factor)
     fine = GetArrayFromImage(
         SmoothingRecursiveGaussian(image, [cut.fine_blur_px, cut.fine_blur_px])
+    )
+    bright = (smooth if scanned is None else fine) > max(
+        cut.floor_minimum, floor * cut.floor_factor
     )
     spread = cut.grain_blur_px * scale + cut.blur_margin_px
     texture = GetArrayFromImage(
@@ -294,19 +336,17 @@ def tissue_mask(
         if bright.any()
         else cut.grain_minimum
     )
-    binary = (bright & (texture > level)).astype(np.uint8)
+    grained = texture > level if scanned is None else np.ones_like(bright)
+    binary = (bright & grained).astype(np.uint8)
     _, labels, stats, _ = cv2.connectedComponentsWithStats(binary, connectivity=8)
     areas = np.asarray(stats, dtype=np.int64)[:, cv2.CC_STAT_AREA]
     large = areas >= max(cut.piece_minimum_px, int(small.size * cut.piece_fraction))
     large[0] = False
-    keep = without_debris(
-        np.asarray(labels, dtype=np.int64),
-        large,
-        smooth,
-        texture,
-        bright,
-        scan_edge(small),
-    )
+    pieces = np.asarray(labels, dtype=np.int64)
+    if scanned is None:
+        keep = without_debris(pieces, large, smooth, texture, bright, scan_edge(small))
+    else:
+        keep = large[pieces].astype(np.uint8)
     keep = np.asarray(cv2.morphologyEx(keep, cv2.MORPH_CLOSE, disk(cut.close_px)), dtype=np.uint8)
     keep = fill_holes(keep)
     keep = np.asarray(cv2.dilate(keep, disk(cut.grow_px)), dtype=np.uint8)
@@ -375,12 +415,12 @@ def without_debris(
     blurred = sharp < debris.blur_fraction * focus
     keep = without_threads(without_edge_glow(keep, edge, blurred), edge)
     keep = main_and_parts(keep, sharp, focus, edge, debris)
-    glare = (
+    patches_of_glare = (
         bright
         & (sharp < glare_rules.sharp_fraction * focus)
         & (smooth > glare_rules.bright_factor * glow)
     ).astype(np.uint8)
-    count, patches, stats, _ = cv2.connectedComponentsWithStats(glare, connectivity=8)
+    count, patches, stats, _ = cv2.connectedComponentsWithStats(patches_of_glare, connectivity=8)
     sizes = cast(
         "list[int]",
         np.asarray(stats, dtype=np.int64)[:, cv2.CC_STAT_AREA].tolist(),

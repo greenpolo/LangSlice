@@ -39,10 +39,7 @@ from langslice.core.fits.deformable.building import (
     EngineInputs,
     EngineResult,
 )
-from langslice.core.fits.deformable.fields import (
-    INVERSE_ITERATIONS,
-    INVERSE_RELAXATION,
-)
+from langslice.core.fits.deformable.inversion import invert_normalized
 from langslice.core.fits.deformable.settings import (
     DETAIL,
     TOTAL_SIGMA_FRACTION,
@@ -300,23 +297,14 @@ def _sgd_options() -> dict[str, int]:
     return {}
 
 
-def _invert(torch: Any, displacement: Any) -> Any:
-    """v with v(x) = -u(x + v(x)) for a (1, H, W, 2) normalized displacement u:
-    damped fixed point, by sampling only. FireANTs' own inversion
-    (``compositive_warp_inverse``) is an optimization whose gradient scatters
-    into the field it samples, which differs run to run on the GPU."""
-    import torch.nn.functional as F
-
-    u = displacement.permute(0, 3, 1, 2)
-    eye = torch.eye(2, 3, dtype=u.dtype, device=u.device)[None]
-    base = F.affine_grid(eye, list(u.shape), align_corners=True)
-    v = -displacement
-    for _ in range(INVERSE_ITERATIONS):
-        sampled = F.grid_sample(
-            u, base + v, mode="bilinear", padding_mode="border", align_corners=True
-        ).permute(0, 2, 3, 1)
-        v = v + INVERSE_RELAXATION * (-sampled - v)
-    return v
+def _invert(displacement: Any) -> Any:
+    """v with v(x) = -u(x + v(x)) for a (1, H, W, 2) normalized displacement u,
+    by sampling only (:func:`~langslice.core.fits.deformable.inversion.invert_normalized`).
+    FireANTs' own inversion (``compositive_warp_inverse``) is an optimization
+    whose gradient scatters into the field it samples, which differs run to run
+    on the GPU."""
+    height, width = displacement.shape[1:3]
+    return invert_normalized(displacement, -displacement, (width, height))
 
 
 def _channels(
@@ -497,12 +485,12 @@ def _run_fireants(inputs: EngineInputs, settings: FitSettings, metric: Metric) -
             with torch.no_grad():
                 if greedy:
                     forward = registration.warp.get_warp().detach()
-                    inverse = _invert(torch, forward)
+                    inverse = _invert(forward)
                 else:
                     forward_warp = registration.fwd_warp.get_warp().detach()
                     reverse_warp = registration.rev_warp.get_warp().detach()
-                    forward = compose_warp(forward_warp, _invert(torch, reverse_warp))
-                    inverse = compose_warp(reverse_warp, _invert(torch, forward_warp))
+                    forward = compose_warp(forward_warp, _invert(reverse_warp))
+                    inverse = compose_warp(reverse_warp, _invert(forward_warp))
             to_mm = np.array(
                 [
                     (width - 1) / 2.0 * inputs.spacing_mm[0],

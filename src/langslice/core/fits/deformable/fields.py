@@ -294,9 +294,3 @@ def _pixel_centres(size: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
     width, height = size
     pixels = np.indices((height, width), dtype=np.float64)
     return pixels[1, ...], pixels[0, ...]
-
-
-INVERSE_ITERATIONS = 200
-
-
-INVERSE_RELAXATION = 0.5

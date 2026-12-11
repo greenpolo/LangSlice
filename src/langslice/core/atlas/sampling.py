@@ -29,6 +29,7 @@ from scipy.ndimage import map_coordinates, spline_filter, spline_filter1d
 
 from langslice.core.atlas.disk_cache import cached_volume
 from langslice.core.atlas.images import atlas_volume
+from langslice.runtime.machine import gpu_scaled, io_threads, memory_scaled
 
 ANNOTATION = "annotation"
 
@@ -37,9 +38,9 @@ _filtered_cache: dict[tuple[Any, ...], np.ndarray] = {}
 _peak_cache: dict[tuple[Any, ...], float] = {}
 _annotation_index_cache: dict[tuple[Any, ...], tuple[np.ndarray, np.ndarray]] = {}
 _device_cache: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
-VOLUME_CACHE_SIZE = 8
-FILTERED_CACHE_SIZE = 4
-DEVICE_CACHE_SIZE = 3
+VOLUME_CACHE_BASE = 8
+FILTERED_CACHE_BASE = 4
+DEVICE_CACHE_BASE = 3
 _volume_lock = threading.RLock()
 _filtered_lock = threading.RLock()
 _annotation_lock = threading.RLock()
@@ -76,7 +77,7 @@ def image_volume(atlas: Any, kind: str) -> np.ndarray:
         if hit is None:
             raw = np.asarray(atlas.annotation) if kind == ANNOTATION else atlas_volume(atlas, kind)
             hit = np.ascontiguousarray(raw, dtype=np.float32)
-            if len(_volume_cache) > VOLUME_CACHE_SIZE:
+            if len(_volume_cache) > memory_scaled(VOLUME_CACHE_BASE):
                 _volume_cache.clear()
             _volume_cache[key] = hit
     return hit
@@ -111,12 +112,9 @@ def filtered_volume(atlas: Any, kind: str, order: int) -> np.ndarray:
                 lambda: _spline_filter_threaded(image_volume(atlas, kind), order),
             )
             _filtered_cache[key] = hit
-            while len(_filtered_cache) > FILTERED_CACHE_SIZE:
+            while len(_filtered_cache) > memory_scaled(FILTERED_CACHE_BASE):
                 del _filtered_cache[next(iter(_filtered_cache))]
     return hit
-
-
-FILTER_THREADS = 8
 
 
 def _spline_filter_threaded(vol: np.ndarray, order: int) -> np.ndarray:
@@ -128,7 +126,7 @@ def _spline_filter_threaded(vol: np.ndarray, order: int) -> np.ndarray:
     axis, one per thread (scipy releases the GIL inside the pass): the 1024 x
     512 x 512 rat template filters in about 2.5 s instead of 12.
     """
-    workers = max(1, min(FILTER_THREADS, os.cpu_count() or 1))
+    workers = io_threads()
     if workers == 1 or vol.ndim != 3:
         return spline_filter(vol, order=order, mode="constant", output=cast(Any, np.float32))
     out = np.array(vol, dtype=np.float32, copy=True)
@@ -193,7 +191,7 @@ def _sample_pool() -> ThreadPoolExecutor:
     if pool is None:
         _sample_pools.clear()
         pool = _sample_pools.setdefault(
-            pid, ThreadPoolExecutor(FILTER_THREADS, thread_name_prefix="atlas-sample")
+            pid, ThreadPoolExecutor(io_threads(), thread_name_prefix="atlas-sample")
         )
     return pool
 
@@ -218,7 +216,7 @@ def sample_points(
     height = coords.shape[1]
     if (prefilter and order > 1) or coords[0].size < SAMPLE_SPLIT_PIXELS or height < 2:
         return band(slice(None))
-    bounds = np.linspace(0, height, min(FILTER_THREADS, height) + 1).astype(int)
+    bounds = np.linspace(0, height, min(io_threads(), height) + 1).astype(int)
     bands = [slice(int(a), int(b)) for a, b in zip(bounds[:-1], bounds[1:], strict=True)]
     return np.concatenate(list(_sample_pool().map(band, bands)), axis=0)
 
@@ -236,7 +234,9 @@ def nearest_index(coords: Any) -> Any:
 
 def device_volume(atlas: Any, kind: str, device: str) -> Any:
     """The atlas volume *kind* as a torch tensor on *device*, cached per atlas
-    (at most :data:`DEVICE_CACHE_SIZE`, the least recently used dropped): an
+    (at most :data:`DEVICE_CACHE_BASE` times the GPU's memory steps,
+    :func:`~langslice.runtime.machine.gpu_scaled`, the least recently used
+    dropped): an
     image as float32, ``annotation`` as its dense indices
     (:func:`compact_annotation`), 16-bit while they fit."""
     import torch
@@ -254,7 +254,7 @@ def device_volume(atlas: Any, kind: str, device: str) -> Any:
         else:
             hit = torch.from_numpy(np.array(image_volume(atlas, kind))).to(device)
         _device_cache[key] = hit
-        while len(_device_cache) > DEVICE_CACHE_SIZE:
+        while len(_device_cache) > gpu_scaled(DEVICE_CACHE_BASE):
             _device_cache.popitem(last=False)
     return hit
 
