@@ -236,6 +236,42 @@ class Atlas:
             )
         return atlas_volume(atlas, kind)
 
+    def add_image(
+        self,
+        name: str,
+        volume: Any = None,
+        *,
+        regions: Any = None,
+        outside: float = 0.0,
+    ) -> str:
+        """Add an atlas image of your own under *name*: from then on every fit
+        (``atlas_image=name``), plane (``planes.sample(name)``), frame,
+        sampler and picture of this process reads it as one of the atlas's
+        images. Give either *volume*, a whole volume on the atlas grid
+        (:meth:`volume`'s shape), or *regions*, a value per region
+        (``{"CTX": 0.8, "fiber tracts": 0.1, 1089: 0.5}``: acronyms, names or
+        ids, each with its descendants, a later entry over an earlier one)
+        painted through the annotation, *outside* everywhere else: a stain
+        predicted from the atlas's regions to fit a section's stain against.
+        Adding under the same name again replaces it. Returns *name*."""
+        from langslice.core.atlas.images import add_image
+        from langslice.core.atlas.sampling import compact_annotation
+
+        atlas = self._run.workspace.atlas
+        if (volume is None) == (regions is None):
+            raise Refused(RefusalCode.BAD_ARGUMENT, "give either volume or regions")
+        if regions is not None:
+            ids, index = compact_annotation(atlas)
+            lookup = np.full(len(ids), float(outside), dtype=np.float32)
+            for entry, value in dict(regions).items():
+                held = self.regions(entry)
+                lookup[np.isin(ids, held.ids)] = float(value)
+            volume = lookup[np.asarray(index)]
+        try:
+            return add_image(atlas, name, volume)
+        except ValueError as exc:
+            raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+
     def sampler(
         self,
         *,
