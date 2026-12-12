@@ -1,0 +1,17 @@
+{
+  "description": "Copy a LangSlice registration agent's transcript into its job folder's trace/",
+  "hooks": {
+    "SubagentStop": [
+      {
+        "matcher": "^register$",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "langslice session-end --harness codex",
+            "timeout": 120
+          }
+        ]
+      }
+    ]
+  }
+}

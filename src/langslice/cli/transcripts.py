@@ -1,28 +1,33 @@
 """``langslice session-end``: a coding agent's transcript copied into its job.
 
-The harness plugins (``connectors/claude-code``, ``connectors/antigravity``)
-run this when a registration agent's session ends, with the harness's hook
-input (JSON) on stdin: Claude Code's ``SubagentStop``
-(``agent_transcript_path``, else ``<session>/subagents/agent-<agent_id>.jsonl``
-beside ``transcript_path``) or Antigravity's ``Stop`` (``transcriptPath``,
-``conversationId``). The job folders the transcript worked on are the ones its
-``langslice job FOLDER ...`` commands and ``open_job(...)`` calls name, and the
-ones its MCP ``start_job`` calls open (:func:`started_jobs`: their
-``image_folder``, under any harness's name for the tool); each gets the
-transcript in ``trace/<harness>_<session id>.jsonl``
-(rewritten at each end of the session, so the copy is the latest), beside
-LangSlice's own agent's traces, with inline image data replaced by its size
-(:func:`slim`). When the transcript submitted a job (:data:`SUBMIT_PATTERN`:
-the registration agent's, never the main session's that launched it), or the
-job's own checkpoint says it is submitted (:func:`job_submitted`), that
-job's own Python environment is then removed, its package list kept
+The app plugins (``connectors/claude-code``, ``connectors/codex``,
+``connectors/antigravity``) run this when a registration agent's session
+ends, with the app's hook input (JSON) on stdin: Claude Code's and Codex's
+``SubagentStop`` for the ``register`` agent (``agent_transcript_path``, else
+Claude Code's ``<session>/subagents/agent-<agent_id>.jsonl`` beside
+``transcript_path``), or Antigravity's ``Stop`` (``transcriptPath``,
+``conversationId``), which ends any conversation: there the transcripts read
+are the one that stopped and those of the subagents it started
+(:func:`subagent_transcripts`), and only an agent that opened a job with
+``start_job`` is copied. Otherwise the job folders a transcript worked on are
+the ones its ``langslice job FOLDER ...`` commands and ``open_job(...)`` calls
+name, and the ones its MCP ``start_job`` calls open (:func:`started_jobs`).
+Each gets the transcript in ``trace/<app>_<session id>.jsonl``
+(:func:`langslice.job.transcripts.copy_name`; rewritten at each end of the
+session, so the copy is the latest), beside LangSlice's own agent's traces,
+with inline image data replaced by its size (:func:`slim`). The LangSlice
+window reads the copy as it read the live transcript. When the transcript
+submitted a job (:data:`SUBMIT_PATTERN`), or the job's own checkpoint says it
+is submitted (:func:`job_submitted`), that job's own Python environment is
+then removed, its package list kept
 (:func:`langslice.cli.job.environment.remove`).
 
-Each copy gets a launch check beside it, ``trace/<harness>_<session id>.launch.json``
+Each copy gets a launch check beside it, ``trace/<app>_<session id>.launch.json``
 (:func:`launch_check`): whether the agent's first user message is, character
 for character, one of the job's saved launch prompts (``logs/launches/``,
 ``langslice job FOLDER launch``), which the main session must pass on
-unchanged.
+unchanged. Codex keeps the message a parent sends its subagent encrypted, so
+there the check says it found none.
 
 Never fails a session: anything that goes wrong is said on stderr, and
 stdout is ``{}`` (what an Antigravity ``Stop`` hook answers to let the agent
@@ -37,6 +42,15 @@ import re
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
+from urllib.parse import unquote, urlparse
+
+from langslice.job.transcripts import (
+    App,
+    copy_name,
+    first_user_message,
+    parse_line,
+    started_names,
+)
 
 if TYPE_CHECKING:
     from langslice.job.folder.layout import JobLayout
@@ -47,13 +61,13 @@ FOLDER_PATTERNS = (
     re.compile(r"""open_job\(\s*(?:r?"([^"]+)"|r?'([^']+)')"""),
     re.compile(r"Register the brain in job folder (.+?)\. Call start_job"),
 )
-START_JOB = re.compile(r"(?:^|__)start_job$")
-START_JOB_KEYS = ("image_folder",)
 SUBMIT_PATTERN = re.compile(r"langslice\s+job\s+\S+\s+submit\b|\.submit\(")
 MCP_SUBMIT = re.compile(r"(?:^|__)submit$")
 NOT_FOLDERS = frozenset({"-h", "--help"})
 INLINE_DATA_CHARS = 4096
 _BASE64 = re.compile(r"[A-Za-z0-9+/=\s]+")
+SUBAGENT_LOG = re.compile(r'"logAbsoluteUri":\s*"(file:[^"]+)"')
+FULL_TRANSCRIPT = "transcript_full.jsonl"
 
 HOOK_FAILURES = (AttributeError, LookupError, OSError, TypeError, ValueError)
 
@@ -62,13 +76,13 @@ def add_parser(subparsers: Any) -> None:
     p = subparsers.add_parser(
         "session-end",
         help="Copy a coding agent's transcript into the job folders it worked on "
-        "(the hook the harness plugins run; reads the hook's JSON on stdin)",
+        "(the hook the app plugins run; reads the hook's JSON on stdin)",
     )
     p.add_argument(
         "--harness",
         required=True,
-        choices=("claude-code", "antigravity"),
-        help="The harness whose hook calls this",
+        choices=tuple(app.slug for app in App),
+        help="The app whose hook calls this",
     )
 
 
@@ -83,26 +97,42 @@ def run(args: Any) -> None:
 
 
 def session_end(hook: dict[str, Any], harness: str) -> list[Path]:
-    """Copy the hook's transcript into each job folder it names; the copies."""
-    from langslice.cli.job import environment as jobenv
-    from langslice.job.folder.layout import JobLayout
-
+    """Copy the hook's transcripts into each job folder they name; the copies."""
+    app = next(one for one in App if one.slug == harness)
     transcript = transcript_path(hook)
     if transcript is None or not transcript.is_file():
         return []
-    text = transcript.read_text(encoding="utf-8", errors="replace")
     session = str(
         hook.get("agent_id")
         or hook.get("conversationId")
         or hook.get("session_id")
         or transcript.stem
     )
-    copies = []
-    said = _said(text)
-    submitted = SUBMIT_PATTERN.search(said) is not None or called(text, MCP_SUBMIT)
-    for folder in job_folders(said, Path(str(hook.get("cwd") or ".")), also=started_jobs(text)):
+    text = transcript.read_text(encoding="utf-8", errors="replace")
+    cwd = Path(str(hook.get("cwd") or "."))
+    if app is not App.ANTIGRAVITY:
+        return copy_transcript(
+            app, session, text, job_folders(_said(text), cwd, started_jobs(text))
+        )
+    copies: list[Path] = []
+    for conversation, path in [(session, transcript), *subagent_transcripts(text)]:
+        said = text if path == transcript else path.read_text(encoding="utf-8", errors="replace")
+        folders = job_folders("", cwd, started_jobs(said))
+        copies += copy_transcript(app, conversation, said, folders)
+    return copies
+
+
+def copy_transcript(app: App, session: str, text: str, folders: list[Path]) -> list[Path]:
+    """Copy one transcript into each of *folders* with its launch check, and
+    remove a submitted job's environment; the copies."""
+    from langslice.cli.job import environment as jobenv
+    from langslice.job.folder.layout import JobLayout
+
+    submitted = SUBMIT_PATTERN.search(_said(text)) is not None or called(text, MCP_SUBMIT)
+    copies: list[Path] = []
+    for folder in folders:
         layout = JobLayout(folder)
-        target = layout.trace_dir / f"{harness}_{_safe(session)}.jsonl"
+        target = layout.trace_dir / copy_name(app, session)
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(slim_lines(text), encoding="utf-8", newline="\n")
         copies.append(target)
@@ -110,6 +140,23 @@ def session_end(hook: dict[str, Any], harness: str) -> list[Path]:
         if submitted or job_submitted(layout):
             jobenv.remove(layout)
     return copies
+
+
+def subagent_transcripts(text: str) -> list[tuple[str, Path]]:
+    """The subagents an Antigravity transcript started: each one's
+    conversation id and its full transcript (``transcript_full.jsonl`` beside
+    the ``logAbsoluteUri`` that ``invoke_subagent`` answers with), those that
+    exist."""
+    found: list[tuple[str, Path]] = []
+    for match in SUBAGENT_LOG.finditer(_said(text)):
+        log = Path(unquote(urlparse(match.group(1)).path).lstrip("/"))
+        log = log if log.is_absolute() else Path("/") / log
+        full = log.with_name(FULL_TRANSCRIPT)
+        path = full if full.is_file() else log
+        conversation = path.parents[2].name
+        if path.is_file() and all(conversation != one for one, _ in found):
+            found.append((conversation, path))
+    return found
 
 
 def job_submitted(layout: JobLayout) -> bool:
@@ -181,46 +228,13 @@ def job_folders(text: str, cwd: Path, also: list[str] | tuple[str, ...] = ()) ->
 
 def started_jobs(text: str) -> list[str]:
     """The folders the MCP ``start_job`` calls of a JSON-lines transcript
-    opened: each call's ``image_folder`` (an image folder or its job
-    folder). A call is
-    an object one of whose strings is the tool's name (:data:`START_JOB`); its
-    arguments are found anywhere in that object, also inside a string that
-    holds them as JSON."""
+    opened (:func:`langslice.job.transcripts.started_names`), as written."""
     found: list[str] = []
-
-    def arguments(value: Any) -> None:
-        if isinstance(value, str) and value.lstrip().startswith("{"):
-            try:
-                value = json.loads(value)
-            except ValueError:
-                return
-        if isinstance(value, dict):
-            for key in START_JOB_KEYS:
-                named = value.get(key)
-                if isinstance(named, str) and named:
-                    found.append(named)
-            for item in value.values():
-                arguments(item)
-        elif isinstance(value, list):
-            for item in value:
-                arguments(item)
-
-    def walk(value: Any) -> None:
-        if isinstance(value, dict):
-            if any(isinstance(item, str) and START_JOB.search(item) for item in value.values()):
-                arguments(value)
-                return
-            for item in value.values():
-                walk(item)
-        elif isinstance(value, list):
-            for item in value:
-                walk(item)
-
     for line in text.splitlines():
-        try:
-            walk(json.loads(line))
-        except ValueError:
-            continue
+        record = parse_line(line)
+        for folder in started_names(record) if record is not None else ():
+            if folder not in found:
+                found.append(folder)
     return found
 
 
@@ -294,46 +308,6 @@ def _said(text: str) -> str:
         except ValueError:
             out.append(line)
     return "\n".join(out)
-
-
-def _safe(name: str) -> str:
-    return re.sub(r"[^A-Za-z0-9_.-]+", "_", name)[:120] or "session"
-
-
-_USER_REQUEST = re.compile(r"<USER_REQUEST>\n?(.*?)\n?</USER_REQUEST>", re.S)
-
-
-def first_user_message(text: str) -> str | None:
-    """The first user message of a JSON-lines transcript: a Claude Code record
-    whose ``message.role`` is ``user`` (``content`` a string or text blocks), or
-    an Antigravity ``USER_INPUT`` step (its ``content`` inside ``<USER_REQUEST>``).
-    None when there is none."""
-    for line in text.splitlines():
-        try:
-            record = json.loads(line)
-        except ValueError:
-            continue
-        if not isinstance(record, dict):
-            continue
-        message = record.get("message")
-        if isinstance(message, dict) and message.get("role") == "user":
-            content = message.get("content")
-            if isinstance(content, str):
-                return content
-            if isinstance(content, list):
-                parts = [
-                    block.get("text", "")
-                    for block in content
-                    if isinstance(block, dict) and block.get("type") == "text"
-                ]
-                if parts:
-                    return "\n".join(parts)
-            continue
-        if record.get("type") == "USER_INPUT" and isinstance(record.get("content"), str):
-            content = record["content"]
-            found = _USER_REQUEST.search(content)
-            return found.group(1) if found else content
-    return None
 
 
 def launch_check(layout: Any, text: str) -> dict[str, Any]:

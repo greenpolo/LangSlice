@@ -1,6 +1,7 @@
 {
   "$schema": "https://antigravity.google/schemas/v1/plugin.json",
   "name": "langslice",
+  "version": "0.2.1",
   "description": "Register histology brain sections to a BrainGlobe atlas: skills for the main session, the LangSlice MCP server, and registration agents that each register one brain.",
   "logo": "assets/logo.svg"
 }

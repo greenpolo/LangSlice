@@ -56,7 +56,9 @@ proposals `job.section(name)` makes and `job.write` writes), that the tools and 
 the machine (cores, memory and the GPU, and that GPU code of its own runs
 inside `langslice.plugin_api.gpu_turn` to share the GPU queue) and where
 its files go (`scripts/`, `scratch/`). Run `launch` again for each launch: it
-reflects the job as it stands. The `register` subagent's system prompt is
+reflects the job as it stands. `launch` also opens the LangSlice window on the
+job, so the user watches the run, unless a window is already open on it
+(`result.window_opened`; `LANGSLICE_WINDOW=off` never opens one). The `register` subagent's system prompt is
 the built-in agent's fixed text with its scripts added, the same for every job.
 
 The engines (Elastix, FireANTs, STalign, SPOmiAlign, emlddmm, DeepSlice) are
@@ -177,11 +179,14 @@ environment's own packages, then LangSlice's.
 
 ## Transcripts
 
-`langslice session-end --harness claude-code|antigravity` is the hook the
-Claude Code and Antigravity plugins run when a registration agent's session
-ends. It reads the hook's JSON on stdin, finds the job folders the transcript
-names (its `langslice job FOLDER ...` commands, `open_job(...)` calls and MCP
-`start_job` calls, by `image_folder`) and
+`langslice session-end --harness claude-code|codex|antigravity` is the hook
+the Claude Code, Codex and Antigravity plugins run when a registration agent's
+session ends (Claude Code's and Codex's `SubagentStop` for `register`,
+Antigravity's `Stop`, which ends any conversation: there it reads the
+conversation that stopped and the subagents it started, and copies only an
+agent that called `start_job`). It reads the hook's JSON on stdin, finds the
+job folders the transcript names (its `langslice job FOLDER ...` commands,
+`open_job(...)` calls and MCP `start_job` calls, by `image_folder`) and
 copies the transcript into each one's `trace/<harness>_<session id>.jsonl`,
 beside the built-in agent's traces, inline image data replaced by its size.
 When the transcript submitted the job (a `submit` command, call or MCP tool
@@ -197,7 +202,9 @@ ratio over the words; `first_difference` is the character index where they
 part (null when verbatim); `expected_chars` and `got_chars` are the lengths.
 It is `{"checked": false, "reason": ...}` when the job has no saved launch
 prompt or the transcript has no first user message that can be read (Claude
-Code's user records and Antigravity's `USER_INPUT` steps are read). It never
+Code's user records, Antigravity's `USER_INPUT` steps and the message a parent
+sends a subagent are read; Codex keeps a parent's message to its subagent
+encrypted, so a Codex subagent's check says it found none). It never
 fails the session and prints `{}`.
 
 ## Ready-made setups

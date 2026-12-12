@@ -33,19 +33,21 @@ LangSlice itself must be installed first (the conda environment named
    args = ["mcp"]
    tool_timeout_sec = 3600
    default_tools_approval_mode = "approve"
+   env_vars = ["PROCESSOR_ARCHITECTURE", "SystemRoot", "USERPROFILE", "TEMP", "TMP", "LOCALAPPDATA", "APPDATA"]
 
    [features]
    mcp_tool_list_changed = true
    ```
 
-4. Quit Codex and open it again.
+4. Quit Codex and open it again, and trust the plugin's `SubagentStop` hook
+   (`/hooks` in the CLI, **Settings > Hooks** in the app).
 
 The marketplace is `.agents/plugins/marketplace.json` at the repository root,
 which Codex reads before Claude Code's `.claude-plugin/marketplace.json`; it
 points at this folder. To try it from a checkout:
 `codex plugin marketplace add /path/to/LangSlice`.
 
-Why the plugin carries skills only: Codex loads custom agents and rules only
+Why the plugin carries skills and a hook only: Codex loads custom agents and rules only
 from its own folder (`~/.codex/agents/`, `~/.codex/rules/`) or a trusted
 project's `.codex/`, not from a plugin.
 A plugin can carry an MCP server, but an agent sees the server in
@@ -61,7 +63,11 @@ plugin cannot set.
 - `tool_timeout_sec` replaces Codex's 60 s default, which is shorter than a
   deformable fit.
 - `default_tools_approval_mode = "approve"` lets LangSlice's tools run
-  without a prompt for each call.
+  without a prompt for each call; without it an unattended agent's every call
+  fails ("requires approval, but approval policy is never").
+- `env_vars` passes these variables to the server, which Codex starts with
+  only a few of its own: without `PROCESSOR_ARCHITECTURE`, Windows' Python
+  cannot name its processor and no atlas loads.
 - No picture-size flag is needed: `langslice mcp` has none. Its pictures are
   drawn at Claude's sizes (opening strips within 1568 px; later pictures at
   the job's `--image-resolution`, at most 2000 px), within the 2048 px Codex
@@ -74,8 +80,9 @@ plugin cannot set.
 | `assets/` | Codex | LangSlice's logo, copies of `assets/logo/` files: `logo.svg` (light theme), `logo-dark.svg` (dark theme), `icon.svg` (the composer) |
 | `skills/setup` (`langslice:setup`) | main session, once | finds `langslice`, puts its folder on PATH, copies the agents and the rules into `~/.codex/`, adds the MCP server to `config.toml` |
 | `skills/register-brain` (`langslice:register-brain`) | main session | prepares the job from the user's choices, launches one registration agent, checks results and exports; never registers itself |
-| `agents/register.toml` | registers one brain | LangSlice's MCP tools, plus Python-library scripts of its own in the job folder, workspace-write sandbox |
+| `agents/register.toml` | registers one brain | its fixed `developer_instructions`; LangSlice's MCP tools and the shell come from the main session, in its sandbox |
 | `rules/langslice.rules` | sandboxing | allows `langslice job` commands outside the sandbox, forbids `curl` |
+| `hooks/hooks.json` | the window | `SubagentStop` for `register` runs `langslice session-end --harness codex`, which copies the agent's transcript into its job's `trace/` |
 
 The role split is the same as in Claude Code: the main session owns setup,
 checking and import/export; each agent file has the same fixed

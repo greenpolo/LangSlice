@@ -78,8 +78,9 @@ before starting over.
 
 Launch the `register` subagent (`launch` gives `role` `register`). It has LangSlice's MCP tools, plus the shell for scripts of its own with the LangSlice Python library in the job folder (a starting transform it computes, an image it cleans, a method no tool has).
 
-Ask Codex to spawn that custom agent by name. Make its request
-with `langslice job FOLDER launch` and pass `result.prompt` as the
+Spawn that custom agent by name, as a fresh agent that does not inherit this
+conversation (no forked turns): its whole context is its request. Make its
+request with `langslice job FOLDER launch` and pass `result.prompt` as the
 request, unchanged, at its start. After it, on a run that follows up the user's
 requests, add your own brief of what to change. Notes about the brain itself
 belong in `init --notes` (the prompt holds them). Run `launch` again for each
@@ -89,6 +90,10 @@ time in this session, of either kind (the LangSlice MCP server holds one open
 job). `langslice job` is yours, not the subagent's: it sets the job up and
 checks it (`init`, `launch`, `status`, `export_maps`) and runs no
 registration tool.
+
+`launch` also opens the LangSlice window on the job (`result.window_opened`;
+false when one is open on it already), where the user watches the agent's
+words, pictures and tool calls; tell the user it is there.
 
 The agent needs the LangSlice MCP server in Codex's `config.toml`; if no
 `langslice` MCP tools are listed, follow the `setup` skill and stop. If the

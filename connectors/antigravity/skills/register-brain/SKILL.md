@@ -76,7 +76,7 @@ before starting over.
 
 ## 3. Launch exactly one registration subagent
 
-Launch the `register` subagent (`launch` gives `role` `register`). It has LangSlice's MCP tools, plus run_command, write_to_file, replace_file_content and the web for scripts of its own with the LangSlice Python library (a starting transform it computes, an image it cleans, a method no tool has), and packages installed in the job's own environment.
+Launch the `register` subagent (`launch` gives `role` `register`). It has LangSlice's MCP tools, plus run_command, read_file, write_file, edit_file and search_web for scripts of its own with the LangSlice Python library (a starting transform it computes, an image it cleans, a method no tool has), and packages installed in the job's own environment.
 
 Use `invoke_subagent` with `TypeName` set to that agent's name and
 `Workspace` set to `inherit`. Make its prompt with `langslice job FOLDER launch` and pass `result.prompt` as the
@@ -87,6 +87,10 @@ launch: it reflects the job as it stands. Do not give the subagent any other
 task. Run one subagent per job at a time. `langslice job` is yours, not the
 subagent's: it sets the job up and checks it (`init`, `launch`, `status`,
 `export_maps`) and runs no registration tool.
+
+`launch` also opens the LangSlice window on the job (`result.window_opened`;
+false when one is open on it already), where the user watches the agent's
+words, pictures and tool calls; tell the user it is there.
 
 The model is the user's choice: the agents inherit this session's. Without a
 chat, either agent runs headless, started in the job folder:
@@ -108,7 +112,7 @@ When the subagent returns, do not trust its summary alone:
   writes them when they are wanted. `docs/reference/file_formats.md` in the
   LangSlice repository describes every file.
 - Look at the pictures the job saved (`views/`, paths in `artifacts`) with
-  view_file, and tell the user in plain words what looks right and what does not.
+  read_file, and tell the user in plain words what looks right and what does not.
   If a picture and a number disagree, say so.
 - Changes the user asks for go through another subagent run on the same job
   (step 3), with your brief of what to change after the launch prompt.

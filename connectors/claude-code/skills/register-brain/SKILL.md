@@ -91,6 +91,10 @@ plugin's MCP server holds one job at a time for this session, so run one
 registration subagent at a time; brains registered side by
 side each need a Claude Code session of their own.
 
+`launch` also opens the LangSlice window on the job (`result.window_opened`;
+false when one is open on it already), where the user watches the agent's
+words, pictures and tool calls; tell the user it is there.
+
 LangSlice's MCP tools are the subagent's. `langslice job` is yours: it sets the job up and checks
 it (`init`, `launch`, `status`, `export_maps`) and runs no registration tool.
 

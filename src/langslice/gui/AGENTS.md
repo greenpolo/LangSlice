@@ -9,9 +9,11 @@ Node. The user's page is `docs/developers/gui.md`.
 ## Layout
 
 - `server.py` (the loopback HTTP server), `window.py` and `app.py` (the
-  window around the page), `__init__.py` (`serve`).
+  window around the page), `__init__.py` (`serve`), `windows.py` (the open
+  windows, and opening one on a job unless one is open on it).
 - `watch/`: what the window learns from a job folder's files (`jobs.py`, the
-  agent's focus, its words from the transcript and what they point at
+  agent's focus, its words from Claude Code's, Codex's or Antigravity's
+  transcript (`langslice.job.transcripts` reads the three) and what they point at
   (`pointing.py`), the review comments).
 - `pictures/`: the pictures the window shows, drawn from the core's layers
   (`render.py` queues and keeps them; the looks `drawing`, `calm`, `paper` with

@@ -682,8 +682,11 @@ def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
 
 def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
     """``launch``: the exact prompt that launches the registering agent, saved
-    in ``logs/launches/`` (:mod:`langslice.cli.job.launch`)."""
+    in ``logs/launches/`` (:mod:`langslice.cli.job.launch`), and the
+    LangSlice window opened on the job so the user sees the run, unless a
+    window is open on it already (:func:`langslice.gui.windows.show`)."""
     from langslice.cli.job import launch as launches
+    from langslice.gui.windows import show
     from langslice.job.folder.layout import JobLayout
     from langslice.toolbox.jobs import NoJob, find
 
@@ -715,6 +718,7 @@ def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelop
             "role": role,
             "job_folder": str(layout.folder),
             "prompt": made.prompt,
+            "window_opened": show(layout.folder),
         },
         artifacts=[{"path": str(saved), "kind": "launch"}],
     )

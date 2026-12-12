@@ -1,9 +1,10 @@
-"""The Claude Code registration agents see nothing of the user's setup but LangSlice's.
+"""The registration agents see nothing of the user's setup but LangSlice's.
 
 Claude Code offers every user, project and plugin skill through the ``Skill`` tool, and
 frontmatter ``skills`` only preloads, so an agent holding ``Skill`` sees the user's whole skill
 list. Each agent therefore leaves ``Skill`` (and every agent-starting tool) out, preloads no
-skill (the launch prompt holds what it needs) and omits CLAUDE.md files.
+skill (the launch prompt holds what it needs) and omits CLAUDE.md files. Antigravity's
+agent names only tools Antigravity has: an unknown name stops the agent before it starts.
 """
 
 from __future__ import annotations
@@ -46,3 +47,20 @@ def test_agent_preloads_no_skill(name: str) -> None:
 @pytest.mark.parametrize("name", sorted(ALLOWED))
 def test_agent_omits_claude_md(name: str) -> None:
     assert frontmatter(AGENTS / name)["omitClaudeMd"] is True
+
+
+ANTIGRAVITY_AGENT = ROOT / "connectors" / "antigravity" / "agents" / "register.md"
+ANTIGRAVITY_TOOLS = {
+    "run_command",
+    "read_file",
+    "write_file",
+    "edit_file",
+    "search_web",
+    "send_message",
+}
+
+
+def test_antigravity_agent_names_antigravity_s_tools() -> None:
+    front = frontmatter(ANTIGRAVITY_AGENT)
+    assert set(front["tools"]) == ANTIGRAVITY_TOOLS
+    assert front["inheritMcp"] is True

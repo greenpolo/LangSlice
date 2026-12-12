@@ -47,9 +47,9 @@ Without it, LangSlice sizes each section to the width of the atlas. Name
 sections by filename. What you say must not change (“keep my positions”) is
 locked: every tool refuses to change it.
 
-To watch the run, ask your agent to open the LangSlice window on the folder.
-It shows each picture the agent looks at and every tool call. Closing it does
-not stop the run.
+The LangSlice window opens on the job when the registration starts. It shows
+what the agent says, each picture it looks at and every tool call. Closing it
+does not stop the run; `langslice gui FOLDER` opens it again.
 
 ## Check the result
 

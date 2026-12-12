@@ -140,12 +140,19 @@ everything else in the file as it is.
   args = ["mcp"]
   tool_timeout_sec = 3600
   default_tools_approval_mode = "approve"
+  env_vars = ["PROCESSOR_ARCHITECTURE", "SystemRoot", "USERPROFILE", "TEMP", "TMP", "LOCALAPPDATA", "APPDATA"]
   ```
+
+  Codex starts an MCP server with only a few of its own environment
+  variables; `env_vars` passes these on. Without `PROCESSOR_ARCHITECTURE`
+  Windows' Python cannot name its processor and LangSlice cannot load an
+  atlas. Keep the line on macOS and Linux too: a name that is not set is
+  passed as nothing.
 
   On Windows, write the path in single quotes so its backslashes stay as
   they are: `command = 'C:\Users\you\miniforge3\envs\langslice\Scripts\langslice.exe'`.
-- If the table is there and its `command` is a different path, change only
-  `command`.
+- If the table is there and its `command` is a different path, change
+  `command`; add any of the keys above that it lacks.
 - Put `mcp_tool_list_changed = true` in the `[features]` table: add the line
   to the existing `[features]` table, or set it to `true` if it is there; if
   the file has no `[features]` table, add one with that line. A TOML file may
@@ -160,8 +167,13 @@ Tell the user:
 
 1. Quit the Codex app completely and open it again: Codex reads PATH, its
    agents, rules and settings when it starts.
-2. In a new chat, send: "Call LangSlice's start_job tool with no arguments
+2. Trust LangSlice's hook once: in the CLI open `/hooks`, in the app
+   **Settings > Hooks** (or **Review hooks** in the composer), and trust the
+   `SubagentStop` hook of the LangSlice plugin. It copies each registration
+   agent's transcript into its job folder, where the LangSlice window shows
+   the agent's words after the run.
+3. In a new chat, send: "Call LangSlice's start_job tool with no arguments
    and tell me what it says." LangSlice answers that no job is named yet and
    asks for an image folder; that answer means LangSlice is connected.
-3. To register, ask Codex to register the brain in an image folder (the
+4. To register, ask Codex to register the brain in an image folder (the
    `register-brain` skill).

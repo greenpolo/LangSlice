@@ -28,10 +28,12 @@ def serve(
     its app window has been closed for ``LINGER_S``; the window opens on
     *tab* (:data:`.window.TABS`). A port that cannot be served ends with
     one sentence (``SystemExit``); the address is written at once, also
-    when the output is a file."""
+    when the output is a file. While it serves, the window is recorded for
+    :func:`langslice.gui.windows.show`."""
     from langslice.gui.server import GuiServer, port_in_use
     from langslice.gui.watch.jobs import JobList
     from langslice.gui.window import Opened, open_window, start_address
+    from langslice.gui.windows import registered
     from langslice.job.folder.recent import recent_file
 
     jobs = JobList(folders, recent=recent_file())
@@ -50,19 +52,20 @@ def serve(
     opened = open_window(address, say=say) if window else Opened("none")
     sys.stdout.flush()
     closed_at: float | None = None
-    try:
-        while True:
-            time.sleep(0.5)
-            if opened.how != "app":
-                continue
-            if opened.running():
-                closed_at = None
-            elif closed_at is None:
-                closed_at = time.monotonic()
-            elif time.monotonic() - closed_at > LINGER_S:
-                break
-    except KeyboardInterrupt:
-        pass
-    finally:
-        opened.close()
-        server.close()
+    with registered(address, folders):
+        try:
+            while True:
+                time.sleep(0.5)
+                if opened.how != "app":
+                    continue
+                if opened.running():
+                    closed_at = None
+                elif closed_at is None:
+                    closed_at = time.monotonic()
+                elif time.monotonic() - closed_at > LINGER_S:
+                    break
+        except KeyboardInterrupt:
+            pass
+        finally:
+            opened.close()
+            server.close()

@@ -14,6 +14,7 @@ langslice gui                       # the jobs opened recently on this computer
 langslice gui ~/data/brain1         # an image folder (its langslice/ job folder) ...
 langslice gui ~/data/brain1/langslice  # ... or the job folder itself
 langslice linear run ~/data/brain1 --gui   # start a run and open the window on it
+langslice job ~/data/brain1 launch         # a coding agent's launch opens it too
 langslice gui ~/data/brain1 --tab prompt   # open on the prompt generator, filled in from the job
 ```
 
@@ -26,7 +27,10 @@ a browser window without an address bar, using Chrome, Chromium, Edge or
 Brave; without one of those, as a tab in the default browser; if that fails
 too it prints the address to open. `--no-window` only prints the address, and
 `--port N` serves on a fixed port. The command keeps running until Ctrl-C, or
-until the window has been closed for five seconds.
+until the window has been closed for five seconds. While it runs it is recorded in
+`~/.langslice/windows/`, so `langslice job FOLDER launch` (which a coding
+agent's main session runs before each registration agent) and
+`linear run --gui` open a window on a job only when none is open on it.
 
 ## What it shows
 
@@ -152,13 +156,16 @@ the registration look like, and how did it get here.
   scroll away from it.
 
 The agent's words come from LangSlice's own agent trace when the job folder
-holds one. For a run by Claude Code they come from Claude Code's transcript
-of the session, read while it is written: LangSlice looks under
-`~/.claude/projects` for the session (or subagent) whose `start_job` call
-names the job's folder, and shows its messages and reasoning summaries from
-that call on. It reads those files and writes nothing;
-`LANGSLICE_CLAUDE_TRANSCRIPTS` names another folder, or `off`. Other apps'
-runs show their tool calls only.
+holds one. For a run by Claude Code, Codex or Antigravity they come from the
+app's own transcript of the session, read while it is written: LangSlice
+looks under `~/.claude/projects`, Codex's `sessions/` (in `CODEX_HOME`, else
+`~/.codex`) and Antigravity's `~/.gemini/antigravity-cli/brain` and
+`~/.gemini/antigravity/brain` for the session (or subagent) whose
+`start_job` call names the job's folder, and shows its messages and
+reasoning summaries from that call on. Once the run ends, the app's plugin
+copies the transcript into the job's `trace/` (`langslice session-end`), and
+the window reads the copy the same way. It reads those files and writes
+nothing; `LANGSLICE_TRANSCRIPTS=off` turns this off.
 
 The window is neutral around the pictures, with one accent colour for what
 is happening now; it is light or dark as the slides' glass is (above). The agent's own words are set in a serif face, the

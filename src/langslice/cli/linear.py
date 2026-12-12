@@ -14,7 +14,6 @@ from typing import TYPE_CHECKING, Any
 from langslice.core.stack.section import INITIAL
 from langslice.job.settings.defaults import default_tasks
 from langslice.job.settings.flags import add_flags, load_json_arg, values_from_args
-from langslice.runtime.processes import module_command, start_detached
 
 if TYPE_CHECKING:
     from langslice.job.settings.spec import JobSpec
@@ -168,16 +167,14 @@ def with_tool_plugins(spec: JobSpec, args: argparse.Namespace) -> JobSpec:
 
 
 def open_gui(spec: Any) -> None:
-    """Start ``langslice gui`` on the run's job folder in a process of its own:
-    the window needs its process's main thread while the run goes on in this
-    one, and the run never waits for it (its output: ``logs/gui.log``)."""
+    """Open the LangSlice window on the run's job folder in a process of its
+    own (:func:`langslice.gui.windows.show`): the window needs its process's
+    main thread while the run goes on in this one, and the run never waits
+    for it (its output: ``logs/gui.log``)."""
+    from langslice.gui.windows import show
     from langslice.job.folder.layout import locate_job_folder
 
-    folder = locate_job_folder(spec.image_folder, spec.job_dir, register=False)
-    try:
-        start_detached(module_command("langslice", "gui", str(folder)), folder / "logs" / "gui.log")
-    except OSError as exc:
-        print(f"The LangSlice window could not be started: {exc}")
+    show(locate_job_folder(spec.image_folder, spec.job_dir, register=False))
 
 
 def apply_saved_agent_choice(args: argparse.Namespace) -> bool:

@@ -3,10 +3,9 @@ name: register
 description: Registers ONE brain (one LangSlice job folder) with the LangSlice MCP tools, whose replies carry the pictures, and with scripts of its own that use the LangSlice Python library in the job folder. Launch it with the prompt `langslice job FOLDER launch` makes; it does nothing else.
 tools:
   - run_command
-  - view_file
-  - write_to_file
-  - replace_file_content
-  - read_url_content
+  - read_file
+  - write_file
+  - edit_file
   - search_web
   - send_message
 inheritMcp: true

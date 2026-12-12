@@ -39,7 +39,7 @@ from langslice.gui.watch.focus import (
     shown_focus,
     started_focus,
 )
-from langslice.gui.watch.transcripts import TranscriptWords, projects_root
+from langslice.gui.watch.transcripts import TranscriptWords
 from langslice.job.folder.layout import (
     EVENTS_FILE,
     JOB_DIRNAME,
@@ -53,6 +53,7 @@ from langslice.job.folder.layout import (
 )
 from langslice.job.state_file import viewer_stack
 from langslice.job.steps.history import SectionHistories
+from langslice.job.transcripts import copied_by, transcript_folders
 
 POLL_S = 0.25
 RECENT_S = 30.0
@@ -262,7 +263,7 @@ class JobWatcher:
         self.events = _Tail(f / LOGS_DIR / EVENTS_FILE)
         self.views = _Tail(f / VIEWS_INDEX)
         self.trace: _Tail | None = None
-        self.words = TranscriptWords(projects_root())
+        self.words = TranscriptWords(transcript_folders())
         self.state = _Whole(f / STATE_FILE)
         self.job = _Whole(f / JOB_FILE)
         self.items: list[dict[str, Any]] = []
@@ -315,7 +316,7 @@ class JobWatcher:
     def _read_trace(self) -> tuple[list[dict[str, Any]], bool]:
         folder = self.folder / TRACE_DIR
         try:
-            files = [p for p in folder.glob("*.jsonl") if p.is_file()]
+            files = [p for p in folder.glob("*.jsonl") if p.is_file() and copied_by(p) is None]
         except OSError:
             files = []
         if files:
