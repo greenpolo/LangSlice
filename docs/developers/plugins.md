@@ -183,7 +183,8 @@ answer computed from an earlier `frame()`
 linear placement under the proposal (the 2x3 map above), `proposal.map` the
 native atlas pixel under each fit-grid pixel, and
 `proposal.at(position_mm=, angles=)` the proposal at a candidate plane, for
-its picture and its maps only: a write ignores the candidate plane.
+its picture and its maps; a write writes that position too, and refuses
+other angles than the stack's unless it sets them.
 
 `ctx.atlas.placement_of(normal_um, point_um)` takes a plane in atlas
 micrometres (a normal and a point on it, the atlas's axis order, as

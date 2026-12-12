@@ -135,6 +135,10 @@ class CandidateFits:
     linear
         ``(n, D, 2, 3)``: each pair's fitted map from fit-grid pixels to native
         atlas pixels at its plane.
+    digests
+        Each section as its images were read (``StackImages.digests``): the
+        proposals carry it, so a write refuses a section that changed while
+        the search ran (``STALE_INPUT``).
     """
 
     sections: list[Section]
@@ -143,6 +147,7 @@ class CandidateFits:
     pitch_deg: np.ndarray
     yaw_deg: np.ndarray
     linear: np.ndarray
+    digests: dict[str, str] = field(default_factory=dict[str, str])
 
     def best(self) -> np.ndarray:
         """``(n,)``: each section's candidate with the lowest loss."""
@@ -161,10 +166,15 @@ class CandidateFits:
         for i, (section, k) in enumerate(zip(self.sections, picked, strict=True)):
             position = float(self.positions_mm[i, k])
             angles = (float(self.pitch_deg[i, k]), float(self.yaw_deg[i, k]))
-            made.append(section.placed_at(position))
+            digest = self.digests.get(section.id)
+            made.append(section.placed_at(position, digest=digest))
             made.append(
                 section.transform_from(
-                    self.linear[i, k], note=label, position_mm=position, angles=angles
+                    self.linear[i, k],
+                    note=label,
+                    position_mm=position,
+                    angles=angles,
+                    digest=digest,
                 )
             )
         return made
@@ -416,6 +426,7 @@ def _fit(
                 pitch_deg=pitches[:, low:high],
                 yaw_deg=yaws[:, low:high],
                 linear=out_linear[:, low:high],
+                digests=dict(images.digests),
             )
         )
     return found

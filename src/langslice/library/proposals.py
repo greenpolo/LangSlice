@@ -85,10 +85,13 @@ class Proposals(Sequence["Proposal"]):
         """Keep the batch in the file *path* for a later script
         (:meth:`load`): every proposal with the digest of the section it was
         computed from, so a write after loading still refuses one whose
-        section changed since (``STALE_INPUT``), and the failures. The file
-        is a gzip-compressed pickle (:data:`SAVE_COMPRESSION`)."""
+        section changed since (``STALE_INPUT``), the job they belong to, and
+        the failures. The file is a gzip-compressed pickle
+        (:data:`SAVE_COMPRESSION`), written under another name and renamed
+        into place, so a reader never opens half of one."""
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
+        jobs = {str(Path(p.reach.run.job.layout.folder).resolve()) for p in self.items}
         kept = [
             {
                 "id": p.id,
@@ -101,8 +104,16 @@ class Proposals(Sequence["Proposal"]):
             }
             for p in self.items
         ]
-        with gzip.open(target, "wb", compresslevel=SAVE_COMPRESSION) as handle:
-            pickle.dump({"format": SAVE_FORMAT, "items": kept, "failed": self.failed}, handle)
+        held = {
+            "format": SAVE_FORMAT,
+            "job": next(iter(jobs)) if len(jobs) == 1 else None,
+            "items": kept,
+            "failed": self.failed,
+        }
+        partial = target.with_name(f".{target.name}.{os.getpid()}.part")
+        with gzip.open(partial, "wb", compresslevel=SAVE_COMPRESSION) as handle:
+            pickle.dump(held, handle)
+        os.replace(partial, target)
         return target
 
     @classmethod
@@ -110,9 +121,10 @@ class Proposals(Sequence["Proposal"]):
         """The batch :meth:`save` kept in *path*, its proposals bound to
         *job* (``langslice.open_job(...)``) again, ready to draw and to
         ``job.write``; a folder of saved batches (an engine call's progress)
-        reads as one batch, its files in name order. Read only files of your
-        own: a saved batch is a pickle. A batch saved before batches were
-        compressed reads too."""
+        reads as one batch, its files in name order. A batch saved from
+        another job is refused (``BAD_ARGUMENT``): a filename names a section
+        within one job. Read only files of your own: a saved batch is a
+        pickle. A batch saved before batches were compressed reads too."""
         from langslice.library.proposal import Proposal
 
         source = Path(path)
@@ -128,6 +140,13 @@ class Proposals(Sequence["Proposal"]):
             held = pickle.load(handle)
         if not isinstance(held, dict) or held.get("format") != SAVE_FORMAT:
             raise Refused(RefusalCode.BAD_ARGUMENT, f"{path} is not a saved batch of proposals")
+        saved_from = held.get("job")
+        here = str(Path(job.folder).resolve())
+        if saved_from is not None and saved_from != here:
+            raise Refused(
+                RefusalCode.BAD_ARGUMENT,
+                f"{path} holds proposals of the job in {saved_from}, not of {here}",
+            )
         section_of = job.section
         made = tuple(
             Proposal(

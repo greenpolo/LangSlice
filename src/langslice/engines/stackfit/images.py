@@ -15,6 +15,9 @@ Per section, ``(n, 1, H, W)``:
   counts neither tissue nor background there;
 - ``valid``: 1 on the section's own pixels, 0 on the padding.
 
+``digests`` holds each section as it was read, which the search's proposals
+carry, so a write refuses a section that changed while the search ran.
+
 ``fit_xy`` ``(n, H, W, 2)`` is each pixel's fit-grid position, what a
 section's in-plane map (:class:`~langslice.engines.stackfit.model.StackPlacement`)
 starts from, and ``rasters`` the :class:`SectionRaster` of each, the grid a
@@ -24,12 +27,13 @@ deformation is proposed on.
 from __future__ import annotations
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 import torch
 
+from langslice.library.proposal import digest_now
 from langslice.library.section import Section, SectionRaster
 
 
@@ -60,6 +64,7 @@ class StackImages:
     image: str = "preprocessed"
     edge_px: int = READING.edge_px
     given_tissue: Any = None
+    digests: dict[str, str] = field(default_factory=dict[str, str])
 
     @classmethod
     def read(
@@ -116,6 +121,10 @@ class StackImages:
             image=image,
             edge_px=edge_px,
             given_tissue=tissue,
+            digests={
+                section.id: digest_now(section.reach, section.reach.records.get(section.id))
+                for section in sections
+            },
         )
 
     def at(self, sections: Sequence[Section], um_per_px: float) -> StackImages:

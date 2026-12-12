@@ -94,7 +94,7 @@ def test_a_frozen_property_is_that_rows_refusal() -> None:
         assert result.written == [THIRD]
 
 
-def test_a_candidate_plane_is_drawn_and_read_but_never_written() -> None:
+def test_a_candidate_plane_is_written_with_its_proposal_or_refused() -> None:
     with synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
         section = job.section(FIRST)
         here = section.transform_from(params=TURNED)
@@ -105,9 +105,12 @@ def test_a_candidate_plane_is_drawn_and_read_but_never_written() -> None:
         saved = job.pictures.show(there.picture())[0]
         assert NOT_WRITTEN in saved.caption and "angles" in saved.caption
         result = job.write([there])
-        assert result.written == [FIRST]
+        assert result.written == [] and result.failed()[0]["error"] == "PRECONDITION"
+        assert job.section(FIRST).position_mm == POSITIONS[FIRST]
+        level = here.at(position_mm=0.17)
+        assert job.write([level]).ok
         now = job.section(FIRST)
-        assert now.position_mm == POSITIONS[FIRST] and now.angles == section.angles
+        assert now.position_mm == pytest.approx(0.17) and now.angles == section.angles
         with pytest.raises(Refused, match="s0.png's"):
             job.section(SECOND).overlay(there)
 

@@ -40,7 +40,7 @@ places = st.floats(min_value=0.02, max_value=0.23).map(lambda value: round(value
 
 def outcome(result: Any) -> str:
     """``ok``, or the refusal code of a write or of its first refused row."""
-    if not result.ok:
+    if not result.accepted:
         return str(result.error)
     return next((str(row["error"]) for row in result.rows if "error" in row), OK)
 

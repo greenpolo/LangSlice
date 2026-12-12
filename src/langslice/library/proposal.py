@@ -70,7 +70,7 @@ class Proposal:
     at_position_mm, at_angles
         A candidate plane the proposal is drawn and read at (:meth:`at`),
         millimetres and ``(pitch_deg, yaw_deg)``; None for the section's own.
-        A write ignores them.
+        A write writes the position too (``job.write``).
 
     stored
         The transform and the deformation as the job would store them:
@@ -153,9 +153,10 @@ class Proposal:
     ) -> Proposal:
         """The proposal at a candidate plane: *position_mm* and/or *angles*
         ``(pitch_deg, yaw_deg)``, which :attr:`matrix`, :attr:`map` and
-        :meth:`picture` then use in place of the section's own. It proposes no
-        position: a write ignores the candidate plane
-        (``section.placed_at(position_mm)`` proposes a position)."""
+        :meth:`picture` then use in place of the section's own. A write
+        writes that position too (and refuses angles other than the stack's
+        unless it sets them), so what is written is what the picture
+        showed."""
         if self.stored.warp is not None:
             raise Refused(
                 RefusalCode.BAD_ARGUMENT,

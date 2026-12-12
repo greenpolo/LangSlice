@@ -184,7 +184,11 @@ depth=None, borders=False, min_area_px=None)` writes the acronyms on any
 placement picture (a `look` reply's, a saved one).
 `proposal.at(position_mm=, angles=(pitch, yaw))` is the proposal at a
 candidate plane: its picture, `matrix` and `map` hold there, and a write
-ignores the candidate plane (`section.placed_at(mm)` proposes a position).
+writes that position too, so what is written is what the picture showed (other
+angles than the stack's are refused unless the write sets them with `angles=`
+and every section's position). `job.write` answers a `WriteResult`: `ok` only
+when every row was written, `failed()` the rows that were not, `accepted`
+False when the call was refused whole.
 `c.pictures.positioning_picture(ids, proposals=[...], angles=None)` draws the
 positioning picture the same way. `job.pictures.planes(section,
 positions_mm=[...], angles=None)` draws the section beside the atlas plane at
@@ -764,7 +768,7 @@ candidate plane (`at`) it fits there instead, from the section's current
 transform with its deformation left out, writing nothing, and the proposal is
 at that plane (`proposal.at_position_mm`, `proposal.at_angles`):
 `proposal.picture()` draws each candidate, and one is kept with
-`job.write([section.placed_at(mm), proposal])`. The record's `fit` holds the
+`job.write([proposal])` (its position written with it). The record's `fit` holds the
 plane it was made at.
 `job.write` writes them as the script's: the
 FireANTs call's settings as the deformation step's `settings` (what `status`
