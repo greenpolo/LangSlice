@@ -581,6 +581,11 @@ class Section:
             f"{placed}, {warped}{marks})"
         )
 
+    @property
+    def name(self) -> str:
+        """The section's filename, its :attr:`id`."""
+        return self.id
+
     def _record(self) -> SectionRecord:
         return self._at.records.get(self.id)
 
