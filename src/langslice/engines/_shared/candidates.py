@@ -65,8 +65,11 @@ Plane = tuple[float | None, tuple[float, float] | None]
 
 
 def sections_of(sections: Any) -> list[Section]:
-    """*sections* (a ``Section`` or a list of them) as a list; anything else
-    is ``BAD_ARGUMENT``."""
+    """*sections* (a ``Section`` or a list of them, all of one job) as a
+    list; anything else is ``BAD_ARGUMENT``: one engine call fits one job's
+    sections (a filename names a section within its job)."""
+    from pathlib import Path
+
     from langslice.library.section import Section
 
     held = [sections] if isinstance(sections, Section) else list(sections)
@@ -74,6 +77,12 @@ def sections_of(sections: Any) -> list[Section]:
         raise Refused(
             RefusalCode.BAD_ARGUMENT,
             "sections is a Section or a list of them (job.section(name), job.sections)",
+        )
+    jobs = {str(Path(item.reach.run.job.layout.folder).resolve()) for item in held}
+    if len(jobs) > 1:
+        raise Refused(
+            RefusalCode.BAD_ARGUMENT,
+            f"the sections belong to {len(jobs)} jobs: call the engine once per job",
         )
     return held
 

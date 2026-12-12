@@ -91,6 +91,11 @@ class Proposal:
     _native_xy: np.ndarray | None = field(default=None, repr=False, compare=False)
 
     @property
+    def reach(self) -> Reach:
+        """How the proposal reaches the job its section belongs to."""
+        return self._at
+
+    @property
     def section(self) -> Section:
         """The section the proposal is for, as it stands now."""
         return section_of(self._at, self._at.records.get(self.id))
