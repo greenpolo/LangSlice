@@ -165,9 +165,11 @@ stands when it is made. `job.write(proposals, angles=None)` writes the
 positions, then the transforms, then the deformations as one undo step and
 answers a `WriteResult` with one row per proposal, in order: a section whose
 placement, made images, damage or deformation changed since the proposal's
-digest is that row's `STALE_INPUT`, nothing written for it. `angles=(pitch_deg,
-yaw_deg)` sets the stack's cutting angles, alone or with every section's
-position (they are one plane for the whole stack).
+digest is that row's `STALE_INPUT`, nothing written for it. Each section holds
+its own cutting angles (a brain cut in two blocks can hold two planes): a
+proposal made at a candidate plane gives its section those angles.
+`angles=(pitch_deg, yaw_deg)` sets one plane for every section, alone or with
+every section's position.
 
 `section.overlay(proposal=None, resolution=None, space="atlas",
 acronyms=False, regions=None, **look)` draws the overlay `look` draws (atlas
@@ -184,7 +186,11 @@ depth=None, borders=False, min_area_px=None)` writes the acronyms on any
 placement picture (a `look` reply's, a saved one).
 `proposal.at(position_mm=, angles=(pitch, yaw))` is the proposal at a
 candidate plane: its picture, `matrix` and `map` hold there, and a write
-ignores the candidate plane (`section.placed_at(mm)` proposes a position).
+writes that position and those angles for its section too, so what is written
+is what the picture showed (a write that sets `angles=` for every section
+refuses the row of a proposal made at other angles). `job.write` answers a `WriteResult`: `ok` only
+when every row was written, `failed()` the rows that were not, `accepted`
+False when the call was refused whole.
 `c.pictures.positioning_picture(ids, proposals=[...], angles=None)` draws the
 positioning picture the same way. `job.pictures.planes(section,
 positions_mm=[...], angles=None)` draws the section beside the atlas plane at
@@ -764,7 +770,7 @@ candidate plane (`at`) it fits there instead, from the section's current
 transform with its deformation left out, writing nothing, and the proposal is
 at that plane (`proposal.at_position_mm`, `proposal.at_angles`):
 `proposal.picture()` draws each candidate, and one is kept with
-`job.write([section.placed_at(mm), proposal])`. The record's `fit` holds the
+`job.write([proposal])` (its position written with it). The record's `fit` holds the
 plane it was made at.
 `job.write` writes them as the script's: the
 FireANTs call's settings as the deformation step's `settings` (what `status`

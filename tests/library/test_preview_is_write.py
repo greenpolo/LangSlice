@@ -1,0 +1,62 @@
+"""What is written is what was looked at: a candidate's plane goes with it, a
+search's answers carry the sections as it read them, ok means every row, and
+a saved batch keeps its job."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+import pytest
+
+from langslice import Proposals, engines
+from langslice.core.refusal import RefusalCode, Refused
+from langslice.engines import stackfit
+from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+
+SECTION = "s0.png"
+
+
+def test_a_candidate_writes_its_plane_its_section_alone_taking_its_angles() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, [SECTION])
+        section = job.section(SECTION)
+        candidate = engines.elastix(section, at=[0.12])[0]
+        assert job.write([candidate]).ok
+        assert job.section(SECTION).position_mm == pytest.approx(0.12)
+        tilted = job.section(SECTION).transform_from(job.section(SECTION).fit_to_native)
+        assert job.write([tilted.at(angles=(4.0, 0.0))]).ok
+        assert job.section(SECTION).angles == (4.0, 0.0)
+        assert job.section("s1.png").angles == (0.0, 0.0)
+        clash = job.write(
+            [job.section("s1.png").placed_at(0.15).at(angles=(2.0, 0.0))], angles=(0.0, 0.0)
+        )
+        assert clash.failed()[0]["error"] == RefusalCode.PRECONDITION
+
+
+def test_a_search_answer_is_stale_after_a_write_during_the_search() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        sections = job.sections
+        sampler = job.atlas.sampler(device="cpu", images=("template",))
+        images = stackfit.StackImages.read(sections, um_per_px=50.0)
+        moved = sections[0].fit_to_native.copy()
+        moved[:, 2] += [4.0, 0.0]
+        assert job.write([sections[0].transform_from(moved)]).ok
+        fits = stackfit.fit_at_planes(sections, images, sampler, positions_mm=[0.15])
+        written = job.write(fits.proposals())
+        assert not written.ok and written.accepted
+        assert {row["id"] for row in written.failed()} == {sections[0].id}
+
+
+def test_a_saved_batch_keeps_its_job(tmp_path: Path) -> None:
+    with synthetic_job(positions=POSITIONS) as first, synthetic_job(positions=POSITIONS) as second:
+        fit_affine(first, [SECTION])
+        batch = engines.elastix(first.section(SECTION))
+        path = batch.save(tmp_path / "batch.pkl")
+        assert len(Proposals.load(path, first)) == 1
+        assert not list(tmp_path.glob("*.part"))
+        with pytest.raises(Refused) as elsewhere:
+            Proposals.load(path, second)
+        assert elsewhere.value.code == RefusalCode.BAD_ARGUMENT
+        assert np.isfinite(batch[0].matrix).all()

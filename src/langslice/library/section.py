@@ -20,7 +20,7 @@ from __future__ import annotations
 
 import copy
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -1338,14 +1338,16 @@ class Section:
         return self.context().writes.write([entry])
 
     @plain_numbers
-    def placed_at(self, position_mm: float) -> Proposal:
+    def placed_at(self, position_mm: float, *, digest: str | None = None) -> Proposal:
         """The section at *position_mm* (atlas millimetres from the anterior
         edge), as a proposal: ``job.write`` moves it there (clamped into the
         atlas range and reported) and puts the stack in the order of the
-        positions."""
+        positions. *digest* is the section as an answer computed earlier read
+        it (default: as it stands now)."""
         from langslice.library.proposal import position_proposal
 
-        return position_proposal(self._at, self._record(), position_mm)
+        made = position_proposal(self._at, self._record(), position_mm)
+        return made if digest is None else replace(made, digest=str(digest))
 
     @plain_numbers
     def initial_transform(
