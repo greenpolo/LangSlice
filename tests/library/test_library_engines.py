@@ -199,7 +199,7 @@ def test_emlddmm_proposes_slice_motions_as_transforms_and_both_as_deformations()
         assert job.write(both).ok
 
 
-def test_stalign_plane_proposes_each_sections_plane_and_its_position_is_written() -> None:
+def test_stalign_plane_proposes_each_sections_plane_and_writes_it_whole() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         held = [job.section(name) for name in POSITIONS]
         made = engines.stalign_plane(held)
@@ -208,13 +208,10 @@ def test_stalign_plane_proposes_each_sections_plane_and_its_position_is_written(
         assert all(proposal.position_mm == proposal.at_position_mm for proposal in made)
         assert all(proposal.at_angles is not None for proposal in made)
         assert [job.section(name).position_mm for name in POSITIONS] == list(POSITIONS.values())
-        tilted = [p for p in made if not np.allclose(p.at_angles, (0.0, 0.0))]
-        if tilted:
-            refused = job.write(tilted)
-            assert {row["error"] for row in refused.failed()} == {"PRECONDITION"}
-        positions = [job.section(p.id).placed_at(p.at_position_mm) for p in made]
-        written = job.write(positions)
+        written = job.write(made)
         assert written.ok and all(row["status"] == "ok" for row in written.rows), written
+        for proposal in made:
+            assert job.section(proposal.id).angles == pytest.approx(proposal.at_angles)
 
 
 def test_emlddmm_plane_proposes_one_pair_of_angles_for_the_stack() -> None:
@@ -242,7 +239,9 @@ def test_a_deformation_made_at_a_new_plane_moves_the_section_in_the_same_write()
         tilted = held.deformation_from(
             held.frame().native_xy(), position_mm=moved_to, angles=(3.0, 0.0)
         )
-        assert job.write([tilted]).rows[0]["error"] in ("STALE_INPUT", "PRECONDITION")
+        assert job.write([tilted]).ok
+        assert job.section(SECTION).angles == (3.0, 0.0)
+        assert job.section(SECTION).deformation is not None
 
 
 def test_a_section_placed_in_the_atlas_lands_back_on_its_own_pixels() -> None:

@@ -60,7 +60,7 @@ def mixed_angles(on: ToolsOn) -> str:
     return (
         "- Cutting angles: these differ between sections, as supplied; each "
         "status row carries its own cutting_angles_deg. Writing angles sets one angle for "
-        "every section."
+        "every section; a proposal made at a candidate plane gives its section its own."
     )
 
 

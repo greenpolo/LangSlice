@@ -265,9 +265,11 @@ class Writes:
         A proposal made or drawn at a candidate plane (``proposal.at``, an
         engine's candidate, a deformation made at a position) writes that
         plane too: its position, unless the call holds a position for that
-        section already, so what is written is what its picture showed. Its
-        angles must be the ones the write leaves the stack at (*angles*, else
-        the stack's own): its row is refused (``PRECONDITION``) otherwise.
+        section already, and its cutting angles for that section alone, so
+        what is written is what its picture showed. Sections may hold angles
+        of their own (a brain cut in two blocks); *angles* sets one plane for
+        every section instead, and a proposal made at other angles than those
+        is refused on its row (``PRECONDITION``).
 
         The answer has one row per proposal, in the order given: ``ok``, or
         why that proposal was not written while the others were:
@@ -296,7 +298,12 @@ class Writes:
                 f"proposals of another job's sections ({', '.join(foreign)}): "
                 "write each with its own job's write",
             )
-        asked = _with_planes(asked, _tilt(angles))
+        job = self._run.job
+        asked = _with_planes(
+            asked,
+            _tilt(angles),
+            lambda name: section_refusal(job, name, "angles") is not None,
+        )
         entries = [at for at, item in enumerate(asked) if isinstance(item, Registration)]
         if entries:
             return self._logged(
@@ -445,6 +452,22 @@ class Writes:
                         done.cutting_angles["pitch"],
                         done.cutting_angles["yaw"],
                     ]
+            if angles is None:
+                for at in open_rows:
+                    turned = _new_angles(proposals[at])
+                    if turned is None or "error" in rows[at]:
+                        continue
+                    name = proposals[at].id
+                    frozen = section_refusal(job, name, "angles")
+                    if frozen is not None:
+                        rows[at] = frozen.payload(section_id=name)
+                        continue
+                    record = job.state.by_id(name)
+                    assert record is not None
+                    record.angles = turned
+                    workspace.render_cache.clear()
+                    written += [name] if name not in written else []
+                    rows[at] = {**rows[at], "id": name, "status": "ok", "angles": list(turned)}
             for at in open_rows:
                 stored = proposals[at].stored.transform
                 if stored is None or "error" in rows[at]:
@@ -590,12 +613,16 @@ def _warp_of(proposal: Proposal) -> MappedWarp:
 
 
 def _with_planes(
-    asked: list[Proposal | Registration], tilt: tuple[float, float] | None
+    asked: list[Proposal | Registration],
+    tilt: tuple[float, float] | None,
+    frozen_angles: Callable[[str], bool],
 ) -> list[Proposal | Registration]:
     """*asked* with the position of each proposal made at a candidate plane
     written before it, when no other proposal in *asked* places that section
-    and its candidate angles are the ones the write leaves the stack at
-    (:func:`_angles_differ`; such a proposal is refused on its row)."""
+    and its candidate angles do not conflict with *tilt*
+    (:func:`_angles_differ`) nor are frozen (*frozen_angles* of its id) when
+    they are new: such a proposal is refused on its row, its section left
+    where it is."""
     placed = {
         item.id for item in asked if isinstance(item, Proposal) and item.position_mm is not None
     }
@@ -607,6 +634,7 @@ def _with_planes(
             and item.position_mm is None
             and item.id not in placed
             and not _angles_differ(item, tilt)
+            and not (_new_angles(item) is not None and tilt is None and frozen_angles(item.id))
         ):
             out.append(replace(item.section.placed_at(item.at_position_mm), digest=item.digest))
             placed.add(item.id)
@@ -615,12 +643,23 @@ def _with_planes(
 
 
 def _angles_differ(proposal: Proposal, tilt: tuple[float, float] | None) -> bool:
-    """Whether *proposal* was made at candidate angles other than those the
-    write leaves the stack at (*tilt*, else the stack's own)."""
-    if proposal.at_angles is None:
+    """Whether *proposal* was made at candidate angles other than *tilt*, the
+    one plane the same write gives every section (never with no *tilt*: the
+    proposal's section takes its own angles then)."""
+    if proposal.at_angles is None or tilt is None:
         return False
-    target = tilt if tilt is not None else proposal.section.angles
-    return not bool(np.allclose(proposal.at_angles, target, atol=1e-6))
+    return not bool(np.allclose(proposal.at_angles, tilt, atol=1e-6))
+
+
+def _new_angles(proposal: Proposal) -> tuple[float, float] | None:
+    """The angles *proposal* gives its section: its candidate angles when they
+    are not the section's own; None otherwise."""
+    if proposal.at_angles is None:
+        return None
+    held = proposal.section.angles
+    if np.allclose(proposal.at_angles, held, atol=1e-6):
+        return None
+    return float(proposal.at_angles[0]), float(proposal.at_angles[1])
 
 
 def _angles_refusal(proposal: Proposal) -> Refused:
@@ -628,8 +667,8 @@ def _angles_refusal(proposal: Proposal) -> Refused:
     return Refused(
         RefusalCode.PRECONDITION,
         f"{proposal.id}'s proposal was made at pitch {pitch:g}, yaw {yaw:g}, not at the "
-        f"angles the stack is left at: write with angles=({pitch:g}, {yaw:g}) and every "
-        "section's position",
+        "angles this write gives every section: write it in a call without angles=, "
+        "where its section takes its own angles",
     )
 
 
@@ -644,7 +683,7 @@ def _properties(given: Sequence[Proposal], tilt: tuple[float, float] | None) -> 
         name
         for name, used in (
             ("position", any(p.position_mm is not None for p in given)),
-            ("angles", tilt is not None),
+            ("angles", tilt is not None or any(_new_angles(p) is not None for p in given)),
             ("affine", any(p.stored.transform is not None for p in given)),
             ("deformation", any(p.stored.warp is not None for p in given)),
         )

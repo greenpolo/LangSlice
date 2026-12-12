@@ -17,7 +17,7 @@ from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 SECTION = "s0.png"
 
 
-def test_a_candidate_writes_its_plane_and_refuses_other_angles() -> None:
+def test_a_candidate_writes_its_plane_its_section_alone_taking_its_angles() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
@@ -25,8 +25,13 @@ def test_a_candidate_writes_its_plane_and_refuses_other_angles() -> None:
         assert job.write([candidate]).ok
         assert job.section(SECTION).position_mm == pytest.approx(0.12)
         tilted = job.section(SECTION).transform_from(job.section(SECTION).fit_to_native)
-        other = job.write([tilted.at(angles=(4.0, 0.0))])
-        assert not other.ok and other.failed()[0]["error"] == RefusalCode.PRECONDITION
+        assert job.write([tilted.at(angles=(4.0, 0.0))]).ok
+        assert job.section(SECTION).angles == (4.0, 0.0)
+        assert job.section("s1.png").angles == (0.0, 0.0)
+        clash = job.write(
+            [job.section("s1.png").placed_at(0.15).at(angles=(2.0, 0.0))], angles=(0.0, 0.0)
+        )
+        assert clash.failed()[0]["error"] == RefusalCode.PRECONDITION
 
 
 def test_a_search_answer_is_stale_after_a_write_during_the_search() -> None:

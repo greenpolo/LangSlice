@@ -154,9 +154,8 @@ class Proposal:
         """The proposal at a candidate plane: *position_mm* and/or *angles*
         ``(pitch_deg, yaw_deg)``, which :attr:`matrix`, :attr:`map` and
         :meth:`picture` then use in place of the section's own. A write
-        writes that position too (and refuses angles other than the stack's
-        unless it sets them), so what is written is what the picture
-        showed."""
+        writes that position and those angles for the section too, so what
+        is written is what the picture showed."""
         if self.stored.warp is not None:
             raise Refused(
                 RefusalCode.BAD_ARGUMENT,

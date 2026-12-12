@@ -165,9 +165,11 @@ stands when it is made. `job.write(proposals, angles=None)` writes the
 positions, then the transforms, then the deformations as one undo step and
 answers a `WriteResult` with one row per proposal, in order: a section whose
 placement, made images, damage or deformation changed since the proposal's
-digest is that row's `STALE_INPUT`, nothing written for it. `angles=(pitch_deg,
-yaw_deg)` sets the stack's cutting angles, alone or with every section's
-position (they are one plane for the whole stack).
+digest is that row's `STALE_INPUT`, nothing written for it. Each section holds
+its own cutting angles (a brain cut in two blocks can hold two planes): a
+proposal made at a candidate plane gives its section those angles.
+`angles=(pitch_deg, yaw_deg)` sets one plane for every section, alone or with
+every section's position.
 
 `section.overlay(proposal=None, resolution=None, space="atlas",
 acronyms=False, regions=None, **look)` draws the overlay `look` draws (atlas
@@ -184,9 +186,9 @@ depth=None, borders=False, min_area_px=None)` writes the acronyms on any
 placement picture (a `look` reply's, a saved one).
 `proposal.at(position_mm=, angles=(pitch, yaw))` is the proposal at a
 candidate plane: its picture, `matrix` and `map` hold there, and a write
-writes that position too, so what is written is what the picture showed (other
-angles than the stack's are refused unless the write sets them with `angles=`
-and every section's position). `job.write` answers a `WriteResult`: `ok` only
+writes that position and those angles for its section too, so what is written
+is what the picture showed (a write that sets `angles=` for every section
+refuses the row of a proposal made at other angles). `job.write` answers a `WriteResult`: `ok` only
 when every row was written, `failed()` the rows that were not, `accepted`
 False when the call was refused whole.
 `c.pictures.positioning_picture(ids, proposals=[...], angles=None)` draws the

@@ -75,10 +75,10 @@ def stalign_plane(
     position proposals not written. Each holds at the plane found
     (``proposal.at_position_mm`` and its own ``proposal.at_angles``;
     ``proposal.picture()`` draws the section there): writing it moves the
-    section to that position when its angles are the ones the write leaves
-    the stack at (``job.write(..., angles=)`` sets the stack's one pair);
-    each section's own angles differ, so to keep positions at the stack's
-    angles write ``section.placed_at(proposal.at_position_mm)``. A plane at the edge of the grid may
+    section to that position and those angles (each section its own;
+    ``job.write(..., angles=)`` gives every section one pair instead, and
+    ``section.placed_at(proposal.at_position_mm)`` writes the position
+    alone). A plane at the edge of the grid may
     lie beyond it: search again from there. Sections run side by side on the
     CPU; a section the search failed on is in ``.failed``."""
     from langslice.engines._stalign.plane import plane_proposals

@@ -91,10 +91,14 @@ GOAL = (
     "exactly that, looking at the atlas borders drawn over each section."
 )
 
-JOB_ANGLES = "give the stack its cutting angles"
+JOB_ANGLES = (
+    "give the sections their cutting angles (one plane for the stack, or one per "
+    "block where the brain was cut in parts)"
+)
 JOB_POSITIONS = "place each section along the slicing axis"
 JOB_POSITIONS_AND_ANGLES = (
-    "place each section along the slicing axis and give the stack its cutting angles"
+    "place each section along the slicing axis and give the sections their cutting "
+    "angles (one plane for the stack, or one per block where the brain was cut in parts)"
 )
 JOB_TRANSFORM = "align each section in plane"
 JOB_ORIENTATION = "turn or mirror each section that is {turned}"
