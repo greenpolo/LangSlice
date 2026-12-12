@@ -501,25 +501,49 @@ class RegionSet:
         inside = self.ids
         return self.of_ids((sid, None) for sid in listed if np.isin(sid, inside))
 
-    def partition_of(self, labels: np.ndarray) -> np.ndarray:
-        """*labels* (label ids, any shape) with each id replaced by the member
-        that holds it, the nearest one on its path to the root; 0 where no
-        member does. Sides are not applied: mask a side afterwards."""
-        return self.ontology.partition_of((r.root for r in self.entries), labels)
+    def member_of(self, labels: np.ndarray) -> np.ndarray:
+        """*labels* (label ids, any shape) as the number of the member that
+        holds each (1 for the first entry, 0 where none does), the most
+        specific one (fewest ids) when several do: for regions of the tree
+        the nearest on its path to the root; a merged member holds every id
+        of its parts. Sides are not applied: mask a side afterwards."""
+        held = np.asarray(labels)
+        found, back = np.unique(held, return_inverse=True)
+        out = np.zeros(found.shape, dtype=np.int64)
+        taken = np.zeros(found.shape, dtype=bool)
+        order = sorted(range(len(self.entries)), key=lambda k: len(self.entries[k].ids))
+        for k in order:
+            inside = np.isin(found, self.entries[k].ids) & ~taken
+            out[inside] = k + 1
+            taken |= inside
+        return out[back].reshape(held.shape)
 
-    def _keys(self) -> list[tuple[int, str | None]]:
-        return [(region.root, region.side) for region in self.entries]
+    def partition_of(self, labels: np.ndarray) -> np.ndarray:
+        """*labels* (label ids, any shape) with each id replaced by the
+        ``root`` of the member that holds it (:meth:`member_of`); 0 where no
+        member does. Sides are not applied: mask a side afterwards."""
+        roots = np.array([0, *(region.root for region in self.entries)], dtype=np.int64)
+        return roots[self.member_of(labels)]
+
+    def _key(self, region: Region) -> tuple[str | None, tuple[int, ...]]:
+        return region.side, tuple(region.ids.tolist())
+
+    def _joined(self, regions: Iterable[Region]) -> RegionSet:
+        kept: dict[tuple[str | None, tuple[int, ...]], Region] = {}
+        for region in regions:
+            kept.setdefault(self._key(region), region)
+        return RegionSet(self.atlas, tuple(kept.values()))
 
     def __or__(self, other: RegionSet) -> RegionSet:
-        return self.of_ids([*self._keys(), *other._keys()])
+        return self._joined([*self.entries, *other.entries])
 
     def __and__(self, other: RegionSet) -> RegionSet:
-        theirs = set(other._keys())
-        return self.of_ids(key for key in self._keys() if key in theirs)
+        theirs = {self._key(region) for region in other.entries}
+        return self._joined(region for region in self.entries if self._key(region) in theirs)
 
     def __sub__(self, other: RegionSet) -> RegionSet:
-        theirs = set(other._keys())
-        return self.of_ids(key for key in self._keys() if key not in theirs)
+        theirs = {self._key(region) for region in other.entries}
+        return self._joined(region for region in self.entries if self._key(region) not in theirs)
 
     def __contains__(self, item: object) -> bool:
         if isinstance(item, (int, np.integer)):

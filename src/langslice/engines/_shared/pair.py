@@ -111,18 +111,21 @@ class FitPair:
 
     def atlas_on_grid(self, image: Any) -> np.ndarray:
         """An atlas image on this grid where the fit placed the atlas: a name
-        (``annotation``, read by nearest label, or one of the atlas's images,
-        those added with ``job.atlas.add_image`` included) or an array on the
-        section's native atlas plane (``section.plane.grid_shape``), read
-        bilinearly."""
+        (one of the atlas's images, those added with ``job.atlas.add_image``
+        included, read bilinearly as float32; or ``annotation``, read by
+        nearest label as exact int64 region ids) or an array on the section's
+        native atlas plane (``section.plane.grid_shape``): an integer array
+        is read by nearest label and keeps its values exactly, any other
+        bilinearly as float32."""
         from langslice.core.atlas.sampling import ANNOTATION
         from langslice.core.fits.deformable.geometry import sample_native
 
         coords = self.prepared.working_native_xy
         if coords is None:
             raise ValueError("this fit has no placed atlas")
-        nearest = isinstance(image, str) and image == ANNOTATION
-        if isinstance(image, str):
+        if isinstance(image, str) and image == ANNOTATION:
+            native = np.asarray(self.prepared.native)
+        elif isinstance(image, str):
             plane = self.prepared.placement.on(self.section.reach.run.workspace.atlas)
             native = np.asarray(plane.sample(image)).reshape(plane.grid_shape)
         else:
@@ -131,6 +134,8 @@ class FitPair:
             raise ValueError(
                 f"a native-plane array is {self.prepared.native.shape}; got {native.shape}"
             )
+        if np.issubdtype(native.dtype, np.integer) or native.dtype == np.bool_:
+            return np.asarray(sample_native(native.astype(np.int64), coords, nearest=True))
         return np.asarray(
-            sample_native(native.astype(np.float64), coords, nearest=nearest), dtype=np.float32
+            sample_native(native.astype(np.float32), coords, nearest=False), dtype=np.float32
         )

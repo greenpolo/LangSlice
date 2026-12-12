@@ -62,7 +62,7 @@ def elastix_proposal(
         position_mm=position_mm,
         angles=angles,
         weights=weights,
-        atlas_excluded=atlas_left_out(reach, record, atlas_mask),
+        atlas_excluded=atlas_left_out(reach, record, atlas_mask, position_mm, angles),
         start=start_params(start, section),
         parameters=parameters,
         transform=str(transform),

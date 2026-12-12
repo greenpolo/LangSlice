@@ -41,7 +41,8 @@ Made = TypeVar("Made")
 @dataclass(frozen=True)
 class PairImages:
     """The images of a batch of (section, candidate) pairs, each ``(m, 1, H, W)``:
-    what a loss of :func:`fit_at_planes` reads beside the atlas sample.
+    what a loss of :func:`fit_at_planes` reads beside the atlas sample, and
+    the search's *settings* (a loss reads its weights there).
     :meth:`once` keeps what a loss derives from them alone for the batch's
     every step."""
 
@@ -49,6 +50,7 @@ class PairImages:
     tissue: torch.Tensor
     background: torch.Tensor
     valid: torch.Tensor
+    settings: SearchSettings | None = field(default=None, compare=False, repr=False)
     kept: dict[str, Any] = field(default_factory=dict[str, Any], compare=False, repr=False)
 
     def once(self, name: str, make: Callable[[], Made]) -> Made:
@@ -113,7 +115,8 @@ def default_loss(sample: AtlasSample, images: PairImages) -> torch.Tensor:
         ),
     )
     outline = losses.outline(inside, images.tissue, images.background)
-    return outline + SEARCH.template_weight * (1.0 - reference.correlation(template))
+    weight = (SEARCH if images.settings is None else images.settings).template_weight
+    return outline + weight * (1.0 - reference.correlation(template))
 
 
 @dataclass
@@ -378,6 +381,7 @@ def _fit(
                         tissue=stack.tissue[rows],
                         background=stack.background[rows],
                         valid=stack.valid[rows],
+                        settings=settings,
                     ),
                     fit_xy=fit_xy[rows],
                     held=held[rows],
@@ -391,9 +395,13 @@ def _fit(
                 shear,
                 settings,
             )
-            better = reached < out_loss[rows_np, cols_np]
-            out_loss[rows_np[better], cols_np[better]] = reached[better]
-            out_linear[rows_np[better], cols_np[better]] = fitted[better]
+            order = np.lexsort((reached, cols_np, rows_np))
+            first = np.ones(len(order), dtype=bool)
+            first[1:] = (np.diff(rows_np[order]) != 0) | (np.diff(cols_np[order]) != 0)
+            pick = order[first]
+            won = pick[reached[pick] < out_loss[rows_np[pick], cols_np[pick]]]
+            out_loss[rows_np[won], cols_np[won]] = reached[won]
+            out_linear[rows_np[won], cols_np[won]] = fitted[won]
     positions = position.cpu().numpy().astype(np.float64)
     pitches = pitch.cpu().numpy().astype(np.float64)
     yaws = yaw.cpu().numpy().astype(np.float64)
