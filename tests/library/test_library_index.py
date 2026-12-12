@@ -137,7 +137,7 @@ def test_help_of_a_job_indexes_the_atlas_a_section_and_the_pictures(images: Path
             assert f"- .{name}" in listed, f"the index leaves out {name}"
             assert first_sentence(getattr(owner, name)) in listed
     assert "- facts: id, index, file_size" in listed and "self" not in listed
-    assert "- .volume(kind='template')" in listed
+    assert "- .volume(kind='template', *, um=None)" in listed
     assert all(line.strip() in text for line in listed.splitlines()[:6])
     assert "mm pitch" in shown[0] and "um/px" in shown[0]
     assert "shape" in shown[1] and "template" in shown[1]

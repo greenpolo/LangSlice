@@ -82,7 +82,7 @@ SCRIPT_PICTURES = (
     "with your file tool to see them."
 )
 SCRIPT_ENGINES = (
-    "- `langslice.engines` has six engines. Each is one call over sections "
+    "- `langslice.engines` has these engines. Each is one call over sections "
     "(and candidate planes) that returns proposals, nothing written: "
     "`elastix`, an in-plane affine fitted on brightness, pixel by pixel, on "
     "the CPU; `fireants`, a SyN (or Greedy) deformation fitted on brightness, "
@@ -105,6 +105,22 @@ SCRIPT_ENGINES = (
     "candidate planes at once, on the GPU) and the loss `unexplained` (how "
     "much of a stain the atlas regions leave unexplained). Each one's `help` "
     "gives its arguments, among them the masks for missing tissue that some take."
+)
+SCRIPT_OPEN = (
+    "- Every step of these is open to a piece of your own: when one step "
+    "fails, change that step rather than rebuilding the pipeline. A mask "
+    "(`langslice.SectionMask`, `langslice.AtlasMask`, or any array, True "
+    "where the fit compares) goes into every fit and the plane search; "
+    "`section.tissue_mask` takes every setting of LangSlice's tissue cut by "
+    "name, or a signal of yours to cut; `job.atlas.add_image` makes an atlas "
+    "image of yours (a value per region, a stain the atlas predicts) that "
+    "every fit reads by name; `elastix` takes any Elastix parameter "
+    "(`parameters=`), `transform=` and `start=`, `elastix_warp` is its "
+    "B-spline, `fireants` takes `options=`; `langslice.engines.custom("
+    "sections, solver)` runs a solver of yours on the images LangSlice "
+    "prepares and makes its field or affine a proposal; `section.overlay` "
+    'takes every `look` option, `space="section"` (the section unwarped) and '
+    "`acronyms=True`; `job.atlas.tree` is the region tree."
 )
 SCRIPT_MACHINE = (
     "- This computer has {machine}. LangSlice's engines run in one service "
@@ -140,6 +156,7 @@ SCRIPTING = "\n".join(
         SCRIPT_SHARED,
         SCRIPT_PICTURES,
         SCRIPT_ENGINES,
+        SCRIPT_OPEN,
         SCRIPT_MACHINE,
         SCRIPT_FILES,
     )
