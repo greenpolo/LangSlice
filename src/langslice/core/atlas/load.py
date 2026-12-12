@@ -2,7 +2,7 @@ import contextlib
 import os
 import sys
 import time
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
@@ -61,7 +61,7 @@ def load_atlas(name: str) -> BrainGlobeAtlas:
                     f"atlas not present in local cache {bg_dir} "
                     f"(offline mode; GIN download skipped)"
                 )
-        with contextlib.redirect_stdout(sys.stderr):
+        with contextlib.redirect_stdout(sys.stderr), atlas_lock(atlas_name):
             atlas = (
                 brain_globe_atlas(atlas_name, check_latest=False)
                 if skip_latest or checked_lately
@@ -75,6 +75,23 @@ def load_atlas(name: str) -> BrainGlobeAtlas:
 
 
 SHARED_VOLUMES = ("template", "annotation", "hemispheres")
+ATLAS_LOCK_TIMEOUT_S = 3600.0
+
+
+@contextlib.contextmanager
+def atlas_lock(atlas_name: str) -> Iterator[None]:
+    """Hold the machine-wide lock of *atlas_name* (a file under
+    ``~/.cache/langslice/atlas-locks``): BrainGlobe downloads an atlas's
+    files, and the chunks of a volume, the first time any process asks for
+    them, and a process that reads while another downloads reads half a
+    file. One process at a time opens an atlas or reads a whole volume of it
+    from BrainGlobe; the others wait and then read what it left."""
+    from filelock import FileLock
+
+    folder = Path.home() / ".cache" / "langslice" / "atlas-locks"
+    folder.mkdir(parents=True, exist_ok=True)
+    with FileLock(str(folder / f"{atlas_name}.lock"), timeout=ATLAS_LOCK_TIMEOUT_S):
+        yield
 
 
 @lru_cache(maxsize=1)
@@ -99,7 +116,11 @@ def shared_loader() -> type:
         whole = getattr(BrainGlobeLoader, name)
 
         def read(atlas: object) -> np.ndarray:
-            return cached_volume(atlas, name, lambda: np.asarray(whole.fget(atlas)))
+            def build() -> np.ndarray:
+                with atlas_lock(str(getattr(atlas, "atlas_name", "atlas"))):
+                    return np.asarray(whole.fget(atlas))
+
+            return cached_volume(atlas, name, build)
 
         return property(read, doc=whole.__doc__)
 

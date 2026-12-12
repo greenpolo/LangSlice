@@ -30,7 +30,7 @@ from langslice.tools.changing.warps import trial_placement
 from langslice.tools.refusal import named_section
 
 if TYPE_CHECKING:
-    from langslice.core.fits.deformable.building import EngineInputs
+    from langslice.core.fits.deformable.building import PreparedFit
     from langslice.core.fits.deformable.settings import FitSettings
     from langslice.core.stack.section import Section
     from langslice.core.stack.stack import Stack
@@ -100,7 +100,7 @@ def affine_on_grid(
     start_params: Sequence[float],
     *,
     settings: FitSettings,
-    fit: Callable[[EngineInputs], AffineResult],
+    fit: Callable[[PreparedFit], AffineResult],
     include: Sequence[str] = (),
     exclude: Sequence[str] = (),
     section_image: str = "preprocessed",
@@ -117,7 +117,7 @@ def affine_on_grid(
     atlas image are prepared exactly as a deformable stain fit prepares them
     (section and atlas masks, excluded regions blanked, the edge channel;
     ``deformable.prepare_fit``, with *settings*), and *fit* (an engine's
-    affine on the prepared inputs) fits an affine from the identity. *section_weights* (float, the
+    affine on the prepared fit) fits an affine from the identity. *section_weights* (float, the
     fit grid's ``(H, W)``; a section mask's weights) narrow the section's mask: pixels under 0.5
     are left out; *atlas_excluded* (bool, the native atlas plane's) is atlas
     left out as excluded regions are. Raises on a
@@ -139,7 +139,7 @@ def affine_on_grid(
     )
     _check_region(prepared, ctx.atlas, include)
     assert prepared.inputs is not None
-    result = fit(prepared.inputs)
+    result = fit(prepared)
     mm = grid.placement.section_mm_per_px
     to_mm = np.diag([mm, mm, 1.0])
     step = np.linalg.inv(to_mm) @ result.matrix_mm @ to_mm
@@ -179,7 +179,7 @@ def affine_fit(
     *,
     label: str,
     settings_of: Callable[[Sequence[str], Sequence[str], str], FitSettings],
-    fit: Callable[[EngineInputs], AffineResult],
+    fit: Callable[[PreparedFit], AffineResult],
     restrict_to: Sequence[str] = (),
     exclude: Sequence[str] = (),
     atlas_image: str = "nissl",
@@ -190,6 +190,7 @@ def affine_fit(
     angles: tuple[float, float] | None = None,
     weights: Any = None,
     atlas_excluded: Any = None,
+    start: Sequence[float] | None = None,
 ) -> GridAffine:
     """One affine of the section by an engine (*fit*, the engine's affine on
     the inputs *settings_of* prepares; *label* names it in messages) from its
@@ -205,7 +206,9 @@ def affine_fit(
     the name of one of the section's masks
     (:mod:`langslice.tools.changing.masks`), its weights under 0.5 left out; *weights* (the fit
     grid's, a script's section mask) take its place. *atlas_excluded* is atlas left out on the
-    native plane (a script's atlas mask).
+    native plane (a script's atlas mask). *start* (six normalized numbers,
+    a transform's ``params``) is where the fit starts in place of the
+    section's current transform.
 
     Refused: ``NOT_FOUND``, ``BAD_ARGUMENT`` (an image
     the atlas does not have, a region too small), ``STALE_INPUT``,
@@ -229,14 +232,15 @@ def affine_fit(
         include, marks = exclusions(record, include)
         dropped = tuple(dict.fromkeys((*dropped, *marks)))
     stored = None if record.transform is None else record.transform.params
-    start = list(stored) if stored is not None and len(stored) == 6 else list(IDENTITY_PARAMS)
+    held = stored if start is None else start
+    first = list(held) if held is not None and len(held) == 6 else list(IDENTITY_PARAMS)
     try:
         with engine_output(job.engine_log, f"{label} of {record.id}"):
             fitted = affine_on_grid(
                 state,
                 workspace,
                 record,
-                start,
+                first,
                 settings=settings_of(include, dropped, resolved),
                 fit=fit,
                 include=include,

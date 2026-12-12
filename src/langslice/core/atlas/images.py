@@ -7,11 +7,18 @@ references (another modality or stain on the same grid, e.g.
 STPT templates). LangSlice offers exactly these, under BrainGlobe's own
 names, to the agent's pictures and fits. One addition: an Allen
 CCFv3 atlas also gets :data:`BORROWED_NISSL` (below).
+
+A script adds images of its own (:func:`add_image`: a volume on the atlas
+grid, such as a stain predicted from the atlas's regions), held by the
+atlas object in this process only and offered beside the atlas's own under
+their names to every fit, picture and sampler.
 """
 
 from __future__ import annotations
 
+import uuid
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from typing import Any, cast
 
 import numpy as np
@@ -84,17 +91,69 @@ def _borrowed_nissl(atlas: Any) -> np.ndarray:
     return _borrowed[key]
 
 
-def _own_images(atlas: Any) -> tuple[str, ...]:
+ADDED = "_langslice_added_images"
+RESERVED = frozenset({"annotation", "borders", "inside"})
+
+
+@dataclass(frozen=True)
+class AddedImage:
+    """An image a script added to the atlas: its *volume* (float32 on the
+    atlas grid) and a *token* new with every addition, which keys the
+    caches of what is made from it."""
+
+    volume: np.ndarray
+    token: str
+
+
+def added_images(atlas: Any) -> dict[str, AddedImage]:
+    """The images scripts added to *atlas* in this process, by name."""
+    held = getattr(atlas, ADDED, None)
+    if held is None:
+        held = {}
+        setattr(atlas, ADDED, held)
+    return held
+
+
+def add_image(atlas: Any, name: str, volume: Any) -> str:
+    """Add *volume* (the atlas grid's shape, any numbers) to *atlas* as the
+    image *name*, replacing one added under that name before; ``ValueError``
+    for a name the atlas's own images or the annotation hold, or a volume of
+    another shape."""
+    name = str(name).strip()
+    if not name or name in RESERVED or name == NISSL or name in _real_images(atlas):
+        raise ValueError(f"{name!r} names one of the atlas's own images; choose another name")
+    values = np.ascontiguousarray(np.nan_to_num(np.asarray(volume, dtype=np.float32)))
+    shape = tuple(int(n) for n in np.shape(atlas.annotation))
+    if values.shape != shape:
+        raise ValueError(f"an atlas image is the atlas grid's shape {shape}; got {values.shape}")
+    added_images(atlas)[name] = AddedImage(values, uuid.uuid4().hex)
+    return name
+
+
+def image_token(atlas: Any, name: str) -> str:
+    """The token of the added image *name*; empty for the atlas's own images."""
+    held = added_images(atlas).get(name)
+    return "" if held is None else held.token
+
+
+def _real_images(atlas: Any) -> tuple[str, ...]:
     """The atlas's real image names, without the :data:`NISSL` alias."""
     extra = getattr(atlas, "additional_references", None)
     names = (TEMPLATE, *(str(name) for name in (extra.keys() if extra is not None else ())))
     return (*names, BORROWED_NISSL) if _takes_borrowed_nissl(atlas) else names
 
 
+def _own_images(atlas: Any) -> tuple[str, ...]:
+    """The atlas's image names, its real ones and those added to it, without
+    the :data:`NISSL` alias."""
+    return (*_real_images(atlas), *added_images(atlas))
+
+
 def atlas_images(atlas: Any) -> tuple[str, ...]:
     """The atlas's image names: ``template``, then its additional references
-    in BrainGlobe's order, then the alias :data:`NISSL` (always accepted;
-    :func:`default_image` says what it stands for)."""
+    in BrainGlobe's order, the images added to it (:func:`add_image`), then
+    the alias :data:`NISSL` (always accepted; :func:`default_image` says what
+    it stands for)."""
     return (*_own_images(atlas), NISSL)
 
 
@@ -107,7 +166,7 @@ def default_image(atlas: Any) -> str:
         return BORROWED_NISSL
     if getattr(atlas, "atlas_name", "") == AUGMENTED_ATLAS:
         return TEMPLATE
-    for name in _own_images(atlas):
+    for name in _real_images(atlas):
         if "nissl" in name.lower():
             return name
     return TEMPLATE
@@ -147,6 +206,9 @@ def atlas_volume(atlas: Any, name: str) -> np.ndarray:
     """The atlas image *name* (one of :func:`atlas_images`) as a volume on the
     atlas grid; ``ValueError`` names the images the atlas has."""
     name = resolve_image(atlas, name)
+    added = added_images(atlas).get(name)
+    if added is not None:
+        return added.volume
     if name == TEMPLATE:
         return np.asarray(atlas.template)
     if name == BORROWED_NISSL:

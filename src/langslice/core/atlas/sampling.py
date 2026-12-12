@@ -28,7 +28,7 @@ import numpy as np
 from scipy.ndimage import map_coordinates, spline_filter, spline_filter1d
 
 from langslice.core.atlas.disk_cache import cached_volume
-from langslice.core.atlas.images import atlas_volume
+from langslice.core.atlas.images import atlas_volume, image_token
 from langslice.runtime.machine import gpu_scaled, io_threads, memory_scaled
 
 ANNOTATION = "annotation"
@@ -75,7 +75,8 @@ def image_volume(atlas: Any, kind: str) -> np.ndarray:
     template is 300 MB as float32 and a fit samples it hundreds of times per
     section, and memory-mapped every process on the machine reads the same
     copy."""
-    key = atlas_key(_volume_cache, _volume_lock, atlas, kind)
+    token = image_token(atlas, kind)
+    key = atlas_key(_volume_cache, _volume_lock, atlas, kind, token)
     with _volume_lock:
         hit = _volume_cache.get(key)
         if hit is None:
@@ -86,7 +87,7 @@ def image_volume(atlas: Any, kind: str) -> np.ndarray:
                 raw = atlas_volume(atlas, kind)
                 return np.ascontiguousarray(raw, dtype=np.float32)
 
-            hit = cached_volume(atlas, f"{kind}_float32", build)
+            hit = build() if token else cached_volume(atlas, f"{kind}_float32", build)
             _volume_cache[key] = hit
             while len(_volume_cache) > memory_scaled(VOLUME_CACHE_BASE):
                 del _volume_cache[next(iter(_volume_cache))]
@@ -95,7 +96,7 @@ def image_volume(atlas: Any, kind: str) -> np.ndarray:
 
 def image_peak(atlas: Any, kind: str) -> float:
     """The brightest voxel of the atlas image *kind*, cached per atlas."""
-    key = atlas_key(_peak_cache, _volume_lock, atlas, kind)
+    key = atlas_key(_peak_cache, _volume_lock, atlas, kind, image_token(atlas, kind))
     with _volume_lock:
         hit = _peak_cache.get(key)
         if hit is None:
@@ -112,15 +113,16 @@ def filtered_volume(atlas: Any, kind: str, order: int) -> np.ndarray:
     one plane per section re-filtered the volume once per section. Filtering
     once and sampling with ``prefilter=False`` gives the same values.
     """
-    key = atlas_key(_filtered_cache, _filtered_lock, atlas, kind, int(order))
+    token = image_token(atlas, kind)
+    key = atlas_key(_filtered_cache, _filtered_lock, atlas, kind, int(order), token)
     with _filtered_lock:
         hit = _filtered_cache.get(key)
         if hit is None:
-            hit = cached_volume(
-                atlas,
-                f"{kind}_spline{int(order)}",
-                lambda: _spline_filter_threaded(image_volume(atlas, kind), order),
-            )
+
+            def build() -> np.ndarray:
+                return _spline_filter_threaded(image_volume(atlas, kind), order)
+
+            hit = build() if token else cached_volume(atlas, f"{kind}_spline{int(order)}", build)
             _filtered_cache[key] = hit
             while len(_filtered_cache) > memory_scaled(FILTERED_CACHE_BASE):
                 del _filtered_cache[next(iter(_filtered_cache))]
@@ -252,7 +254,14 @@ def device_volume(atlas: Any, kind: str, device: str) -> Any:
     (:func:`compact_annotation`), 16-bit while they fit."""
     import torch
 
-    key = atlas_key(cast("dict[Any, Any]", _device_cache), _device_lock, atlas, kind, str(device))
+    key = atlas_key(
+        cast("dict[Any, Any]", _device_cache),
+        _device_lock,
+        atlas,
+        kind,
+        str(device),
+        image_token(atlas, kind),
+    )
     with _device_lock:
         hit = _device_cache.get(key)
         if hit is not None:

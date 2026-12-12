@@ -246,6 +246,7 @@ def prepare_fit(
         excluded_mask=excluded_native,
         step_weight=step_weight,
         brain_scale=scale,
+        working_native_xy=working_coords,
     )
 
 

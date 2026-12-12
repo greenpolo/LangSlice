@@ -690,10 +690,11 @@ for 47 mouse sections at 50 um.
 
 `langslice.engines.elastix(sections, at=None, restrict_to=(), exclude=(),
 section_image="preprocessed", atlas_image="nissl", mask=None,
-atlas_mask=None, edges=True, marked=True)` and
+atlas_mask=None, edges=True, marked=True, start=None, parameters=None,
+transform="affine")` and
 `langslice.engines.fireants(sections, ..., smoothness_um=80,
-metric="mutual_information", detail="standard", start="linear")` take the fits'
-settings (`restrict_to` fits those regions' neighbourhood only;
+metric="mutual_information", detail="standard", start="linear", options=None)`
+take the fits' settings (`restrict_to` fits those regions' neighbourhood only;
 `exclude` adds regions to leave out). `mask` is what the fit compares of the
 section, a `SectionMask` or a fit-grid array (an earlier job's saved mask:
 `SectionMask.from_array(section, job.section(id).mask(name).weights)`);
@@ -701,6 +702,42 @@ section, a `SectionMask` or a fit-grid array (an earlier job's saved mask:
 array (see Masks above). `marked=False` keeps the
 section's marked damage regions in the fit. A setting out of range is
 `BAD_ARGUMENT`, in the candidate's `failed` entry.
+
+Nothing of an engine is closed:
+
+- `elastix(..., parameters={...})` sets any key of Elastix's parameter map
+  over LangSlice's (`{"Metric": "AdvancedNormalizedCorrelation",
+  "MaximumNumberOfIterations": 2000, "NumberOfResolutions": 5}`; a list gives
+  a value per resolution or metric); `transform` is `affine`, `similarity` or
+  `rigid`; `start` is where the fit starts in place of the section's
+  transform (a transform proposal, a 2x3 fit-grid to native map, or a dict of
+  them by section id). `fireants_affine` takes `start` too.
+- `fireants(..., options={...})` sets any argument of FireANTs' registration
+  (`iterations`, `scales`, `optimizer_lr`, `smooth_grad_sigma`,
+  `smooth_warp_sigma` in grid pixels, `optimizer`, `loss_type` ...); FireANTs'
+  own error says what does not fit (`iterations` and `scales` go together).
+- `langslice.engines.elastix_warp(sections, grid_um=400, bending=1.0,
+  parameters=None, start="linear", ...)` is Elastix's B-spline deformation
+  (mutual information plus the bending energy penalty), on the CPU.
+- `langslice.engines.custom(sections, solver, kind="deformation", ...)` runs an
+  engine of your own on the inputs LangSlice prepares and turns its answer
+  into proposals. `solver(pair)` gets a `langslice.engines.FitPair`:
+  `pair.fixed` (the section image), `pair.moving` (the atlas placed on it),
+  `fixed_mask`, `moving_mask`, `fixed_edges`, `moving_edges`, `spacing_mm`,
+  `origin_mm`, `px_to_mm`, and `pair.section_on_grid(array)` /
+  `pair.atlas_on_grid(name_or_native_array)` to bring images of your own
+  onto the grid. For `kind="deformation"` it returns a `(rows, cols, 2)` field
+  of millimetres (the moving image read at `x + u(x)` matches the fixed image
+  at `x`); for `kind="affine"` the 3x3 matrix taking a fixed point in the
+  grid's millimetres to where the moving image is read (`at` and `start` as
+  `elastix`). The rest of the arguments are `elastix`'s, plus `detail` and
+  `name`. `langslice.engines.bspline_solver(grid_um=, bending=, parameters=)`
+  is the solver `elastix_warp` uses, to call or to copy.
+- `job.atlas.add_image(name, volume)` or `job.atlas.add_image(name,
+  regions={"CTX": 0.8, "fiber tracts": 0.1}, outside=0)` adds an atlas image
+  of your own (a whole volume on the atlas grid, or a value per region painted
+  through the annotation): every fit (`atlas_image=name`), plane
+  (`planes.sample(name)`), sampler and picture of this process reads it.
 
 `fireants` proposes a deformation; `start="current"` fits on top of the
 applied deformation and the written step keeps the chain. The proposal's
