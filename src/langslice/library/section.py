@@ -644,33 +644,55 @@ class Section:
         self,
         *,
         image: str = "preprocessed",
+        images: Sequence[str] | None = None,
+        signal: Any = None,
         grid: str | SectionRaster = "fit",
         soft: bool = False,
         threshold: float = 0.5,
+        **settings: Any,
     ) -> np.ndarray:
-        """Segment slide tissue using LangSlice's brightfield/darkfield tissue
-        detector (:func:`langslice.core.sections.tissue.tissue_alpha`).
+        """Cut the section's tissue out of one of its images with LangSlice's
+        tissue cut (:func:`langslice.core.sections.tissue.tissue_alpha`), any
+        of its settings changed.
 
-        *image* names the section image to segment (default ``"preprocessed"``,
-        or any name in :attr:`image_names`). *grid* picks the output grid:
-        ``"fit"`` (the oriented fit grid, default), ``"working"`` (the
-        unoriented working grid), or a :class:`SectionRaster` of this section.
-        Returns a boolean mask thresholded at *threshold* by default, or
-        ``float32`` weights in ``[0, 1]`` when *soft* is True.
+        *image* names the section image to cut (default ``"preprocessed"``,
+        or any name in :attr:`image_names`), or *images* several raw channels
+        drawn together; *signal* is a signal of your own instead, ``(H, W)``
+        on *grid*, 0 to 255, tissue high (cell density, local contrast, a
+        channel sum: anything that stands above its ground), every pixel of
+        it read as scanned: the floor is read over all of it and every large
+        piece above the floor is tissue, as on a brightfield slide. *grid*
+        picks the output grid: ``"fit"`` (the oriented fit grid, default),
+        ``"working"`` (the unoriented working grid), or a
+        :class:`SectionRaster` of this section. Returns a boolean
+        mask thresholded at *threshold*, or ``float32`` weights in ``[0, 1]``
+        when *soft* is True.
+
+        *settings* change the cut's settings by name
+        (:class:`~langslice.core.sections.tissue.TissueRules`:
+        ``brightfield=False``, ``floor_factor=1.2``, ``grain_fraction=0``,
+        ``fill_holes=False``, ``debris=False``, ``piece_fraction=0.001`` ...);
+        ``RULES.settings()`` there lists every one with its default. No
+        setting fits every stain: when the cut misses tissue, change one, or
+        cut a *signal* of your own, or make the mask yourself (scikit-image,
+        scipy) and hand it on as ``SectionMask.from_array``.
         """
         from langslice.core.fits.deformation import FIT_LONG_EDGE
         from langslice.core.sections.images import image_plane
         from langslice.core.sections.native import unorient
         from langslice.core.sections.renders import render_slice
-        from langslice.core.sections.tissue import tissue_alpha
+        from langslice.core.sections.tissue import RULES, tissue_alpha, tissue_mask
 
         record = self._record()
         workspace = self._at.run.workspace
         known = self.image_names
-        if image not in known:
+        names = [str(name) for name in images] if images is not None else [str(image)]
+        unknown = [name for name in names if name not in known]
+        if unknown:
             raise Refused(
                 RefusalCode.NOT_FOUND,
-                f"{record.id} has no section image {image!r}; its images: {', '.join(known)}",
+                f"{record.id} has no section image {', '.join(map(repr, unknown))}; "
+                f"its images: {', '.join(known)}",
             )
         if (
             isinstance(threshold, bool)
@@ -681,32 +703,54 @@ class Section:
                 RefusalCode.BAD_ARGUMENT,
                 f"threshold must be a finite number; got {threshold!r}",
             )
+        try:
+            rules = RULES.with_settings(**settings)
+        except (TypeError, ValueError) as exc:
+            raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+        look: Any = {"image": names[0]} if images is None else {"overlay": names}
         if grid == "fit":
-            pil_image = render_slice(
-                workspace, record, long_edge=FIT_LONG_EDGE, look={"image": image}
-            )
+            size = self.fit_size
         elif grid == "working":
-            pil_image = Image.fromarray(image_plane(workspace, record, image))
+            plane = image_plane(workspace, record, names[0])
+            size = (int(plane.shape[1]), int(plane.shape[0]))
         elif isinstance(grid, SectionRaster):
             if grid.id != record.id:
                 raise Refused(
                     RefusalCode.BAD_ARGUMENT,
                     f"grid belongs to section {grid.id!r}, not {record.id!r}",
                 )
-            target_h, target_w = int(grid.array.shape[0]), int(grid.array.shape[1])
-            pil_image = render_slice(
-                workspace, record, long_edge=max(target_w, target_h), look={"image": image}
-            )
-            if not grid.oriented:
-                pil_image = unorient(pil_image, int(record.rotation_deg), bool(record.flip))
-            if pil_image.size != (target_w, target_h):
-                pil_image = pil_image.resize((target_w, target_h), Image.Resampling.BILINEAR)
+            size = (int(grid.array.shape[1]), int(grid.array.shape[0]))
         else:
             raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 f"grid is 'fit', 'working' or a SectionRaster; got {grid!r}",
             )
-        alpha = tissue_alpha(pil_image)
+        if signal is not None:
+            values = np.asarray(signal, dtype=np.float32)
+            if values.shape != (size[1], size[0]):
+                raise Refused(
+                    RefusalCode.BAD_ARGUMENT,
+                    f"signal is {values.shape} on a grid of {(size[1], size[0])} (rows, cols)",
+                )
+            alpha = tissue_mask(
+                np.clip(np.nan_to_num(values), 0.0, 255.0),
+                rules.segmentation,
+                scanned=np.ones(values.shape, dtype=bool),
+                rules=rules,
+            )
+        else:
+            if grid == "fit":
+                pil_image = render_slice(workspace, record, long_edge=FIT_LONG_EDGE, look=look)
+            elif grid == "working" and images is None:
+                pil_image = Image.fromarray(image_plane(workspace, record, names[0]))
+            else:
+                oriented = isinstance(grid, SectionRaster) and grid.oriented
+                pil_image = render_slice(workspace, record, long_edge=max(size), look=look)
+                if not oriented:
+                    pil_image = unorient(pil_image, int(record.rotation_deg), bool(record.flip))
+            if pil_image.size != size:
+                pil_image = pil_image.resize(size, Image.Resampling.BILINEAR)
+            alpha = tissue_alpha(pil_image, rules)
         if soft:
             return np.asarray(alpha, dtype=np.float32)
         return np.asarray(alpha >= float(threshold), dtype=bool)
@@ -1219,21 +1263,29 @@ class Section:
         """How much of each region's footprint on this section lies on its
         tissue (:func:`langslice.library.masks.region_coverage`: area mm2 and
         covered share per entry of *regions*, through the registration or
-        *proposal*; *tissue* a ``SectionMask`` whose kept pixels are tissue,
-        default the tissue mask). A region with little tissue under it is one
+        *proposal*; *tissue* the tissue, a ``SectionMask`` or a fit-grid
+        array, default ``SectionMask.tissue``). A region with little tissue under it is one
         the cut lost, for ``mark_damage``, or one placed wrong."""
         from langslice.library.masks import region_coverage
 
         return list(region_coverage(self, regions, tissue=tissue, proposal=proposal))
 
-    def pieces_deformation(self, moves: Sequence[tuple[Any, Any]], *, note: str = "") -> Proposal:
+    def pieces_deformation(
+        self,
+        moves: Sequence[tuple[Any, Any]],
+        *,
+        power: float = 2.0,
+        soften_px: float = 1.0,
+        note: str = "",
+    ) -> Proposal:
         """A deformation carrying each tissue piece by its own map, the ground
         between blended (:func:`langslice.library.masks.pieces_deformation`):
-        *moves* pairs each piece (``SectionMask.pieces(section)``) with its 2x3
-        fit-grid to native map. A proposal, not written."""
+        *moves* pairs each piece (``SectionMask.pieces(section)`` or a
+        fit-grid array) with its fit-grid to native map (a 2x3 matrix or an
+        ``(H, W, 2)`` map). A proposal, not written."""
         from langslice.library.masks import pieces_deformation
 
-        return pieces_deformation(self, list(moves), note=note)
+        return pieces_deformation(self, list(moves), power=power, soften_px=soften_px, note=note)
 
     def region_at(
         self,
@@ -1302,6 +1354,7 @@ class Section:
         *,
         size: float | None = None,
         turn: bool = True,
+        tissue: Any = None,
         note: str = "",
     ) -> Proposal:
         """A first in-plane transform from the tissue's shape, as a proposal
@@ -1313,8 +1366,13 @@ class Section:
         turns that do; none when either shape is near round, or *turn* is
         False). A start for Elastix or FireANTs' affine where the identity
         lies too far off, and for a piece of tissue placed on its own regions
-        (``regions=["Cx:left"]``)."""
-        mask = np.asarray(self.tissue_mask(grid="fit"), dtype=np.float64) > 0.5
+        (``regions=["Cx:left"]``, *tissue* that piece). *tissue* is the
+        tissue whose shape is matched (a ``SectionMask`` or a fit-grid array;
+        default ``SectionMask.tissue``)."""
+        from langslice.library.masks import SectionMask, as_section_mask
+
+        held = SectionMask.tissue(self) if tissue is None else as_section_mask(tissue, self)
+        mask = held.inside
         plane = self.plane
         if regions is None:
             target = np.asarray(plane.sample(ANNOTATION)).reshape(-1, *plane.grid_shape)[0] > 0

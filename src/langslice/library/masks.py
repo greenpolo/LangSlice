@@ -1,22 +1,26 @@
-"""What a fit leaves out, on both sides: :class:`SectionMask` and :class:`AtlasMask`.
+"""What a fit compares, on both sides: :class:`SectionMask` and :class:`AtlasMask`.
 
 A fit compares a section (fixed) with the atlas placed on it (moving). Some of
 the section is not there to compare (a tear, a fold, debris, tissue past the
 scan's edge) and some of the atlas has no tissue to match (a region the cut
-lost). The section mask says which fit-grid pixels of the section to leave out;
-the atlas mask says which atlas pixels to leave out, by region (with its
-hemisphere side) and by pixels painted on the section's atlas plane. Both are
-inputs of a fit, never a registration: making one writes nothing.
+lost). The section mask says which fit-grid pixels of the section a fit
+compares; the atlas mask says which pixels of the section's native atlas
+plane it compares. Both are inputs of a fit, never a registration: making one
+writes nothing.
 
-Both use one polarity, ``True`` (or 1.0) for left out, and are built from
-regions, the tissue mask, polygons, brush strokes or plain arrays, in any frame
-``section.map_points`` knows, and combine with ``|``, ``&``, ``-`` and ``~``.
-Brush radii and grow/shrink distances are micrometres of tissue.
+A mask is a set of pixels, ``True`` (or 1.0) in it, as numpy, scikit-image,
+OpenCV, ITK and torch read a mask: a fit compares what is in the mask. Masks
+are built from the tissue, regions, polygons, brush strokes or plain arrays,
+in any frame ``section.map_points`` knows, and combine with ``|`` (union),
+``&`` (both), ``-`` (the first without the second) and ``~`` (everything
+else). Brush radii and grow/shrink distances are micrometres of tissue.
+Wherever a fit takes a mask it also takes a plain array on the same grid.
 :func:`masks_picture` shows both side by side, so they can be seen to match.
 """
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
@@ -24,7 +28,6 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.atlas.regions import RegionSet
-from langslice.core.fits.deformable.masks import EXCLUSION_MARGIN_MM
 from langslice.core.geometry.frames import Frame
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.sections.mask_shapes import (
@@ -60,15 +63,15 @@ def _shape(section: Section) -> tuple[int, int]:
 
 @dataclass(frozen=True, eq=False)
 class SectionMask:
-    """The section pixels a fit leaves out, on the section's fit grid.
+    """A set of the section's pixels on its fit grid: what a fit compares.
 
     Attributes
     ----------
     section_id
         The section it belongs to.
-    excluded
-        ``(rows, cols)`` float32 on the fit grid, 1.0 where the fit leaves
-        the pixel out and 0.0 where it compares it; values between weigh it.
+    weights
+        ``(rows, cols)`` float32 on the fit grid, 1.0 in the mask and 0.0
+        out of it; values between weigh a pixel.
     um_per_px
         Micrometres of one fit-grid pixel.
     source
@@ -76,46 +79,48 @@ class SectionMask:
     """
 
     section_id: str
-    excluded: np.ndarray = field(repr=False)
+    weights: np.ndarray = field(repr=False)
     um_per_px: float
     source: str = ""
 
     @property
     def shape(self) -> tuple[int, int]:
         """``(rows, cols)`` of the fit grid."""
-        return int(self.excluded.shape[0]), int(self.excluded.shape[1])
+        return int(self.weights.shape[0]), int(self.weights.shape[1])
 
     @property
-    def left_out(self) -> np.ndarray:
-        """Bool: the pixels at least half left out."""
-        return self.excluded >= 0.5
+    def inside(self) -> np.ndarray:
+        """Bool: the pixels at least half in the mask."""
+        return self.weights >= 0.5
 
     @property
-    def weights(self) -> np.ndarray:
-        """How much each pixel counts in a fit, ``1 - excluded``."""
-        return 1.0 - self.excluded
+    def fraction(self) -> float:
+        """The share of the grid in the mask."""
+        return float(self.weights.mean()) if self.weights.size else 0.0
 
-    @property
-    def excluded_fraction(self) -> float:
-        """The share of the grid left out."""
-        return float(self.excluded.mean()) if self.excluded.size else 0.0
-
-    def _made(self, excluded: np.ndarray, source: str) -> SectionMask:
-        values = np.clip(np.asarray(excluded, dtype=np.float32), 0.0, 1.0)
-        return replace(self, excluded=values, source=source)
+    def _made(self, weights: np.ndarray, source: str) -> SectionMask:
+        values = np.clip(np.asarray(weights, dtype=np.float32), 0.0, 1.0)
+        return replace(self, weights=values, source=source)
 
     @classmethod
     def empty(cls, section: Section) -> SectionMask:
-        """Nothing left out."""
-        return cls(section.id, np.zeros(_shape(section), np.float32), section.fit_um_per_px)
+        """No pixel."""
+        return cls(
+            section.id, np.zeros(_shape(section), np.float32), section.fit_um_per_px, "empty"
+        )
 
     @classmethod
-    def outside_tissue(
-        cls, section: Section, *, image: str = "preprocessed", soft: bool = False
-    ) -> SectionMask:
-        """Everything but the tissue, as LangSlice's tissue mask finds it."""
-        tissue = np.asarray(section.tissue_mask(image=image, grid="fit", soft=soft), np.float32)
-        return cls(section.id, 1.0 - tissue, section.fit_um_per_px, f"outside tissue ({image})")
+    def full(cls, section: Section) -> SectionMask:
+        """Every pixel."""
+        return cls(section.id, np.ones(_shape(section), np.float32), section.fit_um_per_px, "full")
+
+    @classmethod
+    def tissue(cls, section: Section, *, soft: bool = False, **cut: Any) -> SectionMask:
+        """The tissue, as LangSlice's tissue cut finds it with *cut*'s
+        settings (``section.tissue_mask``'s arguments: ``image``, ``images``,
+        ``signal``, ``brightfield``, ``floor_factor``, ``fill_holes`` ...)."""
+        tissue = np.asarray(section.tissue_mask(grid="fit", soft=soft, **cut), np.float32)
+        return cls(section.id, tissue, section.fit_um_per_px, "tissue")
 
     @classmethod
     def unobserved(cls, section: Section, *, edge_um: float = 100.0) -> SectionMask:
@@ -134,28 +139,36 @@ class SectionMask:
 
     @classmethod
     def seen_background(
-        cls, section: Section, *, image: str = "preprocessed", edge_um: float = 100.0
+        cls, section: Section, *, edge_um: float = 100.0, tissue: Any = None, **cut: Any
     ) -> SectionMask:
-        """The background the image shows: outside the tissue and away from
-        the image's border (:meth:`unobserved`), 1.0 where it is. With
-        ``outside_tissue`` and ``unobserved`` it splits the section into
-        tissue, seen background and unobserved."""
-        outside = cls.outside_tissue(section, image=image)
-        seen = outside - cls.unobserved(section, edge_um=edge_um)
-        return replace(seen, source=f"seen background ({image})")
+        """The background the image shows: off the tissue (*tissue*, a mask or
+        a fit-grid array; else :meth:`tissue` with *cut*) and away from the
+        image's border (:meth:`unobserved`). With the tissue and
+        ``unobserved`` it splits the section into tissue, seen background
+        and unobserved."""
+        held = cls.tissue(section, **cut) if tissue is None else as_section_mask(tissue, section)
+        seen = ~held - cls.unobserved(section, edge_um=edge_um)
+        return replace(seen, source="seen background")
 
     @classmethod
     def pieces(
-        cls, section: Section, *, min_area_mm2: float = 0.5, image: str = "preprocessed"
+        cls,
+        section: Section,
+        *,
+        min_area_mm2: float = 0.5,
+        tissue: Any = None,
+        **cut: Any,
     ) -> list[SectionMask]:
-        """The tissue's separate pieces (LangSlice's tissue mask, connected
-        parts of at least *min_area_mm2*), largest first, each a mask that
-        leaves out everything but that piece: a detached piece's own fit, or
-        :func:`pieces_deformation`, starts from one."""
+        """The tissue's separate pieces (connected parts of *tissue*, a mask or
+        a fit-grid array, else :meth:`tissue` with *cut*; at least
+        *min_area_mm2*), largest first, each a mask of that piece: a detached
+        piece's own fit, or :func:`pieces_deformation`, starts from one. To
+        split pieces that touch, cut the tissue yourself first (a line erased
+        with :meth:`erase`, a watershed) and pass it as *tissue*."""
         import cv2
 
-        tissue = np.asarray(section.tissue_mask(image=image, grid="fit"), dtype=np.uint8)
-        found, labels = cv2.connectedComponents(tissue, connectivity=8)
+        held = cls.tissue(section, **cut) if tissue is None else as_section_mask(tissue, section)
+        found, labels = cv2.connectedComponents(held.inside.astype(np.uint8), connectivity=8)
         count = int(found) - 1
         px_mm2 = (section.fit_um_per_px / 1000.0) ** 2
         sizes = np.bincount(labels.ravel(), minlength=count + 1)[1:] * px_mm2
@@ -163,7 +176,7 @@ class SectionMask:
         return [
             cls(
                 section.id,
-                (labels != k).astype(np.float32),
+                (labels == k).astype(np.float32),
                 section.fit_um_per_px,
                 f"tissue piece {rank + 1} ({sizes[k - 1]:.2f} mm2)",
             )
@@ -208,7 +221,7 @@ class SectionMask:
     ) -> SectionMask:
         """Painted: every pixel within *radius_um* of the brush *strokes*
         (one ``(N, 2)`` polyline of *grid* pixels, or a list of them)."""
-        return cls.empty(section).paint(strokes, radius_um=radius_um, grid=grid)
+        return cls.empty(section).paint(strokes, radius_um=radius_um, grid=grid, section=section)
 
     @classmethod
     def from_array(
@@ -217,10 +230,10 @@ class SectionMask:
         array: Any,
         *,
         grid: Frame | str | SectionRaster = Frame.FIT,
-        invert: bool = False,
     ) -> SectionMask:
-        """A mask of your own (bool, or weights in 0..1, 1 left out) on *grid*,
-        carried onto the fit grid; *invert* when it marks what to keep."""
+        """A mask of your own (bool, or weights in 0..1, 1 in the mask) on
+        *grid* (the fit grid, a frame ``section.map_points`` knows, or a
+        :class:`SectionRaster` of the section), carried onto the fit grid."""
         values = np.asarray(array, dtype=np.float32)
         if values.ndim != 2:
             raise Refused(RefusalCode.BAD_ARGUMENT, "a mask array is (rows, cols)")
@@ -244,8 +257,32 @@ class SectionMask:
                 borderMode=cv2.BORDER_CONSTANT,
                 borderValue=0.0,
             )
-        held = 1.0 - held if invert else held
         return cls(section.id, np.clip(held, 0.0, 1.0), section.fit_um_per_px, "array")
+
+    def on(self, raster: SectionRaster) -> np.ndarray:
+        """The mask's weights on *raster*'s grid (a :class:`SectionRaster` of
+        its section, any size or orientation), float32 0 to 1."""
+        import cv2
+
+        if raster.id != self.section_id:
+            raise Refused(
+                RefusalCode.BAD_ARGUMENT,
+                f"the raster is {raster.id}'s, the mask {self.section_id}'s",
+            )
+        height, width = int(raster.array.shape[0]), int(raster.array.shape[1])
+        xy1 = np.concatenate([_grid_points(width, height), np.ones((height, width, 1))], axis=-1)
+        fit = xy1 @ np.asarray(raster.to_fit, dtype=np.float64).T
+        return np.asarray(
+            cv2.remap(
+                self.weights,
+                fit[..., 0].astype(np.float32),
+                fit[..., 1].astype(np.float32),
+                cv2.INTER_LINEAR,
+                borderMode=cv2.BORDER_CONSTANT,
+                borderValue=0.0,
+            ),
+            dtype=np.float32,
+        )
 
     def _same(self, other: SectionMask) -> None:
         if other.section_id != self.section_id or other.shape != self.shape:
@@ -257,26 +294,26 @@ class SectionMask:
     def __or__(self, other: SectionMask) -> SectionMask:
         self._same(other)
         return self._made(
-            np.maximum(self.excluded, other.excluded), f"{self.source} | {other.source}"
+            np.maximum(self.weights, other.weights), f"{self.source} | {other.source}"
         )
 
     def __and__(self, other: SectionMask) -> SectionMask:
         self._same(other)
         return self._made(
-            np.minimum(self.excluded, other.excluded), f"{self.source} & {other.source}"
+            np.minimum(self.weights, other.weights), f"{self.source} & {other.source}"
         )
 
     def __sub__(self, other: SectionMask) -> SectionMask:
         self._same(other)
-        return self._made(self.excluded * (1.0 - other.excluded), f"{self.source} - {other.source}")
+        return self._made(self.weights * (1.0 - other.weights), f"{self.source} - {other.source}")
 
     def __invert__(self) -> SectionMask:
-        return self._made(1.0 - self.excluded, f"~({self.source})")
+        return self._made(1.0 - self.weights, f"~({self.source})")
 
     def grow(self, um: float) -> SectionMask:
         """Widened by *um* micrometres of tissue (negative shrinks)."""
         return self._made(
-            grown(self.excluded, float(um) / self.um_per_px), f"{self.source} grown {um} um"
+            grown(self.weights, float(um) / self.um_per_px), f"{self.source} grown {um} um"
         )
 
     def shrink(self, um: float) -> SectionMask:
@@ -291,10 +328,10 @@ class SectionMask:
         grid: Frame | str | SectionRaster = Frame.FIT,
         section: Section | None = None,
     ) -> SectionMask:
-        """Brush strokes added to what is left out (*grid* pixels; a grid other
-        than the fit grid needs *section* to carry the strokes over)."""
+        """Brush strokes added to the mask (*grid* pixels; a grid other than
+        the fit grid needs *section* to carry the strokes over)."""
         painted = self._brushed(strokes, radius_um, grid, section)
-        return self._made(np.maximum(self.excluded, painted), f"{self.source} + painted")
+        return self._made(np.maximum(self.weights, painted), f"{self.source} + painted")
 
     def erase(
         self,
@@ -304,9 +341,9 @@ class SectionMask:
         grid: Frame | str | SectionRaster = Frame.FIT,
         section: Section | None = None,
     ) -> SectionMask:
-        """Brush strokes taken out of what is left out."""
+        """Brush strokes taken out of the mask."""
         painted = self._brushed(strokes, radius_um, grid, section)
-        return self._made(self.excluded * (1.0 - painted), f"{self.source} - erased")
+        return self._made(self.weights * (1.0 - painted), f"{self.source} - erased")
 
     def _brushed(
         self,
@@ -334,42 +371,85 @@ class SectionMask:
             raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
 
 
+def as_section_mask(mask: Any, section: Section) -> SectionMask:
+    """*mask* (a :class:`SectionMask` of *section*, or a bool / 0..1 array on
+    its fit grid, 1 in the mask) as a :class:`SectionMask`."""
+    if isinstance(mask, SectionMask):
+        if mask.section_id != section.id:
+            raise Refused(
+                RefusalCode.BAD_ARGUMENT,
+                f"the mask belongs to {mask.section_id}, not {section.id}",
+            )
+        return mask
+    if isinstance(mask, np.ndarray):
+        return SectionMask.from_array(section, mask)
+    raise Refused(
+        RefusalCode.BAD_ARGUMENT,
+        "a section mask is a SectionMask or a (rows, cols) array on the section's fit grid",
+    )
+
+
+PlaneMask = Callable[["Section"], np.ndarray]
+
+
 @dataclass(frozen=True, eq=False)
 class AtlasMask:
-    """The atlas a fit leaves out: whole regions (with their sides, and a
-    margin around them) and pixels painted on or erased from one section's
-    native atlas plane.
+    """A set of the atlas's pixels on a section's native atlas plane: what a
+    fit compares there.
+
+    It is worked out on the plane of the section a fit asks it for
+    (:meth:`on`): whole regions (with their hemisphere sides) hold on every
+    plane, pixels painted or given as an array on one section's plane only.
 
     Attributes
     ----------
-    regions
-        The regions left out, or None.
-    margin_um
-        The margin left out around *regions*, micrometres; None for
-        LangSlice's own (``EXCLUSION_MARGIN_MM`` times the brain's scale).
+    pixels
+        ``(section) -> bool (rows, cols)``: the mask on that section's
+        native plane.
     section_id
-        The section whose native plane the painted pixels lie on, or None.
-    painted
-        Native-plane pixels added (bool), or None.
-    erased
-        Native-plane pixels taken out again, regions included (bool), or None.
+        The section whose plane painted pixels lie on, or None when the mask
+        holds on every plane.
     source
         How it was made, in words.
     """
 
-    regions: RegionSet | None = None
-    margin_um: float | None = None
+    pixels: PlaneMask = field(repr=False)
     section_id: str | None = None
-    painted: np.ndarray | None = field(default=None, repr=False)
-    erased: np.ndarray | None = field(default=None, repr=False)
     source: str = ""
 
     @classmethod
-    def from_regions(cls, regions: RegionSet, *, margin_um: float | None = None) -> AtlasMask:
-        """Whole *regions* (and their margin) left out on every plane."""
-        return cls(
-            regions=regions, margin_um=margin_um, source="regions " + ", ".join(regions.names)
-        )
+    def full(cls) -> AtlasMask:
+        """Every atlas pixel."""
+        return cls(lambda section: np.ones(_native_shape(section), dtype=bool), None, "full")
+
+    @classmethod
+    def empty(cls) -> AtlasMask:
+        """No atlas pixel."""
+        return cls(lambda section: np.zeros(_native_shape(section), dtype=bool), None, "empty")
+
+    @classmethod
+    def from_regions(cls, regions: RegionSet) -> AtlasMask:
+        """The pixels of *regions* (their sides applied) on every plane;
+        ``~AtlasMask.from_regions(lost)`` leaves them out, ``.grow(um)``
+        widens them."""
+
+        def pixels(section: Section) -> np.ndarray:
+            planes = section.plane
+            return np.asarray(planes.mask(regions), dtype=bool).reshape(_native_shape(section))
+
+        return cls(pixels, None, "regions " + ", ".join(regions.names))
+
+    @classmethod
+    def from_array(cls, section: Section, array: Any) -> AtlasMask:
+        """A mask of your own on *section*'s native atlas plane (bool,
+        ``section.plane.grid_shape``)."""
+        held = np.asarray(array, dtype=bool)
+        if held.shape != _native_shape(section):
+            raise Refused(
+                RefusalCode.BAD_ARGUMENT,
+                f"a native-plane mask is {_native_shape(section)}; got {held.shape}",
+            )
+        return cls(lambda _section: held, section.id, "array")
 
     @classmethod
     def from_brush(
@@ -382,105 +462,85 @@ class AtlasMask:
     ) -> AtlasMask:
         """Painted on *section*'s native atlas plane (strokes in *grid*: the
         native plane, or any section frame carried through its registration)."""
-        return cls().paint(section, strokes, radius_um=radius_um, grid=grid)
+        return cls.from_array(section, _brushed_native(section, strokes, radius_um, grid))
 
     @classmethod
     def from_polygon(
         cls, section: Section, points: Any, *, grid: Frame | str | SectionRaster = Frame.NATIVE
     ) -> AtlasMask:
         """Inside a polygon on *section*'s native atlas plane."""
-        shape = _native_shape(section)
-        inside = polygon_mask(shape, _on_native(section, points, grid))
-        return cls(section_id=section.id, painted=inside, source="polygon")
+        inside = polygon_mask(_native_shape(section), _on_native(section, points, grid))
+        return replace(cls.from_array(section, inside), source="polygon")
 
-    def _plane_of(self, section: Section) -> None:
+    def on(self, section: Section) -> np.ndarray:
+        """Bool ``(rows, cols)`` on *section*'s native atlas plane: what the
+        fit compares there."""
         if self.section_id is not None and self.section_id != section.id:
             raise Refused(
                 RefusalCode.PRECONDITION,
-                f"painted atlas pixels hold on {self.section_id}'s plane, not {section.id}'s",
+                f"this atlas mask holds on {self.section_id}'s plane, not {section.id}'s",
             )
+        return np.asarray(self.pixels(section), dtype=bool)
 
-    def on(self, section: Section, *, margin: bool = True) -> np.ndarray:
-        """Bool ``(rows, cols)`` on *section*'s native atlas plane: what the fit
-        leaves out there, the regions' margin included unless *margin* is False."""
-        self._plane_of(section)
-        shape = _native_shape(section)
-        out = np.zeros(shape, dtype=bool)
-        if self.regions is not None and len(self.regions):
-            planes = section.plane
-            covered = np.asarray(planes.mask(self.regions), dtype=bool).reshape(shape)
-            if margin:
-                width_um = (
-                    EXCLUSION_MARGIN_MM * 1000.0 * _brain_scale(section)
-                    if self.margin_um is None
-                    else float(self.margin_um)
-                )
-                covered = grown(covered, width_um / float(min(planes.px_um))) >= 0.5
-            out |= covered
-        if self.painted is not None:
-            out |= self.painted
-        if self.erased is not None:
-            out &= ~self.erased
-        return out
+    def _joined(
+        self, other: AtlasMask, join: Callable[[np.ndarray, np.ndarray], np.ndarray], word: str
+    ) -> AtlasMask:
+        if self.section_id and other.section_id and self.section_id != other.section_id:
+            raise Refused(RefusalCode.BAD_ARGUMENT, "masks on two sections' planes do not combine")
+        first, second = self.pixels, other.pixels
+        return AtlasMask(
+            lambda section: join(first(section), second(section)),
+            self.section_id or other.section_id,
+            f"{self.source} {word} {other.source}",
+        )
 
-    def _pixels(self, section: Section, strokes: Any, radius_um: float, grid: Any) -> np.ndarray:
-        self._plane_of(section)
-        try:
-            lines = [_on_native(section, line, grid) for line in strokes_of(strokes)]
-            radius = float(radius_um) / float(min(section.plane.px_um))
-            return brush_mask(_native_shape(section), lines, radius)
-        except (TypeError, ValueError) as exc:
-            raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+    def __or__(self, other: AtlasMask) -> AtlasMask:
+        return self._joined(other, np.logical_or, "|")
+
+    def __and__(self, other: AtlasMask) -> AtlasMask:
+        return self._joined(other, np.logical_and, "&")
+
+    def __sub__(self, other: AtlasMask) -> AtlasMask:
+        return self._joined(other, lambda a, b: a & ~b, "-")
+
+    def __invert__(self) -> AtlasMask:
+        held = self.pixels
+        return replace(self, pixels=lambda section: ~held(section), source=f"~({self.source})")
+
+    def grow(self, um: float) -> AtlasMask:
+        """Widened by *um* micrometres of atlas (negative shrinks)."""
+        held = self.pixels
+
+        def pixels(section: Section) -> np.ndarray:
+            radius = float(um) / float(min(section.plane.px_um))
+            return grown(held(section), radius) >= 0.5
+
+        return replace(self, pixels=pixels, source=f"{self.source} grown {um} um")
+
+    def shrink(self, um: float) -> AtlasMask:
+        """Narrowed by *um* micrometres of atlas."""
+        return self.grow(-float(um))
 
     def paint(
         self, section: Section, strokes: Any, *, radius_um: float, grid: Any = Frame.NATIVE
     ) -> AtlasMask:
         """Brush strokes added on *section*'s native plane."""
-        brushed = self._pixels(section, strokes, radius_um, grid)
-        painted = brushed if self.painted is None else self.painted | brushed
-        erased = None if self.erased is None else self.erased & ~brushed
-        return replace(self, section_id=section.id, painted=painted, erased=erased)
+        return self | AtlasMask.from_brush(section, strokes, radius_um=radius_um, grid=grid)
 
     def erase(
         self, section: Section, strokes: Any, *, radius_um: float, grid: Any = Frame.NATIVE
     ) -> AtlasMask:
-        """Brush strokes taken out on *section*'s native plane, regions included."""
-        brushed = self._pixels(section, strokes, radius_um, grid)
-        erased = brushed if self.erased is None else self.erased | brushed
-        painted = None if self.painted is None else self.painted & ~brushed
-        return replace(self, section_id=section.id, painted=painted, erased=erased)
-
-    def __or__(self, other: AtlasMask) -> AtlasMask:
-        if self.section_id and other.section_id and self.section_id != other.section_id:
-            raise Refused(RefusalCode.BAD_ARGUMENT, "painted pixels of two sections do not combine")
-        regions = (
-            other.regions
-            if self.regions is None
-            else self.regions
-            if other.regions is None
-            else self.regions | other.regions
-        )
-        painted = _either(self.painted, other.painted)
-        return AtlasMask(
-            regions=regions,
-            margin_um=self.margin_um if self.margin_um is not None else other.margin_um,
-            section_id=self.section_id or other.section_id,
-            painted=painted,
-            erased=_both(self.erased, other.erased),
-            source=f"{self.source} | {other.source}",
-        )
+        """Brush strokes taken out on *section*'s native plane."""
+        return self - AtlasMask.from_brush(section, strokes, radius_um=radius_um, grid=grid)
 
 
-def _either(a: np.ndarray | None, b: np.ndarray | None) -> np.ndarray | None:
-    if a is None:
-        return b
-    return a if b is None else a | b
-
-
-def _both(a: np.ndarray | None, b: np.ndarray | None) -> np.ndarray | None:
-    if a is None or b is None:
-        return None
-    return a & b
+def _brushed_native(section: Section, strokes: Any, radius_um: float, grid: Any) -> np.ndarray:
+    try:
+        lines = [_on_native(section, line, grid) for line in strokes_of(strokes)]
+        radius = float(radius_um) / float(min(section.plane.px_um))
+        return brush_mask(_native_shape(section), lines, radius)
+    except (TypeError, ValueError) as exc:
+        raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
 
 
 def _native_shape(section: Section) -> tuple[int, int]:
@@ -490,12 +550,6 @@ def _native_shape(section: Section) -> tuple[int, int]:
 
 def _on_native(section: Section, points: Any, grid: Any) -> np.ndarray:
     return np.asarray(section.map_points(points, src=grid, dst=Frame.NATIVE), dtype=np.float64)
-
-
-def _brain_scale(section: Section) -> float:
-    from langslice.core.atlas.brain_size import brain_scale
-
-    return float(brain_scale(section.plane.atlas))
 
 
 @dataclass(frozen=True)
@@ -519,8 +573,8 @@ def region_coverage(
     the section's registration (or *proposal*), hemisphere sides applied: a
     region the placement puts on the section with little tissue under it is
     one the cut lost (``mark_damage``), or one the placement puts in the wrong
-    place. *tissue* counts its kept pixels as tissue (default
-    :meth:`SectionMask.outside_tissue`, whose kept pixels are the tissue)."""
+    place. *tissue* is the tissue (a :class:`SectionMask` or a fit-grid
+    array; default :meth:`SectionMask.tissue`)."""
     height, width = _shape(section)
     native = section.map_points(
         _grid_points(width, height), src="fit", dst="native", proposal=proposal
@@ -529,7 +583,7 @@ def region_coverage(
     footprints = np.asarray(planes.masks(regions, xy=native, xy_per_plane=False)).reshape(
         len(regions.entries), height, width
     )
-    held = SectionMask.outside_tissue(section) if tissue is None else tissue
+    held = SectionMask.tissue(section) if tissue is None else as_section_mask(tissue, section)
     on_tissue = held.weights
     px_mm2 = (section.fit_um_per_px / 1000.0) ** 2
     found: list[RegionCoverage] = []
@@ -540,37 +594,28 @@ def region_coverage(
     return found
 
 
-@dataclass(frozen=True)
-class _PieceBlend:
-    """How :func:`pieces_deformation` fills the ground between pieces: each
-    pixel takes each piece's map weighed by one over its distance to the piece
-    (fit pixels, plus *soften_px*) to the power *power*; inside a piece its own
-    map holds."""
-
-    soften_px: float = 1.0
-    power: float = 2.0
-
-
-PIECE_BLEND = _PieceBlend()
-
-
 def pieces_deformation(
     section: Section,
-    moves: list[tuple[SectionMask, Any]],
+    moves: list[tuple[Any, Any]],
     *,
+    power: float = 2.0,
+    soften_px: float = 1.0,
     note: str = "",
 ) -> Proposal:
     """A deformation that carries each tissue piece by its own map, as a
-    proposal, not written: *moves* pairs a piece (a :class:`SectionMask`
-    whose kept pixels are the piece, as :meth:`SectionMask.pieces` makes) with
-    its 2x3 map from fit-grid pixels to native atlas pixels (the form
-    ``section.transform_from`` takes). The ground between pieces blends the
-    maps by distance (:data:`PIECE_BLEND`), so the result is one smooth map a
-    torn or displaced piece needs and a diffeomorphic warp cannot make. A
-    deformation is drawn where the section's linear transform puts the
-    section on the atlas, so a piece carried past that footprint is cut off
-    at its edge: write a linear transform that covers where every piece goes
-    first (the pieces' mean map, or one a little larger)."""
+    proposal, not written: *moves* pairs a piece (a :class:`SectionMask` of
+    the piece, as :meth:`SectionMask.pieces` makes, or a fit-grid array)
+    with its map from fit-grid pixels to native atlas pixels: a 2x3 matrix
+    (the form ``section.transform_from`` takes), or an ``(H, W, 2)`` map on
+    the fit grid (a deformation proposal's ``map``, a field of your own).
+    Between the pieces each pixel takes every piece's map weighed by one over
+    (its distance to the piece in fit pixels plus *soften_px*) to the
+    *power*; inside a piece its own map holds. The result is one smooth map
+    that a torn or displaced piece needs and a diffeomorphic warp cannot
+    make. A deformation is drawn where the section's linear transform puts
+    the section on the atlas, so a piece carried past that footprint is cut
+    off at its edge: write a linear transform that covers where every piece
+    goes first (the pieces' mean map, or one a little larger)."""
     from scipy import ndimage
 
     if not moves:
@@ -579,28 +624,30 @@ def pieces_deformation(
     y, x = np.mgrid[0:height, 0:width].astype(np.float64)
     total = np.zeros((height, width, 2))
     weight_sum = np.zeros((height, width))
-    for piece, matrix in moves:
-        if piece.section_id != section.id or piece.shape != (height, width):
-            raise Refused(
-                RefusalCode.BAD_ARGUMENT, f"a piece belongs to {piece.section_id}, not {section.id}"
+    for piece, move in moves:
+        inside = as_section_mask(piece, section).inside
+        held = np.asarray(move, dtype=np.float64)
+        if held.shape in ((2, 3), (3, 3)):
+            mapped = np.stack(
+                [
+                    held[0, 0] * x + held[0, 1] * y + held[0, 2],
+                    held[1, 0] * x + held[1, 1] * y + held[1, 2],
+                ],
+                axis=-1,
             )
-        to_native = np.asarray(matrix, dtype=np.float64)
-        if to_native.shape not in ((2, 3), (3, 3)) or not np.isfinite(to_native).all():
+        elif held.shape == (height, width, 2):
+            mapped = held
+        else:
             raise Refused(
                 RefusalCode.BAD_ARGUMENT,
-                "each map is the 2x3 map from fit-grid pixels to native atlas pixels",
+                "each map is a 2x3 matrix or an (H, W, 2) map from fit-grid pixels to native "
+                f"atlas pixels, the fit grid being {(height, width)}; got {held.shape}",
             )
-        inside = ~piece.left_out
+        if not np.isfinite(mapped).all():
+            raise Refused(RefusalCode.BAD_ARGUMENT, "a piece's map is not finite")
         distance = np.asarray(ndimage.distance_transform_edt(~inside))
-        weight = 1.0 / np.power(distance + PIECE_BLEND.soften_px, PIECE_BLEND.power)
+        weight = 1.0 / np.power(distance + float(soften_px), float(power))
         weight = np.where(inside, 1e12, weight)
-        mapped = np.stack(
-            [
-                to_native[0, 0] * x + to_native[0, 1] * y + to_native[0, 2],
-                to_native[1, 0] * x + to_native[1, 1] * y + to_native[1, 2],
-            ],
-            axis=-1,
-        )
         total += weight[..., None] * mapped
         weight_sum += weight
     native = total / weight_sum[..., None]
@@ -614,17 +661,17 @@ def masks_picture(
     *,
     planes: AtlasPlanes | None = None,
 ) -> Picture:
-    """The section with *mask* hatched beside its native atlas plane with
-    *atlas_mask* hatched, not saved: ``job.pictures.show`` saves it."""
+    """The section beside its native atlas plane, each hatched where a fit
+    with *mask* and *atlas_mask* leaves it out, not saved:
+    ``job.pictures.show`` saves it."""
     from langslice.core.sections.damage import beside
 
     raster = section.raster(long_edge=max(section.fit_size))
     left = Image.fromarray(raster.array)
     if mask is not None:
-        if mask.section_id != section.id:
-            raise Refused(RefusalCode.BAD_ARGUMENT, "the mask belongs to another section")
+        mask = as_section_mask(mask, section)
         shown = np.asarray(
-            Image.fromarray((mask.left_out * 255).astype(np.uint8)).resize(
+            Image.fromarray((~mask.inside * 255).astype(np.uint8)).resize(
                 left.size, Image.Resampling.NEAREST
             )
         )
@@ -634,7 +681,7 @@ def masks_picture(
     top = float(np.percentile(template, 99.5)) or 1.0
     right = Image.fromarray((np.clip(template / top, 0, 1) * 255).astype(np.uint8)).convert("RGB")
     if atlas_mask is not None:
-        right = hatched(right, atlas_mask.on(section))
+        right = hatched(right, ~atlas_mask.on(section))
     scale = left.height / max(1, right.height)
     right = right.resize(
         (max(1, round(right.width * scale)), left.height), Image.Resampling.BILINEAR
