@@ -389,7 +389,7 @@ def as_section_mask(mask: Any, section: Section) -> SectionMask:
     )
 
 
-PlaneMask = Callable[["Section"], np.ndarray]
+PlaneMask = Callable[["Section", "AtlasPlanes"], np.ndarray]
 
 
 @dataclass(frozen=True, eq=False)
@@ -397,15 +397,16 @@ class AtlasMask:
     """A set of the atlas's pixels on a section's native atlas plane: what a
     fit compares there.
 
-    It is worked out on the plane of the section a fit asks it for
-    (:meth:`on`): whole regions (with their hemisphere sides) hold on every
-    plane, pixels painted or given as an array on one section's plane only.
+    It is worked out on the plane a fit asks it for (:meth:`on`: the
+    section's own, or the candidate plane a fit runs at): whole regions (with
+    their hemisphere sides) hold on every plane, pixels painted or given as an
+    array on one section's own plane only.
 
     Attributes
     ----------
     pixels
-        ``(section) -> bool (rows, cols)``: the mask on that section's
-        native plane.
+        ``(section, planes) -> bool (rows, cols)``: the mask on that
+        section's native grid at *planes* (one atlas plane).
     section_id
         The section whose plane painted pixels lie on, or None when the mask
         holds on every plane.
@@ -420,12 +421,12 @@ class AtlasMask:
     @classmethod
     def full(cls) -> AtlasMask:
         """Every atlas pixel."""
-        return cls(lambda section: np.ones(_native_shape(section), dtype=bool), None, "full")
+        return cls(lambda section, planes: np.ones(_grid(planes), dtype=bool), None, "full")
 
     @classmethod
     def empty(cls) -> AtlasMask:
         """No atlas pixel."""
-        return cls(lambda section: np.zeros(_native_shape(section), dtype=bool), None, "empty")
+        return cls(lambda section, planes: np.zeros(_grid(planes), dtype=bool), None, "empty")
 
     @classmethod
     def from_regions(cls, regions: RegionSet) -> AtlasMask:
@@ -433,9 +434,8 @@ class AtlasMask:
         ``~AtlasMask.from_regions(lost)`` leaves them out, ``.grow(um)``
         widens them."""
 
-        def pixels(section: Section) -> np.ndarray:
-            planes = section.plane
-            return np.asarray(planes.mask(regions), dtype=bool).reshape(_native_shape(section))
+        def pixels(section: Section, planes: AtlasPlanes) -> np.ndarray:
+            return np.asarray(planes.mask(regions), dtype=bool).reshape(_grid(planes))
 
         return cls(pixels, None, "regions " + ", ".join(regions.names))
 
@@ -449,7 +449,7 @@ class AtlasMask:
                 RefusalCode.BAD_ARGUMENT,
                 f"a native-plane mask is {_native_shape(section)}; got {held.shape}",
             )
-        return cls(lambda _section: held, section.id, "array")
+        return cls(lambda _section, _planes: held, section.id, "array")
 
     @classmethod
     def from_brush(
@@ -472,15 +472,26 @@ class AtlasMask:
         inside = polygon_mask(_native_shape(section), _on_native(section, points, grid))
         return replace(cls.from_array(section, inside), source="polygon")
 
-    def on(self, section: Section) -> np.ndarray:
-        """Bool ``(rows, cols)`` on *section*'s native atlas plane: what the
-        fit compares there."""
-        if self.section_id is not None and self.section_id != section.id:
-            raise Refused(
-                RefusalCode.PRECONDITION,
-                f"this atlas mask holds on {self.section_id}'s plane, not {section.id}'s",
-            )
-        return np.asarray(self.pixels(section), dtype=bool)
+    def on(self, section: Section, planes: AtlasPlanes | None = None) -> np.ndarray:
+        """Bool ``(rows, cols)`` on *section*'s native atlas grid at *planes*
+        (None: the section's own plane): what the fit compares there. A mask
+        with pixels painted or given on one section's own plane refuses
+        another section, or another plane (``PRECONDITION``): those pixels
+        are not anatomy that moves with the plane."""
+        held = section.plane if planes is None else planes
+        if self.section_id is not None:
+            if self.section_id != section.id:
+                raise Refused(
+                    RefusalCode.PRECONDITION,
+                    f"this atlas mask holds on {self.section_id}'s plane, not {section.id}'s",
+                )
+            if planes is not None and not _same_plane(planes, section.plane):
+                raise Refused(
+                    RefusalCode.PRECONDITION,
+                    f"this atlas mask was painted on {section.id}'s own plane, not on the "
+                    "candidate plane: make it from regions, or paint it on that plane",
+                )
+        return np.asarray(self.pixels(section, held), dtype=bool)
 
     def _joined(
         self, other: AtlasMask, join: Callable[[np.ndarray, np.ndarray], np.ndarray], word: str
@@ -489,7 +500,7 @@ class AtlasMask:
             raise Refused(RefusalCode.BAD_ARGUMENT, "masks on two sections' planes do not combine")
         first, second = self.pixels, other.pixels
         return AtlasMask(
-            lambda section: join(first(section), second(section)),
+            lambda section, planes: join(first(section, planes), second(section, planes)),
             self.section_id or other.section_id,
             f"{self.source} {word} {other.source}",
         )
@@ -505,15 +516,17 @@ class AtlasMask:
 
     def __invert__(self) -> AtlasMask:
         held = self.pixels
-        return replace(self, pixels=lambda section: ~held(section), source=f"~({self.source})")
+        return replace(
+            self, pixels=lambda section, planes: ~held(section, planes), source=f"~({self.source})"
+        )
 
     def grow(self, um: float) -> AtlasMask:
         """Widened by *um* micrometres of atlas (negative shrinks)."""
         held = self.pixels
 
-        def pixels(section: Section) -> np.ndarray:
-            radius = float(um) / float(min(section.plane.px_um))
-            return grown(held(section), radius) >= 0.5
+        def pixels(section: Section, planes: AtlasPlanes) -> np.ndarray:
+            radius = float(um) / float(min(planes.px_um))
+            return grown(held(section, planes), radius) >= 0.5
 
         return replace(self, pixels=pixels, source=f"{self.source} grown {um} um")
 
@@ -532,6 +545,15 @@ class AtlasMask:
     ) -> AtlasMask:
         """Brush strokes taken out on *section*'s native plane."""
         return self - AtlasMask.from_brush(section, strokes, radius_um=radius_um, grid=grid)
+
+
+def _grid(planes: AtlasPlanes) -> tuple[int, int]:
+    rows, cols = planes.grid_shape
+    return int(rows), int(cols)
+
+
+def _same_plane(first: AtlasPlanes, second: AtlasPlanes) -> bool:
+    return bool(np.allclose(np.asarray(first.pixel_to_um()), np.asarray(second.pixel_to_um())))
 
 
 def _brushed_native(section: Section, strokes: Any, radius_um: float, grid: Any) -> np.ndarray:

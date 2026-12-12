@@ -41,10 +41,17 @@ def section_mask(mask: Any, section: Section) -> tuple[str, np.ndarray | None]:
     return SCRIPT_MASK, np.asarray(as_section_mask(mask, section).weights, dtype=np.float32)
 
 
-def atlas_left_out(reach: Reach, record: SectionRecord, atlas_mask: Any) -> np.ndarray | None:
+def atlas_left_out(
+    reach: Reach,
+    record: SectionRecord,
+    atlas_mask: Any,
+    position_mm: float | None = None,
+    angles: Any = None,
+) -> np.ndarray | None:
     """A script's :class:`~langslice.library.masks.AtlasMask` (or a bool
     array on the section's native atlas plane, True compared) as the native
-    plane pixels a fit leaves out; None for none."""
+    plane pixels a fit leaves out, worked out at the plane the fit runs at
+    (*position_mm*, *angles*; None for the section's own); None for none."""
     from langslice.library.masks import AtlasMask
     from langslice.library.section import section_of
 
@@ -58,7 +65,19 @@ def atlas_left_out(reach: Reach, record: SectionRecord, atlas_mask: Any) -> np.n
             RefusalCode.BAD_ARGUMENT,
             "atlas_mask is an AtlasMask, a bool array on the native atlas plane, or None",
         )
-    return ~atlas_mask.on(section)
+    planes = None
+    if position_mm is not None or angles is not None:
+        from langslice.core.atlas.planes import AtlasPlanes
+
+        pitch, yaw = record.angles if angles is None else angles
+        planes = AtlasPlanes.at(
+            reach.run.workspace.atlas,
+            reach.run.state.plane,
+            record.position_mm if position_mm is None else float(position_mm),
+            float(pitch),
+            float(yaw),
+        )
+    return ~atlas_mask.on(section, planes)
 
 
 Plane = tuple[float | None, tuple[float, float] | None]

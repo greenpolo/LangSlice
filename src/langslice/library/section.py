@@ -1355,6 +1355,8 @@ class Section:
         size: float | None = None,
         turn: bool = True,
         tissue: Any = None,
+        position_mm: float | None = None,
+        angles: tuple[float, float] | None = None,
         note: str = "",
     ) -> Proposal:
         """A first in-plane transform from the tissue's shape, as a proposal
@@ -1368,12 +1370,25 @@ class Section:
         lies too far off, and for a piece of tissue placed on its own regions
         (``regions=["Cx:left"]``, *tissue* that piece). *tissue* is the
         tissue whose shape is matched (a ``SectionMask`` or a fit-grid array;
-        default ``SectionMask.tissue``)."""
+        default ``SectionMask.tissue``). *position_mm* and *angles* match it to
+        the atlas at that candidate plane instead of the section's own: the
+        proposal holds there (``proposal.at``), a start for a fit at that
+        plane."""
         from langslice.library.masks import SectionMask, as_section_mask
 
         held = SectionMask.tissue(self) if tissue is None else as_section_mask(tissue, self)
         mask = held.inside
-        plane = self.plane
+        record = self._record()
+        plane = (
+            self.plane
+            if position_mm is None and angles is None
+            else AtlasPlanes.at(
+                self._at.run.workspace.atlas,
+                self._at.run.state.plane,
+                record.position_mm if position_mm is None else float(position_mm),
+                *(record.angles if angles is None else (float(angles[0]), float(angles[1]))),
+            )
+        )
         if regions is None:
             target = np.asarray(plane.sample(ANNOTATION)).reshape(-1, *plane.grid_shape)[0] > 0
         else:
@@ -1402,7 +1417,10 @@ class Section:
         linear = factor * np.array([[cos, -sin], [sin, cos]])
         offset = atlas.centre - linear @ tissue.centre
         matrix = np.hstack([linear, offset[:, None]])
-        return self.transform_from(matrix, note=note or "start from the tissue's shape")
+        proposal = self.transform_from(matrix, note=note or "start from the tissue's shape")
+        if position_mm is None and angles is None:
+            return proposal
+        return proposal.at(position_mm=position_mm, angles=angles)
 
     @plain_numbers
     def adjusted(

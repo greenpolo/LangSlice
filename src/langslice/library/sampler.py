@@ -152,16 +152,15 @@ class AtlasSampler:
 
     def _class_volumes(self, classes: RegionSet, ids: Any, indices: np.ndarray) -> torch.Tensor:
         """``(1, K, D, H, W)``: each class's share of every coarsened voxel."""
-        roots = np.asarray([region.root for region in classes.entries], dtype=np.int64)
-        member = np.asarray(classes.partition_of(np.asarray(ids, dtype=np.int64)))
-        class_of_index = np.zeros(len(member), dtype=np.int16)
-        for k, root in enumerate(roots, start=1):
-            class_of_index[member == root] = k
+        class_of_index = np.asarray(
+            classes.member_of(np.asarray(ids, dtype=np.int64)), dtype=np.int16
+        )
         labelled = torch.as_tensor(
             class_of_index[np.asarray(indices)].astype(np.int16), device=self.device
         )
         channels = [
-            self._put_tensor((labelled == k).to(torch.float32)) for k in range(1, len(roots) + 1)
+            self._put_tensor((labelled == k).to(torch.float32))
+            for k in range(1, len(classes.entries) + 1)
         ]
         return torch.cat(channels, dim=1)
 

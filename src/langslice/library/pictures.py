@@ -645,8 +645,8 @@ def region_labels(
         chosen = regions
     else:
         chosen = RegionSet.of(atlas, [regions] if isinstance(regions, (str, int)) else regions)
-    grouped = np.asarray(chosen.partition_of(held))
-    return grouped, _acronyms(atlas, grouped)
+    grouped = np.asarray(chosen.member_of(held))
+    return grouped, {k: region.name for k, region in enumerate(chosen.entries, start=1)}
 
 
 def _acronyms(atlas: Any, grouped: Any) -> dict[int, str]:

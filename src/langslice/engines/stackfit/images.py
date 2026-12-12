@@ -85,7 +85,7 @@ class StackImages:
         width = max(int(r.array.shape[1]) for r in rasters)
         n = len(rasters)
         stain = np.zeros((n, 1, height, width), np.float32)
-        tissue = np.zeros_like(stain)
+        tissues = np.zeros_like(stain)
         background = np.zeros_like(stain)
         valid = np.zeros_like(stain)
         fit_xy = np.zeros((n, height, width, 2), np.float32)
@@ -99,7 +99,7 @@ class StackImages:
             y, x = np.mgrid[0:h, 0:w]
             seen = (x >= edge_px) & (x < w - edge_px) & (y >= edge_px) & (y < h - edge_px)
             stain[i, 0, :h, :w] = gray
-            tissue[i, 0, :h, :w] = soft
+            tissues[i, 0, :h, :w] = soft
             background[i, 0, :h, :w] = (soft < 0.5) & seen
             valid[i, 0, :h, :w] = 1.0
             xy1 = np.stack([x, y, np.ones_like(x)], axis=-1).astype(np.float64)
@@ -107,7 +107,7 @@ class StackImages:
         return cls(
             ids=[section.id for section in sections],
             stain=torch.as_tensor(stain, device=device),
-            tissue=torch.as_tensor(tissue, device=device),
+            tissue=torch.as_tensor(tissues, device=device),
             background=torch.as_tensor(background, device=device),
             valid=torch.as_tensor(valid, device=device),
             fit_xy=torch.as_tensor(fit_xy, device=device),
