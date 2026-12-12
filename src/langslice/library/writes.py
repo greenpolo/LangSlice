@@ -13,6 +13,7 @@ from __future__ import annotations
 import contextlib
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Self, cast
 
 import numpy as np
@@ -245,6 +246,9 @@ class Writes:
         sets the stack's cutting angles with them, one plane for every
         section: alone, or with every section's position.
 
+        The call is refused whole (``BAD_ARGUMENT``) for a proposal made on
+        another job's section: a filename names a section within one job.
+
         The answer has one row per proposal, in the order given: ``ok``, or
         why that proposal was not written while the others were:
         ``STALE_INPUT`` (the section changed since the proposal's digest: its
@@ -257,6 +261,21 @@ class Writes:
         ``position``, ``affine``, ``deformation`` and ``angles`` in its
         ``writes`` for the parts it writes."""
         asked = list(proposals)
+        here = Path(self._run.job.layout.folder).resolve()
+        foreign = sorted(
+            {
+                item.id
+                for item in asked
+                if isinstance(item, Proposal)
+                and Path(item.reach.run.job.layout.folder).resolve() != here
+            }
+        )
+        if foreign:
+            raise Refused(
+                RefusalCode.BAD_ARGUMENT,
+                f"proposals of another job's sections ({', '.join(foreign)}): "
+                "write each with its own job's write",
+            )
         entries = [at for at, item in enumerate(asked) if isinstance(item, Registration)]
         if entries:
             return self._logged(
