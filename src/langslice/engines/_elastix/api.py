@@ -30,7 +30,7 @@ def elastix_proposal(
     exclude: Sequence[str] = (),
     section_image: str = "preprocessed",
     atlas_image: str = "nissl",
-    mask: Any = "none",
+    mask: Any = None,
     atlas_mask: Any = None,
     edges: bool = True,
     marked: bool = True,
@@ -43,7 +43,7 @@ def elastix_proposal(
     reach = section.reach
     record = reach.records.get(section.id)
     digest = digest_now(reach, record)
-    label, weights = section_mask(mask, record)
+    label, weights = section_mask(mask, section)
     fitted = elastix_fit(
         reach.run.job,
         reach.run.workspace,
@@ -92,7 +92,7 @@ def elastix(
     sections: Any,
     *,
     at: Any = None,
-    mask: Any = "none",
+    mask: Any = None,
     atlas_mask: Any = None,
     restrict_to: Sequence[str] = (),
     exclude: Sequence[str] = (),
@@ -109,9 +109,11 @@ def elastix(
     (pitch_deg, yaw_deg))`` pairs, or ``job.atlas.planes(...)``: every
     section is fitted at every plane, and each proposal holds there
     (``proposal.at_position_mm``, ``proposal.picture()``); keep one by writing
-    it with ``section.placed_at(position_mm)``. *mask* is a ``SectionMask``
-    (or a saved mask's name), *atlas_mask* an ``AtlasMask`` (a dict
-    ``{section id: mask}`` gives each section its own); the rest are the fit's
+    it with ``section.placed_at(position_mm)``. *mask* is what the fit
+    compares of the section (a ``SectionMask`` or a fit-grid array),
+    *atlas_mask* what it compares of the atlas (an ``AtlasMask`` or a bool
+    array on the native plane); a dict ``{section id: mask}`` gives each
+    section its own; the rest are the fit's
     settings: *restrict_to* fits these regions'
     neighbourhood only (``"<acronym>:left"`` for one side), *exclude* leaves
     regions out, *atlas_image* ``"nissl"`` is the atlas's Nissl image where

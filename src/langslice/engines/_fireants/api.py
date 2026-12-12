@@ -190,7 +190,7 @@ def fireants_proposal(
     exclude: Sequence[str] = (),
     section_image: str = "preprocessed",
     atlas_image: str = "nissl",
-    mask: Any = "none",
+    mask: Any = None,
     atlas_mask: Any = None,
     smoothness_um: float = 80.0,
     metric: str = "mutual_information",
@@ -206,7 +206,7 @@ def fireants_proposal(
     record = reach.records.get(section.id)
     digest = digest_now(reach, record)
     workspace = reach.run.workspace
-    label, weights = section_mask(mask, record)
+    label, weights = section_mask(mask, section)
     left_out_pixels = atlas_left_out(reach, record, atlas_mask)
     if str(metric) not in METRICS:
         raise Refused(
@@ -292,7 +292,7 @@ def fireants_proposal(
 def fireants(
     sections: Any,
     *,
-    mask: Any = "none",
+    mask: Any = None,
     atlas_mask: Any = None,
     restrict_to: Sequence[str] = (),
     exclude: Sequence[str] = (),
@@ -343,7 +343,7 @@ def fireants_affine_proposal(
     exclude: Sequence[str] = (),
     section_image: str = "preprocessed",
     atlas_image: str = "nissl",
-    mask: Any = "none",
+    mask: Any = None,
     atlas_mask: Any = None,
     metric: str = "mutual_information",
     edges: bool = True,
@@ -364,7 +364,7 @@ def fireants_affine_proposal(
     digest = digest_now(reach, record)
     workspace = reach.run.workspace
     refuse_without_engine()
-    label, weights = section_mask(mask, record)
+    label, weights = section_mask(mask, section)
     chosen = cast("StainMetric", str(metric))
 
     def settings_of(include: Sequence[str], dropped: Sequence[str], resolved: str) -> FitSettings:
@@ -431,7 +431,7 @@ def fireants_affine(
     sections: Any,
     *,
     at: Any = None,
-    mask: Any = "none",
+    mask: Any = None,
     atlas_mask: Any = None,
     restrict_to: Sequence[str] = (),
     exclude: Sequence[str] = (),

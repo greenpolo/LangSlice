@@ -29,38 +29,36 @@ if TYPE_CHECKING:
 SCRIPT_MASK = "script"
 
 
-def section_mask(mask: Any, record: SectionRecord) -> tuple[str, np.ndarray | None]:
-    """*mask* as a fit takes it: ``("none" or a saved mask's name, None)``, or
-    a :class:`~langslice.library.masks.SectionMask` of the script's as
-    ``("script", its weights)``. Anything else is ``BAD_ARGUMENT``."""
-    from langslice.library.masks import SectionMask
+def section_mask(mask: Any, section: Section) -> tuple[str, np.ndarray | None]:
+    """*mask* as a fit takes it: ``("none", None)`` for None, or a
+    :class:`~langslice.library.masks.SectionMask` of *section* or a fit-grid
+    array (bool, or weights in 0..1, 1 compared) as ``("script", its
+    weights)``. Anything else is ``BAD_ARGUMENT``."""
+    from langslice.library.masks import as_section_mask
 
-    if isinstance(mask, SectionMask):
-        if mask.section_id != record.id:
-            raise Refused(
-                RefusalCode.BAD_ARGUMENT,
-                f"the mask belongs to {mask.section_id}, not {record.id}",
-            )
-        return SCRIPT_MASK, np.asarray(mask.weights, dtype=np.float32)
-    if isinstance(mask, str):
-        return mask.strip() or "none", None
-    raise Refused(
-        RefusalCode.BAD_ARGUMENT,
-        "mask is 'none', the name of one of the section's masks, or a SectionMask",
-    )
+    if mask is None:
+        return "none", None
+    return SCRIPT_MASK, np.asarray(as_section_mask(mask, section).weights, dtype=np.float32)
 
 
 def atlas_left_out(reach: Reach, record: SectionRecord, atlas_mask: Any) -> np.ndarray | None:
-    """A script's :class:`~langslice.library.masks.AtlasMask` as the native
-    plane pixels a fit leaves out (its margin is the fit's own); None for none."""
+    """A script's :class:`~langslice.library.masks.AtlasMask` (or a bool
+    array on the section's native atlas plane, True compared) as the native
+    plane pixels a fit leaves out; None for none."""
     from langslice.library.masks import AtlasMask
     from langslice.library.section import section_of
 
     if atlas_mask is None:
         return None
+    section = section_of(reach, record)
+    if isinstance(atlas_mask, np.ndarray):
+        atlas_mask = AtlasMask.from_array(section, atlas_mask)
     if not isinstance(atlas_mask, AtlasMask):
-        raise Refused(RefusalCode.BAD_ARGUMENT, "atlas_mask is an AtlasMask or None")
-    return atlas_mask.on(section_of(reach, record), margin=False)
+        raise Refused(
+            RefusalCode.BAD_ARGUMENT,
+            "atlas_mask is an AtlasMask, a bool array on the native atlas plane, or None",
+        )
+    return ~atlas_mask.on(section)
 
 
 Plane = tuple[float | None, tuple[float, float] | None]
@@ -226,12 +224,9 @@ def _tell(line: str) -> None:
 
 
 def mask_for(value: Any, section: Section) -> Any:
-    """The section mask a fit of *section* takes: *value* as it is, its entry
-    for the section when it is a dict, ``"none"`` when the dict has none."""
-    if isinstance(value, str):
-        return value
-    held = for_section(value, section)
-    return "none" if held is None else held
+    """The section mask a fit of *section* takes: *value* as it is, or its
+    entry for the section when it is a dict (None when the dict has none)."""
+    return for_section(value, section)
 
 
 def for_section(value: Any, section: Section) -> Any:

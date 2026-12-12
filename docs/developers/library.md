@@ -409,51 +409,70 @@ an atlas publishes as data (Allen, Kim and SilvaLab mouse atlases;
 `job.atlas.volume(kind)` is a whole atlas volume (`annotation` or an
 atlas image), read only.
 
-### Masks: what a fit leaves out
+### Masks: what a fit compares
 
 A fit compares the section (fixed) with the atlas placed on it (moving).
-`SectionMask` and `AtlasMask` (`from langslice.plugin_api import SectionMask,
-AtlasMask`) say what it leaves out on each side, `True` (1.0) for left out;
-making one writes nothing.
+`SectionMask` and `AtlasMask` (`langslice.SectionMask`, `langslice.AtlasMask`)
+are sets of pixels, `True` (1.0) in the set, as numpy, scikit-image, OpenCV,
+ITK and torch read a mask: a fit compares what is in the mask. Making one
+writes nothing. Wherever a fit takes a mask it also takes a plain array on
+the same grid, so a mask made with scikit-image or scipy goes straight in.
 
-- `SectionMask` holds `excluded`, float on the section's fit grid. Build one
-  with `SectionMask.empty(section)`, `outside_tissue(section)` (LangSlice's
-  tissue mask), `unobserved(section, edge_um=100)` (the band along the image's
-  border, a crop or cut edge that says nothing about where the brain ends),
-  `seen_background(section, edge_um=100)` (outside the tissue and off that
-  band: with the two before it, tissue, seen background and unobserved),
-  `from_regions(section, regions, proposal=None)` (the section
-  pixels a `RegionSet` falls on, through the registration or a proposal,
-  sides applied), `from_polygon(section, points, grid="fit")`,
+- `SectionMask` holds `weights`, float on the section's fit grid (`inside` is
+  the bool, `fraction` its share). Build one with `SectionMask.empty(section)`,
+  `full(section)`, `tissue(section, **cut)` (LangSlice's tissue cut, any of
+  `section.tissue_mask`'s arguments and settings),
+  `unobserved(section, edge_um=100)` (the band along the image's border, a
+  crop or cut edge that says nothing about where the brain ends),
+  `seen_background(section, edge_um=100, tissue=None)` (off the tissue and off
+  that band: with the two before it, tissue, seen background and unobserved),
+  `pieces(section, min_area_mm2=0.5, tissue=None)` (the tissue's separate
+  pieces, largest first; cut touching pieces apart yourself and pass the
+  result as `tissue`), `from_regions(section, regions, proposal=None)` (the
+  section pixels a `RegionSet` falls on, through the registration or a
+  proposal, sides applied), `from_polygon(section, points, grid="fit")`,
   `from_brush(section, strokes, radius_um=, grid="fit")` or
-  `from_array(section, array, grid="fit", invert=False)`; `grid` is any frame
-  `map_points` knows, or a `SectionRaster`. Combine with `|`, `&`, `-` and
-  `~`; `grow(um)`, `shrink(um)`, `paint(strokes, radius_um=)` and
-  `erase(...)` give new masks. `left_out`, `weights` and `excluded_fraction`
-  read it.
-- `AtlasMask` leaves out whole regions (`AtlasMask.from_regions(regions,
-  margin_um=None)`, with LangSlice's brain-scaled margin around them unless
-  `margin_um` is given) and pixels painted on or erased from one section's
-  native atlas plane (`from_brush(section, strokes, radius_um=,
-  grid="native")`, `from_polygon(...)`, `.paint(section, ...)`,
-  `.erase(section, ...)`; strokes in any frame `map_points` knows). `|`
-  joins two. `atlas_mask.on(section, margin=True)` is the bool mask on that
+  `from_array(section, array, grid="fit")`; `grid` is any frame `map_points`
+  knows, or a `SectionRaster`. Combine with `|`, `&`, `-` and `~`;
+  `grow(um)`, `shrink(um)`, `paint(strokes, radius_um=)` and `erase(...)` give
+  new masks, and `on(raster)` carries one onto any `SectionRaster`.
+- `AtlasMask` is a set of pixels on a section's native atlas plane, worked
+  out for the section a fit asks it for: `AtlasMask.full()`, `empty()`,
+  `from_regions(regions)` (the regions on every plane, sides applied),
+  `from_array(section, array)`, `from_brush(section, strokes, radius_um=,
+  grid="native")`, `from_polygon(...)`, with `|`, `&`, `-`, `~`, `grow(um)`,
+  `shrink(um)`, `.paint(section, ...)` and `.erase(section, ...)`.
+  `~AtlasMask.from_regions(lost)` leaves regions out; nothing widens a mask
+  unless you `grow` it. `atlas_mask.on(section)` is the bool mask on that
   section's native plane.
-- `job.pictures.masks(section, mask, atlas_mask)` draws the section with its
-  mask hatched beside its atlas plane with the atlas mask hatched, so the
-  two can be painted until they match; `job.pictures.show` saves it.
-- `langslice.engines.elastix(section, mask=section_mask,
-  atlas_mask=atlas_mask)` (and `fireants`) fits with them: the section
-  mask's pixels are left out of the fixed image and the atlas mask's regions
-  and painted pixels out of the moving one, with the fit's own brain-scaled
-  margin around them.
+- `job.pictures.masks(section, mask, atlas_mask)` draws the section beside its
+  atlas plane, each hatched where the fit leaves it out, so the two can be
+  painted until they match; `job.pictures.show` saves it.
+- `langslice.engines.elastix(section, mask=..., atlas_mask=...)` (and
+  `fireants`, `fireants_affine`, `spomialign`) fits with them.
+
+### The tissue cut
+
+`section.tissue_mask(image="preprocessed", images=None, signal=None,
+grid="fit", soft=False, threshold=0.5, **settings)` is LangSlice's tissue cut
+(`langslice.core.sections.tissue`) with any of its settings changed by name:
+`brightfield` (True or False skips the slide test), `debris` (False keeps
+every large piece), `fill_holes` (False keeps ventricles and tears out of the
+tissue), and every threshold of `SlideTest`, `Segmentation`, `DebrisRules`,
+`ScanEdgeRules` and `GlareFilter` (`floor_factor`, `grain_fraction`,
+`piece_fraction`, `part_fraction` ...; `RULES.settings()` lists each with its
+default). `images` cuts several raw channels drawn together; `signal` cuts a
+signal of your own (`(H, W)`, 0 to 255, tissue high: a cell density, a local
+contrast, a channel sum). No setting fits every stain: where the cut misses,
+change a setting, cut a signal of your own, or make the mask yourself and
+pass it on.
 
 ### Engines over many sections and planes
 
-`langslice.engines.elastix(sections, at=None, mask="none", atlas_mask=None,
+`langslice.engines.elastix(sections, at=None, mask=None, atlas_mask=None,
 ...)`, `langslice.engines.fireants_affine(sections, at=None,
 metric="mutual_information", ...)` (FireANTs' `AffineRegistration`, Elastix's
-arguments) and `langslice.engines.fireants(sections, mask="none",
+arguments) and `langslice.engines.fireants(sections, mask=None,
 atlas_mask=None, smoothness_um=80, metric="mutual_information",
 detail="standard", start="linear", method="syn", ...)` (`method="greedy"`
 fits FireANTs' one forward warp in place of SyN's two halves) run an engine on one section or a list of them and
@@ -461,8 +480,8 @@ return `Proposals`, nothing written. For the Elastix affine, `at` is None
 (each section's own plane), a position in millimetres or several,
 `(position_mm, (pitch_deg, yaw_deg))` pairs, or `job.atlas.planes(...)`:
 every section is fitted at every plane, each proposal holding there. `mask`
-and `atlas_mask` are a `SectionMask` / `AtlasMask`, or a dict of them by
-section id. `Proposals` iterates in the order the fits were made; `failed`
+and `atlas_mask` are a `SectionMask` / `AtlasMask` or an array on the same
+grid, or a dict of them by section id. `Proposals` iterates in the order the fits were made; `failed`
 holds each candidate that gave none with its refusal, so one bad section never
 loses the rest; `select(include=(), exclude=())` (filenames, with or without
 the extension, or sections), `for_section(name)`, `by_section`,
@@ -487,7 +506,7 @@ it; `min_area_ratio`, `max_area_ratio`). The engine calls and a section's
 `raster`, `tissue_mask`, `native_xy`, `adjusted` and `placed_at` take numpy
 numbers as plain ones, and `gpu_turn` takes a `torch.device`.
 `langslice.engines.spomialign(sections, fit="transform", rigid=False,
-mask="none", smoothness_um=150, matches=5000, ...)` matches each section with
+mask=None, smoothness_um=150, matches=5000, ...)` matches each section with
 its atlas plane (RoMa, one model load for all of them) and proposes a
 transform (`fit="transform"`, rigid with `rigid=True`) or a deformation
 (`fit="warp"`); `fit="both"` is refused, since its warp holds on the
@@ -583,9 +602,11 @@ job.write(model.proposals(), angles=model.angles)
   voxel), `distance(region)` in millimetres (0 inside, clipped at 2 mm, kept in
   the atlas disk cache), and `labels(points)` (region ids, no gradient). `um`
   averages the volumes by a whole number of voxels first.
-- `StackImages.read(sections, um_per_px=, image=, edge_px=, device=)` gives the
-  sections on one padded grid: `stain` (tissue bright; a white slide's image is
-  inverted), `tissue`, `background` (seen background only: the `edge_px` band
+- `StackImages.read(sections, um_per_px=, image=, edge_px=, device=,
+  tissue=None)` gives the sections on one padded grid: `stain` (tissue bright;
+  a white slide's image is inverted), `tissue` (yours: a dict of masks or
+  fit-grid arrays by section id, or a function `(section, raster) -> weights`;
+  else LangSlice's cut), `background` (seen background only: the `edge_px` band
   along the image border is unobserved, neither tissue nor background),
   `valid`, `fit_xy` (each pixel's fit-grid position) and `rasters`.
 - `StackPlacement(sections)` starts from the job's placement: `start_mm` and
@@ -656,8 +677,10 @@ job.write(model.proposals(), angles=model.angles)
   begins and ends along the slicing axis at those angles (`"HF:left"` counts
   one side); `section.coverage(regions)` how much of each region's footprint
   on the section lies on tissue; `SectionMask.pieces(section)` the tissue's
-  separate pieces and `section.pieces_deformation([(piece, map), ...])` one
-  deformation that carries each piece by its own map.
+  separate pieces and `section.pieces_deformation([(piece, map), ...],
+  power=2, soften_px=1)` one deformation that carries each piece by its own
+  map (a 2x3 matrix or an `(H, W, 2)` map), blended between pieces by
+  inverse distance to that power.
 
 Run the loop inside `with langslice.plugin_api.gpu_turn(device):` to take a
 slot of the machine's GPU queue. On the lab PC the loop above takes about 9 s
@@ -666,16 +689,16 @@ for 47 mouse sections at 50 um.
 ### The native engines with settings of your own
 
 `langslice.engines.elastix(sections, at=None, restrict_to=(), exclude=(),
-section_image="preprocessed", atlas_image="nissl", mask="none",
+section_image="preprocessed", atlas_image="nissl", mask=None,
 atlas_mask=None, edges=True, marked=True)` and
 `langslice.engines.fireants(sections, ..., smoothness_um=80,
 metric="mutual_information", detail="standard", start="linear")` take the fits'
 settings (`restrict_to` fits those regions' neighbourhood only;
-`exclude` adds regions to leave out). `mask` is `"none"`, the NAME of a mask
-of the section an earlier job made (`job.section(id).mask(name)` reads one:
-`NOT_FOUND`, `STALE_INPUT`), or a `SectionMask`; `atlas_mask` is an
-`AtlasMask` (see Masks above); a plain array is refused (`BAD_ARGUMENT`: make
-it a `SectionMask` with `SectionMask.from_array`). `marked=False` keeps the
+`exclude` adds regions to leave out). `mask` is what the fit compares of the
+section, a `SectionMask` or a fit-grid array (an earlier job's saved mask:
+`SectionMask.from_array(section, job.section(id).mask(name).weights)`);
+`atlas_mask` what it compares of the atlas, an `AtlasMask` or a native-plane
+array (see Masks above). `marked=False` keeps the
 section's marked damage regions in the fit. A setting out of range is
 `BAD_ARGUMENT`, in the candidate's `failed` entry.
 
@@ -759,8 +782,9 @@ preprocessed rasters at any physical scale or pixel size:
 `job.section(id).raster(image=None, um_per_px=, long_edge=, level=, raw=False,
 oriented=True)`, returning a `SectionRaster` with exact 3x3 pixel-centre
 matrices `to_file`, `from_file`, `to_fit`, and `from_fit`. Brightfield and
-darkfield tissue segmentation: `job.section(id).tissue_mask(image="preprocessed",
-grid="fit" | "working" | raster, soft=False, threshold=0.5)`. Fit-grid
+darkfield tissue segmentation, every setting open: `job.section(id).tissue_mask(image="preprocessed",
+grid="fit" | "working" | raster, soft=False, threshold=0.5, **settings)` (The
+tissue cut above). Fit-grid
 dimensions and scale without building a full frame: `section.fit_size`,
 `section.fit_um_per_px`. The damage masks every native fit leaves out:
 `job.section(id).frame().excluded`, `.damage_zone`. A registration made

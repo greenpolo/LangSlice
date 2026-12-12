@@ -111,7 +111,7 @@ def test_tissue_pieces_coverage_and_a_deformation_per_piece() -> None:
         section = job.section("s1.png")
         pieces = SectionMask.pieces(section, min_area_mm2=0.05)
         assert pieces and all(p.section_id == section.id for p in pieces)
-        whole = SectionMask.outside_tissue(section)
+        whole = SectionMask.tissue(section)
         assert np.all(pieces[0].weights <= whole.weights + 1e-6)
         found = section.coverage(job.atlas.regions(["CTX", "STR"]))
         assert [c.name for c in found] == ["CTX", "STR"]

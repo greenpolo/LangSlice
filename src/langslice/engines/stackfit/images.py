@@ -6,7 +6,9 @@ Per section, ``(n, 1, H, W)``:
 
 - ``stain``: the section image in ``[0, 1]``, tissue bright (a white slide's
   image is inverted, as the atlas's images are bright in tissue);
-- ``tissue``: LangSlice's tissue mask, soft (``section.tissue_mask``);
+- ``tissue``: the tissue, soft: the caller's (*tissue*: a ``SectionMask``
+  or a fit-grid array per section, or a function of the section and its
+  raster) or LangSlice's tissue cut (``section.tissue_mask``);
 - ``background``: background the image shows. A pixel within ``edge_px`` of
   the image's border is unobserved, not background: a crop edge, or a cut
   medial edge, says nothing about where the brain ends, so an outline loss
@@ -57,6 +59,7 @@ class StackImages:
     um_per_px: float
     image: str = "preprocessed"
     edge_px: int = READING.edge_px
+    given_tissue: Any = None
 
     @classmethod
     def read(
@@ -67,8 +70,16 @@ class StackImages:
         image: str = "preprocessed",
         edge_px: int = READING.edge_px,
         device: Any = "cpu",
+        tissue: Any = None,
     ) -> StackImages:
-        """Read *sections* at *um_per_px*, their image *image*, onto *device*."""
+        """Read *sections* at *um_per_px*, their image *image*, onto *device*.
+
+        *tissue* is each section's tissue: a dict ``{section id: mask}``
+        (a ``SectionMask`` or a fit-grid array; a section without an entry
+        gets LangSlice's cut), a function ``(section, raster) -> (H, W)``
+        weights on the raster, or None for LangSlice's cut. A stack read some
+        other way is built directly: every field is a tensor of the shapes
+        above."""
         rasters = [section.raster(image, um_per_px=um_per_px) for section in sections]
         height = max(int(r.array.shape[0]) for r in rasters)
         width = max(int(r.array.shape[1]) for r in rasters)
@@ -84,7 +95,7 @@ class StackImages:
             border = np.concatenate([gray[0], gray[-1], gray[:, 0], gray[:, -1]])
             if float(np.median(border)) > READING.white_border:
                 gray = 1.0 - gray
-            soft = section.tissue_mask(image=image, grid=raster, soft=True)
+            soft = _tissue(section, raster, image, tissue)
             y, x = np.mgrid[0:h, 0:w]
             seen = (x >= edge_px) & (x < w - edge_px) & (y >= edge_px) & (y < h - edge_px)
             stain[i, 0, :h, :w] = gray
@@ -104,6 +115,7 @@ class StackImages:
             um_per_px=float(um_per_px),
             image=image,
             edge_px=edge_px,
+            given_tissue=tissue,
         )
 
     def at(self, sections: Sequence[Section], um_per_px: float) -> StackImages:
@@ -116,4 +128,18 @@ class StackImages:
             image=self.image,
             edge_px=self.edge_px,
             device=self.stain.device,
+            tissue=self.given_tissue,
         )
+
+
+def _tissue(section: Section, raster: SectionRaster, image: str, given: Any) -> np.ndarray:
+    """The section's tissue on *raster*, soft: from *given* (as
+    :meth:`StackImages.read` takes it) or LangSlice's tissue cut."""
+    from langslice.library.masks import as_section_mask
+
+    if callable(given):
+        return np.asarray(given(section, raster), dtype=np.float32)
+    own = given.get(section.id) if isinstance(given, dict) else None
+    if own is None:
+        return np.asarray(section.tissue_mask(image=image, grid=raster, soft=True), np.float32)
+    return as_section_mask(own, section).on(raster)

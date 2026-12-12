@@ -24,8 +24,8 @@ it (:mod:`langslice.core.sections.reading`) mean something else.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, cast
+from dataclasses import dataclass, field, fields, replace
+from typing import TYPE_CHECKING, Any, cast
 
 import cv2
 import numpy as np
@@ -76,7 +76,8 @@ class Segmentation:
     *grain_minimum*. A piece is kept when it covers *piece_fraction* of the
     copy and *piece_minimum_px* pixels. The kept tissue is closed by
     *close_px*, its holes filled, grown by *grow_px*, and its edge feathered
-    by a Gaussian of *feather_px* at the picture's own size.
+    by a Gaussian of *feather_px* at the picture's own size. *fill_holes*
+    False keeps the tissue's holes (a ventricle, a tear) out of it.
     """
 
     work_edge_px: int = 512
@@ -95,6 +96,7 @@ class Segmentation:
     close_px: int = 3
     grow_px: int = 2
     feather_px: float = 2.0
+    fill_holes: bool = True
 
 
 @dataclass(frozen=True)
@@ -159,6 +161,62 @@ GLARE = GlareFilter()
 
 
 @dataclass(frozen=True)
+class TissueRules:
+    """Every setting of the tissue cut, by step: :class:`SlideTest`,
+    :class:`Segmentation`, :class:`DebrisRules`, :class:`ScanEdgeRules` and
+    :class:`GlareFilter`. *brightfield* True or False reads the picture as
+    that kind of slide whatever :func:`is_brightfield` says; None asks it.
+    *debris* False keeps every large piece, the darkfield rules for debris,
+    the scan's edge and glare skipped.
+
+    :meth:`with_settings` changes any of them by its field's own name
+    (``floor_factor=1.2``, ``fill_holes=False``, ``part_fraction=0.02``):
+    the names are unique across the steps.
+    """
+
+    slide: SlideTest = SLIDE
+    segmentation: Segmentation = SEGMENTATION
+    debris_rules: DebrisRules = DEBRIS
+    scan_edge: ScanEdgeRules = SCAN_EDGE
+    glare: GlareFilter = GLARE
+    brightfield: bool | None = None
+    debris: bool = field(default=True)
+
+    def with_settings(self, **settings: Any) -> TissueRules:
+        """These rules with *settings* changed, each by its field's name;
+        ``ValueError`` names the settings there are for a name that is none."""
+        steps = ("slide", "segmentation", "debris_rules", "scan_edge", "glare")
+        changes: dict[str, dict[str, Any]] = {step: {} for step in steps}
+        own: dict[str, Any] = {}
+        owner = {item.name: step for step in steps for item in fields(getattr(self, step))}
+        for name, value in settings.items():
+            if name in ("brightfield", "debris"):
+                own[name] = value
+            elif name in owner:
+                changes[owner[name]][name] = value
+            else:
+                known = ", ".join(sorted([*owner, "brightfield", "debris"]))
+                raise ValueError(f"the tissue cut has no setting {name!r}; its settings: {known}")
+        stepped = {
+            step: replace(getattr(self, step), **change)
+            for step, change in changes.items()
+            if change
+        }
+        return replace(self, **stepped, **own)
+
+    def settings(self) -> dict[str, Any]:
+        """Every setting by name, as :meth:`with_settings` takes them."""
+        out: dict[str, Any] = {"brightfield": self.brightfield, "debris": self.debris}
+        for step in ("slide", "segmentation", "debris_rules", "scan_edge", "glare"):
+            held = getattr(self, step)
+            out.update({item.name: getattr(held, item.name) for item in fields(held)})
+        return out
+
+
+RULES = TissueRules()
+
+
+@dataclass(frozen=True)
 class Stain:
     """The signal the tissue is cut from, and the slide it came from.
 
@@ -209,7 +267,9 @@ def is_brightfield(picture: Image.Image, slide: SlideTest = SLIDE) -> bool:
     )
 
 
-def stain_of(picture: Image.Image, slide: SlideTest = SLIDE) -> Stain:
+def stain_of(
+    picture: Image.Image, slide: SlideTest = SLIDE, *, brightfield: bool | None = None
+) -> Stain:
     """Read a picture as the signal its tissue is cut from.
 
     Parameters
@@ -218,6 +278,8 @@ def stain_of(picture: Image.Image, slide: SlideTest = SLIDE) -> Stain:
         A section's picture, without atlas borders, caption or scale bar.
     slide
         The brightfield test's thresholds.
+    brightfield
+        True or False reads the picture as that kind of slide; None tests it.
 
     Returns
     -------
@@ -227,7 +289,8 @@ def stain_of(picture: Image.Image, slide: SlideTest = SLIDE) -> Stain:
         (``slide.white_percentile``).
     """
     grey = np.asarray(picture.convert("L")).astype(np.float32)
-    if not is_brightfield(picture, slide):
+    bright = is_brightfield(picture, slide) if brightfield is None else bool(brightfield)
+    if not bright:
         return Stain(grey, False)
     rgb = np.asarray(picture.convert("RGB")).astype(np.float32)
     scanned = ~off_scan(grey <= slide.unscanned_level)
@@ -250,13 +313,15 @@ def off_scan(black: npt.NDArray[np.bool_]) -> npt.NDArray[np.bool_]:
     return np.isin(labels, touching)
 
 
-def tissue_alpha(picture: Image.Image) -> npt.NDArray[np.float32]:
+def tissue_alpha(picture: Image.Image, rules: TissueRules = RULES) -> npt.NDArray[np.float32]:
     """Cut a section's tissue out of its picture.
 
     Parameters
     ----------
     picture
         A section's picture, without atlas borders, caption or scale bar.
+    rules
+        Every setting of the cut.
 
     Returns
     -------
@@ -264,8 +329,8 @@ def tissue_alpha(picture: Image.Image) -> npt.NDArray[np.float32]:
         The tissue's weight, 0 to 1, float32, the picture's size, its edge
         feathered (``Segmentation.feather_px``).
     """
-    stain = stain_of(picture)
-    return tissue_mask(stain.signal, scanned=stain.scanned)
+    stain = stain_of(picture, rules.slide, brightfield=rules.brightfield)
+    return tissue_mask(stain.signal, rules.segmentation, scanned=stain.scanned, rules=rules)
 
 
 def tissue_mask(
@@ -273,6 +338,7 @@ def tissue_mask(
     cut: Segmentation = SEGMENTATION,
     *,
     scanned: npt.NDArray[np.bool_] | None = None,
+    rules: TissueRules = RULES,
 ) -> npt.NDArray[np.float32]:
     """Find the tissue: textured and brighter than the scanner's tile floor.
 
@@ -294,6 +360,9 @@ def tissue_mask(
         tissue off. Without it the floor
         is read over the signal above ``SLIDE.unscanned_level``, the scanner's
         floor of a darkfield picture.
+    rules
+        The slide's, the debris', the scan edge's and the glare's settings
+        (*cut* is the segmentation's).
 
     Returns
     -------
@@ -312,7 +381,7 @@ def tissue_mask(
     wide = cut.floor_blur_px * scale + cut.blur_margin_px
     smooth = GetArrayFromImage(SmoothingRecursiveGaussian(image, [wide, wide]))
     if scanned is None:
-        values = smooth[smooth > SLIDE.unscanned_level]
+        values = smooth[smooth > rules.slide.unscanned_level]
     else:
         held = np.asarray(
             Image.fromarray(scanned.astype(np.uint8) * np.uint8(GREY_MAX)).resize(
@@ -343,12 +412,24 @@ def tissue_mask(
     large = areas >= max(cut.piece_minimum_px, int(small.size * cut.piece_fraction))
     large[0] = False
     pieces = np.asarray(labels, dtype=np.int64)
-    if scanned is None:
-        keep = without_debris(pieces, large, smooth, texture, bright, scan_edge(small))
+    if scanned is None and rules.debris:
+        edge = scan_edge(small, rules.scan_edge, rules.slide)
+        keep = without_debris(
+            pieces,
+            large,
+            smooth,
+            texture,
+            bright,
+            edge,
+            rules.debris_rules,
+            rules.glare,
+            rules.scan_edge,
+        )
     else:
         keep = large[pieces].astype(np.uint8)
     keep = np.asarray(cv2.morphologyEx(keep, cv2.MORPH_CLOSE, disk(cut.close_px)), dtype=np.uint8)
-    keep = fill_holes(keep)
+    if cut.fill_holes:
+        keep = fill_holes(keep)
     keep = np.asarray(cv2.dilate(keep, disk(cut.grow_px)), dtype=np.uint8)
     weight = Image.fromarray(keep * np.uint8(GREY_MAX))
     if scale < 1.0:
@@ -366,6 +447,7 @@ def without_debris(
     edge: npt.NDArray[np.bool_],
     debris: DebrisRules = DEBRIS,
     glare_rules: GlareFilter = GLARE,
+    scan_rules: ScanEdgeRules = SCAN_EDGE,
 ) -> npt.NDArray[np.uint8]:
     """Keep the tissue's pieces and leave out what lies on the slide beside it.
 
@@ -395,6 +477,8 @@ def without_debris(
         The rules for pieces apart from the tissue.
     glare_rules
         The filter for glare patches.
+    scan_rules
+        The scan edge's thresholds.
 
     Returns
     -------
@@ -413,7 +497,7 @@ def without_debris(
     height, width = cast("tuple[int, int]", labels.shape)
     keep = main_and_parts(large[labels].astype(np.uint8), sharp, focus, edge, debris)
     blurred = sharp < debris.blur_fraction * focus
-    keep = without_threads(without_edge_glow(keep, edge, blurred), edge)
+    keep = without_threads(without_edge_glow(keep, edge, blurred, scan_rules), edge, scan_rules)
     keep = main_and_parts(keep, sharp, focus, edge, debris)
     patches_of_glare = (
         bright

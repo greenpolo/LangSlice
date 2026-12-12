@@ -20,33 +20,44 @@ def test_section_masks_paint_combine_and_carry_from_other_frames() -> None:
         section = job.section(SECTION)
         width, height = section.fit_size
         empty = SectionMask.empty(section)
-        assert empty.shape == (height, width) and empty.excluded_fraction == 0.0
+        assert empty.shape == (height, width) and empty.fraction == 0.0
+        assert SectionMask.full(section).fraction == 1.0
         dab = SectionMask.from_brush(
             section, [[width / 2, height / 2]], radius_um=5 * section.fit_um_per_px
         )
-        assert dab.left_out[height // 2, width // 2] and not dab.left_out[0, 0]
-        assert 0 < dab.excluded_fraction < 0.05
+        assert dab.inside[height // 2, width // 2] and not dab.inside[0, 0]
+        assert 0 < dab.fraction < 0.05
         box = [[0, 0], [width / 2, 0], [width / 2, height / 2], [0, height / 2]]
         quarter = SectionMask.from_polygon(section, box)
-        assert quarter.left_out[2, 2] and not quarter.left_out[-2, -2]
-        assert abs(quarter.excluded_fraction - 0.25) < 0.05
+        assert quarter.inside[2, 2] and not quarter.inside[-2, -2]
+        assert abs(quarter.fraction - 0.25) < 0.05
         both = quarter | dab
-        assert both.excluded_fraction > quarter.excluded_fraction
-        assert (both - dab).excluded_fraction < both.excluded_fraction
-        assert (~empty).excluded_fraction == 1.0
-        assert dab.grow(10 * section.fit_um_per_px).excluded_fraction > dab.excluded_fraction
-        assert dab.shrink(2 * section.fit_um_per_px).excluded_fraction < dab.excluded_fraction
+        assert both.fraction > quarter.fraction
+        assert (both - dab).fraction < both.fraction
+        assert (~empty).fraction == 1.0
+        assert dab.grow(10 * section.fit_um_per_px).fraction > dab.fraction
+        assert dab.shrink(2 * section.fit_um_per_px).fraction < dab.fraction
         erased = quarter.erase([[2, 2]], radius_um=1.5 * section.fit_um_per_px)
-        assert not erased.left_out[2, 2]
+        assert not erased.inside[2, 2]
         raster = section.raster(long_edge=64, oriented=False)
         drawn_there = np.zeros(raster.array.shape[:2], dtype=bool)
         drawn_there[: raster.array.shape[0] // 2] = True
         carried = SectionMask.from_array(section, drawn_there, grid=raster)
-        assert 0.3 < carried.excluded_fraction < 0.7
-        kept = SectionMask.from_array(section, np.ones((height, width), bool), invert=True)
-        assert kept.excluded_fraction == 0.0
-        tissue = SectionMask.outside_tissue(section)
-        assert tissue.shape == (height, width)
+        assert 0.3 < carried.fraction < 0.7
+        back = carried.on(raster)
+        assert back.shape == drawn_there.shape
+        assert np.mean((back >= 0.5) == drawn_there) > 0.95
+        tissue = SectionMask.tissue(section)
+        assert tissue.shape == (height, width) and 0 < tissue.fraction < 1
+        holes_kept = SectionMask.tissue(section, fill_holes=False, floor_factor=1.0)
+        assert holes_kept.shape == (height, width)
+        rows, cols = np.mgrid[0:height, 0:width]
+        disk = (rows - height / 2) ** 2 + (cols - width / 2) ** 2 < (min(height, width) / 4) ** 2
+        own = SectionMask.tissue(section, signal=np.where(disk, 200.0, 0.0))
+        assert abs(own.fraction - disk.mean()) < 0.05
+        with pytest.raises(Refused) as unknown:
+            SectionMask.tissue(section, no_such_setting=1)
+        assert unknown.value.code == RefusalCode.BAD_ARGUMENT
         with pytest.raises(Refused) as wrong:
             SectionMask.from_array(section, np.zeros((3, 3)))
         assert wrong.value.code == RefusalCode.BAD_ARGUMENT
@@ -58,19 +69,20 @@ def test_a_region_mask_on_the_section_and_on_the_atlas_cover_the_same_anatomy() 
         section = job.section(SECTION)
         regions = job.atlas.regions("CTX")
         on_section = SectionMask.from_regions(section, regions)
-        assert 0 < on_section.excluded_fraction < 1
+        assert 0 < on_section.fraction < 1
         atlas = AtlasMask.from_regions(regions)
-        tight = atlas.on(section, margin=False)
-        wide = atlas.on(section)
+        tight = atlas.on(section)
+        wide = atlas.grow(100.0).on(section)
         assert tight.any() and wide.sum() > tight.sum()
         labels = np.asarray(section.plane.sample("annotation")).reshape(tight.shape)
         assert np.array_equal(tight, np.isin(labels, regions.ids))
+        assert np.array_equal((~atlas).on(section), ~tight)
         hole = AtlasMask.from_regions(regions).erase(section, [[0, 0]], radius_um=1e9)
         assert not hole.on(section).any()
         painted = AtlasMask.from_brush(section, [[5, 5]], radius_um=200.0)
         assert painted.on(section)[5, 5] and painted.section_id == SECTION
         joined = atlas | painted
-        assert joined.on(section).sum() >= wide.sum()
+        assert joined.on(section).sum() >= tight.sum()
         picture = job.pictures.masks(section, on_section, joined)
         assert picture.number is None and SECTION in picture.caption
         assert job.pictures.show(picture)[0].number is not None
@@ -89,14 +101,18 @@ def test_a_fit_takes_a_scripts_section_mask_and_atlas_mask() -> None:
         left_half = [[0, 0], [width / 2, 0], [width / 2, height], [0, height]]
         masked = elastix(section, mask=SectionMask.from_polygon(section, left_half))[0]
         assert not np.allclose(plain.matrix, masked.matrix)
+        as_array = elastix(section, mask=SectionMask.from_polygon(section, left_half).inside)[0]
+        assert np.allclose(as_array.matrix, masked.matrix)
         rows, cols = section.plane.grid_shape
         painted = AtlasMask.from_brush(
             section, [[cols / 2, rows / 2]], radius_um=0.25 * cols * min(section.plane.px_um)
         )
-        atlas_masked = elastix(section, atlas_mask=painted)[0]
+        atlas_masked = elastix(section, atlas_mask=~painted)[0]
         assert not np.allclose(plain.matrix, atlas_masked.matrix)
         other = job.section("s1.png")
         foreign = elastix(other, mask=SectionMask.empty(section))
         assert not foreign and foreign.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
-        wrong = elastix(section, mask=np.zeros((height, width)))
+        wrong = elastix(section, mask=np.zeros((3, 3)))
         assert not wrong and wrong.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
+        named = elastix(section, mask="none")
+        assert not named and named.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT

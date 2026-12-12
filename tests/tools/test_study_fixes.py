@@ -65,10 +65,10 @@ def test_tissue_seen_background_and_unobserved_split_the_section() -> None:
         section = job.section(SECTION)
         edge = SectionMask.unobserved(section, edge_um=100.0)
         seen = SectionMask.seen_background(section, edge_um=100.0)
-        tissue = 1.0 - SectionMask.outside_tissue(section).excluded
-        assert edge.excluded[0].all() and not edge.excluded[edge.shape[0] // 2].all()
-        assert not (seen.left_out & edge.left_out).any()
-        assert not (seen.left_out & (tissue >= 0.5)).any()
+        tissue = SectionMask.tissue(section)
+        assert edge.inside[0].all() and not edge.inside[edge.shape[0] // 2].all()
+        assert not (seen.inside & edge.inside).any()
+        assert not (seen.inside & tissue.inside).any()
 
 
 def test_a_script_fits_a_warped_section_from_its_linear_placement() -> None:
