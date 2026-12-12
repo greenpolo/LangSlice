@@ -13,12 +13,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from langslice.core.atlas.disk_cache import cached_volume
-from langslice.core.atlas.images import atlas_volume
+from langslice.core.atlas.averaged import averaged_volume, block_factors
 from langslice.core.atlas.load import load_atlas
 
 ATLAS_UM = 50.0
-SLAB_BLOCKS = 8
 
 
 @dataclass(frozen=True)
@@ -64,34 +62,12 @@ def averaged_image(atlas: str, image: str) -> AveragedImage:
     """
     source = load_atlas(atlas)
     steps = [float(step) for step in source.resolution]
-    factors = [max(1, round(ATLAS_UM / step)) for step in steps]
+    factors = block_factors(source, ATLAS_UM)
     shape = np.asarray(source.annotation.shape, np.float64)
-    kept = cached_volume(
-        source,
-        f"{image}_mean{'x'.join(map(str, factors))}",
-        lambda: _block_mean(atlas_volume(source, image), factors),
-    )
+    kept = averaged_volume(source, image, factors)
     axes = [
         (np.arange(n) * k + (k - 1) / 2.0) * step
         for n, k, step in zip(kept.shape, factors, steps, strict=True)
     ]
     resolution = np.asarray(steps, np.float64)
     return AveragedImage(kept, axes, (shape - 1) / 2.0 * resolution, resolution)
-
-
-def _block_mean(data: np.ndarray, factors: list[int]) -> np.ndarray:
-    """Average each whole block of ``factors`` voxels, a slab of blocks at a time
-    (a 10 um volume is gigabytes)."""
-    sizes = [int(size) // k * k for size, k in zip(data.shape, factors, strict=True)]
-    blocks = [size // k for size, k in zip(sizes, factors, strict=True)]
-    out = np.empty(blocks, np.float32)
-    for first in range(0, blocks[0], SLAB_BLOCKS):
-        last = min(first + SLAB_BLOCKS, blocks[0])
-        slab = np.asarray(
-            data[first * factors[0] : last * factors[0], : sizes[1], : sizes[2]], np.float32
-        )
-        shaped = slab.reshape(
-            last - first, factors[0], blocks[1], factors[1], blocks[2], factors[2]
-        )
-        out[first:last] = shaped.mean((1, 3, 5))
-    return out

@@ -220,21 +220,56 @@ class Atlas:
             raise Refused(RefusalCode.NOT_FOUND, exc.message or str(exc), **details) from exc
         return empty.of_ids((sid, None) for sid in listed)
 
-    def volume(self, kind: str = "template") -> np.ndarray:
+    def volume(self, kind: str = "template", *, um: float | None = None) -> np.ndarray:
         """The atlas's whole volume *kind* (``annotation`` or one of
         :attr:`images`) on its own grid, the atlas's axis order (read only:
-        copy it before changing it)."""
+        copy it before changing it). *um* averages an image in blocks of
+        whole voxels to about that many micrometres first, kept on disk for
+        every process (``annotation`` is not averaged: read labels from
+        :attr:`brainglobe`'s coarser levels or with nearest steps)."""
+        from langslice.core.atlas.averaged import averaged_volume, block_factors
         from langslice.core.atlas.images import atlas_images, atlas_volume
 
         atlas = self._run.workspace.atlas
         if kind == ANNOTATION:
+            if um is not None:
+                raise Refused(RefusalCode.BAD_ARGUMENT, "the annotation is not averaged")
             return np.asarray(atlas.annotation)
         if kind not in atlas_images(atlas):
             raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 f"kind is annotation or one of {', '.join(atlas_images(atlas))}; got {kind!r}",
             )
-        return atlas_volume(atlas, kind)
+        if um is None:
+            return atlas_volume(atlas, kind)
+        return averaged_volume(atlas, kind, block_factors(atlas, float(um)))
+
+    @property
+    def tree(self) -> Any:
+        """The atlas's region hierarchy
+        (:class:`~langslice.core.atlas.ontology.Ontology`): ``parent``,
+        ``depth``, ``acronym``, ``name`` and ``colour`` by region id, and
+        ``children(id)``, ``descendants(id)``, ``ancestors(id)``,
+        ``leaves(id)``, ``at_depth(id, depth)``."""
+        from langslice.core.atlas.ontology import ontology_of
+
+        return ontology_of(self._run.workspace.atlas)
+
+    def acronyms(self, ids: Any) -> np.ndarray:
+        """Each region id of *ids* (any shape, a label image too) as its
+        acronym, an array of the same shape (``""`` for 0 and unknown ids)."""
+        held = np.asarray(ids)
+        found, back = np.unique(held, return_inverse=True)
+        named = self.tree.acronym
+        words = np.array([named.get(int(region), "") for region in found.tolist()], dtype=object)
+        return words[back].reshape(held.shape)
+
+    @property
+    def brainglobe(self) -> Any:
+        """The atlas as BrainGlobe gives it (``brainglobe_atlasapi``'s
+        ``BrainGlobeAtlas``: ``structures``, ``hemispheres``, ``mesh_from_structure``
+        ...), for what LangSlice does not wrap."""
+        return self._run.workspace.atlas
 
     def add_image(
         self,
