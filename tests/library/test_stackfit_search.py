@@ -160,3 +160,68 @@ def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
         physical = section.fit_um_per_px / float(np.sqrt(np.prod(section.plane.px_um)))
         assert np.isclose(np.sqrt(abs(np.linalg.det(sized.matrix[:2, :2]))), 1.1 * physical)
         assert job.write([whole]).ok
+
+
+def test_search_angles_matches_one_search_per_angle() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        sections = sorted(job.sections, key=lambda s: s.position_mm)
+        sampler = job.atlas.sampler(images=("template",), device="cpu")
+        images = stackfit.StackImages.read(sections, um_per_px=50.0)
+        options = {
+            "positions_mm": [0.0, 0.1, 0.2, 0.25],
+            "settings": replace(SEARCH, iterations=20),
+            "search": stackfit.DepthSearchSettings(scales=(0.9, 1.1)),
+        }
+        angles = [(0.0, 0.0), (4.0, -3.0)]
+        swept = stackfit.search_angles(sections, images, sampler, angles=angles, **options)
+        assert swept.angles == angles and len(swept.searches) == 2
+        assert swept.totals[swept.best] == min(swept.totals)
+        for (pitch, yaw), found in zip(angles, swept.searches, strict=True):
+            alone = stackfit.search_depths(
+                sections, images, sampler, pitch_deg=pitch, yaw_deg=yaw, **options
+            )
+            assert found.scales == alone.scales
+            assert found.choice.tolist() == alone.choice.tolist()
+            assert np.allclose(found.totals, alone.totals, rtol=1e-4, atol=1e-6)
+            assert np.allclose(found.kept.pitch_deg, pitch) and np.allclose(found.kept.yaw_deg, yaw)
+
+
+def _masked_ncc(a: torch.Tensor, b: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
+    axes = (-1, -2, -3)
+    total = weight.sum(dim=axes, keepdim=True).clamp_min(1.0)
+    da = a - (a * weight).sum(dim=axes, keepdim=True) / total
+    db = b - (b * weight).sum(dim=axes, keepdim=True) / total
+    cross = (weight * da * db).sum(dim=axes)
+    spread = (weight * da.square()).sum(dim=axes) * (weight * db.square()).sum(dim=axes)
+    return cross / spread.clamp_min(1e-8).sqrt()
+
+
+def test_correlation_and_its_gradient_are_the_masked_ncc_of_the_bands() -> None:
+    generator = torch.Generator().manual_seed(5)
+    section = torch.rand(3, 1, 24, 30, generator=generator, dtype=torch.float64)
+    atlas = torch.rand(3, 1, 24, 30, generator=generator, dtype=torch.float64)
+    weight = (torch.rand(3, 1, 24, 30, generator=generator, dtype=torch.float64) > 0.3).double()
+
+    def pooled(image: torch.Tensor, width: int) -> torch.Tensor:
+        return torch.nn.functional.avg_pool2d(image, width, 1, width // 2, count_include_pad=False)
+
+    def direct(image: torch.Tensor) -> torch.Tensor:
+        own = section - pooled(section * weight, 9) / pooled(weight, 9).clamp_min(0.1)
+        band = image - pooled(image * weight, 9) / pooled(weight, 9).clamp_min(0.1)
+        scores = [
+            _masked_ncc(own, band, weight),
+            _masked_ncc(pooled(own, 3), pooled(band, 3), weight),
+        ]
+        return torch.stack(scores).mean(dim=0)
+
+    moving = atlas.clone().requires_grad_(True)
+    found = stackfit.losses.correlation(section, moving, weight, blurs=(1, 3), high_pass=9)
+    (found_grad,) = torch.autograd.grad(found.sum(), moving)
+    expected_input = atlas.clone().requires_grad_(True)
+    expected = direct(expected_input)
+    (expected_grad,) = torch.autograd.grad(expected.sum(), expected_input)
+    assert torch.allclose(found, expected, atol=1e-10)
+    assert torch.allclose(found_grad, expected_grad, atol=1e-10)
+    reference = stackfit.losses.CorrelationReference(section, weight, blurs=(1, 3), high_pass=9)
+    assert torch.allclose(reference.correlation(atlas), expected.detach(), atol=1e-10)

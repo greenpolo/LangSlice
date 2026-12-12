@@ -27,9 +27,35 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
+from typing import Any, cast
 
 import torch
 import torch.nn.functional as F
+
+
+def _box(image: torch.Tensor, width: int) -> torch.Tensor:
+    """*image* summed over a *width* square, zero beyond the edge."""
+    pooled = F.avg_pool2d(image, width, 1, width // 2, count_include_pad=True)
+    return pooled * float(width * width)
+
+
+class _BoxMean(torch.autograd.Function):
+    """The mean over a square, its gradient the same box sum: a sum over a
+    centred odd square with zero padding is its own adjoint, so the backward
+    pass runs the forward kernel instead of ``avg_pool2d``'s much slower
+    backward one."""
+
+    @staticmethod
+    def forward(ctx: Any, image: torch.Tensor, width: int) -> torch.Tensor:
+        count = _box(torch.ones_like(image[:1, :1]), width)
+        ctx.save_for_backward(count)
+        ctx.width = width
+        return _box(image, width) / count
+
+    @staticmethod
+    def backward(ctx: Any, *grads: torch.Tensor) -> tuple[torch.Tensor, None]:
+        (count,) = ctx.saved_tensors
+        return _box(grads[0] / count, ctx.width), None
 
 
 def blur(image: torch.Tensor, width: int) -> torch.Tensor:
@@ -37,7 +63,7 @@ def blur(image: torch.Tensor, width: int) -> torch.Tensor:
     not counted."""
     if width <= 1:
         return image
-    return F.avg_pool2d(image, width, 1, width // 2, count_include_pad=False)
+    return cast(torch.Tensor, _BoxMean.apply(image, width))
 
 
 def outline(inside: torch.Tensor, tissue: torch.Tensor, background: torch.Tensor) -> torch.Tensor:
@@ -49,14 +75,64 @@ def outline(inside: torch.Tensor, tissue: torch.Tensor, background: torch.Tensor
     return (off + over) / tissue.sum(dim=(-1, -2, -3)).clamp_min(1.0)
 
 
-def _ncc(a: torch.Tensor, b: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
-    axes = (-1, -2, -3)
-    total = weight.sum(dim=axes, keepdim=True).clamp_min(1.0)
-    da = a - (a * weight).sum(dim=axes, keepdim=True) / total
-    db = b - (b * weight).sum(dim=axes, keepdim=True) / total
-    cross = (weight * da * db).sum(dim=axes)
-    spread = (weight * da.square()).sum(dim=axes) * (weight * db.square()).sum(dim=axes)
-    return cross / spread.clamp_min(1e-8).sqrt()
+class CorrelationReference:
+    """One side of :func:`correlation` made once: the *section* image's
+    centred, high-passed and blurred bands inside *weight*, so a loss that
+    compares one section with many atlas readings (every step of a descent)
+    computes the section's side a single time. :meth:`correlation` gives
+    what :func:`correlation` gives for the same arguments."""
+
+    def __init__(
+        self,
+        section: torch.Tensor,
+        weight: torch.Tensor,
+        *,
+        blurs: Sequence[int] = (1, 5, 11),
+        high_pass: int = 0,
+    ) -> None:
+        axes = (-1, -2, -3)
+        self.weight = weight
+        self.blurs = tuple(blurs)
+        self.high_pass = high_pass
+        self.weight_sum = weight.sum(dim=axes)
+        self.total = self.weight_sum.clamp_min(1.0)
+        self.kept_weight = (
+            blur(weight, high_pass).clamp_min(0.1) if high_pass else torch.ones_like(weight)
+        )
+        band = self._band(section)
+        self.weighted: list[torch.Tensor] = []
+        self.weighted_sum: list[torch.Tensor] = []
+        self.spread: list[torch.Tensor] = []
+        for width in self.blurs:
+            image = blur(band, width)
+            mean = (image * weight).sum(dim=axes, keepdim=True) / self.total[:, None, None, None]
+            centred = weight * (image - mean)
+            self.weighted.append(centred)
+            self.weighted_sum.append(centred.sum(dim=axes))
+            self.spread.append((centred * (image - mean)).sum(dim=axes))
+
+    def _band(self, image: torch.Tensor) -> torch.Tensor:
+        if not self.high_pass:
+            return image
+        return image - blur(image * self.weight, self.high_pass) / self.kept_weight
+
+    def correlation(self, atlas: torch.Tensor) -> torch.Tensor:
+        """``(n,)``: :func:`correlation` of the section with *atlas*."""
+        axes = (-1, -2, -3)
+        band = self._band(atlas)
+        scores = []
+        for width, centred, centred_sum, spread in zip(
+            self.blurs, self.weighted, self.weighted_sum, self.spread, strict=True
+        ):
+            image = blur(band, width)
+            weighted = self.weight * image
+            first = weighted.sum(dim=axes)
+            second = (weighted * image).sum(dim=axes)
+            mean = first / self.total
+            cross = (centred * image).sum(dim=axes) - mean * centred_sum
+            own = second - 2.0 * mean * first + mean.square() * self.weight_sum
+            scores.append(cross / (spread * own).clamp_min(1e-8).sqrt())
+        return torch.stack(scores).mean(dim=0)
 
 
 def correlation(
@@ -71,14 +147,10 @@ def correlation(
     cross-correlation of *section* and *atlas* (``-1`` to ``1``; higher is
     better). With *high_pass* (a width), each image first loses its blur of
     that width, inside *weight*: the inner contrast is compared without the
-    outline's."""
-    if high_pass:
-        section = section - blur(section * weight, high_pass) / blur(weight, high_pass).clamp_min(
-            0.1
-        )
-        atlas = atlas - blur(atlas * weight, high_pass) / blur(weight, high_pass).clamp_min(0.1)
-    scores = [_ncc(blur(section, w), blur(atlas, w), weight) for w in blurs]
-    return torch.stack(scores).mean(dim=0)
+    outline's. A loss that reads one section against many atlas images makes
+    a :class:`CorrelationReference` once instead."""
+    reference = CorrelationReference(section, weight, blurs=blurs, high_pass=high_pass)
+    return reference.correlation(atlas)
 
 
 @dataclass(frozen=True)

@@ -131,13 +131,12 @@ class AtlasSampler:
         self._ids = torch.as_tensor(np.asarray(ids, dtype=np.int64), device=self.device)
         self._indices = self._put(np.asarray(indices, dtype=np.float32), mode="nearest")
         inside = (np.asarray(indices) != _background_index(ids)).astype(np.float32)
-        self._inside = self._smoothed(self._put(inside))
         self.image_names = tuple(images)
         stack = []
         for name in images:
             volume = np.asarray(read_image(name), dtype=np.float32)
             stack.append(self._put(volume / _scale(volume, inside)))
-        self._images = torch.cat(stack, dim=1) if stack else None
+        stack.append(self._smoothed(self._put(inside)))
         self.region_names = tuple(regions)
         distance_volumes = [
             self._put(self._distance(atlas, name, find_regions(name), indices, ids))
@@ -145,8 +144,11 @@ class AtlasSampler:
         ]
         self._distances = torch.cat(distance_volumes, dim=1) if distance_volumes else None
         self.class_names = () if classes is None else tuple(classes.names)
-        self._classes = None if classes is None else self._class_volumes(classes, ids, indices)
-        self.shape = tuple(int(n) for n in self._inside.shape[-3:])
+        if classes is not None:
+            stack.append(self._class_volumes(classes, ids, indices))
+        self._volumes = torch.cat(stack, dim=1)
+        self.shape = tuple(int(n) for n in self._volumes.shape[-3:])
+        self.to_grid = self._to_grid()
 
     def _class_volumes(self, classes: RegionSet, ids: Any, indices: np.ndarray) -> torch.Tensor:
         """``(1, K, D, H, W)``: each class's share of every coarsened voxel."""
@@ -211,49 +213,58 @@ class AtlasSampler:
         key = "distance_" + "_".join(str(int(i)) for i in np.flatnonzero(wanted)[:8])
         return np.asarray(cached_volume(atlas, f"{key}_{int(wanted.sum())}", build))
 
-    def _grid(self, points_um: torch.Tensor) -> torch.Tensor:
-        """*points_um* ``(..., 3)`` as ``grid_sample``'s ``(1, N, 1, 1, 3)``
-        normalized grid on this sampler's volumes."""
-        resolution = torch.as_tensor(self.resolution_um, dtype=points_um.dtype, device=self.device)
-        index = (points_um.to(self.device) / resolution - (self.factor - 1) / 2.0) / self.factor
-        size = torch.as_tensor(self.shape, dtype=points_um.dtype, device=self.device)
-        normalized = index * 2.0 / (size - 1.0) - 1.0
-        return normalized.flip(-1).reshape(1, -1, 1, 1, 3)
+    def _to_grid(self) -> torch.Tensor:
+        """``(3, 4)``: atlas micrometres ``[a0, a1, a2, 1]`` to ``grid_sample``'s
+        normalized coordinates on these volumes, last axis first."""
+        resolution = np.asarray(self.resolution_um, dtype=np.float64)
+        size = np.asarray(self.shape, dtype=np.float64)
+        span = 2.0 / (self.factor * (size - 1.0))
+        scale = span / resolution
+        shift = -span * (self.factor - 1) / 2.0 - 1.0
+        affine = np.zeros((3, 4))
+        affine[[0, 1, 2], [0, 1, 2]] = scale
+        affine[:, 3] = shift
+        return torch.as_tensor(affine[::-1].copy(), dtype=torch.float32, device=self.device)
 
-    def _read(
-        self, volume: torch.Tensor, grid: torch.Tensor, shape: torch.Size, *, mode: str = "bilinear"
-    ) -> torch.Tensor:
-        """``(C, *shape)``: *volume* at *grid*; zero outside the atlas."""
-        read = F.grid_sample(volume, grid, mode=mode, align_corners=True, padding_mode="zeros")
-        return read.reshape(volume.shape[1], *shape)
+    def _grid(self, points_um: torch.Tensor) -> torch.Tensor:
+        """*points_um* ``(..., 3)`` as normalized ``grid_sample`` coordinates
+        ``(..., 3)`` on this sampler's volumes."""
+        to_grid = self.to_grid.to(points_um.dtype)
+        return points_um.to(self.device) @ to_grid[:, :3].T + to_grid[:, 3]
 
     def __call__(self, points_um: torch.Tensor) -> AtlasSample:
         """Read the atlas at *points_um* (``(..., 3)``, atlas micrometres in
         the atlas's axis order, as ``AtlasPlanes.pixel_to_um`` gives them)."""
-        shape = points_um.shape[:-1]
-        grid = self._grid(points_um)
-        images: dict[str, torch.Tensor] = {}
-        if self._images is not None:
-            read = self._read(self._images, grid, shape)
-            images = {name: read[i] for i, name in enumerate(self.image_names)}
-        inside = self._read(self._inside, grid, shape)[0]
+        return self.at_grid(self._grid(points_um))
+
+    def at_grid(self, grid: torch.Tensor) -> AtlasSample:
+        """Read the atlas at *grid* (``(..., 3)``): points already mapped by
+        :attr:`to_grid`, so a caller that moves many points by one affine
+        each folds that map into its own and reads with no per-point step."""
+        shape = grid.shape[:-1]
+        flat = grid.reshape(1, -1, 1, 1, 3)
+        read = F.grid_sample(
+            self._volumes, flat, mode="bilinear", align_corners=True, padding_mode="zeros"
+        ).reshape(self._volumes.shape[1], *shape)
+        count = len(self.image_names)
+        images = {name: read[i] for i, name in enumerate(self.image_names)}
+        inside = read[count]
+        classes = read[count + 1 :].movedim(0, -1) if self.class_names else None
         distances: dict[str, torch.Tensor] = {}
         if self._distances is not None:
             far = F.grid_sample(
-                self._distances, grid, align_corners=True, padding_mode="border"
+                self._distances, flat, align_corners=True, padding_mode="border"
             ).reshape(len(self.region_names), *shape)
             distances = {name: far[i] for i, name in enumerate(self.region_names)}
-        classes = None
-        if self._classes is not None:
-            classes = self._read(self._classes, grid, shape).movedim(0, -1)
         return AtlasSample(images, inside, distances, classes)
 
     def labels(self, points_um: torch.Tensor) -> torch.Tensor:
         """The atlas region id at each point (nearest voxel; 0 outside)."""
         with torch.no_grad():
-            index = self._read(
-                self._indices, self._grid(points_um), points_um.shape[:-1], mode="nearest"
-            )[0]
+            grid = self._grid(points_um).reshape(1, -1, 1, 1, 3)
+            index = F.grid_sample(
+                self._indices, grid, mode="nearest", align_corners=True, padding_mode="zeros"
+            ).reshape(points_um.shape[:-1])
             return self._ids[index.round().long().clamp(0, len(self._ids) - 1)]
 
 

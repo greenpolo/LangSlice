@@ -21,8 +21,8 @@ with ``classes=``.
 from __future__ import annotations
 
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
-from typing import Any
+from dataclasses import dataclass, field, replace
+from typing import Any, TypeVar
 
 import numpy as np
 import torch
@@ -35,16 +35,29 @@ from langslice.library.sampler import AtlasSample, AtlasSampler
 from langslice.library.section import Section
 from langslice.runtime.gpu import GIB_PER_GPU_FIT, gpu_turn
 
+Made = TypeVar("Made")
+
 
 @dataclass(frozen=True)
 class PairImages:
     """The images of a batch of (section, candidate) pairs, each ``(m, 1, H, W)``:
-    what a loss of :func:`fit_at_planes` reads beside the atlas sample."""
+    what a loss of :func:`fit_at_planes` reads beside the atlas sample.
+    :meth:`once` keeps what a loss derives from them alone for the batch's
+    every step."""
 
     stain: torch.Tensor
     tissue: torch.Tensor
     background: torch.Tensor
     valid: torch.Tensor
+    kept: dict[str, Any] = field(default_factory=dict[str, Any], compare=False, repr=False)
+
+    def once(self, name: str, make: Callable[[], Made]) -> Made:
+        """``make()``, computed on the batch's first step and kept under *name*
+        for the rest: the section's side of a loss, which the descent never
+        changes."""
+        if name not in self.kept:
+            self.kept[name] = make()
+        return self.kept[name]
 
 
 Loss = Callable[[AtlasSample, PairImages], torch.Tensor]
@@ -67,8 +80,8 @@ class SearchSettings:
     grid the brain's centre at a plane is measured on. A batch takes as many
     pairs as fit in one GPU fit's share of memory
     (:data:`~langslice.runtime.gpu.GIB_PER_GPU_FIT`) at *bytes_per_pair_pixel*
-    (measured: the default loss at 120 iterations peaks near 140 bytes per
-    pixel of a pair), at most *max_pairs_per_batch*."""
+    (measured: the default loss peaks near 115 bytes per pixel of a pair),
+    at most *max_pairs_per_batch*."""
 
     iterations: int = 120
     rate_shift_px: float = 1.5
@@ -79,7 +92,7 @@ class SearchSettings:
     turns_deg: tuple[float, ...] = (0.0,)
     centre_step_px: int = 4
     template_weight: float = 0.3
-    bytes_per_pair_pixel: int = 160
+    bytes_per_pair_pixel: int = 130
     max_pairs_per_batch: int = 4096
 
 
@@ -93,10 +106,14 @@ def default_loss(sample: AtlasSample, images: PairImages) -> torch.Tensor:
     ``images=("template",)``."""
     inside = sample.inside[:, None]
     template = sample["template"][:, None]
-    weight = images.tissue * images.valid
+    reference = images.once(
+        "template_contrast",
+        lambda: losses.CorrelationReference(
+            images.stain, images.tissue * images.valid, blurs=(1, 3), high_pass=9
+        ),
+    )
     outline = losses.outline(inside, images.tissue, images.background)
-    contrast = losses.correlation(images.stain, template, weight, blurs=(1, 3), high_pass=9)
-    return outline + SEARCH.template_weight * (1.0 - contrast)
+    return outline + SEARCH.template_weight * (1.0 - reference.correlation(template))
 
 
 @dataclass
@@ -160,11 +177,21 @@ def _grid(values: Any, n: int, device: Any) -> torch.Tensor:
     return held.expand(n, held.shape[1]) if held.shape[0] == 1 else held
 
 
+@dataclass(frozen=True)
+class _Centres:
+    """``planes`` is how many planes' brain centres one pass measures."""
+
+    planes: int = 256
+
+
+CENTRES = _Centres()
+
+
 def _brain_centres(
     frame: PlaneFrame, sampler: AtlasSampler, to_um: torch.Tensor, step: int
 ) -> torch.Tensor:
-    """``(m, 2)``: the centre of the brain's cut, native pixels, at each plane,
-    measured on a grid of *step* native pixels."""
+    """``(m, 2)``: the centre of the brain's cut, native pixels, at each of
+    the ``m`` planes *to_um*, measured on a grid of *step* native pixels."""
     rows, cols = frame.shape[frame.row], frame.shape[frame.col]
     height, width = (cols, rows) if frame.transposed else (rows, cols)
     y, x = torch.meshgrid(
@@ -173,10 +200,37 @@ def _brain_centres(
         indexing="ij",
     )
     xy = torch.stack([x.reshape(-1), y.reshape(-1)], dim=-1)
-    points = xy @ to_um[:, :, :2].transpose(1, 2) + to_um[:, None, :, 2]
-    inside = sampler(points).inside
-    mass = inside.sum(dim=1, keepdim=True).clamp_min(1e-6)
-    return (inside[..., None] * xy).sum(dim=1) / mass
+    found = []
+    for start in range(0, int(to_um.shape[0]), CENTRES.planes):
+        part = to_um[start : start + CENTRES.planes]
+        points = xy @ part[:, :, :2].transpose(1, 2) + part[:, None, :, 2]
+        inside = sampler(points).inside
+        mass = inside.sum(dim=1, keepdim=True).clamp_min(1e-6)
+        found.append((inside @ xy) / mass)
+    return torch.cat(found)
+
+
+@dataclass(frozen=True)
+class _Plan:
+    """One set of candidates of a batched search: ``(n, D)`` planes and the
+    size the sections are held near there."""
+
+    position: torch.Tensor
+    pitch: torch.Tensor
+    yaw: torch.Tensor
+    scale: float
+
+
+def _plan(
+    n: int, device: Any, positions_mm: Any, pitch_deg: Any, yaw_deg: Any, scale: float
+) -> _Plan:
+    """The candidates *positions_mm*, *pitch_deg*, *yaw_deg* (as
+    :func:`fit_at_planes` takes them) for *n* sections at *scale*."""
+    position = _grid(positions_mm, n, device)
+    candidates = position.shape[1]
+    pitch = _grid(pitch_deg, n, device).expand(n, candidates)
+    yaw = _grid(yaw_deg, n, device).expand(n, candidates)
+    return _Plan(position, pitch, yaw, float(scale))
 
 
 def fit_at_planes(
@@ -199,7 +253,9 @@ def fit_at_planes(
     ----------
     positions_mm, pitch_deg, yaw_deg
         The candidates: each a number, ``(D,)`` (the same for every section) or
-        ``(n, D)`` (each section its own), broadcast together.
+        ``(n, D)`` (each section its own), broadcast together. Many cutting
+        angles are tried in one call by giving each candidate its own: tile the
+        positions and repeat the angles along ``D``.
     loss
         ``loss(sample, pair_images) -> (m,)`` for a batch of ``m`` pairs; the
         sample is read at the pairs' pixels, shaped ``(m, H, W)``.
@@ -212,13 +268,32 @@ def fit_at_planes(
         The descent and its priors (:class:`SearchSettings`): the size the
         sections are held near, how hard, and the rotations tried.
     """
+    plan = _plan(len(sections), sampler.device, positions_mm, pitch_deg, yaw_deg, settings.scale)
+    return _fit(sections, images, sampler, [plan], loss, shear, pairs_per_batch, settings)[0]
+
+
+def _fit(
+    sections: Sequence[Section],
+    images: StackImages,
+    sampler: AtlasSampler,
+    plans: Sequence[_Plan],
+    loss: Loss,
+    shear: bool,
+    pairs_per_batch: int | None,
+    settings: SearchSettings,
+) -> list[CandidateFits]:
+    """Every section at every candidate of every plan, as one queue of
+    batches: the plans' planes side by side along the candidates, each
+    plane's brain centre measured once for all the sections."""
     device = sampler.device
     n = len(sections)
     frame = PlaneFrame.of(sections[0].plane.atlas, sections[0].plane.plane)
-    position = _grid(positions_mm, n, device)
-    candidates = position.shape[1]
-    pitch = _grid(pitch_deg, n, device).expand(n, candidates)
-    yaw = _grid(yaw_deg, n, device).expand(n, candidates)
+    position = torch.cat([plan.position for plan in plans], dim=1)
+    pitch = torch.cat([plan.pitch for plan in plans], dim=1)
+    yaw = torch.cat([plan.yaw for plan in plans], dim=1)
+    widths = [int(plan.position.shape[1]) for plan in plans]
+    candidates = sum(widths)
+    scale_of = np.repeat([plan.scale for plan in plans], widths)
     linear = np.stack([section.fit_to_native for section in sections])
     held = torch.as_tensor(linear, dtype=torch.float32).to(device)
     physical = np.array(
@@ -229,126 +304,177 @@ def fit_at_planes(
     )
     held_size = np.sqrt(np.abs(np.linalg.det(linear[:, :, :2])))
     size_start = torch.as_tensor(
-        np.log(settings.scale * physical / held_size), dtype=torch.float32
+        np.log(scale_of[None, :] * (physical / held_size)[:, None]), dtype=torch.float32
     ).to(device)
+    stack = PairImages(
+        stain=images.stain.to(device),
+        tissue=images.tissue.to(device),
+        background=images.background.to(device),
+        valid=images.valid.to(device),
+    )
     fit_xy = images.fit_xy.to(device)
-    tissue = images.tissue.to(device)
-    centres = (tissue[:, 0, ..., None] * fit_xy).sum(dim=(1, 2)) / tissue.sum(dim=(1, 2, 3))[
-        :, None
-    ].clamp_min(1e-6)
-    pairs = [(i, k) for i in range(n) for k in range(candidates)]
+    centres = (stack.tissue[:, 0, ..., None] * fit_xy).sum(dim=(1, 2)) / stack.tissue.sum(
+        dim=(1, 2, 3)
+    )[:, None].clamp_min(1e-6)
+    out_loss = np.full((n, candidates), np.inf, np.float64)
+    out_linear = np.zeros((n, candidates, 2, 3), np.float64)
     if pairs_per_batch is None:
         pixels = int(images.stain.shape[-1]) * int(images.stain.shape[-2])
         budget = GIB_PER_GPU_FIT * 2**30
         pairs_per_batch = int(budget // max(1, pixels * settings.bytes_per_pair_pixel))
         pairs_per_batch = max(1, min(settings.max_pairs_per_batch, pairs_per_batch))
-    out_loss = np.full((n, candidates), np.inf, np.float64)
-    out_linear = np.zeros((n, candidates, 2, 3), np.float64)
-    with gpu_turn(device):
-        for turn_deg in settings.turns_deg:
-            for start in range(0, len(pairs), pairs_per_batch):
-                batch = pairs[start : start + pairs_per_batch]
-                rows = torch.as_tensor([i for i, _ in batch], device=device)
-                cols = torch.as_tensor([k for _, k in batch], device=device)
-                fitted, reached = _descend(
-                    _Pairs(
-                        frame=frame,
-                        sampler=sampler,
-                        images=images,
-                        held=held[rows],
-                        centre=centres[rows],
-                        rows=rows,
-                        plane=(position[rows, cols], pitch[rows, cols], yaw[rows, cols]),
-                        size_start=size_start[rows],
-                        turn_start=float(np.radians(turn_deg)),
-                    ),
-                    loss,
-                    shear,
-                    settings,
-                )
-                for (i, k), matrix, value in zip(batch, fitted, reached, strict=True):
-                    if value < out_loss[i, k]:
-                        out_linear[i, k] = matrix
-                        out_loss[i, k] = value
-    return CandidateFits(
-        sections=list(sections),
-        loss=out_loss,
-        positions_mm=position.cpu().numpy().astype(np.float64),
-        pitch_deg=pitch.cpu().numpy().astype(np.float64),
-        yaw_deg=yaw.cpu().numpy().astype(np.float64),
-        linear=out_linear,
+    turns = np.radians(np.asarray(settings.turns_deg, dtype=np.float64))
+    rows_all, cols_all, turns_all = (
+        part.reshape(-1)
+        for part in np.meshgrid(
+            np.arange(n), np.arange(candidates), np.arange(len(turns)), indexing="ij"
+        )
     )
+    with gpu_turn(device):
+        planes, plane_of = torch.unique(
+            torch.stack([position.reshape(-1), pitch.reshape(-1), yaw.reshape(-1)], dim=-1),
+            dim=0,
+            return_inverse=True,
+        )
+        with torch.no_grad():
+            brain = _brain_centres(
+                frame,
+                sampler,
+                plane_to_um(frame, planes[:, 0], planes[:, 1], planes[:, 2]),
+                settings.centre_step_px,
+            )
+        plane_of = plane_of.reshape(n, candidates)
+        for start in range(0, len(rows_all), pairs_per_batch):
+            rows_np = rows_all[start : start + pairs_per_batch]
+            cols_np = cols_all[start : start + pairs_per_batch]
+            turn_np = turns[turns_all[start : start + pairs_per_batch]]
+            rows = torch.as_tensor(rows_np, device=device)
+            cols = torch.as_tensor(cols_np, device=device)
+            fitted, reached = _descend(
+                _Pairs(
+                    frame=frame,
+                    sampler=sampler,
+                    images=PairImages(
+                        stain=stack.stain[rows],
+                        tissue=stack.tissue[rows],
+                        background=stack.background[rows],
+                        valid=stack.valid[rows],
+                    ),
+                    fit_xy=fit_xy[rows],
+                    held=held[rows],
+                    centre=centres[rows],
+                    brain=brain[plane_of[rows, cols]],
+                    plane=(position[rows, cols], pitch[rows, cols], yaw[rows, cols]),
+                    size_start=size_start[rows, cols],
+                    turn_start=torch.as_tensor(turn_np, dtype=torch.float32, device=device),
+                ),
+                loss,
+                shear,
+                settings,
+            )
+            better = reached < out_loss[rows_np, cols_np]
+            out_loss[rows_np[better], cols_np[better]] = reached[better]
+            out_linear[rows_np[better], cols_np[better]] = fitted[better]
+    positions = position.cpu().numpy().astype(np.float64)
+    pitches = pitch.cpu().numpy().astype(np.float64)
+    yaws = yaw.cpu().numpy().astype(np.float64)
+    found = []
+    edges = np.cumsum([0, *widths])
+    for low, high in zip(edges[:-1], edges[1:], strict=True):
+        found.append(
+            CandidateFits(
+                sections=list(sections),
+                loss=out_loss[:, low:high],
+                positions_mm=positions[:, low:high],
+                pitch_deg=pitches[:, low:high],
+                yaw_deg=yaws[:, low:high],
+                linear=out_linear[:, low:high],
+            )
+        )
+    return found
 
 
 @dataclass(frozen=True)
 class _Pairs:
     """One batch of (section, candidate) pairs and where their descent starts:
-    the sections' held maps, tissue centres and rows, the planes, the log
-    scale each starts at (its held size) and the rotation (radians)."""
+    the sections' images, fit-grid positions, held maps and tissue centres,
+    the brain's centre at each pair's plane (native pixels), the planes, the
+    log scale each starts at (its held size) and the rotation (radians)."""
 
     frame: PlaneFrame
     sampler: AtlasSampler
-    images: StackImages
+    images: PairImages
+    fit_xy: torch.Tensor
     held: torch.Tensor
     centre: torch.Tensor
-    rows: torch.Tensor
+    brain: torch.Tensor
     plane: tuple[torch.Tensor, torch.Tensor, torch.Tensor]
     size_start: torch.Tensor
-    turn_start: float
+    turn_start: torch.Tensor
 
 
 def _descend(
     batch: _Pairs, loss: Loss, shear: bool, settings: SearchSettings
 ) -> tuple[np.ndarray, np.ndarray]:
-    """``(m, 2, 3)`` fitted maps and ``(m,)`` losses of one batch of pairs."""
-    frame, sampler, images, held = batch.frame, batch.sampler, batch.images, batch.held
-    centre, rows, plane = batch.centre, batch.rows, batch.plane
+    """``(m, 2, 3)`` fitted maps and ``(m,)`` losses of one batch of pairs.
+
+    A pair's fit-grid pixel goes through its move, its held map, its plane and
+    the sampler's normalization: one affine per pair, composed on the
+    ``(m, 3, 2)`` matrices each step, so each pixel's grid point costs two
+    multiply-adds."""
+    sampler, held, centre = batch.sampler, batch.held, batch.centre
     device = sampler.device
-    m = int(rows.shape[0])
-    to_um = plane_to_um(frame, *plane)
-    pair = PairImages(
-        stain=images.stain.to(device)[rows],
-        tissue=images.tissue.to(device)[rows],
-        background=images.background.to(device)[rows],
-        valid=images.valid.to(device)[rows],
-    )
-    fit_xy = images.fit_xy.to(device)[rows]
-    height, width = int(fit_xy.shape[1]), int(fit_xy.shape[2])
+    m = int(held.shape[0])
+    to_um = plane_to_um(batch.frame, *batch.plane)
     matrix, offset = held[:, :, :2], held[:, :, 2]
+    to_grid = sampler.to_grid
+    plane_grid = to_grid[:, :3] @ to_um
+    fit_grid = plane_grid[:, :, :2] @ matrix
+    grid_offset = (plane_grid[:, :, :2] @ offset[..., None])[..., 0] + plane_grid[:, :, 2]
+    grid_offset = grid_offset + to_grid[:, 3]
     with torch.no_grad():
-        brain = _brain_centres(frame, sampler, to_um, settings.centre_step_px)
-        start = torch.linalg.solve(matrix, (brain - offset)[..., None])[..., 0] - centre
-    turn = torch.full((m,), batch.turn_start, device=device, requires_grad=True)
+        start = torch.linalg.solve(matrix, (batch.brain - offset)[..., None])[..., 0] - centre
+    turn = batch.turn_start.clone().requires_grad_(True)
     scale = batch.size_start.clone().requires_grad_(True)
     stretch = torch.zeros(m, device=device, requires_grad=True)
     skew = torch.zeros(m, device=device, requires_grad=shear)
     shift = start.clone().requires_grad_(True)
     shape_parts = [turn, scale, stretch] + ([skew] if shear else [])
+    on_gpu = device.type == "cuda"
     optimizer = torch.optim.Adam(
         [
             {"params": shape_parts, "lr": settings.rate_shape},
             {"params": [shift], "lr": settings.rate_shift_px},
-        ]
+        ],
+        fused=on_gpu,
+        capturable=on_gpu,
     )
-    relative = (fit_xy - centre[:, None, None, :]).reshape(m, -1, 2)
-    value = torch.zeros(m, device=device)
-    move = torch.zeros(m, 2, 2, device=device)
-    iterations = settings.iterations
-    for step in range(iterations + 1):
+    relative = batch.fit_xy - centre[:, None, None, :]
+    across, down = relative[..., :1], relative[..., 1:]
+
+    def evaluate() -> tuple[torch.Tensor, torch.Tensor]:
         move = _move(turn, scale, stretch, skew)
-        moved = relative @ move.transpose(1, 2) + (centre + shift)[:, None, :]
-        native = moved @ matrix.transpose(1, 2) + offset[:, None, :]
-        points = native @ to_um[:, :, :2].transpose(1, 2) + to_um[:, None, :, 2]
-        sample = _reshaped(sampler(points), m, height, width)
+        pixel = fit_grid @ move
+        moved = (fit_grid @ (centre + shift)[..., None])[..., 0] + grid_offset
+        grid = torch.addcmul(
+            torch.addcmul(moved[:, None, None, :], across, pixel[:, None, None, :, 0]),
+            down,
+            pixel[:, None, None, :, 1],
+        )
+        sample = sampler.at_grid(grid)
         bent = (turn - batch.turn_start).square() + stretch.square() + skew.square()
         sized = (scale - batch.size_start).square()
         keep = settings.keep_shape * bent + settings.keep_scale * sized
-        value = loss(sample, pair) + keep
-        if step == iterations:
-            break
-        optimizer.zero_grad()
-        value.sum().backward()
+        return loss(sample, batch.images) + keep, move
+
+    def step() -> None:
+        optimizer.zero_grad(set_to_none=True)
+        evaluate()[0].sum().backward()
         optimizer.step()
+
+    _run_steps(step, settings.iterations, device, loss is default_loss)
+    with torch.no_grad():
+        value, move = evaluate()
     with torch.no_grad():
         in_fit = torch.cat(
             [move, (centre + shift - (move @ centre[..., None])[..., 0])[..., None]], -1
@@ -357,6 +483,47 @@ def _descend(
         square = torch.cat([in_fit, bottom], dim=1)
         fitted = held @ square
     return fitted.cpu().numpy().astype(np.float64), value.detach().cpu().numpy()
+
+
+@dataclass(frozen=True)
+class _Graphing:
+    """A descent with :func:`default_loss` on a GPU runs its first
+    *warmup_steps* steps one kernel at a time (what a CUDA graph needs before
+    capture), then the rest as one captured graph per step: a step is some
+    hundreds of small kernels, and on a GPU that other processes share each
+    launch waits its turn, so one launch per step is most of the speed there.
+    A script's own loss runs one kernel at a time: a loss that reads a value
+    back to the host cannot be captured, and a failed capture leaves the
+    device in error."""
+
+    warmup_steps: int = 3
+
+
+GRAPHING = _Graphing()
+
+
+def _run_steps(step: Callable[[], None], count: int, device: torch.device, graphed: bool) -> None:
+    """Run *step* *count* times; *graphed* on a GPU, as a replayed CUDA graph
+    after the warmup (:class:`_Graphing`)."""
+    if device.type != "cuda" or not graphed:
+        for _ in range(count):
+            step()
+        return
+    main = torch.cuda.current_stream(device)
+    side = torch.cuda.Stream(device)
+    side.wait_stream(main)
+    with torch.cuda.stream(side):
+        warmup = min(count, GRAPHING.warmup_steps)
+        for _ in range(warmup):
+            step()
+    main.wait_stream(side)
+    if count <= warmup:
+        return
+    graph = torch.cuda.CUDAGraph()
+    with torch.cuda.graph(graph, capture_error_mode="thread_local"):
+        step()
+    for _ in range(count - warmup):
+        graph.replay()
 
 
 def _move(
@@ -369,20 +536,6 @@ def _move(
     zero = torch.zeros_like(scale)
     shape = torch.stack([torch.stack([across, skew * down], -1), torch.stack([zero, down], -1)], -2)
     return rotation @ shape
-
-
-def _reshaped(sample: AtlasSample, m: int, height: int, width: int) -> AtlasSample:
-    """*sample* read at ``(m, H*W)`` points, every channel as ``(m, H, W)``."""
-
-    def grid(value: torch.Tensor) -> torch.Tensor:
-        return value.reshape(m, height, width, *value.shape[2:])
-
-    return AtlasSample(
-        images={name: grid(value) for name, value in sample.images.items()},
-        inside=grid(sample.inside),
-        distances={name: grid(value) for name, value in sample.distances.items()},
-        classes=None if sample.classes is None else grid(sample.classes),
-    )
 
 
 def ordered_choice(
@@ -507,49 +660,128 @@ def search_depths(
     (:func:`ordered_choice`, with *spacing_mm* the expected step, one number
     or one per step), and the size whose choice costs least kept
     (:class:`DepthSearchSettings`). *sections* are in cutting order (rising
-    positions, falling with *descending*). The angles are the caller's: run it
-    at each candidate pitch and yaw and compare ``totals``. On the four thesis
+    positions, falling with *descending*). The angles are the caller's; to
+    compare several pitch and yaw pairs, :func:`search_angles` runs them all
+    in one batched search. On the four thesis
     brains of 2026-12-11 (three rats and a P21 mouse, coronal, candidates over
     the whole atlas) it put the median section 0.11 to 0.54 mm from the
     curators' depth, where one free size per section put it 0.7 to 2 mm off."""
-    scales = [float(value) for value in search.scales]
-    tried: dict[float, tuple[float, CandidateFits, np.ndarray]] = {}
+    found = search_angles(
+        sections,
+        images,
+        sampler,
+        positions_mm=positions_mm,
+        angles=[(pitch_deg, yaw_deg)],
+        spacing_mm=spacing_mm,
+        descending=descending,
+        loss=loss,
+        settings=settings,
+        search=search,
+    )
+    return found.searches[0]
 
-    def at(scale: float) -> None:
-        key = round(scale, 4)
-        if key in tried or key <= 0:
+
+@dataclass
+class AngleSearch:
+    """What :func:`search_angles` found.
+
+    Attributes
+    ----------
+    angles
+        The ``(pitch, yaw)`` pairs tried, in the order given.
+    searches
+        Each pair's :class:`DepthSearch`.
+    totals
+        Each pair's least total (its kept size's): lower is better.
+    best
+        The index of the pair with the least total.
+    """
+
+    angles: list[tuple[Any, Any]]
+    searches: list[DepthSearch]
+    totals: list[float]
+    best: int
+
+    @property
+    def kept(self) -> DepthSearch:
+        """The :class:`DepthSearch` of the best pair."""
+        return self.searches[self.best]
+
+
+def search_angles(
+    sections: Sequence[Section],
+    images: StackImages,
+    sampler: AtlasSampler,
+    *,
+    positions_mm: Any,
+    angles: Sequence[tuple[Any, Any]],
+    spacing_mm: Any = None,
+    descending: bool = False,
+    loss: Loss = default_loss,
+    settings: SearchSettings = SEARCH,
+    search: DepthSearchSettings = DEPTH_SEARCH,
+) -> AngleSearch:
+    """:func:`search_depths` at every ``(pitch, yaw)`` of *angles* (each a
+    number, or per candidate as :func:`fit_at_planes` takes them), as one
+    batched search: every angle's sizes run in one queue of batches, then
+    every angle's refinement in a second, so a sweep of angles costs one
+    call, not one per angle. The angles whose ordered choice costs least are
+    :attr:`AngleSearch.best`; each angle's result equals what
+    :func:`search_depths` returns at it."""
+    n = len(sections)
+    device = sampler.device
+    tried: list[dict[float, tuple[float, CandidateFits, np.ndarray]]] = [{} for _ in angles]
+
+    def run(wanted: list[tuple[int, float]]) -> None:
+        plans = [
+            _plan(n, device, positions_mm, angles[a][0], angles[a][1], scale) for a, scale in wanted
+        ]
+        if not plans:
             return
-        fits = fit_at_planes(
-            sections,
-            images,
-            sampler,
-            positions_mm=positions_mm,
-            pitch_deg=pitch_deg,
-            yaw_deg=yaw_deg,
-            loss=loss,
-            settings=replace(settings, scale=key, keep_scale=search.keep_scale),
-        )
-        choice = ordered_choice(
-            fits.loss,
-            fits.positions_mm,
-            spacing_mm=spacing_mm,
-            spacing_weight=search.spacing_weight,
-            descending=descending,
-        )
-        total = float(fits.loss[np.arange(len(choice)), choice].sum())
-        tried[key] = (total, fits, choice)
+        held = replace(settings, keep_scale=search.keep_scale)
+        found = _fit(sections, images, sampler, plans, loss, False, None, held)
+        for (a, scale), fits in zip(wanted, found, strict=True):
+            choice = ordered_choice(
+                fits.loss,
+                fits.positions_mm,
+                spacing_mm=spacing_mm,
+                spacing_weight=search.spacing_weight,
+                descending=descending,
+            )
+            total = float(fits.loss[np.arange(len(choice)), choice].sum())
+            tried[a][scale] = (total, fits, choice)
 
-    for scale in scales:
-        at(scale)
-    coarse = min(tried, key=lambda key: tried[key][0])
-    for scale in (coarse - search.refine_step, coarse + search.refine_step):
-        at(scale)
-    order = sorted(tried)
-    kept = min(order, key=lambda key: tried[key][0])
-    return DepthSearch(
-        scales=order,
-        totals=[tried[key][0] for key in order],
-        fits=[tried[key][1] for key in order],
-        scale=kept,
-        choice=tried[kept][2],
+    def fresh(a: int, scales: Sequence[float]) -> list[tuple[int, float]]:
+        keys = []
+        for scale in scales:
+            key = round(float(scale), 4)
+            if key > 0 and key not in tried[a] and (a, key) not in keys:
+                keys.append((a, key))
+        return keys
+
+    run([pair for a in range(len(angles)) for pair in fresh(a, search.scales)])
+    refine = []
+    for a in range(len(angles)):
+        coarse = min(tried[a], key=lambda key: tried[a][key][0])
+        refine += fresh(a, (coarse - search.refine_step, coarse + search.refine_step))
+    run(refine)
+    searches = []
+    for table in tried:
+        order = sorted(table)
+        kept = min(order, key=lambda key: table[key][0])
+        searches.append(
+            DepthSearch(
+                scales=order,
+                totals=[table[key][0] for key in order],
+                fits=[table[key][1] for key in order],
+                scale=kept,
+                choice=table[kept][2],
+            )
+        )
+    totals = [min(found.totals) for found in searches]
+    return AngleSearch(
+        angles=list(angles),
+        searches=searches,
+        totals=totals,
+        best=int(np.argmin(totals)),
     )
