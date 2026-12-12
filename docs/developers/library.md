@@ -417,8 +417,13 @@ an atlas publishes as data (Allen, Kim and SilvaLab mouse atlases;
 - masks a label map: `mask(labels, sides=None, left_hemisphere=None)`,
   `masks(...)`, and `merged()` joins the members into one region.
 
-`job.atlas.volume(kind)` is a whole atlas volume (`annotation` or an
-atlas image), read only.
+`job.atlas.volume(kind, um=None)` is a whole atlas volume (`annotation` or an
+atlas image), read only; `um` averages an image to about that voxel size
+(kept on disk for every process). `job.atlas.tree` is the region hierarchy
+(`parent`, `depth`, `acronym`, `name`, `colour` by id; `children`,
+`descendants`, `ancestors`, `leaves`, `at_depth`), `job.atlas.acronyms(ids)`
+names every id of a label image at once, and `job.atlas.brainglobe` is
+BrainGlobe's own atlas object for anything LangSlice does not wrap.
 
 ### Masks: what a fit compares
 
