@@ -169,9 +169,19 @@ digest is that row's `STALE_INPUT`, nothing written for it. `angles=(pitch_deg,
 yaw_deg)` sets the stack's cutting angles, alone or with every section's
 position (they are one plane for the whole stack).
 
-`section.overlay(proposal=None, resolution=None)` draws the overlay `look`
-draws (atlas borders on the section), as it stands or with a proposal NOT
-written; `proposal.picture()` is the same picture.
+`section.overlay(proposal=None, resolution=None, space="atlas",
+acronyms=False, regions=None, **look)` draws the overlay `look` draws (atlas
+borders on the section), as it stands or with a proposal NOT written, with
+every option `look` takes (`images`, `atlas_layers`, `atlas_opacity`,
+`warp="none"` for the linear placement alone, `zoom`, `highlight`,
+`region_only`, `layers`, `masks`, `depth`); `proposal.picture()` is the same
+picture. `space="section"` draws the section's own pixels, never resampled,
+with the borders its registration (or the proposal) puts on them (`image`,
+`images` and `depth` apply). `acronyms=True` writes each region's acronym in
+it, once in each part large enough; `regions` (a `RegionSet` or names) names
+and borders those regions only. `job.pictures.labelled(picture, regions=None,
+depth=None, borders=False, min_area_px=None)` writes the acronyms on any
+placement picture (a `look` reply's, a saved one).
 `proposal.at(position_mm=, angles=(pitch, yaw))` is the proposal at a
 candidate plane: its picture, `matrix` and `map` hold there, and a write
 ignores the candidate plane (`section.placed_at(mm)` proposes a position).
@@ -184,11 +194,12 @@ several, or None for the section's own), what `look` mode `planes` draws. None
 of them saves anything.
 Every one of these is a `Picture`, the type a reply's pictures have: one a
 section or a proposal drew is not saved yet (`number` and `path` are None).
-`job.pictures.sheet(tiles, labels=(), title="", long_edge=None)` tiles up to 16
-pictures into one, each under its label: pictures these calls drew, a reply's,
+`job.pictures.sheet(tiles, labels=(), title="", long_edge=None, columns=None)`
+tiles any number of pictures into one (`columns` fixes the columns), each
+under its label: pictures these calls drew, a reply's,
 saved pictures, PIL images, or arrays (`uint8` as they are, a mask white on
 black, other numbers stretched); `job.pictures.sheets(tiles, labels=(),
-title="", per_sheet=None)` pages any number of them into sheets, each titled
+title="", per_sheet=None, columns=None)` pages any number of them into sheets, each titled
 with its page. `job.pictures.show(pictures, caption="",
 sections=())` saves one picture or several as numbered pictures of the job
 (tool `script`) before it returns, and gives them back saved (`path` of its

@@ -92,11 +92,36 @@ def captioned(picture: Picture, text: str, sections: Sequence[object] = ()) -> P
     return drawn(image, told)
 
 
+LOOK_OPTIONS = (
+    "images",
+    "atlas_layers",
+    "atlas_opacity",
+    "warp",
+    "zoom",
+    "highlight",
+    "region_only",
+    "layers",
+    "masks",
+    "depth",
+)
+
+
 def overlay_picture(
-    reach: Reach, section: str, proposal: Proposal | None, resolution: int | None
+    reach: Reach,
+    section: str,
+    proposal: Proposal | None,
+    resolution: int | None,
+    look: dict[str, Any] | None = None,
 ) -> Picture:
     """The overlay ``look`` draws of *section*, as it stands or with
-    *proposal* applied and not written (``Section.overlay``)."""
+    *proposal* applied and not written (``Section.overlay``), with *look*'s
+    options (:data:`LOOK_OPTIONS`, as ``look`` takes them)."""
+    unknown = sorted(set(look or {}) - set(LOOK_OPTIONS))
+    if unknown:
+        raise Refused(
+            RefusalCode.BAD_ARGUMENT,
+            f"overlay takes {', '.join(LOOK_OPTIONS)}; not {', '.join(unknown)}",
+        )
     warped = proposal is not None and proposal.stored.warp is not None
     what = ""
     if proposal is not None:
@@ -108,14 +133,18 @@ def overlay_picture(
         named = [name for name, value in parts.items() if value is not None]
         what = "deformation" if warped else ", ".join(named) or "nothing"
     return pictures_of(
-        lambda: [_overlay(reach, section, proposal, resolution)],
+        lambda: [_overlay(reach, section, proposal, resolution, dict(look or {}))],
         proposal=what,
         framed=not warped,
     )[0]
 
 
 def _overlay(
-    reach: Reach, section: str, proposal: Proposal | None, resolution: int | None
+    reach: Reach,
+    section: str,
+    proposal: Proposal | None,
+    resolution: int | None,
+    look: dict[str, Any],
 ) -> Drawn:
     from langslice.core.pictures import look as looks
 
@@ -144,7 +173,14 @@ def _overlay(
             held.deformation = None
         record = held
     edge = int(resolution) if resolution else None
-    request = looks.LookRequest(mode="overlay", sections=(record.id,), long_edge=edge)
+    tuples = ("images", "atlas_layers", "zoom", "highlight", "layers", "masks")
+    given: dict[str, Any] = {
+        key: tuple(value) if key in tuples and value is not None else value
+        for key, value in look.items()
+    }
+    request = replace(
+        looks.LookRequest(mode="overlay", sections=(record.id,), long_edge=edge), **given
+    )
     looked = looks.look(reach.run.workspace, state, request, store=store)
     return Drawn(looked[0].image, looked[0].note)
 
@@ -322,18 +358,18 @@ class Pictures:
         title: str = "",
         long_edge: int | None = None,
         per_sheet: int | None = None,
+        columns: int | None = None,
     ) -> list[Picture]:
         """Any number of pictures as :meth:`sheet` pages of *per_sheet* each
-        (None: as many as a sheet holds), in order, each page's title saying
+        (None: :data:`langslice.core.pictures.sheet.MAX_TILES`), in order,
+        *columns* as :meth:`sheet` takes it, each page's title saying
         which part of how many it is: ``job.pictures.show(job.pictures.sheets(
         pictures))`` saves them all."""
         from langslice.core.pictures import sheet as sheets
 
         if not tiles:
             raise Refused(RefusalCode.BAD_ARGUMENT, "sheets needs at least one picture")
-        size = (
-            sheets.MAX_TILES if per_sheet is None else max(1, min(int(per_sheet), sheets.MAX_TILES))
-        )
+        size = sheets.MAX_TILES if per_sheet is None else max(1, int(per_sheet))
         names = [str(label) for label in labels]
         pages = range(0, len(tiles), size)
         made: list[Picture] = []
@@ -345,6 +381,7 @@ class Pictures:
                     labels=names[start : start + size],
                     title=f"{heading}, page {page} of {len(pages)}" if len(pages) > 1 else heading,
                     long_edge=long_edge,
+                    columns=columns,
                 )
             )
         return made
@@ -356,6 +393,7 @@ class Pictures:
         labels: Sequence[str] = (),
         title: str = "",
         long_edge: int | None = None,
+        columns: int | None = None,
     ) -> Picture:
         """Several pictures tiled into one, each scaled down whole under a
         header with its label: one picture to look at for a section against
@@ -363,24 +401,21 @@ class Pictures:
 
         *tiles* are pictures (``section.overlay``'s, a reply's, saved ones),
         PIL images, or arrays (``uint8`` gray or RGB as they are, a mask
-        white on black, other numbers stretched); at most
-        :data:`langslice.core.pictures.sheet.MAX_TILES`. *labels* names them
-        in order; *title* captions the sheet; *long_edge* bounds it (None:
-        the largest picture this job shows). A sheet whose tiles are all
+        white on black, other numbers stretched), as many as you like (each
+        is smaller the more there are). *labels* names them in order; *title*
+        captions the sheet; *long_edge* bounds it (None: the largest picture
+        this job shows); *columns* sets the columns (None: the sheet closest
+        to square). A sheet whose tiles are all
         saved pictures keeps their numbers, so a ``zoom`` box on it is a zoom
         on the picture under the box at its full detail; any other sheet is
         zoomed as the pixels it has. A sheet that holds a proposal's picture
         says in its caption that proposals are not written. Nothing is saved
         here: a tool returns the sheet, :meth:`show` saves it at once.
-        ``Refused`` ``BAD_ARGUMENT`` for no tiles or too many."""
+        ``Refused`` ``BAD_ARGUMENT`` for no tiles."""
         from langslice.core.pictures import sheet as sheets
 
-        if not tiles or len(tiles) > sheets.MAX_TILES:
-            raise Refused(
-                RefusalCode.BAD_ARGUMENT,
-                f"a sheet tiles 1 to {sheets.MAX_TILES} pictures; got {len(tiles)}: "
-                "job.pictures.sheets(...) pages them",
-            )
+        if not tiles:
+            raise Refused(RefusalCode.BAD_ARGUMENT, "a sheet tiles at least one picture")
         names = [str(label) for label in labels]
         made: list[sheets.Tile] = []
         sections: dict[str, None] = {}
@@ -397,7 +432,7 @@ class Pictures:
         heading = title or f"sheet of {len(made)} pictures"
         if proposed:
             heading += f"; proposals drawn as proposed, {NOT_WRITTEN}"
-        tiled = sheets.tile(made, edge, title=heading)
+        tiled = sheets.tile(made, edge, title=heading, columns=columns)
         said = f"{heading}: each picture scaled to {tiled.scale:.2f} of its size"
         if any(names):
             said += ": " + "; ".join(name for name in names if name)
@@ -411,6 +446,42 @@ class Pictures:
                 extra={"registrations": {}} if proposed else {},
             ),
         )
+
+    def labelled(
+        self,
+        picture: Any,
+        *,
+        regions: Any = None,
+        depth: int | None = None,
+        borders: bool = False,
+        min_area_px: int | None = None,
+    ) -> Picture:
+        """*picture* (a placement picture: ``section.overlay``'s, a ``look``
+        reply's, a saved one) with each atlas region's acronym written in it,
+        once per part large enough (*min_area_px*): the regions of *regions*
+        (a ``RegionSet`` or names), else the atlas's at *depth* (None: the
+        overlay's own depth), each label under it read from the picture's
+        atlas layer; *borders* draws where they meet too. ``Refused``
+        ``PRECONDITION`` for a picture that shows no atlas plane."""
+        from langslice.core.pictures.acronyms import ACRONYMS, with_acronyms, with_borders
+        from langslice.core.pictures.layers import labels_layer
+
+        held = as_picture(picture)
+        panel = None if held.shows is None else held.shows.panel
+        if panel is None:
+            raise Refused(
+                RefusalCode.PRECONDITION,
+                "the picture shows no atlas plane to name (a placement picture does)",
+            )
+        labels = labels_layer(panel)
+        image = held.image.convert("RGB")
+        if labels.shape != (image.height, image.width):
+            raise Refused(RefusalCode.PRECONDITION, "the picture's atlas layer does not fit it")
+        grouped, names = region_labels(self._run.workspace.atlas, labels, regions, depth)
+        if borders:
+            image = with_borders(image, grouped)
+        style = ACRONYMS if min_area_px is None else replace(ACRONYMS, min_area_px=min_area_px)
+        return replace(held, image=with_acronyms(image, grouped, names, style))
 
     def zoom(
         self,
@@ -544,3 +615,92 @@ class Pictures:
         return [
             picture if picture.number is not None else next(landed, picture) for picture in ready
         ]
+
+
+def region_labels(
+    atlas: Any, labels: Any, regions: Any, depth: int | None
+) -> tuple[Any, dict[int, str]]:
+    """*labels* (atlas ids) grouped into *regions* (a ``RegionSet`` or
+    names), else each id into its ancestor at *depth* (None:
+    :data:`~langslice.core.atlas.levels.OVERLAY_DEPTH`; an id no deeper is
+    its own group), and each group's acronym by its id."""
+    import numpy as np
+
+    from langslice.core.atlas.levels import OVERLAY_DEPTH
+    from langslice.core.atlas.regions import RegionSet
+
+    held = np.asarray(labels)
+    if regions is None:
+        tree = RegionSet.of(atlas, ["root"]).ontology
+        level = OVERLAY_DEPTH if depth is None else int(depth)
+        found = np.unique(held)
+        groups = np.zeros(found.shape, dtype=np.int64)
+        for place, region in enumerate(found.tolist()):
+            own = tree.depth.get(int(region))
+            above = [up for up in tree.ancestors(int(region)) if tree.depth[up] == level]
+            groups[place] = above[0] if own is not None and own > level and above else region
+        grouped = groups[np.searchsorted(found, held)]
+        return grouped, _acronyms(atlas, grouped)
+    if isinstance(regions, RegionSet):
+        chosen = regions
+    else:
+        chosen = RegionSet.of(atlas, [regions] if isinstance(regions, (str, int)) else regions)
+    grouped = np.asarray(chosen.partition_of(held))
+    return grouped, _acronyms(atlas, grouped)
+
+
+def _acronyms(atlas: Any, grouped: Any) -> dict[int, str]:
+    import numpy as np
+
+    structures = atlas.structures
+    return {
+        int(region): str(structures[int(region)]["acronym"])
+        for region in np.unique(grouped)
+        if region and int(region) in structures
+    }
+
+
+def section_overlay(
+    section: Any,
+    proposal: Proposal | None,
+    resolution: int | None,
+    *,
+    image: str | None = None,
+    images: Sequence[str] | None = None,
+    regions: Any = None,
+    depth: int | None = None,
+    acronyms: bool = True,
+) -> Picture:
+    """*section*'s own pixels, unwarped, with the atlas borders its
+    registration (or *proposal*) puts on them (``Section.overlay(space=
+    "section")``): each pixel's atlas region read through the registration,
+    grouped as :func:`region_labels` groups them, the borders where groups
+    meet and, with *acronyms*, each group's name."""
+    import numpy as np
+
+    from langslice.core.atlas.sampling import ANNOTATION
+    from langslice.core.pictures.acronyms import with_acronyms, with_borders
+    from langslice.core.pictures.captions import caption
+
+    raster = section.raster(
+        image, images=images, long_edge=None if resolution is None else int(resolution)
+    )
+    height, width = raster.array.shape[:2]
+    rows, cols = np.mgrid[0:height, 0:width].astype(np.float64)
+    native = section.map_points(
+        np.stack([cols, rows], axis=-1), src=raster, dst="native", proposal=proposal
+    )
+    plane = section.plane_of(proposal)
+    labels = np.asarray(plane.sample(ANNOTATION, xy=native, order=0)).reshape(height, width)
+    atlas = section.reach.run.workspace.atlas
+    grouped, names = region_labels(atlas, labels, regions, depth)
+    drawn_image = with_borders(Image.fromarray(raster.array), grouped)
+    if acronyms:
+        drawn_image = with_acronyms(drawn_image, grouped, names)
+    said = f"{section.id}: the section as imaged, atlas borders through its registration"
+    if proposal is not None:
+        said = f"{section.id}: the section as imaged, atlas borders through a proposal, NOT written"
+    note = PictureNote(sections=(section.id,), mode="section_space", caption=said)
+    if proposal is not None:
+        note.extra = {"registrations": {}}
+    return drawn(caption(drawn_image, said), note)

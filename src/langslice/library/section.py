@@ -1718,19 +1718,67 @@ class Section:
         return resampled, out_weights
 
     def overlay(
-        self, proposal: Proposal | None = None, *, resolution: int | None = None
+        self,
+        proposal: Proposal | None = None,
+        *,
+        resolution: int | None = None,
+        space: str = "atlas",
+        acronyms: bool = False,
+        regions: Any = None,
+        **look: Any,
     ) -> Picture:
-        """The overlay ``look`` draws of the section (the atlas borders on the
-        section, captioned), as it stands, or with *proposal* applied and not
-        written: its position or candidate plane, its transform, or its
-        deformation on the section's current placement. *resolution* is the
-        picture's long edge (None: the job's level). Nothing is saved or
-        written here: a tool returns the picture, ``job.pictures.show`` saves
-        it at once (saying in a caption band that a proposal is not written),
-        and ``job.pictures.sheet`` tiles several candidates into one first."""
-        from langslice.library.pictures import overlay_picture
+        """The section with the atlas borders on it, as it stands, or with
+        *proposal* applied and not written: its position or candidate plane,
+        its transform, or its deformation on the section's current placement.
+        *resolution* is the picture's long edge (None: the job's level).
 
-        return overlay_picture(self._at, self.id, proposal, resolution)
+        *space* ``atlas`` (the default) is the overlay ``look`` draws: the
+        section carried onto the atlas plane, with every option ``look``
+        takes in *look* (``images``, ``atlas_layers``, ``atlas_opacity``,
+        ``warp="none"`` for the linear placement alone, ``zoom``,
+        ``highlight``, ``region_only``, ``layers``, ``masks``, ``depth``).
+        *space* ``section`` draws the section's own pixels, never resampled,
+        with the borders its registration puts on them (``image`` or
+        ``images`` pick what is drawn, ``depth`` how fine the regions are).
+        *acronyms* writes each region's name in it; *regions* (a
+        ``RegionSet`` or names) names and borders those regions only.
+        Nothing is saved or written here: a tool returns the picture,
+        ``job.pictures.show`` saves it at once (saying in a caption band that
+        a proposal is not written), and ``job.pictures.sheet`` tiles several
+        candidates into one first."""
+        from langslice.library.pictures import (
+            Pictures,
+            overlay_picture,
+            section_overlay,
+        )
+
+        if space == "section":
+            known = {"image", "images", "depth"}
+            unknown = sorted(set(look) - known)
+            if unknown:
+                raise Refused(
+                    RefusalCode.BAD_ARGUMENT,
+                    f"a section-space overlay takes image, images and depth; not "
+                    f"{', '.join(unknown)}",
+                )
+            return section_overlay(
+                self,
+                proposal,
+                resolution,
+                image=look.get("image"),
+                images=look.get("images"),
+                regions=regions,
+                depth=look.get("depth"),
+                acronyms=acronyms,
+            )
+        if space != "atlas":
+            raise Refused(RefusalCode.BAD_ARGUMENT, f"space is atlas or section; got {space!r}")
+        picture = overlay_picture(self._at, self.id, proposal, resolution, look)
+        if not acronyms and regions is None:
+            return picture
+        return Pictures(self._at).labelled(
+            picture, regions=regions, depth=look.get("depth"), borders=regions is not None
+        )
 
     def _points(self, function: Callable[..., Any], values: Any, grid: str) -> Any:
         if grid not in GRIDS:
