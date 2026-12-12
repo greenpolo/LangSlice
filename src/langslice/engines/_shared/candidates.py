@@ -4,7 +4,11 @@ proposals and failed candidates it returns."""
 
 from __future__ import annotations
 
+import sys
+import time
 from collections.abc import Iterable, Sequence
+from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -118,16 +122,77 @@ def fit_each(
     fit: Any,
 ) -> Proposals:
     """``fit(section, position_mm, angles)`` for every section at every plane:
-    the proposals made, and each candidate refused with its refusal."""
+    the proposals made, and each candidate refused with its refusal.
+
+    A call of more than one candidate tells how far it is as it goes
+    (:class:`Progress`): a line on standard error as each candidate ends, and
+    the batch so far kept in a file it names first, which
+    ``Proposals.load(path, job)`` reads while the rest still run."""
+    held = sections_of(sections)
     made: list[Proposal] = []
     failed: list[Failed] = []
-    for section in sections_of(sections):
+    progress = Progress.start(held, len(held) * len(planes), fit)
+    for section in held:
         for position, angles in planes:
+            begun = time.monotonic()
             try:
                 made.append(fit(section, position, angles))
+                outcome = "done"
             except Refused as refusal:
                 failed.append(Failed(section.id, position, angles, refusal))
+                outcome = f"failed ({refusal.code})"
+            progress.step(section.id, outcome, time.monotonic() - begun, made, failed)
     return Proposals(tuple(made), tuple(failed))
+
+
+@dataclass
+class Progress:
+    """How far an engine call over several candidates is: it writes a line
+    per candidate to standard error (flushed, so a log shows it at once) and
+    keeps the proposals made so far in ``logs/partial/<engine>-<time>.pkl`` of
+    the job folder, replaced after each candidate."""
+
+    engine: str
+    total: int
+    path: Path | None
+    done: int = 0
+
+    @classmethod
+    def start(cls, sections: list[Section], total: int, fit: Any) -> Progress:
+        """The progress of a call of *fit* over *total* candidates; nothing is
+        told or kept for a single candidate."""
+        engine = str(getattr(fit, "__qualname__", "engine")).split(".")[0]
+        if total <= 1:
+            return cls(engine, total, None)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        folder = sections[0].reach.run.job.layout.logs_dir / "partial"
+        path = folder / f"{engine}-{stamp}.pkl"
+        _tell(
+            f"[{engine}] {total} candidates; the ones done so far are kept in {path}"
+            " (Proposals.load(path, job) reads them while the rest run)"
+        )
+        return cls(engine, total, path)
+
+    def step(
+        self,
+        section: str,
+        outcome: str,
+        seconds: float,
+        made: list[Proposal],
+        failed: list[Failed],
+    ) -> None:
+        """Tell that one more candidate ended and keep the batch so far."""
+        self.done += 1
+        if self.path is None:
+            return
+        Proposals(tuple(made), tuple(failed)).save(self.path)
+        _tell(f"[{self.engine}] {self.done}/{self.total} {section} {outcome} in {seconds:.1f} s")
+
+
+def _tell(line: str) -> None:
+    """Write *line* to standard error at once, so a log shows it as it happens."""
+    sys.stderr.write(line + "\n")
+    sys.stderr.flush()
 
 
 def mask_for(value: Any, section: Section) -> Any:

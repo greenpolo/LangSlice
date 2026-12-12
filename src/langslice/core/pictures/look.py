@@ -1222,11 +1222,18 @@ def look(
     if request.warp not in WARP_CHOICES:
         raise Refused(RefusalCode.BAD_ARGUMENT, f"warp must be one of {', '.join(WARP_CHOICES)}")
     long_edge = int(request.long_edge or picture_edge(ws))
-    if request.cutting_angles is not None and (request.mode != "atlas" or request.sections):
+    if request.cutting_angles is not None and request.mode not in ("atlas", "planes"):
         raise Refused(
             RefusalCode.BAD_ARGUMENT,
-            "cutting_angles draws atlas mode at positions_mm; a section's picture "
+            "cutting_angles draws atlas or planes mode at positions_mm; a section's picture "
             "is at its own plane. Nothing was drawn.",
+        )
+    if request.mode == "atlas" and request.cutting_angles is not None and request.sections:
+        raise Refused(
+            RefusalCode.BAD_ARGUMENT,
+            "cutting_angles draws atlas mode at positions_mm, not a section's own plane; "
+            "planes mode draws a section beside the atlas at positions and angles. "
+            "Nothing was drawn.",
         )
     plane = (
         request.cutting_angles
@@ -1237,6 +1244,8 @@ def look(
     )
     if request.mode == "positioning":
         return _positioning(ws, state, request, long_edge, plane, zoom_edge)
+    if request.mode == "planes":
+        return [_planes_picture(ws, state, request, long_edge)]
     if request.mode == "atlas":
         if request.sections:
             records = _records(state, request.sections)
@@ -1275,6 +1284,80 @@ def look(
     return [
         _overlay_picture(ws, state, record, request, long_edge, base, store) for record in records
     ]
+
+
+@dataclass(frozen=True)
+class PlanesSheet:
+    """The ``planes`` picture: one section beside the atlas at up to
+    *max_planes* candidate positions, every tile at one scale (the atlas's
+    micrometres per pixel, the section at its registered size)."""
+
+    max_planes: int = 15
+
+
+PLANES = PlanesSheet()
+
+
+def section_size(record: Section) -> float:
+    """The section's registered size over its physical size: the geometric
+    mean of its transform's two scales, 1 without a transform that says."""
+    held = record.transform.physical if record.transform is not None else None
+    across = None if held is None else held.scale_x
+    down = None if held is None else held.scale_y
+    if across is None or down is None or across <= 0 or down <= 0:
+        return 1.0
+    return float(np.sqrt(float(across) * float(down)))
+
+
+def _planes_picture(
+    ws: Workspace, state: Stack, request: LookRequest, long_edge: int
+) -> LookPicture:
+    from langslice.core.pictures import sheet as sheets
+
+    records = _records(state, request.sections)
+    if len(records) != 1:
+        raise Refused(RefusalCode.BAD_ARGUMENT, "planes mode draws one section; name one.")
+    if not request.positions_mm or len(request.positions_mm) > PLANES.max_planes:
+        raise Refused(
+            RefusalCode.BAD_ARGUMENT,
+            f"planes mode needs 1 to {PLANES.max_planes} positions_mm; nothing was drawn.",
+        )
+    record = records[0]
+    angles = request.cutting_angles if request.cutting_angles is not None else record.angles
+    shown = _section_picture(
+        ws, state, record, replace(request, mode="section", cutting_angles=None), long_edge, None
+    )
+    atlas_request = replace(request, mode="atlas", sections=(), registrations=())
+    planes = [
+        _atlas_picture(ws, state, float(mm), atlas_request, long_edge, None, None, angles)
+        for mm in request.positions_mm
+    ]
+    um = min(picture.um_per_px for picture in planes)
+    size = section_size(record)
+
+    def scaled(image: Image.Image, image_um: float) -> Image.Image:
+        factor = image_um / um
+        wanted = (max(1, round(image.width * factor)), max(1, round(image.height * factor)))
+        return image if wanted == image.size else image.resize(wanted, Image.Resampling.LANCZOS)
+
+    tiles = [sheets.Tile(scaled(shown.image, shown.um_per_px * size), None, record.id)]
+    tiles += [
+        sheets.Tile(scaled(picture.image, picture.um_per_px), None, f"atlas {float(mm):.2f} mm")
+        for picture, mm in zip(planes, request.positions_mm, strict=True)
+    ]
+    title = (
+        f"{record.id} beside the atlas{angles_label(angles)}, one scale"
+        f" (section at {size:.2f} of its physical size)"
+    )
+    tiled = sheets.tile(tiles, long_edge, title=title)
+    return LookPicture(
+        image=tiled.image,
+        caption=title + ": " + ", ".join(f"{float(mm):.2f} mm" for mm in request.positions_mm),
+        recipe={},
+        sections=(record.id,),
+        mode="planes",
+        um_per_px=um / tiled.scale,
+    )
 
 
 def redraw(

@@ -144,6 +144,26 @@ class Proposals(Sequence["Proposal"]):
             tuple(failure for failure in self.failed if failure.section == name),
         )
 
+    def select(self, include: Sequence[object] = (), exclude: Sequence[object] = ()) -> Proposals:
+        """The proposals (and failures) of the sections in *include* (all when
+        empty) and not in *exclude*: each a filename, a filename without its
+        extension, or a ``Section``, so ``job.write(props.select(exclude=
+        ["s065"]))`` writes every section but that one."""
+
+        def names(given: Sequence[object]) -> set[str]:
+            return {str(getattr(item, "id", item)) for item in given}
+
+        kept, dropped = names(include), names(exclude)
+
+        def wanted(section: str) -> bool:
+            keys = {section, section.rsplit(".", 1)[0]}
+            return (not kept or bool(keys & kept)) and not keys & dropped
+
+        return Proposals(
+            tuple(proposal for proposal in self.items if wanted(proposal.id)),
+            tuple(failure for failure in self.failed if wanted(failure.section)),
+        )
+
     @property
     def by_section(self) -> dict[str, Proposals]:
         """The batch split by section, in the order the sections first appear."""

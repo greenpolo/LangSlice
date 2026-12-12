@@ -5,4 +5,4 @@ here alone so the doors can list the modes without
 loading the renderers.
 """
 
-LOOK_MODES: tuple[str, ...] = ("section", "atlas", "overlay", "positioning")
+LOOK_MODES: tuple[str, ...] = ("section", "atlas", "overlay", "positioning", "planes")

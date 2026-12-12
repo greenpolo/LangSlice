@@ -566,7 +566,11 @@ def pieces_deformation(
     its 2x3 map from fit-grid pixels to native atlas pixels (the form
     ``section.transform_from`` takes). The ground between pieces blends the
     maps by distance (:data:`PIECE_BLEND`), so the result is one smooth map a
-    torn or displaced piece needs and a diffeomorphic warp cannot make."""
+    torn or displaced piece needs and a diffeomorphic warp cannot make. A
+    deformation is drawn where the section's linear transform puts the
+    section on the atlas, so a piece carried past that footprint is cut off
+    at its edge: write a linear transform that covers where every piece goes
+    first (the pieces' mean map, or one a little larger)."""
     from scipy import ndimage
 
     if not moves:

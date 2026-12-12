@@ -191,9 +191,9 @@ Draws pictures of sections and the atlas. Writes nothing.
 
 | Argument | Default | What it does |
 |---|---|---|
-| `mode` | (required) | `section`: each section alone, as oriented. `atlas`: the atlas plane at each of `positions_mm`, or at each named section's own position and cutting angles. `overlay`: each section under its current registration with atlas borders on it. `positioning`: sections and atlas planes along the slicing axis, as ABBA lays them out, sections joined by a line to their position; at most 6 sections per picture. |
+| `mode` | (required) | `section`: each section alone, as oriented. `atlas`: the atlas plane at each of `positions_mm`, or at each named section's own position and cutting angles. `overlay`: each section under its current registration with atlas borders on it. `positioning`: sections and atlas planes along the slicing axis, as ABBA lays them out, sections joined by a line to their position; at most 6 sections per picture. `planes`: one named section beside the atlas plane at each of `positions_mm` (at most 15), every tile at one scale with the section at its registered size, to choose a section's depth and angles by eye. |
 | `sections` | every section | Filenames. |
-| `positions_mm` | none | Atlas positions to draw (`atlas`, `positioning`). |
+| `positions_mm` | none | Atlas positions to draw (`atlas`, `positioning`, `planes`). |
 | `images` | `preprocessed` | One [section image](#make_image) alone in gray, or up to 6 raw channels together, each in its own colour. |
 | `atlas_layers` | per mode | Atlas images (`template` and any other reference image the atlas ships) and `borders`. Default: borders in `overlay`, template in `atlas` and `positioning`. |
 | `atlas_opacity` | 0.5 | How strongly an atlas image shows under the section in `overlay`. |
@@ -204,7 +204,7 @@ Draws pictures of sections and the atlas. Writes nothing.
 | `registrations` | none | `{filename: number}`: draw a section under an earlier registration of its own (`job.section(name).history`), writing nothing. |
 | `resolution` | 0 (job's size) | Long edge in pixels. Offered only when the job's [`image_resolution`](settings.md#pictures) is `auto`. |
 | `sheet` | false | Tile the pictures into sheets of up to 16. Library only. |
-| `cutting_angles` | the stack's | `{"pitch_deg": number, "yaw_deg": number}`: draw `atlas` mode at `positions_mm` at these angles instead of the stack's, writing nothing; either left out keeps the stack's. Refused with sections or in another mode. |
+| `cutting_angles` | the stack's | `{"pitch_deg": number, "yaw_deg": number}`: draw `atlas` mode at `positions_mm`, or `planes` mode, at these angles instead of the stack's (the section's own in `planes`), writing nothing; either left out keeps the stack's. Refused for `atlas` with sections, and in the other modes. |
 
 Atlas borders are drawn as cased lines: a black core with a white edge on
 light tissue, a white core with a black edge on dark tissue; the caption

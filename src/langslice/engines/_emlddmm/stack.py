@@ -374,6 +374,22 @@ def _slots(depths: Array, slot_um: float, cos: float) -> tuple[np.ndarray, float
     return np.rint(depths / spacing).astype(np.intp), spacing
 
 
+def _separating(depths: Array, cos: float) -> str:
+    """Words naming the slot sizes that keep every section in a slot of its own."""
+    held = np.sort(np.asarray(depths, dtype=np.float64))
+    for slot in np.arange(MEMORY.search_step_um, MEMORY.search_max_um, MEMORY.search_step_um):
+        snapped = _slots(held, float(slot), cos)[0]
+        if len(set(snapped.tolist())) == len(held):
+            continue
+        finest = float(slot) - MEMORY.search_step_um
+        return (
+            f"a slot_um of {finest:g} or less keeps every section in its own slot"
+            if finest > 0
+            else "two sections lie at almost one depth: move or leave one of them out"
+        )
+    return "use a finer slot_um"
+
+
 def _memory_gb(n_slots: int, ny: int, nx: int, dtype: str) -> float:
     """Estimate the memory of a stack of ``n_slots`` slots of ``ny`` x ``nx`` pixels."""
     megavoxels = n_slots * ny * nx / 1e6
@@ -497,7 +513,7 @@ def _check_fits(
             raise Refused(
                 RefusalCode.BAD_ARGUMENT,
                 f"{taken[k]} and {section.id} share a {slot_um:g} um "
-                "slot; use a finer slot_um (or leave one of them out)",
+                f"slot; {_separating(depths, cos)} (or leave one of them out)",
             )
         taken[k] = section.id
     limit = options.memory_limit_gb

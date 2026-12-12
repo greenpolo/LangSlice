@@ -2,14 +2,15 @@
 
 ``python -m langslice.cli.job.script_run FOLDER RUN_ID PYTHON
 SCRIPT [ARGS ...]`` marks the run as running (its pid), runs the script with
-the job's python, its output going to the run's log (this process's stdout),
-and records its exit code as the run's answer (``result.exit``), which
-``wait`` returns; ``wait`` itself exits 0, its own codes meaning what they
-mean for every command.
+the job's python, unbuffered, its output going to the run's log (this
+process's stdout) line by line as it prints, and records its exit code as
+the run's answer (``result.exit``), which ``wait`` returns; ``wait`` itself
+exits 0, its own codes meaning what they mean for every command.
 """
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -26,7 +27,11 @@ def main(argv: list[str]) -> int:
     background.begin(layout, run_id)
     sys.stdout.flush()
     try:
-        code = subprocess.call([interpreter, *script], stdin=subprocess.DEVNULL)
+        code = subprocess.call(
+            [interpreter, *script],
+            stdin=subprocess.DEVNULL,
+            env={**os.environ, "PYTHONUNBUFFERED": "1"},
+        )
     except KeyboardInterrupt:
         code = 130
     answer = Envelope(result={"exit": code, "script": script})

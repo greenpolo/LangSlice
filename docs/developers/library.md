@@ -176,7 +176,12 @@ written; `proposal.picture()` is the same picture.
 candidate plane: its picture, `matrix` and `map` hold there, and a write
 ignores the candidate plane (`section.placed_at(mm)` proposes a position).
 `c.pictures.positioning_picture(ids, proposals=[...], angles=None)` draws the
-positioning picture the same way. None of them saves anything.
+positioning picture the same way. `job.pictures.planes(section,
+positions_mm=[...], angles=None)` draws the section beside the atlas plane at
+each position (at most 15), every tile at one scale with the section at its
+registered size: one picture per `(pitch, yaw)` pair in `angles` (one pair,
+several, or None for the section's own), what `look` mode `planes` draws. None
+of them saves anything.
 Every one of these is a `Picture`, the type a reply's pictures have: one a
 section or a proposal drew is not saved yet (`number` and `path` are None).
 `job.pictures.sheet(tiles, labels=(), title="", long_edge=None)` tiles up to 16
@@ -210,6 +215,12 @@ print(job.pictures.show(sheet)[0].path)
 
 The written result is `job.look(...)`.
 
+`section.initial_transform(regions=None, size=None, turn=True)` proposes a
+first in-plane transform from the tissue's shape: its centre on the centre of
+`regions` on the section's plane (region names or a `RegionSet`; None, the
+whole brain), its size matched by area or held at `size` times the physical
+size (`search_depths`' `scale`), turned so the long axes agree; a start for
+Elastix or FireANTs' affine, or for a piece placed on its own regions.
 `section.adjusted(shift_mm=(x, y), rotate_deg=0, scale=1 | (sx, sy), shear=0,
 start="current")` moves the section's in-plane transform by knobs in plain units (millimetres of tissue, degrees
 counter-clockwise on screen, scale factors, the slant `decompose_affine`
@@ -453,13 +464,19 @@ every section is fitted at every plane, each proposal holding there. `mask`
 and `atlas_mask` are a `SectionMask` / `AtlasMask`, or a dict of them by
 section id. `Proposals` iterates in the order the fits were made; `failed`
 holds each candidate that gave none with its refusal, so one bad section never
-loses the rest; `for_section(name)`, `by_section`, `best_per_section(score)`
+loses the rest; `select(include=(), exclude=())` (filenames, with or without
+the extension, or sections), `for_section(name)`, `by_section`,
+`best_per_section(score)`
 (a score ranks candidates to look at; the pictures decide) and `pictures()`
 read it, and `job.write(proposals)` writes a batch. `proposals.save(path)`
 keeps a batch for a later script (a gzip-compressed pickle; a deformation
 proposal carries its fields and full map) and `Proposals.load(path, job)` reads it
 back bound to the job, each proposal with the digest it was computed from, so
-a write still refuses one whose section changed since (`STALE_INPUT`).
+a write still refuses one whose section changed since (`STALE_INPUT`);
+`langslice.Proposals` is the class. An engine call over more than one
+candidate writes a line to standard error as each ends (flushed) and keeps the
+batch so far in `logs/partial/<engine>-<time>.pkl`, a path it names first, so
+`Proposals.load(path, job)` reads the finished sections while the rest run.
 `langslice.plugin_api.map_folds(xy, mask=None)` measures a pixel map of your
 own (`fold_fraction`, where it turns over, as a deformation's record counts
 it; `min_area_ratio`, `max_area_ratio`). The engine calls and a section's
@@ -589,14 +606,29 @@ job.write(model.proposals(), angles=model.angles)
   the regions they should lie in, from `sampler(points).distance`) and `folds`
   (where a map folds or tears against the one it bends). Each gives one value
   per section.
+- `search_depths(sections, images, sampler, positions_mm=, pitch_deg=,
+  yaw_deg=, spacing_mm=)` finds where each section of a stack lies: every
+  section is fitted at every candidate position at a few stack sizes (the
+  tissue's size over its physical size, held hard), one candidate per section
+  is kept in cutting order, and the size whose choice costs least is the
+  stack's. It returns `DepthSearch` (`scale`, `positions_mm`, `totals` per
+  size, `fits`, `proposals()`). `spacing_mm` is one number or one per step
+  (a gap between section numbers is a wider step). Run it at each candidate
+  pitch and yaw and compare `min(totals)`. `DepthSearchSettings` holds the
+  sizes tried and the weights.
 - `fit_at_planes(sections, images, sampler, positions_mm=, pitch_deg=,
-  yaw_deg=, loss=, shear=False)` fits every section's in-plane map at every
-  candidate plane (a number, `(D,)` or `(n, D)` each) as one batched descent,
-  starting from the tissue's centre on the brain's centre at each plane; it
-  returns `CandidateFits` (`loss` `(n, D)`, `linear`, `best()`,
-  `proposals(choice)`). `ordered_choice(fits.loss, fits.positions_mm,
-  spacing_mm=)` picks one candidate per section with the positions in cutting
-  order, near a spacing when given.
+  yaw_deg=, loss=, shear=False, settings=)` fits every section's in-plane map
+  at every candidate plane (a number, `(D,)` or `(n, D)` each) as one batched
+  descent, starting from the tissue's centre on the brain's centre at each
+  plane; it returns `CandidateFits` (`loss` `(n, D)`, `linear`, `best()`,
+  `proposals(choice)`, two per section: position, then transform).
+  `SearchSettings` holds every part of the descent a script may change: the
+  size the sections are held near (`scale`, relative to their physical size)
+  and how hard (`keep_scale`), the rotations each pair starts from
+  (`turns_deg`), the steps and rates. A free size per section lets a section
+  shrink onto a smaller plane; `search_depths` is the way to find depths.
+  `ordered_choice(fits.loss, fits.positions_mm, spacing_mm=)` picks one
+  candidate per section with the positions in cutting order.
 - `job.atlas.extents(regions, pitch_deg=, yaw_deg=)` gives where each region
   begins and ends along the slicing axis at those angles (`"HF:left"` counts
   one side); `section.coverage(regions)` how much of each region's footprint

@@ -54,14 +54,14 @@ is frozen is in the answer's `.failed`. `kernel_um` is emlddmm's `a`; `iteration
 the 200 um scale's steps (the 100 and 50 um scales take half and a quarter, the published
 [100, 50, 25]); `sorting` sets the five starting points. It needs nothing beyond LangSlice's own
 dependencies. `Options` (its defaults): `device` `auto` (the GPU when torch sees one, else the
-CPU), `dtype` `float64`, `section_um` 58.88 (the example's pixel), `section_weight` `gap`,
+CPU), `dtype` `float32` (a GeForce GPU runs `float64` many times slower), `section_um` 58.88 (the example's pixel), `section_weight` `gap`,
 `memory_limit_gb` 24. A fit runs on torch's own thread count; on the GPU it takes a slot of the
 machine's GPU queue (`LANGSLICE_GPU_SLOTS` fits at once, else the GPU's memory over 2 GB).
 
 `slot_um` has no default: the section thickness, or about half the interval between
 neighbours, once the order and rough positions are right. The call is refused `BAD_ARGUMENT`
 when slots x rows x columns (the grid is the union of the slides' footprints, so slide size
-counts) x 0.4 GB per million voxels (float64) is over `memory_limit_gb`, naming the slot spacing
+counts) x 0.4 GB per million voxels (half that in float32) is over `memory_limit_gb`, naming the slot spacing
 that would fit; two sections in one slot is `BAD_ARGUMENT`. Sections whose planes differ by under
 1 degree (an imported placement's rounding) count as one stack. The borrowed Nissl
 `ccfv3augmented_nissl` is built as LangSlice builds it (the augmented template on the atlas

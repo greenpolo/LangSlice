@@ -7,6 +7,13 @@ those angles is the least and greatest position over its voxels: the first
 and last plane, in the stack's positions, that cuts it. A region entry with a
 side (``"HF:left"``) counts only that hemisphere's voxels, so the two sides'
 extents differ by what the yaw (or a tilt across the midline) does to them.
+
+An atlas's labels hold stray voxels far from their region (a few cortex
+voxels at the back of the hindbrain), so the extent is read from the planes
+the region really fills: the voxels are counted per plane (one voxel deep),
+and a plane counts when it holds at least :data:`EXTENT.share` of the
+region's fullest plane; the extent runs from the first such plane to the
+last.
 """
 
 from __future__ import annotations
@@ -20,6 +27,17 @@ from langslice.core.atlas.planes import AtlasPlanes, plane_axes
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.atlas.sampling import compact_annotation
 from langslice.core.space import Plane, atlas_space_context
+
+
+@dataclass(frozen=True)
+class ExtentSettings:
+    """How a region's extent leaves out stray voxels: a plane one voxel deep
+    counts when it holds at least *share* of the fullest plane's voxels."""
+
+    share: float = 0.01
+
+
+EXTENT = ExtentSettings()
 
 
 @dataclass(frozen=True)
@@ -68,9 +86,17 @@ def region_extents(
         off_zero = at_zero.onto_plane(points)[1]
         off_far = at_far.onto_plane(points)[1]
         positions = far_mm * off_zero / (off_zero - off_far)
-        found.append(
-            RegionExtent(
-                region.entry, float(positions.min()), float(positions.max()), coords.shape[1]
-            )
-        )
+        first, last = _filled(positions, float(resolution[normal]) / 1000.0)
+        found.append(RegionExtent(region.entry, first, last, coords.shape[1]))
     return found
+
+
+def _filled(positions: np.ndarray, step_mm: float) -> tuple[float, float]:
+    """The first and last position of the planes (*step_mm* deep) that hold
+    at least :data:`EXTENT` ``.share`` of the fullest plane's voxels."""
+    low = float(positions.min())
+    bins = np.floor((positions - low) / step_mm).astype(np.int64)
+    counts = np.bincount(bins)
+    kept = np.nonzero(counts >= EXTENT.share * counts.max())[0]
+    inside = (bins >= kept[0]) & (bins <= kept[-1])
+    return float(positions[inside].min()), float(positions[inside].max())

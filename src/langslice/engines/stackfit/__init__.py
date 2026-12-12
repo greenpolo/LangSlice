@@ -20,11 +20,17 @@ from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
 from langslice.engines.stackfit.images import StackImages
 from langslice.engines.stackfit.model import StackPlacement
 from langslice.engines.stackfit.search import (
+    DEPTH_SEARCH,
+    SEARCH,
     CandidateFits,
+    DepthSearch,
+    DepthSearchSettings,
     PairImages,
+    SearchSettings,
     default_loss,
     fit_at_planes,
     ordered_choice,
+    search_depths,
 )
 from langslice.engines.stackfit.warp import WarpField, warp_proposals
 from langslice.library.sampler import AtlasSample, AtlasSampler
@@ -33,6 +39,11 @@ __all__ = [
     "AtlasSample",
     "AtlasSampler",
     "CandidateFits",
+    "DEPTH_SEARCH",
+    "DepthSearch",
+    "DepthSearchSettings",
+    "SEARCH",
+    "SearchSettings",
     "PairImages",
     "PlaneFrame",
     "StackImages",
@@ -41,6 +52,7 @@ __all__ = [
     "default_loss",
     "fit_at_planes",
     "ordered_choice",
+    "search_depths",
     "losses",
     "plane_to_um",
     "warp_proposals",

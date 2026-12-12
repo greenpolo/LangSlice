@@ -45,7 +45,10 @@ SCRIPT_WAIT = (
     '`"{python}" -m langslice job "{folder}" python --background SCRIPT [ARGS ...]` '
     'and `"{python}" -m langslice job "{folder}" wait` blocks until it ends (or '
     "nine minutes pass), answering its exit code and last lines. Either way, "
-    "do not poll its log or sleep in a loop."
+    "do not poll its log or sleep in a loop. An engine call over several "
+    "sections prints a line as each section ends and keeps the sections done "
+    "so far in a file it names first: `Proposals.load(path, job)` reads them, "
+    "so you can look at the first sections while the rest run."
 )
 SCRIPT_LIBRARY = (
     '- In a script, `langslice.open_job(r"{folder}")` opens this job: every '
@@ -100,10 +103,11 @@ SCRIPT_ENGINES = (
     "first in-plane transform for whole coronal mouse sections, read from "
     "each section alone, on the CPU. `langslice.engines.stackfit` holds "
     "pieces for fitting the whole stack at once in torch, among them "
-    "`fit_at_planes` (every section's in-plane fit at many candidate depths "
-    "and angles at once, on the GPU), `ordered_choice` (one candidate per "
-    "section in cutting order) and the loss `unexplained` (how much of a "
-    "stain the atlas regions leave unexplained). Each one's `help` "
+    "`search_depths` (each section's depth along the slicing axis, from a "
+    "placeholder start, at the angles given: about two minutes for 50 "
+    "sections), `fit_at_planes` (every section's in-plane fit at many "
+    "candidate planes at once, on the GPU) and the loss `unexplained` (how "
+    "much of a stain the atlas regions leave unexplained). Each one's `help` "
     "gives its arguments, among them the masks for missing tissue that some take."
 )
 SCRIPT_MACHINE = (

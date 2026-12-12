@@ -22,7 +22,7 @@ from langslice.tools.descriptions.description import (
     ToolDescription,
 )
 
-LookMode = Literal["section", "atlas", "overlay", "positioning"]
+LookMode = Literal["section", "atlas", "overlay", "positioning", "planes"]
 Warp = Literal["applied", "none"]
 
 
@@ -82,7 +82,8 @@ LOOK = ToolDescription(
             REQUIRED,
             '"section" (oriented whole image), "atlas" (at positions_mm, or named sections\' '
             'planes), "overlay" (registered section + atlas_layers), "positioning" (atlas above '
-            "mm ruler, sections below).",
+            'mm ruler, sections below), "planes" (one section beside the atlas at each of '
+            "positions_mm, all at one scale, to choose its depth and angles).",
         ),
         "sections": Argument(
             list[str],
@@ -92,7 +93,7 @@ LOOK = ToolDescription(
         "positions_mm": Argument(
             list[float],
             [],
-            'Atlas mm along slicing axis ("atlas"/"positioning").',
+            'Atlas mm along slicing axis ("atlas"/"positioning"/"planes", <=15 for planes).',
         ),
         "images": Argument(
             list[str],
@@ -145,7 +146,8 @@ LOOK = ToolDescription(
         "cutting_angles": Argument(
             CuttingAngles,
             {},
-            'Preview tilt for "atlas" with positions_mm only (omitted key keeps stack\'s).',
+            'Preview tilt for "atlas" with positions_mm, or "planes" (omitted key keeps '
+            "stack's or the section's).",
         ),
     },
     returns="${pictures}",

@@ -749,7 +749,10 @@ def runs(folder: str, verb: str, rest: list[str]) -> Envelope:
     if run_id is None:
         return Envelope.failure(
             RefusalCode.NOT_FOUND,
-            "This job has no background runs. Start one with a long verb and --background.",
+            "This job has no background runs: wait waits for a run started with --background "
+            f"(langslice job {job_folder} python --background SCRIPT, or a long verb). A "
+            "script started another way is not one; an engine call in it names the file "
+            "that keeps its results so far.",
         )
     if verb == "runs":
         record = background.read(layout, run_id)
