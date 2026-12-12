@@ -58,7 +58,7 @@ JOB_COMMANDS: dict[str, str] = {
     "runs [ID]": "The background runs (newest first), or one run: running, finished "
     "(with its answer) or lost.",
     "wait [ID]": "Wait for a background run (the latest without ID): its answer, or "
-    "after 30 s its state `running` (wait again); --timeout SECONDS.",
+    "after 540 s its state `running` (wait again); --timeout SECONDS.",
     "schema [VERB ...]": "This job's verbs as `langslice job FOLDER schema` gives them, its tool "
     "plugins' included: several at once, every verb without one.",
     "env [install PACKAGE ...|remove]": "The job's own Python environment (made when "
