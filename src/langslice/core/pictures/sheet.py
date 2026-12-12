@@ -70,14 +70,19 @@ def grid(count: int, aspect: float) -> tuple[int, int]:
     return best[1], best[2]
 
 
-def tile(tiles: Sequence[Tile], long_edge: int, *, title: str) -> Sheet:
+def tile(tiles: Sequence[Tile], long_edge: int, *, title: str, columns: int | None = None) -> Sheet:
     """*tiles* in one picture whose long edge is at most *long_edge* (the
-    caption band below it included in the width only), captioned *title*."""
+    caption band below it included in the width only), captioned *title*,
+    in *columns* columns (None: the sheet closest to square)."""
     if not tiles:
         raise ValueError("a sheet tiles at least one picture")
     cell_w = max(picture.image.width for picture in tiles)
     cell_h = max(picture.image.height for picture in tiles)
-    columns, rows = grid(len(tiles), cell_w / max(cell_h + HEADER_PX, 1))
+    if columns is None:
+        columns, rows = grid(len(tiles), cell_w / max(cell_h + HEADER_PX, 1))
+    else:
+        columns = max(1, min(int(columns), len(tiles)))
+        rows = math.ceil(len(tiles) / columns)
     scale = min(
         1.0,
         (long_edge - (columns + 1) * GAP_PX) / max(columns * cell_w, 1),
