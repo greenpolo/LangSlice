@@ -472,7 +472,7 @@ def _descend(
         evaluate()[0].sum().backward()
         optimizer.step()
 
-    _run_steps(step, settings.iterations, device)
+    _run_steps(step, settings.iterations, device, loss is default_loss)
     with torch.no_grad():
         value, move = evaluate()
     with torch.no_grad():
@@ -487,11 +487,14 @@ def _descend(
 
 @dataclass(frozen=True)
 class _Graphing:
-    """A descent on a GPU runs its first *warmup_steps* steps one kernel at a
-    time (what a CUDA graph needs before capture), then the rest as one
-    captured graph per step: a step is some hundreds of small kernels, and on
-    a GPU that other processes share each launch waits its turn, so one
-    launch per step is most of the speed there."""
+    """A descent with :func:`default_loss` on a GPU runs its first
+    *warmup_steps* steps one kernel at a time (what a CUDA graph needs before
+    capture), then the rest as one captured graph per step: a step is some
+    hundreds of small kernels, and on a GPU that other processes share each
+    launch waits its turn, so one launch per step is most of the speed there.
+    A script's own loss runs one kernel at a time: a loss that reads a value
+    back to the host cannot be captured, and a failed capture leaves the
+    device in error."""
 
     warmup_steps: int = 3
 
@@ -499,11 +502,10 @@ class _Graphing:
 GRAPHING = _Graphing()
 
 
-def _run_steps(step: Callable[[], None], count: int, device: torch.device) -> None:
-    """Run *step* *count* times, on a GPU as a replayed CUDA graph after the
-    warmup (:class:`_Graphing`); a loss that cannot be captured (one that
-    reads a value back to the host, say) runs one kernel at a time."""
-    if device.type != "cuda":
+def _run_steps(step: Callable[[], None], count: int, device: torch.device, graphed: bool) -> None:
+    """Run *step* *count* times; *graphed* on a GPU, as a replayed CUDA graph
+    after the warmup (:class:`_Graphing`)."""
+    if device.type != "cuda" or not graphed:
         for _ in range(count):
             step()
         return
@@ -515,18 +517,12 @@ def _run_steps(step: Callable[[], None], count: int, device: torch.device) -> No
         for _ in range(warmup):
             step()
     main.wait_stream(side)
-    remaining = count - warmup
-    if remaining <= 0:
+    if count <= warmup:
         return
     graph = torch.cuda.CUDAGraph()
-    try:
-        with torch.cuda.graph(graph, capture_error_mode="thread_local"):
-            step()
-    except RuntimeError:
-        for _ in range(remaining):
-            step()
-        return
-    for _ in range(remaining):
+    with torch.cuda.graph(graph, capture_error_mode="thread_local"):
+        step()
+    for _ in range(count - warmup):
         graph.replay()
 
 
