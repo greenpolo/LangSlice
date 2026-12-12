@@ -27,7 +27,7 @@ from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.sections import images as images_
 from langslice.core.sections.damage import exclusions
-from langslice.engines._fireants.engine import run_affine
+from langslice.engines._fireants.engine import fit_device, run_affine
 from langslice.engines._fireants.fit import run_prepared
 from langslice.engines._fireants.jobs import Choice
 from langslice.engines._fireants.options import DETAILS, METHODS, METRICS, refuse_without_engine
@@ -44,6 +44,7 @@ from langslice.engines._shared.inputs import estimated_block, inputs_block, reso
 from langslice.engines._shared.regions import region_entries
 from langslice.engines._shared.stain import prepare_fit
 from langslice.library.proposal import digest_now, map_proposal, params_proposal
+from langslice.runtime.gpu import gpu_slots
 from langslice.tools.changing import masks as ops_masks
 from langslice.tools.changing.images import check_image
 from langslice.tools.refusal import named_section
@@ -332,7 +333,7 @@ def fireants(
             method=method,
         )
 
-    return fit_each(sections, [(None, None)], fit)
+    return fit_each(sections, [(None, None)], fit, at_once=_at_once())
 
 
 def fireants_affine_proposal(
@@ -464,4 +465,11 @@ def fireants_affine(
             angles=None if angles is None else (float(angles[0]), float(angles[1])),
         )
 
-    return fit_each(sections, planes, fit)
+    return fit_each(sections, planes, fit, at_once=_at_once())
+
+
+def _at_once() -> int:
+    """How many of a call's fits run together: as many as the GPU has slots
+    (the engine service queues them fairly with other callers' fits), one at
+    a time without a GPU."""
+    return gpu_slots() if fit_device() == "cuda" else 1

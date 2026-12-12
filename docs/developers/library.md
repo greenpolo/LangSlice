@@ -474,9 +474,13 @@ proposal carries its fields and full map) and `Proposals.load(path, job)` reads 
 back bound to the job, each proposal with the digest it was computed from, so
 a write still refuses one whose section changed since (`STALE_INPUT`);
 `langslice.Proposals` is the class. An engine call over more than one
-candidate writes a line to standard error as each ends (flushed) and keeps the
-batch so far in `logs/partial/<engine>-<time>.pkl`, a path it names first, so
-`Proposals.load(path, job)` reads the finished sections while the rest run.
+candidate writes a line to standard error as each ends (flushed) and keeps
+each candidate's proposal once in the folder `logs/partial/<engine>-<time>/`,
+a path it names first, so `Proposals.load(path, job)` reads the finished
+sections while the rest run (a folder of saved batches loads as one batch).
+`langslice.engines.fireants` and `fireants_affine` send a call's sections to
+the engine service together, as many at once as the GPU has slots, so one
+call over the whole stack is the quick way to fit it.
 `langslice.plugin_api.map_folds(xy, mask=None)` measures a pixel map of your
 own (`fold_fraction`, where it turns over, as a deformation's record counts
 it; `min_area_ratio`, `max_area_ratio`). The engine calls and a section's
@@ -611,10 +615,18 @@ job.write(model.proposals(), angles=model.angles)
   section is fitted at every candidate position at a few stack sizes (the
   tissue's size over its physical size, held hard), one candidate per section
   is kept in cutting order, and the size whose choice costs least is the
-  stack's. It returns `DepthSearch` (`scale`, `positions_mm`, `totals` per
-  size, `fits`, `proposals()`). `spacing_mm` is one number or one per step
-  (a gap between section numbers is a wider step). `DepthSearchSettings`
-  holds the sizes tried and the weights.
+  stack's. Images finer than 100 um per pixel get two passes: every
+  candidate on images read again at 100 um (`DepthSearchSettings.coarse_um`),
+  then the best size and its neighbours at the images' own pixel size, each
+  only at the candidates its coarse ordered path could still take (within
+  `window_mm` of the path, or a small `ordered_slack`). When the best size is
+  the first or last tried, the sizes go on further that way (`extend`). It
+  returns `DepthSearch` (`scale`, `positions_mm`, `totals` per size, `fits`,
+  where a candidate the coarse pass ruled out keeps an infinite loss,
+  `coarse_scales`, `coarse_totals`, `proposals()`). `spacing_mm` is one
+  number or one per step (a gap between section numbers is a wider step).
+  `DepthSearchSettings` holds the sizes, the weights and the two passes;
+  `coarse_um=None` fits every candidate at the images' own pixel size.
 - `search_angles(sections, images, sampler, positions_mm=, angles=[(pitch,
   yaw), ...], spacing_mm=)` is `search_depths` at every pitch and yaw pair as
   one batched search (each pair's answer is what `search_depths` gives at
@@ -637,7 +649,9 @@ job.write(model.proposals(), angles=model.angles)
   with the default loss each descent step on a GPU is one CUDA graph launch,
   and a script's own loss runs one kernel at a time.
   `ordered_choice(fits.loss, fits.positions_mm, spacing_mm=)` picks one
-  candidate per section with the positions in cutting order.
+  candidate per section with the positions in cutting order;
+  `ordered_slack(...)` (same arguments) gives, per candidate, how much more
+  the best ordered path through it costs than the best path.
 - `job.atlas.extents(regions, pitch_deg=, yaw_deg=)` gives where each region
   begins and ends along the slicing axis at those angles (`"HF:left"` counts
   one side); `section.coverage(regions)` how much of each region's footprint

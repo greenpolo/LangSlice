@@ -32,6 +32,7 @@ from langslice.engines.stackfit.search import (
     default_loss,
     fit_at_planes,
     ordered_choice,
+    ordered_slack,
     search_angles,
     search_depths,
 )
@@ -56,6 +57,7 @@ __all__ = [
     "default_loss",
     "fit_at_planes",
     "ordered_choice",
+    "ordered_slack",
     "search_angles",
     "search_depths",
     "losses",

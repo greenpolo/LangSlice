@@ -4,10 +4,13 @@ proposals and failed candidates it returns."""
 
 from __future__ import annotations
 
+import contextvars
 import sys
+import threading
 import time
 from collections.abc import Iterable, Sequence
-from dataclasses import dataclass
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -120,42 +123,64 @@ def fit_each(
     sections: Any,
     planes: list[Plane],
     fit: Any,
+    *,
+    at_once: int = 1,
 ) -> Proposals:
     """``fit(section, position_mm, angles)`` for every section at every plane:
-    the proposals made, and each candidate refused with its refusal.
+    the proposals made, and each candidate refused with its refusal, in the
+    order of the sections and planes.
 
-    A call of more than one candidate tells how far it is as it goes
-    (:class:`Progress`): a line on standard error as each candidate ends, and
-    the batch so far kept in a file it names first, which
-    ``Proposals.load(path, job)`` reads while the rest still run."""
+    *at_once* candidates run together on threads (an engine whose fit waits
+    on the engine service, so the service's GPU slots fit a stack's sections
+    side by side rather than one after another). A call of more than one
+    candidate tells how far it is as it goes (:class:`Progress`): a line on
+    standard error as each candidate ends, and each candidate's proposal kept
+    in a folder it names first, which ``Proposals.load(path, job)`` reads
+    while the rest still run."""
     held = sections_of(sections)
-    made: list[Proposal] = []
-    failed: list[Failed] = []
-    progress = Progress.start(held, len(held) * len(planes), fit)
-    for section in held:
-        for position, angles in planes:
-            begun = time.monotonic()
-            try:
-                made.append(fit(section, position, angles))
-                outcome = "done"
-            except Refused as refusal:
-                failed.append(Failed(section.id, position, angles, refusal))
-                outcome = f"failed ({refusal.code})"
-            progress.step(section.id, outcome, time.monotonic() - begun, made, failed)
-    return Proposals(tuple(made), tuple(failed))
+    work = [(section, position, angles) for section in held for position, angles in planes]
+    progress = Progress.start(held, len(work), fit)
+
+    def one(index: int) -> tuple[Proposal | None, Failed | None]:
+        section, position, angles = work[index]
+        begun = time.monotonic()
+        try:
+            made: Proposal | None = fit(section, position, angles)
+            failed = None
+            outcome = "done"
+        except Refused as refusal:
+            made, failed = None, Failed(section.id, position, angles, refusal)
+            outcome = f"failed ({refusal.code})"
+        progress.step(index, section.id, outcome, time.monotonic() - begun, made, failed)
+        return made, failed
+
+    if at_once <= 1 or len(work) <= 1:
+        results = [one(index) for index in range(len(work))]
+    else:
+        with ThreadPoolExecutor(min(at_once, len(work)), thread_name_prefix="fit") as pool:
+            futures = [
+                pool.submit(contextvars.copy_context().run, one, index)
+                for index in range(len(work))
+            ]
+        results = [future.result() for future in futures]
+    return Proposals(
+        tuple(made for made, _ in results if made is not None),
+        tuple(failed for _, failed in results if failed is not None),
+    )
 
 
 @dataclass
 class Progress:
     """How far an engine call over several candidates is: it writes a line
     per candidate to standard error (flushed, so a log shows it at once) and
-    keeps the proposals made so far in ``logs/partial/<engine>-<time>.pkl`` of
-    the job folder, replaced after each candidate."""
+    keeps each candidate's proposal, once, as its own file in the folder
+    ``logs/partial/<engine>-<time>/`` of the job folder."""
 
     engine: str
     total: int
     path: Path | None
     done: int = 0
+    lock: threading.Lock = field(default_factory=threading.Lock)
 
     @classmethod
     def start(cls, sections: list[Section], total: int, fit: Any) -> Progress:
@@ -166,7 +191,7 @@ class Progress:
             return cls(engine, total, None)
         stamp = time.strftime("%Y%m%d-%H%M%S")
         folder = sections[0].reach.run.job.layout.logs_dir / "partial"
-        path = folder / f"{engine}-{stamp}.pkl"
+        path = folder / f"{engine}-{stamp}"
         _tell(
             f"[{engine}] {total} candidates; the ones done so far are kept in {path}"
             " (Proposals.load(path, job) reads them while the rest run)"
@@ -175,18 +200,23 @@ class Progress:
 
     def step(
         self,
+        index: int,
         section: str,
         outcome: str,
         seconds: float,
-        made: list[Proposal],
-        failed: list[Failed],
+        made: Proposal | None,
+        failed: Failed | None,
     ) -> None:
-        """Tell that one more candidate ended and keep the batch so far."""
-        self.done += 1
-        if self.path is None:
-            return
-        Proposals(tuple(made), tuple(failed)).save(self.path)
-        _tell(f"[{self.engine}] {self.done}/{self.total} {section} {outcome} in {seconds:.1f} s")
+        """Tell that candidate *index* ended and keep what it made."""
+        if self.path is not None:
+            Proposals(() if made is None else (made,), () if failed is None else (failed,)).save(
+                self.path / f"{index:05d}.pkl"
+            )
+        with self.lock:
+            self.done += 1
+            done = self.done
+        if self.path is not None:
+            _tell(f"[{self.engine}] {done}/{self.total} {section} {outcome} in {seconds:.1f} s")
 
 
 def _tell(line: str) -> None:

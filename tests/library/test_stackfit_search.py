@@ -225,3 +225,62 @@ def test_correlation_and_its_gradient_are_the_masked_ncc_of_the_bands() -> None:
     assert torch.allclose(found_grad, expected_grad, atol=1e-10)
     reference = stackfit.losses.CorrelationReference(section, weight, blurs=(1, 3), high_pass=9)
     assert torch.allclose(reference.correlation(atlas), expected.detach(), atol=1e-10)
+
+
+def test_ordered_slack_is_zero_on_the_best_path_and_the_extra_cost_elsewhere() -> None:
+    generator = np.random.default_rng(4)
+    cost = generator.random((5, 6))
+    positions = np.arange(6.0)
+    options = {"spacing_mm": 1.0, "spacing_weight": 0.5}
+    chosen = stackfit.ordered_choice(cost, positions, **options)
+    slack = stackfit.ordered_slack(cost, positions, **options)
+    assert np.allclose(slack[np.arange(5), chosen], 0.0)
+    assert (slack >= -1e-9).all()
+    for i, k in [(0, 0), (2, 4), (4, 5)]:
+        if not np.isfinite(slack[i, k]):
+            continue
+        forced = cost.copy()
+        forced[i] = np.inf
+        forced[i, k] = cost[i, k]
+        path = stackfit.ordered_choice(forced, positions, **options)
+        steps = np.diff(positions[path])
+        total = cost[np.arange(5), path].sum() + 0.5 * np.square(steps - 1.0).sum()
+        best_steps = np.diff(positions[chosen])
+        best = cost[np.arange(5), chosen].sum() + 0.5 * np.square(best_steps - 1.0).sum()
+        assert np.isclose(slack[i, k], total - best)
+
+
+def test_two_pass_search_refits_near_the_coarse_path_and_extends_the_sizes() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        sections = sorted(job.sections, key=lambda s: s.position_mm)
+        sampler = job.atlas.sampler(images=("template",), device="cpu")
+        images = stackfit.StackImages.read(sections, um_per_px=25.0)
+        candidates = [0.0, 0.05, 0.1, 0.15, 0.2, 0.25]
+        search = stackfit.DepthSearchSettings(
+            scales=(0.6, 0.7), coarse_um=50.0, window_mm=0.05, slack_floor=0.0, slack=0.0
+        )
+        found = stackfit.search_depths(
+            sections,
+            images,
+            sampler,
+            positions_mm=candidates,
+            settings=replace(SEARCH, iterations=20),
+            search=search,
+        )
+        assert found.coarse_scales and max(found.coarse_scales) > 0.7
+        assert set(found.scales) <= set(found.coarse_scales)
+        assert np.all(np.diff(found.positions_mm) > 0)
+        loss = found.kept.loss
+        assert (
+            np.isinf(loss).any() and np.isfinite(loss[np.arange(len(sections)), found.choice]).all()
+        )
+        single = stackfit.search_depths(
+            sections,
+            images,
+            sampler,
+            positions_mm=candidates,
+            settings=replace(SEARCH, iterations=20),
+            search=replace(search, coarse_um=None),
+        )
+        assert not single.coarse_scales and np.isfinite(single.kept.loss).all()
