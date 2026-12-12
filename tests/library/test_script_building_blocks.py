@@ -212,8 +212,9 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
             )
         )
         assert moved and all(NOT_WRITTEN in item.caption for item in moved)
-        with pytest.raises(Refused, match="1 to"):
-            pictures.sheet([own] * (MAX_TILES + 1))
+        assert pictures.sheet([own] * (MAX_TILES + 1)).image.width > 0
+        with pytest.raises(Refused, match="at least one"):
+            pictures.sheet([])
         with pytest.raises(Refused, match="uint8"):
             pictures.sheet([np.zeros((2, 2, 2))])
         assert job.status()["rows"] == before
