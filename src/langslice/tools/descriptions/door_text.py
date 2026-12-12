@@ -118,6 +118,14 @@ SCRIPT_MACHINE = (
     "`with langslice.plugin_api.gpu_turn(device):`, so it waits its turn "
     "instead of crowding the fits."
 )
+SCRIPT_OWN_LIBRARY = (
+    "- Your scripts import your own copy of the LangSlice library, at `{copy}` "
+    "(a git repository): when the library stands in your way (a step you "
+    "cannot change, a setting that is not open, a bug), change it there rather "
+    "than rewriting the step in a script, and keep the change general, so that "
+    "it would help the next brain too. Its engines run in your own process. "
+    "`look`, `zoom` and `submit` run on LangSlice's own install."
+)
 SCRIPT_FILES = (
     "- Keep your scripts in `{folder}/scripts/` and your other files in "
     "`{folder}/scratch/`; `{folder}/AGENTS.md` describes the job folder's "
