@@ -235,3 +235,26 @@ def for_section(value: Any, section: Section) -> Any:
     if isinstance(value, dict):
         return value.get(section.id)
     return value
+
+
+def start_params(start: Any, section: Section) -> list[float] | None:
+    """*start* (None, a transform :class:`~langslice.library.proposal.Proposal`
+    of *section*, or a 2x3 / 3x3 map from fit-grid pixels to native atlas
+    pixels, ``Section.transform_from``'s form; a dict of them by section id)
+    as the six numbers an affine fit starts from; None for the section's own
+    transform."""
+    from langslice.library.proposal import Proposal
+
+    held = for_section(start, section)
+    if held is None:
+        return None
+    if not isinstance(held, Proposal):
+        held = section.transform_from(held)
+    if held.id != section.id:
+        raise Refused(
+            RefusalCode.BAD_ARGUMENT, f"the start is {held.id}'s proposal, not {section.id}'s"
+        )
+    transform = held.stored.transform
+    if transform is None:
+        raise Refused(RefusalCode.BAD_ARGUMENT, "the start proposal holds no transform")
+    return [float(value) for value in transform.params]

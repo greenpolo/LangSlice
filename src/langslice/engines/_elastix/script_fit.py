@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from langslice.core.fits.flags import FitFlag
 from langslice.core.stack.affine import StoredAffine
@@ -23,6 +23,7 @@ from langslice.tools.changing.transforms import (
 )
 
 if TYPE_CHECKING:
+    from langslice.core.fits.deformable.building import EngineInputs
     from langslice.core.fits.deformable.settings import FitSettings
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
@@ -86,11 +87,14 @@ def elastix_fit(
     section: Any,
     *,
     edges: bool = True,
+    parameters: Any = None,
+    transform: str = "affine",
     **given: Any,
 ) -> GridAffine:
     """One Elastix affine of the section, written nowhere
     (``langslice.engines.elastix``): :func:`affine_fit` with Elastix's
-    settings (mutual information, with *edges* the edge channel) and engine;
+    settings (mutual information, with *edges* the edge channel) and engine,
+    *parameters* and *transform* as :func:`fit_elastix_affine` takes them;
     the other keywords are :func:`affine_fit`'s."""
 
     def settings_of(include: Sequence[str], exclude: Sequence[str], resolved: str) -> FitSettings:
@@ -102,6 +106,8 @@ def elastix_fit(
         section,
         label="Elastix affine",
         settings_of=settings_of,
-        fit=fit_elastix_affine,
+        fit=lambda prepared: fit_elastix_affine(
+            cast("EngineInputs", prepared.inputs), parameters, transform
+        ),
         **given,
     )

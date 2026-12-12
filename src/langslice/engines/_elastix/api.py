@@ -14,6 +14,7 @@ from langslice.engines._shared.candidates import (
     for_section,
     mask_for,
     section_mask,
+    start_params,
 )
 from langslice.library.proposal import digest_now, params_proposal
 
@@ -36,6 +37,9 @@ def elastix_proposal(
     marked: bool = True,
     position_mm: float | None = None,
     angles: tuple[float, float] | None = None,
+    start: Any = None,
+    parameters: Any = None,
+    transform: str = "affine",
 ) -> Proposal:
     """Run the Elastix affine on *section*, at a candidate plane when one is
     given, and return its transform as a proposal at that plane, with the
@@ -59,6 +63,9 @@ def elastix_proposal(
         angles=angles,
         weights=weights,
         atlas_excluded=atlas_left_out(reach, record, atlas_mask),
+        start=start_params(start, section),
+        parameters=parameters,
+        transform=str(transform),
     )
     read = fitted.inputs
     resolved, inputs = atlas_image, None
@@ -79,6 +86,8 @@ def elastix_proposal(
             "edges": bool(edges),
             "marked": bool(marked),
             "mask": label,
+            "transform": str(transform),
+            "parameters": dict(parameters or {}),
             "inputs": inputs,
             "position_mm": record.position_mm if position_mm is None else float(position_mm),
             "angles": list(record.angles if angles is None else angles),
@@ -100,9 +109,13 @@ def elastix(
     atlas_image: str = "nissl",
     edges: bool = True,
     marked: bool = True,
+    start: Any = None,
+    parameters: Any = None,
+    transform: str = "affine",
 ) -> Proposals:
     """The Elastix affine of each section at each candidate plane, from the
-    section's current transform, as transform proposals not written.
+    section's current transform (or *start*), as transform proposals not
+    written.
 
     *sections* is a ``Section`` or a list of them; *at* is None (each
     section's own plane), a position in millimetres or several, ``(position_mm,
@@ -118,8 +131,16 @@ def elastix(
     neighbourhood only (``"<acronym>:left"`` for one side), *exclude* leaves
     regions out, *atlas_image* ``"nissl"`` is the atlas's Nissl image where
     it has one, *marked* False leaves the section's marked damage in the fit.
-    A candidate that fails is in ``.failed`` with its refusal; the others are
-    still returned."""
+    *start* is where each fit starts in place of the section's transform (a
+    transform proposal, a 2x3 fit-grid to native map, or a dict of them by
+    section id). *transform* is ``affine``, ``similarity`` or ``rigid``;
+    *parameters* sets any key of Elastix's parameter map
+    (``{"MaximumNumberOfIterations": 2000, "Metric":
+    "AdvancedNormalizedCorrelation", "NumberOfResolutions": 5}``; a list
+    gives one value per resolution or metric), over LangSlice's own; the
+    proposal's ``fit`` records the map Elastix ran. A deformation of
+    Elastix's is :func:`elastix_warp`. A candidate that fails is in
+    ``.failed`` with its refusal; the others are still returned."""
     planes = candidate_planes(at)
 
     def fit(section: Section, position: float | None, angles: Any) -> Proposal:
@@ -135,6 +156,9 @@ def elastix(
             marked=marked,
             position_mm=position,
             angles=None if angles is None else (float(angles[0]), float(angles[1])),
+            start=start,
+            parameters=parameters,
+            transform=transform,
         )
 
     return fit_each(sections, planes, fit)

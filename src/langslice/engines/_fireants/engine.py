@@ -63,14 +63,17 @@ FIREANTS_VERSION = importlib.metadata.version("fireants")
 _CUBLAS_ENV = ("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
 
-def run_engine(inputs: EngineInputs, settings: FitSettings) -> EngineResult:
-    """Fit one deformation with FireANTs' SyN. Raises when FireANTs is not
-    installed or fails, and for any other engine (Elastix fits affines only)."""
+def run_engine(
+    inputs: EngineInputs, settings: FitSettings, options: dict[str, Any] | None = None
+) -> EngineResult:
+    """Fit one deformation with FireANTs' SyN, *options* set over the
+    registration's arguments. Raises when FireANTs is not installed or fails,
+    and for any other engine (Elastix fits affines only)."""
     if settings.engine != "fireants":
         raise ValueError(
             f"No deformable fit with {settings.engine!r}: the deformable engine is SyN (FireANTs)"
         )
-    return service.run(_run_fireants, inputs, settings, settings.metric)
+    return service.run(_run_fireants, inputs, settings, settings.metric, dict(options or {}))
 
 
 _TORCH_LOCK = threading.Lock()
@@ -424,7 +427,12 @@ def _run_affine(inputs: EngineInputs, metric: Metric) -> AffineResult:
     )
 
 
-def _run_fireants(inputs: EngineInputs, settings: FitSettings, metric: Metric) -> EngineResult:
+def _run_fireants(
+    inputs: EngineInputs,
+    settings: FitSettings,
+    metric: Metric,
+    overrides: dict[str, Any] | None = None,
+) -> EngineResult:
     torch = import_fireants()
     from fireants.registration.greedy import GreedyRegistration
     from fireants.registration.syn import SyNRegistration
@@ -461,26 +469,27 @@ def _run_fireants(inputs: EngineInputs, settings: FitSettings, metric: Metric) -
             fixed = _batched(torch, inputs, fixed_channels, inputs.fixed_mask, device)
             moving = _batched(torch, inputs, moving_channels, inputs.moving_mask, device)
             kind: Any = GreedyRegistration if greedy else SyNRegistration
-            registration: Any = kind(
-                scales=scales,
-                iterations=list(level.iterations),
-                fixed_images=fixed,
-                moving_images=moving,
-                loss_type="masked_custom",
-                custom_loss=_channel_loss(torch, terms, 2 * radius + 1),
-                optimizer="SGD",
-                optimizer_lr=learning_rate,
-                optimizer_params=_sgd_options(),
-                smooth_grad_sigma=grad_sigma,
-                smooth_warp_sigma=warp_sigma,
-                progress_bar=False,
-                dtype=torch.float32,
-            )
+            arguments: dict[str, Any] = {
+                "scales": scales,
+                "iterations": list(level.iterations),
+                "loss_type": "masked_custom",
+                "custom_loss": _channel_loss(torch, terms, 2 * radius + 1),
+                "optimizer": "SGD",
+                "optimizer_lr": learning_rate,
+                "optimizer_params": _sgd_options(),
+                "smooth_grad_sigma": grad_sigma,
+                "smooth_warp_sigma": warp_sigma,
+                "progress_bar": False,
+                "dtype": torch.float32,
+                **(overrides or {}),
+            }
+            registration: Any = kind(fixed_images=fixed, moving_images=moving, **arguments)
             halves = (
                 (registration.warp,) if greedy else (registration.fwd_warp, registration.rev_warp)
             )
-            for half in halves:
-                half.optimizer.__class__ = _global_step_sgd()
+            if arguments["optimizer"] == "SGD":
+                for half in halves:
+                    half.optimizer.__class__ = _global_step_sgd()
             registration.optimize()
             with torch.no_grad():
                 if greedy:
@@ -524,6 +533,7 @@ def _run_fireants(inputs: EngineInputs, settings: FitSettings, metric: Metric) -
         "device": device,
         "random_seed": RANDOM_SEED,
         "deterministic": True,
+        "overrides": {key: repr(value) for key, value in (overrides or {}).items()},
     }
     if metric == "local_correlation":
         options["cc_kernel_px"] = 2 * radius + 1

@@ -11,8 +11,9 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Mapping
 from concurrent.futures.process import BrokenProcessPool
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -120,7 +121,38 @@ def elastix_in_workers() -> bool:
     return ELASTIX_PROCESSES and cpu_cores() // FIT_THREADS > 1
 
 
-def fit_elastix_affine(inputs: EngineInputs) -> AffineResult:
+TRANSFORMS = {
+    "affine": "AffineTransform",
+    "similarity": "SimilarityTransform",
+    "rigid": "EulerTransform",
+}
+
+
+def parameter_values(value: Any) -> tuple[str, ...]:
+    """One Elastix parameter's value as its map holds it: a string per
+    entry, ``true``/``false`` for a bool, a list or tuple one entry each."""
+    entries = value if isinstance(value, (list, tuple)) else [value]
+    return tuple(
+        ("true" if entry else "false") if isinstance(entry, bool) else str(entry)
+        for entry in entries
+    )
+
+
+def with_parameters(
+    parameter_map: Any, parameters: Mapping[str, Any] | None
+) -> dict[str, tuple[str, ...]]:
+    """*parameter_map*'s entries with *parameters* set over them."""
+    held = {str(key): tuple(value) for key, value in parameter_map.items()}
+    for key, value in (parameters or {}).items():
+        held[str(key)] = parameter_values(value)
+    return held
+
+
+def fit_elastix_affine(
+    inputs: EngineInputs,
+    parameters: Mapping[str, Any] | None = None,
+    transform: str = "affine",
+) -> AffineResult:
     """Run :func:`run_elastix_affine` in a kept Elastix worker process.
 
     Several sections fit at once from threads, each in a worker that loaded
@@ -133,6 +165,10 @@ def fit_elastix_affine(inputs: EngineInputs) -> AffineResult:
     ----------
     inputs
         The prepared fit's engine inputs.
+    parameters
+        Elastix parameter map entries set over LangSlice's own.
+    transform
+        ``affine``, ``similarity`` or ``rigid``.
 
     Returns
     -------
@@ -144,16 +180,22 @@ def fit_elastix_affine(inputs: EngineInputs) -> AffineResult:
         pool = kept_process_pool(ELASTIX_POOL, threads_each=FIT_THREADS)
     if pool is not None:
         try:
-            return pool.submit(run_elastix_affine, inputs).result()
+            return pool.submit(run_elastix_affine, inputs, parameters, transform).result()
         except BrokenProcessPool as exc:
             logger.warning("an Elastix worker failed (%s): fitting here", exc)
             drop_process_pool(ELASTIX_POOL, pool)
     with cpu_turn(FIT_THREADS):
-        return run_elastix_affine(inputs)
+        return run_elastix_affine(inputs, parameters, transform)
 
 
-def run_elastix_affine(inputs: EngineInputs) -> AffineResult:
-    """An Elastix affine (rotation, scales, shear, shift) starting at the identity.
+def run_elastix_affine(
+    inputs: EngineInputs,
+    parameters: Mapping[str, Any] | None = None,
+    transform: str = "affine",
+) -> AffineResult:
+    """An Elastix affine (rotation, scales, shear, shift; a similarity or a
+    rigid one with *transform*) starting at the identity, *parameters* set
+    over LangSlice's parameter map.
 
     The identity is the placement the moving image was drawn at, so this is a
     local refinement of that placement, never a search from scratch
@@ -164,12 +206,14 @@ def run_elastix_affine(inputs: EngineInputs) -> AffineResult:
     """
     import itk
 
+    if transform not in TRANSFORMS:
+        raise ValueError(f"transform is one of {list(TRANSFORMS)}; got {transform!r}")
     start = time.perf_counter()
     edges = inputs.fixed_edges is not None and inputs.moving_edges is not None
     metrics = 2 if edges else 1
     parameter_object = itk.ParameterObject.New()
     pm = parameter_object.GetDefaultParameterMap("affine")
-    pm["Transform"] = ("AffineTransform",)
+    pm["Transform"] = (TRANSFORMS[transform],)
     pm["AutomaticTransformInitialization"] = ("false",)
     pm["AutomaticScalesEstimation"] = ("true",)
     pm["Metric"] = (ELASTIX_METRIC,) * metrics
@@ -190,8 +234,11 @@ def run_elastix_affine(inputs: EngineInputs) -> AffineResult:
     pm["ErodeFixedMask"] = ("false",)
     pm["ErodeMovingMask"] = ("false",)
     pm["WriteResultImage"] = ("false",)
+    held = with_parameters(pm, parameters)
+    for key, value in held.items():
+        pm[key] = value
     parameter_object.AddParameterMap(pm)
-    requested = {key: list(value) for key, value in pm.items()}
+    requested = {key: list(value) for key, value in held.items()}
     extra_pairs: list[tuple[Image, Image]] = []
     if edges:
         assert inputs.fixed_edges is not None and inputs.moving_edges is not None
@@ -201,19 +248,19 @@ def run_elastix_affine(inputs: EngineInputs) -> AffineResult:
                 _elastix_image(inputs.moving_edges, inputs),
             )
         ]
-    _moving, transform = _elastix_register(inputs, parameter_object, extra_pairs)
-    maps = _parameter_maps(transform)
+    _moving, registered = _elastix_register(inputs, parameter_object, extra_pairs)
+    maps = _parameter_maps(registered)
     final = maps[-1]
     try:
         values = [float(v) for v in final["TransformParameters"]]
         centre = [float(v) for v in final["CenterOfRotationPoint"]]
     except (KeyError, ValueError) as exc:
         raise RuntimeError("Elastix returned no affine parameters") from exc
-    if len(values) != 6 or len(centre) != 2:
-        raise RuntimeError(f"Unexpected Elastix affine parameters: {values}, {centre}")
-    linear = np.array(values[:4], dtype=np.float64).reshape(2, 2)
+    linear, translation = _linear_part(str(final["Transform"][0]), values)
+    if len(centre) != 2:
+        raise RuntimeError(f"Unexpected Elastix centre of rotation: {centre}")
     pivot = np.array(centre, dtype=np.float64)
-    shift = pivot + np.array(values[4:], dtype=np.float64) - linear @ pivot
+    shift = pivot + translation - linear @ pivot
     matrix = np.array([[*linear[0], shift[0]], [*linear[1], shift[1]], [0.0, 0.0, 1.0]])
     if not np.isfinite(matrix).all() or abs(np.linalg.det(linear)) < 1e-6:
         raise RuntimeError("Elastix returned a non-finite or singular affine")
@@ -222,7 +269,9 @@ def run_elastix_affine(inputs: EngineInputs) -> AffineResult:
         native_parameters={
             "requested": requested,
             "transform_parameter_maps": maps,
-            "metric": ELASTIX_STAIN_METRIC,
+            "metric": ELASTIX_STAIN_METRIC
+            if "Metric" not in (parameters or {})
+            else held["Metric"][0],
             "edge_channel": edges,
             "threads": FIT_THREADS,
             "random_seed": RANDOM_SEED,
@@ -230,3 +279,19 @@ def run_elastix_affine(inputs: EngineInputs) -> AffineResult:
         runtime_s=time.perf_counter() - start,
         engine_version=f"itk-elastix (itk {itk.__version__})",
     )
+
+
+def _linear_part(kind: str, values: list[float]) -> tuple[np.ndarray, np.ndarray]:
+    """The 2x2 linear part and the translation of an Elastix 2-D transform's
+    parameters (``AffineTransform``: a b c d tx ty; ``SimilarityTransform``:
+    scale angle tx ty; ``EulerTransform``: angle tx ty)."""
+    if kind == "AffineTransform" and len(values) == 6:
+        return np.array(values[:4], dtype=np.float64).reshape(2, 2), np.array(values[4:])
+    if kind == "SimilarityTransform" and len(values) == 4:
+        scale, angle = values[0], values[1]
+    elif kind == "EulerTransform" and len(values) == 3:
+        scale, angle = 1.0, values[0]
+    else:
+        raise RuntimeError(f"Unexpected Elastix parameters for {kind}: {values}")
+    cos, sin = np.cos(angle), np.sin(angle)
+    return scale * np.array([[cos, -sin], [sin, cos]]), np.array(values[-2:], dtype=np.float64)

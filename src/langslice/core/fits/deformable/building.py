@@ -59,7 +59,9 @@ from langslice.core.space import atlas_space_context
 @dataclass
 class PreparedFit:
     """Everything a fit needs, with the engine's part as plain arrays. A warp no
-    engine computes (:func:`prepare_warp`) has no *settings* and no *inputs*."""
+    engine computes (:func:`prepare_warp`) has no *settings* and no *inputs*.
+    *working_native_xy* is the native atlas ``[x, y]`` under each working-grid
+    pixel, where the moving image was read (None for a warp)."""
 
     settings: FitSettings | None
     placement: Placement
@@ -75,6 +77,7 @@ class PreparedFit:
     excluded_mask: np.ndarray | None = None
     step_weight: np.ndarray | None = None
     brain_scale: float = 1.0
+    working_native_xy: np.ndarray | None = None
 
 
 def remap(image: np.ndarray, offset_px: np.ndarray, *, nearest: bool = False) -> np.ndarray:
