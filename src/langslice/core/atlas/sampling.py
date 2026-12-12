@@ -41,6 +41,7 @@ _device_cache: OrderedDict[tuple[Any, ...], Any] = OrderedDict()
 VOLUME_CACHE_BASE = 8
 FILTERED_CACHE_BASE = 4
 DEVICE_CACHE_BASE = 3
+ANNOTATION_INDEX_CACHE_BASE = 2
 _volume_lock = threading.RLock()
 _filtered_lock = threading.RLock()
 _annotation_lock = threading.RLock()
@@ -69,17 +70,26 @@ def atlas_key(
 
 def image_volume(atlas: Any, kind: str) -> np.ndarray:
     """The atlas volume *kind* (``annotation`` or one of its images) as
-    contiguous float32, cached per atlas: a 25 um mouse template is 300 MB as
-    float32 and a fit samples it hundreds of times per section."""
+    contiguous float32, cached per atlas in memory and on disk
+    (:func:`langslice.core.atlas.disk_cache.cached_volume`): a 25 um mouse
+    template is 300 MB as float32 and a fit samples it hundreds of times per
+    section, and memory-mapped every process on the machine reads the same
+    copy."""
     key = atlas_key(_volume_cache, _volume_lock, atlas, kind)
     with _volume_lock:
         hit = _volume_cache.get(key)
         if hit is None:
-            raw = np.asarray(atlas.annotation) if kind == ANNOTATION else atlas_volume(atlas, kind)
-            hit = np.ascontiguousarray(raw, dtype=np.float32)
-            if len(_volume_cache) > memory_scaled(VOLUME_CACHE_BASE):
-                _volume_cache.clear()
+
+            def build() -> np.ndarray:
+                if kind == ANNOTATION:
+                    return np.ascontiguousarray(atlas.annotation, dtype=np.float32)
+                raw = atlas_volume(atlas, kind)
+                return np.ascontiguousarray(raw, dtype=np.float32)
+
+            hit = cached_volume(atlas, f"{kind}_float32", build)
             _volume_cache[key] = hit
+            while len(_volume_cache) > memory_scaled(VOLUME_CACHE_BASE):
+                del _volume_cache[next(iter(_volume_cache))]
     return hit
 
 
@@ -173,9 +183,10 @@ def compact_annotation(atlas: Any) -> tuple[np.ndarray, np.ndarray]:
             return lookup[np.asarray(atlas.annotation)]
 
         index = cached_volume(atlas, "annotation_index", dense)
-        _annotation_index_cache.clear()
         hit = (np.asarray(ids), index)
         _annotation_index_cache[key] = hit
+        while len(_annotation_index_cache) > memory_scaled(ANNOTATION_INDEX_CACHE_BASE):
+            del _annotation_index_cache[next(iter(_annotation_index_cache))]
         return hit
 
 

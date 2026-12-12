@@ -17,6 +17,7 @@ from typing import Any, cast
 import numpy as np
 from scipy import ndimage
 
+from langslice.core.atlas.disk_cache import cached_volume
 from langslice.core.space import atlas_space_context
 
 TEMPLATE = "template"
@@ -62,7 +63,8 @@ def _borrowed_nissl(atlas: Any) -> np.ndarray:
 
     annotation = np.asarray(atlas.annotation)
     key = (str(getattr(atlas, "atlas_name", "?")), annotation.shape)
-    if key not in _borrowed:
+
+    def build() -> np.ndarray:
         source = np.asarray(load_atlas(AUGMENTED_ATLAS).template)
         step = np.asarray(atlas_space_context(atlas).resolution_um) / 1000.0 / AUGMENTED_VOXEL_MM
         offset = 0.5 * step - 0.5 + np.array([AUGMENTED_AP_OFFSET_MM / AUGMENTED_VOXEL_MM, 0, 0])
@@ -75,8 +77,10 @@ def _borrowed_nissl(atlas: Any) -> np.ndarray:
             output=source.dtype,
         )
         volume[annotation == 0] = 0
-        _borrowed.clear()
-        _borrowed[key] = volume
+        return volume
+
+    if key not in _borrowed:
+        _borrowed[key] = cached_volume(atlas, BORROWED_NISSL, build)
     return _borrowed[key]
 
 
@@ -149,7 +153,7 @@ def atlas_volume(atlas: Any, name: str) -> np.ndarray:
         return _borrowed_nissl(atlas)
     extra = getattr(atlas, "additional_references", None)
     references: Mapping[str, object] = extra or {}
-    return np.asarray(references[name])
+    return cached_volume(atlas, f"reference_{name}", lambda: np.asarray(references[name]))
 
 
 INTENSITY_PERCENTILE = 99.5

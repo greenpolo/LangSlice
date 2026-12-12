@@ -39,16 +39,11 @@ SCRIPT_PYTHON = (
     "is installed with; `{install} PACKAGE [PACKAGE ...]` adds another."
 )
 SCRIPT_WAIT = (
-    "- A script that may run longer than a minute or two: start it with "
-    '`"{python}" -m langslice job "{folder}" python --background SCRIPT [ARGS ...]`, '
-    'then `"{python}" -m langslice job "{folder}" wait` blocks until it ends (at most '
-    "nine minutes per call, under a shell's ten-minute limit; call it again while "
-    "it runs), answering its exit code and last lines. Do not use your shell's own "
-    "background mode for it, poll its log or sleep in a loop: `wait` is the one "
-    "way to wait. An engine call over several sections prints a line as each "
-    "section ends and keeps the sections done so far in a folder it names "
-    "first: `Proposals.load(path, job)` reads them, so you can look at the "
-    "first sections while the rest run."
+    "- A script that runs long: run it in your shell's background mode and "
+    "keep working while it runs. An engine call over several sections prints a "
+    "line as each section ends and keeps the sections done so far in a folder "
+    "it names first: `Proposals.load(path, job)` reads them, so you can look at "
+    "the first sections while the rest run."
 )
 SCRIPT_LIBRARY = (
     '- In a script, `langslice.open_job(r"{folder}")` opens this job: every '

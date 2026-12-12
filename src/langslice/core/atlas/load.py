@@ -48,9 +48,7 @@ def load_atlas(name: str) -> BrainGlobeAtlas:
     skip_latest = os.environ.get("LANGSLICE_ATLAS_SKIP_LATEST_CHECK") not in (None, "", "0")
     checked_lately = not skip_latest and _checked_lately(atlas_name)
     try:
-        from brainglobe_atlasapi import BrainGlobeAtlas as BrainGlobeLoader
-
-        brain_globe_atlas = cast("Callable[..., BrainGlobeAtlas]", BrainGlobeLoader)
+        brain_globe_atlas = cast("Callable[..., BrainGlobeAtlas]", shared_loader())
         if skip_latest:
             from brainglobe_atlasapi import config as bg_config
 
@@ -74,6 +72,42 @@ def load_atlas(name: str) -> BrainGlobeAtlas:
     if not skip_latest and not checked_lately:
         _mark_checked(atlas_name)
     return atlas
+
+
+SHARED_VOLUMES = ("template", "annotation", "hemispheres")
+
+
+@lru_cache(maxsize=1)
+def shared_loader() -> type:
+    """BrainGlobe's atlas class with its whole volumes (:data:`SHARED_VOLUMES`)
+    read memory-mapped from the atlas disk cache
+    (:func:`~langslice.core.atlas.disk_cache.cached_volume`).
+
+    BrainGlobe reads each volume whole into the process's memory on first use,
+    so every LangSlice process on a machine held its own copy of the same
+    annotation and template: agents running side by side, each with its
+    scripts and engine service, ran the machine out of memory. Memory-mapped,
+    the processes share the operating system's one copy, and a process reads
+    only the parts it touches. An atlas the disk cache does not keep (no
+    version, too large) is read as BrainGlobe reads it.
+    """
+    from brainglobe_atlasapi import BrainGlobeAtlas as BrainGlobeLoader
+
+    from langslice.core.atlas.disk_cache import cached_volume
+
+    def shared(name: str) -> property:
+        whole = getattr(BrainGlobeLoader, name)
+
+        def read(atlas: object) -> np.ndarray:
+            return cached_volume(atlas, name, lambda: np.asarray(whole.fget(atlas)))
+
+        return property(read, doc=whole.__doc__)
+
+    return type(
+        "SharedVolumesAtlas",
+        (BrainGlobeLoader,),
+        {name: shared(name) for name in SHARED_VOLUMES},
+    )
 
 
 LATEST_CHECK_S = 24 * 3600.0
