@@ -25,7 +25,7 @@ from langslice.core.stack.affine import (
     fit_images_read,
 )
 from langslice.core.stack.deformation import DeformationRef
-from langslice.library.section import AffineView, affine_view
+from langslice.library.section import AffineView, Section, affine_view, section_of
 from langslice.tools.stale import section_inputs
 
 if TYPE_CHECKING:
@@ -89,6 +89,11 @@ class Proposal:
     at_position_mm: float | None = None
     at_angles: tuple[float, float] | None = None
     _native_xy: np.ndarray | None = field(default=None, repr=False, compare=False)
+
+    @property
+    def section(self) -> Section:
+        """The section the proposal is for, as it stands now."""
+        return section_of(self._at, self._at.records.get(self.id))
 
     @property
     def native_xy_held(self) -> np.ndarray | None:

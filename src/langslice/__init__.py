@@ -37,7 +37,10 @@ Where everything is:
 
 Each name is loaded on first use, so ``import langslice`` stays light:
 ``langslice.engines`` and ``langslice.plugin_api`` are there without an
-import of their own, and ``langslice.Proposals`` reads a saved batch.
+import of their own, and ``langslice.Proposals`` reads a saved batch. The library's types are
+there too (``langslice.SectionMask``, ``langslice.Proposal``,
+``langslice.RegionSet``, ``langslice.Atlas`` ...), the same as
+:mod:`langslice.plugin_api`'s.
 ``docs/developers/library.md`` is the scripting guide.
 """
 
@@ -64,6 +67,19 @@ _PUBLIC = {
     "Proposals": ("langslice.library.proposals", "Proposals"),
 }
 _MODULES = ("engines", "plugin_api")
+_LIBRARY = frozenset(
+    {
+        "Atlas",
+        "AtlasMask",
+        "AtlasPlanes",
+        "Picture",
+        "Proposal",
+        "RegionSet",
+        "Section",
+        "SectionMask",
+        "SectionRaster",
+    }
+)
 
 
 def __getattr__(name: str) -> Any:
@@ -72,6 +88,12 @@ def __getattr__(name: str) -> Any:
 
         module, attribute = _PUBLIC[name]
         value = getattr(importlib.import_module(module), attribute)
+        globals()[name] = value
+        return value
+    if name in _LIBRARY:
+        import importlib
+
+        value = getattr(importlib.import_module("langslice.plugin_api"), name)
         globals()[name] = value
         return value
     if name in _MODULES:
