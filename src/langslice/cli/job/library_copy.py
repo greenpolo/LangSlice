@@ -87,14 +87,16 @@ def make_copy(layout: JobLayout, site_packages: Path) -> dict[str, Any]:
 
 
 def write_diff(layout: JobLayout) -> dict[str, Any]:
-    """What the agent changed in its copy since it was made, written to
+    """What the agent changed in its copy since it was made (against the
+    copy's first commit, so commits of the agent's own are in it), written to
     :data:`PATCH`."""
     root = copy_root(layout)
     if not has_copy(layout):
         return {"copy": None, "patch": None, "files": []}
     _git(root, "add", "--all")
-    patch = _git(root, "diff", "--cached", "HEAD")
-    files = [line for line in _git(root, "diff", "--cached", "--name-only", "HEAD").splitlines()]
+    first = _git(root, "rev-list", "--max-parents=0", "HEAD").split()[0]
+    patch = _git(root, "diff", "--cached", first)
+    files = [line for line in _git(root, "diff", "--cached", "--name-only", first).splitlines()]
     path = layout.folder / PATCH
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(patch, encoding="utf-8", newline="\n")

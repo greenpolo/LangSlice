@@ -70,3 +70,11 @@ def test_a_job_gets_its_own_editable_copy_of_langslice_and_its_diff(images: Path
     diff = execute(folder, "env", ["diff"])
     assert diff.ok and diff.result["files"] == ["langslice/core/space.py"]
     assert "CHANGED = 1" in Path(diff.result["patch"]).read_text(encoding="utf-8")
+    root = copy.parent
+    for step in (
+        ["add", "--all"],
+        ["-c", "user.name=a", "-c", "user.email=a@b", "commit", "-qm", "x"],
+    ):
+        subprocess.run(["git", *step], cwd=root, check=True, capture_output=True)
+    committed = execute(folder, "env", ["diff"])
+    assert committed.ok and committed.result["files"] == ["langslice/core/space.py"]
