@@ -55,6 +55,8 @@ class StackImages:
     fit_xy: torch.Tensor
     rasters: list[SectionRaster]
     um_per_px: float
+    image: str = "preprocessed"
+    edge_px: int = READING.edge_px
 
     @classmethod
     def read(
@@ -100,4 +102,18 @@ class StackImages:
             fit_xy=torch.as_tensor(fit_xy, device=device),
             rasters=rasters,
             um_per_px=float(um_per_px),
+            image=image,
+            edge_px=edge_px,
+        )
+
+    def at(self, sections: Sequence[Section], um_per_px: float) -> StackImages:
+        """*sections* (the ones these images were read from) read again at
+        *um_per_px*, from the same image with the same margin, on the same
+        device."""
+        return StackImages.read(
+            sections,
+            um_per_px=um_per_px,
+            image=self.image,
+            edge_px=self.edge_px,
+            device=self.stain.device,
         )

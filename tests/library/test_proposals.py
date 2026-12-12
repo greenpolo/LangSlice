@@ -138,3 +138,41 @@ def test_a_proposal_of_ones_own_refuses_what_it_cannot_hold() -> None:
         frame = job.section(FIRST).frame()
         with pytest.raises(Refused, match="make it at a candidate plane"):
             section.deformation_from(frame.native_xy()).at(position_mm=0.2)
+
+
+def test_fits_run_together_keep_their_order_and_each_candidate_is_kept_once() -> None:
+    import threading
+    import time
+
+    from langslice.engines._shared.candidates import fit_each
+    from langslice.library.proposals import Proposals
+
+    with synthetic_job(positions=POSITIONS) as job:
+        sections = job.sections
+        running, most = [0], [0]
+        lock = threading.Lock()
+
+        def fit(section: object, position: float | None, _angles: object) -> object:
+            with lock:
+                running[0] += 1
+                most[0] = max(most[0], running[0])
+            time.sleep(0.2)
+            with lock:
+                running[0] -= 1
+            if section.id == SECOND and position == 0.2:
+                raise Refused(RefusalCode.BAD_ARGUMENT, "this one fails")
+            return section.placed_at(position)
+
+        planes = [(0.1, None), (0.2, None)]
+        together = fit_each(sections, planes, fit, at_once=4)
+        alone = fit_each(sections, planes, fit)
+        assert most[0] > 1
+        assert [(p.id, p.position_mm) for p in together.items] == [
+            (p.id, p.position_mm) for p in alone.items
+        ]
+        assert [f.section for f in together.failed] == [SECOND]
+        partial = Path(job.folder, "logs", "partial")
+        folders = sorted(path for path in partial.iterdir() if path.is_dir())
+        assert len(folders) >= 1 and len(list(folders[-1].glob("*.pkl"))) == 2 * len(sections)
+        kept = Proposals.load(folders[-1], job)
+        assert len(kept.items) == len(alone.items) and len(kept.failed) == 1

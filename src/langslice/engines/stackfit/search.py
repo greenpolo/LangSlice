@@ -212,25 +212,34 @@ def _brain_centres(
 
 @dataclass(frozen=True)
 class _Plan:
-    """One set of candidates of a batched search: ``(n, D)`` planes and the
-    size the sections are held near there."""
+    """One set of candidates of a batched search: ``(n, D)`` planes, the
+    size the sections are held near there and, when not all of them, the
+    ``(n, D)`` pairs to fit (the rest keep an infinite loss)."""
 
     position: torch.Tensor
     pitch: torch.Tensor
     yaw: torch.Tensor
     scale: float
+    kept: np.ndarray | None = None
 
 
 def _plan(
-    n: int, device: Any, positions_mm: Any, pitch_deg: Any, yaw_deg: Any, scale: float
+    n: int,
+    device: Any,
+    positions_mm: Any,
+    pitch_deg: Any,
+    yaw_deg: Any,
+    scale: float,
+    kept: np.ndarray | None = None,
 ) -> _Plan:
     """The candidates *positions_mm*, *pitch_deg*, *yaw_deg* (as
-    :func:`fit_at_planes` takes them) for *n* sections at *scale*."""
+    :func:`fit_at_planes` takes them) for *n* sections at *scale*, only the
+    pairs *kept* when given."""
     position = _grid(positions_mm, n, device)
     candidates = position.shape[1]
     pitch = _grid(pitch_deg, n, device).expand(n, candidates)
     yaw = _grid(yaw_deg, n, device).expand(n, candidates)
-    return _Plan(position, pitch, yaw, float(scale))
+    return _Plan(position, pitch, yaw, float(scale), kept)
 
 
 def fit_at_planes(
@@ -324,15 +333,24 @@ def _fit(
         pairs_per_batch = int(budget // max(1, pixels * settings.bytes_per_pair_pixel))
         pairs_per_batch = max(1, min(settings.max_pairs_per_batch, pairs_per_batch))
     turns = np.radians(np.asarray(settings.turns_deg, dtype=np.float64))
-    rows_all, cols_all, turns_all = (
-        part.reshape(-1)
-        for part in np.meshgrid(
-            np.arange(n), np.arange(candidates), np.arange(len(turns)), indexing="ij"
-        )
+    kept = np.concatenate(
+        [
+            np.ones((n, width), bool) if plan.kept is None else np.asarray(plan.kept, bool)
+            for plan, width in zip(plans, widths, strict=True)
+        ],
+        axis=1,
     )
+    rows_kept, cols_kept = np.nonzero(kept)
+    rows_all = np.repeat(rows_kept, len(turns))
+    cols_all = np.repeat(cols_kept, len(turns))
+    turns_all = np.tile(np.arange(len(turns)), len(rows_kept))
     with gpu_turn(device):
-        planes, plane_of = torch.unique(
-            torch.stack([position.reshape(-1), pitch.reshape(-1), yaw.reshape(-1)], dim=-1),
+        rows_t = torch.as_tensor(rows_kept, device=device)
+        cols_t = torch.as_tensor(cols_kept, device=device)
+        planes, plane_index = torch.unique(
+            torch.stack(
+                [position[rows_t, cols_t], pitch[rows_t, cols_t], yaw[rows_t, cols_t]], dim=-1
+            ),
             dim=0,
             return_inverse=True,
         )
@@ -343,7 +361,8 @@ def _fit(
                 plane_to_um(frame, planes[:, 0], planes[:, 1], planes[:, 2]),
                 settings.centre_step_px,
             )
-        plane_of = plane_of.reshape(n, candidates)
+        plane_of = torch.zeros((n, candidates), dtype=torch.long, device=device)
+        plane_of[rows_t, cols_t] = plane_index
         for start in range(0, len(rows_all), pairs_per_batch):
             rows_np = rows_all[start : start + pairs_per_batch]
             cols_np = cols_all[start : start + pairs_per_batch]
@@ -555,23 +574,12 @@ def ordered_choice(
     that breaks the order is never taken. Exact (dynamic programming over all
     candidates). Whether the sections are in cutting order, and their spacing,
     are the caller's to know."""
-    table = np.asarray(cost, dtype=np.float64)
+    table, links = _ordered_links(cost, positions_mm, spacing_mm, spacing_weight, descending)
     n, count = table.shape
-    places = np.broadcast_to(np.asarray(positions_mm, dtype=np.float64), (n, count))
-    sign = -1.0 if descending else 1.0
-    steps = (
-        None
-        if spacing_mm is None
-        else np.broadcast_to(np.asarray(spacing_mm, dtype=np.float64), (max(n - 1, 0),))
-    )
     total = table[0].copy()
     back = np.zeros((n, count), dtype=np.int64)
     for i in range(1, n):
-        step = sign * (places[i][None, :] - places[i - 1][:, None])
-        joined = np.where(step > 0, total[:, None], np.inf)
-        if steps is not None:
-            wanted = steps[i - 1]
-            joined = joined + spacing_weight * np.square((step - wanted) / wanted)
+        joined = total[:, None] + links(i)
         back[i] = np.argmin(joined, axis=0)
         total = joined[back[i], np.arange(count)] + table[i]
     if not np.isfinite(total).any():
@@ -583,22 +591,106 @@ def ordered_choice(
     return chosen
 
 
+def _ordered_links(
+    cost: Any, positions_mm: Any, spacing_mm: Any, spacing_weight: float, descending: bool
+) -> tuple[np.ndarray, Callable[[int], np.ndarray]]:
+    """The cost table of :func:`ordered_choice` and, for each section ``i``
+    from 1, the ``(D, D)`` cost of stepping from candidate ``k`` of section
+    ``i - 1`` to candidate ``k'`` of section ``i`` (infinite out of order)."""
+    table = np.asarray(cost, dtype=np.float64)
+    n, count = table.shape
+    places = np.broadcast_to(np.asarray(positions_mm, dtype=np.float64), (n, count))
+    sign = -1.0 if descending else 1.0
+    steps = (
+        None
+        if spacing_mm is None
+        else np.broadcast_to(np.asarray(spacing_mm, dtype=np.float64), (max(n - 1, 0),))
+    )
+
+    def links(i: int) -> np.ndarray:
+        step = sign * (places[i][None, :] - places[i - 1][:, None])
+        joined = np.where(step > 0, 0.0, np.inf)
+        if steps is not None:
+            wanted = steps[i - 1]
+            joined = joined + spacing_weight * np.square((step - wanted) / wanted)
+        return joined
+
+    return table, links
+
+
+def ordered_slack(
+    cost: Any,
+    positions_mm: Any,
+    *,
+    spacing_mm: Any = None,
+    spacing_weight: float = 1.0,
+    descending: bool = False,
+) -> np.ndarray:
+    """``(n, D)``: how much more than the best ordered path
+    (:func:`ordered_choice`, same arguments) the best ordered path through
+    candidate ``k`` of section ``i`` costs: 0 on the best path, infinite
+    where no ordered path passes. A candidate whose slack is small is one the
+    stack's order could still pick when its cost changes a little, however
+    it ranks among its own section's candidates."""
+    table, links = _ordered_links(cost, positions_mm, spacing_mm, spacing_weight, descending)
+    n, count = table.shape
+    forward = np.empty((n, count))
+    forward[0] = table[0]
+    for i in range(1, n):
+        forward[i] = (forward[i - 1][:, None] + links(i)).min(axis=0) + table[i]
+    backward = np.zeros((n, count))
+    for i in range(n - 2, -1, -1):
+        backward[i] = (links(i + 1) + (table[i + 1] + backward[i + 1])[None, :]).min(axis=1)
+    best = float(forward[-1].min())
+    if not np.isfinite(best):
+        raise ValueError("no candidates put the sections in order")
+    return forward + backward - best
+
+
 @dataclass(frozen=True)
 class DepthSearchSettings:
-    """How :func:`search_depths` finds the stack's size: the coarse *scales*
-    tried first, then *refine_step* either side of the best, each a full
-    :func:`fit_at_planes` at that size held hard (*keep_scale*); the size whose
-    ordered choice costs least is the stack's (sections of one brain shrank or
-    swelled together, so a single size tells planes apart that a free size
-    per section does not). *spacing_weight* weighs the spacing prior."""
+    """How :func:`search_depths` finds the stack's size and depths.
+
+    Every section is fitted at every candidate at the sizes *scales*, held
+    hard (*keep_scale*), with the images read at *coarse_um* per pixel; when
+    the best size is the first or last, the sizes go on one grid step
+    further that way, up to *extend* times within *scale_limits*; then
+    *refine_step* either side of the best. One candidate per section is kept
+    in cutting order (:func:`ordered_choice`, *spacing_weight* on the spacing
+    prior). Then, at the caller's own pixel size, the best size and the one
+    *refine_step* either side are fitted again, each only at the candidates
+    its coarse ordered path could still take: those within *window_mm* of the
+    path and those whose :func:`ordered_slack` is under *slack* per section
+    (at least *slack_floor*), at most *most_kept* per section. The size whose
+    ordered choice costs least at the caller's pixel size is the stack's
+    (sections of one brain shrank or swelled together, so a single size tells
+    planes apart that a free size per section does not). With *coarse_um*
+    None, or images already that coarse, the first pass is the only one."""
 
     scales: tuple[float, ...] = (0.9, 1.0, 1.1, 1.2, 1.3)
     refine_step: float = 0.05
     keep_scale: float = 10.0
     spacing_weight: float = 0.3
+    coarse_um: float | None = 100.0
+    extend: int = 2
+    scale_limits: tuple[float, float] = (0.5, 2.0)
+    window_mm: float = 0.4
+    slack: float = 0.02
+    slack_floor: float = 0.15
+    most_kept: int = 25
 
 
 DEPTH_SEARCH = DepthSearchSettings()
+
+
+@dataclass(frozen=True)
+class _CoarseRead:
+    """Images finer than *share* of ``coarse_um`` get a coarse first pass."""
+
+    share: float = 0.85
+
+
+COARSE_READ = _CoarseRead()
 
 
 @dataclass
@@ -608,13 +700,18 @@ class DepthSearch:
     Attributes
     ----------
     scales, totals
-        Each size tried and the cost of its ordered choice (lower is better).
+        Each size fitted at the caller's pixel size and the cost of its
+        ordered choice (lower is better).
     fits
-        Each size's :class:`CandidateFits`, in the order of *scales*.
+        Each size's :class:`CandidateFits`, in the order of *scales*; a
+        candidate the coarse pass ruled out keeps an infinite loss.
     scale
         The size kept: the stack's tissue size over its physical size.
     choice
         ``(n,)``: each section's candidate at that size, in cutting order.
+    coarse_scales, coarse_totals
+        The sizes of the coarse pass and their ordered costs (empty when
+        there was one pass).
     """
 
     scales: list[float]
@@ -622,6 +719,8 @@ class DepthSearch:
     fits: list[CandidateFits]
     scale: float
     choice: np.ndarray
+    coarse_scales: list[float] = field(default_factory=list[float])
+    coarse_totals: list[float] = field(default_factory=list[float])
 
     @property
     def kept(self) -> CandidateFits:
@@ -656,16 +755,18 @@ def search_depths(
 ) -> DepthSearch:
     """Where each section of a stack lies along the slicing axis: every
     section fitted at every candidate position (:func:`fit_at_planes`) at a
-    few stack sizes, one candidate per section kept in cutting order
-    (:func:`ordered_choice`, with *spacing_mm* the expected step, one number
-    or one per step), and the size whose choice costs least kept
-    (:class:`DepthSearchSettings`). *sections* are in cutting order (rising
-    positions, falling with *descending*). The angles are the caller's; to
-    compare several pitch and yaw pairs, :func:`search_angles` runs them all
-    in one batched search. On the four thesis
-    brains of 2026-12-11 (three rats and a P21 mouse, coronal, candidates over
-    the whole atlas) it put the median section 0.11 to 0.54 mm from the
-    curators' depth, where one free size per section put it 0.7 to 2 mm off."""
+    few stack sizes on coarse images, one candidate per section kept in
+    cutting order (:func:`ordered_choice`, with *spacing_mm* the expected
+    step, one number or one per step), then the best sizes fitted again at
+    *images*' own pixel size near the coarse ordered path, and the size whose
+    choice costs least kept (:class:`DepthSearchSettings`). *sections* are in
+    cutting order (rising positions, falling with *descending*). The angles
+    are the caller's; to compare several pitch and yaw pairs,
+    :func:`search_angles` runs them all in one batched search. On the four
+    thesis brains of 2026-12-11 (three rats and a P21 mouse, coronal,
+    candidates over the whole atlas) it put the median section 0.11 to 0.54
+    mm from the curators' depth, where one free size per section put it 0.7
+    to 2 mm off."""
     found = search_angles(
         sections,
         images,
@@ -708,6 +809,9 @@ class AngleSearch:
         return self.searches[self.best]
 
 
+_Tried = dict[float, tuple[float, CandidateFits, np.ndarray]]
+
+
 def search_angles(
     sections: Sequence[Section],
     images: StackImages,
@@ -723,59 +827,146 @@ def search_angles(
 ) -> AngleSearch:
     """:func:`search_depths` at every ``(pitch, yaw)`` of *angles* (each a
     number, or per candidate as :func:`fit_at_planes` takes them), as one
-    batched search: every angle's sizes run in one queue of batches, then
-    every angle's refinement in a second, so a sweep of angles costs one
-    call, not one per angle. The angles whose ordered choice costs least are
-    :attr:`AngleSearch.best`; each angle's result equals what
-    :func:`search_depths` returns at it."""
+    batched search: each pass runs every angle's sizes in one queue of
+    batches, so a sweep of angles costs one call, not one per angle. The
+    angles whose ordered choice costs least are :attr:`AngleSearch.best`;
+    each angle's result equals what :func:`search_depths` returns at it."""
     n = len(sections)
     device = sampler.device
-    tried: list[dict[float, tuple[float, CandidateFits, np.ndarray]]] = [{} for _ in angles]
+    held = replace(settings, keep_scale=search.keep_scale)
+    order = {
+        "spacing_mm": spacing_mm,
+        "spacing_weight": search.spacing_weight,
+        "descending": descending,
+    }
+    coarse_um = search.coarse_um
+    two_pass = coarse_um is not None and images.um_per_px < COARSE_READ.share * coarse_um
+    first = images.at(sections, coarse_um) if coarse_um is not None and two_pass else images
+    coarse: list[_Tried] = [{} for _ in angles]
 
-    def run(wanted: list[tuple[int, float]]) -> None:
-        plans = [
-            _plan(n, device, positions_mm, angles[a][0], angles[a][1], scale) for a, scale in wanted
-        ]
-        if not plans:
+    def run(table: list[_Tried], read: StackImages, wanted: list[tuple[int, float, Any]]) -> None:
+        if not wanted:
             return
-        held = replace(settings, keep_scale=search.keep_scale)
-        found = _fit(sections, images, sampler, plans, loss, False, None, held)
-        for (a, scale), fits in zip(wanted, found, strict=True):
-            choice = ordered_choice(
-                fits.loss,
-                fits.positions_mm,
-                spacing_mm=spacing_mm,
-                spacing_weight=search.spacing_weight,
-                descending=descending,
-            )
-            total = float(fits.loss[np.arange(len(choice)), choice].sum())
-            tried[a][scale] = (total, fits, choice)
+        plans = [
+            _plan(n, device, positions_mm, angles[a][0], angles[a][1], scale, kept)
+            for a, scale, kept in wanted
+        ]
+        found = _fit(sections, read, sampler, plans, loss, False, None, held)
+        for (a, scale, _), fits in zip(wanted, found, strict=True):
+            choice = ordered_choice(fits.loss, fits.positions_mm, **order)
+            total = float(fits.loss[np.arange(n), choice].sum())
+            table[a][scale] = (total, fits, choice)
 
-    def fresh(a: int, scales: Sequence[float]) -> list[tuple[int, float]]:
-        keys = []
+    def fresh(table: list[_Tried], a: int, scales: Sequence[float]) -> list[float]:
+        low, high = search.scale_limits
+        keys: list[float] = []
         for scale in scales:
             key = round(float(scale), 4)
-            if key > 0 and key not in tried[a] and (a, key) not in keys:
-                keys.append((a, key))
+            if low <= key <= high and key not in table[a] and key not in keys:
+                keys.append(key)
         return keys
 
-    run([pair for a in range(len(angles)) for pair in fresh(a, search.scales)])
-    refine = []
-    for a in range(len(angles)):
-        coarse = min(tried[a], key=lambda key: tried[a][key][0])
-        refine += fresh(a, (coarse - search.refine_step, coarse + search.refine_step))
-    run(refine)
+    def coarse_sizes(scales: Callable[[int], Sequence[float]]) -> None:
+        run(
+            coarse,
+            first,
+            [(a, key, None) for a in range(len(angles)) for key in fresh(coarse, a, scales(a))],
+        )
+
+    grid = sorted(round(float(value), 4) for value in search.scales)
+    coarse_sizes(lambda a: grid)
+    for _ in range(search.extend):
+        coarse_sizes(lambda a: _outward(coarse[a], grid, search.refine_step))
+    coarse_sizes(lambda a: _around(_least(coarse[a]), search.refine_step))
+    if not two_pass:
+        return _angle_search(angles, coarse, [{} for _ in angles])
+    fine: list[_Tried] = [{} for _ in angles]
+
+    def fine_sizes(scales: Callable[[int], Sequence[float]]) -> None:
+        wanted = {a: fresh(fine, a, scales(a)) for a in range(len(angles))}
+        run(
+            coarse,
+            first,
+            [(a, key, None) for a, keys in wanted.items() for key in keys if key not in coarse[a]],
+        )
+        run(
+            fine,
+            images,
+            [
+                (a, key, _near_path(coarse[a][key], order, search))
+                for a, keys in wanted.items()
+                for key in keys
+            ],
+        )
+
+    fine_sizes(lambda a: (_least(coarse[a]), *_around(_least(coarse[a]), search.refine_step)))
+    for _ in range(search.extend):
+        fine_sizes(lambda a: _outward(fine[a], (), search.refine_step))
+    return _angle_search(angles, fine, coarse)
+
+
+def _least(table: _Tried) -> float:
+    """The size whose ordered total is least."""
+    return min(table, key=lambda key: table[key][0])
+
+
+def _around(scale: float, step: float) -> tuple[float, float]:
+    """The sizes *step* either side of *scale*."""
+    return (scale - step, scale + step)
+
+
+def _outward(table: _Tried, grid: Sequence[float], step: float) -> list[float]:
+    """The next size past the first or last of *table*'s sizes when the best
+    is there: one grid step of *grid* (or *step*) further that way."""
+    tried = sorted(table)
+    best = _least(table)
+    if len(tried) < 2 or best not in (tried[0], tried[-1]):
+        return []
+    spacing = float(np.diff(grid).min()) if len(grid) > 1 else step
+    return [best - spacing] if best == tried[0] else [best + spacing]
+
+
+def _near_path(
+    tried: tuple[float, CandidateFits, np.ndarray],
+    order: dict[str, Any],
+    search: DepthSearchSettings,
+) -> np.ndarray:
+    """``(n, D)``: the candidates a coarse fit leaves for the fine one: within
+    ``window_mm`` of its ordered path, or with an ordered slack under
+    ``slack`` per section (at least ``slack_floor``), the ``most_kept`` of
+    least slack per section."""
+    _, fits, choice = tried
+    n = len(choice)
+    slack = ordered_slack(fits.loss, fits.positions_mm, **order)
+    path = fits.positions_mm[np.arange(n), choice]
+    near = np.abs(fits.positions_mm - path[:, None]) <= search.window_mm + 1e-9
+    margin = max(search.slack_floor, search.slack * n)
+    wanted = near | (slack <= margin)
+    rank = np.where(near, -1.0, np.where(wanted, slack, np.inf))
+    order_of = np.argsort(rank, axis=1, kind="stable")[:, : search.most_kept]
+    kept = np.zeros_like(wanted)
+    np.put_along_axis(kept, order_of, True, axis=1)
+    return kept & wanted
+
+
+def _angle_search(
+    angles: Sequence[tuple[Any, Any]], final: list[_Tried], coarse: list[_Tried]
+) -> AngleSearch:
+    """Each angle's :class:`DepthSearch` from its *final* pass (and its
+    *coarse* one, when there were two)."""
     searches = []
-    for table in tried:
-        order = sorted(table)
-        kept = min(order, key=lambda key: table[key][0])
+    for table, first in zip(final, coarse, strict=True):
+        sizes = sorted(table)
+        kept = _least(table)
         searches.append(
             DepthSearch(
-                scales=order,
-                totals=[table[key][0] for key in order],
-                fits=[table[key][1] for key in order],
+                scales=sizes,
+                totals=[table[key][0] for key in sizes],
+                fits=[table[key][1] for key in sizes],
                 scale=kept,
                 choice=table[kept][2],
+                coarse_scales=sorted(first),
+                coarse_totals=[first[key][0] for key in sorted(first)],
             )
         )
     totals = [min(found.totals) for found in searches]

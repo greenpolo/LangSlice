@@ -109,11 +109,19 @@ class Proposals(Sequence["Proposal"]):
     def load(cls, path: str | os.PathLike[str], job: Any) -> Proposals:
         """The batch :meth:`save` kept in *path*, its proposals bound to
         *job* (``langslice.open_job(...)``) again, ready to draw and to
-        ``job.write``. Read only files of your own: a saved batch is a
-        pickle. A batch saved before batches were compressed reads too."""
+        ``job.write``; a folder of saved batches (an engine call's progress)
+        reads as one batch, its files in name order. Read only files of your
+        own: a saved batch is a pickle. A batch saved before batches were
+        compressed reads too."""
         from langslice.library.proposal import Proposal
 
         source = Path(path)
+        if source.is_dir():
+            parts = [cls.load(part, job) for part in sorted(source.glob("*.pkl"))]
+            return cls(
+                tuple(item for part in parts for item in part.items),
+                tuple(failure for part in parts for failure in part.failed),
+            )
         with source.open("rb") as handle:
             compressed = handle.read(2) == _GZIP_MAGIC
         with gzip.open(source, "rb") if compressed else source.open("rb") as handle:
