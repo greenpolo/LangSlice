@@ -92,6 +92,7 @@ TOOLS: dict[str, ToolDef] = {
         ToolDef("zoom", "read", "Common"),
         ToolDef("make_image", "write", "Common", long=True),
         ToolDef("status", "read", "Common", essential=True),
+        ToolDef("machine", "read", "Common"),
         ToolDef("review_comments", "read", "Common"),
         ToolDef("mark_damage", "write", "Common", writes=("damage",)),
         ToolDef(

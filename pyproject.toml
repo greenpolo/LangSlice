@@ -66,6 +66,9 @@ dependencies = [
     "fireants==1.5.0",
     # The job folder's cross-process write lock (langslice.job.folder.lock).
     "filelock>=3.12",
+    # The machine monitor (langslice.runtime.monitor): processors, memory,
+    # disks and processes.
+    "psutil>=6",
     # HDF5 reading.
     "h5py>=3.11",
     # The MCP server (langslice.mcp).

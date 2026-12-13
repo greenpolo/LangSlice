@@ -10,7 +10,7 @@ do in a run, and to choose what to switch off in the
 Every way into LangSlice gives the agent the same tools under the same names:
 the MCP server, the Python library and the built-in agent
 (`langslice linear run`). The agent CLI (`langslice job`) sets a job up and
-checks it: of the tools it runs `status`, `export_maps` and
+checks it: of the tools it runs `status`, `machine`, `export_maps` and
 `review_comments` only. The exact arguments of a tool in a
 given job are printed by `langslice job FOLDER schema TOOL`, and the job
 folder's `TOOLS.md` lists them all.
@@ -29,6 +29,7 @@ marking, the landmark pair and submitting. Common tools are in every run.
 | [`zoom`](#zoom) | no | always | yes |
 | [`make_image`](#make_image) | yes | always | yes |
 | [`status`](#status) | no | always | no |
+| [`machine`](#machine) | no | always | yes |
 | [`review_comments`](#review_comments) | no | always | yes |
 | [`mark_damage`](#mark_damage) | yes | always | yes |
 | [`submit`](#submit) | yes | always | no |
@@ -69,7 +70,7 @@ A name in a job's `disabled` list is a tool (`zoom`). The valid names are:
 
 | Name | What it removes |
 |---|---|
-| `zoom`, `make_image`, `review_comments`, `mark_damage` | the tool |
+| `zoom`, `make_image`, `machine`, `review_comments`, `mark_damage` | the tool |
 | `set_landmarks`, `landmark_triangulation` | the landmark pair; each needs the other, so both must be switched off together |
 | `export_maps` | the scripting verb |
 
@@ -418,6 +419,28 @@ in words whether the applied warp matches the pairs), and `can_change` names
 the landmark tools when they are on. Replies give a transform's values under
 `transform` everywhere.
 
+### `machine`
+
+What the computer is doing, for an agent that shares it with others: the
+newest sample of a monitor that runs in the background
+(`python -m langslice.runtime.monitor`, one per user, started by the first
+call, ending after 30 minutes without one; `~/.cache/langslice/monitor`, or
+`LANGSLICE_MONITOR_FOLDER`) and the minute-by-minute means of the last 15
+minutes. Writes nothing. No arguments.
+
+Every 5 s the monitor samples each GPU's use, memory and power (`nvidia-smi`),
+the processors' use, the memory and page file used, each fixed drive's free
+space, and the processes using the most memory or processor and every one
+holding a GPU: `pid`, `name`, `memory_gb`, `cpu_pct` (percent of one core), `on_gpu`, `gpu_gb` (None
+where the driver does not say, as Windows' does not), `job` (the job folder its
+working folder is in) and `command`. The reply has `now` (that sample),
+`per_minute` (`gpu_use_pct`, `gpu_memory_used_gb`, `cpu_pct`,
+`memory_used_gb`), `this_job` (the pids working in this job), `sampled_every_s`
+and `monitor` (`started now`, `running`). `LANGSLICE_MONITOR=off` starts no
+monitor and answers one sample taken in the caller.
+
+**Switch off:** `machine`.
+
 ### `review_comments`
 
 Reads the comments a person left in the LangSlice window's Review: a box
@@ -434,7 +457,7 @@ comment: `id`, `section`, `comment` (the words), `box` (`[x0, y0, x1, y1]`
 fractions of the picture), `state`, and for an open one `picture` (its
 number, which `zoom` takes) and `box_px` (the box in that picture's pixels).
 At most four pictures at the agent tools and MCP; the rest under
-`not_shown`. It is also one of the three tools the command line runs
+`not_shown`. It is also one of the four tools the command line runs
 (`langslice job FOLDER review_comments`), so the session that set the job up
 can read the comments, look at the pictures and brief a registration agent
 in its own words.
