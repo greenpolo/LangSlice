@@ -99,15 +99,28 @@ SCRIPT_ENGINES = (
     "each section alone, on the CPU. `langslice.engines.stackfit` holds "
     "pieces for fitting the whole stack at once in torch, among them "
     "`search_depths` (each section's depth along the slicing axis at the "
-    "angles given, among the candidate positions you give: around where each "
-    "section looks to be, a millimetre or two either side, costs a fraction "
-    "of the whole axis), `search_angles` (depths searched once, at the pair "
-    "nearest the middle of the pairs given, then every pair fitted near that "
-    "path in one call: the way to compare angles), "
+    "angles given, among the candidate positions you give), `search_angles` "
+    "(depths searched once, at the pair nearest the middle of the pairs "
+    "given, then every pair fitted near that path in one call: the way to "
+    "compare angles), "
     "`fit_at_planes` (every section's in-plane fit at many "
     "candidate planes at once, on the GPU) and the loss `unexplained` (how "
     "much of a stain the atlas regions leave unexplained). Each one's `help` "
     "gives its arguments, among them the masks for missing tissue that some take."
+)
+SCRIPT_PLACE_FIRST = (
+    "- The stack searches try only the positions and cutting angles you give "
+    "them and fit each section's in-plane map at each, so a search costs "
+    "sections times positions times angles, whatever the angles are. Your "
+    "own placement comes first: read the sections' anatomy against atlas "
+    "planes, place the stack, and give a search the positions around that "
+    "placement, with the angles you want compared. In past runs the agents' "
+    "own depth reads landed within about half a millimetre of the curators', "
+    "a search around them took a minute or two, and searches over the whole "
+    "axis or every orientation took half an hour or more on a shared GPU "
+    "and were mostly set aside. The whole axis is for a section you cannot "
+    "place. A search's answer is a proposal to judge against your own "
+    "reading: one at the edge of the range you gave is worth a look beyond it."
 )
 SCRIPT_OPEN = (
     "- Every step of these is open to a piece of your own: when one step "
@@ -154,6 +167,7 @@ SCRIPTING = "\n".join(
         SCRIPT_SHARED,
         SCRIPT_PICTURES,
         SCRIPT_ENGINES,
+        SCRIPT_PLACE_FIRST,
         SCRIPT_OPEN,
         SCRIPT_MACHINE,
         SCRIPT_FILES,
