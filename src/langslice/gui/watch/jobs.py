@@ -619,6 +619,30 @@ class JobWatcher:
         with self._lock:
             return self.stack
 
+    def progress(self) -> dict[str, int]:
+        """How far the registration is, in sections: ``sections`` in all,
+        ``placed`` (a position someone wrote or gave), ``aligned`` (a transform),
+        ``warped`` (a deformation) and ``checked`` (shown in a picture the agent
+        opened)."""
+        stack = self.current_stack()
+        if stack is None:
+            return {"sections": 0, "placed": 0, "aligned": 0, "warped": 0, "checked": 0}
+        sections = stack.in_order()
+        with self._lock:
+            seen = {
+                section
+                for item in self.items
+                if item["kind"] == "picture"
+                for section in item.get("sections") or []
+            }
+        return {
+            "sections": len(sections),
+            "placed": sum(s.position_source != "initial" for s in sections),
+            "aligned": sum(s.transform is not None for s in sections),
+            "warped": sum(bool(s.deformation) for s in sections),
+            "checked": sum(s.id in seen for s in sections),
+        }
+
     def _focus(self) -> Focus:
         """Return the sections the agent works on (call with the lock held).
 
@@ -744,6 +768,14 @@ class JobList:
         self._index[folder] = len(self.watchers)
         self.watchers.append(watcher)
         return watcher
+
+    def add(self, folder: Path) -> tuple[int, JobWatcher]:
+        """List the job in *folder* (a project's brain) when it is not yet; its
+        index and watcher."""
+        path = Path(os.path.abspath(folder))
+        with self.lock:
+            watcher = self._add(path)
+            return self._index[path], watcher
 
     def refresh(self) -> None:
         """Add the jobs the recent-jobs file names that are not listed yet."""

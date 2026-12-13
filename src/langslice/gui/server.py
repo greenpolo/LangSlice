@@ -30,7 +30,15 @@ Content-Security-Policy and ``no-store``. GET endpoints:
   look (``calm.py``, ``paper.py``);
 - ``jobs/<n>/render/atlas/<k>?edge=``: the strip's *k*-th atlas thumbnail;
 - ``settings``: the Settings tab's state (``Settings.state``);
-- ``jobs/<n>/export``: the job's last export (``export.Exports.state``).
+- ``jobs/<n>/export``: the job's last export (``export.Exports.state``);
+- ``projects``: the project list (``ProjectList.listing``);
+  ``projects/choices``: the Start page's choices (``forms.projects.choices``);
+- ``projects/<n>?v=``: the project (``ProjectWatch.view``), or only
+  ``{"version"}`` while it is still version *v*;
+- ``projects/<n>/run``: its brains' jobs and its agents (``ProjectList.run``);
+- ``projects/<n>/thumb?image=&edge=``: a thumbnail of one of the images the
+  project lists (``pictures.files``), never of another file;
+- ``browse?path=``: a folder's sub-folders and images (``watch.folders``).
 
 The snapshot carries the job's review comments (``review.json``,
 :mod:`langslice.job.review`).
@@ -46,7 +54,11 @@ Settings tab's (``settings.POSTS``); the review comments'
 ``{"remove": id}`` takes one away; the job's ``review.json``); and the
 Export menu's, ``jobs/<n>/export`` (``{"format"}``: start writing the job's
 export, under its ``exports/`` folder only) and ``jobs/<n>/export/reveal``
-(open that folder in the system's file browser).
+(open that folder in the system's file browser). The project pages write
+the project file only, through :mod:`langslice.job.project`:
+``projects/new`` (``{"folder", "name"}``), ``projects/open``
+(``{"folder"}``) and ``projects/<n>/edit`` (one edit,
+:mod:`.forms.projects`), each answered with the project as it now stands.
 """
 
 from __future__ import annotations
@@ -67,8 +79,10 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from langslice.gui.forms import generator, message
 from langslice.gui.forms.export import ExportError, Exports, export_menu, reveal
+from langslice.gui.forms.projects import EditError, choices, edit
 from langslice.gui.forms.settings import POSTS, Settings, SettingsError
 from langslice.gui.pictures.drawing import Style
+from langslice.gui.pictures.files import FileThumbs, ThumbError, edge_of
 from langslice.gui.pictures.parts import Part
 from langslice.gui.pictures.render import (
     CUTOUT_TYPE,
@@ -81,8 +95,10 @@ from langslice.gui.pictures.render import (
     edge_px,
 )
 from langslice.gui.watch.comments import CommentRow, CommentWatch
+from langslice.gui.watch.folders import listing as folder_listing
 from langslice.gui.watch.jobs import JobList, JobWatcher
 from langslice.gui.watch.pointing import first_paragraph, pointed
+from langslice.gui.watch.projects import ProjectList
 from langslice.job.exports.abba import MAX_POINTS
 from langslice.job.folder.layout import JobLayout
 from langslice.job.review import ReviewError, add_comment, remove_comment
@@ -112,6 +128,10 @@ _SHELL = re.compile(r"jobs/(\d+)/shell")
 _RENDER = re.compile(r"jobs/(\d+)/render/(overlay|thumb|cutout)/([^/]+)")
 _ATLAS = re.compile(r"jobs/(\d+)/render/atlas/(\d+)")
 _EXPORT = re.compile(r"jobs/(\d+)/export(/reveal)?")
+_PROJECT = re.compile(r"projects/(\d+)(/run|/thumb)?")
+_PROJECT_EDIT = re.compile(r"projects/(\d+)/edit")
+PROJECT_POSTS = frozenset({"projects/new", "projects/open"})
+THUMB_EDGE = 200
 Answer = int | tuple[bytes, str] | tuple[bytes, str, int]
 _Route = Callable[[JobWatcher, re.Match[str], dict[str, list[str]]], Answer]
 _SECTION_PICTURES = {
@@ -181,8 +201,11 @@ class GuiServer:
         settings: Settings | None = None,
         renders: RenderPool | None = None,
         exports: Exports | None = None,
+        projects: ProjectList | None = None,
     ) -> None:
         self.jobs = jobs
+        self.projects = projects if projects is not None else ProjectList()
+        self.thumbs = FileThumbs()
         self.exports = _exports(exports)
         self.settings = settings if settings is not None else Settings()
         self.renders = renders if renders is not None else RenderPool()
@@ -267,11 +290,79 @@ class GuiServer:
                 return self._json(self.settings.state())
             if resource == "exports":
                 return self._json({"formats": export_menu()})
+            if resource == "projects":
+                listed = self.projects.listing(self.jobs)
+                return self._json({"projects": listed, "home": str(Path.home())})
+            if resource == "projects/choices":
+                return self._json(choices())
+            if resource == "browse":
+                return self._browse(query)
+            project = _PROJECT.fullmatch(resource)
+            if project is not None:
+                return self._project(int(project[1]), project[2] or "", query)
             return self._job_route(resource, query)
         except (ValueError, TypeError):
             return 400
         except OSError:
             return 404
+
+    def _browse(self, query: dict[str, list[str]]) -> Answer:
+        """A folder's listing for the window's file browser; 400 with
+        ``{"error"}`` for a path that is not a readable folder."""
+        try:
+            return self._json(folder_listing(query.get("path", [""])[0]))
+        except OSError as exc:
+            return self._error(exc, 400)
+
+    def _project(self, index: int, part: str, query: dict[str, list[str]]) -> Answer:
+        """Answer ``projects/<n>``, its ``/run`` or a ``/thumb``; 404 for an
+        index the list does not hold or an image the project does not list."""
+        watch = self.projects.get(index)
+        if watch is None:
+            return 404
+        if part == "/run":
+            run = self.projects.run(index, self.jobs)
+            return 404 if run is None else self._json(run)
+        if part == "/thumb":
+            image = query.get("image", [""])[0]
+            held = watch.read()
+            listed = held is not None and any(image in b.images for b in held.brains.values())
+            if not listed:
+                return 404
+            edge = edge_of(_int(query, "edge", THUMB_EDGE))
+            try:
+                return self.thumbs.jpeg(image, edge), "image/jpeg"
+            except ThumbError as exc:
+                return self._error(exc, 409)
+        view = watch.view()
+        if str(view["version"]) == query.get("v", [""])[0]:
+            return self._json({"version": view["version"]})
+        return self._json({**view, "index": index})
+
+    def _project_post(self, resource: str, request: object) -> Answer:
+        """Make, open or edit a project; the project as it now stands, or
+        ``{"error"}`` with 400."""
+        fields = cast("dict[str, object]", request) if isinstance(request, dict) else {}
+        try:
+            if resource == "projects/new":
+                index = self.projects.new(
+                    str(fields.get("folder") or ""), str(fields.get("name") or "")
+                )
+            elif resource == "projects/open":
+                index = self.projects.open(str(fields.get("folder") or ""))
+            else:
+                match = _PROJECT_EDIT.fullmatch(resource)
+                index = int(match[1]) if match is not None else -1
+                watch = self.projects.get(index)
+                if watch is None:
+                    return 404
+                watch.write(edit(request))
+        except (EditError, OSError, ValueError) as exc:
+            return (*self._json({"error": str(exc)}), 400)
+        watch = self.projects.get(index)
+        if watch is None:
+            return 404
+        return self._json({**watch.view(), "index": index})
 
     def _job_route(self, resource: str, query: dict[str, list[str]]) -> Answer:
         """Answer a ``jobs/<n>/...`` route.
@@ -468,10 +559,12 @@ class GuiServer:
             return 404
         resource = parsed.path[len(prefix) :]
         comments = _COMMENTS.fullmatch(resource)
+        project = resource in PROJECT_POSTS or _PROJECT_EDIT.fullmatch(resource) is not None
         if (
             resource not in POSTS
             and resource != MESSAGE
             and comments is None
+            and not project
             and _EXPORT.fullmatch(resource) is None
         ):
             return 405
@@ -493,6 +586,8 @@ class GuiServer:
                 return self._json(message.answer(request))
             except ValueError:
                 return 400
+        if project:
+            return self._project_post(resource, cast("object", request))
         if comments is not None:
             index = int(comments.group(1))
             return self._comment(index, cast("object", request))

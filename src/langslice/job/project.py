@@ -32,12 +32,14 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TypeVar
 
 from filelock import FileLock
-from pydantic import Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError
 
 from langslice.core.sections.discovery import IMAGE_EXTENSIONS, discover_slices, natural_key
 from langslice.core.space import Plane
+from langslice.job.folder.recent import remember_project
 from langslice.job.settings.spec import (
     ALL_TASKS,
     DEFAULT_ATLAS,
@@ -53,6 +55,27 @@ PROJECT_LOCK = ".langslice-project.lock"
 BRAINS_DIR = "brains"
 AGENTS_DIR = "agents"
 PROJECT_FORMAT = 1
+_Model = TypeVar("_Model", bound=BaseModel)
+PROJECT_SETTINGS = (
+    "name",
+    "atlas",
+    "plane",
+    "thickness_um",
+    "interval_um",
+    "pixel_size_um",
+    "tasks",
+    "instructions",
+)
+BRAIN_FACTS = (
+    "atlas",
+    "plane",
+    "thickness_um",
+    "interval_um",
+    "pixel_size_um",
+    "stain",
+    "registration",
+    "notes",
+)
 
 
 class ProjectBrain(Strict):
@@ -200,7 +223,9 @@ def write_project(folder: str | os.PathLike[str], project: Project) -> Project:
 
 
 def new_project(folder: str | os.PathLike[str], name: str = "") -> Project:
-    """Make a project in *folder* (made when missing), named *name* or after the folder.
+    """Make a project in *folder* (made when missing), named *name* or after the
+    folder, and add it to the projects this computer lists
+    (:func:`~langslice.job.folder.recent.remember_project`).
 
     Raises
     ------
@@ -212,7 +237,9 @@ def new_project(folder: str | os.PathLike[str], name: str = "") -> Project:
         raise FileExistsError(f"{where} already holds a LangSlice project")
     for part in (where / BRAINS_DIR, where / AGENTS_DIR):
         part.mkdir(parents=True, exist_ok=True)
-    return write_project(where, Project(name=name or where.name))
+    project = write_project(where, Project(name=name or where.name))
+    remember_project(where)
+    return project
 
 
 def image_files(paths: list[str]) -> list[str]:
@@ -479,3 +506,89 @@ def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> 
         position=position,
         inputs=inputs,
     )
+
+
+def _checked(model: type[_Model], held: _Model, changes: dict[str, object]) -> _Model:
+    """*held* with *changes*, validated as a whole (a value of the wrong kind
+    is refused)."""
+    try:
+        return model.model_validate({**held.model_dump(), **changes})
+    except ValidationError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def set_project(project: Project, **settings: object) -> Project:
+    """Change the project's settings (:data:`PROJECT_SETTINGS`).
+
+    Raises
+    ------
+    ValueError
+        For another setting or a value it cannot take.
+    """
+    unknown = set(settings) - set(PROJECT_SETTINGS)
+    if unknown:
+        raise ValueError(f"a project has no setting {', '.join(sorted(unknown))}")
+    return _checked(Project, project, settings)
+
+
+def set_brain(project: Project, brain: str, **facts: object) -> Project:
+    """Change brain *brain*'s facts (:data:`BRAIN_FACTS`); None gives a fact
+    back to the project's.
+
+    Raises
+    ------
+    KeyError
+        When the project has no such brain.
+    ValueError
+        For another fact or a value it cannot take.
+    """
+    held = project.brains[brain]
+    unknown = set(facts) - set(BRAIN_FACTS)
+    if unknown:
+        raise ValueError(f"a brain has no fact {', '.join(sorted(unknown))}")
+    updated = _checked(ProjectBrain, held, facts)
+    return project.model_copy(update={"brains": {**project.brains, brain: updated}})
+
+
+def set_agent(project: Project, agent: str, **settings: object) -> Project:
+    """Change agent *agent*'s ``model`` or ``effort`` (made when new).
+
+    Raises
+    ------
+    ValueError
+        For another setting (its brains change through :func:`assign`).
+    """
+    unknown = set(settings) - {"model", "effort"}
+    if unknown:
+        raise ValueError(f"an agent has no setting {', '.join(sorted(unknown))}")
+    held = project.agents.get(agent, ProjectAgent())
+    updated = _checked(ProjectAgent, held, settings)
+    return project.model_copy(update={"agents": {**project.agents, agent: updated}})
+
+
+def remove_agent(project: Project, agent: str) -> Project:
+    """Drop agent *agent*; its brains are left on no agent."""
+    agents = {name: held for name, held in project.agents.items() if name != agent}
+    return project.model_copy(update={"agents": agents})
+
+
+def unassign(project: Project, brain: str) -> Project:
+    """Take brain *brain* off whichever agent registers it."""
+    agents = {
+        name: held.model_copy(update={"brains": [b for b in held.brains if b != brain]})
+        for name, held in project.agents.items()
+    }
+    return project.model_copy(update={"agents": agents})
+
+
+def remove_images(project: Project, images: list[str]) -> Project:
+    """Take *images* out of the project (the files stay where they are); a brain
+    left without images is dropped, from its agent too."""
+    keys = {os.path.normcase(os.path.abspath(path)) for path in images}
+    brains = {
+        name: brain.model_copy(
+            update={"images": [p for p in brain.images if os.path.normcase(p) not in keys]}
+        )
+        for name, brain in project.brains.items()
+    }
+    return _without_empty(project, brains)

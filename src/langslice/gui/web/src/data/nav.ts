@@ -1,12 +1,8 @@
-// What the window shows, kept in its address (`#tab=viewer&view=simple&job=0`), so a
-// reload or `langslice gui --tab prompt` opens the same place: the tab (the agent viewer,
-// the prompt generator or Settings) and the viewer's view (Simple or Extended, also kept
-// per browser).
 import { useSyncExternalStore } from 'react';
 
-export type Tab = 'viewer' | 'prompt' | 'settings';
+export type Tab = 'projects' | 'start' | 'viewer' | 'settings';
 export type View = 'simple' | 'extended';
-const TABS: Tab[] = ['viewer', 'prompt', 'settings'];
+const TABS: Tab[] = ['projects', 'start', 'viewer', 'settings'];
 
 const read = () => new URLSearchParams(location.hash.slice(1));
 const stored = (): View => {
@@ -15,7 +11,7 @@ const stored = (): View => {
 
 let place = (() => {
   const p = read();
-  const tab = TABS.includes(p.get('tab') as Tab) ? (p.get('tab') as Tab) : 'viewer';
+  const tab = TABS.includes(p.get('tab') as Tab) ? (p.get('tab') as Tab) : 'projects';
   const view: View = p.get('view') === 'extended' ? 'extended' : p.get('view') === 'simple' ? 'simple' : stored();
   return { tab, view };
 })();
