@@ -220,7 +220,9 @@ the registration look like, and how did it get here.
   above it; once the section has changed since you wrote one, it is faded
   and says *revised*, and the section's new picture fades in over the old
   one while you watch. The `×` beside a comment removes it. The button counts
-  the comments still open. Then tell your agent to look at the comments: it
+  the comments still open. Then tell your agent to look at the comments:
+  while one is still open, **Copy the line for your agent** in the review's
+  bar copies `Address my review comments in "<job folder>".` to paste. It
   reads them with `langslice job FOLDER review_comments`, which saves a
   picture of each commented section with its boxes, and briefs a
   registration agent on what to fix. Review works in both views.

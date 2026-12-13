@@ -998,9 +998,16 @@ class JobList:
                     "changed_at": changed,
                     "status": watcher.status()["word"],
                     "given": watcher.folder in self.given,
+                    "review": review_handoff(watcher.folder),
                 }
             )
         return out
+
+
+def review_handoff(folder: Path) -> str:
+    """The line a person pastes into their agent app once they have left review
+    comments on the job in *folder*."""
+    return f'Address my review comments in "{folder}".'
 
 
 def _zoom_window(view: dict[str, Any]) -> list[float] | None:

@@ -48,7 +48,7 @@ export type Strip = {
   sections: { id: string; order: number; position_mm: number; position_source: string; thumb_key: string }[];
   ground: [number, number, number];   // the slides' own glass, which the window takes for its ground
 };
-export type Job = { index: number; name: string; path: string; changed_at?: number; status?: string };
+export type Job = { index: number; name: string; path: string; changed_at?: number; status?: string; review?: string };
 // A review comment: its box as [x0, y0, x1, y1] fractions of the section's picture as
 // the window draws it (the overlay's content, oriented as the section is kept).
 export type Comment = { id: string; section: string; box: number[]; text: string; revised: boolean };

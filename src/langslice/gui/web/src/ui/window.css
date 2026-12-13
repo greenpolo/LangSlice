@@ -177,6 +177,7 @@ main.simple > .stage, main.simple > .space-split { margin-top: 56px; }
 .review-name { color: var(--name); }
 .review-where, .review-count { color: var(--muted); font-variant-numeric: tabular-nums; }
 .review-hint { margin-left: auto; color: var(--faint); font-size: var(--size-xs); }
+.review-handoff { color: var(--lavender); font-size: var(--size-xs); }
 .review-frame { position: relative; flex: 1; min-height: 0; overflow: hidden; border-radius: var(--radius); cursor: crosshair; touch-action: none; }
 .review-layer { position: absolute; inset: 0; transform-origin: 0 0; }
 .review-canvas { position: absolute; inset: 0; width: 100%; height: 100%; }

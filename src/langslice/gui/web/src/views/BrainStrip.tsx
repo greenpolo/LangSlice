@@ -29,7 +29,7 @@ export function BrainStrip() {
   useEffect(() => {
     if (currentJob === null || currentJob === lastFollowed.current) return;
     lastFollowed.current = currentJob;
-    chooseJob(currentJob);
+    if (currentJob !== job) chooseJob(currentJob);
   }, [currentJob]);
 
   if (!project) return null;
