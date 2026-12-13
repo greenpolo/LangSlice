@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 
 from PIL import Image
 
+from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.jsonable import to_jsonable
 from langslice.core.pictures.drawn import Drawn, PictureNote
 from langslice.core.refusal import RefusalCode, Refused
@@ -464,24 +465,27 @@ class Pictures:
         atlas layer; *borders* draws where they meet too. ``Refused``
         ``PRECONDITION`` for a picture that shows no atlas plane."""
         from langslice.core.pictures.acronyms import ACRONYMS, with_acronyms, with_borders
-        from langslice.core.pictures.layers import labels_layer
 
         held = as_picture(picture)
-        panel = None if held.shows is None else held.shows.panel
-        if panel is None:
-            raise Refused(
-                RefusalCode.PRECONDITION,
-                "the picture shows no atlas plane to name (a placement picture does)",
-            )
-        labels = labels_layer(panel)
+        labels = _atlas_layer(held)
         image = held.image.convert("RGB")
         if labels.shape != (image.height, image.width):
             raise Refused(RefusalCode.PRECONDITION, "the picture's atlas layer does not fit it")
-        grouped, names = region_labels(self._run.workspace.atlas, labels, regions, depth)
+        atlas = self._run.workspace.atlas
+        grouped, names = region_labels(
+            atlas,
+            labels,
+            regions,
+            depth,
+            sides_of=lambda chosen: _picture_sides(atlas, chosen, held),
+        )
         if borders:
             image = with_borders(image, grouped)
         style = ACRONYMS if min_area_px is None else replace(ACRONYMS, min_area_px=min_area_px)
-        return replace(held, image=with_acronyms(image, grouped, names, style))
+        note = None if held.shows is None else replace(held.shows, saved_as=None)
+        return Picture(
+            image=with_acronyms(image, grouped, names, style), caption=held.caption, shows=note
+        )
 
     def zoom(
         self,
@@ -617,17 +621,79 @@ class Pictures:
         ]
 
 
+def _atlas_layer(held: Picture) -> Any:
+    """The atlas id under every pixel of *held*: from its frame when it was
+    drawn in this process, else its saved ``labels.tif``. ``PRECONDITION``
+    for a picture that shows no atlas plane."""
+    import numpy as np
+    import tifffile
+
+    from langslice.core.pictures.layers import labels_layer
+    from langslice.job.pictures import LABELS_FILE
+
+    panel = None if held.shows is None else held.shows.panel
+    if panel is not None:
+        return labels_layer(panel)
+    saved_layer = None if held.path is None else held.path.parent / LABELS_FILE
+    if saved_layer is not None and saved_layer.is_file():
+        return np.asarray(tifffile.imread(saved_layer))
+    raise Refused(
+        RefusalCode.PRECONDITION,
+        "the picture shows no atlas plane to name (a placement picture does)",
+    )
+
+
+def _picture_sides(atlas: Any, chosen: Any, held: Picture) -> Any:
+    """The sides *chosen*'s one-sided entries need, on *held*'s own pixels
+    (:class:`~langslice.core.atlas.regions.PlaneSides`), or None when no
+    entry names a side. ``PRECONDITION`` when *held* has no frame to tell
+    the sides by (a picture read back from its file)."""
+    import numpy as np
+
+    from langslice.core.atlas.regions import PlaneSides, has_sides
+    from langslice.core.pictures.layers import native_layer
+
+    if not has_sides(chosen.names):
+        return None
+    note = held.shows
+    panel = None if note is None else note.panel
+    frame = None if note is None else note.frame
+    if panel is None or frame is None:
+        raise Refused(
+            RefusalCode.PRECONDITION,
+            "a one-sided region needs the picture's frame: label a picture "
+            "drawn in this script (section.overlay, a look reply), or name the "
+            "region without a side",
+        )
+    cut = frame.cut
+    planes = AtlasPlanes.at(atlas, cut.plane, cut.position_mm, cut.pitch_deg, cut.yaw_deg)
+    linear = np.vstack([np.asarray(panel.section_matrix, dtype=np.float64), [0.0, 0.0, 1.0]])
+    sides = chosen.sides_on(planes, np.linalg.inv(linear[:2, :2]) * panel.geometry.atlas_scale)
+    if sides is None:
+        return None
+    first = None if sides.shown_first is None else native_layer(panel, sides.shown_first)
+    return PlaneSides(native_layer(panel, sides.left), first, sides.shown_names)
+
+
 def region_labels(
-    atlas: Any, labels: Any, regions: Any, depth: int | None
+    atlas: Any,
+    labels: Any,
+    regions: Any,
+    depth: int | None,
+    *,
+    sides_of: Callable[[Any], Any],
 ) -> tuple[Any, dict[int, str]]:
     """*labels* (atlas ids) grouped into *regions* (a ``RegionSet`` or
-    names), else each id into its ancestor at *depth* (None:
+    names; a one-sided entry only on its side, *sides_of* giving the
+    chosen regions' :class:`~langslice.core.atlas.regions.PlaneSides` on
+    *labels*' pixels, or None when none names a side), else each id into its
+    ancestor at *depth* (None:
     :data:`~langslice.core.atlas.levels.OVERLAY_DEPTH`; an id no deeper is
     its own group), and each group's acronym by its id."""
     import numpy as np
 
     from langslice.core.atlas.levels import OVERLAY_DEPTH
-    from langslice.core.atlas.regions import RegionSet
+    from langslice.core.atlas.regions import RegionSet, restrict
 
     held = np.asarray(labels)
     if regions is None:
@@ -645,7 +711,17 @@ def region_labels(
         chosen = regions
     else:
         chosen = RegionSet.of(atlas, [regions] if isinstance(regions, (str, int)) else regions)
-    grouped = np.asarray(chosen.member_of(held))
+    sides = sides_of(chosen)
+    if sides is None:
+        grouped = np.asarray(chosen.member_of(held))
+    else:
+        grouped = np.zeros(held.shape, dtype=np.int64)
+        taken = np.zeros(held.shape, dtype=bool)
+        for k in sorted(range(len(chosen.entries)), key=lambda k: len(chosen.entries[k].ids)):
+            region = chosen.entries[k]
+            inside = restrict(np.isin(held, region.ids), region.side, sides) & ~taken
+            grouped[inside] = k + 1
+            taken |= inside
     return grouped, {k: region.name for k, region in enumerate(chosen.entries, start=1)}
 
 
@@ -693,7 +769,21 @@ def section_overlay(
     plane = section.plane_of(proposal)
     labels = np.asarray(plane.sample(ANNOTATION, xy=native, order=0)).reshape(height, width)
     atlas = section.reach.run.workspace.atlas
-    grouped, names = region_labels(atlas, labels, regions, depth)
+
+    def hemispheres(chosen: Any) -> Any:
+        from langslice.core.atlas.regions import PlaneSides, has_sides, is_shown
+
+        if not has_sides(chosen.names):
+            return None
+        if any(is_shown(region.side) for region in chosen.entries):
+            raise Refused(
+                RefusalCode.BAD_ARGUMENT,
+                "the section unwarped has no picture halves: name a hemisphere (left or right)",
+            )
+        left = np.asarray(plane.left_hemisphere(native)).reshape(height, width)
+        return PlaneSides(left=left)
+
+    grouped, names = region_labels(atlas, labels, regions, depth, sides_of=hemispheres)
     drawn_image = with_borders(Image.fromarray(raster.array), grouped)
     if acronyms:
         drawn_image = with_acronyms(drawn_image, grouped, names)

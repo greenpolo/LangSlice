@@ -203,6 +203,36 @@ SCRIPTING = "\n".join(
         SCRIPT_FILES,
     )
 )
+AGENT_SCRIPT_PYTHON = (
+    "- Your `python` tool runs a script of yours against this job, and you "
+    "are not limited to LangSlice's tools: use whatever you judge best for "
+    "this brain, from your own code to any published method LangSlice's "
+    "packages give you, beside the tools or in place of one. The script runs "
+    "in the job folder with the Python LangSlice runs in; the reply has its "
+    "exit code, the end of what it printed and every picture it saved with "
+    "`job.pictures.show`."
+)
+AGENT_SCRIPT_SHARED = (
+    "- The tools and your scripts work on the one job: each sees what the "
+    "other wrote, and every write of either is one undo step. Positions, "
+    "cutting angles, transforms and deformations are written from a script "
+    "(`job.write`)."
+)
+AGENT_SCRIPTING = "\n".join(
+    (
+        SCRIPTS,
+        AGENT_SCRIPT_PYTHON,
+        SCRIPT_LIBRARY,
+        AGENT_SCRIPT_SHARED,
+        SCRIPT_ENGINES,
+        SCRIPT_PLACE_FIRST,
+        SCRIPT_OPEN,
+        SCRIPT_PIECES,
+        SCRIPT_LEAVE_OUT,
+        SCRIPT_MACHINE,
+        SCRIPT_FILES,
+    )
+)
 USER_NOTES = "User notes:"
 REVIEW_OPEN = (
     "A person reviewed this registration in the LangSlice window and left "

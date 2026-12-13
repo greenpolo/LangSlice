@@ -22,6 +22,16 @@ All three tasks are on by default, except those the supplied inputs settle
 placement and leaves `nonlinear` alone. The agent chooses its sequence of
 tools, regions and fit settings. Nonlinear registration fits to the stain.
 
+The agent has the job's tools and a `python` tool, its way into the
+[library](library.md) as a coding agent's shell is: the code is saved as
+`scripts/agent_<n>.py` in the job folder and run there by the Python
+LangSlice runs in, its output kept in `logs/scripts/`. The reply holds the
+exit code, the end of what the script printed and every picture it saved
+with `job.pictures.show`. Positions, cutting angles, transforms and
+deformations are written from scripts (`job.write`); the job statement's
+paragraph on scripts is the coding agents' with this tool in place of the
+shell.
+
 For model access, `langslice login` signs in with ChatGPT; API providers use
 `OPENAI_API_KEY` or `GEMINI_API_KEY` / `GOOGLE_API_KEY` (also read from `.env`).
 

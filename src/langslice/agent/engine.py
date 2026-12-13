@@ -21,6 +21,7 @@ from typing import Any
 from google.genai import types
 
 from langslice.agent.media import opening_parts, packaged_tools
+from langslice.agent.scripts import python_tool
 from langslice.agent.session import build_agent, run_agent_session
 from langslice.agent.spend import UsageMeter
 from langslice.core.atlas.load import load_atlas
@@ -29,11 +30,17 @@ from langslice.job.folder.layout import JobLayout, locate_job_folder
 from langslice.job.job import Job
 from langslice.job.settings.spec import JobSpec
 from langslice.runtime.files import write_json_atomic
+from langslice.runtime.gpu import gpu_slots
+from langslice.runtime.machine import machine_words
 from langslice.toolbox.build import build_tools
 from langslice.toolbox.jobs import JobContext, close_job
 from langslice.toolbox.reference_card import write_card
 from langslice.tools.descriptions.description import AGENT_DOOR
-from langslice.tools.descriptions.door_text import read_notes, status_and_notes
+from langslice.tools.descriptions.door_text import (
+    AGENT_SCRIPTING,
+    read_notes,
+    status_and_notes,
+)
 from langslice.tools.descriptions.statement import (
     SYSTEM_PROMPT,
     StatementFacts,
@@ -184,12 +191,16 @@ async def run_session(
     facts = StatementFacts.from_run(
         spec, state, ctx, tool_names=box.names, max_resolution=box.max_view_edge
     )
-    statement = job_statement(facts, door=AGENT_DOOR, notes=read_notes(box.job.layout))
+    layout = box.job.layout
+    scripting = AGENT_SCRIPTING.format(
+        folder=layout.folder, machine=machine_words(), slots=gpu_slots()
+    )
+    statement = job_statement(facts, door=AGENT_DOOR, opening=[scripting], notes=read_notes(layout))
     agent = build_agent(
         model=ctx.model,
         name="linear_stack",
         instruction=SYSTEM_PROMPT,
-        tools=packaged_tools(box.tools),
+        tools=packaged_tools([*box.tools, python_tool(layout)]),
         reasoning=spec.reasoning,
     )
     sink: list[str] = []
@@ -237,12 +248,17 @@ async def run(
     emit: Callable[[str], None] | None = None,
     atlas_loader: Callable[[str], Any] | None = None,
     on_event: LiveCallback | None = None,
+    prepare: Callable[[Path], object] | None = None,
 ) -> Stack:
-    """Run one linear job and return the final stack state."""
+    """Run one linear job and return the final stack state. *prepare* gets
+    the job folder once the job is open, before the session (the CLI writes
+    the scripts' ``LIBRARY.md`` there)."""
     ctx = build_context(spec, emit=emit, atlas_loader=atlas_loader)
     job = Job.open(spec, ctx, folder=ctx.job_folder, results_path=ctx.results_path)
     spec = ctx.spec = job.spec
     write_card(job.layout)
+    if prepare is not None:
+        prepare(job.layout.folder)
     state = job.state
 
     box = build_tools(state, ctx, spec, job=job, on_event=on_event)

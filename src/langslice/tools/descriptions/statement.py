@@ -337,8 +337,9 @@ def job_statement(
     door
         ``agent``, ``mcp`` or ``cli``.
     opening
-        The door's own paragraph on its opening pictures
-        (:func:`opening_for_mcp`).
+        The door's own paragraphs: MCP's on its opening pictures
+        (:func:`opening_for_mcp`) and on scripts, the ADK agent's on its
+        ``python`` tool.
     notes
         The user's notes for the job (:func:`read_notes`).
     review
@@ -352,7 +353,8 @@ def job_statement(
     """
     lines = [build_job_statement(facts)]
     if door == AGENT_DOOR:
-        return "\n".join([*lines, *user_notes_lines(notes), *review])
+        paragraphs = [line for text in opening for line in ("", text)]
+        return "\n".join([*lines, *paragraphs, *user_notes_lines(notes), *review])
 
     if opening:
         lines += ["", *opening]

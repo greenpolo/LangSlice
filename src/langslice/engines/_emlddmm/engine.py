@@ -384,29 +384,35 @@ def run(request: FitRequest) -> FitResult:
     config["energy_callback"] = energy
     printed: list[str] = []
     peak_gpu_gb = 0.0
-    with gpu_turn(device) as turn, emlddmm.printing_to(printed):
-        if on_gpu(device):
-            torch.cuda.reset_peak_memory_stats()
-        fit = emlddmm.emlddmm_multiscale(**config)[-1]
-        if on_gpu(device):
-            peak_gpu_gb = torch.cuda.max_memory_allocated() / GB
     steps = sum(request.schedule.iterations)
-    return _read_fit(
-        emlddmm,
-        fit,
-        request,
-        atlas,
-        Readout(
-            energy=energy.array(),
-            energy_captured=len(energy.rows) == steps,
-            chosen_schedule=schedule,
-            log="".join(printed),
-            device=f"{device} {precision}",
-            peak_gpu_gb=peak_gpu_gb,
-            seconds=time.monotonic() - started,
-            gpu_wait_s=turn.waited_s,
-        ),
-    )
+    with gpu_turn(device) as turn, emlddmm.printing_to(printed):
+        try:
+            if on_gpu(device):
+                torch.cuda.reset_peak_memory_stats()
+            fit = emlddmm.emlddmm_multiscale(**config)[-1]
+            if on_gpu(device):
+                peak_gpu_gb = torch.cuda.max_memory_allocated() / GB
+            result = _read_fit(
+                emlddmm,
+                fit,
+                request,
+                atlas,
+                Readout(
+                    energy=energy.array(),
+                    energy_captured=len(energy.rows) == steps,
+                    chosen_schedule=schedule,
+                    log="".join(printed),
+                    device=f"{device} {precision}",
+                    peak_gpu_gb=peak_gpu_gb,
+                    seconds=time.monotonic() - started,
+                    gpu_wait_s=turn.waited_s,
+                ),
+            )
+            del fit
+        finally:
+            if on_gpu(device):
+                torch.cuda.empty_cache()
+    return result
 
 
 @dataclass(frozen=True)

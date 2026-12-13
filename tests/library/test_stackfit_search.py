@@ -370,6 +370,22 @@ def test_a_long_fit_tells_its_progress_on_standard_error(capsys: Any) -> None:
         assert lines[-1].startswith("[stackfit] fit_at_planes: done, 3 batches")
 
 
+def test_one_depth_with_several_pitches_is_one_candidate_per_pitch() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        sections = job.sections
+        sampler = job.atlas.sampler(device="cpu", images=("template",))
+        images = stackfit.StackImages.read(sections, um_per_px=50.0)
+        fits = stackfit.fit_at_planes(
+            sections,
+            images,
+            sampler,
+            positions_mm=0.15,
+            pitch_deg=[-2.0, 0.0, 2.0],
+            settings=replace(SEARCH, iterations=5),
+        )
+        assert fits.loss.shape == (3, 3)
+
+
 def test_the_pooled_paths_weigh_a_broad_valley_over_a_sharp_minimum() -> None:
     positions = np.arange(7.0)
     sharp = np.ones((3, 7))

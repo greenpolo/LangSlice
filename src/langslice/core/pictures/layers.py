@@ -70,16 +70,22 @@ def _native_rows_cols(panel: PanelFrame) -> tuple[np.ndarray, np.ndarray]:
 
 def labels_layer(panel: PanelFrame) -> np.ndarray:
     """The atlas id under every picture pixel, uint32, the picture's size."""
+    return native_layer(panel, np.asarray(panel.geometry.annotation).astype(np.uint32))
+
+
+def native_layer(panel: PanelFrame, grid: np.ndarray) -> np.ndarray:
+    """*grid* (a value per pixel of the native atlas plane, the annotation's
+    shape) at every picture pixel, nearest native pixel, the picture's size;
+    zero (False) off the plane and in the caption bands."""
     width, height = panel.size
-    out = np.zeros((height, width), dtype=np.uint32)
-    annotation = np.asarray(panel.geometry.annotation)
+    out = np.zeros((height, width), dtype=grid.dtype)
     rows, cols = _native_rows_cols(panel)
     r = np.rint(rows).astype(np.int64)
     c = np.rint(cols).astype(np.int64)
-    keep_r = (r >= 0) & (r < annotation.shape[0])
-    keep_c = (c >= 0) & (c < annotation.shape[1])
+    keep_r = (r >= 0) & (r < grid.shape[0])
+    keep_c = (c >= 0) & (c < grid.shape[1])
     x0, y0, _x1, _y1 = panel.content_box
-    block = annotation[np.ix_(r[keep_r], c[keep_c])].astype(np.uint32)
+    block = grid[np.ix_(r[keep_r], c[keep_c])]
     target = out[y0 : y0 + len(r), x0 : x0 + len(c)]
     target[np.ix_(np.nonzero(keep_r)[0], np.nonzero(keep_c)[0])] = block
     return out

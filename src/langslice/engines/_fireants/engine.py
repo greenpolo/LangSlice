@@ -58,6 +58,7 @@ from langslice.runtime.gpu import gpu_turn, on_gpu, retried_on_oom
 logger = logging.getLogger(__name__)
 
 FIREANTS_LEARNING_RATE = 0.8
+MASKED_LOSS = "masked_custom"
 FIREANTS_SHRINK = 2
 FIREANTS_VERSION = importlib.metadata.version("fireants")
 _CUBLAS_ENV = ("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
@@ -67,8 +68,11 @@ def run_engine(
     inputs: EngineInputs, settings: FitSettings, options: dict[str, Any] | None = None
 ) -> EngineResult:
     """Fit one deformation with FireANTs' SyN, *options* set over the
-    registration's arguments. Raises when FireANTs is not installed or fails,
-    and for any other engine (Elastix fits affines only)."""
+    registration's arguments. A ``loss_type`` of FireANTs' own in *options*
+    compares the images with the masks' excluded pixels set to zero on both
+    sides, since only LangSlice's loss reads the mask as a channel. Raises
+    when FireANTs is not installed or fails, and for any other engine
+    (Elastix fits affines only)."""
     if settings.engine != "fireants":
         raise ValueError(
             f"No deformable fit with {settings.engine!r}: the deformable engine is SyN (FireANTs)"
@@ -326,13 +330,23 @@ def _channels(
 
 
 def _batched(
-    torch: Any, inputs: EngineInputs, channels: list[np.ndarray], mask: np.ndarray, device: str
+    torch: Any,
+    inputs: EngineInputs,
+    channels: list[np.ndarray],
+    mask: np.ndarray,
+    device: str,
+    *,
+    mask_channel: bool = True,
 ) -> Any:
-    """The channels and the mask (the last channel) as FireANTs' images on the working grid."""
+    """The channels and the mask (the last channel) as FireANTs' images on
+    the working grid; without *mask_channel* (a loss of FireANTs' own, which
+    compares every channel), the channels zero where the mask excludes."""
     import SimpleITK as sitk
     from fireants.io.image import BatchedImages, Image
 
-    stack = np.stack([*channels, mask.astype(np.float32)], axis=-1).astype(np.float64)
+    kept = mask.astype(np.float32)
+    layers = [*channels, kept] if mask_channel else [channel * kept for channel in channels]
+    stack = np.stack(layers, axis=-1).astype(np.float64)
     itk = sitk.GetImageFromArray(stack, isVector=True)
     itk.SetSpacing([float(v) for v in inputs.spacing_mm])
     itk.SetOrigin([float(v) for v in inputs.origin_mm])
@@ -387,7 +401,7 @@ def _run_affine(inputs: EngineInputs, metric: Metric) -> AffineResult:
                 iterations=list(AFFINE.iterations),
                 fixed_images=fixed,
                 moving_images=moving,
-                loss_type="masked_custom",
+                loss_type=MASKED_LOSS,
                 custom_loss=_channel_loss(torch, terms, 2 * radius + 1),
                 optimizer="Adam",
                 optimizer_lr=AFFINE.learning_rate,
@@ -453,6 +467,7 @@ def _run_fireants(
     warp_sigma = total_sigma_mm / voxel_mm
     radius = max(1, int(inputs.correlation_radius_px))
     edges, terms, fixed_channels, moving_channels = _channels(inputs, metric)
+    own_loss = (overrides or {}).get("loss_type", MASKED_LOSS) == MASKED_LOSS
 
     levels = len(level.iterations)
     scales = [FIREANTS_SHRINK**k for k in range(levels - 1, -1, -1)]
@@ -466,13 +481,17 @@ def _run_fireants(
             _own_stream(device),
         ):
             waited.append(turn.waited_s)
-            fixed = _batched(torch, inputs, fixed_channels, inputs.fixed_mask, device)
-            moving = _batched(torch, inputs, moving_channels, inputs.moving_mask, device)
+            fixed = _batched(
+                torch, inputs, fixed_channels, inputs.fixed_mask, device, mask_channel=own_loss
+            )
+            moving = _batched(
+                torch, inputs, moving_channels, inputs.moving_mask, device, mask_channel=own_loss
+            )
             kind: Any = GreedyRegistration if greedy else SyNRegistration
             arguments: dict[str, Any] = {
                 "scales": scales,
                 "iterations": list(level.iterations),
-                "loss_type": "masked_custom",
+                "loss_type": MASKED_LOSS,
                 "custom_loss": _channel_loss(torch, terms, 2 * radius + 1),
                 "optimizer": "SGD",
                 "optimizer_lr": learning_rate,

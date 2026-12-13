@@ -244,7 +244,9 @@ def run_linear(args: argparse.Namespace) -> None:
         print(f"Agent traces: {os.environ[TRACE_DIR_ENV]}")
     print()
 
-    state = asyncio.run(run(spec, emit=print))
+    from langslice.handle.reference import write_library
+
+    state = asyncio.run(run(spec, emit=print, prepare=write_library))
 
     positioned = [s for s in state.slices if s.position_source != INITIAL]
     transformed = [s for s in state.slices if s.transform is not None]

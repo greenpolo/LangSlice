@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.planes import HEMISPHERES, LEFT, AtlasPlanes
 from langslice.core.atlas.regions import RegionSet, split_side
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.refusal import RefusalCode, Refused
@@ -285,8 +285,9 @@ class Atlas:
         images. Give either *volume*, a whole volume on the atlas grid
         (:meth:`volume`'s shape), or *regions*, a value per region
         (``{"CTX": 0.8, "fiber tracts": 0.1, 1089: 0.5}``: acronyms, names or
-        ids, each with its descendants, a later entry over an earlier one)
-        painted through the annotation, *outside* everywhere else: a stain
+        ids, each with its descendants, a later entry over an earlier one;
+        ``"CTX:left"`` one hemisphere of the animal) painted through the
+        annotation, *outside* everywhere else: a stain
         predicted from the atlas's regions to fit a section's stain against.
         Adding under the same name again replaces it. Returns *name*."""
         from langslice.core.atlas.images import add_image
@@ -297,11 +298,14 @@ class Atlas:
             raise Refused(RefusalCode.BAD_ARGUMENT, "give either volume or regions")
         if regions is not None:
             ids, index = compact_annotation(atlas)
-            lookup = np.full(len(ids), float(outside), dtype=np.float32)
+            held_index = np.asarray(index)
+            volume = np.full(held_index.shape, float(outside), dtype=np.float32)
             for entry, value in dict(regions).items():
-                held = self.regions(entry)
-                lookup[np.isin(ids, held.ids)] = float(value)
-            volume = lookup[np.asarray(index)]
+                for region in self.regions(entry).entries:
+                    covered = np.isin(ids, region.ids)[held_index]
+                    if region.side is not None:
+                        covered = _one_side(atlas, covered, region.side, region.entry)
+                    volume[covered] = float(value)
         try:
             return add_image(atlas, name, volume)
         except ValueError as exc:
@@ -411,3 +415,22 @@ class Atlas:
             "pitch_deg": float(pitch),
             "yaw_deg": float(yaw),
         }
+
+
+def _one_side(atlas: Any, covered: np.ndarray, side: str, entry: str) -> np.ndarray:
+    """*covered* (a bool volume on the atlas grid) limited to the hemisphere
+    *side*; ``BAD_ARGUMENT`` for a half of a picture, which a volume has not."""
+    if side not in HEMISPHERES:
+        raise Refused(
+            RefusalCode.BAD_ARGUMENT,
+            f"{entry!r} names a half of a picture; an atlas image takes a hemisphere "
+            f"({' or '.join(HEMISPHERES)})",
+        )
+    voxels = np.nonzero(covered)
+    if not voxels[0].size:
+        return covered
+    left = AtlasPlanes.at(atlas, "coronal", 0.0).left_of_voxels(np.stack(voxels).astype(np.float64))
+    kept = left if side == LEFT else ~left
+    limited = np.zeros_like(covered)
+    limited[tuple(axis[kept] for axis in voxels)] = True
+    return limited
