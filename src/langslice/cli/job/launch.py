@@ -31,13 +31,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from langslice.cli.job import environment, library_copy
+from langslice.cli.job import environment
 from langslice.handle.reference import write_library
 from langslice.job.folder.layout import JobLayout
 from langslice.runtime.gpu import gpu_slots
 from langslice.runtime.machine import machine_words
 from langslice.tools.descriptions.door_text import (
-    SCRIPT_OWN_LIBRARY,
     SCRIPTING,
 )
 
@@ -129,10 +128,6 @@ def register_prompt(
         machine=machine_words(),
         slots=gpu_slots(),
     )
-    if library_copy.has_copy(layout):
-        paragraph += "\n" + SCRIPT_OWN_LIBRARY.format(
-            copy=library_copy.copy_root(layout) / "langslice"
-        )
     return mcp_prompt(job_folder, atlas_loader, scripting=paragraph)
 
 
