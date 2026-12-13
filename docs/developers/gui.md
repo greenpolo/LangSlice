@@ -109,11 +109,14 @@ a few seconds, and a brain it changed says **Updated by your agent**.
 Watch shows the project's brains as a strip of cards above the agent
 viewer. Each card has the brain's name, its agent, its state, its section
 count and four bars, **Place**, **Align**, **Warp** and **Check**: how many
-of its sections are placed, aligned, warped and looked at. A brain on no
+of its sections are placed, aligned, warped and looked at. While its agent
+is at work, the card says what it is doing in plain words (**Warping
+sections with FireANTs · 9 of 14**: an engine's or a search's candidates
+done, and a command left in the background says so). A brain on no
 agent says **Not in this run**. Clicking the card of a brain whose
 registration has begun shows it in the viewer; **Following Agent N** at the left follows one agent, moving the
-viewer to the brain it is working on. Before any brain's registration has
-begun, Watch says so.
+viewer to the brain it is working on, with what that agent is doing under
+it. Before any brain's registration has begun, Watch says so.
 
 ## The agent viewer
 
@@ -132,7 +135,9 @@ searches, making images; quick calls never show): the call in plain words,
 what it works on, a clock and a hairline bar. When the job has run the same
 tool before and it took at least 4 s, the bar fills towards its usual time
 in this run (the median) and sweeps once the call runs longer; otherwise it
-sweeps from the start. At most two such lines show at once; more running
+sweeps from the start. An engine's or a search's call that counts its
+candidates fills the bar by them instead (`9 of 14`), and a command the
+agent left in the background says so. At most two such lines show at once; more running
 calls are counted under them (`and N more running`). A call still open after
 6 hours belongs to a run that stopped without closing it, and is not shown.
 Up to three sections are shown large with their name and position; more are

@@ -33,8 +33,19 @@ export type ProjectRow = {
   agents: number; state: string; changed_at: number;
 };
 export type Progress = { sections: number; placed: number; aligned: number; warped: number; checked: number };
-export type BrainRun = { job: number | null; status: string; sentence: string; changed_at: number; progress?: Progress };
-export type AgentRun = { state: string; current: string | null; sentence: string };
+export type Doing = {
+  title: string; activity: string; sections: string[]; background: boolean;
+  done: number | null; total: number | null; at: string | null;
+};
+export type BrainRun = { job: number | null; status: string; sentence: string; doing: Doing | null; changed_at: number; progress?: Progress };
+export type AgentRun = { state: string; current: string | null; sentence: string; doing: Doing | null };
+
+// What an agent is doing, in one line: its own words for the call, and how many of an
+// engine's or a search's candidates are done.
+export function doingLine(doing: Doing) {
+  const count = doing.total ? ` · ${doing.done ?? 0} of ${doing.total}` : '';
+  return doing.title + count + (doing.background ? ' (in the background)' : '');
+}
 export type RunView = { brains: Record<string, BrainRun>; agents: Record<string, AgentRun> };
 export type Atlas = { name: string; about: string; species: string };
 export type Choices = {

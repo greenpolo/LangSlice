@@ -147,3 +147,27 @@ def test_the_server_makes_edits_and_shows_only_listed_images(tmp_path: Path) -> 
         assert {atlas["species"] for atlas in choices()["atlases"]} >= {"Mouse", "Rat"}
     finally:
         server.close()
+
+
+def test_the_run_says_what_each_agent_is_doing(tmp_path: Path) -> None:
+    where, _ = _project(tmp_path)
+    write_project(where, assign(read_project(where), "A", "agent-1"))
+    job = where / "brains" / "A"
+    (job / "logs").mkdir(parents=True)
+    (job / "job.json").write_text("{}")
+    sections = ["A_s001.png", "A_s002.png", "A_s003.png"]
+    lines = [
+        {"kind": "work_start", "call": "w1", "engine": "fireants", "sections": sections},
+        {"kind": "work_step", "call": "w1", "engine": "fireants", "section": sections[0]},
+        {"kind": "work_step", "call": "w1", "engine": "fireants", "section": sections[1]},
+    ]
+    for done, line in enumerate(lines):
+        line.update({"total": 3, "done": done, "at": "2026-12-13T21:00:00+00:00"})
+    (job / "logs" / "events.jsonl").write_text("".join(json.dumps(x) + "\n" for x in lines))
+    listed = ProjectList([where])
+    run = listed.run(0, JobList([]))
+    assert run is not None
+    doing = run["agents"]["agent-1"]["doing"]
+    assert doing["title"] == "Warping sections with FireANTs"
+    assert (doing["done"], doing["total"]) == (2, 3) and doing["sections"] == sections
+    assert run["agents"]["agent-1"]["current"] == "A" and run["brains"]["B"]["doing"] is None

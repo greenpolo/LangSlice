@@ -350,8 +350,9 @@ class ProjectList:
 
     def run(self, index: int, jobs: JobList) -> dict[str, Any] | None:
         """The Watch tab's view of a project's run: each brain's job (its index
-        in *jobs*, status and progress) and each agent's state, current brain
-        and activity; None for an index the list does not hold."""
+        in *jobs*, status, progress and what its agent is doing now,
+        :meth:`JobWatcher.doing`) and each agent's state, current brain and
+        activity; None for an index the list does not hold."""
         watch = self.get(index)
         project = None if watch is None else watch.read()
         if watch is None or project is None:
@@ -360,14 +361,22 @@ class ProjectList:
         brains: dict[str, dict[str, Any]] = {}
         for name in project.brains:
             if name not in started:
-                brains[name] = {"job": None, "status": "", "sentence": "", "changed_at": 0.0}
+                brains[name] = {
+                    "job": None,
+                    "status": "",
+                    "sentence": "",
+                    "doing": None,
+                    "changed_at": 0.0,
+                }
                 continue
             job, watcher = started[name]
+            watcher.poll()
             status = watcher.status()
             brains[name] = {
                 "job": job,
                 "status": status["word"],
                 "sentence": status["sentence"],
+                "doing": watcher.doing(),
                 "changed_at": watcher.last_change(),
                 "progress": watcher.progress(),
             }
@@ -375,14 +384,13 @@ class ProjectList:
         for name, agent in project.agents.items():
             held = [brains[b] for b in agent.brains if b in brains]
             words = [b["status"] for b in held if b["status"]]
-            newest = max(
-                (b for b in agent.brains if b in brains),
-                key=lambda b: brains[b]["changed_at"],
-                default=None,
-            )
+            own = [b for b in agent.brains if b in brains]
+            busy = [b for b in own if brains[b]["doing"] is not None]
+            newest = max(busy or own, key=lambda b: brains[b]["changed_at"], default=None)
             agents[name] = {
                 "state": run_state(words, len(held)),
                 "current": newest if newest and brains[newest]["job"] is not None else None,
                 "sentence": brains[newest]["sentence"] if newest else "",
+                "doing": brains[newest]["doing"] if newest else None,
             }
         return {"brains": brains, "agents": agents}

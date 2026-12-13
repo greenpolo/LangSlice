@@ -397,10 +397,13 @@ class JobWatcher:
         elif kind in ("work_start", "work_end"):
             self._add_work(record)
         elif kind == "work_step":
+            key = str(record.get("call") or "")
+            if key in self.open_tools:
+                self.open_tools[key]["done"] = record.get("done")
             self._append(
                 {
                     "kind": "progress",
-                    "key": str(record.get("call") or ""),
+                    "key": key,
                     "section": str(record.get("section") or ""),
                     "outcome": str(record.get("outcome") or ""),
                     "done": record.get("done"),
@@ -769,7 +772,7 @@ class JobWatcher:
         """How far the registration is, in sections: ``sections`` in all,
         ``placed`` (a position someone wrote or gave), ``aligned`` (a transform),
         ``warped`` (a deformation) and ``checked`` (shown in a picture the agent
-        opened)."""
+        looked at, through ``look`` or by opening it)."""
         stack = self.current_stack()
         if stack is None:
             return {"sections": 0, "placed": 0, "aligned": 0, "warped": 0, "checked": 0}
@@ -778,7 +781,7 @@ class JobWatcher:
             seen = {
                 section
                 for item in self.items
-                if item["kind"] == "picture"
+                if item["kind"] == "picture" or item.get("activity") == "looking"
                 for section in item.get("sections") or []
             }
         return {
@@ -788,6 +791,24 @@ class JobWatcher:
             "warped": sum(bool(s.deformation) for s in sections),
             "checked": sum(s.id in seen for s in sections),
         }
+
+    def doing(self) -> dict[str, Any] | None:
+        """What the agent is doing now, None between calls: the newest open
+        call's plain ``title``, ``activity``, ``sections``, ``background`` and,
+        for engine and search work, its candidates ``done`` of ``total``."""
+        with self._lock:
+            if not self.open_tools:
+                return None
+            item = list(self.open_tools.values())[-1]
+            return {
+                "title": item.get("title") or item.get("label") or "",
+                "activity": item.get("activity") or "",
+                "sections": list(item.get("sections") or []),
+                "background": bool(item.get("background")),
+                "done": item.get("done"),
+                "total": item.get("total"),
+                "at": item.get("at"),
+            }
 
     def _focus(self) -> Focus:
         """Return the sections the agent works on (call with the lock held).

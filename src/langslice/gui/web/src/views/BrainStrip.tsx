@@ -1,8 +1,8 @@
-import { motion } from 'motion/react';
+import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { go } from '../data/nav';
 import { chooseJob, useRun } from '../data/run';
-import { naturalCompare, useProjects, type BrainRun, type Progress } from '../data/projects';
+import { doingLine, naturalCompare, useProjects, type BrainRun, type Progress } from '../data/projects';
 import { Select } from '../ui/controls';
 import { DUR, EASE_OUT } from '../ui/motion';
 import { agentLabel } from '../panels/start/Agents';
@@ -22,7 +22,7 @@ export function BrainStrip() {
   const agents = project ? Object.keys(project.agents).sort(naturalCompare) : [];
   const [following, setFollowing] = useState<string | null>(null);
   const lastFollowed = useRef<number | null>(null);
-  const followed = following ?? agents.find(a => run?.agents[a]?.current) ?? null;
+  const followed = following ?? agents.find(a => run?.agents[a]?.doing) ?? agents.find(a => run?.agents[a]?.current) ?? null;
   const current = followed ? run?.agents[followed]?.current ?? null : null;
   const currentJob = current ? run?.brains[current]?.job ?? null : null;
 
@@ -46,7 +46,14 @@ export function BrainStrip() {
             </Select>
           )
           : <span className="follow-word">{started ? `Following ${agentLabel(agents[0] ?? 'agent-1')}` : 'Not started'}</span>}
-        {followed && run?.agents[followed]?.sentence && <span className="follow-sentence">{run.agents[followed].sentence}</span>}
+        {followed && run?.agents[followed] && (
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.span key={run.agents[followed].doing?.title ?? run.agents[followed].sentence} className={'follow-sentence' + (run.agents[followed].doing ? ' now' : '')}
+              initial={{ opacity: 0, y: 3 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -3 }} transition={{ duration: DUR.quick, ease: EASE_OUT }}>
+              {run.agents[followed].doing ? doingLine(run.agents[followed].doing!) : run.agents[followed].sentence}
+            </motion.span>
+          </AnimatePresence>
+        )}
       </div>
       <div className="strip-cards">
         {brains.map((name, i) => (
@@ -73,8 +80,9 @@ function BrainCard({ name, i, sections, agent, run, shown }: {
         {agent && <span className="agent-badge">{agentLabel(agent).replace('Agent ', 'A')}</span>}
       </span>
       <span className="strip-status">
-        <i className={'dot ' + (agent ? run?.status || '' : '')} aria-hidden="true" />{status === 'Submitted' ? 'Done' : status}
-        <span className="strip-n">{sections} sections</span>
+        <i className={'dot ' + (agent ? run?.status || '' : '')} aria-hidden="true" />
+        <span className="strip-word" title={run?.doing ? doingLine(run.doing) : undefined}>{run?.doing ? doingLine(run.doing) : status === 'Submitted' ? 'Done' : status}</span>
+        {!run?.doing && <span className="strip-n">{sections} sections</span>}
       </span>
       <span className="strip-steps">
         {STEPS.map(step => {

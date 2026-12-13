@@ -364,7 +364,8 @@ main.extended.space { --margin-width: clamp(300px, 22vw, 400px); }
 .follow-pill { align-self: flex-start; }
 .follow-pill > select { padding: 4px 28px 4px 12px; border-radius: 14px; color: var(--name); font-size: var(--size-sm); background: var(--panel); }
 .follow-word { color: var(--name); font-size: var(--size-sm); }
-.follow-sentence { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--size-xs); }
+.follow-sentence { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--size-xs); }
+.follow-sentence.now { color: var(--text); }
 .strip-cards { flex: 1; min-width: 0; display: flex; gap: var(--space-2); overflow-x: auto; scrollbar-width: thin; padding-bottom: 2px; }
 .strip-card {
   flex: none; width: 196px; display: flex; flex-direction: column; gap: 6px; padding: 8px 12px 10px;
@@ -379,7 +380,8 @@ main.extended.space { --margin-width: clamp(300px, 22vw, 400px); }
 .strip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--name); font-size: var(--size-sm); font-weight: var(--weight-strong); }
 .strip-card.idle .strip-name { color: var(--muted); }
 .agent-badge { flex: none; padding: 0 6px; border: 1px solid var(--tract); border-radius: 9px; color: var(--muted); font-size: 10px; line-height: 16px; }
-.strip-status { display: flex; align-items: center; gap: 6px; color: var(--muted); font-size: var(--size-xs); }
+.strip-status { display: flex; align-items: center; gap: 6px; min-width: 0; color: var(--muted); font-size: var(--size-xs); }
+.strip-word { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .strip-n { margin-left: auto; color: var(--faint); font-variant-numeric: tabular-nums; }
 .strip-steps { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
 .strip-step { display: flex; flex-direction: column; gap: 3px; }
