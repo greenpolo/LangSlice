@@ -12,6 +12,7 @@ import pytest
 from langslice.cli.job.parsers import Refusal
 from langslice.gui.forms import message
 from langslice.job.folder.layout import JobLayout, read_job_file, settings_3_to_4
+from langslice.runtime import machine
 from langslice.runtime.machine import machine_words
 
 CONNECTORS = Path(__file__).resolve().parents[2] / "connectors"
@@ -20,6 +21,7 @@ CONNECTORS = Path(__file__).resolve().parents[2] / "connectors"
 def test_the_form_asks_nothing_about_a_way_of_working() -> None:
     made = message.evaluate(message.Form.model_validate({"folder": "/data/brain"}))
     assert not made.problems
+    assert "/data/brain" in made.text
     assert "agent-mode" not in made.text and "agent_mode" not in made.text
 
 
@@ -29,14 +31,24 @@ def test_every_connector_has_one_registering_agent() -> None:
         assert names == ["register"], agents
     for skill in CONNECTORS.glob("*/skills/register-brain/SKILL.md"):
         text = skill.read_text(encoding="utf-8")
-        assert "scripting" not in text.split("## 3.")[1].split("##")[0] or "register`" in text
+        launching = text.split("## 3.")[1].split("\n## ")[0]
+        assert "Launch exactly one registration subagent" in launching
+        assert "`register` subagent" in launching or "`langslice:register` subagent" in launching
+        assert "scripting" not in launching
         assert "--agent-mode" not in text and "code mode" not in text
 
 
-def test_the_machine_is_named_with_its_cores_and_its_gpu_or_its_lack() -> None:
-    words = machine_words()
-    assert "CPU cores" in words
-    assert "GPU" in words
+def test_the_machine_is_named_with_its_cores_memory_and_its_gpu_or_its_lack(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(machine, "cpu_cores", lambda: 16)
+    monkeypatch.setattr(machine, "memory_gib", lambda: 63.6)
+    monkeypatch.setattr(machine, "first_gpu", lambda: ("RTX Test", 23.6))
+    assert machine_words() == "16 CPU cores, 64 GB of memory and one GPU, the RTX Test, with 24 GB"
+    monkeypatch.setattr(machine, "first_gpu", lambda: (None, 0.0))
+    assert machine_words().endswith("no GPU that PyTorch can use, so GPU code runs on the CPU")
+    monkeypatch.setattr(machine, "memory_gib", lambda: None)
+    assert machine_words().startswith("16 CPU cores and no GPU")
 
 
 def test_launch_gives_the_one_agent_its_prompt() -> None:
@@ -47,7 +59,10 @@ def test_launch_gives_the_one_agent_its_prompt() -> None:
     with synthetic_job() as job:
         made = launch(str(job.folder), [], atlas_loader=lambda _name: SyntheticAtlas())
         assert made.ok and made.result["role"] == "register"
-        assert "start_job" in made.result["prompt"]
+        prompt = made.result["prompt"]
+        assert "start_job" in prompt
+        assert str(job.folder) in prompt or Path(job.folder).name in prompt
+        assert machine_words() in prompt
         with pytest.raises(Refusal):
             launch(str(job.folder), ["--role", "register"])
 

@@ -211,8 +211,8 @@ sections=())` saves one picture or several as numbered pictures of the job
 (tool `script`) before it returns, and gives them back saved (`path` of its
 `view.jpg`, `number`, the picture number `zoom` takes, `caption`, `image`);
 `job.pictures.caption(picture, text)` adds a caption band. A saved picture's
-`gridded(step=100)` draws a labelled pixel grid on a copy (same number, same
-coordinates) to read a point's `[x, y]` off, and `to_section(xy, section,
+`gridded(step=100)` draws a labelled pixel grid on a new picture (show it to save it
+under a number of its own; same pixels, same coordinates) to read a point's `[x, y]` off, and `to_section(xy, section,
 grid="fit")` carries such pixels onto the section, through the atlas point
 under each and the section's registration. A proposal's
 picture is saved with a caption band saying it is NOT written and with no
