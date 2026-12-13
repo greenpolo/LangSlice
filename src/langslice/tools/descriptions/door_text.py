@@ -140,17 +140,6 @@ SCRIPT_MACHINE = (
     "whole script). A slot taken while the GPU is busy warns with its memory "
     "and use and says which work runs well on the processor instead."
 )
-SCRIPT_OWN_LIBRARY = (
-    "- The LangSlice library is yours to change in this run. Your scripts "
-    "import your own copy of it, at `{copy}` (a git repository), and what you "
-    "change there is read afterwards to improve LangSlice. When you are about "
-    "to write a piece that works around the library (your own mask, your own "
-    "way of splitting pieces, your own loss or search, a setting it does not "
-    "open, a bug), consider changing the library instead, in the way you "
-    "judge best, and keep the change general, so that it would help the next "
-    "brain too. Its engines run in your own process. `look`, `zoom` and "
-    "`submit` run on LangSlice's own install."
-)
 SCRIPT_FILES = (
     "- Keep your scripts in `{folder}/scripts/` and your other files in "
     "`{folder}/scratch/`; `{folder}/AGENTS.md` describes the job folder's "

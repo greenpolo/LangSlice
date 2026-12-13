@@ -166,15 +166,6 @@ the environment's packages, pinned, in `scripts/requirements.txt`.
 `env remove` deletes `env/` and keeps that list; the next `env` rebuilds the
 environment from it. LangSlice's own environment is never changed.
 
-For test rounds, `env editable` gives the job its own copy of LangSlice:
-`library_copy/langslice` in the job folder, a git repository whose first
-commit is the copy, first on `env/`'s path, so the agent's scripts and its
-`langslice job` commands import it, and its engines run in the agent's own
-process. The MCP tools (`look`, `zoom`, `submit`) keep LangSlice's own
-install. `launch` then tells the agent to change the copy where the library
-stands in its way. `env diff` writes what the agent changed to
-`logs/library.patch` and lists the files.
-
 `langslice job FOLDER python SCRIPT [ARGS ...]` runs a script with that
 python (making `env/` first when it is missing). A relative SCRIPT that is not
 a file from the working folder is the job folder's, so `scripts/NAME.py` runs

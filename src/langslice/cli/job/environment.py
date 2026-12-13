@@ -16,9 +16,7 @@ it when the agent's session ends (:mod:`langslice.cli.transcripts`).
 
 Subcommands: ``env`` (make it when missing; its paths and packages),
 ``env install PACKAGE [PACKAGE ...]`` (pip requirement strings),
-``env remove``, and for test rounds ``env editable`` (the job's own copy of
-LangSlice, first on the environment's path) and ``env diff`` (what the agent
-changed in it), :mod:`langslice.cli.job.library_copy`.
+and ``env remove``.
 
 ``langslice job FOLDER python SCRIPT [ARGS ...]`` (:func:`python`) runs the
 agent's script with the environment's python (made first when missing).
@@ -49,26 +47,14 @@ INSTALL_TIMEOUT_S = 1800
 
 def command(layout: JobLayout, positional: list[str]) -> Envelope:
     """``env``, ``env install PACKAGE ...`` or ``env remove`` on the job in *layout*."""
-    from langslice.cli.job import library_copy
-
     action, packages = (positional[0], positional[1:]) if positional else ("", [])
     removing = action == "remove" and not packages
-    alone = action in ("editable", "diff") and not packages
-    if (
-        not removing
-        and not alone
-        and (action not in ("", "install") or (action == "install" and not packages))
-    ):
+    if not removing and (action not in ("", "install") or (action == "install" and not packages)):
         return Envelope.failure(
             RefusalCode.BAD_ARGUMENT,
-            "env takes nothing, `install PACKAGE [PACKAGE ...]`, `remove`, `editable` or `diff`.",
+            "env takes nothing, `install PACKAGE [PACKAGE ...]` or `remove`.",
         )
     try:
-        if action == "editable":
-            ensure(layout)
-            return Envelope(result=library_copy.make_copy(layout, _site_packages(env_dir(layout))))
-        if action == "diff":
-            return Envelope(result=library_copy.write_diff(layout))
         if removing:
             removed = remove(layout)
             requirements = str(layout.folder / REQUIREMENTS)
@@ -126,10 +112,6 @@ def _make(layout: JobLayout) -> bool:
         encoding="utf-8",
         newline="\n",
     )
-    from langslice.cli.job import library_copy
-
-    if library_copy.has_copy(layout):
-        library_copy.make_copy(layout, _site_packages(folder))
     requirements = layout.folder / REQUIREMENTS
     if requirements.is_file() and requirements.read_text(encoding="utf-8").strip():
         _pip(folder, ["-r", str(requirements)])
