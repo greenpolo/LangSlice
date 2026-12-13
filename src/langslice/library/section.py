@@ -215,8 +215,9 @@ class FitFrame:
     """A section and the atlas plane it is placed on, on the grid LangSlice's
     fits work on.
 
-    ``image`` is the section as its orientation sets it, at its current plane,
-    with no in-plane transform (RGB, ``uint8``). ``atlas`` holds the plane at
+    ``id`` is the section's file name. ``image`` is the section as its
+    orientation sets it, at its current plane, with no in-plane transform
+    (RGB, ``uint8``). ``atlas`` holds the plane at
     the section's position and cutting angles on the native atlas grid:
     ``annotation`` (region ids) and the atlas's images asked for (``template``
     and any additional reference the BrainGlobe atlas ships, by its name).

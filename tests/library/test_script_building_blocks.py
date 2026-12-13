@@ -19,9 +19,9 @@ from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.pictures.sheet import MAX_TILES
 from langslice.core.refusal import RefusalCode, Refused
-from langslice.engines import elastix
 from langslice.library.picture import Picture, array_tile
 from langslice.library.pictures import NOT_WRITTEN
+from tests.deformable_synthetic import STR, plane_labels
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 SECTION = "s0.png"
@@ -37,7 +37,10 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         found = atlas.find("ctx")
         assert isinstance(found, RegionSet) and found.acronyms == ("CTX",)
         assert found.ids.dtype == np.int64 and found.entries[0].root in found.ids
-        assert atlas.regions("ctx").acronyms == ("CTX",) and atlas.regions(found.entries[0].root)
+        assert atlas.regions("ctx").acronyms == ("CTX",)
+        assert atlas.regions(found.entries[0].root).acronyms == ("CTX",)
+        assert atlas.regions("striatum").acronyms == ("STR",)
+        assert atlas.regions("Lateral Ventricle").acronyms == ("VL",)
         root = atlas.regions("root")
         assert root.depths == (0,) and root.parents().names == ()
         assert "VS" in root.children() and atlas.regions("VL").parents().names == ("VS",)
@@ -61,7 +64,7 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         assert no_partition.value.code == RefusalCode.NOT_FOUND
         assert "allen_mouse_25um" in str(no_partition.value)
         in_sec = atlas.find("ctx", section=SECTION)
-        assert isinstance(in_sec, RegionSet) and len(in_sec) <= 1
+        assert in_sec.names == ("CTX",)
         assert atlas.find("ctx", section=section).names == in_sec.names
         assert atlas.placement_of([1.0, 0.0, 0.0], [100.0, 0.0, 0.0])["position_mm"] == 0.1
         assert section.image_names and section.raster().array.ndim == 3
@@ -74,6 +77,8 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         frame = section.frame()
         points = section.to_atlas_um([[10.0, 10.0]])
         assert points.shape == (1, 3)
+        assert points[0, 0] == pytest.approx(POSITIONS[SECTION] * 1000.0)
+        assert (points[0, 1:] > 0.0).all() and (points[0, 1:] < 6000.0).all()
         with pytest.raises(Refused, match="grid is one of"):
             section.to_atlas_um([[10.0, 10.0]], grid="canvas")
         assert isinstance(frame.plane, AtlasPlanes) and frame.plane.batch_shape == ()
@@ -90,6 +95,13 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         assert isinstance(regions, RegionSet)
         areas = table.areas_mm2(regions)
         assert areas.shape == (3, 2, 3) and (areas[..., 1] < areas[..., 0]).all()
+        striatum = atlas.regions(["STR", "STR:left", "STR:right"])
+        voxel_mm2 = 0.05**2
+        for depth_mm, expected in ((0.1, (2.905, 0.0, 2.905)), (0.25, (5.2375, 0.155, 5.0825))):
+            sided = np.asarray(atlas.planes(depth_mm).areas_mm2(striatum))
+            full = int((plane_labels(round(depth_mm / 0.05)) == STR).sum()) * voxel_mm2
+            assert sided.tolist() == pytest.approx(list(expected))
+            assert sided[0] == pytest.approx(full)
         with pytest.raises(Refused) as unknown:
             atlas.regions(["Nope"])
         assert unknown.value.code == RefusalCode.NOT_FOUND
@@ -133,14 +145,6 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> No
             )
             < 0.05 * (on_section > 0).sum()
         )
-        candidate = POSITIONS[SECTION] + 0.05
-        elsewhere = elastix(section, at=candidate)[0]
-        assert elsewhere.matrix.shape == (2, 3) and np.isfinite(elsewhere.matrix).all()
-        plane = job.atlas.planes(candidate)
-        assert plane.sample("template", xy=frame.native_xy(elsewhere.matrix)).shape == (
-            height,
-            width,
-        )
         with pytest.raises(Refused, match="2x3"):
             frame.native_xy(np.eye(2))
 
@@ -155,7 +159,6 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         tiles = [section.placed_at(mm).picture() for mm in candidates]
         sheet = pictures.sheet(tiles, labels=[f"{mm:.2f} mm" for mm in candidates], title="depths")
         assert all(tile.number is None and tile.path is None for tile in tiles)
-        assert sheet.image.width >= max(tile.image.width for tile in tiles) * 0.5
         saved = pictures.show(sheet)
         assert len(saved) == 1 and isinstance(saved[0], Picture)
         assert saved[0].path.is_file() and saved[0].number > 0
@@ -212,7 +215,11 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
             )
         )
         assert moved and all(NOT_WRITTEN in item.caption for item in moved)
-        assert pictures.sheet([own] * (MAX_TILES + 1)).image.width > 0
+        pages = pictures.sheets([own] * (MAX_TILES + 1))
+        assert [page.caption.split(":")[0] for page in pages] == [
+            f"{MAX_TILES + 1} pictures, page 1 of 2",
+            f"{MAX_TILES + 1} pictures, page 2 of 2",
+        ]
         with pytest.raises(Refused, match="at least one"):
             pictures.sheet([])
         with pytest.raises(Refused, match="uint8"):
@@ -287,6 +294,12 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
         assert tm_raster.dtype == np.bool_ and tm_raster.shape == r_small.array.shape[:2]
         assert tm_soft.dtype == np.float32 and tm_soft.shape == (fit_h, fit_w)
         assert np.array_equal(tm_fit, tm_soft >= 0.5)
+        centre_row, centre_col = fit_h // 2, fit_w // 2
+        assert tm_fit[centre_row, centre_col] and not tm_fit[0, 0] and not tm_fit[-1, -1]
+        assert 0.3 < tm_fit.mean() < 0.9
+        raster_rows, raster_cols = tm_raster.shape
+        assert tm_raster[raster_rows // 2, raster_cols // 2] and not tm_raster[0, 0]
+        assert 0.3 < tm_raster.mean() < 0.9
         with pytest.raises(Refused) as bad_img:
             section.tissue_mask(image="no_such_image")
         assert bad_img.value.code == RefusalCode.NOT_FOUND

@@ -10,34 +10,57 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from langslice import AtlasMask, SectionMask, engines
+from langslice import AtlasMask, engines
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.engines import FitPair, stackfit
 from langslice.engines.stackfit.search import SEARCH
 from langslice.library.section import Section
+from tests.deformable_synthetic import CTX, HY, STR, TH, VL, plane_labels
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 SECTION = "s0.png"
 
 
-def test_the_callers_tissue_is_read_at_every_resolution(monkeypatch: pytest.MonkeyPatch) -> None:
+def quadrant(section: Section) -> np.ndarray:
+    width, height = section.fit_size
+    held = np.zeros((height, width), dtype=np.float32)
+    held[: height // 2, : width // 2] = 1.0
+    return held
+
+
+def quadrant_on(section: Section, raster: object) -> np.ndarray:
+    width, height = section.fit_size
+    rows, cols = raster.array.shape[:2]
+    y, x = np.mgrid[0:rows, 0:cols].astype(np.float64)
+    fit = np.stack([x, y, np.ones_like(x)], axis=-1) @ raster.to_fit.T
+    return (fit[..., 0] < width / 2) & (fit[..., 1] < height / 2)
+
+
+def disagreement(images: stackfit.StackImages, sections: list[Section]) -> list[float]:
+    found = []
+    for i, (section, raster) in enumerate(zip(sections, images.rasters, strict=True)):
+        rows, cols = raster.array.shape[:2]
+        read = images.tissue[i, 0, :rows, :cols].numpy() > 0.5
+        found.append(float((read != quadrant_on(section, raster)).mean()))
+    return found
+
+
+def test_the_callers_tissue_is_read_at_every_resolution() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         sections = job.sections
-        given = {section.id: SectionMask.full(section) for section in sections}
-
-        def refused(*_args: object, **_kwargs: object) -> np.ndarray:
-            raise AssertionError("LangSlice's tissue cut ran in place of the caller's")
-
-        monkeypatch.setattr(Section, "tissue_mask", refused)
+        given = {section.id: quadrant(section) for section in sections}
         fine = stackfit.StackImages.read(sections, um_per_px=50.0, tissue=given)
         coarse = fine.at(sections, 100.0)
+        assert coarse.rasters[0].array.shape[0] < fine.rasters[0].array.shape[0]
         for images in (fine, coarse):
-            inside = images.tissue[images.valid > 0]
-            assert float(inside.min()) > 0.9
+            assert max(disagreement(images, sections)) < 0.03
+            assert 0.15 < float(images.tissue[images.valid > 0].mean()) < 0.35
         called = stackfit.StackImages.read(
-            sections, um_per_px=50.0, tissue=lambda s, r: np.ones(r.array.shape[:2])
+            sections,
+            um_per_px=50.0,
+            tissue=lambda section, raster: quadrant_on(section, raster).astype(np.float32),
         )
-        assert float(called.tissue[called.valid > 0].min()) > 0.9
+        assert max(disagreement(called, sections)) == 0.0
 
 
 def test_region_ids_come_through_a_prepared_fit_exactly() -> None:
@@ -55,8 +78,10 @@ def test_region_ids_come_through_a_prepared_fit_exactly() -> None:
             return np.zeros((*pair.fixed.shape, 2), dtype=np.float32)
 
         assert engines.custom(section, keep, detail="coarse")
-        assert set(np.unique(seen[0]).tolist()) <= {0, *large.tolist()}
+        assert set(np.unique(seen[0]).tolist()) - {0} == set(large.tolist())
         assert seen[0].dtype == np.int64 and seen[1].dtype == np.int64
+        found = set(np.unique(seen[1]).tolist())
+        assert {CTX, STR} <= found <= {0, CTX, STR, TH, HY, VL}
 
 
 def test_the_best_start_and_the_settings_weight_hold_whatever_the_batch() -> None:
@@ -89,6 +114,25 @@ def test_the_best_start_and_the_settings_weight_hold_whatever_the_batch() -> Non
             settings=replace(SEARCH, iterations=5, template_weight=0.0),
         ).loss
         assert not np.allclose(plain, outline_only)
+        one_start = {
+            turn: stackfit.fit_at_planes(
+                sections,
+                images,
+                sampler,
+                positions_mm=[0.15],
+                settings=replace(SEARCH, iterations=20, turns_deg=(turn,)),
+            ).loss
+            for turn in (90.0, 0.0)
+        }
+        assert np.allclose(losses[0], np.minimum(one_start[90.0], one_start[0.0]))
+        other_order = stackfit.fit_at_planes(
+            sections,
+            images,
+            sampler,
+            positions_mm=[0.15],
+            settings=replace(SEARCH, iterations=20, turns_deg=(0.0, 90.0)),
+        ).loss
+        assert np.allclose(other_order, losses[0])
 
 
 def test_merged_regions_keep_their_members_through_unions_and_classes() -> None:
@@ -107,10 +151,29 @@ def test_an_atlas_mask_is_read_at_the_candidate_plane() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
+        far = job.atlas.planes(0.25)
+        thalamus = AtlasMask.from_regions(job.atlas.regions("TH"))
+        assert np.array_equal(thalamus.on(section), plane_labels(2) == TH)
+        assert np.array_equal(thalamus.on(section, far), plane_labels(5) == TH)
         painted = AtlasMask.from_brush(section, [[5, 5]], radius_um=200.0)
         elsewhere = engines.elastix(section, at=[0.2], atlas_mask=~painted)
         assert not elsewhere and elsewhere.failed[0].refusal.code == RefusalCode.PRECONDITION
         regions = ~AtlasMask.from_regions(job.atlas.regions("STR"))
         assert engines.elastix(section, at=[0.2], atlas_mask=regions)
-        with pytest.raises(Refused):
+        with pytest.raises(Refused) as other_section:
             painted.on(job.section("s1.png"))
+        assert other_section.value.code == RefusalCode.PRECONDITION
+        with pytest.raises(Refused) as other_plane:
+            painted.on(section, far)
+        assert other_plane.value.code == RefusalCode.PRECONDITION
+
+
+def test_masks_painted_on_two_sections_do_not_combine() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        first = AtlasMask.from_brush(job.section(SECTION), [[5, 5]], radius_um=200.0)
+        second = AtlasMask.from_brush(job.section("s1.png"), [[5, 5]], radius_um=200.0)
+        with pytest.raises(Refused) as joined:
+            first | second
+        assert joined.value.code == RefusalCode.BAD_ARGUMENT
+        regions = AtlasMask.from_regions(job.atlas.regions("STR"))
+        assert (first | regions).section_id == SECTION
