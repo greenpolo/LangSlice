@@ -627,8 +627,7 @@ ENGINE_REFS_3_TO_4: dict[str, str] = {
 
 
 def settings_3_to_4(spec: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-3 job's settings as format 4: ``agent_mode`` gone, as
-    every registering agent now works one way, and the in-tree engines named
+    """Return a format-3 job's settings as format 4: the in-tree engines named
     by their private packages (:data:`ENGINE_REFS_3_TO_4`), as
     ``langslice.engines`` now holds the engines a script calls.
 
@@ -641,7 +640,7 @@ def settings_3_to_4(spec: Mapping[str, Any]) -> dict[str, Any]:
     -------
     dict
     """
-    settings = {key: value for key, value in spec.items() if key != "agent_mode"}
+    settings = dict(spec)
     plugins = settings.get("plugins")
     if isinstance(plugins, list):
         settings["plugins"] = [ENGINE_REFS_3_TO_4.get(str(ref), ref) for ref in plugins]
@@ -726,7 +725,7 @@ def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
     An older file is returned at the current format: a format-1 file's
     settings without the image model (:func:`settings_1_to_2`) and without the
     image model's profile, a format-2 file's region sides renamed
-    (:func:`settings_2_to_3`), a format-3 file's ``agent_mode`` dropped
+    (:func:`settings_2_to_3`), a format-3 file's engines renamed
     (:func:`settings_3_to_4`), a format-4 file's removed tools and
     ``enabled`` dropped (:func:`settings_4_to_5`).
     Nothing is written. Raises ``ValueError`` for a folder written by a newer
