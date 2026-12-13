@@ -91,6 +91,7 @@ class Workspace:
 
     settings: ImageSettings
     image_folder: str
+    images: dict[str, str] = field(default_factory=dict)
     emit: Callable[[str], None] | None = None
     atlas_loader: Callable[[str], Any] = load_atlas
     render_cache: dict[tuple[str, bool, int, int, str], Image.Image] = field(
@@ -124,8 +125,9 @@ class Workspace:
         logger.info(message)
 
     def image_path(self, slice_id: str) -> str:
-        """Absolute path of a section image. Ids are folder-relative names."""
-        return os.path.join(self.image_folder, slice_id)
+        """Absolute path of a section image: the file the job lists for it, else
+        its name in the image folder."""
+        return self.images.get(slice_id) or os.path.join(self.image_folder, slice_id)
 
     def working_source(self, slice_id: str) -> tuple[Image.Image, float]:
         """``(working copy, file pixels per working pixel)`` of one section.

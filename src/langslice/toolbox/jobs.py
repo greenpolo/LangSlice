@@ -100,6 +100,7 @@ def context(
         settings=spec.image_settings(),
         spec=spec,
         image_folder=os.path.abspath(spec.image_folder),
+        images=dict(spec.images),
         job_folder=str(folder),
         results_path=spec.out or str(JobLayout(folder).results_file),
         emit=emit,

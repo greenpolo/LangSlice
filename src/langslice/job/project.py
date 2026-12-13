@@ -34,7 +34,14 @@ from pydantic import Field, ValidationError
 
 from langslice.core.sections.discovery import IMAGE_EXTENSIONS, discover_slices, natural_key
 from langslice.core.space import Plane
-from langslice.job.settings.spec import ALL_TASKS, DEFAULT_ATLAS, Strict, Task
+from langslice.job.settings.spec import (
+    ALL_TASKS,
+    DEFAULT_ATLAS,
+    JobSpec,
+    PositionSpec,
+    Strict,
+    Task,
+)
 from langslice.runtime.files import write_json_atomic
 
 PROJECT_FILE = "langslice-project.json"
@@ -402,3 +409,35 @@ def problems(project: Project) -> list[str]:
         if len(names) > 1
     ]
     return found
+
+
+def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> JobSpec:
+    """The job settings of brain *brain* of the project in *folder*.
+
+    The brain's folder is both its job folder and its image folder: its
+    images are the files it lists (:func:`section_ids`), wherever they are,
+    so the job stays the brain's however the files are filed. The steps
+    asked for are the project's.
+
+    Raises
+    ------
+    KeyError
+        When the project has no such brain.
+    """
+    held = project.brains[brain]
+    where = str(brain_folder(Path(folder).resolve(), brain))
+    position = PositionSpec(
+        thickness_um=None if held.thickness_um is None else round(held.thickness_um),
+        interval_um=None if held.interval_um is None else round(held.interval_um),
+    )
+    inputs = {} if held.pixel_size_um is None else {"pixel_size_um": held.pixel_size_um}
+    return JobSpec(
+        image_folder=where,
+        images=section_ids(held),
+        job_dir=where,
+        atlas=held.atlas or project.atlas,
+        plane=held.plane or project.plane,
+        tasks=list(project.run.tasks),
+        position=position,
+        inputs=inputs,
+    )

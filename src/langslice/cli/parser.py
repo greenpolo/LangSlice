@@ -2,7 +2,8 @@
 
 ``langslice.cli:main`` (the installed entry point) is :func:`main` here.
 Groups: :mod:`~langslice.cli.linear` (``linear run`` and the shared
-job flags), :mod:`~langslice.cli.job.calls` (``job FOLDER COMMAND``:
+job flags), :mod:`~langslice.cli.project` (``project FOLDER COMMAND``: a
+project as the main agent edits it), :mod:`~langslice.cli.job.calls` (``job FOLDER COMMAND``:
 the commands of a coding agent that sets a job up and checks it, one JSON
 envelope on stdout and an exit code), :mod:`~langslice.cli.mcp` (``mcp``),
 :mod:`~langslice.cli.transcripts` (``session-end``, the harness
@@ -25,6 +26,7 @@ def build_parser() -> argparse.ArgumentParser:
     from langslice.cli.job.calls import add_job_parser
     from langslice.cli.linear import add_run_parser
     from langslice.cli.mcp import add_mcp_parser
+    from langslice.cli.project import add_project_parser
     from langslice.cli.transcripts import (
         add_parser as add_session_end_parser,
     )
@@ -50,6 +52,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_run_parser(linear_sub)
 
     add_job_parser(subparsers)
+
+    add_project_parser(subparsers)
 
     add_gui_parser(subparsers)
 
@@ -88,6 +92,10 @@ def main(argv: list[str] | None = None) -> int | None:
         from langslice.cli.job.calls import run as run_job
 
         return run_job(args)
+    elif command == "project":
+        from langslice.cli.project import run as run_project
+
+        return run_project(args)
     elif command == "mcp":
         from langslice.cli.mcp import run_mcp
 

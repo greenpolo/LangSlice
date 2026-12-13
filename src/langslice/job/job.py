@@ -46,7 +46,7 @@ from langslice.core.fits import deformation
 from langslice.core.jsonable import JsonObject
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.sections import images as section_images
-from langslice.core.sections.discovery import discover_slices
+from langslice.core.sections.discovery import section_files
 from langslice.core.space import as_plane
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack, initial_positions
@@ -96,12 +96,12 @@ def ingest(spec: JobSpec, workspace: Workspace) -> Stack:
     (``position.interval_um``), clamped to the atlas
     (:func:`~langslice.core.stack.stack.initial_positions`).
     """
-    paths = discover_slices(workspace.image_folder)
-    if not paths:
+    names = list(section_files(workspace.image_folder, workspace.images))
+    if not names:
         raise ValueError(f"No slice images found in {workspace.image_folder}")
 
     pos_lo, pos_hi = workspace.position_range
-    places = initial_positions(len(paths), (pos_lo, pos_hi), spec.start_mm, spec.interval_mm)
+    places = initial_positions(len(names), (pos_lo, pos_hi), spec.start_mm, spec.interval_mm)
     state = Stack(
         image_folder=workspace.image_folder,
         atlas=spec.atlas,
@@ -111,20 +111,20 @@ def ingest(spec: JobSpec, workspace: Workspace) -> Stack:
         spec=spec.to_dict(),
         slices=[
             Section(
-                id=os.path.basename(path),
+                id=name,
                 index_original=index,
                 index_corrected=index,
                 position_mm=round(places[index], 4),
             )
-            for index, path in enumerate(paths)
+            for index, name in enumerate(names)
         ],
     )
     state.notes.append(
-        f"ingest: {len(paths)} sections, atlas {spec.atlas} ({spec.plane}) "
+        f"ingest: {len(names)} sections, atlas {spec.atlas} ({spec.plane}) "
         f"spans {pos_lo:.2f}-{pos_hi:.2f} mm; initial positions "
         f"{places[0]:.2f} to {places[-1]:.2f} mm"
     )
-    workspace.progress(f"[ingest] {len(paths)} sections from {workspace.image_folder}")
+    workspace.progress(f"[ingest] {len(names)} sections from {workspace.image_folder}")
     return state
 
 

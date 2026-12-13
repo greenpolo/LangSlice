@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import re
+from collections.abc import Mapping
 
 IMAGE_EXTENSIONS = {".png", ".jpg", ".jpeg", ".tif", ".tiff"}
 
@@ -23,6 +24,15 @@ def natural_key(path: str) -> list[str | int]:
         else:
             parts.append(piece)
     return parts
+
+
+def section_files(folder: str, listed: Mapping[str, str] | None = None) -> dict[str, str]:
+    """Each section's image file by section name, in section order: the files a
+    job lists (a project's brain names its images), else every image in
+    *folder* by its file name (:func:`discover_slices`)."""
+    if listed:
+        return dict(listed)
+    return {os.path.basename(path): path for path in discover_slices(folder)}
 
 
 def discover_slices(folder: str) -> list[str]:

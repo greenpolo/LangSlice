@@ -483,7 +483,20 @@ class JobLayout:
         """The folder of plugin tool *tool* (``plugins/<tool>/``; made on use)."""
         return self.plugins_dir / tool
 
+    def _listed(self) -> list[str]:
+        """The section names ``job.json`` lists (a project's brain), empty when it lists none."""
+        try:
+            held = json.loads(self.job_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        spec = held.get("spec") if isinstance(held, dict) else None
+        images = spec.get("images") if isinstance(spec, dict) else None
+        return [str(name) for name in images] if isinstance(images, dict) else []
+
     def _siblings(self) -> list[str]:
+        listed = self._listed()
+        if listed:
+            return listed
         if self.image_folder is None or not self.image_folder.is_dir():
             return []
         from langslice.core.sections.discovery import discover_slices

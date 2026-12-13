@@ -428,6 +428,14 @@ class JobSpec(Strict):
     image_folder: Annotated[
         str, Field(description="The folder of section images (the commands' positional argument)")
     ]
+    images: Annotated[
+        dict[str, str],
+        Field(
+            description="Each section's image file by section name, in section order (a "
+            "project's brain lists its files where they are); empty: every image in "
+            "image_folder, named by its file name"
+        ),
+    ] = Field(default_factory=dict)
     tasks: Annotated[
         list[Task],
         Field(
