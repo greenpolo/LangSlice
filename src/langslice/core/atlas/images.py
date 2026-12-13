@@ -63,7 +63,11 @@ def _takes_borrowed_nissl(atlas: Any) -> bool:
 
 
 def _borrowed_nissl(atlas: Any) -> np.ndarray:
-    """The augmented atlas's template on *atlas*'s grid, zero outside its brain."""
+    """The augmented atlas's template on *atlas*'s grid, zero outside its brain.
+
+    Kept per atlas grid: every one the disk cache maps (a memory map costs
+    nothing to keep), and of those held in memory (no disk cache, or a
+    volume too large for it) the latest alone."""
     affine_transform = cast("Callable[..., np.ndarray]", ndimage.affine_transform)
 
     from langslice.core.atlas.load import load_atlas
@@ -87,7 +91,11 @@ def _borrowed_nissl(atlas: Any) -> np.ndarray:
         return volume
 
     if key not in _borrowed:
-        _borrowed[key] = cached_volume(atlas, BORROWED_NISSL, build)
+        volume = cached_volume(atlas, BORROWED_NISSL, build)
+        if not isinstance(volume, np.memmap):
+            for held in [k for k, kept in _borrowed.items() if not isinstance(kept, np.memmap)]:
+                del _borrowed[held]
+        _borrowed[key] = volume
     return _borrowed[key]
 
 
