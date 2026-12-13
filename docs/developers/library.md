@@ -756,7 +756,16 @@ job.write(model.proposals(), angles=model.angles)
   and how hard (`keep_scale`), the rotations each pair starts from
   (`turns_deg`), the steps and rates (each falling on a cosine to
   `final_rate_share` of itself, with Adam's `adam_eps`; a pair answers its
-  best step). A free size per section lets a section
+  best step). With `smooth_share` above 0 (0 by default), that share of
+  the steps reads the images averaged to about `smooth_um` (100) per pixel,
+  so a pair slides across a millimetre or a few degrees of misfit before the
+  images as given decide its best step; images already that coarse are read
+  as given.
+  `start_from="held"` starts each pair from the section's own in-plane
+  placement, moved with the brain's centre between its own plane and the
+  pair's, instead of the tissue's centre on the brain's (`"brain"`, the
+  default): a half brain, a patch or a section already lined up keeps where
+  it lies. A free size per section lets a section
   shrink onto a smaller plane; `search_depths` is the way to find depths.
   Each pair's pixel goes to the atlas through one affine per pair, read by
   `sampler.at_grid` (`sampler.to_grid` maps atlas micrometres to its grid);
