@@ -4,10 +4,10 @@ image, coarser volumes, and BrainGlobe's own object."""
 from __future__ import annotations
 
 import numpy as np
-import pytest
 
-from langslice.core.refusal import Refused
+from langslice.core.refusal import RefusalCode
 from tests.deformable_synthetic import STR, TH, VL, VS
+from tests.refusals import refused
 from tests.synthetic_job import POSITIONS, synthetic_job
 
 
@@ -32,5 +32,5 @@ def test_the_atlas_gives_its_tree_acronyms_and_coarser_volumes() -> None:
         assert list(atlas.find("Striatum").ids) == [STR]
         assert list(atlas.find("lateral ventricle").ids) == [VL]
         assert atlas.acronyms(np.array([[0, STR], [TH, 999]])).tolist() == [["", "STR"], ["TH", ""]]
-        with pytest.raises(Refused):
+        with refused(RefusalCode.BAD_ARGUMENT):
             atlas.volume("annotation", um=100.0)

@@ -131,15 +131,16 @@ def test_a_pictures_halves_follow_the_placement() -> None:
     across = np.nonzero(shown_left.any(axis=0))[0], np.nonzero(shown_right.any(axis=0))[0]
     assert across[0].mean() < across[1].mean() and not (shown_left & shown_right).any()
     assert np.array_equal(restrict(brain, None, None), brain)
-    with pytest.raises(Refused) as refused:
+    with pytest.raises(Refused) as unturned:
         restrict(brain, "shown_left", turned)
-    assert refused.value.code == RefusalCode.PRECONDITION and "shown_top" in str(refused.value)
+    assert unturned.value.code == RefusalCode.PRECONDITION and "shown_top" in str(unturned.value)
     with pytest.raises(ValueError, match="placement"):
         restrict(brain, "shown_left", plane_sides(TILTED))
     with pytest.raises(ValueError, match="picture"):
         TILTED.sample(RegionSet.of(ATLAS, ["CTX:shown_left"]))
-    with pytest.raises(Refused, match="sagittal"):
+    with pytest.raises(Refused, match="sagittal") as on_sagittal:
         sides_for(["CTX:left"], AtlasPlanes.at(ATLAS, "sagittal", 3.0))
+    assert on_sagittal.value.code == RefusalCode.PRECONDITION
     assert sides_for(["CTX"], TILTED) is None
 
 

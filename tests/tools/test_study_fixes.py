@@ -17,6 +17,7 @@ from langslice.core.refusal import RefusalCode, Refused
 from langslice.plugin_api import SectionMask, map_folds
 from langslice.runtime.gpu import gpu_turn, on_gpu
 from tests.deformable_synthetic import STR
+from tests.refusals import refused
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 SECTION = "s0.png"
@@ -34,7 +35,7 @@ def test_numpy_numbers_and_torch_devices_are_taken() -> None:
 def test_a_unique_start_of_a_filename_names_its_section() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         assert job.section("s1").id == "s1.png"
-        with pytest.raises(Refused):
+        with refused(RefusalCode.NOT_FOUND):
             job.section("s")
 
 
