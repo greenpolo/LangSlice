@@ -37,7 +37,9 @@ export function BrainDetails({ name, view, run }: { name: string; view: ProjectV
           </label>
           <NumberFact label="Thickness" unit="µm" value={brain.thickness_um} shared={project.thickness_um} onSet={v => set({ thickness_um: v })} />
           <NumberFact label="Interval" unit="µm" value={brain.interval_um} shared={project.interval_um} onSet={v => set({ interval_um: v })} />
-          <NumberFact label="Pixel size" unit="µm" value={brain.pixel_size_um} shared={project.pixel_size_um} onSet={v => set({ pixel_size_um: v })} />
+          <NumberFact label="Pixel size" unit="µm" value={typeof brain.pixel_size_um === 'number' ? brain.pixel_size_um : null}
+            perFile={brain.pixel_size_um !== null && typeof brain.pixel_size_um === 'object' ? Object.keys(brain.pixel_size_um).length : 0}
+            shared={project.pixel_size_um} onSet={v => set({ pixel_size_um: v })} />
           <TextFact label="Stain" value={brain.stain} placeholder="DAPI, Nissl, cFos…" onSet={v => set({ stain: v })} />
           <TextFact label="Start from a registration" value={brain.registration} placeholder="QuickNII, VisuAlign or DeepSlice file" mono wide onSet={v => set({ registration: v })} />
         </div>
@@ -47,8 +49,8 @@ export function BrainDetails({ name, view, run }: { name: string; view: ProjectV
   );
 }
 
-export function NumberFact({ label, unit, value, shared, onSet, sharedWord = 'experiment' }: {
-  label: string; unit: string; value: number | null; shared: number | null; onSet: (v: number | null) => void; sharedWord?: string;
+export function NumberFact({ label, unit, value, shared, onSet, sharedWord = 'experiment', perFile = 0 }: {
+  label: string; unit: string; value: number | null; shared: number | null; onSet: (v: number | null) => void; sharedWord?: string; perFile?: number;
 }) {
   const id = useId();
   const [text, setText] = useState(value === null ? '' : String(value));
@@ -57,7 +59,7 @@ export function NumberFact({ label, unit, value, shared, onSet, sharedWord = 'ex
   const commit = () => {
     setFocused(false);
     const v = text.trim() === '' ? null : Number(text);
-    if (v !== null && !(Number.isFinite(v) && v > 0)) { setText(value === null ? '' : String(value)); return; }
+    if ((v === null && perFile > 0) || (v !== null && !(Number.isFinite(v) && v > 0))) { setText(value === null ? '' : String(value)); return; }
     if (v !== value) onSet(v);
   };
   return (
@@ -65,7 +67,7 @@ export function NumberFact({ label, unit, value, shared, onSet, sharedWord = 'ex
       <span className="detail-label">{label}</span>
       <span className="unit">
         <input id={id} className="unit-input" inputMode="decimal" value={text}
-          placeholder={shared !== null ? `${shared} (${sharedWord})` : 'From the files'}
+          placeholder={perFile > 0 ? `Per file (${perFile} ${perFile === 1 ? 'file' : 'files'})` : shared !== null ? `${shared} (${sharedWord})` : 'From the files'}
           onFocus={() => setFocused(true)} onChange={e => setText(e.target.value)} onBlur={commit}
           onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
         <span className="unit-name">{unit}</span>

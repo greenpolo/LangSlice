@@ -8,7 +8,7 @@ export type Brain = {
   plane: Plane | null;
   thickness_um: number | null;
   interval_um: number | null;
-  pixel_size_um: number | null;
+  pixel_size_um: number | Record<string, number> | null;
   stain: string;
   registration: string;
   notes: string;

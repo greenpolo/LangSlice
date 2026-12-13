@@ -83,7 +83,8 @@ a few seconds, and a brain it changed says **Updated by your agent**.
    which hemisphere is marked), given to its agent as written. **Details**
    holds what differs from the project for that brain: atlas, cutting
    plane, thickness, interval, pixel size, stain and an existing
-   registration to start from, and its **Cell maps**: **Add cell maps…**
+   registration to start from (a pixel size set per file reads "Per file
+   (N files)", and a number typed there replaces it), and its **Cell maps**: **Add cell maps…**
    picks a folder of cell files (each named like its section) or one table
    (`.csv`, `.tsv`, `.parquet`), and each channel's row holds its name, what
    it marks, the table's section column and whether its coordinates are
