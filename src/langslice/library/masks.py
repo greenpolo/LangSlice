@@ -599,15 +599,15 @@ def region_coverage(
     section: Section,
     regions: RegionSet,
     *,
-    tissue: SectionMask | None = None,
+    tissue: Any,
     proposal: Proposal | None = None,
 ) -> list[RegionCoverage]:
     """How much of each entry of *regions* the section's tissue covers, through
     the section's registration (or *proposal*), hemisphere sides applied: a
     region the placement puts on the section with little tissue under it is
     one the cut lost (``mark_damage``), or one the placement puts in the wrong
-    place. *tissue* is the tissue (a :class:`SectionMask` or a fit-grid
-    array; default :meth:`SectionMask.tissue`)."""
+    place. *tissue* is the tissue, the caller's own (a :class:`SectionMask`
+    or a fit-grid array): nothing here cuts one."""
     height, width = _shape(section)
     native = section.map_points(
         _grid_points(width, height), src="fit", dst="native", proposal=proposal
@@ -616,8 +616,7 @@ def region_coverage(
     footprints = np.asarray(planes.masks(regions, xy=native, xy_per_plane=False)).reshape(
         len(regions.entries), height, width
     )
-    held = SectionMask.tissue(section) if tissue is None else as_section_mask(tissue, section)
-    on_tissue = held.weights
+    on_tissue = as_section_mask(tissue, section).weights
     px_mm2 = (section.fit_um_per_px / 1000.0) ** 2
     found: list[RegionCoverage] = []
     for region, footprint in zip(regions.entries, footprints, strict=True):

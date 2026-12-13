@@ -19,7 +19,13 @@ the tissue are left out). :func:`tissue_alpha` is the whole cut on a picture.
 
 Nothing here changes a picture a fit reads: the picture a fit measures is the
 core's own ``preprocessed`` image, and the thresholds that read the tissue for
-it (:mod:`langslice.core.sections.reading`) mean something else.
+it (:mod:`langslice.core.sections.reading`) mean something else. No fit,
+search or start runs this cut on its own: a script calls it
+(``section.tissue_mask``) and hands the mask on, and every setting of every
+step is open there by name (:class:`TissueRules`), the slide test overridden
+by ``brightfield``, the debris, scan-edge and glare steps switched off by
+``debris`` or their thresholds, and the stain replaced by a signal of the
+script's own.
 """
 
 from __future__ import annotations
@@ -240,6 +246,11 @@ class Stain:
 def is_brightfield(picture: Image.Image, slide: SlideTest = SLIDE) -> bool:
     """Tell a brightfield slide (dark stain on bright glass) from darkfield.
 
+    The unscanned ground is the black joined to the picture's border
+    (:func:`off_scan`): black specks inside a brightfield section (a dense
+    stain after contrast equalization) are scanned stain, and read as ground
+    they made the tissue around each one the rim and the slide darkfield.
+
     Parameters
     ----------
     picture
@@ -254,7 +265,7 @@ def is_brightfield(picture: Image.Image, slide: SlideTest = SLIDE) -> bool:
         scanned, is over ``slide.bright_median``.
     """
     grey = np.asarray(picture.convert("L")).astype(np.float32)
-    scanned = (grey > slide.unscanned_level).astype(np.uint8)
+    scanned = (~off_scan(grey <= slide.unscanned_level)).astype(np.uint8)
     if not scanned.any():
         return False
     rim_px = slide.rim_px
