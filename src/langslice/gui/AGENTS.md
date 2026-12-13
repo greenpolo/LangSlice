@@ -11,8 +11,9 @@ Node. The user's page is `docs/developers/gui.md`.
 - `server.py` (the loopback HTTP server), `window.py` and `app.py` (the
   window around the page), `__init__.py` (`serve`).
 - `watch/`: what the window learns from a job folder's files (`jobs.py`, the
-  agent's focus, its words from the transcript and what they point at
-  (`pointing.py`), the review comments).
+  agent's focus, its words and its own calls from the transcript and what
+  they point at (`pointing.py`), what it is doing in plain words (`doing.py`),
+  the review comments).
 - `pictures/`: the pictures the window shows, drawn from the core's layers
   (`render.py` queues and keeps them; the looks `drawing`, `calm`, `paper` with
   their shared ink `inks.py`, and the overlay as three parts `parts.py`),
