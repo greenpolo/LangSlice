@@ -20,6 +20,8 @@ with ``classes=``.
 
 from __future__ import annotations
 
+import sys
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Any, TypeVar
@@ -333,10 +335,12 @@ def _fit(
     shear: bool,
     pairs_per_batch: int | None,
     settings: SearchSettings,
+    label: str = "fit_at_planes",
 ) -> list[CandidateFits]:
     """Every section at every candidate of every plan, as one queue of
     batches: the plans' planes side by side along the candidates, each
-    plane's brain centre measured once for all the sections."""
+    plane's brain centre measured once for all the sections; its progress
+    told under *label* (:class:`_Teller`)."""
     device = sampler.device
     n = len(sections)
     frame = PlaneFrame.of(sections[0].plane.atlas, sections[0].plane.plane)
@@ -446,10 +450,21 @@ def _fit(
             bytes_each = per_pair or pixels * settings.bytes_per_pair_pixel
             pairs_per_batch = int(budget // max(1, bytes_each))
             pairs_per_batch = max(1, min(settings.max_pairs_per_batch, pairs_per_batch))
+        teller = _Teller.start(
+            label,
+            len(rows_all),
+            n,
+            images.um_per_px,
+            -(-len(rows_all) // pairs_per_batch),
+            settings.iterations,
+        )
         for start in range(0, len(rows_all), pairs_per_batch):
             rows_np = rows_all[start : start + pairs_per_batch]
             cols_np = cols_all[start : start + pairs_per_batch]
-            fitted, reached = _descend(batch(start, start + pairs_per_batch), loss, shear, settings)
+            fitted, reached = _descend(
+                batch(start, start + pairs_per_batch), loss, shear, settings, teller.step
+            )
+            teller.batch_done()
             order = np.lexsort((reached, cols_np, rows_np))
             first = np.ones(len(order), dtype=bool)
             first[1:] = (np.diff(rows_np[order]) != 0) | (np.diff(cols_np[order]) != 0)
@@ -457,6 +472,7 @@ def _fit(
             won = pick[reached[pick] < out_loss[rows_np[pick], cols_np[pick]]]
             out_loss[rows_np[won], cols_np[won]] = reached[won]
             out_linear[rows_np[won], cols_np[won]] = fitted[won]
+        teller.end()
     positions = position.cpu().numpy().astype(np.float64)
     pitches = pitch.cpu().numpy().astype(np.float64)
     yaws = yaw.cpu().numpy().astype(np.float64)
@@ -475,6 +491,86 @@ def _fit(
             )
         )
     return found
+
+
+@dataclass(frozen=True)
+class _Telling:
+    """A search tells its progress on standard error (flushed at once, so a
+    log or a waiting agent sees it): a first line for a fit of more than one
+    batch or of more than *quiet_s*, then a line at most every *every_s*,
+    with the batch and step and the time left at the pace so far, and a
+    last line. A search that says nothing for many minutes reads as stuck,
+    and round 3's agents killed searches that were only slow."""
+
+    every_s: float = 20.0
+    quiet_s: float = 20.0
+
+
+TELLING = _Telling()
+
+
+@dataclass
+class _Teller:
+    """The progress of one :func:`_fit` (:class:`_Telling`)."""
+
+    label: str
+    batches: int
+    steps: int
+    started: float
+    heading: str
+    last: float = 0.0
+    done: int = 0
+    spoke: bool = False
+
+    @classmethod
+    def start(
+        cls, label: str, pairs: int, sections: int, um: float, batches: int, steps: int
+    ) -> _Teller:
+        """A teller for *pairs* pairs of *sections* sections at *um* per
+        pixel in *batches* batches of *steps* steps."""
+        now = time.monotonic()
+        heading = (
+            f"[stackfit] {label}: {pairs} pairs of {sections} sections at {um:g} um per "
+            f"pixel, {batches} batch{'es' if batches != 1 else ''} of {steps} steps"
+        )
+        teller = cls(label, max(1, batches), max(1, steps), now, heading, last=now)
+        if batches > 1:
+            teller.say(heading)
+        return teller
+
+    def say(self, line: str) -> None:
+        """Write *line* and note that this fit has spoken."""
+        sys.stderr.write(line + "\n")
+        sys.stderr.flush()
+        self.spoke = True
+        self.last = time.monotonic()
+
+    def step(self, k: int) -> None:
+        """Step *k* of the batch under way is about to run."""
+        now = time.monotonic()
+        if now - self.last < (TELLING.quiet_s if not self.spoke else TELLING.every_s):
+            return
+        if not self.spoke:
+            self.say(self.heading)
+        share = (self.done + k / self.steps) / self.batches
+        spent = now - self.started
+        left = spent * (1.0 - share) / share if share > 0 else float("nan")
+        self.say(
+            f"[stackfit] {self.label}: batch {self.done + 1}/{self.batches}, step "
+            f"{k}/{self.steps}, {spent:.0f} s so far, about {left:.0f} s left"
+        )
+
+    def batch_done(self) -> None:
+        """A batch has ended."""
+        self.done += 1
+
+    def end(self) -> None:
+        """The fit has ended: a last line when it spoke before."""
+        if self.spoke:
+            self.say(
+                f"[stackfit] {self.label}: done, {self.batches} batch"
+                f"{'es' if self.batches != 1 else ''} in {time.monotonic() - self.started:.0f} s"
+            )
 
 
 @dataclass(frozen=True)
@@ -575,7 +671,11 @@ class _Pairs:
 
 
 def _descend(
-    batch: _Pairs, loss: Loss, shear: bool, settings: SearchSettings
+    batch: _Pairs,
+    loss: Loss,
+    shear: bool,
+    settings: SearchSettings,
+    told: Callable[[int], None] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """``(m, 2, 3)`` fitted maps and ``(m,)`` losses of one batch of pairs.
 
@@ -651,6 +751,8 @@ def _descend(
         optimizer.step()
 
     def at_step(k: int) -> None:
+        if told is not None:
+            told(k)
         share = _cosine(k, settings.iterations, settings.final_rate_share)
         for group, rate, held_rate in zip(optimizer.param_groups, rates, held_rates, strict=True):
             if isinstance(held_rate, torch.Tensor):
@@ -1098,7 +1200,7 @@ def search_angles(
             _plan(n, sampler.device, grid, angles[a][0], angles[a][1], scale, near, warm)
             for a, scale in kept
         ]
-        found = _fit(sections, images, sampler, plans, loss, False, None, held)
+        found = _fit(sections, images, sampler, plans, loss, False, None, held, "angle sweep")
         for (a, scale), fits in zip(kept, found, strict=True):
             choice = ordered_choice(fits.loss, fits.positions_mm, **order)
             total = ordered_cost(fits.loss, fits.positions_mm, choice, **order)
@@ -1170,7 +1272,17 @@ def _search_each(
             _plan(n, device, positions_mm, angles[a][0], angles[a][1], scale, kept, start)
             for a, scale, kept, start in wanted
         ]
-        found = _fit(sections, read, sampler, plans, loss, False, None, held)
+        found = _fit(
+            sections,
+            read,
+            sampler,
+            plans,
+            loss,
+            False,
+            None,
+            held,
+            f"depth search, {len(plans)} size{'s' if len(plans) != 1 else ''}",
+        )
         for (a, scale, _, _), fits in zip(wanted, found, strict=True):
             choice = ordered_choice(fits.loss, fits.positions_mm, **order)
             total = ordered_cost(fits.loss, fits.positions_mm, choice, **order)

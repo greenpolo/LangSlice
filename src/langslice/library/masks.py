@@ -156,21 +156,32 @@ class SectionMask:
         section: Section,
         *,
         min_area_mm2: float = 0.5,
+        split_um: float = 0.0,
         tissue: Any = None,
         **cut: Any,
     ) -> list[SectionMask]:
         """The tissue's separate pieces (connected parts of *tissue*, a mask or
         a fit-grid array, else :meth:`tissue` with *cut*; at least
         *min_area_mm2*), largest first, each a mask of that piece: a detached
-        piece's own fit, or :func:`pieces_deformation`, starts from one. To
-        split pieces that touch, cut the tissue yourself first (a line erased
-        with :meth:`erase`, a watershed) and pass it as *tissue*."""
+        piece's own fit, or :func:`pieces_deformation`, starts from one.
+        *split_um* above 0 also splits pieces that touch through a bridge
+        narrower than twice it: the tissue is eroded by a disc of that
+        radius, the parts left of at least *min_area_mm2* are the pieces, and
+        every tissue pixel goes to the piece nearest it. To split along a
+        line of your own, erase it (:meth:`erase`) and pass the result as
+        *tissue*."""
         import cv2
 
         held = cls.tissue(section, **cut) if tissue is None else as_section_mask(tissue, section)
-        found, labels = cv2.connectedComponents(held.inside.astype(np.uint8), connectivity=8)
-        count = int(found) - 1
+        inside = held.inside
         px_mm2 = (section.fit_um_per_px / 1000.0) ** 2
+        if split_um > 0:
+            labels, count = _split_pieces(
+                inside, split_um / section.fit_um_per_px, min_area_mm2 / px_mm2
+            )
+        else:
+            found, labels = cv2.connectedComponents(inside.astype(np.uint8), connectivity=8)
+            count = int(found) - 1
         sizes = np.bincount(labels.ravel(), minlength=count + 1)[1:] * px_mm2
         order = [int(k) + 1 for k in np.argsort(-sizes) if sizes[k] >= min_area_mm2]
         return [
@@ -614,6 +625,38 @@ def region_coverage(
         covered = float(on_tissue[footprint].sum() / area) if area else float("nan")
         found.append(RegionCoverage(region.entry, area * px_mm2, covered))
     return found
+
+
+def _split_pieces(inside: np.ndarray, radius_px: float, least_px: float) -> tuple[np.ndarray, int]:
+    """``(labels, count)`` of *inside* split where a bridge is narrower than
+    twice *radius_px*: the cores an erosion by that disc leaves, those of at
+    least *least_px* pixels, each tissue pixel labelled with its nearest
+    core (0 outside the tissue)."""
+    import cv2
+    from scipy import ndimage
+
+    tissue = inside.astype(bool)
+    size = 2 * max(1, round(radius_px)) + 1
+    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
+    cores = cv2.erode(tissue.astype(np.uint8), disc).astype(bool)
+    found, cut = cv2.connectedComponents(cores.astype(np.uint8), connectivity=8)
+    labels = np.asarray(cut, dtype=np.int64)
+    sizes = np.bincount(labels.ravel(), minlength=int(found))
+    keep = sizes >= least_px
+    keep[0] = False
+    kept = np.where(keep[labels], labels, 0)
+    if not kept.any():
+        found, whole = cv2.connectedComponents(tissue.astype(np.uint8), connectivity=8)
+        return np.asarray(whole), int(found) - 1
+    nearest = np.asarray(
+        ndimage.distance_transform_edt(kept == 0, return_distances=False, return_indices=True)
+    )
+    owner = kept[nearest[0], nearest[1]]
+    relabelled = np.where(tissue, owner, 0)
+    ids = np.unique(relabelled[relabelled > 0])
+    lookup = np.zeros(int(relabelled.max()) + 1, dtype=np.int32)
+    lookup[ids] = np.arange(1, len(ids) + 1, dtype=np.int32)
+    return lookup[relabelled], len(ids)
 
 
 def pieces_deformation(

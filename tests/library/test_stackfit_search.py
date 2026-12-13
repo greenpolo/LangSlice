@@ -5,6 +5,7 @@ once, and one candidate per section chosen in cutting order."""
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 import numpy as np
 import torch
@@ -339,3 +340,31 @@ def test_a_fit_started_from_earlier_fits_keeps_them_and_a_zero_map_starts_on_the
         )
         assert np.allclose(again.linear[1:], first.linear[1:], rtol=0.02, atol=0.5)
         assert np.allclose(again.linear[0, 1], cold.linear[0, 1], atol=1e-3)
+
+
+def test_a_long_fit_tells_its_progress_on_standard_error(capsys: Any) -> None:
+    from unittest import mock
+
+    from langslice.engines.stackfit import search
+
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        sections = job.sections
+        sampler = job.atlas.sampler(device="cpu", images=("template",))
+        images = stackfit.StackImages.read(sections, um_per_px=50.0)
+        with mock.patch.object(
+            search, "TELLING", search.TELLING.__class__(every_s=0.0, quiet_s=0.0)
+        ):
+            stackfit.fit_at_planes(
+                sections,
+                images,
+                sampler,
+                positions_mm=[0.1, 0.15, 0.2],
+                pairs_per_batch=4,
+                settings=replace(SEARCH, iterations=5),
+            )
+        told = capsys.readouterr().err.splitlines()
+        lines = [line for line in told if line.startswith("[stackfit] fit_at_planes")]
+        assert "9 pairs of 3 sections" in lines[0] and "3 batches of 5 steps" in lines[0]
+        assert any("batch 2/3" in line and "s left" in line for line in lines)
+        assert lines[-1].startswith("[stackfit] fit_at_planes: done, 3 batches")
