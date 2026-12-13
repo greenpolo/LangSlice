@@ -195,9 +195,7 @@ async def run_session(
     scripting = AGENT_SCRIPTING.format(
         folder=layout.folder, machine=machine_words(), slots=gpu_slots()
     )
-    statement = job_statement(
-        facts, door=AGENT_DOOR, opening=[scripting], notes=read_notes(layout)
-    )
+    statement = job_statement(facts, door=AGENT_DOOR, opening=[scripting], notes=read_notes(layout))
     agent = build_agent(
         model=ctx.model,
         name="linear_stack",

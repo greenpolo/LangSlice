@@ -473,7 +473,11 @@ class Pictures:
             raise Refused(RefusalCode.PRECONDITION, "the picture's atlas layer does not fit it")
         atlas = self._run.workspace.atlas
         grouped, names = region_labels(
-            atlas, labels, regions, depth, sides_of=lambda chosen: _picture_sides(atlas, chosen, held)
+            atlas,
+            labels,
+            regions,
+            depth,
+            sides_of=lambda chosen: _picture_sides(atlas, chosen, held),
         )
         if borders:
             image = with_borders(image, grouped)

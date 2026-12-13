@@ -429,9 +429,7 @@ def _one_side(atlas: Any, covered: np.ndarray, side: str, entry: str) -> np.ndar
     voxels = np.nonzero(covered)
     if not voxels[0].size:
         return covered
-    left = AtlasPlanes.at(atlas, "coronal", 0.0).left_of_voxels(
-        np.stack(voxels).astype(np.float64)
-    )
+    left = AtlasPlanes.at(atlas, "coronal", 0.0).left_of_voxels(np.stack(voxels).astype(np.float64))
     kept = left if side == LEFT else ~left
     limited = np.zeros_like(covered)
     limited[tuple(axis[kept] for axis in voxels)] = True

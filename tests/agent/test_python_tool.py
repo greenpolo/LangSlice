@@ -58,3 +58,29 @@ def test_the_pictures_a_script_saves_come_back_as_images(tmp_path: Path) -> None
     assert caption == "picture 7: my sheet"
     assert isinstance(picture, Image.Image)
     assert picture.size == (32, 16)
+
+
+WRITES_A_POSITION = """
+import sys
+sys.path.insert(0, {repo!r})
+import langslice
+from tests.synthetic_job import synthetic_atlas
+
+with langslice.open_job({folder!r}, atlas_loader=synthetic_atlas) as job:
+    written = job.write([job.section("s1.png").placed_at(0.12)])
+    print("ok" if written.ok else written)
+"""
+
+
+def test_a_script_writes_into_the_job_the_agent_holds() -> None:
+    from tests.synthetic_job import POSITIONS, synthetic_job
+
+    repo = str(Path(__file__).resolve().parents[2])
+    with synthetic_job(positions=POSITIONS) as job:
+        folder = str(job.folder)
+        reply = run_script(
+            JobLayout(Path(folder)), WRITES_A_POSITION.format(repo=repo, folder=folder)
+        )
+        assert reply["exit"] == 0, reply["output"]
+        assert reply["output"].strip().endswith("ok"), reply["output"]
+        assert abs(job.section("s1.png").position_mm - 0.12) < 1e-6
