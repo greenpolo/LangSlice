@@ -1354,16 +1354,20 @@ class Section:
         return history(self._at.run.job, self.id)
 
     def undo(self) -> WriteResult:
-        """Put back the registration the section held before its current one,
-        as one write that touches no other section; refused ``NOT_FOUND``
-        when it has none before."""
+        """Put back the registration listed before the one the section holds
+        in its :attr:`history`, as one write that touches no other section;
+        refused ``NOT_FOUND`` when it holds the first. The history lists each
+        distinct registration once, in the order first written, so a section
+        written back to an earlier registration steps from that one;
+        ``job.write([section.history[n]])`` puts any entry back."""
         from langslice.library.history import previous
 
         entry = previous(self.history)
         if entry is None:
             raise Refused(
                 RefusalCode.NOT_FOUND,
-                f"{self.id} holds its first registration: there is none before it",
+                f"{self.id} holds the first registration of its history: none is listed "
+                "before it; job.write([section.history[n]]) puts any entry back",
             )
         return self.context().writes.write([entry])
 
