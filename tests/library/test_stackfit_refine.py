@@ -133,3 +133,24 @@ def test_bad_inputs_are_refused() -> None:
             stackfit.refine_stack(sections, bare, sampler, refine=QUICK)
         assert empty.value.code is RefusalCode.PRECONDITION
         assert sections[0].id in str(empty.value)
+
+
+def test_the_cutting_order_holds_and_spacing_alone_can_move() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        sections = sorted(job.sections, key=lambda s: s.position_mm)
+        sampler = job.atlas.sampler(images=("template",), device="cpu")
+        images = stackfit.StackImages.read(sections, um_per_px=50.0)
+        found = stackfit.refine_stack(
+            sections, images, sampler, positions_mm=[0.1, 0.1, 0.2], spacing_mm=0.05, refine=QUICK
+        )
+        steps = np.diff(found.positions_mm[0])
+        assert (steps >= QUICK.least_step_share * 0.05 - 1e-6).all()
+        spaced = stackfit.refine_stack(
+            sections,
+            images,
+            sampler,
+            hold=stackfit.HOLDABLE - {"spacing"},
+            refine=QUICK,
+        )
+        assert np.isfinite(spaced.spacing_mm).all()

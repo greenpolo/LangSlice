@@ -76,7 +76,9 @@ class RefineSettings:
     stack larger than that runs in several batches per step. A section whose
     tissue covers less than *least_tissue_share* of its image is refused: its
     outline term grows without bound and would pull the whole stack's angles
-    and size.
+    and size. After every step each section is put at least
+    *least_step_share* of its wanted step past the one before it, so the
+    cutting order holds.
 
     After the descent, each angle that moves is probed *probe_deg* either
     side of the best seed's, the angles held there and everything else
@@ -101,6 +103,7 @@ class RefineSettings:
     spacing_weight: float = 0.3
     bytes_per_pair_pixel: int = 130
     least_tissue_share: float = 0.01
+    least_step_share: float = 0.25
     probe_deg: float = 2.0
     probe_iterations: int = 100
 
@@ -602,15 +605,38 @@ class _Descent:
         keep = self.refine.keep_shape * bent + self.refine.keep_size * residual.square()
         return value + keep, move, shift, centre, held
 
+    def _wanted_steps(self) -> torch.Tensor:
+        """``(b, n - 1)``: the step each pair of neighbours is held near."""
+        positions = self.params["positions"]
+        if self.spacing is None:
+            wanted = torch.exp(self.params["log_spacing"])[:, None]
+        else:
+            wanted = self.spacing[None, :]
+        return wanted.expand(positions.shape[0], self.n - 1)
+
+    def keep_order(self) -> None:
+        """Put each section at least ``least_step_share`` of its wanted step
+        past the one before it, in cutting order: a spacing prior alone lets
+        two sections that both fit one plane meet or pass each other."""
+        positions = self.params["positions"]
+        if self.n < 2 or not positions.requires_grad:
+            return
+        with torch.no_grad():
+            least = self.refine.least_step_share * self._wanted_steps()
+            for i in range(1, self.n):
+                floor = positions[:, i - 1] + self.sign * least[:, i - 1]
+                held = positions[:, i]
+                positions[:, i] = (
+                    torch.maximum(held, floor) if self.sign > 0 else torch.minimum(held, floor)
+                )
+
     def _spacing_cost(self) -> torch.Tensor:
         """``(b,)``: the spacing prior of each seed's positions."""
         positions = self.params["positions"]
         if self.n < 2:
             return torch.zeros(positions.shape[0], device=positions.device)
         step = self.sign * (positions[:, 1:] - positions[:, :-1])
-        wanted = (
-            torch.exp(self.params["log_spacing"])[:, None] if self.spacing is None else self.spacing
-        )
+        wanted = self._wanted_steps()
         return self.refine.spacing_weight * ((step - wanted) / wanted).square().sum(dim=1)
 
     def _evaluate(self, loss: Loss, backward: bool) -> tuple[torch.Tensor, torch.Tensor]:
@@ -622,7 +648,8 @@ class _Descent:
         for pairs, images in zip(self.batches, self.pair_images, strict=True):
             value = self._batch(pairs, images, loss)[0]
             if backward:
-                value.sum().backward()
+                if value.requires_grad:
+                    value.sum().backward()
             values[pairs] = value.detach()
         spacing = self._spacing_cost()
         if backward and spacing.requires_grad:
@@ -707,6 +734,7 @@ class _Descent:
             if angles_grad is not None:
                 angles_grad.mul_(held_angles)
             optimizer.step()
+            self.keep_order()
         teller.batch_done()
         teller.end()
         with torch.no_grad():

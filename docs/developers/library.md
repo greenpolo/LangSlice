@@ -713,8 +713,10 @@ job.write(model.proposals(), angles=model.angles)
   Near 0 the loss barely tells that angle apart, and the pictures decide.
   A section whose tissue cut is almost empty is refused (`PRECONDITION`):
   its outline term would pull the whole stack; read it with
-  `StackImages.read(tissue=)` or leave it out. `RefineSettings` holds every
-  rate, prior and the probe.
+  `StackImages.read(tissue=)` or leave it out. After every step each
+  section is put at least a quarter of its wanted step past the one before
+  it (`least_step_share`), so the cutting order holds. `RefineSettings`
+  holds every rate, prior and the probe.
 - `fit_at_planes(sections, images, sampler, positions_mm=, pitch_deg=,
   yaw_deg=, loss=, shear=False, settings=)` fits every section's in-plane map
   at every candidate plane (a number, `(D,)` or `(n, D)` each) as one batched
