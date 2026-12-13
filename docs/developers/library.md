@@ -562,7 +562,7 @@ pre-fit, then the 3-D affine and warp) from each section's written placement.
 The fit carries the section to a curved surface in the atlas; the proposal
 keeps the plane through it at the stack's cutting angles (its position, held
 there) and the section's in-plane map on that plane as the deformation, and
-`meta` reports how far the surface bends off the plane (`off_plane_um`) and
+`proposal.meta` reports how far the surface bends off the plane (`off_plane_um`) and
 the angles the surface's own plane would have (`own_angles`). STalign has no
 landmark term in 3-D. A section whose surface leaves the atlas is in `failed`.
 `langslice.engines.emlddmm(sections, slot_um, kernel_um=500,

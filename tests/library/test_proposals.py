@@ -141,6 +141,17 @@ def test_a_proposal_of_ones_own_refuses_what_it_cannot_hold() -> None:
             section.deformation_from(frame.native_xy()).at(position_mm=0.2)
 
 
+def test_a_proposal_gives_back_the_facts_recorded_with_its_deformation() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, [FIRST])
+        section = job.section(FIRST)
+        flat = section.frame().native_xy()
+        facts = {"off_plane_um": {"median": 12.5, "max": 40.0}, "own_angles": [1.0, -2.0]}
+        assert section.deformation_from(flat, meta=facts).meta == facts
+        assert section.deformation_from(flat).meta == {}
+        assert section.placed_at(0.12).meta == {}
+
+
 def test_fits_run_together_keep_their_order_and_each_candidate_is_kept_once() -> None:
     import threading
     import time
