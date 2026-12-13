@@ -264,10 +264,9 @@ def _plan(
     """The candidates *positions_mm*, *pitch_deg*, *yaw_deg* (as
     :func:`fit_at_planes` takes them) for *n* sections at *scale*, only the
     pairs *kept* when given, each from its map in *start* when given."""
-    position = _grid(positions_mm, n, device)
-    candidates = position.shape[1]
-    pitch = _grid(pitch_deg, n, device).expand(n, candidates)
-    yaw = _grid(yaw_deg, n, device).expand(n, candidates)
+    position, pitch, yaw = torch.broadcast_tensors(
+        _grid(positions_mm, n, device), _grid(pitch_deg, n, device), _grid(yaw_deg, n, device)
+    )
     return _Plan(position, pitch, yaw, float(scale), kept, start)
 
 
