@@ -114,7 +114,7 @@ def test_tissue_pieces_coverage_and_a_deformation_per_piece() -> None:
         assert pieces and all(p.section_id == section.id for p in pieces)
         whole = SectionMask.tissue(section)
         assert np.all(pieces[0].weights <= whole.weights + 1e-6)
-        found = section.coverage(job.atlas.regions(["CTX", "STR"]))
+        found = section.coverage(job.atlas.regions(["CTX", "STR"]), tissue=whole)
         assert [c.name for c in found] == ["CTX", "STR"]
         for coverage in found:
             assert coverage.area_mm2 > 0 and 0.5 < coverage.covered <= 1.0
@@ -384,3 +384,53 @@ def test_one_depth_with_several_pitches_is_one_candidate_per_pitch() -> None:
             settings=replace(SEARCH, iterations=5),
         )
         assert fits.loss.shape == (3, 3)
+
+
+def test_the_pooled_paths_weigh_a_broad_valley_over_a_sharp_minimum() -> None:
+    positions = np.arange(7.0)
+    sharp = np.ones((3, 7))
+    broad = np.ones((3, 7))
+    for i in range(3):
+        sharp[i, 2 * i + 1] = 0.0
+        broad[i, 2 * i : 2 * i + 3] = 0.03
+    options = {"spacing_mm": 1.0, "spacing_weight": 0.0}
+    hard = [stackfit.ordered_pool(cost, positions, tau=0.0, **options) for cost in (sharp, broad)]
+    soft = [stackfit.ordered_pool(cost, positions, tau=0.2, **options) for cost in (sharp, broad)]
+    assert hard[0].free_energy < hard[1].free_energy
+    assert soft[1].free_energy < soft[0].free_energy
+    for pooled, cost in zip(soft, (sharp, broad), strict=True):
+        assert np.allclose(pooled.marginals.sum(axis=1), 1.0)
+        choice = stackfit.ordered_choice(cost, positions, **options)
+        assert pooled.free_energy <= stackfit.ordered_cost(cost, positions, choice, **options)
+    assert np.allclose(hard[0].expected_mm, [1.0, 3.0, 5.0])
+    assert (soft[1].spread_mm > 0).all() and np.allclose(hard[1].spread_mm, 0.0)
+    near_zero = stackfit.ordered_pool(sharp, positions, tau=1e-4, **options)
+    assert np.isclose(near_zero.free_energy, hard[0].free_energy, atol=1e-3)
+
+
+def test_a_depth_search_reports_its_close_sizes_and_keeps_every_choice() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        sections = sorted(job.sections, key=lambda s: s.position_mm)
+        sampler = job.atlas.sampler(images=("template",), device="cpu")
+        images = stackfit.StackImages.read(sections, um_per_px=50.0)
+        search = stackfit.DepthSearchSettings(
+            scales=(0.98, 1.0, 1.02),
+            extend=0,
+            coarse_um=None,
+            tie_per_section=1.0,
+            tie_z=1e9,
+            pool_tau=0.01,
+        )
+        found = stackfit.search_depths(
+            sections,
+            images,
+            sampler,
+            positions_mm=[0.0, 0.1, 0.2, 0.25],
+            settings=replace(SEARCH, iterations=20),
+            search=search,
+        )
+        assert len(found.choices) == len(found.scales)
+        assert found.choice.tolist() == found.choices[found.scales.index(found.scale)].tolist()
+        assert {tie.label for tie in found.ties} == set(found.scales) - {found.scale}
+        assert all(tie.extra >= 0 for tie in found.ties)

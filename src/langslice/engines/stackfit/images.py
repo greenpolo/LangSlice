@@ -6,13 +6,16 @@ Per section, ``(n, 1, H, W)``:
 
 - ``stain``: the section image in ``[0, 1]``, tissue bright (a white slide's
   image is inverted, as the atlas's images are bright in tissue);
-- ``tissue``: the tissue, soft: the caller's (*tissue*: a ``SectionMask``
-  or a fit-grid array per section, or a function of the section and its
-  raster) or LangSlice's tissue cut (``section.tissue_mask``);
-- ``background``: background the image shows. A pixel within ``edge_px`` of
-  the image's border is unobserved, not background: a crop edge, or a cut
-  medial edge, says nothing about where the brain ends, so an outline loss
-  counts neither tissue nor background there;
+- ``tissue``: the pixels a loss compares, soft: the caller's tissue
+  (*tissue*: a ``SectionMask`` or a fit-grid array per section, or a function
+  of the section and its raster), or with none given every observed pixel of
+  the section. No tissue is cut unless the caller cuts it (``masked`` says
+  whether one was given);
+- ``background``: background the caller's tissue leaves in view, zero with
+  none given. A pixel within ``edge_px`` of the image's border is unobserved,
+  not background: a crop edge, or a cut medial edge, says nothing about where
+  the brain ends, so an outline loss counts neither tissue nor background
+  there;
 - ``valid``: 1 on the section's own pixels, 0 on the padding.
 
 ``digests`` holds each section as it was read, which the search's proposals
@@ -64,6 +67,7 @@ class StackImages:
     image: str = "preprocessed"
     edge_px: int = READING.edge_px
     given_tissue: Any = None
+    masked: bool = False
     digests: dict[str, str] = field(default_factory=dict[str, str])
 
     @classmethod
@@ -79,12 +83,14 @@ class StackImages:
     ) -> StackImages:
         """Read *sections* at *um_per_px*, their image *image*, onto *device*.
 
-        *tissue* is each section's tissue: a dict ``{section id: mask}``
-        (a ``SectionMask`` or a fit-grid array; a section without an entry
-        gets LangSlice's cut), a function ``(section, raster) -> (H, W)``
-        weights on the raster, or None for LangSlice's cut. A stack read some
-        other way is built directly: every field is a tensor of the shapes
-        above."""
+        *tissue* is each section's tissue, if the caller has one: a dict
+        ``{section id: mask}`` (a ``SectionMask`` or a fit-grid array; a
+        section without an entry compares every observed pixel), a function
+        ``(section, raster) -> (H, W)`` weights on the raster, or None: no
+        mask, every observed pixel compared, and the default loss then reads
+        the whole section (:func:`~langslice.engines.stackfit.search.default_loss`).
+        A stack read some other way is built directly: every field is a
+        tensor of the shapes above."""
         rasters = [section.raster(image, um_per_px=um_per_px) for section in sections]
         height = max(int(r.array.shape[0]) for r in rasters)
         width = max(int(r.array.shape[1]) for r in rasters)
@@ -100,12 +106,15 @@ class StackImages:
             border = np.concatenate([gray[0], gray[-1], gray[:, 0], gray[:, -1]])
             if float(np.median(border)) > READING.white_border:
                 gray = 1.0 - gray
-            soft = _tissue(section, raster, image, tissue)
             y, x = np.mgrid[0:h, 0:w]
             seen = (x >= edge_px) & (x < w - edge_px) & (y >= edge_px) & (y < h - edge_px)
+            soft = _tissue(section, raster, tissue)
             stain[i, 0, :h, :w] = gray
-            tissues[i, 0, :h, :w] = soft
-            background[i, 0, :h, :w] = (soft < 0.5) & seen
+            if soft is None:
+                tissues[i, 0, :h, :w] = seen
+            else:
+                tissues[i, 0, :h, :w] = soft
+                background[i, 0, :h, :w] = (soft < 0.5) & seen
             valid[i, 0, :h, :w] = 1.0
             xy1 = np.stack([x, y, np.ones_like(x)], axis=-1).astype(np.float64)
             fit_xy[i, :h, :w] = (xy1 @ raster.to_fit.T)[..., :2]
@@ -121,6 +130,7 @@ class StackImages:
             image=image,
             edge_px=edge_px,
             given_tissue=tissue,
+            masked=tissue is not None,
             digests={
                 section.id: digest_now(section.reach, section.reach.records.get(section.id))
                 for section in sections
@@ -141,14 +151,15 @@ class StackImages:
         )
 
 
-def _tissue(section: Section, raster: SectionRaster, image: str, given: Any) -> np.ndarray:
-    """The section's tissue on *raster*, soft: from *given* (as
-    :meth:`StackImages.read` takes it) or LangSlice's tissue cut."""
+def _tissue(section: Section, raster: SectionRaster, given: Any) -> np.ndarray | None:
+    """The section's tissue on *raster*, soft, from *given* (as
+    :meth:`StackImages.read` takes it), or None where *given* holds none for
+    it."""
     from langslice.library.masks import as_section_mask
 
     if callable(given):
         return np.asarray(given(section, raster), dtype=np.float32)
     own = given.get(section.id) if isinstance(given, dict) else None
     if own is None:
-        return np.asarray(section.tissue_mask(image=image, grid=raster, soft=True), np.float32)
+        return None
     return as_section_mask(own, section).on(raster)

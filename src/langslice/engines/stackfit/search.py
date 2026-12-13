@@ -45,14 +45,16 @@ Made = TypeVar("Made")
 class PairImages:
     """The images of a batch of (section, candidate) pairs, each ``(m, 1, H, W)``:
     what a loss of :func:`fit_at_planes` reads beside the atlas sample, and
-    the search's *settings* (a loss reads its weights there).
-    :meth:`once` keeps what a loss derives from them alone for the batch's
-    every step."""
+    the search's *settings* (a loss reads its weights there). *masked* says
+    whether *tissue* is a mask the caller gave (:class:`StackImages`) or every
+    observed pixel. :meth:`once` keeps what a loss derives from them alone for
+    the batch's every step."""
 
     stain: torch.Tensor
     tissue: torch.Tensor
     background: torch.Tensor
     valid: torch.Tensor
+    masked: bool = False
     settings: SearchSettings | None = field(default=None, compare=False, repr=False)
     kept: dict[str, Any] = field(default_factory=dict[str, Any], compare=False, repr=False)
 
@@ -113,22 +115,45 @@ class SearchSettings:
 SEARCH = SearchSettings()
 
 
+@dataclass(frozen=True)
+class WholeSection:
+    """The term :func:`default_loss` reads with no mask given: *weight* times
+    one minus the stain's correlation with the template over every observed
+    pixel, the mean over Gaussian-box *blurs* (pixels) so the brain's edge on
+    its ground and its larger parts count beside the fine contrast."""
+
+    weight: float = 1.0
+    blurs: tuple[int, ...] = (1, 3, 9)
+
+
+WHOLE = WholeSection()
+
+
 def default_loss(sample: AtlasSample, images: PairImages) -> torch.Tensor:
-    """``(m,)``: :func:`~losses.outline` plus ``template_weight`` times one
-    minus the high-passed :func:`~losses.correlation` of the stain with the
-    atlas template inside the tissue. Needs a sampler made with
-    ``images=("template",)``."""
-    inside = sample.inside[:, None]
+    """``(m,)``: how badly the atlas template explains the section, plus
+    ``template_weight`` times one minus the high-passed
+    :func:`~losses.correlation` of the stain with the template (the inner
+    contrast). With no mask given (``images.masked`` False) the first term is
+    one minus the stain's :func:`~losses.correlation` with the template over
+    every observed pixel, whose brain-on-ground edge carries the outline, and
+    no tissue is cut; with the caller's tissue it is :func:`~losses.outline`
+    on that tissue, and the inner contrast is read inside it. Needs a sampler
+    made with ``images=("template",)``."""
     template = sample["template"][:, None]
-    reference = images.once(
+    compared = images.tissue * images.valid
+    contrast = images.once(
         "template_contrast",
-        lambda: losses.CorrelationReference(
-            images.stain, images.tissue * images.valid, blurs=(1, 3), high_pass=9
-        ),
+        lambda: losses.CorrelationReference(images.stain, compared, blurs=(1, 3), high_pass=9),
     )
-    outline = losses.outline(inside, images.tissue, images.background)
     weight = (SEARCH if images.settings is None else images.settings).template_weight
-    return outline + weight * (1.0 - reference.correlation(template))
+    inner = weight * (1.0 - contrast.correlation(template))
+    if images.masked:
+        return losses.outline(sample.inside[:, None], images.tissue, images.background) + inner
+    whole = images.once(
+        "template_whole",
+        lambda: losses.CorrelationReference(images.stain, compared, blurs=WHOLE.blurs),
+    )
+    return WHOLE.weight * (1.0 - whole.correlation(template)) + inner
 
 
 @dataclass
@@ -377,9 +402,11 @@ def _fit(
         tissue=images.tissue.to(device),
         background=images.background.to(device),
         valid=images.valid.to(device),
+        masked=images.masked,
     )
     fit_xy = images.fit_xy.to(device)
-    centres = (stack.tissue[:, 0, ..., None] * fit_xy).sum(dim=(1, 2)) / stack.tissue.sum(
+    held_weight = stack.tissue if images.masked else stack.tissue * stack.stain
+    centres = (held_weight[:, 0, ..., None] * fit_xy).sum(dim=(1, 2)) / held_weight.sum(
         dim=(1, 2, 3)
     )[:, None].clamp_min(1e-6)
     out_loss = np.full((n, candidates), np.inf, np.float64)
@@ -427,6 +454,7 @@ def _fit(
                     tissue=stack.tissue[rows],
                     background=stack.background[rows],
                     valid=stack.valid[rows],
+                    masked=stack.masked,
                     settings=settings,
                 ),
                 fit_xy=fit_xy[rows],
@@ -958,6 +986,101 @@ def ordered_slack(
     return forward + backward - best
 
 
+@dataclass
+class OrderedPool:
+    """What :func:`ordered_pool` finds over every ordered path at once.
+
+    Attributes
+    ----------
+    free_energy
+        ``-tau * log(sum over ordered paths of exp(-cost / tau))``: the least
+        path cost when one path stands alone, lower when many paths near it
+        cost nearly as little (a broad valley of depths), so a size or angle
+        whose sections sit in broad valleys beats one held up by a single
+        sharp minimum. At ``tau`` 0 it is the least cost itself.
+    marginals
+        ``(n, D)``: each candidate's share of the paths' weight, each row
+        summing to 1 (one-hot on the least path at ``tau`` 0).
+    expected_mm, spread_mm
+        ``(n,)``: each section's position averaged over the marginals, and
+        how far the marginals spread around it (the depth's uncertainty under
+        the loss, 0 at ``tau`` 0).
+    """
+
+    free_energy: float
+    marginals: np.ndarray
+    expected_mm: np.ndarray
+    spread_mm: np.ndarray
+
+
+def ordered_pool(
+    cost: Any,
+    positions_mm: Any,
+    *,
+    tau: float,
+    spacing_mm: Any = None,
+    spacing_weight: float = 1.0,
+    descending: bool = False,
+) -> OrderedPool:
+    """Every ordered path of :func:`ordered_choice` (same arguments) weighed
+    by ``exp(-cost / tau)``, summed exactly by dynamic programming in log
+    space (:class:`OrderedPool`). *tau* is in the cost's units: a path that
+    costs *tau* more than another weighs ``1/e`` of it."""
+    table, links = _ordered_links(cost, positions_mm, spacing_mm, spacing_weight, descending)
+    n, count = table.shape
+    places = np.broadcast_to(np.asarray(positions_mm, dtype=np.float64), (n, count))
+    if tau <= 0:
+        choice = ordered_choice(
+            cost,
+            positions_mm,
+            spacing_mm=spacing_mm,
+            spacing_weight=spacing_weight,
+            descending=descending,
+        )
+        marginals = np.zeros((n, count))
+        marginals[np.arange(n), choice] = 1.0
+        total = ordered_cost(
+            cost,
+            positions_mm,
+            choice,
+            spacing_mm=spacing_mm,
+            spacing_weight=spacing_weight,
+            descending=descending,
+        )
+        expected = places[np.arange(n), choice]
+        return OrderedPool(total, marginals, expected, np.zeros(n))
+    forward = np.empty((n, count))
+    forward[0] = table[0]
+    for i in range(1, n):
+        forward[i] = _soft_min(forward[i - 1][:, None] + links(i), tau, axis=0) + table[i]
+    backward = np.zeros((n, count))
+    for i in range(n - 2, -1, -1):
+        backward[i] = _soft_min(
+            links(i + 1) + (table[i + 1] + backward[i + 1])[None, :], tau, axis=1
+        )
+    free = float(_soft_min(forward[-1], tau, axis=0))
+    if not np.isfinite(free):
+        raise ValueError("no candidates put the sections in order")
+    weight = np.exp(-(forward + backward - free) / tau)
+    weight = np.where(np.isfinite(weight), weight, 0.0)
+    marginals = weight / weight.sum(axis=1, keepdims=True).clip(min=1e-300)
+    expected = (marginals * np.where(np.isfinite(places), places, 0.0)).sum(axis=1)
+    spread = np.sqrt((marginals * np.square(places - expected[:, None])).sum(axis=1))
+    return OrderedPool(free, marginals, expected, spread)
+
+
+def _soft_min(values: np.ndarray, tau: float, axis: int) -> np.ndarray:
+    """``-tau * log(sum(exp(-values / tau)))`` along *axis*, infinite where
+    every value is."""
+    low = np.min(values, axis=axis, keepdims=True)
+    safe = np.where(np.isfinite(low), low, 0.0)
+    summed = np.exp(-(values - safe) / tau).sum(axis=axis, keepdims=True)
+    with np.errstate(divide="ignore"):
+        out = safe - tau * np.log(summed)
+    out = np.where(np.isfinite(low), out, np.inf)
+    return np.squeeze(out, axis=axis)
+
+
 @dataclass(frozen=True)
 class DepthSearchSettings:
     """How :func:`search_depths` finds the stack's size and depths.
@@ -978,6 +1101,21 @@ class DepthSearchSettings:
     planes apart that a free size per section does not). With *coarse_um*
     None, or images already that coarse, the first pass is the only one.
 
+    Every other coarse size whose total comes within *size_slack* per
+    section (at least *size_slack_floor*) of the best goes on to the fine
+    pass too, beside the best and its two neighbours, at most
+    *most_close_sizes* of them, least total first: where two sizes tie on coarse images,
+    where the inner anatomy is washed out, the fine pass decides between
+    them instead of the coarse pass's noise. With *pool_tau* above 0, sizes
+    (and :func:`search_angles`'s angles) compare by the free energy of all
+    their ordered paths (:func:`ordered_pool`) instead of the cost of the
+    least one, so a stack whose sections sit in broad valleys of depth beats
+    one held up by single sharp minima; the chosen path stays the least one.
+    A size or angle whose total comes within *tie_per_section* per section
+    of the kept one and whose sections' paired differences from it stand
+    less than *tie_z* standard errors from 0, either way, is reported as a tie
+    (:class:`Tie`): one to settle by looking at both.
+
     :func:`search_angles` runs that search at one angle, then fits every
     other angle at its size, at the candidates within *angle_window_mm* of
     its path: a few degrees of tilt moves a section's best depth by much less
@@ -996,6 +1134,12 @@ class DepthSearchSettings:
     slack_floor: float = 0.15
     most_kept: int = 25
     angle_window_mm: float = 0.6
+    size_slack: float = 0.01
+    size_slack_floor: float = 0.1
+    most_close_sizes: int = 2
+    pool_tau: float = 0.0
+    tie_per_section: float = 0.005
+    tie_z: float = 2.0
 
 
 DEPTH_SEARCH = DepthSearchSettings()
@@ -1009,6 +1153,28 @@ class _CoarseRead:
 
 
 COARSE_READ = _CoarseRead()
+
+
+@dataclass(frozen=True)
+class Tie:
+    """A size of a :class:`DepthSearch`, or an angle pair of an
+    :class:`AngleSearch`, measured against the kept one.
+
+    *label* is the size, or the ``(pitch, yaw)`` pair; *extra* how much more
+    its total is (*extra_per_section* per section); *paired_z* the mean of
+    its sections' loss differences from the kept one's over their standard
+    error (within 2 of 0 the sections do not tell the two apart; below -2
+    its sections fit better and the spacing prior or the pooling decided); *better_share*
+    the share of sections it fits better; *depth_shift_mm* the median
+    distance between the two paths' positions. A tie with paths a few
+    tenths of a millimetre apart is one to settle by looking at both."""
+
+    label: Any
+    extra: float
+    extra_per_section: float
+    paired_z: float
+    better_share: float
+    depth_shift_mm: float
 
 
 @dataclass
@@ -1030,6 +1196,11 @@ class DepthSearch:
     coarse_scales, coarse_totals
         The sizes of the coarse pass and their ordered costs (empty when
         there was one pass).
+    choices
+        Each size's ordered choice, in the order of *scales*.
+    ties
+        The sizes that come close to the kept one (:class:`Tie`), least
+        extra first.
     """
 
     scales: list[float]
@@ -1039,6 +1210,8 @@ class DepthSearch:
     choice: np.ndarray
     coarse_scales: list[float] = field(default_factory=list[float])
     coarse_totals: list[float] = field(default_factory=list[float])
+    choices: list[np.ndarray] = field(default_factory=list[np.ndarray])
+    ties: list[Tie] = field(default_factory=list[Tie])
 
     @property
     def kept(self) -> CandidateFits:
@@ -1121,6 +1294,9 @@ class AngleSearch:
     reference
         The index of the pair the depths were searched at (the one nearest
         the middle of *angles*); every pair was then fitted near its path.
+    ties
+        The pairs that come close to the best one (:class:`Tie`), least
+        extra first.
     """
 
     angles: list[tuple[Any, Any]]
@@ -1128,6 +1304,7 @@ class AngleSearch:
     totals: list[float]
     best: int
     reference: int = 0
+    ties: list[Tie] = field(default_factory=list[Tie])
 
     @property
     def kept(self) -> DepthSearch:
@@ -1205,8 +1382,7 @@ def search_angles(
         ]
         found = _fit(sections, images, sampler, plans, loss, False, None, held, "angle sweep")
         for (a, scale), fits in zip(kept, found, strict=True):
-            choice = ordered_choice(fits.loss, fits.positions_mm, **order)
-            total = ordered_cost(fits.loss, fits.positions_mm, choice, **order)
+            total, choice = _judge(fits, order, search)
             tables[a][scale] = (total, fits, choice)
 
     size = round(float(first.scale), 4)
@@ -1214,22 +1390,12 @@ def search_angles(
     run([(a, s) for a in every for s in steps])
     for _ in range(search.extend):
         run([(a, round(s, 4)) for a in every for s in _outward(tables[a], (), search.refine_step)])
-    searches = []
-    for a in every:
-        table = tables[a]
-        sizes = sorted(table)
-        kept_size = _least(table)
-        searches.append(
-            DepthSearch(
-                scales=sizes,
-                totals=[table[key][0] for key in sizes],
-                fits=[table[key][1] for key in sizes],
-                scale=kept_size,
-                choice=table[kept_size][2],
-            )
-        )
+    searches = [_depth_search(tables[a], {}, search) for a in every]
     totals = [min(found.totals) for found in searches]
-    return AngleSearch(list(angles), searches, totals, int(np.argmin(totals)), middle)
+    best = int(np.argmin(totals))
+    return AngleSearch(
+        list(angles), searches, totals, best, middle, _angle_ties(angles, searches, best, search)
+    )
 
 
 def _middle(angles: Sequence[tuple[Any, Any]]) -> int:
@@ -1287,8 +1453,7 @@ def _search_each(
             f"depth search, {len(plans)} size{'s' if len(plans) != 1 else ''}",
         )
         for (a, scale, _, _), fits in zip(wanted, found, strict=True):
-            choice = ordered_choice(fits.loss, fits.positions_mm, **order)
-            total = ordered_cost(fits.loss, fits.positions_mm, choice, **order)
+            total, choice = _judge(fits, order, search)
             table[a][scale] = (total, fits, choice)
 
     def fresh(table: list[_Tried], a: int, scales: Sequence[float]) -> list[float]:
@@ -1317,7 +1482,7 @@ def _search_each(
         coarse_sizes(lambda a: _outward(coarse[a], grid, search.refine_step))
     coarse_sizes(lambda a: _around(_least(coarse[a]), search.refine_step))
     if not two_pass:
-        return _angle_search(angles, coarse, [{} for _ in angles])
+        return _angle_search(angles, coarse, [{} for _ in angles], search)
     fine: list[_Tried] = [{} for _ in angles]
 
     def fine_sizes(scales: Callable[[int], Sequence[float]]) -> None:
@@ -1342,10 +1507,103 @@ def _search_each(
             ],
         )
 
-    fine_sizes(lambda a: (_least(coarse[a]), *_around(_least(coarse[a]), search.refine_step)))
+    fine_sizes(lambda a: _contenders(coarse[a], n, search))
     for _ in range(search.extend):
         fine_sizes(lambda a: _outward(fine[a], (), search.refine_step))
-    return _angle_search(angles, fine, coarse)
+    return _angle_search(angles, fine, coarse, search)
+
+
+def _judge(
+    fits: CandidateFits, order: dict[str, Any], search: DepthSearchSettings
+) -> tuple[float, np.ndarray]:
+    """A size's (or angle's) total and its ordered choice: the cost of the
+    least ordered path, or with ``pool_tau`` the free energy of them all."""
+    choice = ordered_choice(fits.loss, fits.positions_mm, **order)
+    if search.pool_tau > 0:
+        pooled = ordered_pool(fits.loss, fits.positions_mm, tau=search.pool_tau, **order)
+        return pooled.free_energy, choice
+    return ordered_cost(fits.loss, fits.positions_mm, choice, **order), choice
+
+
+def _contenders(table: _Tried, n: int, search: DepthSearchSettings) -> list[float]:
+    """The sizes the fine pass refits from a coarse *table*: the best and one
+    ``refine_step`` either side, then up to ``most_close_sizes`` other sizes
+    within the size slack of the best, least total first."""
+    best = _least(table)
+    margin = max(search.size_slack_floor, search.size_slack * n)
+    wanted = [best, *_around(best, search.refine_step)]
+    for key in sorted(table, key=lambda key: table[key][0]):
+        if table[key][0] - table[best][0] <= margin and key not in wanted:
+            wanted.append(key)
+    close = wanted[3:][: max(0, search.most_close_sizes)]
+    return wanted[:3] + close
+
+
+def _tie(
+    label: Any,
+    kept: tuple[float, CandidateFits, np.ndarray],
+    other: tuple[float, CandidateFits, np.ndarray],
+) -> Tie:
+    """*other* (a total, its fits and its choice) measured against *kept*."""
+    rows = np.arange(len(kept[2]))
+    mine = kept[1].loss[rows, kept[2]]
+    theirs = other[1].loss[rows, other[2]]
+    differences = theirs - mine
+    n = len(differences)
+    spread = float(np.std(differences, ddof=1)) if n > 1 else 0.0
+    mean = float(np.mean(differences))
+    z = mean / (spread / np.sqrt(n)) if spread > 0 else (np.copysign(np.inf, mean) if mean else 0.0)
+    shift = np.abs(other[1].positions_mm[rows, other[2]] - kept[1].positions_mm[rows, kept[2]])
+    extra = float(other[0] - kept[0])
+    return Tie(
+        label,
+        extra,
+        extra / max(1, n),
+        float(z),
+        float(np.mean(differences < 0)),
+        float(np.median(shift)),
+    )
+
+
+def _is_tie(tie: Tie, search: DepthSearchSettings) -> bool:
+    """Whether *tie* comes close enough to report (:class:`DepthSearchSettings`)."""
+    return tie.extra_per_section < search.tie_per_section and abs(tie.paired_z) < search.tie_z
+
+
+def _depth_search(table: _Tried, coarse: _Tried, search: DepthSearchSettings) -> DepthSearch:
+    """One angle's :class:`DepthSearch` from its final *table* (and its
+    *coarse* one, when there were two passes), its ties measured."""
+    sizes = sorted(table)
+    kept = _least(table)
+    ties = [_tie(key, table[kept], table[key]) for key in sizes if key != kept]
+    ties = sorted((tie for tie in ties if _is_tie(tie, search)), key=lambda tie: tie.extra)
+    return DepthSearch(
+        scales=sizes,
+        totals=[table[key][0] for key in sizes],
+        fits=[table[key][1] for key in sizes],
+        scale=kept,
+        choice=table[kept][2],
+        coarse_scales=sorted(coarse),
+        coarse_totals=[coarse[key][0] for key in sorted(coarse)],
+        choices=[table[key][2] for key in sizes],
+        ties=ties,
+    )
+
+
+def _angle_ties(
+    angles: Sequence[tuple[Any, Any]],
+    searches: list[DepthSearch],
+    best: int,
+    search: DepthSearchSettings,
+) -> list[Tie]:
+    """The angle pairs that come close to pair *best*."""
+
+    def entry(found: DepthSearch) -> tuple[float, CandidateFits, np.ndarray]:
+        return min(found.totals), found.kept, found.choice
+
+    kept = entry(searches[best])
+    ties = [_tie(angles[a], kept, entry(found)) for a, found in enumerate(searches) if a != best]
+    return sorted((tie for tie in ties if _is_tie(tie, search)), key=lambda tie: tie.extra)
 
 
 def _least(table: _Tried) -> float:
@@ -1393,29 +1651,22 @@ def _near_path(
 
 
 def _angle_search(
-    angles: Sequence[tuple[Any, Any]], final: list[_Tried], coarse: list[_Tried]
+    angles: Sequence[tuple[Any, Any]],
+    final: list[_Tried],
+    coarse: list[_Tried],
+    search: DepthSearchSettings,
 ) -> AngleSearch:
     """Each angle's :class:`DepthSearch` from its *final* pass (and its
     *coarse* one, when there were two)."""
-    searches = []
-    for table, first in zip(final, coarse, strict=True):
-        sizes = sorted(table)
-        kept = _least(table)
-        searches.append(
-            DepthSearch(
-                scales=sizes,
-                totals=[table[key][0] for key in sizes],
-                fits=[table[key][1] for key in sizes],
-                scale=kept,
-                choice=table[kept][2],
-                coarse_scales=sorted(first),
-                coarse_totals=[first[key][0] for key in sorted(first)],
-            )
-        )
+    searches = [
+        _depth_search(table, first, search) for table, first in zip(final, coarse, strict=True)
+    ]
     totals = [min(found.totals) for found in searches]
+    best = int(np.argmin(totals))
     return AngleSearch(
         angles=list(angles),
         searches=searches,
         totals=totals,
-        best=int(np.argmin(totals)),
+        best=best,
+        ties=_angle_ties(angles, searches, best, search),
     )

@@ -472,11 +472,12 @@ class Reach:
 
 @dataclass(frozen=True)
 class _Moments:
-    """A mask's area (pixels), centre ``[x, y]``, long-axis angle (radians)
-    and whether it is long enough for that angle to mean anything
-    (:data:`ELONGATED`: the axes' ratio of spread)."""
+    """A shape's spread (the root mean square distance of its weight from its
+    centre, pixels), centre ``[x, y]``, long-axis angle (radians) and whether
+    it is long enough for that angle to mean anything (:data:`ELONGATED`: the
+    axes' ratio of spread)."""
 
-    area: float
+    spread: float
     centre: np.ndarray
     angle: float
     elongated: bool
@@ -485,16 +486,44 @@ class _Moments:
 ELONGATED = 1.15
 
 
-def _moments(mask: np.ndarray) -> _Moments:
-    rows, cols = np.nonzero(mask)
-    centre = np.array([cols.mean(), rows.mean()])
-    spread = np.cov(np.stack([cols - centre[0], rows - centre[1]]))
-    values, vectors = np.linalg.eigh(spread)
+def _moments(weight: np.ndarray) -> _Moments:
+    """The moments of *weight* (a mask, or any non-negative image)."""
+    held = np.clip(np.asarray(weight, dtype=np.float64), 0.0, None)
+    rows, cols = np.mgrid[0 : held.shape[0], 0 : held.shape[1]]
+    total = float(held.sum())
+    centre = np.array([(cols * held).sum() / total, (rows * held).sum() / total])
+    dx, dy = cols - centre[0], rows - centre[1]
+    covariance = (
+        np.array(
+            [
+                [(dx * dx * held).sum(), (dx * dy * held).sum()],
+                [(dx * dy * held).sum(), (dy * dy * held).sum()],
+            ]
+        )
+        / total
+    )
+    values, vectors = np.linalg.eigh(covariance)
     major = vectors[:, int(np.argmax(values))]
     ratio = float(np.sqrt(values.max() / max(values.min(), 1e-12)))
     return _Moments(
-        float(rows.size), centre, float(np.arctan2(major[1], major[0])), ratio > ELONGATED
+        float(np.sqrt(np.trace(covariance))),
+        centre,
+        float(np.arctan2(major[1], major[0])),
+        ratio > ELONGATED,
     )
+
+
+def _image_weight(raster: np.ndarray) -> np.ndarray:
+    """An image's weight for its moments, no tissue cut: its grey, inverted
+    when its border is bright (a slide's white glass), above the median of
+    its border (the ground)."""
+    grey = np.asarray(raster, dtype=np.float32)
+    grey = grey.mean(axis=-1) if grey.ndim == 3 else grey
+    border = np.concatenate([grey[0], grey[-1], grey[:, 0], grey[:, -1]])
+    if float(np.median(border)) > 127.5:
+        grey = 255.0 - grey
+        border = 255.0 - border
+    return np.clip(grey - float(np.median(border)), 0.0, None)
 
 
 def _names(regions: Any) -> list[object]:
@@ -1257,15 +1286,15 @@ class Section:
         self,
         regions: RegionSet,
         *,
-        tissue: Any = None,
+        tissue: Any,
         proposal: Proposal | None = None,
     ) -> list[Any]:
         """How much of each region's footprint on this section lies on its
         tissue (:func:`langslice.library.masks.region_coverage`: area mm2 and
         covered share per entry of *regions*, through the registration or
-        *proposal*; *tissue* the tissue, a ``SectionMask`` or a fit-grid
-        array, default ``SectionMask.tissue``). A region with little tissue under it is one
-        the cut lost, for ``mark_damage``, or one placed wrong."""
+        *proposal*; *tissue* the caller's tissue, a ``SectionMask`` or a
+        fit-grid array). A region with little tissue under it is one the
+        section lost, for ``mark_damage``, or one placed wrong."""
         from langslice.library.masks import region_coverage
 
         return list(region_coverage(self, regions, tissue=tissue, proposal=proposal))
@@ -1349,6 +1378,21 @@ class Section:
         made = position_proposal(self._at, self._record(), position_mm)
         return made if digest is None else replace(made, digest=str(digest))
 
+    def _fit_grid_image(self) -> np.ndarray:
+        """The preprocessed image on the fit grid, as ``tissue_mask`` reads it."""
+        from langslice.core.fits.deformation import FIT_LONG_EDGE
+        from langslice.core.sections.renders import render_slice
+
+        picture = render_slice(
+            self._at.run.workspace,
+            self._record(),
+            long_edge=FIT_LONG_EDGE,
+            look={"image": "preprocessed"},
+        )
+        if picture.size != self.fit_size:
+            picture = picture.resize(self.fit_size, Image.Resampling.BILINEAR)
+        return np.asarray(picture)
+
     @plain_numbers
     def initial_transform(
         self,
@@ -1361,25 +1405,30 @@ class Section:
         angles: tuple[float, float] | None = None,
         note: str = "",
     ) -> Proposal:
-        """A first in-plane transform from the tissue's shape, as a proposal
-        not written: the tissue mask's centre on the centre of *regions* on the
+        """A first in-plane transform from the section's shape, as a proposal
+        not written: the section's centre on the centre of *regions* on the
         section's atlas plane (a ``RegionSet``, region names, or None for the
-        whole brain), its size matched to theirs by area, or held at *size*
+        whole brain), its size matched to theirs by spread, or held at *size*
         times its physical size when given (``search_depths``' ``scale``), and
         turned so the two shapes' long axes agree (the smaller of the two
         turns that do; none when either shape is near round, or *turn* is
         False). A start for Elastix or FireANTs' affine where the identity
         lies too far off, and for a piece of tissue placed on its own regions
         (``regions=["Cx:left"]``, *tissue* that piece). *tissue* is the
-        tissue whose shape is matched (a ``SectionMask`` or a fit-grid array;
-        default ``SectionMask.tissue``). *position_mm* and *angles* match it to
+        tissue whose shape is matched (a ``SectionMask`` or a fit-grid array);
+        without it no tissue is cut and the shape is the preprocessed image's
+        own, its brightness over its ground (inverted on a white slide).
+        *position_mm* and *angles* match it to
         the atlas at that candidate plane instead of the section's own: the
         proposal holds there (``proposal.at``), a start for a fit at that
         plane."""
-        from langslice.library.masks import SectionMask, as_section_mask
+        from langslice.library.masks import as_section_mask
 
-        held = SectionMask.tissue(self) if tissue is None else as_section_mask(tissue, self)
-        mask = held.inside
+        weight = (
+            _image_weight(self._fit_grid_image())
+            if tissue is None
+            else as_section_mask(tissue, self).inside
+        )
         record = self._record()
         plane = (
             self.plane
@@ -1401,17 +1450,19 @@ class Section:
                 else RegionSet.of(chosen, [str(name) for name in _names(regions)])
             )
             target = np.asarray(plane.mask(held)).reshape(-1, *plane.grid_shape)[0] > 0
-        if not mask.any() or not target.any():
+        if not np.any(weight > 0) or not target.any():
             raise Refused(
                 RefusalCode.PRECONDITION,
                 f"{self.id}: "
-                + ("the tissue mask is empty" if not mask.any() else "the regions miss this plane"),
+                + (
+                    "the tissue is empty"
+                    if not np.any(weight > 0)
+                    else "the regions miss this plane"
+                ),
             )
-        tissue, atlas = _moments(mask), _moments(target)
+        tissue, atlas = _moments(weight), _moments(target)
         physical = self.fit_um_per_px / float(np.sqrt(np.prod(plane.px_um)))
-        factor = (
-            float(np.sqrt(atlas.area / tissue.area)) if size is None else float(size) * physical
-        )
+        factor = atlas.spread / tissue.spread if size is None else float(size) * physical
         angle = 0.0
         if turn and tissue.elongated and atlas.elongated:
             angle = float(np.angle(np.exp(2j * (atlas.angle - tissue.angle))) / 2.0)

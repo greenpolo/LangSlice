@@ -232,12 +232,16 @@ print(job.pictures.show(sheet)[0].path)
 
 The written result is `job.look(...)`.
 
-`section.initial_transform(regions=None, size=None, turn=True)` proposes a
-first in-plane transform from the tissue's shape: its centre on the centre of
-`regions` on the section's plane (region names or a `RegionSet`; None, the
-whole brain), its size matched by area or held at `size` times the physical
-size (`search_depths`' `scale`), turned so the long axes agree; a start for
-Elastix or FireANTs' affine, or for a piece placed on its own regions.
+`section.initial_transform(regions=None, size=None, turn=True, tissue=None)`
+proposes a first in-plane transform from the section's shape: its centre on
+the centre of `regions` on the section's plane (region names or a
+`RegionSet`; None, the whole brain), its size matched by spread (the root mean
+square distance from the centre) or held at `size` times the physical size
+(`search_depths`' `scale`), turned so the long axes agree; a start for
+Elastix or FireANTs' affine, or for a piece placed on its own regions. The
+shape is `tissue` when given (a mask, a piece); without it no tissue is cut
+and the shape is the preprocessed image's brightness over its ground
+(inverted on a white slide).
 `section.adjusted(shift_mm=(x, y), rotate_deg=0, scale=1 | (sx, sy), shear=0,
 start="current")` moves the section's in-plane transform by knobs in plain units (millimetres of tissue, degrees
 counter-clockwise on screen, scale factors, the slant `decompose_affine`
@@ -491,7 +495,9 @@ default). `images` cuts several raw channels drawn together; `signal` cuts a
 signal of your own (`(H, W)`, 0 to 255, tissue high: a cell density, a local
 contrast, a channel sum). No setting fits every stain: where the cut misses,
 change a setting, cut a signal of your own, or make the mask yourself and
-pass it on.
+pass it on. No fit, search or start runs the cut on its own: a mask counts
+only where a script passes one (the window cuts its pictures' ground with it,
+for display).
 
 ### Engines over many sections and planes
 
@@ -612,10 +618,9 @@ optimizer = torch.optim.Adam([
 for step in range(400):
     optimizer.zero_grad()
     read = sampler(model.points(images.fit_xy))
-    inside, atlas = read.inside[:, None], read["template"][:, None]
-    loss = (
-        stackfit.losses.outline(inside, images.tissue, images.background)
-        - stackfit.losses.correlation(images.stain, atlas, images.tissue)
+    atlas = read["template"][:, None]
+    loss = -stackfit.losses.correlation(
+        images.stain, atlas, images.tissue, blurs=(1, 3, 9)
     ).mean() + 20.0 * model.drift().mean()
     loss.backward()
     optimizer.step()
@@ -632,9 +637,15 @@ job.write(model.proposals(), angles=model.angles)
   tissue=None)` gives the sections on one padded grid: `stain` (tissue bright;
   a white slide's image is inverted), `tissue` (yours: a dict of masks or
   fit-grid arrays by section id, or a function `(section, raster) -> weights`;
-  else LangSlice's cut), `background` (seen background only: the `edge_px` band
-  along the image border is unobserved, neither tissue nor background),
-  `valid`, `fit_xy` (each pixel's fit-grid position) and `rasters`.
+  with none, every observed pixel, and no tissue is cut), `masked` (whether
+  you gave one), `background` (background your tissue leaves in view, zero
+  without one: the `edge_px` band along the image border is unobserved,
+  neither tissue nor background), `valid`, `fit_xy` (each pixel's fit-grid
+  position) and `rasters`. The searches' `default_loss` reads the whole
+  section without a mask: one minus the stain's correlation with the atlas
+  template over every observed pixel (`WHOLE`: weight and blurs), plus the
+  inner contrast; with your tissue it is `outline` on it plus the inner
+  contrast inside it.
 - `StackPlacement(sections)` starts from the job's placement: `start_mm` and
   `spacing_mm` (a depth line through the positions), `offset_mm` per section,
   `angles_deg`, and per section `matrix` (2x2) and `shift` (native pixels).
@@ -679,6 +690,21 @@ job.write(model.proposals(), angles=model.angles)
   `positions_mm` is `(D,)` for every section or `(n, D)`, each section its
   own: candidates around a placement read from the anatomy cost a fraction
   of the whole axis, since the search fits every candidate it is given.
+  Up to `most_close_sizes` other coarse sizes within `size_slack` per
+  section (at least `size_slack_floor`) of the best go on to the fine pass
+  too, beside the best and its two neighbours, so a tie on coarse images is decided at the images'
+  own pixel size. `DepthSearch.choices` holds every size's ordered choice
+  and `DepthSearch.ties` (`AngleSearch.ties` for angle pairs) the sizes that
+  come close to the kept one as `Tie`s: how much more each costs, per
+  section, the paired z of the sections' differences (within 2 of 0 the
+  sections do not tell the two apart), the share of sections it fits better, and the
+  median distance between the two paths. A tie with paths a few tenths of a
+  millimetre apart is one to settle by looking at both. With
+  `pool_tau` above 0, sizes and angles compare by the free energy of all
+  their ordered paths instead of the least one's cost
+  (`ordered_pool(cost, positions_mm, tau=)`, which also gives each
+  candidate's share of the paths' weight and each section's expected depth
+  and its spread); the chosen path stays the least one.
 - `search_angles(sections, images, sampler, positions_mm=, angles=[(pitch,
   yaw), ...], spacing_mm=)` runs `search_depths` once, at the pair nearest
   the middle of `angles` (`AngleSearch.reference`), then fits every pair,
@@ -691,6 +717,32 @@ job.write(model.proposals(), angles=model.angles)
   (`searches`, one `DepthSearch` per pair, `totals`, `best`, `reference`,
   `kept`): a sweep of angles costs about one depth search. To search one
   pair's depths over every candidate, call `search_depths` at it.
+- `refine_stack(sections, images, sampler, start=, spacing_mm=,
+  seeds_deg=, hold=)` refines the stack's pitch and yaw, its size, every
+  section's position and every section's in-plane map together, in one
+  gradient descent over the whole stack, from one placement: `start=` a
+  `DepthSearch`, an `AngleSearch`, an earlier `StackRefinement`, or None for
+  the job's own placement (`positions_mm=` and `angles=` replace the
+  start's). Every section's gradient pulls on the same two angles, and
+  nothing is held to a grid step. The total is the depth search's: each
+  section's loss and priors (rotation, stretch and shear from where it
+  started, its log size off the stack's) and the spacing prior. A descent
+  finds the well nearest its start: `seeds_deg` (offsets from the start's
+  angles, such as a cross of five) run side by side in the same descent,
+  and seeds ending at the same angles say the answer does not hang on the
+  start. `hold` keeps any of `"pitch"`, `"yaw"`, `"depths"`, `"spacing"`,
+  `"size"`, `"in_plane"` where they are. It returns `StackRefinement`
+  (`angles_deg`, `positions_mm`, `scale`, `spacing_mm`, `linear` and `loss`
+  per seed, `totals`, `start_totals`, `best`, `angles`, `proposals(seed)`)
+  with `angle_rise`: each moving angle held `RefineSettings.probe_deg` (2)
+  either side and the rest refined again, how much the total rises there.
+  Near 0 the loss barely tells that angle apart, and the pictures decide.
+  A section whose tissue cut is almost empty is refused (`PRECONDITION`):
+  its outline term would pull the whole stack; read it with
+  `StackImages.read(tissue=)` or leave it out. After every step each
+  section is put at least a quarter of its wanted step past the one before
+  it (`least_step_share`), so the cutting order holds. `RefineSettings`
+  holds every rate, prior and the probe.
 - `fit_at_planes(sections, images, sampler, positions_mm=, pitch_deg=,
   yaw_deg=, loss=, shear=False, settings=)` fits every section's in-plane map
   at every candidate plane (a number, `(D,)` or `(n, D)` each) as one batched
@@ -725,8 +777,8 @@ job.write(model.proposals(), angles=model.angles)
   the best ordered path through it costs than the best path.
 - `job.atlas.extents(regions, pitch_deg=, yaw_deg=)` gives where each region
   begins and ends along the slicing axis at those angles (`"HF:left"` counts
-  one side); `section.coverage(regions)` how much of each region's footprint
-  on the section lies on tissue; `SectionMask.pieces(section)` the tissue's
+  one side); `section.coverage(regions, tissue=)` how much of each region's
+  footprint on the section lies on the tissue you give; `SectionMask.pieces(section)` the tissue's
   separate pieces and `section.pieces_deformation([(piece, map), ...],
   power=2, soften_px=1)` one deformation that carries each piece by its own
   map (a 2x3 matrix or an `(H, W, 2)` map), blended between pieces by
