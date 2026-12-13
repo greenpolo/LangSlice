@@ -4,16 +4,23 @@ Every path that shows or measures a section goes through :func:`render_slice`, s
 pixels the agent judges are the pixels a fit is computed on. Corrections are
 applied in one order everywhere: ROTATE first, then FLIP left-right. Renders
 are cached on the workspace (``render_cache``, ``render_scale``) and shared:
-read them, never mutate them.
+read them, never mutate them. A job's renders up to :data:`RENDER_FILES`
+``largest_edge`` are also kept as files
+(:class:`~langslice.core.workspace.KeptFiles`), so a script that starts in a
+new process reads a picture-sized PNG instead of decoding and resizing every
+whole section image again.
 """
 
 from __future__ import annotations
 
+import io
 import json
+from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import numpy as np
-from PIL import Image
+from PIL import Image, PngImagePlugin
 
 from langslice.core.sections import channels, images
 from langslice.core.sections.images import PREPROCESSED, Look
@@ -22,7 +29,7 @@ from langslice.core.sections.reading import (
     read_working_image,
 )
 from langslice.core.stack.section import Section
-from langslice.core.workspace import Workspace
+from langslice.core.workspace import Workspace, write_whole
 
 PREVIEW_LONG_EDGE = 512
 
@@ -94,6 +101,11 @@ def render_slice(
     cached = ctx.render_cache.get(key)
     if cached is not None:
         return cached
+    stored = _render_file(ctx, key, long_edge)
+    kept = None if stored is None else _kept_render(stored)
+    if kept is not None:
+        ctx.render_scale[key], ctx.render_cache[key] = kept
+        return kept[1]
 
     source, file_px_per_px = ctx.working_source(record.id)
     size = prepare_image_for_vlm(source, max_long_edge=long_edge).size
@@ -105,7 +117,56 @@ def render_slice(
     if record.flip:
         prepped = prepped.transpose(Image.Transpose.FLIP_LEFT_RIGHT)
     ctx.render_cache[key] = prepped
+    if stored is not None:
+        _keep(stored, prepped, ctx.render_scale[key])
     return prepped
+
+
+@dataclass(frozen=True)
+class _RenderFiles:
+    """Renders up to *largest_edge* pixels are kept as files (bigger ones
+    cost more disk than their decode saves; :class:`KeptFiles` names
+    them); the render's scale (file pixels per render pixel) is the PNG
+    text entry *scale_key*."""
+
+    largest_edge: int = 2048
+    scale_key: str = "langslice_scale"
+
+
+RENDER_FILES = _RenderFiles()
+
+
+def _render_file(
+    ctx: Workspace, key: tuple[str, bool, int, int, str], long_edge: int
+) -> Path | None:
+    """The file render *key* is kept in, None where none is kept (no job
+    folder, a large render, an image file that cannot be read)."""
+    if long_edge > RENDER_FILES.largest_edge:
+        return None
+    return ctx.kept_file(key[0], ["render", *key[1:]], ".png")
+
+
+def _kept_render(path: Path) -> tuple[float, Image.Image] | None:
+    """``(scale, render)`` from the kept file *path*; None when there is
+    none or it cannot be read."""
+    try:
+        with Image.open(path) as held:
+            held.load()
+            return float(held.info[RENDER_FILES.scale_key]), held.copy()
+    except (OSError, KeyError, ValueError):
+        return None
+
+
+def _keep(path: Path, image: Image.Image, scale: float) -> None:
+    """Write *image* to *path* with its *scale*, whole or not at all."""
+    info = PngImagePlugin.PngInfo()
+    info.add_text(RENDER_FILES.scale_key, repr(float(scale)))
+    held = io.BytesIO()
+    try:
+        image.save(held, format="PNG", pnginfo=info, compress_level=1)
+    except (OSError, ValueError):
+        return
+    write_whole(path, held.getvalue())
 
 
 def file_fraction_map(

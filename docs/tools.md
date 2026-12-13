@@ -24,6 +24,11 @@ Draws part of an earlier picture again, at the full detail of your image file.
 
 Lists each section's placement and what the run may change.
 
+### `machine`
+
+Says what the computer is busy with: the GPU, processors, memory and disks,
+and which jobs use them.
+
 ### `review_comments`
 
 Reads the boxes and comments you left in the LangSlice window's Review, each

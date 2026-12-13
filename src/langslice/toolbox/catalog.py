@@ -19,8 +19,8 @@ removes single tools on top.
 Every door is generated from this list: the agent tools and the MCP tools
 (``build_tools`` builds the verbs :func:`enabled` names for the run, in this
 order, each one declared by :mod:`langslice.tools.descriptions.render`), the
-agent CLI (``langslice job FOLDER schema``, and the three tools it runs:
-``status``, ``review-comments``, ``export-maps``), the library's job methods
+agent CLI (``langslice job FOLDER schema``, and the four tools it runs:
+``status``, ``machine``, ``review-comments``, ``export-maps``), the library's job methods
 and the job folder's reference card.
 
 :func:`verbs_for` is the per-spec view (:data:`VERBS`, then one
@@ -45,7 +45,7 @@ from langslice.tools.changing import (
     images,
 )
 from langslice.tools.landmarking import landmarks
-from langslice.tools.looking import look, review, status, zoom
+from langslice.tools.looking import look, machine, review, status, zoom
 from langslice.tools.pipeline import Verb
 
 __all__ = ["VERBS", "enabled", "verbs_for"]
@@ -56,6 +56,7 @@ _FUNCTIONS: dict[str, Callable[..., Any]] = {
     "zoom": zoom.zoom_picture,
     "make_image": images.make_section_image,
     "status": status.stack_status,
+    "machine": machine.machine_state,
     "review_comments": review.review_pictures,
     "mark_damage": damage.mark_damage,
     "set_landmarks": landmarks.set_landmarks,

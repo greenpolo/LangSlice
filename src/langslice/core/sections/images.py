@@ -404,7 +404,7 @@ def write_image(
 
 def raw_names(ws: Workspace, section_id: str) -> list[str]:
     """The section's raw channels, in file order."""
-    return [str(name) for name in ws.section_channels(section_id)[0]]
+    return list(ws.channel_names(section_id))
 
 
 def image_names(ws: Workspace, section: Section) -> list[str]:

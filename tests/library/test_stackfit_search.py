@@ -162,29 +162,51 @@ def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
         assert job.write([whole]).ok
 
 
-def test_search_angles_matches_one_search_per_angle() -> None:
+def test_search_angles_searches_depths_once_and_fits_the_other_angles_near_that_path() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = sorted(job.sections, key=lambda s: s.position_mm)
         sampler = job.atlas.sampler(images=("template",), device="cpu")
         images = stackfit.StackImages.read(sections, um_per_px=50.0)
+        search = stackfit.DepthSearchSettings(scales=(0.9, 1.1), angle_window_mm=0.1)
         options = {
             "positions_mm": [0.0, 0.1, 0.2, 0.25],
             "settings": replace(SEARCH, iterations=20),
-            "search": stackfit.DepthSearchSettings(scales=(0.9, 1.1)),
+            "search": search,
         }
-        angles = [(0.0, 0.0), (4.0, -3.0)]
+        angles = [(-4.0, 3.0), (0.0, 0.0), (4.0, -3.0)]
         swept = stackfit.search_angles(sections, images, sampler, angles=angles, **options)
-        assert swept.angles == angles and len(swept.searches) == 2
+        assert swept.angles == angles and len(swept.searches) == 3 and swept.reference == 1
         assert swept.totals[swept.best] == min(swept.totals)
+        alone = stackfit.search_depths(sections, images, sampler, **options)
+        path = alone.positions_mm
         for (pitch, yaw), found in zip(angles, swept.searches, strict=True):
-            alone = stackfit.search_depths(
-                sections, images, sampler, pitch_deg=pitch, yaw_deg=yaw, **options
+            assert round(alone.scale, 4) in found.scales
+            fits = found.kept
+            far = np.abs(fits.positions_mm - path[:, None]) > search.angle_window_mm + 1e-9
+            assert np.isinf(fits.loss[far]).all() and np.isfinite(fits.loss[~far]).all()
+            assert np.allclose(fits.pitch_deg, pitch) and np.allclose(fits.yaw_deg, yaw)
+
+
+def test_a_loss_that_does_not_give_one_value_per_pair_is_refused() -> None:
+    import pytest
+
+    from langslice.core.refusal import RefusalCode, Refused
+
+    def broadcast(sample: stackfit.AtlasSample, images: stackfit.PairImages) -> torch.Tensor:
+        return stackfit.losses.outline(sample.inside, images.tissue, images.background)
+
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        sections = job.sections
+        sampler = job.atlas.sampler(images=("template",), device="cpu")
+        images = stackfit.StackImages.read(sections, um_per_px=50.0)
+        with pytest.raises(Refused) as refused:
+            stackfit.fit_at_planes(
+                sections, images, sampler, positions_mm=[0.1, 0.2], loss=broadcast
             )
-            assert found.scales == alone.scales
-            assert found.choice.tolist() == alone.choice.tolist()
-            assert np.allclose(found.totals, alone.totals, rtol=1e-4, atol=1e-6)
-            assert np.allclose(found.kept.pitch_deg, pitch) and np.allclose(found.kept.yaw_deg, yaw)
+        assert refused.value.code is RefusalCode.BAD_ARGUMENT
+        assert "[:, None]" in refused.value.message
 
 
 def _masked_ncc(a: torch.Tensor, b: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
@@ -284,3 +306,36 @@ def test_two_pass_search_refits_near_the_coarse_path_and_extends_the_sizes() -> 
             search=replace(search, coarse_um=None),
         )
         assert not single.coarse_scales and np.isfinite(single.kept.loss).all()
+
+
+def test_the_ordered_cost_counts_the_spacing_the_choice_makes() -> None:
+    cost = np.array([[0.0, 1.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 0.0]])
+    positions = np.array([0.0, 1.0, 3.0])
+    options = {"spacing_mm": 1.0, "spacing_weight": 2.0}
+    choice = stackfit.ordered_choice(cost, positions, **options)
+    found = stackfit.ordered_cost(cost, positions, choice, **options)
+    steps = np.diff(positions[choice])
+    expected = cost[np.arange(3), choice].sum() + 2.0 * np.square(steps - 1.0).sum()
+    assert np.isclose(found, expected)
+    assert stackfit.ordered_cost(cost, positions, [2, 1, 0]) == np.inf
+
+
+def test_a_fit_started_from_earlier_fits_keeps_them_and_a_zero_map_starts_on_the_centre() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        sections = job.sections
+        sampler = job.atlas.sampler(device="cpu", images=("template",))
+        images = stackfit.StackImages.read(sections, um_per_px=50.0)
+        options = {"positions_mm": [0.15, 0.2], "settings": replace(SEARCH, iterations=30)}
+        first = stackfit.fit_at_planes(sections, images, sampler, **options)
+        held = first.linear.copy()
+        held[0, 1] = 0.0
+        still = replace(SEARCH, iterations=0)
+        again = stackfit.fit_at_planes(
+            sections, images, sampler, positions_mm=[0.15, 0.2], settings=still, start=held
+        )
+        cold = stackfit.fit_at_planes(
+            sections, images, sampler, positions_mm=[0.15, 0.2], settings=still
+        )
+        assert np.allclose(again.linear[1:], first.linear[1:], rtol=0.02, atol=0.5)
+        assert np.allclose(again.linear[0, 1], cold.linear[0, 1], atol=1e-3)

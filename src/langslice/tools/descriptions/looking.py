@@ -292,6 +292,17 @@ STATUS = ToolDescription(
 )
 
 
+MACHINE = ToolDescription(
+    summary=(
+        "Return what the computer is doing now and per minute of the last 15: each GPU's use, "
+        "memory and power, the processors, memory and page file, each drive's free space, "
+        "and the processes using the most of them, each with the LangSlice job it works in "
+        "(this_job: this job's). A monitor samples every 5 s in the background, so one call "
+        "answers without a poll of your own. Writes nothing."
+    ),
+)
+
+
 REVIEW_COMMENTS = ToolDescription(
     summary="Read human review comments left in the LangSlice window. Writes nothing.",
     body=(_review_body,),
@@ -302,5 +313,6 @@ DESCRIPTIONS: dict[str, ToolDescription] = {
     "zoom": ZOOM,
     "make_image": MAKE_IMAGE,
     "status": STATUS,
+    "machine": MACHINE,
     "review_comments": REVIEW_COMMENTS,
 }

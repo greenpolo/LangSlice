@@ -11,7 +11,10 @@ queue holds it) waits and runs again; :func:`out_of_memory` tells that error.
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
+import shutil
+import subprocess
 import threading
 import time
 from collections.abc import Callable, Generator
@@ -31,6 +34,8 @@ OOM_RETRIES = 4
 OOM_WAIT_S = 5.0
 
 Result = TypeVar("Result")
+
+logger = logging.getLogger(__name__)
 
 GPU_LOCK = Path(
     os.environ.get("LANGSLICE_GPU_LOCK") or Path.home() / ".cache" / "langslice" / "gpu.lock"
@@ -133,12 +138,107 @@ def gpu_turn(device: object) -> Generator[GpuTurn, None, None]:
         time.sleep(GPU_SLOT_POLL_S)
         lock = _free_slot(gpu_slots())
     turn.waited_s = time.perf_counter() - started
+    note = busy_note(device)
+    if note:
+        logger.warning(note)
     _TURN_HELD.by_this_thread = True
     try:
         yield turn
     finally:
         _TURN_HELD.by_this_thread = False
         lock.release()
+
+
+@dataclass(frozen=True)
+class BusyGpu:
+    """When a turn warns: the GPU's memory, every process's, is over
+    *memory_share* taken, or its use over *use_share* (``nvidia-smi``, when
+    the driver has it, read within *query_s*), looked at most once per
+    *check_s* (a turn is often a short fit); a process warns at most once
+    per *every_s*. The warning says which work runs well on the processor
+    (*cpu_steps*): Elastix does; the torch fits do not (a stack fit of 903
+    pairs at 100 um took 143 s on 24 cores, against seconds on the GPU)."""
+
+    memory_share: float = 0.85
+    use_share: float = 0.9
+    query_s: float = 5.0
+    check_s: float = 30.0
+    every_s: float = 300.0
+    cpu_steps: str = (
+        "Elastix runs there already (an affine or B-spline per section in place "
+        "of a GPU warp); the torch fits (the stack searches, FireANTs, STalign, "
+        "emlddmm, SPOmiAlign) run many times slower on the processor, so those "
+        "are worth the wait"
+    )
+
+
+BUSY_GPU = BusyGpu()
+_LAST_NOTE = [-float("inf")]
+_LAST_CHECK = [-float("inf")]
+
+
+def gpu_use(device: object) -> tuple[float, float, float | None] | None:
+    """``(taken GiB, total GiB, use share or None)`` of the GPU *device* runs
+    on, across every process on it; None off a GPU or without PyTorch's CUDA."""
+    try:
+        import torch
+
+        index = torch.device(str(device)).index or 0
+        free, total = torch.cuda.mem_get_info(index)
+    except (AssertionError, ImportError, OSError, RuntimeError, ValueError):
+        return None
+    return (total - free) / 2**30, total / 2**30, _use_share(index)
+
+
+def _use_share(index: int) -> float | None:
+    """The GPU's use over the driver's last sample, 0 to 1; None without
+    ``nvidia-smi``."""
+    command = shutil.which("nvidia-smi")
+    if command is None:
+        return None
+    try:
+        done = subprocess.run(
+            [
+                command,
+                f"--id={index}",
+                "--query-gpu=utilization.gpu",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=BUSY_GPU.query_s,
+            check=False,
+        )
+        return float(done.stdout.strip().splitlines()[0]) / 100.0
+    except (OSError, ValueError, IndexError, subprocess.SubprocessError):
+        return None
+
+
+def busy_note(device: object) -> str:
+    """What a turn on *device* warns when the GPU is busy (:class:`BusyGpu`),
+    empty when it is not, off a GPU, or when this process looked or warned
+    lately."""
+    now = time.monotonic()
+    if not on_gpu(device) or now - _LAST_NOTE[0] < BUSY_GPU.every_s:
+        return ""
+    if now - _LAST_CHECK[0] < BUSY_GPU.check_s:
+        return ""
+    _LAST_CHECK[0] = now
+    found = gpu_use(device)
+    if found is None:
+        return ""
+    taken, total, use = found
+    full = total > 0 and taken / total > BUSY_GPU.memory_share
+    working = use is not None and use > BUSY_GPU.use_share
+    if not (full or working):
+        return ""
+    _LAST_NOTE[0] = now
+    used = "" if use is None else f", {use:.0%} in use"
+    return (
+        f"the GPU is busy: {taken:.1f} of {total:.1f} GB taken by every process on it{used}. "
+        f"GPU work shares it with the rest while it is this busy. On the processor, "
+        f"{BUSY_GPU.cpu_steps}."
+    )
 
 
 GPU_ALLOCATION_FAILURES = (

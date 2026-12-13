@@ -29,13 +29,14 @@ as JSON. `langslice job FOLDER schema init` lists the initialization flags.
 | `init` | Create the job for a folder of section images, or continue the one there |
 | `launch` | The message that launches the registration agent |
 | `status` | The job's sections, their positions, transforms and deformations, and whether it is submitted |
+| `machine` | What the computer is busy with: GPU, processors, memory, disks and the processes using them, each with its job, now and per minute of the last 15 |
 | `review-comments` | The comments left in the LangSlice window, with their pictures saved as files |
 | `export-maps [--sections NAME ...] [--full-resolution]` | Write the job's maps (and `cells_ccf.csv` when the job has cell maps), the QuickNII and VisuAlign files and their PNGs, from its present state |
 | `runs [ID]`, `wait [ID]` | A long call's or a script's background run |
 | `env`, `python [--background] SCRIPT` | The job's own Python environment |
 | `schema [TOOL ...]` | Every tool's description and arguments, or a command's flags |
 
-`status`, `review-comments` and `export-maps` (snake case works too:
+`status`, `machine`, `review-comments` and `export-maps` (snake case works too:
 `export_maps`) each take `--dry-run` (`export-maps` lists the files it would
 write and writes none), `--background` and `--verbose`.
 
@@ -67,8 +68,8 @@ MODULE:FACTORY`, or `create_job(plugins=...)` in Python) has those after the oth
 
 ## The tools are not commands
 
-The command line runs three tools, `status`, `review-comments` and
-`export-maps`. Any other tool (`look`, `mark_damage`, `submit` and the rest) is refused with `TOOL_OFF`, its message saying where it
+The command line runs four tools, `status`, `machine`, `review-comments`
+and `export-maps`. Any other tool (`look`, `mark_damage`, `submit` and the rest) is refused with `TOOL_OFF`, its message saying where it
 is: a registration agent's MCP tool, or `langslice.open_job(FOLDER).TOOL(...)`
 in a script. `langslice job --help` lists the commands.
 

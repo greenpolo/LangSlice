@@ -34,7 +34,7 @@ from langslice.tools.changing import (
 from langslice.tools.descriptions.description import DescriptionFacts
 from langslice.tools.events import EventLog, LiveCallback
 from langslice.tools.landmarking import landmarks
-from langslice.tools.looking import look, review, status, zoom
+from langslice.tools.looking import look, machine, review, status, zoom
 from langslice.tools.pipeline import ToolBox, declared_tool
 from langslice.tools.run import Run
 
@@ -47,6 +47,7 @@ TOOL_BODIES: dict[str, Callable[..., object]] = {
     "zoom": zoom.zoom_tool,
     "make_image": images.make_image_tool,
     "status": status.status_tool,
+    "machine": machine.machine_tool,
     "review_comments": review.review_comments_tool,
     "mark_damage": damage.mark_damage_tool,
     "submit": submit.submit_tool,

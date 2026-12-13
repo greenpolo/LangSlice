@@ -43,7 +43,7 @@ logger = logging.getLogger(__name__)
 
 SCHEMA_VERSION = 3
 
-CLI_VERBS = frozenset({"status", "export_maps", "review_comments"})
+CLI_VERBS = frozenset({"status", "machine", "export_maps", "review_comments"})
 
 
 JOB_COMMANDS: dict[str, str] = {

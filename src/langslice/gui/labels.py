@@ -15,6 +15,7 @@ TOOL_LABELS: dict[str, str] = {
     "zoom": "Enlarge part of a picture",
     "make_image": "Make clearer versions of a section (contrast, channel mixes)",
     "status": "Read the progress table",
+    "machine": "Check what the computer is busy with",
     "review_comments": "Read the comments you left in the LangSlice window",
     "mark_damage": "Mark brain regions a section has lost",
     "set_landmarks": "Pin matching points on a section and the atlas",

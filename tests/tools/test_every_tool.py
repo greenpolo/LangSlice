@@ -41,6 +41,7 @@ def pairs(picture: int) -> list[dict[str, Any]]:
 def looking() -> list[Call]:
     return [
         ("status", {}, OK),
+        ("machine", {}, OK),
         ("look", {"mode": "section", "sections": SECTIONS}, OK),
         ("look", {"mode": "atlas", "positions_mm": [0.1, 0.15, 0.2]}, OK),
         ("look", {"mode": "atlas", "positions_mm": [0.15], "atlas_layers": ["borders"]}, OK),
