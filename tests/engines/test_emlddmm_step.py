@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+from typing import Any, cast
+
 import pytest
 
+from langslice.engines._emlddmm.run import schedule_of
 from langslice.engines._emlddmm.settings import atlas_spread, atlas_step_scale
 
 WAXHOLM_RAT_39UM = (1024 * 39.0, 512 * 39.0, 512 * 39.0)
 ALLEN_MOUSE_25UM = (528 * 25.0, 320 * 25.0, 456 * 25.0)
-
-
-def test_published_atlas_keeps_the_published_step() -> None:
-    """The mouse atlas the step was tuned on keeps it unchanged."""
-    assert atlas_step_scale(ALLEN_MOUSE_25UM) == pytest.approx(1.0)
 
 
 def test_rat_atlas_step_grows_with_its_spread() -> None:
@@ -20,8 +19,24 @@ def test_rat_atlas_step_grows_with_its_spread() -> None:
     assert atlas_step_scale(WAXHOLM_RAT_39UM) == pytest.approx(86.6, rel=0.01)
 
 
-def test_spread_is_the_box_second_moment() -> None:
-    """A unit-free check: doubling every extent multiplies the spread by 2**5."""
-    x, y, z = ALLEN_MOUSE_25UM
-    doubled = (2 * x, 2 * y, 2 * z)
-    assert atlas_spread(doubled) == pytest.approx(32 * atlas_spread(ALLEN_MOUSE_25UM))
+def test_the_spread_of_a_box_is_its_volume_times_its_squared_extents_over_twelve() -> None:
+    assert atlas_spread((1000.0, 2000.0, 3000.0)) == pytest.approx(
+        1000.0 * 2000.0 * 3000.0 * (1e6 + 4e6 + 9e6) / 12.0
+    )
+
+
+def schedule_on(extent_um: tuple[float, float, float], *, rigid: bool) -> Any:
+    stack = cast("Any", SimpleNamespace(weight_um=20.0, spacing_um=20.0))
+    return schedule_of(
+        stack, [10, 5, 2], 500.0, 10000.0, rigid=rigid, warp=True, atlas_extent=extent_um
+    )
+
+
+def test_the_affine_step_of_a_schedule_follows_the_atlas_and_stays_off_without_a_rigid_fit() -> (
+    None
+):
+    mouse = schedule_on(ALLEN_MOUSE_25UM, rigid=True)
+    rat = schedule_on(WAXHOLM_RAT_39UM, rigid=True)
+    assert mouse.affine_step == pytest.approx(1e7, rel=0.01)
+    assert rat.affine_step == pytest.approx(86.6e7, rel=0.01)
+    assert schedule_on(WAXHOLM_RAT_39UM, rigid=False).affine_step == 0.0
