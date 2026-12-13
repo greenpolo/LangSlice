@@ -4,7 +4,7 @@ Registers histology sections to a BrainGlobe atlas from Google's Antigravity
 (the `agy` CLI, the Antigravity app and IDE), on the user's own Antigravity
 account. Like the Claude Code plugin ([`../claude-code/`](../claude-code/README.md)),
 it is skills for the main session plus one registration agent, `register`,
-that registers exactly one brain through LangSlice's MCP tools and scripts of
+that registers the brains a project gives it through LangSlice's MCP tools and scripts of
 its own with the Python library. The main session sets a job up and checks it with the
 `langslice job` command line ([`docs/agents/cli.md`](../../docs/agents/cli.md)),
 which runs no registration tool.
@@ -51,7 +51,7 @@ arguments tests the connection.
 | skill `register-brain` | main session | prepares the job from the user's choices, starts one registration agent with `invoke_subagent`, then checks the job and handles export; it never registers itself |
 | skill `setup` | main session | once per computer: puts `langslice`'s folder on PATH and adds LangSlice's permission rules (below) to `settings.json` |
 | MCP server `langslice_mcp` | `register` | `langslice mcp`: `start_job`, `show_stack` and the job's tools, whose replies carry the pictures |
-| agent `register` | registers one brain | the LangSlice MCP tools, and `run_command`, `view_file`, `write_to_file`, `replace_file_content` and the web for scripts of its own with the LangSlice Python library, run with the job's own Python (`env/` in the job folder), into which it may install packages |
+| agent `register` | registers its brains of a project | the LangSlice MCP tools, and `run_command`, `view_file`, `write_to_file`, `replace_file_content` and the web for scripts of its own with the LangSlice Python library, run with the job's own Python (`env/` in the job folder), into which it may install packages |
 | `assets/logo.svg` | the plugin list | LangSlice's logo, a copy of `assets/logo/logomark.svg` |
 | hook `langslice-transcript` | every session | at the end of a session, `langslice session-end --harness antigravity` copies the transcript into the job's `trace/` folder |
 

@@ -1,9 +1,10 @@
 # LangSlice plugin for Codex
 
 Skills for the main session and one custom agent, `register`, that registers
-one brain through LangSlice's MCP tools (`langslice mcp`) and, in the shell,
-scripts of its own with the Python library. The main session sets a job up
-and checks it with the `langslice job` command line
+the brains a project gives it through LangSlice's MCP tools (`langslice mcp`)
+and, in the shell, scripts of its own with the Python library. The main
+session sets a project up with `langslice project` and checks each brain with
+the `langslice job` command line
 ([`docs/agents/cli.md`](../../docs/agents/cli.md)), which runs no registration tool.
 The plugin carries the skills; its `setup` skill puts the agents, the command
 rules and the MCP server entry in Codex's own folder.
@@ -74,7 +75,7 @@ plugin cannot set.
 | `assets/` | Codex | LangSlice's logo, copies of `assets/logo/` files: `logo.svg` (light theme), `logo-dark.svg` (dark theme), `icon.svg` (the composer) |
 | `skills/setup` (`langslice:setup`) | main session, once | finds `langslice`, puts its folder on PATH, copies the agents and the rules into `~/.codex/`, adds the MCP server to `config.toml` |
 | `skills/register-brain` (`langslice:register-brain`) | main session | prepares the job from the user's choices, launches one registration agent, checks results and exports; never registers itself |
-| `agents/register.toml` | registers one brain | LangSlice's MCP tools, plus Python-library scripts of its own in the job folder, workspace-write sandbox |
+| `agents/register.toml` | registers its brains of a project | LangSlice's MCP tools, plus Python-library scripts of its own in the job folder, workspace-write sandbox |
 | `rules/langslice.rules` | sandboxing | allows `langslice job` commands outside the sandbox, forbids `curl` |
 
 The role split is the same as in Claude Code: the main session owns setup,

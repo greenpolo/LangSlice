@@ -3,7 +3,7 @@
 Registers histology sections to a BrainGlobe atlas from Claude Code, on the
 user's own Claude subscription (LangSlice never handles Claude credentials).
 The plugin is skills for the normal Claude Code session plus registration
-subagents that each register exactly one brain. It bundles LangSlice's MCP
+subagents that each register the brains a project gives them. It bundles LangSlice's MCP
 server (`.mcp.json`: the `langslice` executable with `mcp`, the server
 Claude Desktop uses, [`docs/agents/mcp.md`](../../docs/agents/mcp.md)), and
 the skills use the `langslice job` command line to set a job up and check it
@@ -48,7 +48,7 @@ it points at this folder. To try it from a checkout:
 | --- | --- | --- |
 | skill `langslice:register-brain` | main session | prepares the job from the user's choices (tasks, atlas, `--registration FILE`, pixel size), launches one subagent, then checks `status`, `registration.json`, the exports and the pictures, and handles export. It never registers itself. |
 | skill `langslice:setup` | main session, once | puts `langslice`'s folder on PATH and allows LangSlice's MCP tools in `~/.claude/settings.json` |
-| agent `langslice:register` | registers one brain | LangSlice's MCP tools, and Bash, Read, Write, Edit and the web for scripts of its own with the LangSlice Python library, run with the job's own Python (`env/` in the job folder), into which it may install packages |
+| agent `langslice:register` | registers its brains of a project | LangSlice's MCP tools, and Bash, Read, Write, Edit and the web for scripts of its own with the LangSlice Python library, run with the job's own Python (`env/` in the job folder), into which it may install packages |
 | MCP server `plugin:langslice:langslice` | the registration agent | `langslice mcp`, started with the session; its tools are also listed in the main session, which leaves them to the subagent |
 | `.claude-plugin/icon.png` | the plugin directory listing | LangSlice's logo, a copy of `assets/logo/logomark_light_512.png` |
 | hook `SubagentStop` | every registration subagent | `langslice session-end --harness claude-code` copies the subagent's transcript into the job's `trace/` folder |
