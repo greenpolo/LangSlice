@@ -1102,9 +1102,10 @@ class DepthSearchSettings:
     planes apart that a free size per section does not). With *coarse_um*
     None, or images already that coarse, the first pass is the only one.
 
-    Every coarse size whose total comes within *size_slack* per section (at
-    least *size_slack_floor*) of the best goes on to the fine pass too, the
-    *most_fine_sizes* of least total: where two sizes tie on coarse images,
+    Every other coarse size whose total comes within *size_slack* per
+    section (at least *size_slack_floor*) of the best goes on to the fine
+    pass too, beside the best and its two neighbours, at most
+    *most_close_sizes* of them, least total first: where two sizes tie on coarse images,
     where the inner anatomy is washed out, the fine pass decides between
     them instead of the coarse pass's noise. With *pool_tau* above 0, sizes
     (and :func:`search_angles`'s angles) compare by the free energy of all
@@ -1113,7 +1114,7 @@ class DepthSearchSettings:
     one held up by single sharp minima; the chosen path stays the least one.
     A size or angle whose total comes within *tie_per_section* per section
     of the kept one and whose sections' paired differences from it stand
-    less than *tie_z* standard errors from 0 is reported as a tie
+    less than *tie_z* standard errors from 0, either way, is reported as a tie
     (:class:`Tie`): one to settle by looking at both.
 
     :func:`search_angles` runs that search at one angle, then fits every
@@ -1136,7 +1137,7 @@ class DepthSearchSettings:
     angle_window_mm: float = 0.6
     size_slack: float = 0.01
     size_slack_floor: float = 0.1
-    most_fine_sizes: int = 3
+    most_close_sizes: int = 2
     pool_tau: float = 0.0
     tie_per_section: float = 0.005
     tie_z: float = 2.0
@@ -1163,7 +1164,8 @@ class Tie:
     *label* is the size, or the ``(pitch, yaw)`` pair; *extra* how much more
     its total is (*extra_per_section* per section); *paired_z* the mean of
     its sections' loss differences from the kept one's over their standard
-    error (below 2 the sections do not tell the two apart); *better_share*
+    error (within 2 of 0 the sections do not tell the two apart; below -2
+    its sections fit better and the spacing prior or the pooling decided); *better_share*
     the share of sections it fits better; *depth_shift_mm* the median
     distance between the two paths' positions. A tie with paths a few
     tenths of a millimetre apart is one to settle by looking at both."""
@@ -1526,15 +1528,15 @@ def _judge(
 
 def _contenders(table: _Tried, n: int, search: DepthSearchSettings) -> list[float]:
     """The sizes the fine pass refits from a coarse *table*: the best and one
-    ``refine_step`` either side, then every other size within the size slack
-    of the best, the ``most_fine_sizes`` of least total in all."""
+    ``refine_step`` either side, then up to ``most_close_sizes`` other sizes
+    within the size slack of the best, least total first."""
     best = _least(table)
     margin = max(search.size_slack_floor, search.size_slack * n)
     wanted = [best, *_around(best, search.refine_step)]
     for key in sorted(table, key=lambda key: table[key][0]):
         if table[key][0] - table[best][0] <= margin and key not in wanted:
             wanted.append(key)
-    close = [key for key in wanted[3:] if key in table][: max(0, search.most_fine_sizes - 1)]
+    close = wanted[3:][: max(0, search.most_close_sizes)]
     return wanted[:3] + close
 
 
@@ -1551,7 +1553,7 @@ def _tie(
     n = len(differences)
     spread = float(np.std(differences, ddof=1)) if n > 1 else 0.0
     mean = float(np.mean(differences))
-    z = mean / (spread / np.sqrt(n)) if spread > 0 else (np.inf if mean > 0 else 0.0)
+    z = mean / (spread / np.sqrt(n)) if spread > 0 else (np.copysign(np.inf, mean) if mean else 0.0)
     shift = np.abs(other[1].positions_mm[rows, other[2]] - kept[1].positions_mm[rows, kept[2]])
     extra = float(other[0] - kept[0])
     return Tie(
@@ -1566,7 +1568,7 @@ def _tie(
 
 def _is_tie(tie: Tie, search: DepthSearchSettings) -> bool:
     """Whether *tie* comes close enough to report (:class:`DepthSearchSettings`)."""
-    return tie.extra_per_section < search.tie_per_section and tie.paired_z < search.tie_z
+    return tie.extra_per_section < search.tie_per_section and abs(tie.paired_z) < search.tie_z
 
 
 def _depth_search(table: _Tried, coarse: _Tried, search: DepthSearchSettings) -> DepthSearch:
