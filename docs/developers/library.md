@@ -662,7 +662,9 @@ job.write(model.proposals(), angles=model.angles)
   candidate on images read again at 100 um (`DepthSearchSettings.coarse_um`),
   then the best size and its neighbours at the images' own pixel size, each
   only at the candidates its coarse ordered path could still take (within
-  `window_mm` of the path, or a small `ordered_slack`). When the best size is
+  `window_mm` of the path, or a small `ordered_slack`), each pair starting
+  from its coarse fit. Sizes compare by `ordered_cost`, the image cost and
+  the spacing prior's together. When the best size is
   the first or last tried, the sizes go on further that way (`extend`). It
   returns `DepthSearch` (`scale`, `positions_mm`, `totals` per size, `fits`,
   where a candidate the coarse pass ruled out keeps an infinite loss,
@@ -672,11 +674,13 @@ job.write(model.proposals(), angles=model.angles)
   `coarse_um=None` fits every candidate at the images' own pixel size.
 - `search_angles(sections, images, sampler, positions_mm=, angles=[(pitch,
   yaw), ...], spacing_mm=)` runs `search_depths` once, at the pair nearest
-  the middle of `angles` (`AngleSearch.reference`), then fits every other
-  pair in one batched pass at the images' own pixel size, only at the
-  candidates within `DepthSearchSettings.angle_window_mm` of that path, at
-  its size and one `refine_step` either side (the best pair's size goes on
-  further while its best is the last tried). It returns `AngleSearch`
+  the middle of `angles` (`AngleSearch.reference`), then fits every pair,
+  that one too, in one batched pass at the images' own pixel size, only at
+  the candidates within `DepthSearchSettings.angle_window_mm` of that path,
+  each starting from the map found there, at its size and one `refine_step`
+  either side (a pair's size goes on further while its best is the last
+  tried). Pairs compare by `ordered_cost`, the image cost and the spacing
+  prior's together. It returns `AngleSearch`
   (`searches`, one `DepthSearch` per pair, `totals`, `best`, `reference`,
   `kept`): a sweep of angles costs about one depth search. To search one
   pair's depths over every candidate, call `search_depths` at it.
@@ -685,11 +689,15 @@ job.write(model.proposals(), angles=model.angles)
   at every candidate plane (a number, `(D,)` or `(n, D)` each) as one batched
   descent, starting from the tissue's centre on the brain's centre at each
   plane; it returns `CandidateFits` (`loss` `(n, D)`, `linear`, `best()`,
-  `proposals(choice)`, two per section: position, then transform).
+  `proposals(choice)`, two per section: position, then transform);
+  `start=` (`(n, D, 2, 3)`, an earlier fit's `linear`) starts each pair
+  from that map instead of the tissue's centre on the brain's.
   `SearchSettings` holds every part of the descent a script may change: the
   size the sections are held near (`scale`, relative to their physical size)
   and how hard (`keep_scale`), the rotations each pair starts from
-  (`turns_deg`), the steps and rates. A free size per section lets a section
+  (`turns_deg`), the steps and rates (each falling on a cosine to
+  `final_rate_share` of itself, with Adam's `adam_eps`; a pair answers its
+  best step). A free size per section lets a section
   shrink onto a smaller plane; `search_depths` is the way to find depths.
   Each pair's pixel goes to the atlas through one affine per pair, read by
   `sampler.at_grid` (`sampler.to_grid` maps atlas micrometres to its grid);

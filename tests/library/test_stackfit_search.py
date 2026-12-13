@@ -179,12 +179,9 @@ def test_search_angles_searches_depths_once_and_fits_the_other_angles_near_that_
         assert swept.angles == angles and len(swept.searches) == 3 and swept.reference == 1
         assert swept.totals[swept.best] == min(swept.totals)
         alone = stackfit.search_depths(sections, images, sampler, **options)
-        middle = swept.searches[1]
-        assert middle.scales == alone.scales and middle.choice.tolist() == alone.choice.tolist()
-        assert np.allclose(middle.totals, alone.totals, rtol=1e-4, atol=1e-6)
-        path = middle.positions_mm
-        for (pitch, yaw), found in zip(angles[::2], swept.searches[::2], strict=True):
-            assert round(middle.scale, 4) in found.scales
+        path = alone.positions_mm
+        for (pitch, yaw), found in zip(angles, swept.searches, strict=True):
+            assert round(alone.scale, 4) in found.scales
             fits = found.kept
             far = np.abs(fits.positions_mm - path[:, None]) > search.angle_window_mm + 1e-9
             assert np.isinf(fits.loss[far]).all() and np.isfinite(fits.loss[~far]).all()
@@ -309,3 +306,36 @@ def test_two_pass_search_refits_near_the_coarse_path_and_extends_the_sizes() -> 
             search=replace(search, coarse_um=None),
         )
         assert not single.coarse_scales and np.isfinite(single.kept.loss).all()
+
+
+def test_the_ordered_cost_counts_the_spacing_the_choice_makes() -> None:
+    cost = np.array([[0.0, 1.0, 1.0], [1.0, 0.0, 1.0], [1.0, 1.0, 0.0]])
+    positions = np.array([0.0, 1.0, 3.0])
+    options = {"spacing_mm": 1.0, "spacing_weight": 2.0}
+    choice = stackfit.ordered_choice(cost, positions, **options)
+    found = stackfit.ordered_cost(cost, positions, choice, **options)
+    steps = np.diff(positions[choice])
+    expected = cost[np.arange(3), choice].sum() + 2.0 * np.square(steps - 1.0).sum()
+    assert np.isclose(found, expected)
+    assert stackfit.ordered_cost(cost, positions, [2, 1, 0]) == np.inf
+
+
+def test_a_fit_started_from_earlier_fits_keeps_them_and_a_zero_map_starts_on_the_centre() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        sections = job.sections
+        sampler = job.atlas.sampler(device="cpu", images=("template",))
+        images = stackfit.StackImages.read(sections, um_per_px=50.0)
+        options = {"positions_mm": [0.15, 0.2], "settings": replace(SEARCH, iterations=30)}
+        first = stackfit.fit_at_planes(sections, images, sampler, **options)
+        held = first.linear.copy()
+        held[0, 1] = 0.0
+        still = replace(SEARCH, iterations=0)
+        again = stackfit.fit_at_planes(
+            sections, images, sampler, positions_mm=[0.15, 0.2], settings=still, start=held
+        )
+        cold = stackfit.fit_at_planes(
+            sections, images, sampler, positions_mm=[0.15, 0.2], settings=still
+        )
+        assert np.allclose(again.linear[1:], first.linear[1:], rtol=0.02, atol=0.5)
+        assert np.allclose(again.linear[0, 1], cold.linear[0, 1], atol=1e-3)
