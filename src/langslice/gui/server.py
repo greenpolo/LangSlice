@@ -10,9 +10,6 @@ Content-Security-Policy and ``no-store``. GET endpoints:
   scripts, styles, fonts and logo), its type from its extension
   (:data:`STATIC_TYPES`);
 - ``jobs``: the job list (``JobList.listing``);
-- ``generator``: the prompt generator's choices (``generator.payload``);
-  ``generator?job=<n>`` adds ``prefill``, the form as that job's
-  ``job.json`` holds it (``generator.prefill``);
 - ``jobs/<n>/snapshot?since=&gen=&sv=``: ``JobWatcher.snapshot``;
 - ``jobs/<n>/picture/<number>``: a saved ``view.jpg`` by its picture number,
   read from disk, never by path;
@@ -47,7 +44,7 @@ A render that is refused answers 409 with ``{"error"}``, one not drawn
 within ``render.WAIT_S`` 503. Only the folders the job list holds are
 read, and the viewer writes nothing of the registration: every job endpoint
 is GET only but ``jobs/<n>/comments`` and the export's, and a render writes
-nothing to the job folder. Three kinds of POST, all through
+nothing to the job folder. Four kinds of POST, all through
 :meth:`GuiServer.post`, which also needs this server's ``Origin``: the
 Settings tab's (``settings.POSTS``); the review comments'
 (``jobs/<n>/comments``: ``{"section", "box", "text"}`` keeps a comment,
@@ -77,7 +74,6 @@ from pathlib import Path
 from typing import Any, cast
 from urllib.parse import parse_qs, unquote, urlsplit
 
-from langslice.gui.forms import generator, message
 from langslice.gui.forms.export import ExportError, Exports, export_menu, reveal
 from langslice.gui.forms.projects import EditError, choices, edit
 from langslice.gui.forms.settings import POSTS, Settings, SettingsError
@@ -116,7 +112,6 @@ STATIC_TYPES = {
 }
 MAX_BODY = 16 * 1024
 WORDS = frozenset({"agent", "reasoning"})
-MESSAGE = "generator/message"
 _SNAPSHOT = re.compile(r"jobs/(\d+)/snapshot")
 _COMMENTS = re.compile(r"jobs/(\d+)/comments")
 NO_SECTIONS = "This job has no sections to comment on yet."
@@ -284,8 +279,6 @@ class GuiServer:
                 return (STATIC / name).read_bytes(), kind
             if resource == "jobs":
                 return self._json({"jobs": self.jobs.listing(), "home": str(Path.home())})
-            if resource == "generator":
-                return self._generator(query)
             if resource == "settings":
                 return self._json(self.settings.state())
             if resource == "exports":
@@ -522,29 +515,10 @@ class GuiServer:
         body, mime = self._json({"error": str(error)})
         return body, mime, code
 
-    def _generator(self, query: dict[str, list[str]]) -> int | tuple[bytes, str]:
-        """Answer ``generator``, with a listed job's form for ``job=<n>``.
-
-        The prompt generator's choices; with ``job=<n>``, also ``prefill``:
-        the form as that job's ``job.json`` holds it (null without one). An
-        index the list does not hold is 404.
-        """
-        data = generator.payload()
-        if "job" in query:
-            watcher = self.jobs.get(_int(query, "job", -1))
-            if watcher is None:
-                return 404
-            saved = generator.prefill(watcher.folder)
-            data["form"] = message.start_form(saved)
-        else:
-            data["form"] = message.start_form(None)
-        return self._json(data)
-
     def post(
         self, raw_path: str, headers: Any, body: bytes | None
     ) -> int | tuple[bytes, str] | tuple[bytes, str, int]:
-        """A POST to a Settings, Export or review comment resource, or the
-        prompt generator's form (``generator/message``, which writes nothing):
+        """A POST to a Settings, Export, review comment or project resource:
         the token, the ``Host``, an ``Origin`` of this server (a page of
         another site cannot send one), ``Sec-Fetch-Site`` same-origin when
         sent, a JSON body of at most :data:`MAX_BODY` bytes. Every other path
@@ -562,7 +536,6 @@ class GuiServer:
         project = resource in PROJECT_POSTS or _PROJECT_EDIT.fullmatch(resource) is not None
         if (
             resource not in POSTS
-            and resource != MESSAGE
             and comments is None
             and not project
             and _EXPORT.fullmatch(resource) is None
@@ -581,11 +554,6 @@ class GuiServer:
             request = json.loads(body.decode("utf-8") or "null")
         except (UnicodeDecodeError, ValueError):
             return 400
-        if resource == MESSAGE:
-            try:
-                return self._json(message.answer(request))
-            except ValueError:
-                return 400
         if project:
             return self._project_post(resource, cast("object", request))
         if comments is not None:

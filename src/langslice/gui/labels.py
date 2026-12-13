@@ -1,7 +1,8 @@
 """Short plain-language names of the tools and the tasks, for people.
 
-The LangSlice window's prompt generator (``gui/forms/generator.py``) shows
-these beside each tool's own name. They are never model-facing: only the
+The LangSlice window's viewer names a tool call by its tool's label
+(``watch/jobs.py``), and the Start page's "What to do" cards show the tasks'
+labels and descriptions (``forms/projects.py``). They are never model-facing: only the
 window imports this table (``tests/tools/test_gui_labels.py``). A tool added
 to :data:`langslice.job.settings.tool_table.TOOLS` needs a row here, and the
 same test refuses a table that names one the tool table does not have, so a
@@ -34,13 +35,6 @@ TASK_ABOUT: dict[str, str] = {
     "position": "Put the sections in order and find where each one sits in the atlas.",
     "transform": "Turn, move and scale each section onto its atlas plane.",
     "nonlinear": "Bend the atlas onto each aligned section, region by region.",
-}
-
-GROUP_LABELS: dict[str, tuple[str, str | None]] = {
-    "Common": ("Every run: looking and reviewing", None),
-    "Positioning": ("Place along the atlas", "position"),
-    "Linear": ("Align in the plane", "transform"),
-    "Nonlinear": ("Warp to fit", "nonlinear"),
 }
 
 

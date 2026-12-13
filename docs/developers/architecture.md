@@ -49,8 +49,7 @@ operations on a `Job`. Every setting is one field of
 name, type, default, checks, description and the commands' metadata. The
 commands' flags are derived from the fields (`job/settings/walk.py`,
 `job/settings/flags.py`), the agent CLI's `schema init` lists those flags,
-the `job.json` reader is the model's validation and the LangSlice window's
-prompt generator spells its flags from the same walk. The job hands the core only the settings it reads, as
+and the `job.json` reader is the model's validation. The job hands the core only the settings it reads, as
 an `ImageSettings` value on the workspace (atlas, plane, preprocessing, the
 host's pixel sizes and channel names, the picture level).
 

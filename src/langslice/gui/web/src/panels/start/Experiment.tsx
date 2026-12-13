@@ -46,7 +46,7 @@ export function Experiment({ view }: { view: ProjectView }) {
         <span className="label">Cutting plane</span>
         <Segments value={project.plane} options={planes} onPick={plane => set({ plane })} />
       </div>
-      <div className="experiment-units">
+      <div className={'experiment-units' + (['thickness_um', 'interval_um', 'pixel_size_um'].some(fresh) ? ' fresh-field' : '')}>
         <NumberFact label="Section thickness" unit="µm" value={project.thickness_um} shared={null} onSet={v => set({ thickness_um: v })} />
         <NumberFact label="Interval between sections" unit="µm" value={project.interval_um} shared={null} onSet={v => set({ interval_um: v })} />
         <NumberFact label="Pixel size" unit="µm" value={project.pixel_size_um} shared={null} onSet={v => set({ pixel_size_um: v })} />

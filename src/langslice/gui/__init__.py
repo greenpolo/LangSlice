@@ -1,8 +1,10 @@
-"""The LangSlice GUI: one local window with the agent viewer (``langslice gui``).
+"""The LangSlice GUI: one local window with projects, their setup and the agent
+viewer (``langslice gui``).
 
 LangSlice serves the page on this computer (:mod:`.server`) and opens it as a
-browser window without an address bar (:mod:`.window`). The agent viewer
-watches job folders (:mod:`.watch`); it is read-only, and closing the window
+browser window without an address bar (:mod:`.window`). The project pages
+edit a project's file through :mod:`langslice.job.project`; the agent viewer
+watches job folders (:mod:`.watch`) and is read-only. Closing the window
 never stops a run.
 """
 
