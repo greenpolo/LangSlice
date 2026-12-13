@@ -1,4 +1,4 @@
-"""A project: one experiment's brains, the agents that register them and the run settings.
+"""A project: one experiment's brains, the agents that register them, and what they are asked.
 
 A person makes a project in the LangSlice window, or their main agent does with
 ``langslice project FOLDER ...``. Both edit one file, ``langslice-project.json``
@@ -6,7 +6,8 @@ in the folder the person chose, and each sees the other's changes as the file
 changes. The folder holds::
 
     langslice-project.json   the brains (each one's image files in section order),
-                             the agents (the brains each registers), the run settings
+                             the agents (the brains each registers), the steps asked
+                             for and the person's instructions
     brains/<brain>/          each brain's registration: a job folder
     agents/<agent>/          each agent's own folder: scripts, scratch, launch prompts
 
@@ -18,8 +19,10 @@ into brains here.
 
 A :class:`Project` is frozen: every edit is a function that returns a new one,
 so a caller checks it (:func:`problems`) before writing it (:func:`write_project`).
-The run settings reach the agents as instructions in their launch prompts, never
-as switches that take a tool away.
+The window and the main agent both write the file, so every write names the
+revision it was made from and is refused when the file has moved on
+(:class:`StaleProject`). The steps and instructions reach the agents in their
+launch prompts, never as switches that take a tool away.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
+from filelock import FileLock
 from pydantic import Field, ValidationError
 
 from langslice.core.sections.discovery import IMAGE_EXTENSIONS, discover_slices, natural_key
@@ -45,13 +49,19 @@ from langslice.job.settings.spec import (
 from langslice.runtime.files import write_json_atomic
 
 PROJECT_FILE = "langslice-project.json"
+PROJECT_LOCK = ".langslice-project.lock"
 BRAINS_DIR = "brains"
 AGENTS_DIR = "agents"
 PROJECT_FORMAT = 1
 
 
 class ProjectBrain(Strict):
-    """One brain: its image files in section order, and what differs from the project."""
+    """One brain: its image files in section order, and what differs from the project.
+
+    ``registration`` is a file to start this brain from (QuickNII, VisuAlign,
+    DeepSlice or LangSlice's own); ``stain`` and ``notes`` reach its agent as
+    facts about the brain.
+    """
 
     images: list[str] = Field(default_factory=list)
     atlas: str | None = None
@@ -59,6 +69,8 @@ class ProjectBrain(Strict):
     thickness_um: float | None = None
     interval_um: float | None = None
     pixel_size_um: float | None = None
+    stain: str = ""
+    registration: str = ""
     notes: str = ""
 
 
@@ -71,33 +83,32 @@ class ProjectAgent(Strict):
     effort: str = ""
 
 
-class ProjectRun(Strict):
-    """What the agents are asked to do, given to them as instructions.
+class Project(Strict):
+    """The project file's contents.
 
-    ``tasks`` are the steps asked for (``position`` places, ``transform``
-    aligns in plane, ``nonlinear`` warps); a step left out is said in the
-    launch prompt with the person's reason. ``registration`` is a file to
-    start from (QuickNII, VisuAlign, DeepSlice or LangSlice's own).
-    ``instructions`` are the person's sentences to the agents, each given
-    as written.
+    ``thickness_um``, ``interval_um`` and ``pixel_size_um`` hold for every
+    brain that sets none of its own. ``tasks`` are the steps asked for
+    (``position`` places, ``transform`` aligns in plane, ``nonlinear``
+    warps); ``instructions`` is the person's own text to the agents, given
+    as written. ``revision`` counts the writes (:func:`write_project`).
     """
 
-    tasks: list[Task] = Field(default_factory=lambda: list(ALL_TASKS))
-    registration: str = ""
-    instructions: list[str] = Field(default_factory=list)
-    notes: str = ""
-
-
-class Project(Strict):
-    """The project file's contents."""
-
     format: int = PROJECT_FORMAT
+    revision: int = 0
     name: str
     atlas: str = DEFAULT_ATLAS
     plane: Plane = "coronal"
+    thickness_um: float | None = None
+    interval_um: float | None = None
+    pixel_size_um: float | None = None
+    tasks: list[Task] = Field(default_factory=lambda: list(ALL_TASKS))
+    instructions: str = ""
     brains: dict[str, ProjectBrain] = Field(default_factory=dict)
     agents: dict[str, ProjectAgent] = Field(default_factory=dict)
-    run: ProjectRun = Field(default_factory=ProjectRun)
+
+
+class StaleProject(ValueError):
+    """The project file changed since the project being written was read."""
 
 
 @dataclass(frozen=True)
@@ -157,11 +168,35 @@ def read_project(folder: str | os.PathLike[str]) -> Project:
     return project
 
 
-def write_project(folder: str | os.PathLike[str], project: Project) -> Path:
-    """Write *project* into *folder* in one step, so a reader never sees half of it."""
+def write_project(folder: str | os.PathLike[str], project: Project) -> Project:
+    """Write *project* into *folder* in one step, so a reader never sees half of it.
+
+    *project* carries the revision it was read at; the file is written only
+    while it still holds that revision, at the next one.
+
+    Returns
+    -------
+    Project
+        The project as written, at its new revision.
+
+    Raises
+    ------
+    StaleProject
+        When the file holds another revision: someone wrote it since (the
+        window or the main agent). Read it again and redo the change.
+    """
     path = project_file(folder)
-    write_json_atomic(path, project.model_dump(mode="json"))
-    return path
+    with FileLock(str(Path(folder) / PROJECT_LOCK), timeout=30):
+        if path.exists():
+            held = read_project(folder).revision
+            if held != project.revision:
+                raise StaleProject(
+                    f"{path} changed since it was read (revision {held}, not "
+                    f"{project.revision}): read it again and redo the change."
+                )
+        written = project.model_copy(update={"revision": project.revision + 1})
+        write_json_atomic(path, written.model_dump(mode="json"))
+    return written
 
 
 def new_project(folder: str | os.PathLike[str], name: str = "") -> Project:
@@ -177,9 +212,7 @@ def new_project(folder: str | os.PathLike[str], name: str = "") -> Project:
         raise FileExistsError(f"{where} already holds a LangSlice project")
     for part in (where / BRAINS_DIR, where / AGENTS_DIR):
         part.mkdir(parents=True, exist_ok=True)
-    project = Project(name=name or where.name)
-    write_project(where, project)
-    return project
+    return write_project(where, Project(name=name or where.name))
 
 
 def image_files(paths: list[str]) -> list[str]:
@@ -361,6 +394,21 @@ def unassigned(project: Project) -> list[str]:
     return [name for name in project.brains if name not in taken]
 
 
+def split_unassigned(project: Project) -> Project:
+    """Give the brains no agent registers to the agents, one each in turn,
+    the agent with the fewest brains first; to a new ``agent-1`` when the
+    project has no agent."""
+    waiting = unassigned(project)
+    if not waiting:
+        return project
+    if not project.agents:
+        return project.model_copy(update={"agents": {"agent-1": ProjectAgent(brains=waiting)}})
+    for brain in waiting:
+        fewest = min(project.agents, key=lambda name: len(project.agents[name].brains))
+        project = assign(project, brain, fewest)
+    return project
+
+
 def section_ids(brain: ProjectBrain) -> dict[str, str]:
     """Each image's section name, in the brain's order: its file name, with its
     folder's name in front when two files of the brain share a name."""
@@ -416,8 +464,10 @@ def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> 
 
     The brain's folder is both its job folder and its image folder: its
     images are the files it lists (:func:`section_ids`), wherever they are,
-    so the job stays the brain's however the files are filed. The steps
-    asked for are the project's.
+    so the job stays the brain's however the files are filed. Thickness,
+    interval and pixel size are the brain's, else the project's; the steps
+    asked for are the project's. A brain's ``registration`` file is imported
+    by the caller (``langslice.toolbox.jobs.with_registration``).
 
     Raises
     ------
@@ -426,18 +476,21 @@ def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> 
     """
     held = project.brains[brain]
     where = str(brain_folder(Path(folder).resolve(), brain))
+    thickness = held.thickness_um if held.thickness_um is not None else project.thickness_um
+    interval = held.interval_um if held.interval_um is not None else project.interval_um
+    pixel = held.pixel_size_um if held.pixel_size_um is not None else project.pixel_size_um
     position = PositionSpec(
-        thickness_um=None if held.thickness_um is None else round(held.thickness_um),
-        interval_um=None if held.interval_um is None else round(held.interval_um),
+        thickness_um=None if thickness is None else round(thickness),
+        interval_um=None if interval is None else round(interval),
     )
-    inputs = {} if held.pixel_size_um is None else {"pixel_size_um": held.pixel_size_um}
+    inputs = {} if pixel is None else {"pixel_size_um": pixel}
     return JobSpec(
         image_folder=where,
         images=section_ids(held),
         job_dir=where,
         atlas=held.atlas or project.atlas,
         plane=held.plane or project.plane,
-        tasks=list(project.run.tasks),
+        tasks=list(project.tasks),
         position=position,
         inputs=inputs,
     )

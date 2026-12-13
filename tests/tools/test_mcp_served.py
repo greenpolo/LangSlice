@@ -1,8 +1,11 @@
 """The MCP door serves the tools an agent looks with; the rest are methods of
-the job in a script, and the job statement says which is which."""
+the job in a script, and the job statement says which is which. One server
+holds several brains, and a tool names the one it acts on."""
 
 from __future__ import annotations
 
+import json
+import shutil
 from pathlib import Path
 
 import anyio
@@ -31,7 +34,7 @@ def test_mcp_lists_only_the_looking_tools_and_the_statement_names_them(images: P
     try:
         listed = {tool.name for tool in anyio.run(build.list_tools)}
         assert listed == {"start_job", "show_stack", *SERVED}
-        session = sessions["job"]
+        session = next(iter(sessions.values()))
         assert set(session.box.names) == set(SERVED)
         assert set(SERVED) < set(session.tools)
         assert "mark_damage" in session.tools
@@ -39,4 +42,37 @@ def test_mcp_lists_only_the_looking_tools_and_the_statement_names_them(images: P
         assert "Your MCP tools are start_job, show_stack, look, zoom" in statement
         assert "`job.TOOL(...)`" in statement
     finally:
-        sessions["job"].close()
+        for held in sessions.values():
+            held.close()
+
+
+def _text(blocks: object) -> str:
+    listed = blocks if isinstance(blocks, list) else [blocks]
+    return " ".join(str(getattr(block, "text", "")) for block in listed)
+
+
+def test_one_server_holds_two_brains_and_each_call_names_one(images: Path) -> None:
+    import langslice
+
+    second = images.parent / "F38"
+    shutil.copytree(images, second)
+    for folder in (images, second):
+        with langslice.create_job(folder, pixel_size_um=PIXEL_SIZE_UM, preprocess="none"):
+            pass
+    sessions: dict[str, Session] = {}
+    build = build_server(no_new_job, atlas_loader=lambda _name: SyntheticAtlas(), sessions=sessions)
+    try:
+        first_reply = anyio.run(build.call_tool, "start_job", {"image_folder": str(images)})
+        assert f"Brain {images.name} opened" in _text(first_reply)
+        second_reply = _text(anyio.run(build.call_tool, "start_job", {"image_folder": str(second)}))
+        assert 'pass brain="F38"' in second_reply
+        assert sorted(sessions) == sorted([images.name, "F38"])
+        tools = {tool.name: tool for tool in anyio.run(build.list_tools)}
+        assert "brain" in tools["status"].inputSchema["properties"]
+        unnamed = json.loads(_text(anyio.run(build.call_tool, "status", {})))
+        assert "Several brains are open" in unnamed["message"]
+        named = _text(anyio.run(build.call_tool, "status", {"brain": "F38"}))
+        assert '"id": "s0"' in named
+    finally:
+        for held in sessions.values():
+            held.close()

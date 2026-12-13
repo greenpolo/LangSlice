@@ -2,6 +2,11 @@
 
 The host owns its conversation; LangSlice owns validated settings, tool gates
 and checkpoints. No model is called here.
+
+One server holds every brain its agents opened (``start_job`` on each brain's
+folder), so several registration agents of one session, or one agent with
+several brains, share it. Every tool takes ``brain``, the brain it acts on,
+needed once more than one brain is open.
 """
 
 from __future__ import annotations
@@ -34,7 +39,7 @@ from langslice.core.pictures.opening import (
 )
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.stack.stack import Stack
-from langslice.job.folder.layout import locate_job_folder
+from langslice.job.folder.layout import JOB_DIRNAME, locate_job_folder
 from langslice.job.job import Job
 from langslice.job.settings.spec import JobSpec
 from langslice.mcp.pages import (
@@ -74,17 +79,23 @@ logger = logging.getLogger(__name__)
 SERVER_NAME = "langslice"
 
 START_JOB = (
-    "Open the job named in the message that launched you (its image or job folder) "
-    "and get its tools. Read every show_stack page before writing; no argument "
-    "repeats the reply."
+    "Open a brain named in the message that launched you (its folder) and get its "
+    "tools; call it once for each of your brains. Read every show_stack page of a "
+    "brain before writing to it; no argument repeats the reply."
+)
+
+BRAIN = (
+    "The brain this call acts on, by its name (as start_job's reply gives it); "
+    "needed once more than one brain is open."
 )
 
 READ_ONLY_TOOLS = frozenset(name for name, verb in VERBS.items() if verb.kind == "read")
 
 INSTRUCTIONS = (
-    "LangSlice places histology sections in a brain atlas. The job comes in the message "
-    "that launched you; call `start_job` with its folder first: it opens the job and gives "
-    "you its tools. Read every show_stack page before writing, and finish with `submit`."
+    "LangSlice places histology sections in a brain atlas. Your brains come in the message "
+    "that launched you; call `start_job` with each brain's folder first: it opens the brain "
+    "and gives you its tools. Read every show_stack page of a brain before writing to it, "
+    "and finish each brain with `submit`."
 )
 
 
@@ -166,6 +177,13 @@ class Session:
             logger.warning("Could not finish the job in %s", self.job.folder, exc_info=True)
 
 
+def brain_name(session: Session) -> str:
+    """The name a session's brain goes by: its folder's name, or its images'
+    folder's for a job folder beside its images (``<images>/langslice``)."""
+    folder = Path(session.job.folder)
+    return Path(session.ctx.image_folder).name if folder.name == JOB_DIRNAME else folder.name
+
+
 def open_job(
     spec: JobSpec,
     atlas_loader: Callable[[str], Any] | None = None,
@@ -239,17 +257,26 @@ def served_names(session: Session) -> list[str]:
     return list(session.box.names)
 
 
-def opened_reply(session: Session) -> list[ContentBlock]:
-    """``start_job``'s reply for a job a launching message described: the job
-    opened, its sections, and the pages of its opening; arms the opening-read gate."""
+def opened_reply(session: Session, name: str, others: int) -> list[ContentBlock]:
+    """``start_job``'s reply for a brain a launching message named: the brain
+    opened under *name*, its sections, and the pages of its opening; arms the
+    opening-read gate. *others*: how many other brains the server holds."""
     pages = arm_opening(session)
     shown = "page 1" if pages == 1 else f"pages 1 to {pages}"
+    naming = f'brain="{name}", ' if others else ""
+    held = (
+        f' {others + 1} brains are open: pass brain="{name}" to every tool for this one.'
+        if others
+        else ""
+    )
     return [
         TextContent(
             type="text",
             text=(
-                f"Job opened: {session.job.folder}. {len(session.state.in_order())} sections. "
-                f"The opening is show_stack {shown}: read every page before any write."
+                f"Brain {name} opened: {session.job.folder}. "
+                f"{len(session.state.in_order())} sections. The opening is "
+                f"show_stack({naming}page) {shown}: read every page before any write to it."
+                f"{held}"
             ),
         )
     ]
@@ -280,35 +307,108 @@ def finish(session: Session) -> None:
     session.job.emit_results(session.ctx.progress)
 
 
-def host_tool(session: Session, tool: Callable[..., object]) -> Callable[..., Any]:
-    """Wrap one toolbox tool for MCP: same name, docstring and arguments.
+class Brains:
+    """The brains a server holds, by name (:func:`brain_name`), in the order opened."""
+
+    def __init__(self, held: dict[str, Session]) -> None:
+        self.held = held
+
+    def named(self, folder: str) -> Session | None:
+        """The open brain whose job folder or image folder is *folder*."""
+        wanted = os.path.normcase(os.path.abspath(folder))
+        for session in self.held.values():
+            places = (session.ctx.image_folder, str(session.job.folder))
+            if wanted in (os.path.normcase(os.path.abspath(place)) for place in places):
+                return session
+        return None
+
+    def add(self, session: Session) -> str:
+        """Hold *session*; the name it goes by (its brain's, numbered when taken)."""
+        base = brain_name(session)
+        name, number = base, 2
+        while name in self.held:
+            name, number = f"{base}-{number}", number + 1
+        self.held[name] = session
+        return name
+
+    def pick(self, brain: str) -> Session:
+        """The open brain *brain* names, or the only one open.
+
+        Raises
+        ------
+        Refused
+            ``BAD_ARGUMENT`` when none is open, when several are and *brain*
+            names none, or when it names one that is not open.
+        """
+        if not self.held:
+            raise Refused(
+                RefusalCode.BAD_ARGUMENT, "Open a brain first: start_job(image_folder=...)."
+            )
+        if brain:
+            found = self.held.get(brain) or self.named(brain)
+            if found is None:
+                raise Refused(
+                    RefusalCode.BAD_ARGUMENT,
+                    f"No open brain {brain!r}. Open: {', '.join(self.held)}.",
+                )
+            return found
+        if len(self.held) > 1:
+            raise Refused(
+                RefusalCode.BAD_ARGUMENT,
+                f"Several brains are open ({', '.join(self.held)}): say which with brain=.",
+            )
+        return next(iter(self.held.values()))
+
+
+def refusal_blocks(refusal: Refused) -> list[ContentBlock]:
+    """A refusal as a tool's reply."""
+    return [TextContent(type="text", text=json.dumps(refusal.payload()))]
+
+
+def brain_tool(name: str, model: Callable[..., object], brains: Brains) -> Callable[..., Any]:
+    """Wrap the toolbox tool *name* for MCP over every open brain: its
+    docstring and arguments (those of *model*, the tool as one brain's toolbox
+    holds it) plus ``brain``.
 
     ``tool_context`` is ADK's and is dropped from the schema; the tools accept
     ``None``. Each call runs in a worker thread of its own, so a long fit does
-    not stall the protocol and the calls the agent makes together run
-    together, the job held as each needs it (the tool pipeline's
-    ``_hold_job``).
+    not stall the protocol and the calls the agents make together run
+    together, each brain's job held as each call needs it (the tool
+    pipeline's ``_hold_job``).
     """
-    signature = inspect.signature(tool, eval_str=True)
-    parameters = [p for name, p in signature.parameters.items() if name != "tool_context"]
+    signature = inspect.signature(model, eval_str=True)
+    parameters = [p for key, p in signature.parameters.items() if key != "tool_context"]
+    parameters.append(
+        inspect.Parameter("brain", inspect.Parameter.KEYWORD_ONLY, default="", annotation=str)
+    )
 
-    async def run(**kwargs: Any) -> list[ContentBlock]:
+    async def run(brain: str = "", **kwargs: Any) -> list[ContentBlock]:
+        try:
+            session = brains.pick(brain)
+        except Refused as refusal:
+            return refusal_blocks(refusal)
+        tool = next((held for held in session.box.tools if held.__name__ == name), None)
+        if tool is None:
+            refused = Refused(RefusalCode.BAD_ARGUMENT, f"Brain {brain} has no tool {name}.")
+            return refusal_blocks(refused)
+        chosen = tool
+
         def invoke() -> object:
-            result: object = tool(**kwargs)
-            if tool.__name__ == "submit" and session.state.submitted:
+            result: object = chosen(**kwargs)
+            if name == "submit" and session.state.submitted:
                 finish(session)
             return result
 
         result = await to_thread.run_sync(invoke)
-        blocks = result_blocks(result, job=session.job, tool=tool.__name__)
+        blocks = result_blocks(result, job=session.job, tool=name)
         if session.trace is not None:
             session.trace.write(
-                "tool_result", name=tool.__name__, args=kwargs, content=describe_blocks(blocks)
+                "tool_result", name=name, args=kwargs, content=describe_blocks(blocks)
             )
         return blocks
 
-    run.__name__ = tool.__name__
-    run.__doc__ = tool.__doc__
+    run.__name__ = name
+    run.__doc__ = (model.__doc__ or "") + "\n\nbrain: " + BRAIN
     return signed(
         run, signature.replace(parameters=parameters, return_annotation=list[ContentBlock])
     )
@@ -319,6 +419,7 @@ def strict_arguments(
     name: str,
     tool: Callable[..., Any],
     trace: Callable[[], HostTrace | None] = lambda: None,
+    door_arguments: tuple[str, ...] = (),
 ) -> None:
     """Refuse unknown or misplaced arguments on the registered tool *name*.
 
@@ -331,7 +432,8 @@ def strict_arguments(
     :func:`~langslice.tools.arguments.normalize_arguments`, so what the ADK
     agent may send (a number where a filename belongs, a null picture option)
     passes FastMCP's schema check here too. A refusal is traced like any tool
-    result (*trace*: the session's trace, when it keeps one).
+    result (*trace*: the session's trace, when it keeps one). *door_arguments*
+    are the door's own (``brain``): kept out of the tool's check and passed on.
     """
     from langslice.tools.arguments import argument_refusal, normalize_arguments
 
@@ -349,7 +451,9 @@ def strict_arguments(
             arguments_to_validate: dict[str, Any],
             arguments_to_pass_directly: dict[str, Any] | None,
         ) -> Any:
-            arguments = self.pre_parse_json(arguments_to_validate)
+            parsed = self.pre_parse_json(arguments_to_validate)
+            own = {key: parsed[key] for key in door_arguments if key in parsed}
+            arguments = {key: value for key, value in parsed.items() if key not in own}
             refusal = argument_refusal(tool, arguments)
             if refusal is not None:
                 blocks = result_blocks(refusal.payload())
@@ -360,12 +464,25 @@ def strict_arguments(
                     )
                 return blocks
             return await super().call_fn_with_arg_validation(
-                fn, fn_is_async, normalize_arguments(tool, arguments), arguments_to_pass_directly
+                fn,
+                fn_is_async,
+                {**normalize_arguments(tool, arguments), **own},
+                arguments_to_pass_directly,
             )
 
     registered.fn_metadata = Strict.model_construct(
         **{field: getattr(metadata, field) for field in base.model_fields}
     )
+
+
+async def tell_tools_changed(ctx: Context[ServerSession, object, object]) -> None:
+    """Tell the host the tool list grew; a call made outside a host's request
+    (a test, a script) has no host to tell."""
+    try:
+        session = ctx.session
+    except ValueError:
+        return
+    await session.send_tool_list_changed()
 
 
 def build_server(
@@ -378,74 +495,92 @@ def build_server(
     """The server. *spec_for* turns a folder into this server's job spec,
     for a folder without a job (:func:`open_folder`).
 
-    With *folder*, that job opens now and its tools are listed from the
+    With *folder*, that brain opens now and its tools are listed from the
     start (for hosts that list tools only once, at startup: Claude Code in
     print mode ignores a later tool-list change); otherwise ``start_job``
-    names the folder and the tools appear then. *atlas_loader* is for tests
-    and offline hosts, as in the engine.
-    *sessions* holds the open job under ``"job"`` (the caller closes it when
-    the server stops: :func:`serve`).
+    names a brain's folder and the tools appear then. Every brain opened
+    stays open: each tool takes ``brain`` (:class:`Brains`). *atlas_loader*
+    is for tests and offline hosts, as in the engine. *sessions* holds the
+    open brains by name (the caller closes them when the server stops:
+    :func:`serve`).
     """
     server = LangSliceServer(SERVER_NAME, instructions=INSTRUCTIONS)
-    current: dict[str, Session] = {} if sessions is None else sessions
+    brains = Brains({} if sessions is None else sessions)
+    listed: set[str] = set()
 
-    def install(session: Session) -> None:
-        """List the session's tools: those of :data:`SERVED` its toolbox has
+    def install(session: Session) -> tuple[str, bool]:
+        """Hold *session* and list the tools of :data:`SERVED` its toolbox has
         (``session.box.tools``, declared by
-        :mod:`langslice.tools.descriptions.render`), then the door's own
-        ``show_stack``. Every other tool is a method of the job in a script."""
-        old = current.get("job")
-        if old is not None:
-            old.close()
-            server.remove_tool("show_stack")
-            for name in served_names(old):
-                server.remove_tool(name)
+        :mod:`langslice.tools.descriptions.render`) that no brain listed yet,
+        and the door's own ``show_stack``; its name, and whether the list grew.
+        Every other tool is a method of the brain in a script."""
+        name = brains.add(session)
+        grew = False
         for tool in session.box.tools:
+            if tool.__name__ in listed:
+                continue
             server.add_tool(
-                host_tool(session, tool),
+                brain_tool(tool.__name__, tool, brains),
                 annotations=ToolAnnotations(readOnlyHint=tool.__name__ in READ_ONLY_TOOLS),
                 structured_output=False,
             )
-            strict_arguments(server, tool.__name__, tool, lambda: session.trace)
-
-        async def show_stack(page: int) -> list[ContentBlock]:
-            """Read an opening-picture page (1-based); read every page before writes."""
-            if not session.pages:
-                session.pages = await to_thread.run_sync(opening_pages, session)
-            if not 1 <= page <= len(session.pages):
-                raise ValueError(f"page must be between 1 and {len(session.pages)}")
-            blocks = session.pages[page - 1]
-            session.box.opening_read(page)
-            save_page(session, page, blocks)
-            if session.trace is not None:
-                session.trace.write("show_stack", page=page, content=describe_blocks(blocks))
-            return blocks
-
-        server.add_tool(
-            show_stack, structured_output=False, annotations=ToolAnnotations(readOnlyHint=True)
-        )
+            strict_arguments(
+                server,
+                tool.__name__,
+                tool,
+                lambda: brains.pick("").trace if len(brains.held) == 1 else None,
+                door_arguments=("brain",),
+            )
+            listed.add(tool.__name__)
+            grew = True
+        if "show_stack" not in listed:
+            server.add_tool(
+                show_stack,
+                structured_output=False,
+                annotations=ToolAnnotations(readOnlyHint=True),
+            )
+            listed.add("show_stack")
+            grew = True
         server.drop_schema_titles()
-        current["job"] = session
+        return name, grew
+
+    async def show_stack(page: int, brain: str = "") -> list[ContentBlock]:
+        """Read a brain's opening-picture page (1-based); read every page of a brain
+        before writing to it. brain: the brain, needed once more than one is open."""
+        try:
+            session = brains.pick(brain)
+        except Refused as refusal:
+            return refusal_blocks(refusal)
+        if not session.pages:
+            session.pages = await to_thread.run_sync(opening_pages, session)
+        if not 1 <= page <= len(session.pages):
+            raise ValueError(f"page must be between 1 and {len(session.pages)}")
+        blocks = session.pages[page - 1]
+        session.box.opening_read(page)
+        save_page(session, page, blocks)
+        if session.trace is not None:
+            session.trace.write("show_stack", page=page, content=describe_blocks(blocks))
+        return blocks
 
     async def start_job(
         image_folder: str = "",
         ctx: Context[ServerSession, object, object] | None = None,
     ) -> list[ContentBlock]:
-        """:data:`START_JOB`: open the job the launch message names and give its tools."""
-        session = current.get("job")
-        wanted = os.path.abspath(os.path.expanduser(image_folder)) if image_folder else None
-        if wanted is not None and (
-            session is None or wanted not in (session.ctx.image_folder, str(session.job.folder))
-        ):
-            session = await to_thread.run_sync(partial(open_folder, wanted, spec_for, atlas_loader))
-            install(session)
-            if ctx is not None:
-                await ctx.session.send_tool_list_changed()
+        """:data:`START_JOB`: open a brain the launch message names and give its tools."""
+        if not image_folder:
+            refusal = Refused(
+                RefusalCode.BAD_ARGUMENT, "Name a brain's folder: start_job(image_folder=...)."
+            )
+            return refusal_blocks(refusal)
+        wanted = os.path.abspath(os.path.expanduser(image_folder))
+        session = brains.named(wanted)
         if session is None:
-            refusal = Refused(RefusalCode.BAD_ARGUMENT, "Name a job: start_job(image_folder=...).")
-            reply = json.dumps(refusal.payload())
-            return [TextContent(type="text", text=reply)]
-        blocks = await to_thread.run_sync(opened_reply, session)
+            session = await to_thread.run_sync(partial(open_folder, wanted, spec_for, atlas_loader))
+            _name, grew = install(session)
+            if grew and ctx is not None:
+                await tell_tools_changed(ctx)
+        name = next(key for key, held in brains.held.items() if held is session)
+        blocks = await to_thread.run_sync(opened_reply, session, name, len(brains.held) - 1)
         if session.trace is not None:
             session.trace.write("briefing", content=describe_blocks(blocks))
         return blocks

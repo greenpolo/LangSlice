@@ -98,33 +98,37 @@ not declare, or a setting no LangSlice wrote, is refused, naming it.
 
 ## Projects (`langslice-project.json`)
 
-A project is one experiment's brains, the agents that register them and the
-run settings, in a folder the person chose (`langslice.job.project`):
+A project is one experiment's brains, the agents that register them and what
+they are asked, in a folder the person chose (`langslice.job.project`):
 
 ```text
 <project>/
   langslice-project.json   the project file
-  brains/<brain>/          each brain's job folder
+  brains/<brain>/          each brain's job folder (its image folder too)
   agents/<agent>/          each agent's own folder
 ```
 
-The project file is JSON: `format` (1), `name`, `atlas` and `plane` (the
-project's; a brain may set its own), `brains`, `agents` and `run`.
+The project file is JSON: `format` (1), `revision`, `name`, `atlas`, `plane`,
+`thickness_um`, `interval_um` and `pixel_size_um` (the project's; a brain may
+set its own), `tasks`, `instructions`, `brains` and `agents`.
 
+- `revision` counts the writes. The LangSlice window and `langslice project`
+  both write the file, whole and in one step, and a write made from an older
+  revision is refused, so neither undoes the other's change.
 - `brains`: brain name to `images` (absolute paths of its image files, in
   section order; the files are listed where they are, never copied or
-  linked), and optional `atlas`, `plane`, `thickness_um`, `interval_um`,
-  `pixel_size_um` and `notes`. A section is named by its file name, with its
-  folder's name and `_` in front when two files of one brain share a name.
+  linked), optional `atlas`, `plane`, `thickness_um`, `interval_um`,
+  `pixel_size_um`, and `stain`, `registration` (a file to start the brain
+  from) and `notes`. A section is named by its file name, with its folder's
+  name and `_` in front when two files of one brain share a name. A brain's
+  job settings list those files (`spec.images`, section name to file).
 - `agents`: agent name to `brains` (the brains it registers, each on at most
   one agent), `model` and `effort` (empty: the main session's own).
-- `run`: `tasks` (the steps asked for, of `position`, `transform`,
-  `nonlinear`), `registration` (a file to start from), `instructions` (the
-  person's sentences to the agents) and `notes`.
+- `tasks`: the steps asked for, of `position`, `transform`, `nonlinear`.
+  `instructions`: the person's own text to the agents.
 
 Brain and agent names are folder names: letters, digits, spaces, `_`, `-` and
-`.`, at most 64 characters, not starting with a dot or a space. The window and
-`langslice project` write the file whole, in one step.
+`.`, at most 64 characters, not starting with a dot or a space.
 
 ## Conventions
 

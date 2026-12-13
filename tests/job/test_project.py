@@ -10,8 +10,11 @@ import pytest
 from langslice.job.project import (
     PROJECT_FILE,
     Project,
+    ProjectBrain,
+    StaleProject,
     add_images,
     assign,
+    brain_spec,
     move_images,
     new_project,
     order_images,
@@ -20,6 +23,7 @@ from langslice.job.project import (
     read_project,
     rename_brain,
     section_ids,
+    split_unassigned,
     unassigned,
     write_project,
 )
@@ -67,9 +71,10 @@ def test_a_project_is_written_and_read_back(tmp_path: Path) -> None:
     images = _touch(tmp_path / "scans", "F38_s001.tif", "F38_s002.tif")
     project = add_images(project, [str(tmp_path / "scans")])
     project = assign(project, "F38", "agent-1")
-    write_project(folder, project)
-    assert read_project(folder) == project
-    assert project.brains["F38"].images == images
+    written = write_project(folder, project)
+    assert written.revision == project.revision + 1
+    assert read_project(folder) == written
+    assert written.brains["F38"].images == images
     with pytest.raises(FileExistsError):
         new_project(folder)
 
@@ -125,3 +130,49 @@ def test_problems_name_what_keeps_a_project_from_a_run(tmp_path: Path) -> None:
     found = problems(broken)
     assert any("missing" in line for line in found)
     assert any("is on agents agent-1, agent-2" in line for line in found)
+
+
+def test_a_write_from_a_stale_read_is_refused(tmp_path: Path) -> None:
+    folder = tmp_path / "Exp"
+    first = new_project(folder)
+    write_project(folder, first.model_copy(update={"instructions": "the window's edit"}))
+    with pytest.raises(StaleProject, match="read it again"):
+        write_project(folder, first.model_copy(update={"instructions": "the agent's edit"}))
+    assert read_project(folder).instructions == "the window's edit"
+
+
+def test_a_brain_takes_the_project_defaults_it_does_not_set(tmp_path: Path) -> None:
+    files = _touch(tmp_path, "F38_s001.png")
+    project = Project(
+        name="p",
+        atlas="whs_sd_rat_39um",
+        thickness_um=50,
+        interval_um=300,
+        pixel_size_um=1.5,
+        tasks=["position"],
+        brains={"F38": ProjectBrain(images=files, interval_um=250)},
+    )
+    spec = brain_spec(tmp_path / "p", project, "F38")
+    assert spec.images == {"F38_s001.png": files[0]}
+    assert spec.position.thickness_um == 50 and spec.position.interval_um == 250
+    assert spec.inputs == {"pixel_size_um": 1.5}
+    assert spec.atlas == "whs_sd_rat_39um" and spec.tasks == ["position"]
+    assert spec.job_dir == spec.image_folder == str((tmp_path / "p" / "brains" / "F38").resolve())
+
+
+def test_brains_no_agent_registers_are_split_over_the_agents(tmp_path: Path) -> None:
+    files = _touch(tmp_path, "A_s001.tif", "B_s001.tif", "C_s001.tif")
+    project = add_images(Project(name="p"), files)
+    alone = split_unassigned(project)
+    assert alone.agents["agent-1"].brains == ["A", "B", "C"]
+    two = assign(assign(project, "A", "agent-1"), "B", "agent-1")
+    two = two.model_copy(
+        update={
+            "agents": {
+                **two.agents,
+                "agent-2": two.agents["agent-1"].model_copy(update={"brains": []}),
+            }
+        }
+    )
+    split = split_unassigned(two)
+    assert split.agents["agent-2"].brains == ["C"] and unassigned(split) == []

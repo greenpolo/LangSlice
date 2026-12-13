@@ -37,10 +37,10 @@ COMMANDS = {
     "move": "move images to a brain (made when new): move IMAGE [IMAGE ...] --to BRAIN",
     "order": "put a brain's images in order: order BRAIN IMAGE [IMAGE ...]",
     "rename": "rename a brain: rename OLD NEW",
-    "set": "set project, brain or run settings: set [--atlas A] [--plane P] [--brain NAME "
-    "[--thickness-um N] [--interval-um N] [--pixel-size-um N] [--notes TEXT]] "
-    "[--tasks position,transform,nonlinear] [--registration FILE] [--instruction TEXT ...] "
-    "[--run-notes TEXT]",
+    "set": "set the project's settings, or one brain's with --brain NAME: set [--brain NAME] "
+    "[--atlas A] [--plane P] [--thickness-um N] [--interval-um N] [--pixel-size-um N] "
+    "[--stain TEXT] [--registration FILE] [--notes TEXT] (the last three per brain) "
+    "[--tasks position,transform,nonlinear] [--instructions TEXT]",
     "assign": "give a brain to an agent (made when new): assign BRAIN --agent NAME "
     "[--model M] [--effort E]",
     "prepare": "make or continue each brain's job folder from the project",
@@ -78,17 +78,17 @@ def _parser(command: str) -> argparse.ArgumentParser:
         p.add_argument("old")
         p.add_argument("new")
     elif command == "set":
+        p.add_argument("--brain")
         p.add_argument("--atlas")
         p.add_argument("--plane", choices=["coronal", "sagittal", "horizontal"])
-        p.add_argument("--brain")
         p.add_argument("--thickness-um", type=float)
         p.add_argument("--interval-um", type=float)
         p.add_argument("--pixel-size-um", type=float)
+        p.add_argument("--stain")
+        p.add_argument("--registration")
         p.add_argument("--notes")
         p.add_argument("--tasks")
-        p.add_argument("--registration")
-        p.add_argument("--instruction", action="append")
-        p.add_argument("--run-notes")
+        p.add_argument("--instructions")
     elif command == "assign":
         p.add_argument("brain")
         p.add_argument("--agent", required=True)
@@ -107,32 +107,29 @@ def described(folder: Path, project: Project) -> dict[str, Any]:
     }
 
 
+SHARED = ("atlas", "plane", "thickness_um", "interval_um", "pixel_size_um")
+BRAIN_ONLY = ("stain", "registration", "notes")
+
+
 def _set(project: Project, args: argparse.Namespace) -> Project:
-    """*project* with the settings ``set`` names: ``--atlas`` and ``--plane`` for the
-    project, or for ``--brain`` with that brain's facts; the run's settings."""
-    where = {key: getattr(args, key) for key in ("atlas", "plane") if getattr(args, key)}
-    facts = {
-        key: getattr(args, key)
-        for key in ("thickness_um", "interval_um", "pixel_size_um", "notes")
-        if getattr(args, key) is not None
-    }
+    """*project* with the settings ``set`` names: the project's, or with
+    ``--brain`` that brain's (``--stain``, ``--registration`` and ``--notes``
+    are a brain's only); the steps and the instructions are the project's."""
+    shared = {key: getattr(args, key) for key in SHARED if getattr(args, key) is not None}
+    own = {key: getattr(args, key) for key in BRAIN_ONLY if getattr(args, key) is not None}
     if args.brain:
-        brain = project.brains[args.brain].model_copy(update={**where, **facts})
+        brain = project.brains[args.brain].model_copy(update={**shared, **own})
         project = project.model_copy(update={"brains": {**project.brains, args.brain: brain}})
-    elif facts:
-        raise ValueError("--thickness-um, --interval-um, --pixel-size-um and --notes need --brain")
+    elif own:
+        raise ValueError("--stain, --registration and --notes are a brain's: add --brain NAME")
     else:
-        project = project.model_copy(update=where)
-    run: dict[str, Any] = {}
+        project = project.model_copy(update=shared)
+    asked: dict[str, Any] = {}
     if args.tasks is not None:
-        run["tasks"] = [task.strip() for task in args.tasks.split(",") if task.strip()]
-    if args.registration is not None:
-        run["registration"] = args.registration
-    if args.instruction:
-        run["instructions"] = [*project.run.instructions, *args.instruction]
-    if args.run_notes is not None:
-        run["notes"] = args.run_notes
-    return project.model_copy(update={"run": project.run.model_copy(update=run)})
+        asked["tasks"] = [task.strip() for task in args.tasks.split(",") if task.strip()]
+    if args.instructions is not None:
+        asked["instructions"] = args.instructions
+    return project.model_copy(update=asked)
 
 
 def _assign(project: Project, args: argparse.Namespace) -> Project:
@@ -149,13 +146,17 @@ def _assign(project: Project, args: argparse.Namespace) -> Project:
 def prepare(folder: Path, project: Project, *, atlas_loader: Any = None) -> dict[str, Any]:
     """Make or continue each brain's job folder from *project*; each brain's
     folder and section count, and the brains that failed with why."""
-    from langslice.toolbox.jobs import create
+    from langslice.toolbox.jobs import create, with_registration
 
     made: dict[str, Any] = {}
     failed: dict[str, str] = {}
-    for name in project.brains:
+    for name, brain in project.brains.items():
         spec = projects.brain_spec(folder, project, name)
         try:
+            if brain.registration:
+                spec, _imported = with_registration(
+                    spec, brain.registration, atlas_loader=atlas_loader
+                )
             opened = create(spec, atlas_loader=atlas_loader, door="cli")
         except (OSError, ValueError) as exc:
             failed[name] = str(exc)
@@ -219,8 +220,11 @@ def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None
         return Envelope.failure(RefusalCode.NOT_FOUND, f"The project has no brain {exc}.")
     except (ValueError, ValidationError) as exc:
         return Envelope.failure(RefusalCode.BAD_ARGUMENT, str(exc))
-    projects.write_project(where, changed)
-    return Envelope(result=described(where, changed))
+    try:
+        written = projects.write_project(where, changed)
+    except projects.StaleProject as exc:
+        return Envelope.failure(RefusalCode.STALE_INPUT, str(exc))
+    return Envelope(result=described(where, written))
 
 
 def run(args: argparse.Namespace) -> int:

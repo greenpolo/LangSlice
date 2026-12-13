@@ -40,6 +40,38 @@ as JSON. `langslice job FOLDER schema init` lists the initialization flags.
 `export_maps`) each take `--dry-run` (`export-maps` lists the files it would
 write and writes none), `--background` and `--verbose`.
 
+## Projects: `langslice project`
+
+`langslice project FOLDER COMMAND` edits a project, the one file the LangSlice
+window edits too (`langslice-project.json`, [file formats](../reference/file_formats.md#projects-langslice-projectjson)):
+the window shows each change as the file changes. Every call prints one JSON
+envelope whose `result` is the project as it now stands, what keeps it from a
+run (`problems`) and the brains no agent registers yet (`unassigned`).
+
+```bash
+langslice project "D:/Exp12 cFos" new
+langslice project "D:/Exp12 cFos" add D:/Imaging/slide01 D:/Imaging/slide02
+langslice project "D:/Exp12 cFos" rename F38_BDA F38
+langslice project "D:/Exp12 cFos" set --atlas whs_sd_rat_39um --thickness-um 40
+langslice project "D:/Exp12 cFos" assign F38 --agent agent-1
+langslice project "D:/Exp12 cFos" prepare
+```
+
+| Command | What it does |
+|---|---|
+| `new [--name NAME]` | Make the project in the folder (made when missing) |
+| `show` | Print the project |
+| `add PATH ... [--brain NAME]` | Add images or folders of images; without `--brain` they are grouped into proposed brains by the name before the section number, else by folder |
+| `move IMAGE ... --to BRAIN` | Move images to a brain (made when new); a brain left empty is dropped |
+| `order BRAIN IMAGE ...` | Put a brain's images in order |
+| `rename OLD NEW` | Rename a brain |
+| `set [--brain NAME] ...` | The project's settings, or one brain's: `--atlas`, `--plane`, `--thickness-um`, `--interval-um`, `--pixel-size-um`; a brain's `--stain`, `--registration FILE`, `--notes`; the project's `--tasks` and `--instructions` |
+| `assign BRAIN --agent NAME [--model M] [--effort E]` | Give a brain to an agent (made when new) |
+| `prepare` | Make or continue each brain's job folder (`brains/<brain>/`) from the project |
+
+A write made after someone else changed the file is refused with
+`STALE_INPUT`: run the command again on the project as it now stands.
+
 ## Launch prompts
 
 A registering agent's instructions are never in a command's output it reads

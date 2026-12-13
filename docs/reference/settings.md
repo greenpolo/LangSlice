@@ -374,6 +374,7 @@ chooses the model.
 | Key | Default | Flag | What it does |
 |---|---|---|---|
 | `image_folder` | (required) | the folder argument | The folder of section images. |
+| `images` | every image in `image_folder` | (a project's brain) | Each section's image file by section name, in section order: a project's brain lists its files where they are. |
 | `job_dir` | `<images>/langslice` | `--job-dir PATH` | Where the job folder goes. A read-only image folder falls back to `~/.langslice/jobs/<id>/`. |
 | `out` | `<job folder>/exports/linear_results.json` | `--out` | Where the built-in agent writes its results JSON. |
 | `resume` | on | `--no-resume` | Continue the job in the folder. Off: start over. |
