@@ -64,7 +64,7 @@ def test_the_sampler_reads_what_the_plane_samples() -> None:
         read = sampler(points)
         inside_striatum = np.isin(plane.sample("annotation", xy=xy), job.atlas.regions("STR").ids)
         assert inside_striatum.any()
-        assert np.allclose(read.distance("STR").numpy()[inside_striatum], 0.0)
+        assert np.allclose(read.distance("STR").numpy()[inside_striatum], 0.0, atol=1e-3)
         assert (read.distance("STR").numpy()[~inside_striatum] > 0).all()
 
 

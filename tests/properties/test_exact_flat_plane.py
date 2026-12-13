@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
 from langslice.core.atlas.load import (
@@ -118,8 +118,11 @@ def test_a_flat_planes_pictures_are_the_limit_of_a_tilted_planes(
     """The template, the annotation and the silhouette of a plane at angles
     (0, 0) are those of the plane tilted by a vanishing angle: the labels
     equal, the template within one grey level (the stretch to 8 bits
-    truncates)."""
+    truncates). Halfway between two voxel planes the labels have no limit (a
+    vanishing tilt reads the nearer plane on each side of the turning axis),
+    so no position is drawn there."""
     position = position_at(plane, fraction)
+    assume(abs(position / resolution_mm(plane) % 1.0 - 0.5) > HAIR_VOXELS)
     tilt = sign * VANISHING_ANGLE_DEG
     flat = template_picture(AtlasPlanes.at(ATLAS, plane, position))
     tilted = template_picture(AtlasPlanes.at(ATLAS, plane, position, tilt))

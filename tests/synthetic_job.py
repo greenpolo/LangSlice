@@ -13,7 +13,7 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from tests.deformable_synthetic import SMOOTH_FIELD, SyntheticAtlas, render_section
+from tests.deformable_synthetic import SMOOTH_FIELD, SyntheticAtlas, plane_of, render_section
 
 SECTION_SHRINK = 0.8
 PIXEL_SIZE_UM = 25.0 / SECTION_SHRINK
@@ -21,11 +21,12 @@ POSITIONS = {"s0.png": 0.1, "s1.png": 0.15, "s2.png": 0.2}
 
 
 def write_sections(folder: Path) -> None:
-    """Three grey sections of the synthetic atlas under a smooth known field."""
+    """Three grey sections of the synthetic atlas, each cut at its own plane
+    (``POSITIONS``), under a smooth known field."""
     atlas = SyntheticAtlas()
     folder.mkdir(parents=True)
-    for seed, name in enumerate(POSITIONS):
-        drawn, _ = render_section(atlas, SMOOTH_FIELD(), seed=seed)
+    for seed, (name, position_mm) in enumerate(POSITIONS.items()):
+        drawn, _ = render_section(atlas, SMOOTH_FIELD(), seed=seed, plane=plane_of(position_mm))
         plane = cv2.GaussianBlur(np.asarray(drawn)[..., 0], (0, 0), 1.2)
         size = (
             round(plane.shape[1] * SECTION_SHRINK),
