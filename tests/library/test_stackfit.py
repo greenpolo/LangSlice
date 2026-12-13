@@ -104,11 +104,9 @@ def test_a_fit_from_the_pieces_brings_a_moved_section_back() -> None:
         for _ in range(250):
             optimizer.zero_grad()
             read = sampler(model.points(images.fit_xy))
-            inside = read.inside[:, None]
             atlas = read["template"][:, None]
-            loss = (
-                0.3 * stackfit.losses.outline(inside, images.tissue, images.background)
-                - stackfit.losses.correlation(images.stain, atlas, images.tissue)
+            loss = -stackfit.losses.correlation(
+                images.stain, atlas, images.tissue, blurs=(1, 3, 9)
             ).mean()
             loss.backward()
             optimizer.step()

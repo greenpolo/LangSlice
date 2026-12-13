@@ -45,14 +45,16 @@ Made = TypeVar("Made")
 class PairImages:
     """The images of a batch of (section, candidate) pairs, each ``(m, 1, H, W)``:
     what a loss of :func:`fit_at_planes` reads beside the atlas sample, and
-    the search's *settings* (a loss reads its weights there).
-    :meth:`once` keeps what a loss derives from them alone for the batch's
-    every step."""
+    the search's *settings* (a loss reads its weights there). *masked* says
+    whether *tissue* is a mask the caller gave (:class:`StackImages`) or every
+    observed pixel. :meth:`once` keeps what a loss derives from them alone for
+    the batch's every step."""
 
     stain: torch.Tensor
     tissue: torch.Tensor
     background: torch.Tensor
     valid: torch.Tensor
+    masked: bool = False
     settings: SearchSettings | None = field(default=None, compare=False, repr=False)
     kept: dict[str, Any] = field(default_factory=dict[str, Any], compare=False, repr=False)
 
@@ -113,22 +115,45 @@ class SearchSettings:
 SEARCH = SearchSettings()
 
 
+@dataclass(frozen=True)
+class WholeSection:
+    """The term :func:`default_loss` reads with no mask given: *weight* times
+    one minus the stain's correlation with the template over every observed
+    pixel, the mean over Gaussian-box *blurs* (pixels) so the brain's edge on
+    its ground and its larger parts count beside the fine contrast."""
+
+    weight: float = 1.0
+    blurs: tuple[int, ...] = (1, 3, 9)
+
+
+WHOLE = WholeSection()
+
+
 def default_loss(sample: AtlasSample, images: PairImages) -> torch.Tensor:
-    """``(m,)``: :func:`~losses.outline` plus ``template_weight`` times one
-    minus the high-passed :func:`~losses.correlation` of the stain with the
-    atlas template inside the tissue. Needs a sampler made with
-    ``images=("template",)``."""
-    inside = sample.inside[:, None]
+    """``(m,)``: how badly the atlas template explains the section, plus
+    ``template_weight`` times one minus the high-passed
+    :func:`~losses.correlation` of the stain with the template (the inner
+    contrast). With no mask given (``images.masked`` False) the first term is
+    one minus the stain's :func:`~losses.correlation` with the template over
+    every observed pixel, whose brain-on-ground edge carries the outline, and
+    no tissue is cut; with the caller's tissue it is :func:`~losses.outline`
+    on that tissue, and the inner contrast is read inside it. Needs a sampler
+    made with ``images=("template",)``."""
     template = sample["template"][:, None]
-    reference = images.once(
+    compared = images.tissue * images.valid
+    contrast = images.once(
         "template_contrast",
-        lambda: losses.CorrelationReference(
-            images.stain, images.tissue * images.valid, blurs=(1, 3), high_pass=9
-        ),
+        lambda: losses.CorrelationReference(images.stain, compared, blurs=(1, 3), high_pass=9),
     )
-    outline = losses.outline(inside, images.tissue, images.background)
     weight = (SEARCH if images.settings is None else images.settings).template_weight
-    return outline + weight * (1.0 - reference.correlation(template))
+    inner = weight * (1.0 - contrast.correlation(template))
+    if images.masked:
+        return losses.outline(sample.inside[:, None], images.tissue, images.background) + inner
+    whole = images.once(
+        "template_whole",
+        lambda: losses.CorrelationReference(images.stain, compared, blurs=WHOLE.blurs),
+    )
+    return WHOLE.weight * (1.0 - whole.correlation(template)) + inner
 
 
 @dataclass
@@ -378,9 +403,11 @@ def _fit(
         tissue=images.tissue.to(device),
         background=images.background.to(device),
         valid=images.valid.to(device),
+        masked=images.masked,
     )
     fit_xy = images.fit_xy.to(device)
-    centres = (stack.tissue[:, 0, ..., None] * fit_xy).sum(dim=(1, 2)) / stack.tissue.sum(
+    held_weight = stack.tissue if images.masked else stack.tissue * stack.stain
+    centres = (held_weight[:, 0, ..., None] * fit_xy).sum(dim=(1, 2)) / held_weight.sum(
         dim=(1, 2, 3)
     )[:, None].clamp_min(1e-6)
     out_loss = np.full((n, candidates), np.inf, np.float64)
@@ -428,6 +455,7 @@ def _fit(
                     tissue=stack.tissue[rows],
                     background=stack.background[rows],
                     valid=stack.valid[rows],
+                    masked=stack.masked,
                     settings=settings,
                 ),
                 fit_xy=fit_xy[rows],
