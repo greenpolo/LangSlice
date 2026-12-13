@@ -87,8 +87,7 @@ a stored `"CTX:left"` becomes `"CTX:shown_left"` (and so `shown_right`,
 event; a dry run (`--dry-run`) changes nothing on disk. A `job.json` of
 format 1 or 2 is read as format 3, by the same rules for its settings and
 without a format 1's `image_model` entry. One of format 3 is read as format 4
-without `agent_mode` and with the engines' plugin references renamed to their
-private packages. One of format 4 is read as format 5: without `enabled` and
+with the engines' plugin references renamed to their private packages. One of format 4 is read as format 5: without `enabled` and
 `transform.max_parallel`, and with the tools and engine plugin references
 that no longer exist dropped from `disabled`, `plugins` and `plugin_config`.
 It is at format 5 the next time `job.json` is written.
