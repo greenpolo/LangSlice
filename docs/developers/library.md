@@ -676,6 +676,9 @@ job.write(model.proposals(), angles=model.angles)
   number or one per step (a gap between section numbers is a wider step).
   `DepthSearchSettings` holds the sizes, the weights and the two passes;
   `coarse_um=None` fits every candidate at the images' own pixel size.
+  `positions_mm` is `(D,)` for every section or `(n, D)`, each section its
+  own: candidates around a placement read from the anatomy cost a fraction
+  of the whole axis, since the search fits every candidate it is given.
 - `search_angles(sections, images, sampler, positions_mm=, angles=[(pitch,
   yaw), ...], spacing_mm=)` runs `search_depths` once, at the pair nearest
   the middle of `angles` (`AngleSearch.reference`), then fits every pair,

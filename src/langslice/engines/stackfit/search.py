@@ -1085,7 +1085,11 @@ def search_depths(
     thesis brains of 2026-12-11 (three rats and a P21 mouse, coronal,
     candidates over the whole atlas) it put the median section 0.11 to 0.54
     mm from the curators' depth, where one free size per section put it 0.7
-    to 2 mm off."""
+    to 2 mm off. *positions_mm* may be each section's own, ``(n, D)``: on the
+    four brains of round 4 (2026-12-13, four agents sharing one GPU),
+    candidates around a placement the agent read from the anatomy took a
+    minute or two, where candidates over the whole axis took half an hour or
+    more."""
     found = _search_each(
         sections,
         images,
