@@ -82,43 +82,34 @@ def named_sections(state: Stack, refs: Iterable[object], *, unique: bool = True)
     return found
 
 
-def check_frozen(job: Job, section_ids: Collection[str], *properties: str) -> None:
-    """Raise :class:`Refused` ``BUSY`` when background work is running
-    on any of *section_ids* (:meth:`~langslice.job.job.Job.busy_refusal`), else
-    ``FROZEN`` when a write to *properties* of any of them would change what
-    the job froze: the whole call refuses, nothing written."""
-    found = job.busy_refusal(section_ids) or job.frozen_refusal(section_ids, *properties)
+def check_busy(job: Job, section_ids: Collection[str]) -> None:
+    """Raise :class:`Refused` ``BUSY`` when background work is running on any
+    of *section_ids* (:meth:`~langslice.job.job.Job.busy_refusal`): the whole
+    call refuses, nothing written."""
+    found = job.busy_refusal(section_ids)
     if found is not None:
         raise found
 
 
-def section_refusal(
-    job: Job,
-    section_id: str,
-    *properties: str,
-) -> Refused | None:
-    """Return one section's busy or frozen refusal (:func:`check_frozen`).
+def section_refusal(job: Job, section_id: str) -> Refused | None:
+    """Return one section's busy refusal (:func:`check_busy`).
 
     Parameters
     ----------
     job
-        The job whose background work and frozen properties decide.
+        The job whose background work decides.
     section_id
         The section's filename.
-    *properties
-        The properties the call would write.
 
     Returns
     -------
     Refused or None
-        ``BUSY`` (``work``, ``message``) or ``FROZEN``
-        (``properties``, ``message``); None when the section may be written.
+        ``BUSY`` (``work``, ``message``); None when the section may be written.
     """
-    refusal = job.busy_refusal([section_id]) or job.frozen_refusal([section_id], *properties)
+    refusal = job.busy_refusal([section_id])
     if refusal is None:
         return None
-    named = "work" if "work" in refusal.facts else "properties"
-    return Refused(refusal.code, **{named: refusal.facts[named]}, message=refusal.message)
+    return Refused(refusal.code, work=refusal.facts["work"], message=refusal.message)
 
 
 def refused_row(section_id: str, refusal: Refused) -> Written:

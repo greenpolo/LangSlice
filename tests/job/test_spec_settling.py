@@ -13,11 +13,11 @@ from langslice.job.settings.spec import JobSpec
 def test_a_spec_is_settled_alike_by_init_and_validate() -> None:
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        made = JobSpec(image_folder=".", atlas="allen_mouse_25um", disabled=["zoom"])
+        made = JobSpec(image_folder=".", atlas="allen_mouse_25um", facts=["Stained for NeuN."])
         validated = JobSpec.model_validate(
-            {"image_folder": ".", "atlas": "allen_mouse_25um", "disabled": ["zoom"]}
+            {"image_folder": ".", "atlas": "allen_mouse_25um", "facts": ["Stained for NeuN."]}
         )
     assert made == validated
-    assert made.disabled == ["zoom"]
+    assert made.facts == ["Stained for NeuN."]
     assert made.plugins == []
     assert isinstance(made.tools_on, plugin_api.ToolsOn)

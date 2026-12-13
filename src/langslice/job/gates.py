@@ -165,18 +165,11 @@ def missing_transforms(state: Stack) -> Refused | None:
     )
 
 
-def missing_deformations(
-    state: Stack,
-    on: ToolsOn,
-    exempt: frozenset[str] | set[str] = frozenset(),
-) -> Refused | None:
+def missing_deformations(state: Stack, on: ToolsOn) -> Refused | None:
     """``None`` when every section carries a deformation at its current linear
-    placement, or else the refusal. The sections in *exempt* (their
-    deformation frozen) need none."""
+    placement, or else the refusal."""
     missing: list[dict[str, str]] = []
     for section in state.in_order():
-        if section.id in exempt:
-            continue
         held = section.deformation
         if held is None:
             missing.append({"id": section.id, "reason": "no deformation"})
@@ -220,8 +213,5 @@ def submit_errors(
         if refusal is not None:
             return refusal
     if spec.has("nonlinear") and spec.nonlinear.require_deformation:
-        frozen = {
-            record.id for record in state.slices if "deformation" in spec.frozen_for(record.id)
-        }
-        return missing_deformations(state, spec.tools_on, frozen)
+        return missing_deformations(state, spec.tools_on)
     return None

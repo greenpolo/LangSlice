@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from langslice.core.plugins import SCRIPT_CALLER, ToolSpec
-from langslice.job.settings import frozen as freeze
+from langslice.job.settings.tool_table import PROPERTIES
 
 
 @dataclass(frozen=True)
@@ -58,7 +58,7 @@ class Caller:
             name=SCRIPT_CALLER,
             label=SCRIPT_CALLER,
             kind="write",
-            writes=tuple(freeze.PROPERTIES),
+            writes=PROPERTIES,
             work_dir=False,
             in_tool_call=False,
             merge_calls=False,

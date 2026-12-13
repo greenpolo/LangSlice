@@ -19,7 +19,7 @@ from langslice.core.pictures.landmarks import pair_picture
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.stack.landmarks import Endpoint, Landmarks, Pair
 from langslice.tools.looking.look import Looked, save_pictures
-from langslice.tools.refusal import check_frozen, named_section
+from langslice.tools.refusal import check_busy, named_section
 from langslice.tools.run import Run, pictured
 
 if TYPE_CHECKING:
@@ -51,11 +51,10 @@ def landmark_section(job: Job, section: str) -> Section:
     Raises
     ------
     Refused
-        ``NOT_FOUND``; ``BUSY`` or ``FROZEN`` (its
-        deformation), as :func:`langslice.tools.refusal.check_frozen`.
+        ``NOT_FOUND``; ``BUSY``, as :func:`langslice.tools.refusal.check_busy`.
     """
     record = named_section(job.state, section)
-    check_frozen(job, [record.id], "deformation")
+    check_busy(job, [record.id])
     return record
 
 

@@ -27,7 +27,6 @@ from langslice.core.sections.images import opening_source, opening_words
 from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
-from langslice.job.settings import frozen as freeze
 from langslice.job.settings.spec import JobSpec
 from langslice.job.settings.tools_on import ToolsOn
 from langslice.tools.descriptions.looking import CELL_FIT_WORDS
@@ -79,11 +78,22 @@ NOTED = (
     "regions are marked from it): {sections}."
 )
 
-POSITIONS_GIVEN = "- The positions shown are given; this run does not change them."
-TRANSFORMS_GIVEN = (
-    "- Existing linear transforms are supplied and fixed for this run, orientation included."
+POSITIONS_GIVEN = (
+    "- The positions shown were given with the job, and placing the sections is not part "
+    "of what is asked: keep them, because the person's own work rests on them. If a "
+    "section's anatomy clearly does not match its place, say so in your summary rather "
+    "than move it."
 )
-ORIENTATION_GIVEN = "- The orientation shown is fixed; transforms are not part of this run."
+TRANSFORMS_GIVEN = (
+    "- The sections' linear transforms, orientation included, were given with the job "
+    "and aligning them is not part of what is asked: keep them, because the warps are "
+    "meant to start from them. If one is clearly wrong, say so in your summary."
+)
+ORIENTATION_GIVEN = (
+    "- The orientation shown was given with the job and aligning the sections is not "
+    "part of what is asked: keep it, and say so in your summary if a section is clearly "
+    "turned or mirrored."
+)
 CANVAS = (
     "- Sections are drawn at their physical size from their pixel size (scale "
     "1.0); a reply says so when a section has none."
@@ -238,17 +248,11 @@ def _section_facts(spec: JobSpec, state: Stack) -> list[str]:
     noted = [s.id for s in ordered if s.id in notes]
     if noted:
         facts.append(NOTED.format(sections=", ".join(noted)))
-    frozen = freeze.statement(spec.frozen, [s.id for s in ordered])
-    if frozen:
-        facts.append(frozen)
     return facts
 
 
 def _change_facts(spec: JobSpec) -> list[str]:
-    frozen_everywhere = freeze.everywhere(spec.frozen)
-    facts = [POSITIONS_GIVEN]
-    if spec.has("position") and "position" not in frozen_everywhere:
-        facts = []
+    facts = [] if spec.has("position") else [POSITIONS_GIVEN]
     if spec.has("transform"):
         return facts
     if spec.has("nonlinear"):
@@ -257,11 +261,9 @@ def _change_facts(spec: JobSpec) -> list[str]:
 
 
 def _transform_facts(spec: JobSpec) -> list[str]:
-    frozen_everywhere = freeze.everywhere(spec.frozen)
-    mirrors = "orientation" not in frozen_everywhere
     facts: list[str] = [CANVAS]
     cue = spec.transform.hemisphere_cue.strip()
-    if cue and mirrors:
+    if cue:
         facts.append(HEMISPHERE_CUE.format(cue=cue))
     return facts
 

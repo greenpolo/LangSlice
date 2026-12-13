@@ -53,18 +53,17 @@ installation.
   One MCP server holds every brain its agents opened; each tool takes
   `brain`. What the person asks reaches the agents as instructions in the
   launch prompt.
-- The tasks `position`, `transform` and `nonlinear` are switched on in
-  `JobSpec.tasks`; a task that is off builds no tools and takes its answer from
-  `JobSpec.inputs`. A host or benchmark only configures LangSlice with `inputs`
-  (what is known per section), `frozen` (which of a section's `position`,
-  `angles`, `orientation`, `affine`, `deformation`, `damage` the agent may not change;
-  every write refuses with `FROZEN`) and `disabled` (which tools exist). A task
-  that is off freezes its properties everywhere. Nonlinear needs a linear
-  placement first.
+- The tasks `position`, `transform` and `nonlinear` in `JobSpec.tasks` say
+  what is asked of the agent; a task left out takes its answer from
+  `JobSpec.inputs` (what is known per section). Every run has every tool, and
+  nothing refuses a write for what the person wants kept: restrictions are
+  instructions, sentences of the job statement with their reason (a task
+  left out, `JobSpec.facts`, a project's instructions). Nonlinear needs a
+  linear placement first.
 - A tool is one row of `job/settings/tool_table.py`. Text that names a tool is
   a Python function of the job's `ToolsOn`, so no model-facing sentence names a
-  tool the job disables. There is no text macro language and no `tool:option`
-  switch.
+  plugin tool the job's atlas or plane does not fit. There is no text macro
+  language and no `tool:option` switch.
 - A tool of the user's own (`JobSpec.plugins`, `docs/developers/plugins.md`)
   is written against `langslice.plugin_api`, the API the engines use; it
   reads the job through `ctx.atlas`, `ctx.sections` and `ctx.section(name)`,
@@ -73,7 +72,7 @@ installation.
   only under `plugins/<tool>/`.
 - Every write is one undo step and checkpoints `state.json`. `registration.json`,
   pictures and maps are derived from it and never read back.
-- A refusal is `Refused(code, message, **facts)` with one of the twelve
+- A refusal is `Refused(code, message, **facts)` with one of the eleven
   `RefusalCode`s of `core/refusal.py`; each door converts it once. The message
   says what to do next.
 - Positions are atlas millimetres from the anterior edge of the volume; axis

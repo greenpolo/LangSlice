@@ -180,12 +180,7 @@ class JobHandle:
         opened = self.__dict__.get("_opened")
         if opened is not None and name in verbs_for(opened.spec):
             spec = opened.spec
-            raise AttributeError(
-                f"This job's settings have no {name!r} (tasks "
-                f"{spec.tasks}"
-                + (f", disabled {spec.disabled}" if spec.disabled else "")
-                + "); see .verbs"
-            )
+            raise AttributeError(f"This job (tasks {spec.tasks}) has no {name!r}; see .verbs")
         raise AttributeError(name)
 
     @property
@@ -253,7 +248,7 @@ class JobHandle:
         answer (:class:`~langslice.library.writes.WriteResult`) has one row
         per proposal, in order: ``ok``, or why it was not written
         (``STALE_INPUT`` when its section changed since the proposal was
-        computed, ``FROZEN``, ...); ``help(job.context.writes.write)`` has the
+        computed, ``BUSY``, ...); ``help(job.context.writes.write)`` has the
         rules."""
         return self.context.writes.write(proposals, angles=angles)
 

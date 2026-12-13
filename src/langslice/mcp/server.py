@@ -237,7 +237,7 @@ def mcp_statement(session: Session, *, scripting: str = "") -> str:
     opening = opening_for_mcp(len(session.pages), served_names(session))
     if scripting:
         opening = [*opening, "", scripting]
-    review = review_lines(session.job.layout, session.state, session.spec.switched_off)
+    review = review_lines(session.job.layout, session.state)
     return job_statement(
         facts,
         door="mcp",

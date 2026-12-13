@@ -2,10 +2,11 @@
 
 A host (the commands, MCP, the library) fills a :class:`JobSpec` and hands
 it to :func:`langslice.agent.engine.run`. Every checkbox a user sees maps
-to a field here; nothing else is user-facing. ``tasks`` switches whole
-capabilities on and off — a task that is OFF takes its answer from ``inputs``
-instead of from the agent, and its tools are not built at all. ``disabled``
-takes single tools off on top of what the tasks give.
+to a field here; nothing else is user-facing. ``tasks`` are the steps asked
+of the agent; a step left out takes its answer from ``inputs``, and the job
+statement says so with the reason. Every tool is there in every run: what the
+person wants left alone reaches the agent as an instruction, never as a tool
+taken away or a write refused.
 
 Every setting is defined once, here, as a field of a frozen Pydantic model:
 its type, its default, its validation, a one-line description (the help of its
@@ -39,7 +40,6 @@ from langslice.core.atlas.regions import UNSIDED_PLANE, split_side
 from langslice.core.sections.cells import cell_channels
 from langslice.core.space import Plane, as_plane
 from langslice.core.workspace import ImageSettings
-from langslice.job.settings import frozen as freeze
 from langslice.job.settings import tool_table
 from langslice.job.settings.tools_on import ToolsOn
 from langslice.job.settings.walk import Cli, Holds
@@ -416,11 +416,6 @@ class Inputs(Strict):
 
 INPUT_KEYS: tuple[str, ...] = tuple(Inputs.model_fields)
 
-_TOOL_LISTS = (
-    "Tools the agent does not get, on top of what the tasks give "
-    "(repeatable), for example zoom. Valid names: " + ", ".join(tool_table.valid_names())
-)
-
 
 class JobSpec(Strict):
     """One whole ``langslice linear`` run, host-agnostic."""
@@ -475,11 +470,6 @@ class JobSpec(Strict):
         Field(description="Size of the pictures the agent is shown; auto lets it choose per call"),
         Cli(),
     ] = "auto"
-    disabled: Annotated[
-        list[str],
-        Field(description=_TOOL_LISTS),
-        Cli(kind="repeat_csv", metavar="NAME[,NAME...]"),
-    ] = Field(default_factory=list)
     facts: Annotated[
         list[str],
         Field(description="A fact about this stack, passed to the agent verbatim (repeatable)"),
@@ -489,16 +479,6 @@ class JobSpec(Strict):
         dict[str, Any],
         Field(description="What the host already knows per section (the keys of Inputs)"),
         Holds(Inputs),
-    ] = Field(default_factory=dict)
-    frozen: Annotated[
-        dict[str, list[str]],
-        Field(
-            description="What the agent may not change: JSON file or inline mapping of a "
-            'filename (or "*" for every section) to a list of properties, any of '
-            "position, angles, orientation, affine, deformation, damage; a frozen "
-            "property keeps the value the supplied inputs give it"
-        ),
-        Cli(kind="json", metavar="JSON", deferred=True),
     ] = Field(default_factory=dict)
     out: Annotated[
         str | None,
@@ -595,11 +575,6 @@ class JobSpec(Strict):
         cell_channels(held.get("cells"))
         return held
 
-    @field_validator("disabled", mode="after")
-    @classmethod
-    def _tool_names(cls, value: list[str]) -> list[str]:
-        return list(dict.fromkeys(name.strip() for name in value))
-
     @field_validator("plugins", mode="after")
     @classmethod
     def _plugin_refs(cls, value: list[str]) -> list[str]:
@@ -614,11 +589,6 @@ class JobSpec(Strict):
             raise ValueError("plugin_config must map a plugin reference to an options object")
         return value
 
-    @field_validator("frozen", mode="before")
-    @classmethod
-    def _frozen_clean(cls, value: Any) -> dict[str, list[str]]:
-        return freeze.clean(value)
-
     @model_validator(mode="after")
     def _settled(self) -> JobSpec:
         supplied_damaged_regions(self.inputs.get("damaged_regions"), self.plane)
@@ -628,20 +598,6 @@ class JobSpec(Strict):
             raise ValueError(f"plugin_config names {stray}, which are no plugin of this job")
         if plugins:
             tool_table.tools_for(self)
-        supplied = self.inputs.get("positions") or {}
-        unsupplied = sorted(
-            name
-            for name, held in self.frozen.items()
-            if name != freeze.EVERY and "position" in held and name not in supplied
-        )
-        if unsupplied:
-            raise ValueError(
-                f"frozen: the position of {unsupplied} is frozen, and a position has no "
-                "default: supply it in inputs.positions"
-            )
-        reason = tool_table.refusal(self)
-        if reason is not None:
-            raise ValueError(reason)
         return self
 
     @model_serializer(mode="wrap")
@@ -649,60 +605,32 @@ class JobSpec(Strict):
         data = cast("dict[str, Any]", handler(self))
         if data.get("job_dir") is None:
             data.pop("job_dir", None)
-        for key in ("force_view", "disabled", "frozen", "plugins", "plugin_config"):
+        for key in ("force_view", "plugins", "plugin_config"):
             if not data.get(key):
                 data.pop(key, None)
         return data
 
     def has(self, task: str) -> bool:
-        """Whether *task* is on for this run: in ``tasks``, and not every one
-        of its properties frozen on every section (``frozen["*"]``): a task
-        with nothing left to write is off."""
-        return task in self.tasks and not (
-            set(freeze.TASK_PROPERTIES[task]) <= freeze.everywhere(self.frozen)
-        )
+        """Whether *task* is asked of this run (in ``tasks``). A task left out is
+        said in the job statement, with what the host supplied for it; nothing
+        takes a tool away or refuses a write for it."""
+        return task in self.tasks
 
     @property
     def active_tasks(self) -> list[str]:
-        """The tasks that are on (:meth:`has`), in :data:`ALL_TASKS` order."""
+        """The tasks asked (:meth:`has`), in :data:`ALL_TASKS` order."""
         return [task for task in ALL_TASKS if self.has(task)]
 
     @property
-    def frozen_everywhere(self) -> frozenset[str]:
-        """The properties no section may change: ``frozen["*"]`` and the
-        properties of every task that is off (the host supplied them). The
-        cutting angles stay free in a run whose Linear task may set them
-        (``transform.angles``)."""
-        return freeze.everywhere(self.frozen) | freeze.derived(
-            self.active_tasks, angles_free=bool(self.has("transform") and self.transform.angles)
-        )
-
-    def frozen_for(self, section_id: str) -> frozenset[str]:
-        """The properties frozen on one section: its own, ``frozen["*"]``
-        and what the tasks that are off supply."""
-        return freeze.for_section(self.frozen, section_id) | self.frozen_everywhere
-
-    def off(self, name: str) -> bool:
-        """Whether the tool *name* is off: disabled, or taken off by what is
-        frozen."""
-        return tool_table.is_off(self.switched_off, name)
-
-    @property
     def tools_on(self) -> ToolsOn:
-        """The tools that are off for this run, to word texts by: those
-        switched off (:attr:`switched_off`) and those not in the run at all
-        (a task that is off; :attr:`~langslice.job.settings.tool_table.ToolDef.when`)."""
-        absent = (name for name, tool in tool_table.tools_for(self).items() if not tool.when(self))
-        return ToolsOn(frozenset(self.switched_off).union(absent))
+        """The tools this run has, to word texts by: every tool, but a tool of
+        the job's plugins that its atlas or plane does not fit
+        (:func:`langslice.job.plugins.not_offered`)."""
+        if not self.plugins:
+            return ToolsOn()
+        from langslice.job import plugins
 
-    @property
-    def switched_off(self) -> list[str]:
-        """Every name that is off for this run: ``disabled`` and, after it,
-        the tools that can change nothing because everything
-        they write is frozen on every section
-        (:func:`langslice.job.settings.tool_table.off_names`). What every door
-        and every text renders by."""
-        return tool_table.off_names(self)
+        return ToolsOn(frozenset(plugins.not_offered(self)))
 
     def image_settings(self) -> ImageSettings:
         """Return the settings of this job the core reads.

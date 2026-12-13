@@ -302,7 +302,7 @@ class _StackLanding:
             elif sid in outcome.written:
                 problem, wrote = f"transform only, deformation {code}", "transform only"
             else:
-                problem, wrote = code or RefusalCode.FROZEN, "not written"
+                problem, wrote = code or "nothing proposed", "not written"
             rows.append(_Row(rec, outcome.summaries.get(sid, {}), wrote, problem))
         return rows
 
@@ -456,8 +456,8 @@ def stack_proposals(
             made.append(landing.proposal(ctx, record, from_current=True))
         else:
             refusal = Refused(
-                RefusalCode.FROZEN,
-                f"{record.id}'s deformation is frozen in this job: emlddmm proposes none for it",
+                RefusalCode.BAD_ARGUMENT,
+                f"emlddmm proposes nothing for {record.id}: ask for its transform or a warp",
             )
             failed.append((record.id, refusal))
     return made, failed

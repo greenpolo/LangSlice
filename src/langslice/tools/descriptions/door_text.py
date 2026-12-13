@@ -17,7 +17,6 @@ from langslice.core.stack.stack import Stack
 from langslice.core.stack.status import status_text
 from langslice.job.folder.layout import JobLayout, read_job_file
 from langslice.job.review import read_comments, revised
-from langslice.job.settings.tool_table import is_off
 
 OPENING_PAGES = (
     "Opening pictures: read every page with show_stack(page=1) through "
@@ -383,7 +382,7 @@ def opening_for_mcp(pages: int, served: Collection[str]) -> list[str]:
     return [first.rstrip(), MCP_SERVED.format(served=listed)]
 
 
-def review_lines(layout: JobLayout, state: Stack, switched_off: Collection[str]) -> list[str]:
+def review_lines(layout: JobLayout, state: Stack) -> list[str]:
     """Return the statement's line on the review comments still open.
 
     Parameters
@@ -392,17 +391,12 @@ def review_lines(layout: JobLayout, state: Stack, switched_off: Collection[str])
         The job folder (its ``review.json``).
     state
         The stack as it stands.
-    switched_off
-        The names the job switches off.
 
     Returns
     -------
     list of str
-        A blank line and :data:`REVIEW_OPEN`; none when no comment is open
-        or the job switches ``review_comments`` off.
+        A blank line and :data:`REVIEW_OPEN`; none when no comment is open.
     """
-    if is_off(switched_off, "review_comments"):
-        return []
     still_open = [c for c in read_comments(layout) if not revised(c, state)]
     if not still_open:
         return []

@@ -27,8 +27,4 @@ def _show(ctx: ToolContext, sections: list[str]) -> ToolResult:
 
 def tools() -> list[ToolSpec]:
     """The plugin's one tool."""
-    return [
-        ToolSpec(
-            "show_overlays", show_overlays, _show, kind="read", group="Linear", task="transform"
-        )
-    ]
+    return [ToolSpec("show_overlays", show_overlays, _show, kind="read", group="Linear")]

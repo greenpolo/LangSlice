@@ -20,7 +20,6 @@ from langslice.engines._spomialign.settings import (
     FITS,
     MATCHER,
     MIN_MATCHES,
-    WRITES,
     Options,
     mode_of,
 )
@@ -100,11 +99,6 @@ def _full_map(frame: FitFrame, pair: Pair, matrix: np.ndarray, residual: np.ndar
 
 def _refusal(view_of: Section, frame: FitFrame, mode: str) -> Refused | None:
     """Why the engine *mode* cannot start on this section, before the engine runs."""
-    frozen = [prop for prop in WRITES[mode] if prop in view_of.frozen]
-    if frozen:
-        return Refused(
-            RefusalCode.FROZEN, f"the section's {' and '.join(frozen)} may not be changed"
-        )
     if frame.placed_atlas_to_section is None:
         return Refused(
             RefusalCode.PRECONDITION,

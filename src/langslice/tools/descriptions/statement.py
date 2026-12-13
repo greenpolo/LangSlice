@@ -42,9 +42,7 @@ from langslice.core.workspace import Workspace
 from langslice.job.gates import (
     STRICT_INTERVAL_TOLERANCE,
 )
-from langslice.job.settings import frozen as freeze
 from langslice.job.settings.spec import JobSpec
-from langslice.job.settings.tool_table import positions_on
 from langslice.job.settings.tools_on import ToolsOn
 from langslice.tools.descriptions.description import AGENT_DOOR
 from langslice.tools.descriptions.door_text import (
@@ -112,17 +110,10 @@ GOAL = (
     "exactly that, looking at the atlas borders drawn over each section."
 )
 
-JOB_ANGLES = (
-    "give the sections their cutting angles (one plane for the stack, or one per "
-    "block where the brain was cut in parts)"
-)
-JOB_POSITIONS = "place each section along the slicing axis"
 JOB_POSITIONS_AND_ANGLES = (
     "place each section along the slicing axis and give the sections their cutting "
     "angles (one plane for the stack, or one per block where the brain was cut in parts)"
 )
-JOB_TRANSFORM = "align each section in plane"
-JOB_ORIENTATION = "turn or mirror each section that is {turned}"
 JOB_TRANSFORM_AND_ORIENTATION = (
     "align each section in plane, turning or mirroring any section that is {turned}"
 )
@@ -507,18 +498,20 @@ def _facts_and_constraints(facts: StatementFacts) -> tuple[list[str], list[str]]
 
 
 def _writes_positions(spec: JobSpec) -> bool:
-    """Return whether the positions are the agent's to write."""
-    frozen_everywhere = freeze.everywhere(spec.frozen)
-    return spec.has("position") and "position" not in frozen_everywhere
+    """Return whether placing the sections is asked."""
+    return spec.has("position")
+
+
+def positions_on(spec: JobSpec) -> bool:
+    """Whether positions or cutting angles are asked: the Positioning task, or the
+    stack's cutting angles left to the agent (``transform.angles``)."""
+    return bool(spec.has("position") or (spec.has("transform") and spec.transform.angles))
 
 
 def _job(spec: JobSpec) -> list[str]:
     jobs: list[str] = []
     if _writes_positions(spec):
-        angles_frozen = "angles" in freeze.everywhere(spec.frozen)
-        jobs.append(JOB_POSITIONS if angles_frozen else JOB_POSITIONS_AND_ANGLES)
-    elif spec.has("position"):
-        jobs.append(JOB_ANGLES)
+        jobs.append(JOB_POSITIONS_AND_ANGLES)
     if spec.has("transform"):
         jobs.append(_transform_job(spec))
     if spec.has("nonlinear"):
@@ -529,12 +522,7 @@ def _job(spec: JobSpec) -> list[str]:
     return jobs
 
 
-def _transform_job(spec: JobSpec) -> str:
-    frozen_everywhere = freeze.everywhere(spec.frozen)
-    if "orientation" in frozen_everywhere:
-        return JOB_TRANSFORM
-    if "affine" in frozen_everywhere:
-        return JOB_ORIENTATION.format(turned=MIRRORED_OR_TURNED)
+def _transform_job(_spec: JobSpec) -> str:
     return JOB_TRANSFORM_AND_ORIENTATION.format(turned=MIRRORED_OR_TURNED)
 
 
@@ -549,8 +537,7 @@ def _position_constraints(spec: JobSpec, state: Stack) -> list[str]:
 
 
 def _transform_constraints(spec: JobSpec) -> list[str]:
-    frozen_everywhere = freeze.everywhere(spec.frozen)
-    if not spec.has("transform") or "affine" in frozen_everywhere:
+    if not spec.has("transform"):
         return []
     return [SUBMIT_TRANSFORMS]
 
@@ -568,7 +555,7 @@ def _method(spec: JobSpec, names: Collection[str]) -> list[str]:
         method.append(WRONG_PLANE + (BEFORE_FITTING if fits else ""))
     if _writes_positions(spec):
         method += [READ_BY_EYE, EVEN_SERIES]
-    if spec.has("position") and "angles" not in freeze.everywhere(spec.frozen):
+    if spec.has("position"):
         method.append(ANGLES_BY_EYE)
     if spec.has("transform"):
         method.append(TURNED)

@@ -16,7 +16,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
 
 ```text
 <images>/langslice/
-  job.json              settings (the job spec, with its `disabled` tools, its `frozen` properties and its tool `plugins` when it has any), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`, the agent CLI's `viewer`, the provenance of the plugins it ran with (`plugins`), and for a job prepared in ABBA its `host` block ([ABBA](../abba.md))
+  job.json              settings (the job spec, with its tool `plugins` when it has any), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`, the agent CLI's `viewer`, the provenance of the plugins it ran with (`plugins`), and for a job prepared in ABBA its `host` block ([ABBA](../abba.md))
   job.lock              the write lock, held while a writer saves
   state.json            the checkpoint: the truth
   registration.json     its public rendering
@@ -90,7 +90,11 @@ without a format 1's `image_model` entry. One of format 3 is read as format 4
 with the engines' plugin references renamed to their private packages. One of format 4 is read as format 5: without `enabled` and
 `transform.max_parallel`, and with the tools and engine plugin references
 that no longer exist dropped from `disabled`, `plugins` and `plugin_config`.
-It is at format 5 the next time `job.json` is written.
+One of format 5 is read as format 6: without `disabled`, as every run has every
+tool, and with each entry of `frozen` read as a fact of the job ("Keep the
+cutting angles of every section as the job gave them: the person checked
+them."), as nothing in a run is frozen. It is at format 6 the next time
+`job.json` is written.
 
 A job folder of an older format was made by a pre-release LangSlice and
 cannot be opened: start a new job in another folder. A key `state.json` does

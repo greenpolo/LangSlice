@@ -92,8 +92,6 @@ untouched.
 | `orientation` | Per filename: a `rotation_deg` quarter turn and `flip` boolean; rotation then left-right flip |
 | `pixel_size_um` | Source pixel size in µm: one number for every file, or `{filename: um}` (a file it does not name uses its metadata); otherwise file metadata, else uncalibrated (image width mapped onto the atlas plane's width) |
 | `inputs` | Other `JobSpec.inputs`, including `order`, `damaged`, `damaged_regions`, `channel_names` |
-| `frozen` | What the agent may not change, per section: `{filename: ["orientation", "affine"], "*": ["angles"]}`; properties `position`, `angles`, `orientation`, `affine`, `deformation`, `damage`; see [freezing](../reference/settings.md#frozen) |
-| `disabled` | Tool names the job does without, for example `["zoom", "review_comments"]`; see [switching tools off](../reference/tools.md#switching-tools-off) |
 | `plugins`, `plugin_config` | [Tool plugins](plugins.md) to add to the job's toolbox (LangSlice's own engines are no plugins: a script calls them as `langslice.engines.*`): `module:factory` references, factory functions defined at module level, or `ToolSpec` objects; options for a factory by reference. Loading runs their code. The references are saved with the job, so reopening it loads the same plugins |
 
 The defaults are those of every door. `tasks` None turns every task on
@@ -150,11 +148,8 @@ for: ask `job.section(name)` again after a write. For a script:
   one step;
 - each read first picks up what another writer saved (a running agent, a CLI
   call), so a frame and a proposal's digest are taken from the job as it stands;
-- a write to a property the job freezes, or that a task that is off
-  supplies, is that proposal's row `FROZEN`; a placement write drops the
-  deformations it made stale in the same undo step; the job's `disabled` list
-  does not gate a script's writes (it switches tools off to save the agent's
-  context, [switching tools off](../reference/tools.md#switching-tools-off));
+- a section that background work holds is that proposal's row `BUSY`; a
+  placement write drops the deformations it made stale in the same undo step;
 - `work_dir()` and `start_work()` are refused (`TOOL_OFF`): a script
   keeps its files in `scripts/` and `scratch/` and is its own computation.
 
@@ -570,7 +565,7 @@ warp_freedom=10000, iterations=100, fit="warp", out_of_plane=False,
 plane="held", ...)` fits one 3-D warp to the
 placed sections together (at least two with transforms, `slot_um` apart along
 the slicing axis) and proposes each section's cut of it as its deformation; a
-section left out of the stack, or whose answer is frozen, is in `failed`.
+section left out of the stack is in `failed`.
 `fit="transform"` fits each section's rigid motion alone and proposes it as
 the section's transform (folded into the deformation of a section that holds
 one); `fit="both"` fits the motions and the warp together and proposes the
@@ -587,8 +582,8 @@ warp, and proposes each section's position held at the stack's one plane.
 `langslice.engines.deepslice(sections, order=(), bad_sections=None)` runs
 DeepSlice once over the sections (Allen mouse coronal jobs) and proposes, at
 DeepSlice's plane (`at_position_mm`, the stack's voted `at_angles`), each
-section's in-plane transform read there, or its position alone where the
-affine is frozen; keep a plane by writing `section.placed_at(position_mm)`.
+section's in-plane transform read there; keep a plane by writing
+`section.placed_at(position_mm)`.
 None of these writes or keeps a file in the job.
 The engines' own code is in the private packages `langslice.engines._stalign`,
 `_spomialign`, `_emlddmm` and `_deepslice`.

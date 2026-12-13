@@ -55,8 +55,6 @@ class RefusalCode(TextEnum):
     ``NOT_FOUND``
         A named thing does not exist: a section, picture, region, image, mask,
         registration, layer, path, job or run.
-    ``FROZEN``
-        The job froze the property the call would change.
     ``BUSY``
         Something else holds what the call needs: a busy section, a job lock
         that timed out, background work still running.
@@ -85,7 +83,6 @@ class RefusalCode(TextEnum):
 
     BAD_ARGUMENT = "BAD_ARGUMENT"
     NOT_FOUND = "NOT_FOUND"
-    FROZEN = "FROZEN"
     BUSY = "BUSY"
     STALE_INPUT = "STALE_INPUT"
     PRECONDITION = "PRECONDITION"

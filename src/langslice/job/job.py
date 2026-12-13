@@ -3,7 +3,7 @@
 A :class:`Job` owns the :class:`~langslice.core.stack.stack.Stack` and the
 :class:`~langslice.job.settings.spec.JobSpec`, its job folder
 (:class:`langslice.job.folder.layout.JobLayout`: ``<images>/langslice/``), the
-sections' frozen properties and the host's damage notes, undo/redo (persisted
+host's damage notes, undo/redo (persisted
 in the job folder), the checkpoint and its observers (:meth:`Checkpoints.observe`), the
 submit gates, the stale-deformation rule, the deformation record store, the
 store of the pictures the model was shown
@@ -27,7 +27,7 @@ they name), ``histories`` (the sections' history files),
 ``background`` (:class:`~langslice.job.background.BackgroundWork`), ``views``
 and ``deformations``. The Job itself holds the state, the spec, the lock and the
 write protocol (``writing``, ``reading``, ``sync``, ``snapshot``, ``commit``,
-``amend``, ``acting``), opening and the rules (the frozen and busy refusals, the
+``amend``, ``acting``), opening and the rules (the busy refusal, the
 stale-deformation rule) and the results; ``host_inputs.py`` applies a host's
 inputs to a new stack.
 """
@@ -68,7 +68,6 @@ from langslice.job.host_inputs import (
     inputs_changed,
 )
 from langslice.job.pictures import DiscardedViews, ViewStore
-from langslice.job.settings import frozen as freeze
 from langslice.job.settings.spec import JobSpec
 from langslice.job.state_file import (
     Checkpoint,
@@ -635,31 +634,6 @@ class Job:
             if self.undo.amend(before, self.actor):
                 self.undo.save()
             self.checkpoints.write()
-
-    def frozen_refusal(
-        self,
-        section_ids: Collection[str],
-        *properties: str,
-    ) -> Refused | None:
-        """``FROZEN`` (``ids``, ``properties``, ``message``) when a write
-        to any of *properties* of any of *section_ids* would change what the
-        job froze there (the sections and the properties it names are the
-        frozen ones), else None."""
-        hit: dict[str, list[str]] = {}
-        for section_id in section_ids:
-            held = [name for name in properties if name in self.spec.frozen_for(section_id)]
-            if held:
-                hit[section_id] = held
-        if not hit:
-            return None
-        named = [name for name in freeze.PROPERTIES if any(name in held for held in hit.values())]
-        message = freeze.message(named, list(hit), len(self.state.slices))
-        return Refused(
-            RefusalCode.FROZEN,
-            ids=list(hit),
-            properties=named,
-            message=message,
-        )
 
     def busy_refusal(self, section_ids: Collection[str]) -> Refused | None:
         """:class:`Refused` ``BUSY`` (``ids``, ``work``, ``message``) when background
