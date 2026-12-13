@@ -1,0 +1,159 @@
+{
+ "source": "Allen Reference Atlas - Mouse Brain (coronal), atlas.brain-map.org: six of the 132 annotated Nissl plates of one P56 C57BL/6J male mouse brain, shrunk to 800 pixels wide",
+ "citation": "Dong HW (2008) The Allen Reference Atlas: A Digital Color Brain Atlas of the C57BL/6J Male Mouse. Hoboken, NJ: Wiley. Allen Institute for Brain Science, Allen Reference Atlas - Mouse Brain (coronal), atlas.brain-map.org",
+ "terms": "Allen Institute Terms of Use (alleninstitute.org/terms-of-use): noncommercial use, with citation",
+ "atlas": "allen_mouse_25um",
+ "answer": "anchoring_um is Allen's own alignment of the plate to CCFv3 (image_to_reference), as the atlas point of the image's top-left corner (o) and the vectors along its width (u) and height (v), micrometres in the atlas's axis order: the atlas point of pixel (x, y) is o + u * x / width + v * y / height",
+ "plates": [
+  {
+   "name": "s077.jpg",
+   "allen_image_id": 100960444,
+   "size": [
+    800,
+    738
+   ],
+   "pixel_size_um": 6.8055,
+   "position_mm": 1.942897,
+   "angles_deg": {
+    "pitch": -0.270949,
+    "yaw": -0.28229
+   },
+   "anchoring_um": [
+    1947.1173091545998,
+    1806.7480382030021,
+    2737.6786901689993,
+    -28.948805540846344,
+    -305.26796420119496,
+    5582.628678389058,
+    22.509290654668845,
+    5067.223186145366,
+    295.0725914639847
+   ]
+  },
+  {
+   "name": "s149.jpg",
+   "allen_image_id": 100960372,
+   "size": [
+    800,
+    693
+   ],
+   "pixel_size_um": 10.82598,
+   "position_mm": 3.712697,
+   "angles_deg": {
+    "pitch": -0.270949,
+    "yaw": -0.28229
+   },
+   "anchoring_um": [
+    3719.193071344802,
+    474.0892714169982,
+    996.6188696450008,
+    -45.62593871430438,
+    -390.5345760706702,
+    8885.684979022362,
+    34.04622932885718,
+    7571.187164471201,
+    356.85596609331117
+   ]
+  },
+  {
+   "name": "s226.jpg",
+   "allen_image_id": 100960297,
+   "size": [
+    800,
+    588
+   ],
+   "pixel_size_um": 13.79945,
+   "position_mm": 5.605399,
+   "angles_deg": {
+    "pitch": -0.270949,
+    "yaw": -0.28229
+   },
+   "anchoring_um": [
+    5616.429895790168,
+    167.85236396330095,
+    -217.60185671299922,
+    -58.318197080370105,
+    -533.6189793250419,
+    11324.449851561567,
+    36.6443601525129,
+    8178.336255396237,
+    412.2861503031035
+   ]
+  },
+  {
+   "name": "s301.jpg",
+   "allen_image_id": 100960084,
+   "size": [
+    800,
+    569
+   ],
+   "pixel_size_um": 14.44859,
+   "position_mm": 7.448941,
+   "angles_deg": {
+    "pitch": -0.270949,
+    "yaw": -0.28229
+   },
+   "anchoring_um": [
+    7460.48071477648,
+    -9.0507269668002,
+    -490.7642487639994,
+    -60.77128095283826,
+    -494.0718813120088,
+    11860.302266243467,
+    37.414876436573294,
+    8298.738719540319,
+    371.46382276115264
+   ]
+  },
+  {
+   "name": "s377.jpg",
+   "allen_image_id": 100966108,
+   "size": [
+    800,
+    568
+   ],
+   "pixel_size_um": 14.23921,
+   "position_mm": 9.317063,
+   "angles_deg": {
+    "pitch": -0.270949,
+    "yaw": -0.28229
+   },
+   "anchoring_um": [
+    9329.63152860554,
+    -100.56441984140064,
+    -787.3958804119995,
+    -60.69476026511832,
+    -666.859142778235,
+    11678.92370699548,
+    36.13448850745718,
+    8157.107646070214,
+    495.3969975141612
+   ]
+  },
+  {
+   "name": "s449.jpg",
+   "allen_image_id": 100960172,
+   "size": [
+    800,
+    657
+   ],
+   "pixel_size_um": 12.0405,
+   "position_mm": 11.086863,
+   "angles_deg": {
+    "pitch": -0.270949,
+    "yaw": -0.28229
+   },
+   "anchoring_um": [
+    11094.630539491805,
+    417.71157457200025,
+    684.4810357200023,
+    -50.89080505203358,
+    -466.9667888168041,
+    9880.913742043982,
+    35.73000103845072,
+    7975.524719443977,
+    403.20455313497564
+   ]
+  }
+ ]
+}

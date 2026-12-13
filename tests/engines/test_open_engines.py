@@ -4,6 +4,8 @@ B-spline, FireANTs' own settings."""
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import numpy as np
 import pytest
 
@@ -116,8 +118,14 @@ def test_elastix_takes_a_start_its_parameter_map_and_a_rigid_transform() -> None
         assert not np.allclose(plain.matrix, started.matrix)
 
 
-def test_elastix_and_fireants_recover_the_known_field_and_fireants_takes_its_own_settings() -> None:
+def test_elastix_and_fireants_recover_the_known_field_and_fireants_takes_its_own_settings(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     first_bump, second_bump = (96, 104), (112, 184)
+    working = tmp_path / "working"
+    working.mkdir()
+    monkeypatch.chdir(working)
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
@@ -126,6 +134,7 @@ def test_elastix_and_fireants_recover_the_known_field_and_fireants_takes_its_own
             section, detail="coarse", parameters={"MaximumNumberOfIterations": 20}
         )
         assert len(warped) == 1 and not warped.failed, warped.failed
+        assert list(working.iterdir()) == []
         moved = warped[0].map - native
         assert moved[first_bump] == pytest.approx([1.8, 0.6], abs=0.5)
         assert moved[second_bump] == pytest.approx([-1.0, -1.4], abs=0.5)
