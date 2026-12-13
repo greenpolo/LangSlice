@@ -112,9 +112,12 @@ def test_a_transform_written_twice_is_written_once(
     is no flip."""
     section = SECTIONS[1]
     with synthetic_job(positions=POSITIONS, tasks=["transform"]) as job:
+        untouched = registered(job)
         turned(job, section, first)
         once = registered(job)
-        turned(job, section, second)
+        assert once != untouched
+        moved = turned(job, section, second)
+        assert outcome(moved) == OK, moved
         again = turned(job, section, first)
         assert outcome(again) == OK, again
         assert registered(job) == once
