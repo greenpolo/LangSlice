@@ -7,6 +7,7 @@ import numpy as np
 import pytest
 
 from langslice.core.refusal import Refused
+from tests.deformable_synthetic import STR, TH, VL, VS
 from tests.synthetic_job import POSITIONS, synthetic_job
 
 
@@ -23,6 +24,13 @@ def test_the_atlas_gives_its_tree_acronyms_and_coarser_volumes() -> None:
         coarse = atlas.volume("template", um=100.0)
         assert all(c <= w for c, w in zip(coarse.shape, whole.shape, strict=True))
         assert coarse.shape[1] == whole.shape[1] // 2
+        assert abs(float(coarse.mean()) - float(whole.mean())) < 0.05 * float(whole.mean())
         assert atlas.brainglobe is not None
+        assert tree.name[STR] == "Striatum" and tree.acronym[STR] == "STR"
+        assert tree.parent[VL] == VS and tree.ancestors(VL) == (VS, 1)
+        assert set(tree.descendants(VS)) >= {VL}
+        assert list(atlas.find("Striatum").ids) == [STR]
+        assert list(atlas.find("lateral ventricle").ids) == [VL]
+        assert atlas.acronyms(np.array([[0, STR], [TH, 999]])).tolist() == [["", "STR"], ["TH", ""]]
         with pytest.raises(Refused):
             atlas.volume("annotation", um=100.0)

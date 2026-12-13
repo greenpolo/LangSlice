@@ -40,6 +40,7 @@ SCRIPT_CLASSES = (
     Pictures,
     Picture,
 )
+MIN_DOC_WORDS = 3
 NOUN_NAMES = ("sections", "section", "atlas", "pictures", "write")
 TOOL_NAMES = (*tools_for(), *verbs_for())
 
@@ -50,7 +51,7 @@ def undocumented_members(owner: type) -> list[str]:
         for name, member in inspect.getmembers(owner)
         if not name.startswith("_")
         and (callable(member) or isinstance(member, property))
-        and not (inspect.getdoc(member) or "").strip()
+        and len((inspect.getdoc(member) or "").split()) < MIN_DOC_WORDS
     ]
 
 
@@ -60,7 +61,7 @@ def test_every_public_name_a_script_reaches_has_a_docstring() -> None:
         f"langslice.{name}"
         for name in langslice.__all__
         if callable(getattr(langslice, name))
-        and not (inspect.getdoc(getattr(langslice, name)) or "").strip()
+        and len((inspect.getdoc(getattr(langslice, name)) or "").split()) < MIN_DOC_WORDS
     ]
     missing += [
         f"plugin_api.{name}"
@@ -69,9 +70,12 @@ def test_every_public_name_a_script_reaches_has_a_docstring() -> None:
             inspect.isclass(getattr(plugin_api, name))
             or inspect.isfunction(getattr(plugin_api, name))
         )
-        and not (inspect.getdoc(getattr(plugin_api, name)) or "").strip()
+        and len((inspect.getdoc(getattr(plugin_api, name)) or "").split()) < MIN_DOC_WORDS
     ]
     assert not missing, "Give each a docstring that says what it does:\n" + "\n".join(missing)
+    assert undocumented_members(
+        type("Bare", (), {"tool": lambda self: None, "quiet": property(lambda self: 1)})
+    )
 
 
 def test_the_package_help_names_every_way_in() -> None:
@@ -135,9 +139,12 @@ def test_help_of_a_job_indexes_the_atlas_a_section_and_the_pictures(images: Path
     for owner, names in members.items():
         for name in names:
             assert f"- .{name}" in listed, f"the index leaves out {name}"
-            assert first_sentence(getattr(owner, name)) in listed
+            opening = " ".join((inspect.getdoc(getattr(owner, name)) or "").split()[:5])
+            assert opening in " ".join(listed.split()), f"the index's line for {name} drifted"
     assert "- facts: id, index, file_size" in listed and "self" not in listed
     assert "- .volume(kind='template', *, um=None)" in listed
+    assert "- .name: The BrainGlobe atlas name, such as ``allen_mouse_25um``." in listed
+    assert first_sentence(Atlas.species) == "The atlas's species."
     assert all(line.strip() in text for line in listed.splitlines()[:6])
     assert "mm pitch" in shown[0] and "um/px" in shown[0]
     assert "shape" in shown[1] and "template" in shown[1]

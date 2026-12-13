@@ -49,10 +49,15 @@ def test_section_masks_paint_combine_and_carry_from_other_frames() -> None:
         assert np.mean((back >= 0.5) == drawn_there) > 0.95
         tissue = SectionMask.tissue(section)
         assert tissue.shape == (height, width) and 0 < tissue.fraction < 1
-        holes_kept = SectionMask.tissue(section, fill_holes=False, floor_factor=1.0)
-        assert holes_kept.shape == (height, width)
         rows, cols = np.mgrid[0:height, 0:width]
-        disk = (rows - height / 2) ** 2 + (cols - width / 2) ** 2 < (min(height, width) / 4) ** 2
+        radius_sq = (rows - height / 2) ** 2 + (cols - width / 2) ** 2
+        disk = radius_sq < (min(height, width) / 4) ** 2
+        hole = radius_sq < (min(height, width) / 8) ** 2
+        ring = np.where(disk & ~hole, 200.0, 0.0)
+        filled = SectionMask.tissue(section, signal=ring)
+        holed = SectionMask.tissue(section, signal=ring, fill_holes=False)
+        assert filled.inside[height // 2, width // 2] and not holed.inside[height // 2, width // 2]
+        assert 0.5 * hole.mean() < filled.fraction - holed.fraction < 1.2 * hole.mean()
         own = SectionMask.tissue(section, signal=np.where(disk, 200.0, 0.0))
         assert abs(own.fraction - disk.mean()) < 0.05
         with pytest.raises(Refused) as unknown:
@@ -90,6 +95,19 @@ def test_a_region_mask_on_the_section_and_on_the_atlas_cover_the_same_anatomy() 
         with pytest.raises(Refused) as elsewhere:
             painted.on(other)
         assert elsewhere.value.code == RefusalCode.PRECONDITION
+        columns = tight.shape[1]
+        left_on_plane = AtlasMask.from_regions(job.atlas.regions("CTX:left")).on(section)
+        right_on_plane = AtlasMask.from_regions(job.atlas.regions("CTX:right")).on(section)
+        left_columns = np.nonzero(left_on_plane.any(axis=0))[0]
+        right_columns = np.nonzero(right_on_plane.any(axis=0))[0]
+        assert left_columns.min() >= columns // 2 and right_columns.max() < columns // 2
+        assert np.array_equal(left_on_plane | right_on_plane, tight)
+        left_on_section = SectionMask.from_regions(section, job.atlas.regions("CTX:left"))
+        right_on_section = SectionMask.from_regions(section, job.atlas.regions("CTX:right"))
+        assert not np.any(left_on_section.inside & right_on_section.inside)
+        fit_xy = np.argwhere(left_on_section.inside)[::40][:, ::-1].astype(float)
+        across_um = section.map_points(fit_xy, src="fit", dst="atlas_um")[:, 2]
+        assert np.mean(across_um > (columns / 2 - 0.5) * 50.0) > 0.95
 
 
 def test_a_fit_takes_a_scripts_section_mask_and_atlas_mask() -> None:
@@ -116,6 +134,29 @@ def test_a_fit_takes_a_scripts_section_mask_and_atlas_mask() -> None:
         assert not wrong and wrong.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
         named = elastix(section, mask="none")
         assert not named and named.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
+
+
+def test_a_masks_polarity_reaches_the_fit_as_what_is_compared() -> None:
+    from langslice.engines._shared.candidates import atlas_left_out, section_mask
+
+    with synthetic_job(positions=POSITIONS) as job:
+        section = job.section(SECTION)
+        width, height = section.fit_size
+        left_half = [[0, 0], [width / 2, 0], [width / 2, height], [0, height]]
+        kind, weights = section_mask(SectionMask.from_polygon(section, left_half), section)
+        assert kind == "script" and weights is not None
+        assert (
+            weights[height // 2, width // 4] == 1.0 and weights[height // 2, 3 * width // 4] == 0.0
+        )
+        assert section_mask(None, section) == ("none", None)
+        rows, cols = section.plane.grid_shape
+        painted = AtlasMask.from_brush(section, [[cols / 2, rows / 2]], radius_um=300.0)
+        excluded = atlas_left_out(section.reach, section.reach.records.get(section.id), ~painted)
+        assert excluded is not None
+        assert excluded[rows // 2, cols // 2] and not excluded[0, 0]
+        compared = atlas_left_out(section.reach, section.reach.records.get(section.id), painted)
+        assert compared is not None
+        assert not compared[rows // 2, cols // 2] and compared[0, 0]
 
 
 def test_pieces_joined_by_a_thin_bridge_split_with_split_um_and_keep_every_tissue_pixel() -> None:

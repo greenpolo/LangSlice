@@ -7,10 +7,18 @@ import numpy as np
 
 from langslice.core.pictures.layers import labels_layer
 from langslice.library.pictures import _picture_sides, region_labels
-from tests.deformable_synthetic import CTX
+from tests.deformable_synthetic import CTX, SyntheticAtlas
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 SECTION = "s0.png"
+
+
+def midline_um(job: object) -> float:
+    """The atlas's midline across its third axis in micrometres: an ``asr``
+    atlas's index along that axis grows toward the animal's left, voxel ``i``'s
+    centre at ``i`` times the resolution, the midline between the two halves."""
+    columns = job.atlas.volume("annotation").shape[2]
+    return (columns / 2.0 - 0.5) * SyntheticAtlas.resolution[2]
 
 
 def test_a_one_sided_region_paints_one_hemisphere_of_an_atlas_image() -> None:
@@ -21,6 +29,11 @@ def test_a_one_sided_region_paints_one_hemisphere_of_an_atlas_image() -> None:
         assert 0 < int(left.sum()) < int(both.sum())
         assert not np.any((left > 0) & (right > 0))
         assert np.array_equal((left > 0) | (right > 0), both > 0)
+        left_columns = np.nonzero((left > 0).any(axis=(0, 1)))[0]
+        right_columns = np.nonzero((right > 0).any(axis=(0, 1)))[0]
+        assert left_columns.min() >= both.shape[2] / 2.0 - 1
+        assert right_columns.max() <= both.shape[2] / 2.0
+        assert left_columns.mean() > right_columns.mean()
 
 
 def test_a_labelled_picture_is_a_new_picture_and_a_saved_one_can_be_labelled() -> None:
@@ -34,12 +47,21 @@ def test_a_labelled_picture_is_a_new_picture_and_a_saved_one_can_be_labelled() -
         assert not np.array_equal(np.asarray(again.image), np.asarray(shown.image))
         from_file = job.pictures.labelled(job.pictures.saved(shown.number), regions=["CTX"])
         assert from_file.image.size == shown.image.size
+        painted = (
+            np.abs(
+                np.asarray(again.image, dtype=np.int16) - np.asarray(shown.image, dtype=np.int16)
+            )
+            .max(axis=-1)
+            .astype(bool)
+        )
+        assert painted.sum() > 50
+        assert np.mean(labels_layer(shown.shows.panel)[painted] == CTX) > 0.8
 
 
 def test_a_one_sided_region_labels_its_side_of_the_picture_alone() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
-        picture = job.section(SECTION).overlay(resolution=300)
+        picture = job.pictures.show(job.section(SECTION).overlay(resolution=300))[0]
         atlas = job.atlas.regions("CTX").atlas
         labels = labels_layer(picture.shows.panel)
 
@@ -53,3 +75,10 @@ def test_a_one_sided_region_labels_its_side_of_the_picture_alone() -> None:
         assert 0 < int((left > 0).sum()) < int((whole > 0).sum())
         assert not np.any((left > 0) & (right > 0))
         assert np.array_equal((left > 0) | (right > 0), whole > 0)
+        atlas_um = picture.atlas_um()
+        assert atlas_um.shape[:2] == labels.shape
+        across_um = midline_um(job)
+        left_across = atlas_um[..., 2][left > 0]
+        right_across = atlas_um[..., 2][right > 0]
+        assert np.mean(left_across > across_um) > 0.98
+        assert np.mean(right_across < across_um) > 0.98
