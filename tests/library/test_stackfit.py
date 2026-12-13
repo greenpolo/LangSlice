@@ -44,13 +44,15 @@ def test_the_placement_starts_where_the_job_holds_the_sections() -> None:
 def test_gradients_reach_every_part_of_the_placement() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
-        sampler = job.atlas.sampler(device="cpu")
+        sampler = job.atlas.sampler(device="cpu", images=("template",))
         model = stackfit.StackPlacement(job.sections)
         model.angles_deg.data += 1.0
-        fit_xy = torch.rand(len(POSITIONS), 6, 6, 2) * 40
-        sampler(model.points(fit_xy)).inside.sum().backward()
+        width, height = job.sections[0].fit_size
+        fit_xy = torch.rand(len(POSITIONS), 12, 12, 2) * torch.tensor([width, height])
+        sampler(model.points(fit_xy))["template"].sum().backward()
         for part in (model.offset_mm, model.angles_deg, model.matrix, model.shift):
             assert part.grad is not None and torch.isfinite(part.grad).all()
+            assert float(part.grad.abs().sum()) > 0.0
 
 
 def test_the_sampler_reads_what_the_plane_samples() -> None:
@@ -135,6 +137,23 @@ def test_a_warp_field_starts_flat_and_its_proposal_is_the_map_it_bends() -> None
         with torch.no_grad():
             warp.grid[0, 0] += 0.5
         bent = warp.native(linear).detach()
-        made = stackfit.warp_proposals(sections, images.rasters, bent)
-        assert len(made) == len(sections) and made[0].deformation is not None
-        assert float(warp.smoothness()[0]) == 0.0
+        moved = (bent - linear.detach()).numpy()
+        assert np.allclose(moved[0, ..., 0], 0.5, atol=1e-5)
+        assert np.allclose(moved[0, ..., 1], 0.0) and np.allclose(moved[1:], 0.0)
+        assert float(warp.smoothness().detach()[0]) == 0.0
+        with torch.no_grad():
+            warp.grid[1, 1, 1, 1] += 2.0
+        smooth = warp.smoothness().detach()
+        assert float(smooth[1]) > 0.5 and float(smooth[2]) == 0.0
+        flat = stackfit.warp_proposals(sections, images.rasters, linear.detach())
+        made = stackfit.warp_proposals(sections, images.rasters, warp.native(linear).detach())
+        assert len(made) == len(sections)
+        shifts = [
+            np.asarray(after.map) - np.asarray(before.map)
+            for before, after in zip(flat, made, strict=True)
+        ]
+        assert made[0].deformation is not None
+        assert np.median(shifts[0][..., 0]) == pytest.approx(0.5, abs=0.05)
+        assert np.abs(shifts[0][..., 1]).max() < 0.05
+        assert np.abs(shifts[1][..., 0]).max() < 1e-3 and np.abs(shifts[1][..., 1]).max() > 1.0
+        assert np.abs(shifts[2]).max() < 1e-3

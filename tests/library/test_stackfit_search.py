@@ -8,11 +8,16 @@ from dataclasses import replace
 from typing import Any
 
 import numpy as np
+import pytest
 import torch
 
+from langslice.core.refusal import RefusalCode, Refused
 from langslice.engines import stackfit
 from langslice.engines.stackfit.search import SEARCH
+from tests.deformable_synthetic import CTX, HY, STR, TH, plane_labels
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+
+TRUTH_MM = list(POSITIONS.values())
 
 
 def test_class_shares_are_the_regions_under_the_points() -> None:
@@ -61,14 +66,21 @@ def test_candidate_planes_find_the_plane_and_bring_a_moved_section_back() -> Non
             sections,
             images,
             sampler,
-            positions_mm=[0.15, 0.9],
+            positions_mm=TRUTH_MM,
             settings=replace(SEARCH, iterations=150),
         )
-        assert fits.loss.shape == (3, 2)
-        assert (fits.best() == 0).all()
+        assert fits.loss.shape == (3, 3)
+        assert fits.best().tolist() == [0, 1, 2]
+        rivals = np.where(np.eye(3, dtype=bool), np.inf, fits.loss).min(axis=1)
+        assert (fits.loss.min(axis=1) < 0.4 * rivals).all()
         assert float(np.abs(fits.linear[0, 0, :, 2] - truth[0, :, 2]).max()) < 2.0
+        backwards = fits.proposals([2, 1, 0])
+        assert [proposal.position_mm for proposal in backwards[::2]] == pytest.approx(
+            TRUTH_MM[::-1]
+        )
         written = job.write(fits.proposals(), angles=(0.0, 0.0))
         assert written.ok
+        assert [section.position_mm for section in job.sections] == pytest.approx(TRUTH_MM)
 
 
 def test_the_ordered_choice_keeps_the_order_and_the_spacing() -> None:
@@ -94,35 +106,84 @@ def test_region_extents_are_the_first_and_last_planes_that_cut_them() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         extents = job.atlas.extents(["STR", "CTX:left", "CTX:right"])
         striatum = extents[0]
-        assert striatum.voxels > 0
+        assert striatum.voxels == sum(int((plane_labels(i) == STR).sum()) for i in range(6))
         assert np.isclose(striatum.first_mm, 0.0, atol=1e-6)
         assert np.isclose(striatum.last_mm, 0.25, atol=1e-6)
         for extent in extents[1:]:
             assert extent.voxels > 0
             assert extent.first_mm <= extent.last_mm
+        left_columns = slice(80, 160)
+        reaching = [i for i in range(6) if (plane_labels(i)[:, left_columns] == STR).any()]
+        sided = job.atlas.extents(["STR:left", "STR:right", "TH:right", "TH:left"])
+        assert sided[0].first_mm == pytest.approx(reaching[0] * 0.05)
+        assert sided[0].last_mm == pytest.approx(reaching[-1] * 0.05)
+        assert sided[0].voxels == sum(
+            int((plane_labels(i)[:, left_columns] == STR).sum()) for i in range(6)
+        )
+        assert sided[1].first_mm == pytest.approx(0.0) and sided[1].voxels > sided[0].voxels
+        assert sided[2].voxels == 0 and np.isnan(sided[2].first_mm)
+        assert sided[3].voxels == sum(int((plane_labels(i) == TH).sum()) for i in range(6))
         tilted = job.atlas.extents("STR", pitch_deg=10.0)[0]
         assert tilted.last_mm - tilted.first_mm > striatum.last_mm - striatum.first_mm
 
 
-def test_tissue_pieces_coverage_and_a_deformation_per_piece() -> None:
+def test_tissue_pieces_and_what_the_tissue_covers_of_each_region() -> None:
     from langslice.plugin_api import SectionMask
 
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         section = job.section("s1.png")
+        width, height = section.fit_size
         pieces = SectionMask.pieces(section, min_area_mm2=0.05)
-        assert pieces and all(p.section_id == section.id for p in pieces)
         whole = SectionMask.tissue(section)
-        assert np.all(pieces[0].weights <= whole.weights + 1e-6)
-        found = section.coverage(job.atlas.regions(["CTX", "STR"]), tissue=whole)
-        assert [c.name for c in found] == ["CTX", "STR"]
-        for coverage in found:
-            assert coverage.area_mm2 > 0 and 0.5 < coverage.covered <= 1.0
-        moved = section.fit_to_native.copy()
-        moved[:, 2] += [2.0, 0.0]
-        proposal = section.pieces_deformation([(pieces[0], moved)])
+        assert len(pieces) == 1 and pieces[0].section_id == section.id
+        assert np.array_equal(pieces[0].weights > 0.5, whole.weights > 0.5)
+        regions = job.atlas.regions(["CTX", "STR"])
+        full = section.coverage(regions, tissue=np.ones((height, width), np.float32))
+        bare = section.coverage(regions, tissue=np.zeros((height, width), np.float32))
+        assert [c.name for c in full] == ["CTX", "STR"]
+        assert [c.covered for c in full] == [1.0, 1.0]
+        assert [c.covered for c in bare] == [0.0, 0.0]
+        assert full[0].area_mm2 > full[1].area_mm2 > 0.0
+        assert [c.area_mm2 for c in bare] == [c.area_mm2 for c in full]
+        sided = section.coverage(job.atlas.regions(["STR:left", "STR:right"]), tissue=whole)
+        assert sided[0].area_mm2 == 0.0 and np.isnan(sided[0].covered)
+        assert sided[1].area_mm2 == pytest.approx(full[1].area_mm2)
+
+
+def test_each_piece_is_carried_by_its_own_map_and_the_ground_between_is_blended() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        section = job.section("s1.png")
+        width, height = section.fit_size
+        held = section.fit_to_native
+        shifted = held.copy()
+        shifted[:, 2] += [4.0, -3.0]
+        left = np.zeros((height, width), np.float32)
+        left[:, : width // 4] = 1.0
+        right = np.zeros((height, width), np.float32)
+        right[:, 3 * width // 4 :] = 1.0
+        proposal = section.pieces_deformation([(left, shifted), (right, held)])
         assert proposal.deformation is not None
+        y, x = np.mgrid[0:height, 0:width].astype(np.float64)
+        ones = np.ones_like(x)
+        carried = np.stack([x, y, ones], axis=-1) @ shifted.T
+        stayed = np.stack([x, y, ones], axis=-1) @ held.T
+        made = np.asarray(proposal.map)
+        assert np.allclose(made[:, : width // 4], carried[:, : width // 4], atol=1e-3)
+        assert np.allclose(made[:, 3 * width // 4 :], stayed[:, 3 * width // 4 :], atol=1e-3)
+        middle = made[:, width // 2]
+        assert (middle[:, 0] > stayed[:, width // 2, 0]).all()
+        assert (middle[:, 0] < carried[:, width // 2, 0]).all()
         assert job.write([proposal]).ok
+        for moves, why in (
+            ([], "at least one"),
+            ([(left, np.eye(2))], "2x3"),
+            ([(left, np.full((2, 3), np.nan))], "finite"),
+        ):
+            with pytest.raises(Refused, match=why) as refused:
+                section.pieces_deformation(moves)
+            assert refused.value.code == RefusalCode.BAD_ARGUMENT
 
 
 def test_search_depths_keeps_one_stack_size_and_orders_the_sections() -> None:
@@ -135,18 +196,50 @@ def test_search_depths_keeps_one_stack_size_and_orders_the_sections() -> None:
             sections,
             images,
             sampler,
-            positions_mm=[0.0, 0.1, 0.2, 0.25],
+            positions_mm=[0.0, 0.05, 0.1, 0.15, 0.2, 0.25],
             settings=replace(SEARCH, iterations=40),
             search=stackfit.DepthSearchSettings(scales=(0.9, 1.0, 1.1)),
         )
         assert found.scale in found.scales
+        assert found.scale == pytest.approx(1.0)
         assert len(found.scales) == len(found.totals) == len(found.fits)
-        assert np.all(np.diff(found.positions_mm) > 0)
-        assert len(found.proposals()) == 2 * len(sections)
-        steps = stackfit.ordered_choice(
-            np.zeros((3, 4)), [0.0, 1.0, 2.0, 3.0], spacing_mm=[1.0, 2.0]
-        )
-        assert steps.tolist() == [0, 1, 3]
+        assert found.totals[found.scales.index(found.scale)] == min(found.totals)
+        assert np.allclose(found.positions_mm, TRUTH_MM, atol=1e-4)
+        proposals = found.proposals()
+        assert len(proposals) == 2 * len(sections)
+        assert [proposal.position_mm for proposal in proposals[::2]] == pytest.approx(TRUTH_MM)
+
+
+def test_a_step_size_for_each_gap_picks_the_candidates_one_gap_apart() -> None:
+    steps = stackfit.ordered_choice(np.zeros((3, 4)), [0.0, 1.0, 2.0, 3.0], spacing_mm=[1.0, 2.0])
+    assert steps.tolist() == [0, 1, 3]
+    falling = stackfit.ordered_choice(
+        np.zeros((3, 4)), [0.0, 1.0, 2.0, 3.0], spacing_mm=[2.0, 1.0], descending=True
+    )
+    assert falling.tolist() == [3, 1, 0]
+
+
+def test_candidates_that_cannot_be_put_in_order_are_refused() -> None:
+    with pytest.raises(ValueError, match="no candidates put the sections in order"):
+        stackfit.ordered_choice(np.zeros((2, 1)), [1.0])
+
+
+def ellipse(
+    section_size: tuple[int, int], centre: tuple[float, float], axes: tuple[float, float]
+) -> np.ndarray:
+    width, height = section_size
+    y, x = np.mgrid[0:height, 0:width].astype(np.float64)
+    inside = ((x - centre[0]) / axes[0]) ** 2 + ((y - centre[1]) / axes[1]) ** 2 <= 1.0
+    return inside.astype(np.float32)
+
+
+def centroid(mask: np.ndarray) -> tuple[float, float]:
+    rows, cols = np.nonzero(mask)
+    return float(cols.mean()), float(rows.mean())
+
+
+def turn_deg(matrix: np.ndarray) -> float:
+    return float(np.degrees(np.arctan2(matrix[1, 0], matrix[0, 0])))
 
 
 def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
@@ -154,13 +247,36 @@ def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
         section = job.sections[0]
         whole = section.initial_transform()
         sized = section.initial_transform(size=1.1, turn=False)
-        on_cortex = section.initial_transform(["CTX"])
-        for proposal in (whole, sized, on_cortex):
+        for proposal in (whole, sized):
             assert proposal.matrix is not None
             assert np.all(np.isfinite(proposal.matrix))
         physical = section.fit_um_per_px / float(np.sqrt(np.prod(section.plane.px_um)))
         assert np.isclose(np.sqrt(abs(np.linalg.det(sized.matrix[:2, :2]))), 1.1 * physical)
         assert job.write([whole]).ok
+
+        flat = ellipse(section.fit_size, (100.0, 90.0), (60.0, 25.0))
+        upright = ellipse(section.fit_size, (100.0, 90.0), (25.0, 60.0))
+        cortex = np.isin(plane_labels(2), [CTX])
+        on_cortex = section.initial_transform(["CTX"], tissue=flat)
+        turned = section.initial_transform(["CTX"], tissue=upright)
+        held = section.initial_transform(["CTX"], tissue=upright, turn=False)
+        for proposal in (on_cortex, turned, held):
+            landed = proposal.matrix @ np.array([100.0, 90.0, 1.0])
+            assert np.allclose(landed[:2], centroid(cortex), atol=1.0)
+        assert abs(turn_deg(on_cortex.matrix)) < 5.0
+        assert abs(abs(turn_deg(turned.matrix)) - 90.0) < 10.0
+        assert abs(turn_deg(held.matrix)) < 1e-6
+
+        later = section.initial_transform(["HY"], tissue=flat, position_mm=0.25)
+        earlier = section.initial_transform(["HY"], tissue=flat)
+        for proposal, plane in ((later, 5), (earlier, 2)):
+            landed = proposal.matrix @ np.array([100.0, 90.0, 1.0])
+            assert np.allclose(landed[:2], centroid(plane_labels(plane) == HY), atol=0.6)
+        assert later.at_position_mm == 0.25
+        with pytest.raises(Refused) as empty:
+            section.initial_transform(["CTX"], tissue=np.zeros_like(flat))
+        assert empty.value.code == RefusalCode.PRECONDITION
+        assert "tissue is empty" in str(empty.value)
 
 
 def test_search_angles_searches_depths_once_and_fits_the_other_angles_near_that_path() -> None:
@@ -171,16 +287,18 @@ def test_search_angles_searches_depths_once_and_fits_the_other_angles_near_that_
         images = stackfit.StackImages.read(sections, um_per_px=50.0)
         search = stackfit.DepthSearchSettings(scales=(0.9, 1.1), angle_window_mm=0.1)
         options = {
-            "positions_mm": [0.0, 0.1, 0.2, 0.25],
+            "positions_mm": [0.1, 0.15, 0.2, 0.25],
             "settings": replace(SEARCH, iterations=20),
             "search": search,
         }
         angles = [(-4.0, 3.0), (0.0, 0.0), (4.0, -3.0)]
         swept = stackfit.search_angles(sections, images, sampler, angles=angles, **options)
         assert swept.angles == angles and len(swept.searches) == 3 and swept.reference == 1
-        assert swept.totals[swept.best] == min(swept.totals)
+        assert swept.best == swept.reference == 1
+        assert swept.totals[1] < 0.25 * min(swept.totals[0], swept.totals[2])
         alone = stackfit.search_depths(sections, images, sampler, **options)
         path = alone.positions_mm
+        assert np.allclose(path, TRUTH_MM, atol=1e-4)
         for (pitch, yaw), found in zip(angles, swept.searches, strict=True):
             assert round(alone.scale, 4) in found.scales
             fits = found.kept
@@ -384,6 +502,21 @@ def test_one_depth_with_several_pitches_is_one_candidate_per_pitch() -> None:
             settings=replace(SEARCH, iterations=5),
         )
         assert fits.loss.shape == (3, 3)
+        assert np.allclose(fits.positions_mm, 0.15)
+        assert np.allclose(fits.pitch_deg, [[-2.0, 0.0, 2.0]] * 3)
+        assert np.allclose(fits.yaw_deg, 0.0)
+        assert fits.linear.shape == (3, 3, 2, 3) and np.isfinite(fits.linear).all()
+        yawed = stackfit.fit_at_planes(
+            sections,
+            images,
+            sampler,
+            positions_mm=[0.1, 0.15],
+            yaw_deg=3.0,
+            settings=replace(SEARCH, iterations=5),
+        )
+        assert yawed.loss.shape == (3, 2)
+        assert np.allclose(yawed.positions_mm, [[0.1, 0.15]] * 3)
+        assert np.allclose(yawed.yaw_deg, 3.0) and np.allclose(yawed.pitch_deg, 0.0)
 
 
 def test_the_pooled_paths_weigh_a_broad_valley_over_a_sharp_minimum() -> None:
