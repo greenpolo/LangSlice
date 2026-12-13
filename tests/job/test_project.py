@@ -227,3 +227,11 @@ def test_a_brains_cell_maps_become_its_jobs_cells(tmp_path: Path) -> None:
         set_brain(project, "A", cells=[{"channel": "TH"}])
     with pytest.raises(ValueError):
         set_project(project, exports=["photoshop"])
+
+
+def test_a_brain_whose_files_differ_gives_each_its_pixel_size(tmp_path: Path) -> None:
+    files = _touch(tmp_path, "F38_s001.png", "F38_s007.png", "F38_s013.png")
+    project = Project(name="p", pixel_size_um=9.0, brains={"F38": ProjectBrain(images=files)})
+    project = set_brain(project, "F38", pixel_size_um={"F38_s001.png": 3.3, "F38_s007.png": 4.0})
+    spec = brain_spec(tmp_path / "p", project, "F38")
+    assert spec.inputs == {"pixel_size_um": {"F38_s001.png": 3.3, "F38_s007.png": 4.0}}

@@ -138,7 +138,7 @@ class ProjectBrain(Strict):
     plane: Plane | None = None
     thickness_um: float | None = None
     interval_um: float | None = None
-    pixel_size_um: float | None = None
+    pixel_size_um: float | dict[str, float] | None = None
     stain: str = ""
     registration: str = ""
     notes: str = ""
@@ -534,7 +534,9 @@ def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> 
     The brain's folder is both its job folder and its image folder: its
     images are the files it lists (:func:`section_ids`), wherever they are,
     so the job stays the brain's however the files are filed. Thickness,
-    interval and pixel size are the brain's, else the project's; the steps
+    interval and pixel size are the brain's, else the project's (a brain's
+    pixel size is one number, or ``{file name: um}`` for files that differ, a
+    file it does not name reading its own tags); the steps
     asked for are the project's; its cell maps are the job's
     ``inputs.cells``. A brain's ``registration`` file is imported by the
     caller (``langslice.toolbox.jobs.with_registration``).
@@ -549,6 +551,13 @@ def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> 
     thickness = held.thickness_um if held.thickness_um is not None else project.thickness_um
     interval = held.interval_um if held.interval_um is not None else project.interval_um
     pixel = held.pixel_size_um if held.pixel_size_um is not None else project.pixel_size_um
+    files = section_ids(held)
+    if isinstance(pixel, dict):
+        pixel = {
+            name: size
+            for name, path in files.items()
+            if (size := pixel.get(name, pixel.get(Path(path).name))) is not None
+        }
     position = PositionSpec(
         thickness_um=None if thickness is None else round(thickness),
         interval_um=None if interval is None else round(interval),
@@ -558,7 +567,7 @@ def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> 
         inputs["cells"] = [cells.entry() for cells in held.cells]
     return JobSpec(
         image_folder=where,
-        images=section_ids(held),
+        images=files,
         job_dir=where,
         atlas=held.atlas or project.atlas,
         plane=held.plane or project.plane,

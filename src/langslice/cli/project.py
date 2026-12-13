@@ -41,7 +41,7 @@ COMMANDS = {
     "order": "put a brain's images in order: order BRAIN IMAGE [IMAGE ...]",
     "rename": "rename a brain: rename OLD NEW",
     "set": "set the project's settings, or one brain's with --brain NAME: set [--brain NAME] "
-    "[--atlas A] [--plane P] [--thickness-um N] [--interval-um N] [--pixel-size-um N] "
+    "[--atlas A] [--plane P] [--thickness-um N] [--interval-um N] [--pixel-size-um N or JSON] "
     "[--stain TEXT] [--registration FILE] [--notes TEXT] [--cells JSON] (the last four per "
     "brain) [--tasks position,transform,nonlinear] [--instructions TEXT] "
     "[--exports quint,dmc-brainmap,abba]",
@@ -89,7 +89,7 @@ def _parser(command: str) -> argparse.ArgumentParser:
         p.add_argument("--plane", choices=["coronal", "sagittal", "horizontal"])
         p.add_argument("--thickness-um", type=float)
         p.add_argument("--interval-um", type=float)
-        p.add_argument("--pixel-size-um", type=float)
+        p.add_argument("--pixel-size-um")
         p.add_argument("--stain")
         p.add_argument("--registration")
         p.add_argument("--notes")
@@ -137,6 +137,8 @@ def _set(project: Project, args: argparse.Namespace) -> Project:
     }
     if "cells" in own:
         own["cells"] = load_json_arg(own["cells"], "--cells")
+    if "pixel_size_um" in shared:
+        shared["pixel_size_um"] = pixel_sizes(shared["pixel_size_um"], brain=bool(args.brain))
     if args.brain:
         project = projects.set_brain(project, args.brain, **shared, **own)
     elif own:
@@ -153,6 +155,19 @@ def _set(project: Project, args: argparse.Namespace) -> Project:
     if args.exports is not None:
         asked["exports"] = _listed(args.exports)
     return projects.set_project(project, **asked)
+
+
+def pixel_sizes(text: str, *, brain: bool) -> object:
+    """``--pixel-size-um``: one number, or for a brain whose files differ JSON
+    ``{file name: um}`` (inline or a file's path)."""
+    try:
+        return float(text)
+    except ValueError:
+        if not brain:
+            raise ValueError(
+                "--pixel-size-um per file is a brain's: add --brain NAME, or give one number"
+            ) from None
+    return load_json_arg(text, "--pixel-size-um")
 
 
 def _assign(project: Project, args: argparse.Namespace) -> Project:
