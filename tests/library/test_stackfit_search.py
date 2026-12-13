@@ -434,3 +434,32 @@ def test_a_depth_search_reports_its_close_sizes_and_keeps_every_choice() -> None
         assert found.choice.tolist() == found.choices[found.scales.index(found.scale)].tolist()
         assert {tie.label for tie in found.ties} == set(found.scales) - {found.scale}
         assert all(tie.extra >= 0 for tie in found.ties)
+
+
+def test_a_held_start_keeps_where_the_section_lies_and_a_brain_start_recentres() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        section = job.section("s1.png")
+        moved = section.fit_to_native.copy()
+        moved[:, 2] += [25.0, -15.0]
+        assert job.write([section.transform_from(moved)]).ok
+        sections = [job.section("s1.png")]
+        sampler = job.atlas.sampler(device="cpu", images=("template",))
+        images = stackfit.StackImages.read(sections, um_per_px=50.0)
+        tissue = images.tissue[0, 0].numpy()
+        fit_xy = images.fit_xy[0].numpy()
+        centre = (tissue[..., None] * fit_xy).sum(axis=(0, 1)) / tissue.sum()
+        lies = moved[:, :2] @ centre + moved[:, 2]
+        found = {}
+        for start in ("held", "brain"):
+            fits = stackfit.fit_at_planes(
+                sections,
+                images,
+                sampler,
+                positions_mm=[sections[0].position_mm],
+                settings=replace(SEARCH, iterations=0, start_from=start),
+            )
+            matrix = fits.linear[0, 0]
+            found[start] = matrix[:, :2] @ centre + matrix[:, 2]
+        assert np.abs(found["held"] - lies).max() < 0.5
+        assert np.abs(found["brain"] - lies).max() > 5.0

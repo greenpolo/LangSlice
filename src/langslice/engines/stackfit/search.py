@@ -95,7 +95,29 @@ class SearchSettings:
     pairs as fit in one GPU fit's share of memory
     (:data:`~langslice.runtime.gpu.GIB_PER_GPU_FIT`) at *bytes_per_pair_pixel*
     (measured: the default loss peaks near 115 bytes per pixel of a pair),
-    at most *max_pairs_per_batch*."""
+    at most *max_pairs_per_batch*.
+
+    The first *smooth_share* of the steps read every image averaged over
+    pixel squares as near *smooth_um* across as whole pixels make them (the
+    loss sees a smoother picture with wider blurs, so a pair slides across
+    a millimetre or a few degrees of misfit without catching on pixel-scale
+    ripples); the rest read the images as given, and each pair's best step
+    is taken from those alone. Images already that coarse, or a
+    *smooth_share* of 0 (the default), are read as given throughout. On four
+    truth brains (2026-12-13, 50 um images) a *smooth_share* of 0.4 ran a
+    depth search a quarter to a half faster; around an eye-like placement
+    its depths were as good or better, and over the whole axis three brains
+    were as good or better while on the fourth a near-tie between two sizes
+    went the other way (0.14 to 0.46 mm), so it is off unless asked for.
+
+    *start_from* is where each pair's tissue starts: ``"brain"`` puts the
+    tissue's centre on the centre of the brain's cut at the pair's plane;
+    ``"held"`` keeps the section's own in-plane placement, moved by how far
+    the brain's centre moves between the section's own plane and the pair's.
+    A half brain, a patch or a section an agent has already lined up keeps
+    where it lies with ``"held"``; ``"brain"`` would put a hemisphere's
+    centre on the midline. A section with no position yet starts on the
+    brain's centre either way."""
 
     iterations: int = 120
     rate_shift_px: float = 1.5
@@ -110,6 +132,9 @@ class SearchSettings:
     template_weight: float = 0.3
     bytes_per_pair_pixel: int = 130
     max_pairs_per_batch: int = 4096
+    smooth_share: float = 0.0
+    smooth_um: float = 100.0
+    start_from: str = "brain"
 
 
 SEARCH = SearchSettings()
@@ -442,6 +467,7 @@ def _fit(
             )
         plane_of = torch.zeros((n, candidates), dtype=torch.long, device=device)
         plane_of[rows_t, cols_t] = plane_index
+        moved = _held_offsets(sections, frame, sampler, own, centres, settings)
 
         def batch(low: int, high: int) -> _Pairs:
             rows = torch.as_tensor(rows_all[low:high], device=device)
@@ -460,13 +486,14 @@ def _fit(
                 fit_xy=fit_xy[rows],
                 held=held[rows, cols],
                 centre=centres[rows],
-                brain=brain[plane_of[rows, cols]],
+                brain=brain[plane_of[rows, cols]] + moved[rows],
                 warm=starts_warm[rows, cols],
                 plane=(position[rows, cols], pitch[rows, cols], yaw[rows, cols]),
                 size_start=size_start[rows, cols],
                 turn_start=torch.as_tensor(
                     turns[turns_all[low:high]], dtype=torch.float32, device=device
                 ),
+                um_per_px=float(images.um_per_px),
             )
 
         probed = min(PROBE.pairs, len(rows_all))
@@ -518,6 +545,46 @@ def _fit(
             )
         )
     return found
+
+
+def _held_offsets(
+    sections: Sequence[Section],
+    frame: PlaneFrame,
+    sampler: AtlasSampler,
+    own: np.ndarray,
+    centres: torch.Tensor,
+    settings: SearchSettings,
+) -> torch.Tensor:
+    """``(n, 2)`` native pixels added to the brain's centre at a pair's plane
+    to get where the pair's tissue centre starts: zero with ``start_from``
+    ``"brain"``; with ``"held"``, where the section's own map puts its tissue
+    centre less the brain's centre at its own plane (zero for a section with
+    no position)."""
+    device = sampler.device
+    n = len(sections)
+    if settings.start_from == "brain":
+        return torch.zeros((n, 2), device=device)
+    if settings.start_from != "held":
+        raise Refused(
+            RefusalCode.BAD_ARGUMENT,
+            f'start_from is "brain" or "held", not {settings.start_from!r}',
+        )
+    placed = [i for i, section in enumerate(sections) if section.position_mm is not None]
+    offsets = torch.zeros((n, 2), device=device)
+    if not placed:
+        return offsets
+    position = torch.tensor([float(sections[i].position_mm or 0.0) for i in placed], device=device)
+    pitch = torch.tensor([float(sections[i].angles[0]) for i in placed], device=device)
+    yaw = torch.tensor([float(sections[i].angles[1]) for i in placed], device=device)
+    with torch.no_grad():
+        brain = _brain_centres(
+            frame, sampler, plane_to_um(frame, position, pitch, yaw), settings.centre_step_px
+        )
+    maps = torch.as_tensor(own[placed], dtype=torch.float32, device=device)
+    centre = centres[placed]
+    lies = (maps[:, :, :2] @ centre[..., None])[..., 0] + maps[:, :, 2]
+    offsets[placed] = lies - brain
+    return offsets
 
 
 @dataclass(frozen=True)
@@ -695,6 +762,29 @@ class _Pairs:
     plane: tuple[torch.Tensor, torch.Tensor, torch.Tensor]
     size_start: torch.Tensor
     turn_start: torch.Tensor
+    um_per_px: float
+
+
+def _smoothed(batch: _Pairs, factor: int) -> tuple[PairImages, torch.Tensor]:
+    """*batch*'s images and fit-grid positions averaged over *factor* pixel
+    squares."""
+    images = batch.images
+
+    def pooled(image: torch.Tensor) -> torch.Tensor:
+        return torch.nn.functional.avg_pool2d(image, factor)
+
+    fit_xy = pooled(batch.fit_xy.permute(0, 3, 1, 2)).permute(0, 2, 3, 1).contiguous()
+    return (
+        PairImages(
+            stain=pooled(images.stain),
+            tissue=pooled(images.tissue),
+            background=pooled(images.background),
+            valid=pooled(images.valid),
+            masked=images.masked,
+            settings=images.settings,
+        ),
+        fit_xy,
+    )
 
 
 def _descend(
@@ -709,7 +799,8 @@ def _descend(
     A pair's fit-grid pixel goes through its move, its held map, its plane and
     the sampler's normalization: one affine per pair, composed on the
     ``(m, 3, 2)`` matrices each step, so each pixel's grid point costs two
-    multiply-adds."""
+    multiply-adds. The first ``smooth_share`` of the steps read the images
+    smoothed (:class:`SearchSettings`)."""
     sampler, held, centre = batch.sampler, batch.held, batch.centre
     device = sampler.device
     m = int(held.shape[0])
@@ -744,23 +835,22 @@ def _descend(
     parts = [turn, scale, stretch, skew, shift]
     best_parts = [part.detach().clone() for part in parts]
     best = torch.full((m,), float("inf"), device=device)
-    relative = batch.fit_xy - centre[:, None, None, :]
-    across, down = relative[..., :1], relative[..., 1:]
 
-    def evaluate() -> tuple[torch.Tensor, torch.Tensor]:
+    def evaluate(images: PairImages, fit_xy: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        relative = fit_xy - centre[:, None, None, :]
         move = _move(turn, scale, stretch, skew)
         pixel = fit_grid @ move
         moved = (fit_grid @ (centre + shift)[..., None])[..., 0] + grid_offset
         grid = torch.addcmul(
-            torch.addcmul(moved[:, None, None, :], across, pixel[:, None, None, :, 0]),
-            down,
+            torch.addcmul(moved[:, None, None, :], relative[..., :1], pixel[:, None, None, :, 0]),
+            relative[..., 1:],
             pixel[:, None, None, :, 1],
         )
         sample = sampler.at_grid(grid)
         bent = (turn - batch.turn_start).square() + stretch.square() + skew.square()
         sized = (scale - batch.size_start).square()
         keep = settings.keep_shape * bent + settings.keep_scale * sized
-        return loss(sample, batch.images) + keep, move
+        return loss(sample, images) + keep, move
 
     def keep_best(value: torch.Tensor) -> None:
         better = value < best
@@ -769,13 +859,17 @@ def _descend(
             chosen = better.reshape(-1, *([1] * (part.dim() - 1)))
             kept.copy_(torch.where(chosen, part.detach(), kept))
 
-    def step() -> None:
-        optimizer.zero_grad(set_to_none=True)
-        value = evaluate()[0]
-        with torch.no_grad():
-            keep_best(value.detach())
-        value.sum().backward()
-        optimizer.step()
+    def stepper(images: PairImages, fit_xy: torch.Tensor, tracked: bool) -> Callable[[], None]:
+        def step() -> None:
+            optimizer.zero_grad(set_to_none=True)
+            value = evaluate(images, fit_xy)[0]
+            if tracked:
+                with torch.no_grad():
+                    keep_best(value.detach())
+            value.sum().backward()
+            optimizer.step()
+
+        return step
 
     def at_step(k: int) -> None:
         if told is not None:
@@ -787,12 +881,24 @@ def _descend(
             else:
                 group["lr"] = rate * share
 
-    _run_steps(step, settings.iterations, device, loss is default_loss, at_step)
+    factor = int(settings.smooth_um // batch.um_per_px) if batch.um_per_px > 0 else 1
+    smooth_steps = int(round(settings.iterations * settings.smooth_share)) if factor > 1 else 0
+    graphed = loss is default_loss
+    if smooth_steps:
+        smooth_images, smooth_xy = _smoothed(batch, factor)
+        _run_steps(stepper(smooth_images, smooth_xy, False), smooth_steps, device, graphed, at_step)
+    _run_steps(
+        stepper(batch.images, batch.fit_xy, True),
+        settings.iterations - smooth_steps,
+        device,
+        graphed,
+        lambda k: at_step(smooth_steps + k),
+    )
     with torch.no_grad():
-        keep_best(evaluate()[0])
+        keep_best(evaluate(batch.images, batch.fit_xy)[0])
         for part, kept in zip(parts, best_parts, strict=True):
             part.copy_(kept)
-        value, move = evaluate()
+        value, move = evaluate(batch.images, batch.fit_xy)
     with torch.no_grad():
         in_fit = torch.cat(
             [move, (centre + shift - (move @ centre[..., None])[..., 0])[..., None]], -1

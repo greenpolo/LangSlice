@@ -73,8 +73,9 @@ class RefineSettings:
     neighbours from the spacing (:func:`~.search.ordered_cost`). A batch
     of pairs takes as many as fit in one GPU fit's share of memory at
     *bytes_per_pair_pixel*; the descent runs over the whole stack, so a
-    stack larger than that runs in several batches per step. A section whose
-    tissue covers less than *least_tissue_share* of its image is refused: its
+    stack larger than that runs in several batches per step. With a tissue
+    mask given, a section whose mask covers less than *least_tissue_share*
+    of its image is refused: its
     outline term grows without bound and would pull the whole stack's angles
     and size. After every step each section is put at least
     *least_step_share* of its wanted step past the one before it, so the
@@ -465,15 +466,16 @@ class _Descent:
         bare = [
             s.id
             for s, v in zip(sections, share.tolist(), strict=True)
-            if v < refine.least_tissue_share
+            if images.masked and v < refine.least_tissue_share
         ]
         if bare:
             raise Refused(
                 RefusalCode.PRECONDITION,
-                f"{', '.join(bare)}: the tissue cut found almost no tissue; read the stack with "
-                "tissue= for them (StackImages.read), or leave them out",
+                f"{', '.join(bare)}: the tissue mask given covers almost nothing; give those "
+                "sections another mask (StackImages.read(tissue=)), or leave them out",
             )
-        centre = (tissue[:, 0, ..., None] * fit_xy).sum(dim=(1, 2)) / tissue.sum(dim=(1, 2, 3))[
+        weight = tissue if images.masked else tissue * stain
+        centre = (weight[:, 0, ..., None] * fit_xy).sum(dim=(1, 2)) / weight.sum(dim=(1, 2, 3))[
             :, None
         ].clamp_min(1e-6)
         physical = np.array(
@@ -533,6 +535,7 @@ class _Descent:
                     tissue=tissue[rows],
                     background=background[rows],
                     valid=valid[rows],
+                    masked=images.masked,
                     settings=settings,
                 )
             )
@@ -669,6 +672,7 @@ class _Descent:
             tissue=images.tissue[:1],
             background=images.background[:1],
             valid=images.valid[:1],
+            masked=images.masked,
             settings=images.settings,
         )
         with torch.no_grad():
