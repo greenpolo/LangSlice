@@ -17,6 +17,7 @@ from langslice.gui.watch.folders import listing
 from langslice.gui.watch.jobs import JobList
 from langslice.gui.watch.projects import ProjectList, ProjectWatch, changes
 from langslice.job.project import (
+    EXPORT_PROGRAMS,
     Project,
     add_images,
     assign,
@@ -171,3 +172,10 @@ def test_the_run_says_what_each_agent_is_doing(tmp_path: Path) -> None:
     assert doing["title"] == "Warping sections with FireANTs"
     assert (doing["done"], doing["total"]) == (2, 3) and doing["sections"] == sections
     assert run["agents"]["agent-1"]["current"] == "A" and run["brains"]["B"]["doing"] is None
+
+
+def test_the_page_offers_every_export_program_and_lists_cell_tables(tmp_path: Path) -> None:
+    assert [export["name"] for export in choices()["exports"]] == list(EXPORT_PROGRAMS)
+    (tmp_path / "TH_cells.csv").write_text("section,x,y\n")
+    (tmp_path / "notes.txt").write_text("x")
+    assert [entry["name"] for entry in listing(str(tmp_path))["tables"]] == ["TH_cells.csv"]

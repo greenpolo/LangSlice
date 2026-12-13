@@ -32,11 +32,12 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TypeVar
+from typing import Literal, Self, TypeVar
 
 from filelock import FileLock
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from langslice.core.sections.cells import cell_channels
 from langslice.core.sections.discovery import IMAGE_EXTENSIONS, discover_slices, natural_key
 from langslice.core.space import Plane
 from langslice.job.folder.recent import remember_project
@@ -65,6 +66,7 @@ PROJECT_SETTINGS = (
     "pixel_size_um",
     "tasks",
     "instructions",
+    "exports",
 )
 BRAIN_FACTS = (
     "atlas",
@@ -75,7 +77,52 @@ BRAIN_FACTS = (
     "stain",
     "registration",
     "notes",
+    "cells",
 )
+ExportProgram = Literal["quint", "dmc-brainmap", "abba"]
+EXPORT_PROGRAMS: tuple[ExportProgram, ...] = ("quint", "dmc-brainmap", "abba")
+
+
+class ProjectCells(Strict):
+    """One channel of a brain's cell maps, its job's ``inputs.cells`` entry
+    (:mod:`langslice.core.sections.cells`): the channel's name, what it marks,
+    its cells as a folder of files (each matched to a section by name) or as
+    one table (each row's section in ``section_column``), and the units of
+    their coordinates: pixels of the section images (``px``), micrometres
+    (``um``), or pixels of another size (``px`` with ``pixel_size_um``).
+    """
+
+    channel: str
+    marker: str = ""
+    folder: str = ""
+    table: str = ""
+    section_column: str = ""
+    units: Literal["px", "um"] = "px"
+    pixel_size_um: float | None = None
+
+    @model_validator(mode="after")
+    def _readable(self) -> Self:
+        cell_channels([self.entry()])
+        return self
+
+    def entry(self) -> dict[str, object]:
+        """The channel as an ``inputs.cells`` entry."""
+        entry: dict[str, object] = {"channel": self.channel, "units": self.units}
+        if self.marker:
+            entry["marker"] = self.marker
+        if self.table:
+            entry["table"] = self.table
+            if self.section_column:
+                entry["section_column"] = self.section_column
+        elif self.folder:
+            entry["folder"] = self.folder
+        if self.pixel_size_um is not None:
+            entry["pixel_size_um"] = self.pixel_size_um
+        return entry
+
+    def place(self) -> str:
+        """The folder or table the channel's cells are in."""
+        return self.table or self.folder
 
 
 class ProjectBrain(Strict):
@@ -83,7 +130,7 @@ class ProjectBrain(Strict):
 
     ``registration`` is a file to start this brain from (QuickNII, VisuAlign,
     DeepSlice or LangSlice's own); ``stain`` and ``notes`` reach its agent as
-    facts about the brain.
+    facts about the brain; ``cells`` are its cell maps, one per channel.
     """
 
     images: list[str] = Field(default_factory=list)
@@ -95,6 +142,7 @@ class ProjectBrain(Strict):
     stain: str = ""
     registration: str = ""
     notes: str = ""
+    cells: list[ProjectCells] = Field(default_factory=list)
 
 
 class ProjectAgent(Strict):
@@ -113,7 +161,10 @@ class Project(Strict):
     brain that sets none of its own. ``tasks`` are the steps asked for
     (``position`` places, ``transform`` aligns in plane, ``nonlinear``
     warps); ``instructions`` is the person's own text to the agents, given
-    as written. ``revision`` counts the writes (:func:`write_project`).
+    as written; ``exports`` are the programs the person will open the results
+    in (:data:`EXPORT_PROGRAMS`: the QUINT tools and VERSO, DMC-BrainMap,
+    ABBA), which the main agent prepares once a brain is checked.
+    ``revision`` counts the writes (:func:`write_project`).
     """
 
     format: int = PROJECT_FORMAT
@@ -126,6 +177,7 @@ class Project(Strict):
     pixel_size_um: float | None = None
     tasks: list[Task] = Field(default_factory=lambda: list(ALL_TASKS))
     instructions: str = ""
+    exports: list[ExportProgram] = Field(default_factory=list)
     brains: dict[str, ProjectBrain] = Field(default_factory=dict)
     agents: dict[str, ProjectAgent] = Field(default_factory=dict)
 
@@ -452,6 +504,11 @@ def problems(project: Project) -> list[str]:
             owners.setdefault(os.path.normcase(path), []).append(name)
             if not os.path.isfile(path):
                 found.append(f"brain {name}: {path} is missing")
+        for cells in brain.cells:
+            if not os.path.exists(cells.place()):
+                found.append(f"brain {name}: cell map {cells.channel}'s {cells.place()} is missing")
+        channels = Counter(cells.channel for cells in brain.cells)
+        found += [f"brain {name} has two cell maps named {c}" for c, n in channels.items() if n > 1]
     found += [
         f"{path} is in brains {', '.join(names)}"
         for path, names in owners.items()
@@ -478,8 +535,9 @@ def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> 
     images are the files it lists (:func:`section_ids`), wherever they are,
     so the job stays the brain's however the files are filed. Thickness,
     interval and pixel size are the brain's, else the project's; the steps
-    asked for are the project's. A brain's ``registration`` file is imported
-    by the caller (``langslice.toolbox.jobs.with_registration``).
+    asked for are the project's; its cell maps are the job's
+    ``inputs.cells``. A brain's ``registration`` file is imported by the
+    caller (``langslice.toolbox.jobs.with_registration``).
 
     Raises
     ------
@@ -495,7 +553,9 @@ def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> 
         thickness_um=None if thickness is None else round(thickness),
         interval_um=None if interval is None else round(interval),
     )
-    inputs = {} if pixel is None else {"pixel_size_um": pixel}
+    inputs: dict[str, object] = {} if pixel is None else {"pixel_size_um": pixel}
+    if held.cells:
+        inputs["cells"] = [cells.entry() for cells in held.cells]
     return JobSpec(
         image_folder=where,
         images=section_ids(held),

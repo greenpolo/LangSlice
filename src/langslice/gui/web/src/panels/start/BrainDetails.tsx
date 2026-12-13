@@ -3,6 +3,7 @@ import { useEffect, useId, useState } from 'react';
 import { useProjects, type Brain, type EditOp, type ProjectView } from '../../data/projects';
 import { Select } from '../../ui/controls';
 import { DUR, EASE_OUT } from '../../ui/motion';
+import { CellMaps } from './CellMaps';
 import { AtlasOptions } from './Experiment';
 
 type Facts = Partial<Omit<Brain, 'images'>>;
@@ -40,6 +41,7 @@ export function BrainDetails({ name, view, run }: { name: string; view: ProjectV
           <TextFact label="Stain" value={brain.stain} placeholder="DAPI, Nissl, cFos…" onSet={v => set({ stain: v })} />
           <TextFact label="Start from a registration" value={brain.registration} placeholder="QuickNII, VisuAlign or DeepSlice file" mono wide onSet={v => set({ registration: v })} />
         </div>
+        <CellMaps name={name} cells={brain.cells} near={brain.images[0] ?? ''} onSet={cells => set({ cells })} />
       </div>
     </motion.div>
   );

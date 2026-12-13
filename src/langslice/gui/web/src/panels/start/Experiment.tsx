@@ -98,6 +98,25 @@ export function WhatToDo({ view }: { view: ProjectView }) {
           );
         })}
       </div>
+      {choices && (
+        <div className={'field' + (fresh('exports') ? ' fresh-field' : '')}>
+          <span className="label">Where you'll use the results</span>
+          <div className="export-ticks">
+            {choices.exports.map(x => {
+              const on = project.exports.includes(x.name);
+              return (
+                <label key={x.name} className="check">
+                  <input type="checkbox" className="native" checked={on}
+                    onChange={() => set({ exports: choices.exports.map(e => e.name).filter(n => (n === x.name ? !on : project.exports.includes(n))) })} />
+                  <Tick />
+                  <span className="check-words"><span className="check-text">{x.label}</span><span className="help">{x.about}</span></span>
+                </label>
+              );
+            })}
+          </div>
+          <p className="help">Once a brain is checked, your agent prepares the files these programs open.</p>
+        </div>
+      )}
       <Instructions view={view} fresh={fresh('instructions')} onSet={instructions => set({ instructions })} />
       {said && <p className="said bad">{said}</p>}
     </div>

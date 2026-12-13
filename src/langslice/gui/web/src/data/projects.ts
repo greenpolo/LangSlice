@@ -12,15 +12,21 @@ export type Brain = {
   stain: string;
   registration: string;
   notes: string;
+  cells: Cells[];
 };
+export type Cells = {
+  channel: string; marker: string; folder: string; table: string; section_column: string;
+  units: 'px' | 'um'; pixel_size_um: number | null;
+};
+export type ExportProgram = 'quint' | 'dmc-brainmap' | 'abba';
 export type Agent = { brains: string[]; model: string; effort: string };
 export type ProjectFile = {
   format: number; revision: number; name: string; atlas: string; plane: Plane;
   thickness_um: number | null; interval_um: number | null; pixel_size_um: number | null;
-  tasks: Task[]; instructions: string;
+  tasks: Task[]; instructions: string; exports: ExportProgram[];
   brains: Record<string, Brain>; agents: Record<string, Agent>;
 };
-export type Settings = Pick<ProjectFile, 'name' | 'atlas' | 'plane' | 'thickness_um' | 'interval_um' | 'pixel_size_um' | 'tasks' | 'instructions'>;
+export type Settings = Pick<ProjectFile, 'name' | 'atlas' | 'plane' | 'thickness_um' | 'interval_um' | 'pixel_size_um' | 'tasks' | 'instructions' | 'exports'>;
 export type Mark = { kind: string; name: string; at: number; images: string[] };
 export type ImageRow = { path: string; section: string; exists: boolean };
 export type ProjectView = {
@@ -51,6 +57,7 @@ export type Atlas = { name: string; about: string; species: string };
 export type Choices = {
   atlases: Atlas[]; default_atlas: string; planes: Plane[];
   tasks: { name: Task; label: string; about: string }[];
+  exports: { name: ExportProgram; label: string; about: string }[];
   engines: { name: string; about: string; line: string }[];
 };
 
@@ -248,7 +255,8 @@ export async function openProject(folder: string): Promise<string> {
 
 export type Listing = {
   path: string; parent: string | null; folders: { name: string; path: string }[];
-  images: { name: string; path: string }[]; more: boolean; roots: string[];
+  images: { name: string; path: string }[]; tables: { name: string; path: string }[];
+  more: boolean; roots: string[];
 };
 
 export async function browse(path: string): Promise<Listing> {

@@ -110,7 +110,7 @@ they are asked, in a folder the person chose (`langslice.job.project`):
 
 The project file is JSON: `format` (1), `revision`, `name`, `atlas`, `plane`,
 `thickness_um`, `interval_um` and `pixel_size_um` (the project's; a brain may
-set its own), `tasks`, `instructions`, `brains` and `agents`.
+set its own), `tasks`, `instructions`, `exports`, `brains` and `agents`.
 
 - `revision` counts the writes. The LangSlice window and `langslice project`
   both write the file, whole and in one step, and a write made from an older
@@ -119,13 +119,24 @@ set its own), `tasks`, `instructions`, `brains` and `agents`.
   section order; the files are listed where they are, never copied or
   linked), optional `atlas`, `plane`, `thickness_um`, `interval_um`,
   `pixel_size_um`, and `stain`, `registration` (a file to start the brain
-  from) and `notes`. A section is named by its file name, with its folder's
+  from), `notes` and `cells`. A section is named by its file name, with its folder's
   name and `_` in front when two files of one brain share a name. A brain's
   job settings list those files (`spec.images`, section name to file).
+- A brain's `cells` are its cell maps, one per channel: `channel` (1-26
+  letters, digits, `_` or `-`), `marker` (what it marks), its cells as a
+  `folder` of files (each matched to a section by name) or one `table`
+  (`.csv`, `.tsv`, `.parquet`, each row's section in `section_column`),
+  `units` (`px`, pixels of the section images, or `um`) and `pixel_size_um`
+  (the size of a pixel of the coordinates when it is another). They become
+  the brain's job's `inputs.cells`
+  ([settings](settings.md#cell-maps)).
 - `agents`: agent name to `brains` (the brains it registers, each on at most
   one agent), `model` and `effort` (empty: the main session's own).
 - `tasks`: the steps asked for, of `position`, `transform`, `nonlinear`.
-  `instructions`: the person's own text to the agents.
+  `instructions`: the person's own text to the agents. `exports`: the
+  programs the person will open the results in, of `quint` (the QUINT tools
+  and VERSO), `dmc-brainmap` and `abba`; the main agent prepares their files
+  once a brain is checked.
 
 Brain and agent names are folder names: letters, digits, spaces, `_`, `-` and
 `.`, at most 64 characters, not starting with a dot or a space.

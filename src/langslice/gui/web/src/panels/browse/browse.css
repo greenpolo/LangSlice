@@ -38,11 +38,11 @@
 .browser-empty { margin: var(--space-4) var(--space-2); color: var(--faint); font-size: var(--size-sm); }
 .entry-row { display: flex; align-items: center; gap: var(--space-2); min-height: 34px; padding: 0 var(--space-2); border-radius: var(--radius-sm); transition: background-color var(--dur-press) ease; }
 .entry-row.picked { background: color-mix(in srgb, var(--lavender) 14%, transparent); }
-.entry-row.image { cursor: pointer; }
+.entry-row.image, .entry-row.table { cursor: pointer; }
 .entry-row.quiet { cursor: default; opacity: 0.55; }
 @media (hover: hover) and (pointer: fine) { .entry-row:not(.picked):not(.quiet):hover { background: var(--wash); } }
 .entry-open { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--space-2); padding: 7px 0; background: none; border: 0; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
-.entry-row.image .entry-open { cursor: inherit; }
+.entry-row.image .entry-open, .entry-row.table .entry-open { cursor: inherit; }
 .entry-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .entry-go { width: 6px; height: 6px; margin-right: 4px; border-right: 1.5px solid var(--faint); border-bottom: 1.5px solid var(--faint); rotate: -45deg; }
 .glyph { flex: none; width: 16px; height: 16px; fill: none; stroke: var(--muted); stroke-width: 1.2; stroke-linejoin: round; }

@@ -83,13 +83,21 @@ a few seconds, and a brain it changed says **Updated by your agent**.
    which hemisphere is marked), given to its agent as written. **Details**
    holds what differs from the project for that brain: atlas, cutting
    plane, thickness, interval, pixel size, stain and an existing
-   registration to start from.
+   registration to start from, and its **Cell maps**: **Add cell maps…**
+   picks a folder of cell files (each named like its section) or one table
+   (`.csv`, `.tsv`, `.parquet`), and each channel's row holds its name, what
+   it marks, the table's section column and whether its coordinates are
+   pixels of the section images, micrometres or pixels of another size. They
+   become the brain's job's cell maps
+   ([settings](../reference/settings.md#cell-maps)).
 2. **The experiment.** The atlas (every atlas BrainGlobe describes, grouped
    into mouse, rat and other, with its description), the cutting plane, and
    the section thickness, interval and pixel size for every brain (the
    pixel size is needed only when the image files do not record it).
 3. **What to do.** Place along the atlas, align in the plane, warp to fit
-   (the project's tasks). **Tell the agents** is a free-text box given to
+   (the project's tasks). **Where you'll use the results**: the QUINT tools
+   and VERSO, DMC-BrainMap, ABBA; once a brain is checked, your agent
+   prepares the files each one ticked opens. **Tell the agents** is a free-text box given to
    every agent as written. **Advanced** lists the engines; unticking one
    adds `Do not use <engine> in this project.` to that text, and ticking it
    again takes the line out.

@@ -205,3 +205,25 @@ def test_a_new_project_is_remembered(tmp_path: Path, monkeypatch: pytest.MonkeyP
     monkeypatch.setenv(RECENT_PROJECTS_ENV, str(listed))
     new_project(tmp_path / "p", "p")
     assert [Path(entry["folder"]) for entry in read_recent(listed)] == [(tmp_path / "p").resolve()]
+
+
+def test_a_brains_cell_maps_become_its_jobs_cells(tmp_path: Path) -> None:
+    files = _touch(tmp_path / "img", "A_s001.tif", "A_s002.tif")
+    table = _touch(tmp_path / "cells", "A_cells.csv")[0]
+    project = add_images(Project(name="p"), files)
+    th = {"channel": "TH", "marker": "dopamine", "table": table}
+    project = set_brain(project, "A", cells=[th])
+    project = set_project(project, exports=["quint", "abba"])
+    spec = brain_spec(tmp_path / "p", project, "A")
+    assert spec.inputs["cells"] == [
+        {"channel": "TH", "units": "px", "marker": "dopamine", "table": table}
+    ]
+    assert problems(project) == []
+    gone = set_brain(project, "A", cells=[{"channel": "TH", "folder": str(tmp_path / "none")}])
+    assert any("cell map TH" in problem for problem in problems(gone))
+    with pytest.raises(ValueError):
+        set_brain(project, "A", cells=[{"channel": "bad name!", "table": table}])
+    with pytest.raises(ValueError):
+        set_brain(project, "A", cells=[{"channel": "TH"}])
+    with pytest.raises(ValueError):
+        set_project(project, exports=["photoshop"])

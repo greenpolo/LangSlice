@@ -47,7 +47,9 @@ message, the project and the files do not answer:
    or label (`set --brain NAME --stain`), the regions the study cares about,
    whether the sections carry a hemisphere marking, and anything wrong with a
    brain (a tear, lost tissue, sections out of order: `set --brain NAME
-   --notes`). What applies to the whole experiment goes into
+   --notes`), and its cell maps if a segmentation found its cells
+   (`set --brain NAME --cells JSON`, a list of channels like the job's
+   `--cells`). What applies to the whole experiment goes into
    `set --instructions`, the user's text to the agents.
 4. **Full or partial registration**: all three steps (the default), or only
    some (`set --tasks`), or an existing registration kept for a brain
@@ -126,9 +128,11 @@ When a subagent returns, do not trust its summary alone. For each of its brains
 Starting a brain from another program's registration is `set --brain NAME
 --registration FILE` (step 1).
 
-When the user's message names software they will use the results in,
-prepare the results for it once a brain is submitted and you have checked
-it (step 3), then tell the user which files to open and where they are. An
+When the project's `exports` (`quint`, `dmc-brainmap`, `abba`: what the user
+ticked in the window, or `set --exports`) or the user's message name software
+they will use the results in, prepare the results for it once a brain is
+submitted and you have checked it (step 3), without asking again, then tell
+the user which files to open and where they are. An
 export writes the brain as it stands: after a correction, export again.
 
 - **QUINT tools (PyNutil, QuickNII, VisuAlign) and VERSO.** Run

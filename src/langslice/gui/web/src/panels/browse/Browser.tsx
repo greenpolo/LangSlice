@@ -1,11 +1,11 @@
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { browse, displayPath, useProjects, type Listing } from '../../data/projects';
+import { browse, displayPath, fileName, useProjects, type Listing } from '../../data/projects';
 import { Tick } from '../../ui/controls';
 import { DUR, EASE_OUT } from '../../ui/motion';
 import './browse.css';
 
-type Mode = 'folder' | 'images';
+type Mode = 'folder' | 'images' | 'cells';
 
 export function Browser({ mode, title, action, start, onPick, onClose }: {
   mode: Mode; title: string; action: string; start: string;
@@ -16,6 +16,7 @@ export function Browser({ mode, title, action, start, onPick, onClose }: {
   const [typed, setTyped] = useState(start);
   const [error, setError] = useState('');
   const [chosen, setChosen] = useState<Record<string, 'folder' | 'image'>>({});
+  const [table, setTable] = useState<string | null>(null);
   const picked = Object.keys(chosen);
   const asked = useRef(0);
 
@@ -26,6 +27,7 @@ export function Browser({ mode, title, action, start, onPick, onClose }: {
       if (n !== asked.current) return;
       setListing(next);
       setTyped(next.path);
+      setTable(null);
       setError('');
     } catch (e) {
       if (n === asked.current) setError(String((e as Error).message || e));
@@ -46,7 +48,9 @@ export function Browser({ mode, title, action, start, onPick, onClose }: {
   });
   const folders = picked.filter(p => chosen[p] === 'folder');
   const images = picked.length - folders.length;
-  const summary = mode === 'folder'
+  const summary = mode === 'cells'
+    ? (table ? fileName(table) : 'Every section\'s cells in this folder, or one table')
+    : mode === 'folder'
     ? (listing ? displayPath(listing.path, home) : '')
     : picked.length === 0
       ? 'Tick images or folders of images'
@@ -78,7 +82,7 @@ export function Browser({ mode, title, action, start, onPick, onClose }: {
           </nav>
           <div className="browser-list" role="listbox" aria-multiselectable={mode === 'images'}>
             {error && <p className="said bad">{error}</p>}
-            {listing && !listing.folders.length && !listing.images.length && <p className="browser-empty">This folder is empty.</p>}
+            {listing && !listing.folders.length && !listing.images.length && !(mode === 'cells' && listing.tables.length) && <p className="browser-empty">This folder is empty.</p>}
             {listing?.folders.map(f => (
               <div key={f.path} className={'entry-row folder' + (chosen[f.path] ? ' picked' : '')} onDoubleClick={() => go(f.path)}>
                 {mode === 'images' && <PickBox on={!!chosen[f.path]} onChange={() => toggle(f.path, 'folder')} label={`Add every image in ${f.name}`} />}
@@ -101,8 +105,14 @@ export function Browser({ mode, title, action, start, onPick, onClose }: {
                 </button>
               </div>
             )}
+            {mode === 'cells' && listing?.tables.map(t => (
+              <div key={t.path} className={'entry-row table' + (table === t.path ? ' picked' : '')} onClick={() => setTable(v => (v === t.path ? null : t.path))}
+                onDoubleClick={() => onPick([t.path])}>
+                <span className="entry-open"><TableGlyph /><span className="entry-name">{t.name}</span></span>
+              </div>
+            ))}
             {listing?.images.map(i => (
-              <div key={i.path} className={'entry-row image' + (chosen[i.path] ? ' picked' : '') + (mode === 'folder' ? ' quiet' : '')}
+              <div key={i.path} className={'entry-row image' + (chosen[i.path] ? ' picked' : '') + (mode !== 'images' ? ' quiet' : '')}
                 onClick={() => mode === 'images' && toggle(i.path, 'image')}>
                 {mode === 'images' && <PickBox on={!!chosen[i.path]} onChange={() => toggle(i.path, 'image')} label={i.name} />}
                 <span className="entry-open"><ImageGlyph /><span className="entry-name">{i.name}</span></span>
@@ -116,8 +126,8 @@ export function Browser({ mode, title, action, start, onPick, onClose }: {
           <button type="button" className="button quiet" onClick={onClose}>Cancel</button>
           <button type="button" className="button primary"
             disabled={mode === 'images' ? picked.length === 0 : !listing}
-            onClick={() => onPick(mode === 'images' ? picked : listing ? [listing.path] : [])}>
-            {action}
+            onClick={() => onPick(mode === 'images' ? picked : table ? [table] : listing ? [listing.path] : [])}>
+            {mode === 'cells' ? (table ? 'Use this table' : 'Use this folder') : action}
           </button>
         </footer>
       </motion.div>
@@ -136,6 +146,10 @@ function PickBox({ on, onChange, label }: { on: boolean; onChange: () => void; l
 
 function FolderGlyph() {
   return <svg className="glyph" viewBox="0 0 16 16" aria-hidden="true"><path d="M1.5 4.5v8h13v-6.5h-6.5l-1.5-1.5z" /></svg>;
+}
+
+function TableGlyph() {
+  return <svg className="glyph" viewBox="0 0 16 16" aria-hidden="true"><rect x="2" y="2.5" width="12" height="11" rx="1.5" /><path d="M2 6.5h12M2 10h12M6.5 2.5v11" /></svg>;
 }
 
 function ImageGlyph() {
