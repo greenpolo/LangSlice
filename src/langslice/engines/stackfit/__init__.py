@@ -9,9 +9,11 @@ sections as tensors with their unobserved edges marked,
 :class:`WarpField` a smooth warp per section, and :mod:`.losses` the terms a
 loss is built from. :func:`fit_at_planes` fits every section at many
 candidate planes at once, :func:`search_depths` and :func:`search_angles`
-find depths (and angles) with it, and :func:`ordered_choice` picks one candidate per
-section in cutting order. The loss, its weights and the loop are the
-script's; the results are proposals for ``job.write``.
+find depths (and angles) with it, :func:`ordered_choice` picks one candidate per
+section in cutting order, and :func:`refine_stack` refines the stack's angles,
+size, depths and in-plane maps together from one placement. The loss, its
+weights and the loop are the script's; the results are proposals for
+``job.write``.
 """
 
 from __future__ import annotations
@@ -20,6 +22,13 @@ from langslice.engines.stackfit import losses
 from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
 from langslice.engines.stackfit.images import StackImages
 from langslice.engines.stackfit.model import StackPlacement
+from langslice.engines.stackfit.refine import (
+    HOLDABLE,
+    REFINE,
+    RefineSettings,
+    StackRefinement,
+    refine_stack,
+)
 from langslice.engines.stackfit.search import (
     DEPTH_SEARCH,
     SEARCH,
@@ -48,12 +57,16 @@ __all__ = [
     "DEPTH_SEARCH",
     "DepthSearch",
     "DepthSearchSettings",
+    "HOLDABLE",
+    "REFINE",
+    "RefineSettings",
     "SEARCH",
     "SearchSettings",
     "PairImages",
     "PlaneFrame",
     "StackImages",
     "StackPlacement",
+    "StackRefinement",
     "WarpField",
     "default_loss",
     "fit_at_planes",
@@ -64,5 +77,6 @@ __all__ = [
     "search_depths",
     "losses",
     "plane_to_um",
+    "refine_stack",
     "warp_proposals",
 ]

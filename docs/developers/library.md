@@ -691,6 +691,30 @@ job.write(model.proposals(), angles=model.angles)
   (`searches`, one `DepthSearch` per pair, `totals`, `best`, `reference`,
   `kept`): a sweep of angles costs about one depth search. To search one
   pair's depths over every candidate, call `search_depths` at it.
+- `refine_stack(sections, images, sampler, start=, spacing_mm=,
+  seeds_deg=, hold=)` refines the stack's pitch and yaw, its size, every
+  section's position and every section's in-plane map together, in one
+  gradient descent over the whole stack, from one placement: `start=` a
+  `DepthSearch`, an `AngleSearch`, an earlier `StackRefinement`, or None for
+  the job's own placement (`positions_mm=` and `angles=` replace the
+  start's). Every section's gradient pulls on the same two angles, and
+  nothing is held to a grid step. The total is the depth search's: each
+  section's loss and priors (rotation, stretch and shear from where it
+  started, its log size off the stack's) and the spacing prior. A descent
+  finds the well nearest its start: `seeds_deg` (offsets from the start's
+  angles, such as a cross of five) run side by side in the same descent,
+  and seeds ending at the same angles say the answer does not hang on the
+  start. `hold` keeps any of `"pitch"`, `"yaw"`, `"depths"`, `"spacing"`,
+  `"size"`, `"in_plane"` where they are. It returns `StackRefinement`
+  (`angles_deg`, `positions_mm`, `scale`, `spacing_mm`, `linear` and `loss`
+  per seed, `totals`, `start_totals`, `best`, `angles`, `proposals(seed)`)
+  with `angle_rise`: each moving angle held `RefineSettings.probe_deg` (2)
+  either side and the rest refined again, how much the total rises there.
+  Near 0 the loss barely tells that angle apart, and the pictures decide.
+  A section whose tissue cut is almost empty is refused (`PRECONDITION`):
+  its outline term would pull the whole stack; read it with
+  `StackImages.read(tissue=)` or leave it out. `RefineSettings` holds every
+  rate, prior and the probe.
 - `fit_at_planes(sections, images, sampler, positions_mm=, pitch_deg=,
   yaw_deg=, loss=, shear=False, settings=)` fits every section's in-plane map
   at every candidate plane (a number, `(D,)` or `(n, D)` each) as one batched
