@@ -235,3 +235,12 @@ def test_a_brain_whose_files_differ_gives_each_its_pixel_size(tmp_path: Path) ->
     project = set_brain(project, "F38", pixel_size_um={"F38_s001.png": 3.3, "F38_s007.png": 4.0})
     spec = brain_spec(tmp_path / "p", project, "F38")
     assert spec.inputs == {"pixel_size_um": {"F38_s001.png": 3.3, "F38_s007.png": 4.0}}
+
+
+def test_pixel_sizes_naming_a_file_the_brain_lacks_are_a_problem(tmp_path: Path) -> None:
+    files = _touch(tmp_path, "M14_s001.png", "M14_s002.png")
+    project = Project(name="p", brains={"M14": ProjectBrain(images=files)})
+    partial = set_brain(project, "M14", pixel_size_um={"M14_s001.png": 2.0})
+    assert problems(partial) == []
+    typo = set_brain(project, "M14", pixel_size_um={"M14_s01.png": 2.0})
+    assert problems(typo) == ["brain M14: pixel sizes name files it lacks: M14_s01.png"]

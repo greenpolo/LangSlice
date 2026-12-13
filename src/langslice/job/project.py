@@ -490,7 +490,8 @@ def section_ids(brain: ProjectBrain) -> dict[str, str]:
 
 def problems(project: Project) -> list[str]:
     """What keeps the project from a run, each said so a person can fix it;
-    empty when nothing does."""
+    empty when nothing does. A brain's per-file pixel sizes may leave files
+    out (those read their own tags) but may not name a file it lacks."""
     found: list[str] = []
     for kind, names in (("brain", project.brains), ("agent", project.agents)):
         for name in names:
@@ -507,6 +508,11 @@ def problems(project: Project) -> list[str]:
         for cells in brain.cells:
             if not os.path.exists(cells.place()):
                 found.append(f"brain {name}: cell map {cells.channel}'s {cells.place()} is missing")
+        if isinstance(brain.pixel_size_um, dict):
+            known = {*section_ids(brain), *(Path(path).name for path in brain.images)}
+            stray = sorted(set(brain.pixel_size_um) - known)
+            if stray:
+                found.append(f"brain {name}: pixel sizes name files it lacks: {', '.join(stray)}")
         channels = Counter(cells.channel for cells in brain.cells)
         found += [f"brain {name} has two cell maps named {c}" for c, n in channels.items() if n > 1]
     found += [
