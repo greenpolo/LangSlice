@@ -14,11 +14,14 @@ framework loaded.
 
 from __future__ import annotations
 
+import hashlib
+import json
 import logging
 import os
 from collections import OrderedDict
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from PIL import Image
@@ -64,6 +67,21 @@ class ImageSettings:
     settings_text: str
     missing_transform: str
     cell_channels: tuple[CellChannel, ...] = ()
+
+
+@dataclass(frozen=True)
+class KeptFiles:
+    """What a job keeps of its sections' images as files, so a process that
+    starts later reads them instead of decoding every image again: under
+    *folder* of the job folder, each named by what it holds and its image
+    file's size and time; *version* changes every name when what they hold
+    changes."""
+
+    folder: str = "cache/renders"
+    version: int = 1
+
+
+KEPT_FILES = KeptFiles()
 
 
 @dataclass
@@ -125,6 +143,53 @@ class Workspace:
                 cached = read_working_image(self.image_path(slice_id))
             self.source_cache[slice_id] = cached
         return cached
+
+    def kept_file(self, slice_id: str, what: object, suffix: str) -> Path | None:
+        """The file the job keeps *what* (anything JSON shows) of section
+        *slice_id* in (:class:`KeptFiles`); None without a job folder or an
+        image file to read."""
+        if self.job_folder is None:
+            return None
+        try:
+            held = os.stat(self.image_path(slice_id))
+        except OSError:
+            return None
+        settings = self.settings
+        named = json.dumps(
+            [
+                KEPT_FILES.version,
+                slice_id,
+                what,
+                held.st_size,
+                held.st_mtime_ns,
+                settings.preprocess,
+                repr(settings.host_preprocessing),
+                repr(settings.channel_names),
+            ],
+            sort_keys=True,
+            default=str,
+        )
+        digest = hashlib.sha256(named.encode("utf-8")).hexdigest()[:32]
+        return Path(self.job_folder) / KEPT_FILES.folder / f"{digest}{suffix}"
+
+    def channel_names(self, slice_id: str) -> tuple[str, ...]:
+        """The names of one section's raw channels (:meth:`section_channels`),
+        from the job's kept file when an earlier process read them."""
+        cached = self.channel_cache.get(slice_id)
+        if cached is not None:
+            return cached[0]
+        path = self.kept_file(slice_id, "channel names", ".json")
+        if path is not None and path.exists():
+            try:
+                names = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                names = None
+            if isinstance(names, list) and all(isinstance(name, str) for name in names):
+                return tuple(names)
+        names = tuple(str(name) for name in self.section_channels(slice_id)[0])
+        if path is not None:
+            write_whole(path, json.dumps(list(names)).encode("utf-8"))
+        return names
 
     def section_channels(self, slice_id: str) -> tuple[tuple[str, ...], list[Any]]:
         """``(names, raw 8-bit planes)`` of one section at working size.
@@ -192,3 +257,16 @@ class Workspace:
     def species(self) -> str:
         metadata = getattr(self.atlas, "metadata", None)
         return str((metadata or {}).get("species", "mouse"))
+
+
+def write_whole(path: Path, data: bytes) -> None:
+    """Write *data* to *path* whole or not at all, so a reader in another
+    process never sees half a file; a failure leaves no file and is not an
+    error (a kept file is only ever a shortcut)."""
+    part = path.with_name(f"{path.name}.{os.getpid()}.{id(data)}.part")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        part.write_bytes(data)
+        os.replace(part, path)
+    except OSError:
+        part.unlink(missing_ok=True)

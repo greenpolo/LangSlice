@@ -162,29 +162,54 @@ def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
         assert job.write([whole]).ok
 
 
-def test_search_angles_matches_one_search_per_angle() -> None:
+def test_search_angles_searches_depths_once_and_fits_the_other_angles_near_that_path() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = sorted(job.sections, key=lambda s: s.position_mm)
         sampler = job.atlas.sampler(images=("template",), device="cpu")
         images = stackfit.StackImages.read(sections, um_per_px=50.0)
+        search = stackfit.DepthSearchSettings(scales=(0.9, 1.1), angle_window_mm=0.1)
         options = {
             "positions_mm": [0.0, 0.1, 0.2, 0.25],
             "settings": replace(SEARCH, iterations=20),
-            "search": stackfit.DepthSearchSettings(scales=(0.9, 1.1)),
+            "search": search,
         }
-        angles = [(0.0, 0.0), (4.0, -3.0)]
+        angles = [(-4.0, 3.0), (0.0, 0.0), (4.0, -3.0)]
         swept = stackfit.search_angles(sections, images, sampler, angles=angles, **options)
-        assert swept.angles == angles and len(swept.searches) == 2
+        assert swept.angles == angles and len(swept.searches) == 3 and swept.reference == 1
         assert swept.totals[swept.best] == min(swept.totals)
-        for (pitch, yaw), found in zip(angles, swept.searches, strict=True):
-            alone = stackfit.search_depths(
-                sections, images, sampler, pitch_deg=pitch, yaw_deg=yaw, **options
+        alone = stackfit.search_depths(sections, images, sampler, **options)
+        middle = swept.searches[1]
+        assert middle.scales == alone.scales and middle.choice.tolist() == alone.choice.tolist()
+        assert np.allclose(middle.totals, alone.totals, rtol=1e-4, atol=1e-6)
+        path = middle.positions_mm
+        for (pitch, yaw), found in zip(angles[::2], swept.searches[::2], strict=True):
+            assert round(middle.scale, 4) in found.scales
+            fits = found.kept
+            far = np.abs(fits.positions_mm - path[:, None]) > search.angle_window_mm + 1e-9
+            assert np.isinf(fits.loss[far]).all() and np.isfinite(fits.loss[~far]).all()
+            assert np.allclose(fits.pitch_deg, pitch) and np.allclose(fits.yaw_deg, yaw)
+
+
+def test_a_loss_that_does_not_give_one_value_per_pair_is_refused() -> None:
+    import pytest
+
+    from langslice.core.refusal import RefusalCode, Refused
+
+    def broadcast(sample: stackfit.AtlasSample, images: stackfit.PairImages) -> torch.Tensor:
+        return stackfit.losses.outline(sample.inside, images.tissue, images.background)
+
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        sections = job.sections
+        sampler = job.atlas.sampler(images=("template",), device="cpu")
+        images = stackfit.StackImages.read(sections, um_per_px=50.0)
+        with pytest.raises(Refused) as refused:
+            stackfit.fit_at_planes(
+                sections, images, sampler, positions_mm=[0.1, 0.2], loss=broadcast
             )
-            assert found.scales == alone.scales
-            assert found.choice.tolist() == alone.choice.tolist()
-            assert np.allclose(found.totals, alone.totals, rtol=1e-4, atol=1e-6)
-            assert np.allclose(found.kept.pitch_deg, pitch) and np.allclose(found.kept.yaw_deg, yaw)
+        assert refused.value.code is RefusalCode.BAD_ARGUMENT
+        assert "[:, None]" in refused.value.message
 
 
 def _masked_ncc(a: torch.Tensor, b: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:

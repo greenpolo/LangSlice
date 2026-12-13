@@ -671,11 +671,15 @@ job.write(model.proposals(), angles=model.angles)
   `DepthSearchSettings` holds the sizes, the weights and the two passes;
   `coarse_um=None` fits every candidate at the images' own pixel size.
 - `search_angles(sections, images, sampler, positions_mm=, angles=[(pitch,
-  yaw), ...], spacing_mm=)` is `search_depths` at every pitch and yaw pair as
-  one batched search (each pair's answer is what `search_depths` gives at
-  it). It returns `AngleSearch` (`searches`, one `DepthSearch` per pair,
-  `totals`, `best`, `kept`): a sweep of angles is one call, not one per
-  angle.
+  yaw), ...], spacing_mm=)` runs `search_depths` once, at the pair nearest
+  the middle of `angles` (`AngleSearch.reference`), then fits every other
+  pair in one batched pass at the images' own pixel size, only at the
+  candidates within `DepthSearchSettings.angle_window_mm` of that path, at
+  its size and one `refine_step` either side (the best pair's size goes on
+  further while its best is the last tried). It returns `AngleSearch`
+  (`searches`, one `DepthSearch` per pair, `totals`, `best`, `reference`,
+  `kept`): a sweep of angles costs about one depth search. To search one
+  pair's depths over every candidate, call `search_depths` at it.
 - `fit_at_planes(sections, images, sampler, positions_mm=, pitch_deg=,
   yaw_deg=, loss=, shear=False, settings=)` fits every section's in-plane map
   at every candidate plane (a number, `(D,)` or `(n, D)` each) as one batched
@@ -690,7 +694,12 @@ job.write(model.proposals(), angles=model.angles)
   Each pair's pixel goes to the atlas through one affine per pair, read by
   `sampler.at_grid` (`sampler.to_grid` maps atlas micrometres to its grid);
   with the default loss each descent step on a GPU is one CUDA graph launch,
-  and a script's own loss runs one kernel at a time.
+  and a script's own loss runs one kernel at a time. Before its batches a
+  fit runs one step on 16 pairs and on the first alone: a loss whose value
+  for a pair is not that pair's own (not `(m,)`, or changed by the rest of
+  its batch, as an `(m, H, W)` sample channel times an `(m, 1, H, W)` image
+  is) is refused with `BAD_ARGUMENT`, and on a GPU the memory a pair adds
+  sizes the batches to one fit's share (2 GB).
   `ordered_choice(fits.loss, fits.positions_mm, spacing_mm=)` picks one
   candidate per section with the positions in cutting order;
   `ordered_slack(...)` (same arguments) gives, per candidate, how much more
