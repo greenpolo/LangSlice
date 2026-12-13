@@ -737,9 +737,9 @@ job.write(model.proposals(), angles=model.angles)
   with `angle_rise`: each moving angle held `RefineSettings.probe_deg` (2)
   either side and the rest refined again, how much the total rises there.
   Near 0 the loss barely tells that angle apart, and the pictures decide.
-  A section whose tissue cut is almost empty is refused (`PRECONDITION`):
-  its outline term would pull the whole stack; read it with
-  `StackImages.read(tissue=)` or leave it out. After every step each
+  With a tissue mask given, a section whose mask covers almost nothing is
+  refused (`PRECONDITION`): its outline term would pull the whole stack;
+  give it another mask or leave it out. After every step each
   section is put at least a quarter of its wanted step past the one before
   it (`least_step_share`), so the cutting order holds. `RefineSettings`
   holds every rate, prior and the probe.

@@ -128,7 +128,7 @@ def test_bad_inputs_are_refused() -> None:
         with pytest.raises(Refused) as shaped:
             stackfit.refine_stack(sections, images, sampler, loss=broadcast, refine=QUICK)
         assert shaped.value.code is RefusalCode.BAD_ARGUMENT
-        bare = replace(images, tissue=torch.zeros_like(images.tissue))
+        bare = replace(images, tissue=torch.zeros_like(images.tissue), masked=True)
         with pytest.raises(Refused) as empty:
             stackfit.refine_stack(sections, bare, sampler, refine=QUICK)
         assert empty.value.code is RefusalCode.PRECONDITION

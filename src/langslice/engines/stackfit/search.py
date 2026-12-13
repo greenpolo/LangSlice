@@ -781,6 +781,7 @@ def _smoothed(batch: _Pairs, factor: int) -> tuple[PairImages, torch.Tensor]:
             tissue=pooled(images.tissue),
             background=pooled(images.background),
             valid=pooled(images.valid),
+            masked=images.masked,
             settings=images.settings,
         ),
         fit_xy,
