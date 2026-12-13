@@ -690,6 +690,21 @@ job.write(model.proposals(), angles=model.angles)
   `positions_mm` is `(D,)` for every section or `(n, D)`, each section its
   own: candidates around a placement read from the anatomy cost a fraction
   of the whole axis, since the search fits every candidate it is given.
+  Every coarse size within `size_slack` per section (at least
+  `size_slack_floor`) of the best goes on to the fine pass too, up to
+  `most_fine_sizes`, so a tie on coarse images is decided at the images'
+  own pixel size. `DepthSearch.choices` holds every size's ordered choice
+  and `DepthSearch.ties` (`AngleSearch.ties` for angle pairs) the sizes that
+  come close to the kept one as `Tie`s: how much more each costs, per
+  section, the paired z of the sections' differences (below 2 the sections
+  do not tell the two apart), the share of sections it fits better, and the
+  median distance between the two paths. A tie with paths a few tenths of a
+  millimetre apart is one to settle by looking at both. With
+  `pool_tau` above 0, sizes and angles compare by the free energy of all
+  their ordered paths instead of the least one's cost
+  (`ordered_pool(cost, positions_mm, tau=)`, which also gives each
+  candidate's share of the paths' weight and each section's expected depth
+  and its spread); the chosen path stays the least one.
 - `search_angles(sections, images, sampler, positions_mm=, angles=[(pitch,
   yaw), ...], spacing_mm=)` runs `search_depths` once, at the pair nearest
   the middle of `angles` (`AngleSearch.reference`), then fits every pair,
