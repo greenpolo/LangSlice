@@ -127,6 +127,22 @@ SCRIPT_OPEN = (
     'takes every `look` option, `space="section"` (the section unwarped) and '
     "`acronyms=True`; `job.atlas.tree` is the region tree."
 )
+SCRIPT_PIECES = (
+    "- A piece of tissue that came off whole (a cerebellum or olfactory bulb "
+    "cut free, a hemisphere or hippocampus that drifted, a section torn "
+    "across) can be fitted on its own and joined back: "
+    "`SectionMask.pieces(section, split_um=)` finds the pieces (`split_um` "
+    "also cuts thin bridges), a piece's own fit compares it with its own "
+    "regions only (`mask=` the piece, `atlas_mask=AtlasMask.from_regions(...)`, "
+    "`start=section.initial_transform(regions, tissue=piece)`), and "
+    "`section.pieces_deformation([(piece, map), ...])` makes one deformation "
+    "in which each piece keeps its own map and the ground between them is "
+    "blended. In past runs this placed a cut-off cerebellum and a drifted "
+    "hippocampus that one whole-section warp had left off their outlines; on "
+    "another brain, a medulla that had slid back came out no better than with "
+    "one warp, and the blended ground can fold, so compare by the overlays. "
+    "`{folder}/LIBRARY.md` ends with these steps written out."
+)
 SCRIPT_MACHINE = (
     "- This computer has {machine}. LangSlice's engines run in one service "
     "the machine's agents share, up to {slots} fits on the GPU at once, its "
@@ -155,6 +171,7 @@ SCRIPTING = "\n".join(
         SCRIPT_PICTURES,
         SCRIPT_ENGINES,
         SCRIPT_OPEN,
+        SCRIPT_PIECES,
         SCRIPT_MACHINE,
         SCRIPT_FILES,
     )

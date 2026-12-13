@@ -165,8 +165,8 @@ DAMAGE = (
     "them out."
 )
 LANDMARKS = (
-    "- A whole-section fit can leave a local error: a piece of tissue that "
-    "moved off its place, or one structure beside its outline. "
+    "- A whole-section fit can leave a local error: one structure beside its "
+    "outline, or tissue shifted a little off its place. "
     "`set_landmarks` pairs points on the section with their places on the "
     "atlas, with anchors (pairs whose two ends are one point) on the tissue "
     "around that should stay; `landmark_triangulation` then moves the tissue "
