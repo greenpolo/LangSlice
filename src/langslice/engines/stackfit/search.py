@@ -33,6 +33,7 @@ from langslice.core.refusal import RefusalCode, Refused
 from langslice.engines.stackfit import losses
 from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
 from langslice.engines.stackfit.images import StackImages
+from langslice.library.activity import reported
 from langslice.library.proposal import Proposal
 from langslice.library.sampler import AtlasSample, AtlasSampler
 from langslice.library.section import Section
@@ -320,6 +321,7 @@ def _plan(
     return _Plan(position, pitch, yaw, float(scale), kept, start)
 
 
+@reported("stackfit.fit_at_planes", "fit")
 def fit_at_planes(
     sections: Sequence[Section],
     images: StackImages,
@@ -1336,6 +1338,7 @@ class DepthSearch:
         return self.kept.proposals(self.choice, note=note or "depth search")
 
 
+@reported("stackfit.search_depths", "search")
 def search_depths(
     sections: Sequence[Section],
     images: StackImages,
@@ -1421,6 +1424,7 @@ class AngleSearch:
 _Tried = dict[float, tuple[float, CandidateFits, np.ndarray]]
 
 
+@reported("stackfit.search_angles", "search")
 def search_angles(
     sections: Sequence[Section],
     images: StackImages,

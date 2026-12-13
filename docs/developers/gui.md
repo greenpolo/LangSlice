@@ -160,6 +160,21 @@ that call on. It reads those files and writes nothing;
 `LANGSLICE_CLAUDE_TRANSCRIPTS` names another folder, or `off`. Other apps'
 runs show their tool calls only.
 
+Most of an agent's work happens in its own scripts, so the window reads two
+more sources for what it is doing (`gui/watch/doing.py`). From the
+transcript: each of the agent's own calls (a script it runs or writes, a
+wait, a picture or file it opens), named by the one-line description the
+agent gave a shell command, until its result comes (a background command's
+when its notice comes); a picture it opens in the brain's folder brings that
+picture's sections forward. From the brain's event log: the `work_start`,
+`work_step` and `work_end` lines LangSlice's engines and stack searches write
+from a script or a tool (an engine, its sections, how many candidates are
+done, a search's candidate depths and angles). Both become calls of the
+viewer's with an `activity` (`script`, `writing`, `waiting`, `looking`,
+`reading`, `stopping`, `web`, `shell`, `fit`, `warp`, `search`) and a plain
+title; an engine's progress comes as `progress` items with `done` and
+`total`.
+
 The window is neutral around the pictures, with one accent colour for what
 is happening now; it is light or dark as the slides' glass is (above). The agent's own words are set in a serif face, the
 window's own in a sans-serif face.
