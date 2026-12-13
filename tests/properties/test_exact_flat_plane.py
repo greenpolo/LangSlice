@@ -175,13 +175,15 @@ def test_a_position_a_hair_off_a_voxel_plane_reads_like_the_voxel_plane(
     assert np.allclose(off_plane, exact, atol=1e-3 * span, rtol=0)
 
 
-@given(planes, st.integers(min_value=0, max_value=200), st.floats(min_value=0.05, max_value=0.45))
+@given(planes, st.integers(min_value=0, max_value=200), st.floats(min_value=0.05, max_value=0.95))
 def test_a_flat_plane_between_voxel_planes_lies_between_them(
     plane: Plane, step: int, part: float
 ) -> None:
     """Between two voxel planes the flat plane's image is the two planes'
     mixed by the distance to each (linear sampling), and its labels are the
-    nearer plane's: a position is drawn where it is, not on a voxel plane."""
+    nearer plane's, whichever side of halfway it lies: a position is drawn
+    where it is, not on a voxel plane."""
+    assume(abs(part - 0.5) > HAIR_VOXELS)
     volume = np.asarray(ATLAS.template)
     count = volume.shape[plane_axes(ATLAS, plane)[0]]
     index = step % (count - 1)
@@ -193,7 +195,7 @@ def test_a_flat_plane_between_voxel_planes_lies_between_them(
     assert np.allclose(sampled, mixed, atol=1e-3 * float(mixed.max() + 1.0), rtol=0)
     assert np.array_equal(
         AtlasPlanes.at(ATLAS, plane, position).sample(ANNOTATION),
-        voxel_plane(np.asarray(ATLAS.annotation), ATLAS, index, plane),
+        voxel_plane(np.asarray(ATLAS.annotation), ATLAS, index + (part > 0.5), plane),
     )
 
 

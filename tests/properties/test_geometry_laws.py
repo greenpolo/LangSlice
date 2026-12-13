@@ -23,7 +23,6 @@ from langslice.core.geometry.affine import (
     denormalized_affine,
     normalized_affine,
     normalized_physical_affine,
-    pixel_center_map,
     pixel_fraction_map,
 )
 from langslice.core.geometry.thin_plate import ThinPlateKernel
@@ -53,6 +52,29 @@ def test_the_six_stored_numbers_and_the_pixel_matrix_are_inverses(
     assert np.allclose(again, numbers, rtol=1e-9, atol=1e-9)
 
 
+@given(st.lists(entries, min_size=6, max_size=6), sizes, st.tuples(entries, entries))
+def test_the_six_stored_numbers_act_on_fractions_of_the_frame(
+    numbers: list[float], size: tuple[int, int], pixel: tuple[float, float]
+) -> None:
+    """fec77a33: the six numbers are a map of fractions of the frame, so the
+    pixel matrix takes a pixel to the pixel that the fractions' map takes its
+    fraction to."""
+    frame = np.array(size, dtype=float)
+    fractions = np.array(numbers).reshape(2, 3)
+    pixel_matrix = denormalized_affine(numbers, size)
+    there = pixel_matrix @ np.array([*pixel, 1.0])
+    expected = frame * (fractions @ np.array([*(np.array(pixel) / frame), 1.0]))
+    assert np.allclose(there, expected, rtol=1e-9, atol=1e-9)
+
+
+def test_the_stored_numbers_of_a_shift_and_a_slant_are_these_pixels() -> None:
+    """fec77a33: on a 200 by 100 frame a stored shift of a tenth across and a
+    fifth down is 20 and 20 pixels, and a stored slant of one half is a pixel
+    slant of one."""
+    pixels = denormalized_affine([1.0, 0.5, 0.1, 0.25, 1.0, 0.2], (200, 100))
+    assert np.allclose(pixels, [[1.0, 1.0, 20.0], [0.125, 1.0, 20.0]])
+
+
 @given(angles, scales, scales, shears, shifts, shifts, sizes, st.booleans())
 def test_the_knobs_read_back_from_the_matrix_they_built(
     rotation: float,
@@ -75,6 +97,17 @@ def test_the_knobs_read_back_from_the_matrix_they_built(
         translate_y=shift_y,
         size=size,
         shear=shear,
+    )
+    linear = np.array(
+        [
+            [math.cos(math.radians(rotation)), math.sin(math.radians(rotation))],
+            [-math.sin(math.radians(rotation)), math.cos(math.radians(rotation))],
+        ]
+    ) @ np.array([[scale_x, shear * scale_x], [0.0, signed_y]])
+    centre = np.array(size) / 2.0
+    assert np.allclose(matrix[:, :2], linear, atol=1e-9)
+    assert np.allclose(
+        matrix[:, 2], centre - linear @ centre + np.array([shift_x, shift_y]) * size, atol=1e-6
     )
     read = decompose_affine(matrix)
     assert read["mirrored"] is mirrored
@@ -123,19 +156,44 @@ def test_millimetre_knobs_mean_one_map_at_every_resolution(
     assert np.allclose(coarse, fine, rtol=1e-9, atol=1e-9)
 
 
-@given(sizes, sizes, sizes)
-def test_pixel_centre_maps_compose_and_invert(
-    first: tuple[int, int], second: tuple[int, int], third: tuple[int, int]
-) -> None:
-    """fec77a33: carrying a placement through a middle grid lands where the
-    direct map lands, and the way back is the inverse."""
-    middle = np.array([(first[0] - 1) / 2.0, (first[1] - 1) / 2.0, 1.0])
-    landed = pixel_center_map(first, second) @ middle
-    assert np.allclose(landed[:2], [(second[0] - 1) / 2.0, (second[1] - 1) / 2.0])
-    through = pixel_center_map(second, third) @ pixel_center_map(first, second)
-    assert np.allclose(through, pixel_center_map(first, third), rtol=1e-9, atol=1e-9)
-    there_and_back = pixel_center_map(second, first) @ pixel_center_map(first, second)
-    assert np.allclose(there_and_back, np.eye(3), rtol=1e-9, atol=1e-9)
+def test_a_quarter_turn_is_counter_clockwise_on_screen() -> None:
+    """ee62c43a: a 90 degree turn about the centre of a 100 pixel square
+    takes the point ten pixels right of the centre to the point ten pixels
+    above it, and a shift of a tenth of the width moves a point right by ten
+    pixels."""
+    turn = affine_matrix(
+        rotation_deg=90.0,
+        scale_x=1.0,
+        scale_y=1.0,
+        translate_x=0.0,
+        translate_y=0.0,
+        size=(100, 100),
+    )
+    assert np.allclose(turn @ [60.0, 50.0, 1.0], [50.0, 40.0], atol=1e-9)
+    shift = affine_matrix(
+        rotation_deg=0.0,
+        scale_x=1.0,
+        scale_y=1.0,
+        translate_x=0.1,
+        translate_y=0.0,
+        size=(100, 100),
+    )
+    assert np.allclose(shift @ [60.0, 50.0, 1.0], [70.0, 50.0], atol=1e-9)
+
+
+def test_a_millimetre_is_so_many_pixels_of_the_stored_numbers() -> None:
+    """fec77a33: one millimetre at 10 um per pixel is 100 pixels, so on a
+    200 by 100 frame the stored shift is a half across and a whole down."""
+    stored = normalized_physical_affine(
+        rotation_deg=0.0,
+        scale_x=1.0,
+        scale_y=1.0,
+        translate_x_mm=1.0,
+        translate_y_mm=1.0,
+        size=(200, 100),
+        um_per_px=10.0,
+    )
+    assert np.allclose(stored, [1.0, 0.0, 0.5, 0.0, 1.0, 1.0])
 
 
 @given(sizes)
@@ -158,6 +216,56 @@ def test_cutting_angles_build_a_rotation(pitch: float, yaw: float, axes: list[in
     pitch_only = build_rotation_matrix(pitch, 0.0, row_axis=row_axis, col_axis=col_axis)
     yaw_only = build_rotation_matrix(0.0, yaw, row_axis=row_axis, col_axis=col_axis)
     assert np.allclose(turn, yaw_only @ pitch_only, atol=1e-12)
+
+
+def turn_about_z(degrees: float) -> np.ndarray:
+    cos, sin = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    return np.array([[cos, -sin, 0.0], [sin, cos, 0.0], [0.0, 0.0, 1.0]])
+
+
+def turn_about_y(degrees: float) -> np.ndarray:
+    cos, sin = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    return np.array([[cos, 0.0, sin], [0.0, 1.0, 0.0], [-sin, 0.0, cos]])
+
+
+@given(tilts, tilts)
+def test_the_pitch_turns_about_the_column_axis_and_the_yaw_about_the_row_axis(
+    pitch: float, yaw: float
+) -> None:
+    """007acb82: with the rows along axis 1 and the columns along axis 2, a
+    positive pitch is the right-handed turn about axis 2, a positive yaw the
+    right-handed turn about axis 1, the yaw applied after the pitch."""
+    pitch_only = build_rotation_matrix(pitch, 0.0, row_axis=1, col_axis=2)
+    assert np.allclose(pitch_only, turn_about_z(pitch), atol=1e-12)
+    yaw_only = build_rotation_matrix(0.0, yaw, row_axis=1, col_axis=2)
+    assert np.allclose(yaw_only, turn_about_y(yaw), atol=1e-12)
+    both = build_rotation_matrix(pitch, yaw, row_axis=1, col_axis=2)
+    assert np.allclose(both, turn_about_y(yaw) @ turn_about_z(pitch), atol=1e-12)
+
+
+@given(st.floats(min_value=0.0, max_value=1.0), tilts, tilts)
+def test_a_tilted_coronal_plane_lies_where_the_turn_puts_its_pixels(
+    along: float, pitch: float, yaw: float
+) -> None:
+    """8578a3e2: a coronal plane at an atlas position and cutting angles has
+    at row r and column c the point of the plane's centre plus the turn of
+    the pixel's offset from the centre, whatever the angles."""
+    from langslice.core.atlas.load import get_position_range_mm
+
+    low, high = get_position_range_mm(ATLAS, plane="coronal")
+    position = low + along * (high - low)
+    height, width = ATLAS.template.shape[1:]
+    grid = AtlasPlanes.at(ATLAS, "coronal", position, pitch, yaw).index_grid()
+    rows, cols = np.indices((height, width), dtype=float)
+    offsets = np.stack(
+        [np.zeros_like(rows), rows - (height - 1) / 2.0, cols - (width - 1) / 2.0], axis=0
+    )
+    centre = np.array(
+        [position / (ATLAS.resolution[0] / 1000.0), (height - 1) / 2.0, (width - 1) / 2.0]
+    )
+    turn = turn_about_y(yaw) @ turn_about_z(pitch)
+    expected = np.einsum("ij,jhw->ihw", turn, offsets) + centre[:, None, None]
+    assert np.allclose(grid, expected, atol=1e-6)
 
 
 @given(
@@ -209,6 +317,35 @@ def test_a_thin_plate_spline_passes_through_its_landmarks(
     assert np.allclose(still.forward(probes), probes, atol=1e-6)
 
 
+@given(
+    st.lists(points, min_size=5, max_size=12, unique=True),
+    st.lists(entries, min_size=4, max_size=4),
+    st.tuples(entries, entries),
+    st.lists(points, min_size=1, max_size=6),
+)
+def test_a_thin_plate_spline_through_an_affine_is_that_affine_everywhere(
+    source: list[tuple[float, float]],
+    skew: list[float],
+    shift: tuple[float, float],
+    probes: list[tuple[float, float]],
+) -> None:
+    """783ea702: landmarks that an exact affine moved give the warp of that
+    affine at every point, between and beyond the landmarks."""
+    start = np.asarray(source)
+    linear = np.eye(2) + 0.1 * np.asarray(skew).reshape(2, 2)
+    target = start @ linear.T + np.asarray(shift)
+    try:
+        spline = ThinPlateKernel(start, target, max_points=64)
+    except ValueError:
+        assume(False)
+        return
+    assert np.allclose(
+        spline.forward(np.asarray(probes)),
+        np.asarray(probes) @ linear.T + np.asarray(shift),
+        atol=1e-4,
+    )
+
+
 @given(st.lists(points, min_size=4, max_size=10, unique=True), st.data())
 def test_a_triangulation_and_its_inverse_undo_each_other(
     source: list[tuple[float, float]], data: st.DataObject
@@ -224,7 +361,7 @@ def test_a_triangulation_and_its_inverse_undo_each_other(
     spread = float(np.ptp(start, axis=0).min())
     assume(spread > 1.0)
     moves = data.draw(st.lists(points, min_size=len(source), max_size=len(source)))
-    target = start + 0.002 * spread * np.asarray(moves)
+    target = start + 0.01 * spread * np.asarray(moves)
     try:
         mesh = PiecewiseAffine(start, target)
     except (DegenerateMesh, QhullError):
@@ -237,6 +374,7 @@ def test_a_triangulation_and_its_inverse_undo_each_other(
     areas = np.abs(edges_a[:, 0] * edges_b[:, 1] - edges_a[:, 1] * edges_b[:, 0])
     assume(float(areas.min()) > SLIVER_AREA)
     centres = corners.mean(axis=1)
+    assert np.allclose(mesh.map(centres), target[mesh.simplices].mean(axis=1), atol=1e-6)
     assert np.allclose(mesh.inverse(mesh.map(centres)), centres, atol=1e-6)
 
 
@@ -258,25 +396,69 @@ def test_a_field_composed_with_no_field_is_itself(
     assert np.allclose(compose_inverse(none, field, mm_per_px), field, atol=1e-6)
 
 
+def ramp(
+    height: int, width: int, linear: np.ndarray, shift_mm: np.ndarray, mm_per_px: float
+) -> np.ndarray:
+    """The field ``linear @ (x, y) * mm_per_px + shift_mm``, bilinear sampling
+    of which is exact."""
+    rows, cols = np.indices((height, width), dtype=np.float64)
+    pixels = np.stack([cols, rows], axis=-1)
+    return (pixels @ linear.T * mm_per_px + shift_mm).astype(np.float32)
+
+
+slopes = st.lists(st.floats(min_value=-0.1, max_value=0.1), min_size=4, max_size=4)
+
+
 @given(
-    st.integers(min_value=4, max_value=24),
-    st.integers(min_value=4, max_value=24),
-    st.floats(min_value=0.005, max_value=0.1),
-    points,
-    points,
+    st.integers(min_value=12, max_value=30),
+    st.integers(min_value=12, max_value=30),
+    st.floats(min_value=0.02, max_value=0.1),
+    slopes,
+    slopes,
+    st.tuples(st.floats(-0.1, 0.1), st.floats(-0.1, 0.1)),
+    st.tuples(st.floats(-0.1, 0.1), st.floats(-0.1, 0.1)),
 )
-def test_two_shifts_compose_to_their_sum(
+def test_two_warps_compose_through_the_second_at_the_first_ones_target(
     height: int,
     width: int,
     mm_per_px: float,
-    first: tuple[float, float],
-    second: tuple[float, float],
+    step_slope: list[float],
+    previous_slope: list[float],
+    step_shift: tuple[float, float],
+    previous_shift: tuple[float, float],
 ) -> None:
-    """07ae19ec: chained warps keep their chain."""
-    one = np.broadcast_to(np.float32(first), (height, width, 2)).copy()
-    two = np.broadcast_to(np.float32(second), (height, width, 2)).copy()
-    assert np.allclose(compose_forward(one, two, mm_per_px), one + two, atol=1e-5)
-    assert np.allclose(compose_inverse(one, two, mm_per_px), one + two, atol=1e-5)
+    """07ae19ec: chained warps keep their chain: where the step takes a point
+    (its field divided by the millimetres per pixel) the previous field is
+    read, and the two fields are added; the inverse chain reads the other way
+    round."""
+    step = ramp(height, width, np.reshape(step_slope, (2, 2)), np.array(step_shift), mm_per_px)
+    previous = ramp(
+        height, width, np.reshape(previous_slope, (2, 2)), np.array(previous_shift), mm_per_px
+    )
+    rows, cols = np.indices((height, width), dtype=np.float64)
+    pixels = np.stack([cols, rows], axis=-1)
+
+    def chained(first: np.ndarray, second: np.ndarray, linear: np.ndarray, shift: np.ndarray):
+        landing = pixels + first / mm_per_px
+        inside = (
+            (landing >= 0).all(axis=-1)
+            & (landing[..., 0] <= width - 1)
+            & (landing[..., 1] <= height - 1)
+        )
+        read = landing @ linear.T * mm_per_px + shift
+        return first + read, inside
+
+    forward, inside = chained(
+        step, previous, np.reshape(previous_slope, (2, 2)), np.array(previous_shift)
+    )
+    assert inside.any()
+    assert np.allclose(
+        compose_forward(step, previous, mm_per_px)[inside], forward[inside], atol=1e-4
+    )
+    backward, inside = chained(previous, step, np.reshape(step_slope, (2, 2)), np.array(step_shift))
+    assert np.allclose(
+        compose_inverse(step, previous, mm_per_px)[inside], backward[inside], atol=1e-4
+    )
 
 
 finite = st.floats(allow_nan=False, allow_infinity=False, width=32)
