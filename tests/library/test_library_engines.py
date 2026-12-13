@@ -17,26 +17,55 @@ from langslice.core.refusal import RefusalCode, Refused
 from langslice.library.proposal import Proposal
 from langslice.library.proposals import Proposals
 from langslice.plugin_api import SectionMask
+from tests.deformable_synthetic import plane_of
+from tests.library.fit_truth import mean_error_px, tissue_pixels, true_native_map
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 SECTION = "s0.png"
+
+
+def truth_and_tissue(job: Any) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """Where each fit-grid pixel of the synthetic sections really sits in the
+    atlas, and per section the pixels well inside its tissue."""
+    truth = true_native_map(job.section(SECTION).fit_size)
+    return truth, {
+        name: tissue_pixels(truth, plane_of(position)) for name, position in POSITIONS.items()
+    }
+
+
+def affine_error(job: Any, name: str, truth: np.ndarray, inside: dict[str, np.ndarray]) -> float:
+    """How far the section's written linear placement lies from the truth."""
+    return mean_error_px(job.section(name).frame().native_xy(), truth, inside[name])
 
 
 def test_elastix_over_sections_and_candidate_planes_writes_nothing() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         before = {name: job.section(name).affine for name in POSITIONS}
-        planes = [POSITIONS[SECTION], POSITIONS[SECTION] + 0.05]
+        planes = [POSITIONS[SECTION], POSITIONS["s1.png"]]
         made = engines.elastix([job.section(SECTION), job.section("s1.png")], at=planes)
         assert isinstance(made, Proposals) and len(made) + len(made.failed) == 4
         assert {proposal.at_position_mm for proposal in made.for_section(SECTION)} <= set(planes)
         assert {name: job.section(name).affine for name in POSITIONS} == before
-        best = made.best_per_section(lambda proposal: -abs(proposal.at_position_mm or 0.0))
-        assert sorted(proposal.id for proposal in best) == sorted({p.id for p in made})
+
+        def nearness_to_the_cut_plane(proposal: Proposal) -> float:
+            return -abs((proposal.at_position_mm or 0.0) - POSITIONS[proposal.id])
+
+        best = made.best_per_section(nearness_to_the_cut_plane)
+        assert {proposal.id: proposal.at_position_mm for proposal in best} == pytest.approx(
+            {SECTION: POSITIONS[SECTION], "s1.png": POSITIONS["s1.png"]}
+        )
+        worst = made.best_per_section(lambda proposal: -nearness_to_the_cut_plane(proposal))
+        assert {proposal.id: proposal.at_position_mm for proposal in worst} == pytest.approx(
+            {SECTION: POSITIONS["s1.png"], "s1.png": POSITIONS[SECTION]}
+        )
         tilted = engines.elastix(job.section(SECTION), at=[(planes[0], (2.0, 0.0))])
         assert len(tilted) == 1 and tilted[0].at_angles == (2.0, 0.0)
         planes_batch = job.atlas.planes(np.array(planes))
-        assert len(engines.elastix(job.section(SECTION), at=planes_batch)) == 2
+        batch = engines.elastix(job.section(SECTION), at=planes_batch)
+        assert [proposal.at_position_mm for proposal in batch] == pytest.approx(planes)
+        single = engines.elastix(job.section(SECTION), at=0.12)
+        assert len(single) == 1 and single[0].at_position_mm == pytest.approx(0.12)
 
 
 def test_a_failed_candidate_keeps_the_rest_and_says_why() -> None:
@@ -44,8 +73,9 @@ def test_a_failed_candidate_keeps_the_rest_and_says_why() -> None:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         made = engines.elastix(section, at=[POSITIONS[SECTION], 1e6])
-        assert len(made) == 1 and len(made.failed) == 1
-        assert made.failed[0].section == SECTION and made.failed[0].refusal.code
+        assert len(made) == 1 and made[0].at_position_mm == pytest.approx(POSITIONS[SECTION])
+        assert len(made.failed) == 1 and made.failed[0].section == SECTION
+        assert made.failed[0].refusal.code == RefusalCode.FIT_FAILED
 
 
 def test_each_section_can_take_its_own_mask() -> None:
@@ -67,22 +97,28 @@ def test_each_section_can_take_its_own_mask() -> None:
         assert job.write(mine.for_section(SECTION)).ok
 
 
-def test_fireants_proposes_a_deformation_per_section() -> None:
+def test_fireants_proposes_a_deformation_that_lands_nearer_the_true_placement() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
+        truth, inside = truth_and_tissue(job)
+        linear = affine_error(job, SECTION, truth, inside)
         made = engines.fireants(job.section(SECTION), detail="coarse")
         assert len(made) == 1 and not made.failed
         assert made[0].deformation is not None and made[0].map.ndim == 3
+        deformed = mean_error_px(made[0].map, truth, inside[SECTION])
+        assert deformed < 0.65 * linear and deformed < 0.5
 
 
-def test_fireants_greedy_proposes_a_deformation_and_an_unknown_method_is_refused() -> None:
+def test_fireants_greedy_lands_nearer_the_true_placement_and_an_unknown_method_is_refused() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
+        truth, inside = truth_and_tissue(job)
+        linear = affine_error(job, SECTION, truth, inside)
         made = engines.fireants(job.section(SECTION), detail="coarse", method="greedy")
         assert len(made) == 1 and not made.failed
-        assert made[0].map.ndim == 3
+        assert mean_error_px(made[0].map, truth, inside[SECTION]) < 0.85 * linear
         refused = engines.fireants(job.section(SECTION), method="lddmm")
-        assert not refused and refused.failed[0].refusal.code == "BAD_ARGUMENT"
+        assert not refused and refused.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
 
 
 def test_fireants_affine_agrees_with_elastix_and_writes_nothing() -> None:
@@ -99,31 +135,39 @@ def test_fireants_affine_agrees_with_elastix_and_writes_nothing() -> None:
 
 
 def test_spomialign_proposes_transforms_without_writing() -> None:
-
     from langslice.engines._spomialign.matching import weights_missing
 
     if weights_missing():
         pytest.skip("SPOmiAlign's RoMa weights are not downloaded")
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
+        truth, inside = truth_and_tissue(job)
         before = job.section(SECTION).affine
         made = engines.spomialign([job.section(SECTION), job.section("s1.png")])
         assert len(made) + len(made.failed) == 2
         assert job.section(SECTION).affine == before
         assert all(proposal.transform is not None for proposal in made)
-        with pytest.raises(Exception, match="both"):
+        for proposal in made:
+            assert mean_error_px(proposal.map, truth, inside[proposal.id]) < 1.5
+        for miss in made.failed:
+            assert miss.refusal.code == RefusalCode.FIT_FAILED
+        with pytest.raises(Refused) as both:
             engines.spomialign(job.section(SECTION), fit="both")
+        assert both.value.code == RefusalCode.BAD_ARGUMENT and "both" in str(both.value)
 
 
-def test_stalign_proposes_a_deformation_without_writing() -> None:
+def test_stalign_proposes_a_deformation_nearer_the_truth_without_writing() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
+        truth, inside = truth_and_tissue(job)
+        linear = affine_error(job, SECTION, truth, inside)
         made = engines.stalign(job.section(SECTION), iterations=20)
         assert len(made) == 1 and not made.failed
         assert made[0].deformation is not None
+        assert mean_error_px(made[0].map, truth, inside[SECTION]) < 0.85 * linear
         assert job.section(SECTION).deformation is None
         unplaced = engines.stalign(job.section("s1.png"), iterations=20)
-        assert len(unplaced) + len(unplaced.failed) == 1
+        assert not unplaced and unplaced.failed[0].refusal.code == RefusalCode.PRECONDITION
 
 
 def test_stalign_both_proposes_the_whole_map_and_refuses_a_bent_section() -> None:
@@ -177,25 +221,36 @@ def test_stalign_landmarks_pull_each_pair_together() -> None:
 def test_emlddmm_proposes_each_sections_cut_of_one_warp_without_writing() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
+        truth, inside = truth_and_tissue(job)
         held = [job.section(name) for name in POSITIONS]
         made = engines.emlddmm(held, slot_um=50.0, iterations=4)
         assert sorted(proposal.id for proposal in made) == sorted(POSITIONS)
         assert not made.failed
         assert all(proposal.deformation is not None for proposal in made)
         assert all(job.section(name).deformation is None for name in POSITIONS)
+        for proposal in made:
+            assert proposal.map.shape[:2] == truth.shape[:2]
+            assert mean_error_px(proposal.map, truth, inside[proposal.id]) < 1.0
 
 
 def test_emlddmm_proposes_slice_motions_as_transforms_and_both_as_deformations() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
+        truth, inside = truth_and_tissue(job)
         held = [job.section(name) for name in POSITIONS]
         moved = engines.emlddmm(held, slot_um=50.0, iterations=4, fit="transform")
         assert sorted(proposal.id for proposal in moved) == sorted(POSITIONS)
-        assert all(proposal.deformation is None for proposal in moved)
+        assert all(
+            proposal.deformation is None and proposal.transform is not None for proposal in moved
+        )
+        for proposal in moved:
+            assert mean_error_px(proposal.map, truth, inside[proposal.id]) < 1.0
         assert job.write(moved).ok
         both = engines.emlddmm(held, slot_um=50.0, iterations=4, fit="both")
         assert sorted(proposal.id for proposal in both) == sorted(POSITIONS)
         assert all(proposal.deformation is not None for proposal in both)
+        for proposal in both:
+            assert mean_error_px(proposal.map, truth, inside[proposal.id]) < 1.0
         assert job.write(both).ok
 
 
@@ -214,13 +269,17 @@ def test_stalign_plane_proposes_each_sections_plane_and_writes_it_whole() -> Non
             assert job.section(proposal.id).angles == pytest.approx(proposal.at_angles)
 
 
-def test_emlddmm_plane_proposes_one_pair_of_angles_for_the_stack() -> None:
+def test_emlddmm_plane_finds_the_planes_and_the_square_cut_of_the_stack() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         held = [job.section(name) for name in POSITIONS]
         made = engines.emlddmm_plane(held, slot_um=50.0, iterations=4)
         assert sorted(proposal.id for proposal in made) == sorted(POSITIONS), made.failed
         assert len({proposal.at_angles for proposal in made}) == 1
+        assert all(abs(angle) < 0.5 for angle in made[0].at_angles)
         assert all(proposal.position_mm == proposal.at_position_mm for proposal in made)
+        assert {proposal.id: proposal.at_position_mm for proposal in made} == pytest.approx(
+            POSITIONS, abs=0.005
+        )
         assert [job.section(name).position_mm for name in POSITIONS] == list(POSITIONS.values())
 
 
@@ -248,30 +307,33 @@ def test_a_section_placed_in_the_atlas_lands_back_on_its_own_pixels() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         plane = job.atlas.planes(POSITIONS[SECTION])
         xy = np.array([[3.0, 4.0], [40.5, 12.25], [0.0, 0.0]])
-        back, off = plane.onto_plane(plane.points_um(xy))
+        micrometres = plane.points_um(xy)
+        assert np.allclose(micrometres[:2], [[100.0, 200.0, 150.0], [100.0, 612.5, 2025.0]])
+        back, off = plane.onto_plane(micrometres)
         assert np.allclose(back, xy) and np.allclose(off, 0.0)
 
 
-def test_stalign_3d_answers_for_every_section_and_a_made_fit_writes_whole() -> None:
+def test_stalign_3d_answers_for_every_section_and_refuses_a_plane_off_the_atlas() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         held = [job.section(name) for name in POSITIONS]
         made = engines.stalign_3d(held, iterations=0)
         named = [proposal.id for proposal in made] + [miss.section for miss in made.failed]
         assert sorted(named) == sorted(POSITIONS)
-        assert all(miss.refusal.code == "FIT_FAILED" for miss in made.failed)
-        for proposal in made:
-            assert proposal.deformation is not None and proposal.at_angles is not None
-            written = job.write([proposal])
-            assert written.ok and written.rows[0]["status"] == "ok", written
+        assert all(miss.refusal.code == RefusalCode.FIT_FAILED for miss in made.failed)
+        assert all("outside the atlas" in miss.refusal.message for miss in made.failed)
+        assert [job.section(name).position_mm for name in POSITIONS] == list(POSITIONS.values())
 
 
-def test_emlddmm_lets_the_warp_bend_out_of_plane_and_report_it() -> None:
+def test_emlddmm_lets_the_warp_bend_out_of_plane_and_stays_near_the_truth() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
+        truth, inside = truth_and_tissue(job)
         held = [job.section(name) for name in POSITIONS]
         made = engines.emlddmm(held, slot_um=50.0, iterations=4, out_of_plane=True)
         assert sorted(proposal.id for proposal in made) == sorted(POSITIONS), made.failed
+        for proposal in made:
+            assert mean_error_px(proposal.map, truth, inside[proposal.id]) < 1.0
         assert job.write(made).ok
 
 

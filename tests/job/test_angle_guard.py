@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from langslice.core.refusal import Refused
+from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 from langslice.job.settings.tools_on import ToolsOn
@@ -32,5 +32,6 @@ def test_angles_with_the_positions_of_some_sections_are_refused() -> None:
             [{"id": "a__s01.png", "position_mm": 5.0}],
             {"pitch_deg": -4.0, "yaw_deg": 0.0},
         )
+    assert refused.value.code == RefusalCode.BAD_ARGUMENT
     assert "all 3 sections" in str(refused.value)
     assert "writes nothing" in str(refused.value)

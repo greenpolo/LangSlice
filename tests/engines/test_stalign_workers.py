@@ -5,6 +5,7 @@ from __future__ import annotations
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
+import pytest
 
 from langslice.engines._stalign import engine
 
@@ -31,8 +32,11 @@ def _request(shift_px: int) -> engine.LddmmRequest:
     )
 
 
-def test_fits_on_several_threads_all_land_from_the_stalign_workers() -> None:
+def test_fits_on_several_threads_each_land_on_their_own_shift_from_the_stalign_workers() -> None:
+    shifts_px = range(4)
     with ThreadPoolExecutor(4) as threads:
-        results = list(threads.map(engine.run_lddmm, [_request(k) for k in range(4)]))
-    assert all(result.source_um.shape == (1, 2) for result in results)
-    assert all(np.isfinite(result.source_um).all() for result in results)
+        results = list(threads.map(engine.run_lddmm, [_request(k) for k in shifts_px]))
+    for shift_px, result in zip(shifts_px, results, strict=True):
+        row_um, col_um = result.source_um[0]
+        assert row_um == pytest.approx(800.0 - 50.0 * shift_px, abs=12.0)
+        assert col_um == pytest.approx(800.0, abs=5.0)

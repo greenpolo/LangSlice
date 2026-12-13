@@ -17,6 +17,7 @@ import pytest
 
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.library.pictures import NOT_WRITTEN
+from tests.refusals import refused
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 FIRST, SECOND, THIRD = POSITIONS
@@ -108,7 +109,7 @@ def test_a_candidate_plane_is_written_with_its_proposal() -> None:
         now = job.section(FIRST)
         assert now.position_mm == pytest.approx(0.17) and now.angles == (4.0, 0.0)
         assert job.section(SECOND).angles == section.angles
-        with pytest.raises(Refused, match="s0.png's"):
+        with refused(RefusalCode.BAD_ARGUMENT, match="s0.png's"):
             job.section(SECOND).overlay(there)
 
 
@@ -132,12 +133,23 @@ def test_the_stacks_angles_are_written_for_every_section_or_not_at_all() -> None
 def test_a_proposal_of_ones_own_refuses_what_it_cannot_hold() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         section = job.section(FIRST)
-        with pytest.raises(Refused, match="matrix"):
+        with refused(RefusalCode.BAD_ARGUMENT, match="matrix"):
             section.transform_from()
         fit_affine(job, [FIRST])
         frame = job.section(FIRST).frame()
-        with pytest.raises(Refused, match="make it at a candidate plane"):
+        with refused(RefusalCode.BAD_ARGUMENT, match="make it at a candidate plane"):
             section.deformation_from(frame.native_xy()).at(position_mm=0.2)
+
+
+def test_a_proposal_gives_back_the_facts_recorded_with_its_deformation() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, [FIRST])
+        section = job.section(FIRST)
+        flat = section.frame().native_xy()
+        facts = {"off_plane_um": {"median": 12.5, "max": 40.0}, "own_angles": [1.0, -2.0]}
+        assert section.deformation_from(flat, meta=facts).meta == facts
+        assert section.deformation_from(flat).meta == {}
+        assert section.placed_at(0.12).meta == {}
 
 
 def test_fits_run_together_keep_their_order_and_each_candidate_is_kept_once() -> None:

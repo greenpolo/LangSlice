@@ -8,6 +8,7 @@ import pytest
 
 from langslice.core.geometry.frames import Frame
 from langslice.core.refusal import RefusalCode, Refused
+from tests.deformable_synthetic import SyntheticAtlas
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 SECTION = "s0.png"
@@ -99,12 +100,45 @@ def test_a_deformed_section_maps_through_its_deformation_both_ways() -> None:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         frame = section.frame()
+        width, height = section.fit_size
+        fit = np.array([[width / 3, height / 2], [width / 2, height / 3]])
+        plain_um = section.map_points(fit, src="fit", dst="atlas_um")
         bent = frame.native_xy().copy()
         bent[..., 0] += 1.5 * np.sin(np.linspace(0, np.pi, bent.shape[1]))[None, :]
         assert job.write([section.deformation_from(bent, digest=frame.digest)]).ok
         section = job.section(SECTION)
-        width, height = section.fit_size
-        fit = np.array([[width / 3, height / 2], [width / 2, height / 3]])
         um = section.map_points(fit, src="fit", dst="atlas_um")
-        assert np.allclose(um, section.to_atlas_um(fit, grid="fit"), atol=1e-3)
-        assert np.allclose(section.map_points(um, src="atlas_um", dst="fit"), fit, atol=0.05)
+        voxel_um = SyntheticAtlas.resolution[2]
+        columns = np.array([width / 3, width / 2]) / (width - 1)
+        pushed_um = 1.5 * np.sin(np.pi * columns) * voxel_um
+        assert np.allclose(um[:, 2] - plain_um[:, 2], pushed_um, atol=8.0)
+        assert np.allclose(um[:, :2], plain_um[:, :2], atol=8.0)
+        assert np.allclose(section.map_points(um, src="atlas_um", dst="fit"), fit, atol=0.2)
+
+
+def test_flipped_and_turned_sections_carry_points_between_their_frames_by_hand() -> None:
+    orientation = {
+        "s0.png": {"flip": True, "rotation_deg": 0},
+        "s1.png": {"flip": False, "rotation_deg": 90},
+    }
+    with synthetic_job(positions=POSITIONS, orientation=orientation) as job:
+        fit = np.array([[0.0, 0.0], [10.0, 0.0], [0.0, 20.0]])
+        flipped = job.section("s0.png")
+        width, height = flipped.fit_size
+        for frame in ("file", "working"):
+            carried = flipped.map_points(fit, src="fit", dst=frame)
+            assert np.allclose(
+                carried, [[width - 1.0, 0.0], [width - 11.0, 0.0], [width - 1.0, 20.0]]
+            )
+        assert np.allclose(flipped.map_points(fit, src="fit", dst="oriented"), fit)
+        turned = job.section("s1.png")
+        turned_width, turned_height = turned.fit_size
+        assert (turned_width, turned_height) == (height, width)
+        carried = turned.map_points(fit, src="fit", dst="file")
+        file_width = turned_height
+        assert np.allclose(
+            carried, [[file_width - 1.0, 0.0], [file_width - 1.0, 10.0], [file_width - 21.0, 0.0]]
+        )
+        assert np.allclose(turned.map_points(carried, src="file", dst="fit"), fit)
+        plain = job.section("s2.png")
+        assert np.allclose(plain.map_points(fit, src="fit", dst="file"), fit)

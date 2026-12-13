@@ -90,6 +90,8 @@ def test_the_engines_answer_the_same_through_the_service(
         held = [job.section(name) for name in POSITIONS]
         served = engines.emlddmm(held, slot_um=50.0, iterations=4)
         bent = engines.stalign(held[0], iterations=20)
+        assert (running_service / f"address-{service.build()}.json").exists()
+        assert np.abs(bent[0].map - held[0].frame().native_xy()).max() > 0.5
         monkeypatch.setenv(service.SWITCH_VARIABLE, "off")
         here = engines.emlddmm(held, slot_um=50.0, iterations=4)
         bent_here = engines.stalign(held[0], iterations=20)

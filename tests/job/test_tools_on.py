@@ -13,3 +13,18 @@ def test_a_tool_of_a_task_that_is_off_is_off() -> None:
     assert isinstance(on, plugin_api.ToolsOn)
     assert on.has("look")
     assert not on.has("landmark_triangulation")
+
+
+def test_a_tool_of_a_task_that_is_on_is_on_unless_it_is_disabled() -> None:
+    every = JobSpec(image_folder=".", tasks=["position", "transform", "nonlinear"])
+    assert every.tools_on.has("landmark_triangulation")
+    assert every.tools_on.has("look")
+    quiet = JobSpec(
+        image_folder=".",
+        tasks=["position", "transform", "nonlinear"],
+        disabled=["zoom"],
+    )
+    assert not quiet.tools_on.has("zoom")
+    assert quiet.tools_on.has("look")
+    assert quiet.tools_on.say("look", "yes", "no") == "yes"
+    assert quiet.tools_on.say("zoom", "yes", "no") == "no"

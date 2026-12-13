@@ -142,6 +142,19 @@ class Proposal:
         return {name: round(float(value), 4) for name, value in held.items()}
 
     @property
+    def meta(self) -> dict[str, Any]:
+        """The facts the engine or script that made the deformation recorded
+        with it (an engine's own are named in its docstring, such as
+        ``off_plane_um``); empty without a deformation or without any."""
+        if self.stored.warp is None:
+            return {}
+        for maker in ("script", "plugin"):
+            held = self.stored.warp.record.provenance.get(maker)
+            if held is not None:
+                return copy.deepcopy(dict(held.get("meta") or {}))
+        return {}
+
+    @property
     def note(self) -> str:
         """The note the proposal's transform or deformation carries."""
         if self.stored.warp is not None:
