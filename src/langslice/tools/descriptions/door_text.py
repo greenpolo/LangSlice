@@ -156,6 +156,15 @@ SCRIPT_PIECES = (
     "one warp, and the blended ground can fold, so compare by the overlays. "
     "`{folder}/LIBRARY.md` ends with these steps written out."
 )
+SCRIPT_LEAVE_OUT = (
+    "- A stack search compares the atlas's whole outline with each section, "
+    "so an atlas structure the sections lack (a lost part, one beyond the "
+    "cut) pulls its depths and angles toward planes without it. One run left "
+    "a missing structure out with a loss of its own on an atlas image from "
+    "`job.atlas.add_image`, and placed its sections most accurately of any "
+    "run. `fit_at_planes` fits every section at a few pitches or yaws at the "
+    "depths you placed, in seconds, for pictures to compare."
+)
 SCRIPT_MACHINE = (
     "- This computer has {machine}. LangSlice's engines run in one service "
     "the machine's agents share, up to {slots} fits on the GPU at once, its "
@@ -186,6 +195,7 @@ SCRIPTING = "\n".join(
         SCRIPT_PLACE_FIRST,
         SCRIPT_OPEN,
         SCRIPT_PIECES,
+        SCRIPT_LEAVE_OUT,
         SCRIPT_MACHINE,
         SCRIPT_FILES,
     )

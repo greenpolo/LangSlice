@@ -8,8 +8,9 @@ work:"), the facts of this run that no tool call shows sooner, and the rules
 (:mod:`~langslice.tools.descriptions.render`): the statement neither lists
 nor describes the tools. ``position.playbook`` adds a step-by-step
 positioning method for models that do not find one on their own. It names
-no region, no landmark and no absolute position: the same text runs against
-every BrainGlobe atlas, species and plane.
+no atlas region and no absolute position, only kinds of structure as
+examples: the same text runs against every BrainGlobe atlas, species and
+plane.
 
 :data:`STATEMENT` is the whole statement with its slots, its run facts from
 :mod:`~langslice.tools.descriptions.run_facts`. Every door says the same
@@ -142,7 +143,10 @@ def look(on: ToolsOn) -> str:
         "fit's numbers: overlap and similarity scores such as Dice, IoU or "
         "image correlation can rate a wrong registration as good (Rohlfing "
         "2012, IEEE Transactions on Medical Imaging 31:153), so experts judge "
-        "a registration by its overlay."
+        "a registration by its overlay. Judge every distinct internal structure, "
+        "at a size where its border shows, not only the outline or the one "
+        "structure you know best: in one run a wrong cutting angle hid behind "
+        "the structure that fitted."
     )
 
 
@@ -154,6 +158,45 @@ BEFORE_FITTING = (
     " Fix that before fitting further: a fit refines a placement that is "
     "already close and cannot repair a wrong plane."
 )
+READ_BY_EYE = (
+    "- Placing sections by eye can feel less rigorous than a search's score; "
+    "here it is the more accurate of the two. You know which structure "
+    "belongs at which depth. A score compares whole pictures, so tissue a "
+    "section lost, a stain unlike the atlas image, or a section turned or "
+    "cut at an angle pulls it: in past runs its best depths sat half a "
+    "millimetre or more from the anatomy on several brains, and its scores "
+    "across several degrees of cutting angle differed by about one percent. "
+    "Structures that appear, disappear or change shape within a few sections "
+    "(a commissure crossing the midline, a ventricle opening, the first "
+    "section of a nucleus) pin a section's depth: drawn against the atlas at "
+    "a handful of candidate depths, one such key section reads in seconds. "
+    "The most accurate stacks so far came from a handful of key sections, a "
+    "line or gentle curve through them by section number, and small searches "
+    "around it."
+)
+EVEN_SERIES = (
+    "- An evenly cut series falls near one line of depth against section "
+    "number: a step about twice its neighbours' has marked a missing section, "
+    "the ends and the hardest-to-read sections are where lines went wrong, "
+    "and a key section in the middle checks the line."
+)
+ANGLES_BY_EYE = (
+    "- The cutting angles show in the anatomy too. A tilted section meets "
+    "different depths in different parts, so the depth one part of a section "
+    "matches against the depth a far part matches gives the tilt: top "
+    "against bottom or front against back for pitch, left against right for "
+    "yaw. A search compares angles quickly once the depths are close; decide "
+    "between its candidates by their pictures, since its scores have barely "
+    "differed between them. With one hemisphere in view, yaw trades against "
+    "depth and is poorly set."
+)
+TURNED = (
+    "- A turned or mirrored section looks more like its neighbours than like "
+    "the atlas: set beside a neighbour that is already right, its orientation "
+    "shows. In one run, registering each section to its neighbours fixed the "
+    "orientations a search over every orientation had half wrong. A mirrored "
+    "section fits at the stack's yaw with the sign reversed."
+)
 PLANE_FIRST = (
     "- Care spent on positions and cutting angles first pays off: changing "
     "either later clears the section's deformation and leaves its in-plane "
@@ -162,7 +205,8 @@ PLANE_FIRST = (
 DAMAGE = (
     "- Some fitting methods cannot handle missing or damaged tissue: mark the "
     "atlas regions a section has lost with `mark_damage`, and every fit leaves "
-    "them out."
+    "them out. A large loss left unmarked pulls an affine fit, which shrinks "
+    "the atlas onto what is left; a piece that moved or a tear is not a loss."
 )
 LANDMARKS = (
     "- A whole-section fit can leave a local error: one structure beside its "
@@ -170,7 +214,10 @@ LANDMARKS = (
     "`set_landmarks` pairs points on the section with their places on the "
     "atlas, with anchors (pairs whose two ends are one point) on the tissue "
     "around that should stay; `landmark_triangulation` then moves the tissue "
-    "inside the anchors and leaves the rest, one section at a time."
+    "inside the anchors and leaves the rest, one section at a time. In past "
+    "runs whole-section warps, B-splines included, left drooping flaps of "
+    "tissue where they were; ten to twenty pairs with anchors moved them "
+    "without folds."
 )
 NARRATE = (
     "- Before each step, write one short plain sentence on what you are about "
@@ -442,6 +489,12 @@ def _method(spec: JobSpec, names: Collection[str]) -> list[str]:
     fits = spec.has("transform") or spec.has("nonlinear")
     if positions_on(spec):
         method.append(WRONG_PLANE + (BEFORE_FITTING if fits else ""))
+    if _writes_positions(spec):
+        method += [READ_BY_EYE, EVEN_SERIES]
+    if spec.has("position") and "angles" not in freeze.everywhere(spec.frozen):
+        method.append(ANGLES_BY_EYE)
+    if spec.has("transform"):
+        method.append(TURNED)
     if positions_on(spec) and fits:
         method.append(PLANE_FIRST)
     if _writes_positions(spec) and spec.position.playbook:
