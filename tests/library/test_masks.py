@@ -116,3 +116,25 @@ def test_a_fit_takes_a_scripts_section_mask_and_atlas_mask() -> None:
         assert not wrong and wrong.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
         named = elastix(section, mask="none")
         assert not named and named.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
+
+
+def test_pieces_joined_by_a_thin_bridge_split_with_split_um_and_keep_every_tissue_pixel() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        section = job.sections[0]
+        width, height = section.fit_size
+        y, x = np.mgrid[0:height, 0:width]
+        radius = min(width, height) // 6
+        left = (x - width // 3) ** 2 + (y - height // 2) ** 2 <= radius**2
+        right = (x - 2 * width // 3) ** 2 + (y - height // 2) ** 2 <= radius**2
+        bridge = (abs(y - height // 2) <= 1) & (x > width // 3) & (x < 2 * width // 3)
+        tissue = (left | right | bridge).astype(np.float32)
+        area_mm2 = float(left.sum()) * (section.fit_um_per_px / 1000.0) ** 2
+        least = 0.2 * area_mm2
+        joined = SectionMask.pieces(section, tissue=tissue, min_area_mm2=least)
+        assert len(joined) == 1
+        split = SectionMask.pieces(
+            section, tissue=tissue, min_area_mm2=least, split_um=4 * section.fit_um_per_px
+        )
+        assert len(split) == 2
+        together = sum(piece.inside.astype(int) for piece in split)
+        assert together.max() == 1 and np.array_equal(together > 0, tissue > 0)

@@ -448,9 +448,12 @@ the same grid, so a mask made with scikit-image or scipy goes straight in.
   crop or cut edge that says nothing about where the brain ends),
   `seen_background(section, edge_um=100, tissue=None)` (off the tissue and off
   that band: with the two before it, tissue, seen background and unobserved),
-  `pieces(section, min_area_mm2=0.5, tissue=None)` (the tissue's separate
-  pieces, largest first; cut touching pieces apart yourself and pass the
-  result as `tissue`), `from_regions(section, regions, proposal=None)` (the
+  `pieces(section, min_area_mm2=0.5, split_um=0, tissue=None)` (the
+  tissue's separate pieces, largest first; `split_um` above 0 also splits
+  pieces joined by a bridge narrower than twice it: the tissue eroded by a
+  disc of that radius, the cores left of at least `min_area_mm2` the pieces,
+  every tissue pixel given to the nearest; to split along a line of your
+  own, erase it and pass the result as `tissue`), `from_regions(section, regions, proposal=None)` (the
   section pixels a `RegionSet` falls on, through the registration or a
   proposal, sides applied), `from_polygon(section, points, grid="fit")`,
   `from_brush(section, strokes, radius_um=, grid="fit")` or
@@ -707,7 +710,11 @@ job.write(model.proposals(), angles=model.angles)
   for a pair is not that pair's own (not `(m,)`, or changed by the rest of
   its batch, as an `(m, H, W)` sample channel times an `(m, 1, H, W)` image
   is) is refused with `BAD_ARGUMENT`, and on a GPU the memory a pair adds
-  sizes the batches to one fit's share (2 GB).
+  sizes the batches to one fit's share (2 GB). A fit or search that runs
+  more than one batch or more than 20 s writes its progress to standard
+  error (`[stackfit] <what>: batch 2/5, step 60/120, 41 s so far, about 63 s
+  left`, at most every 20 s, and a `done` line), so a slow search can be
+  told from a stuck one.
   `ordered_choice(fits.loss, fits.positions_mm, spacing_mm=)` picks one
   candidate per section with the positions in cutting order;
   `ordered_slack(...)` (same arguments) gives, per candidate, how much more
