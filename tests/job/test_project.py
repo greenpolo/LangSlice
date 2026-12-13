@@ -23,7 +23,6 @@ from langslice.job.project import (
     read_project,
     rename_brain,
     section_ids,
-    split_unassigned,
     unassigned,
     write_project,
 )
@@ -158,21 +157,3 @@ def test_a_brain_takes_the_project_defaults_it_does_not_set(tmp_path: Path) -> N
     assert spec.inputs == {"pixel_size_um": 1.5}
     assert spec.atlas == "whs_sd_rat_39um" and spec.tasks == ["position"]
     assert spec.job_dir == spec.image_folder == str((tmp_path / "p" / "brains" / "F38").resolve())
-
-
-def test_brains_no_agent_registers_are_split_over_the_agents(tmp_path: Path) -> None:
-    files = _touch(tmp_path, "A_s001.tif", "B_s001.tif", "C_s001.tif")
-    project = add_images(Project(name="p"), files)
-    alone = split_unassigned(project)
-    assert alone.agents["agent-1"].brains == ["A", "B", "C"]
-    two = assign(assign(project, "A", "agent-1"), "B", "agent-1")
-    two = two.model_copy(
-        update={
-            "agents": {
-                **two.agents,
-                "agent-2": two.agents["agent-1"].model_copy(update={"brains": []}),
-            }
-        }
-    )
-    split = split_unassigned(two)
-    assert split.agents["agent-2"].brains == ["C"] and unassigned(split) == []

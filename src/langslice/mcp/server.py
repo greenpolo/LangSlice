@@ -63,6 +63,11 @@ from langslice.toolbox.jobs import (
 from langslice.toolbox.reference_card import write_card
 from langslice.toolbox.served import SERVED
 from langslice.tools.descriptions.door_text import (
+    BRAIN_NOTES,
+    BRAINS_SERVED,
+    OPENING_BRAIN,
+    OPENING_BRAIN_PAGE,
+    PERSON_INSTRUCTIONS,
     opening_for_mcp,
     read_notes,
     review_lines,
@@ -70,6 +75,7 @@ from langslice.tools.descriptions.door_text import (
 from langslice.tools.descriptions.render import signed
 from langslice.tools.descriptions.statement import (
     StatementFacts,
+    brains_statement,
     job_statement,
 )
 from langslice.tools.pipeline import ToolBox
@@ -239,6 +245,51 @@ def mcp_statement(session: Session, *, scripting: str = "") -> str:
         notes=session.notes,
         review=review,
     )
+
+
+def brains_mcp_statement(
+    named: list[tuple[str, Session]],
+    *,
+    scripting: str,
+    notes: dict[str, str],
+    instructions: str,
+) -> str:
+    """The statement for an agent given several brains, as the MCP door words it:
+    what to do and how once, each brain's facts and constraints
+    (:func:`~langslice.tools.descriptions.statement.brains_statement`), each
+    brain's opening pages and notes, the MCP tools, the paragraph on scripts
+    (*scripting*, filled) and the person's *instructions*."""
+    facts = [
+        (
+            name,
+            StatementFacts.from_run(
+                session.spec,
+                session.state,
+                session.ctx,
+                tool_names=session.tools,
+                max_resolution=session.box.max_view_edge,
+            ),
+        )
+        for name, session in named
+    ]
+    lines = [brains_statement(facts), ""]
+    for name, session in named:
+        if not session.pages:
+            session.pages = opening_pages(session)
+        pages = len(session.pages)
+        template = OPENING_BRAIN_PAGE if pages == 1 else OPENING_BRAIN
+        lines.append(template.format(name=name, pages=pages))
+        said = " ".join(
+            part for part in (read_notes(session.job.layout), notes.get(name, "")) if part.strip()
+        )
+        if said:
+            lines.append(BRAIN_NOTES.format(name=name, notes=said))
+    served = ["start_job", "show_stack", *served_names(named[0][1])]
+    lines += [BRAINS_SERVED.format(served=f"{', '.join(served[:-1])} and {served[-1]}")]
+    lines += ["", scripting]
+    if instructions.strip():
+        lines += ["", PERSON_INSTRUCTIONS, instructions.strip()]
+    return "\n".join(lines)
 
 
 def arm_opening(session: Session) -> int:

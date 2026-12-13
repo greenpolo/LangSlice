@@ -394,21 +394,6 @@ def unassigned(project: Project) -> list[str]:
     return [name for name in project.brains if name not in taken]
 
 
-def split_unassigned(project: Project) -> Project:
-    """Give the brains no agent registers to the agents, one each in turn,
-    the agent with the fewest brains first; to a new ``agent-1`` when the
-    project has no agent."""
-    waiting = unassigned(project)
-    if not waiting:
-        return project
-    if not project.agents:
-        return project.model_copy(update={"agents": {"agent-1": ProjectAgent(brains=waiting)}})
-    for brain in waiting:
-        fewest = min(project.agents, key=lambda name: len(project.agents[name].brains))
-        project = assign(project, brain, fewest)
-    return project
-
-
 def section_ids(brain: ProjectBrain) -> dict[str, str]:
     """Each image's section name, in the brain's order: its file name, with its
     folder's name in front when two files of the brain share a name."""
