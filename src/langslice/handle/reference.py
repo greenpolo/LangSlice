@@ -62,6 +62,41 @@ def _function_lines(module: Any, names: Iterable[str], title: str) -> list[str]:
     return [*lines, ""]
 
 
+PIECE_EXAMPLE = """## Worked example: a piece of tissue fitted on its own
+
+A cerebellum cut free of the rest of a section, fitted to the atlas
+cerebellum alone and joined back to the body's warp. The section, the split
+width and the regions are this example's: `job.atlas.tree` gives this atlas's
+acronyms. Look at the picture before writing it with `job.write([joined])`.
+A piece is cut off where the section's written transform does not reach the
+place its own fit carries it to (`help(section.pieces_deformation)`).
+
+```python
+import langslice
+from langslice.plugin_api import AtlasMask, SectionMask
+
+job = langslice.open_job(r"{folder}")
+section = job.section("s017")
+body, loose = SectionMask.pieces(section, split_um=150)[:2]
+regions = job.atlas.regions(["CB"])
+start = section.initial_transform(regions, tissue=loose)
+fitted = langslice.engines.elastix(
+    [section],
+    mask=loose,
+    atlas_mask=AtlasMask.from_regions(regions).grow(300),
+    start=start,
+    transform="similarity",
+)
+warped = langslice.engines.fireants([section], mask=body)
+joined = section.pieces_deformation(
+    [(body, warped[0].map), (loose, fitted[0].matrix)],
+    note="the cerebellum fitted on its own",
+)
+print(job.pictures.show(joined.picture())[0].path)
+```
+"""
+
+
 def library_text(folder: str) -> str:
     """The text of ``LIBRARY.md`` for the job in *folder*."""
     from langslice import engines
@@ -103,6 +138,7 @@ def library_text(folder: str) -> str:
         and getattr(losses, name).__module__ == losses.__name__
     ]
     lines += _function_lines(losses, names, "langslice.engines.stackfit.losses")
+    lines.append(PIECE_EXAMPLE.replace("{folder}", folder))
     return "\n".join(lines).rstrip() + "\n"
 
 

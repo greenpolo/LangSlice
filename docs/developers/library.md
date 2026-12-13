@@ -329,7 +329,8 @@ a transform that is not affine is `BAD_ARGUMENT`. For Elastix, `transformix
 
 `LIBRARY.md` in the job folder (written by `init` and `launch`) lists every
 class and function a script uses, each with its signature and the first
-paragraph of its help. A section is named by its filename, its filename
+paragraph of its help, and ends with a worked example: a piece of tissue
+fitted on its own regions and joined back with `pieces_deformation`. A section is named by its filename, its filename
 without the extension, its short name, or the start of exactly one filename;
 a region by its acronym or its full name, in any case.
 
