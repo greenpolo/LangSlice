@@ -23,13 +23,13 @@ and CI) with no exceptions: a violation is fixed by moving code.
 | Package | Role |
 |---|---|
 | `core/` | the science and the stack's shapes: stack, geometry, atlas, section files and renders, pictures, fits (transforms, deformations and landmarks as stored), maps; `refusal.py` |
-| `job/` | the `Job` and its folder: state, undo, checkpoint, inputs, submit gates; `settings/` (`JobSpec`, the tool table `tool_table.py`, `ToolsOn` in `tools_on.py`) |
+| `job/` | the `Job` and its folder: state, undo, checkpoint, inputs, submit gates; the project file (`project.py`); `settings/` (`JobSpec`, the tool table `tool_table.py`, `ToolsOn` in `tools_on.py`) |
 | `tools/` | the operations, as functions on a job; the call pipeline (`pipeline.py`); the declarations and the job statement (`descriptions/`) |
 | `library/` | what a script and a tool plugin work with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes, `ToolContext`; the public facade is `plugin_api.py` |
 | `engines/` | every registration engine, one package each (Elastix, FireANTs, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, `stackfit`): its fit and `langslice.engines.<name>` for scripts (the landmarks engine also its tools); `_shared/` what they share |
 | `toolbox/` | every tool bound to its operation (`catalog.py`), the run's tools built over its job (`build.py`, `jobs.py`), the plugins' tools (`plugin_tools.py`), the tools MCP serves and the job folder's reference card |
 | `mcp/`, `agent/`, `handle/`, `gui/` | the ways in: the MCP server, LangSlice's own benchmark agent, the script handle (`open_job`, `create_job`) and the LangSlice window |
-| `cli/` | the `langslice` command: `linear run`, `mcp`, `gui`, and the `job` group for coding agents (`cli/job/`) |
+| `cli/` | the `langslice` command: `linear run`, `mcp`, `gui`, the `job` group for coding agents (`cli/job/`) and `project` (`cli/project.py`) |
 | `runtime/` | processes, worker pools, the engine service, the GPU queue, machine facts, file writes; imports nothing of LangSlice's |
 | `providers/` | the built-in agent's model access (OpenAI OAuth, OpenAI API, Anthropic API, Gemini API), its keys and the user's settings file; imports `core` and `runtime` only |
 | `_vendor/` | STalign and emlddmm as published; never edited |
@@ -44,6 +44,15 @@ installation.
   verbs: `langslice linear run`, the agent CLI, the library
   (`langslice.open_job`, `create_job`) and MCP. A door translates; it holds no
   registration logic.
+- A project (`job/project.py`, `langslice-project.json` in a folder the
+  person chose) groups an experiment's brains, the agents that register them
+  and what they are asked. Each brain is a job folder in `brains/<brain>/`
+  whose settings list its image files where they are (`JobSpec.images`);
+  each agent works from `agents/<agent>/`. The window and `langslice project`
+  both edit the file, each write checked against the revision it was read at.
+  One MCP server holds every brain its agents opened; each tool takes
+  `brain`. What the person asks reaches the agents as instructions in the
+  launch prompt.
 - The tasks `position`, `transform` and `nonlinear` are switched on in
   `JobSpec.tasks`; a task that is off builds no tools and takes its answer from
   `JobSpec.inputs`. A host or benchmark only configures LangSlice with `inputs`
