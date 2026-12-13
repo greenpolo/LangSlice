@@ -43,6 +43,7 @@ from langslice.engines.stackfit.search import (
     _Teller,
     default_loss,
 )
+from langslice.library.activity import reported
 from langslice.library.proposal import Proposal
 from langslice.library.sampler import AtlasSampler
 from langslice.library.section import Section
@@ -210,6 +211,7 @@ class _Placement:
     linear: np.ndarray
 
 
+@reported("stackfit.refine_stack", "refine")
 def refine_stack(
     sections: Sequence[Section],
     images: StackImages,

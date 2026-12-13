@@ -419,6 +419,9 @@ follow the job through it.
 | `script_write` | a script's `job.context` write landed | `property`, `sections`, `notes`, `argv0`, `call` |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
 | `tool_end` | that call ends | the same, plus `step`, `views`, `failed`, `status` |
+| `work_start` | an engine call or a stack search starts, from a script or a tool (`langslice.library.activity`) | `call`, `engine`, `work` (`fit`, `search`, `refine`), `sections` (this brain's), `total` (candidates), `argv0`; a search also `positions`, `from_mm`, `to_mm`, `angles` |
+| `work_step` | an engine call finishes one candidate | `call`, `engine`, `section`, `outcome`, `done`, `total` |
+| `work_end` | that call ends | `call`, `engine`, `done`, `total`, `failed` |
 
 The tool lines are written for every door: `door` is `agent` (the built-in
 agent and `langslice linear run`), `mcp`, `cli` (the agent
@@ -434,6 +437,11 @@ line). `failed` is true when the reply's status is `error` or `refused`, or the
 tool raised; `status` is the reply's status word (`ok` when it has none,
 `error` when the tool raised). The reply itself and picture bytes are never
 written. A dry run (`--dry-run`) writes no line.
+
+The work lines tell the LangSlice window what a script runs. A call over
+sections of several brains writes its `work_start` and `work_end` into each
+brain's log, with the same `call`; a call inside another reported call (a
+search's own fits) writes none of its own. Writing one never fails the work.
 
 ## Review comments (`review.json`)
 
