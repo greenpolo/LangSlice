@@ -17,6 +17,9 @@
 .rail-link[aria-current] { color: var(--lavender); background: var(--tint); border-color: var(--tint); }
 .save-state { display: flex; align-items: center; gap: 7px; font-size: var(--size-sm); color: var(--muted); margin-top: auto; padding: 0 12px; }
 .save-state svg { color: var(--green); }
+.save-state .saved { display: inline-flex; align-items: center; gap: 7px; }
+.save-state .unsaved, .setup:has(.measurement-error) .saved { display: none; }
+.setup:has(.measurement-error) .unsaved { display: inline; color: var(--pink); }
 .setup-panel { min-height: 0; display: flex; flex-direction: column; --gutter: clamp(24px, 3vw, 56px); }
 .setup-heading, .setup-content { width: min(100%, 1190px); margin-inline: auto; padding-inline: var(--gutter); }
 .setup-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-block: 26px 20px; }

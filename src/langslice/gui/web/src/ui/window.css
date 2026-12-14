@@ -25,9 +25,6 @@ a { color: inherit; text-decoration: none; }
   .bar:has(.project-modes) .brand { display: none; }
   .project-modes .segment { min-width: 0; padding-inline: 10px; }
 }
-.bar-quiet { height: 24px; padding: 0 9px; background: none; border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--muted); font: inherit; font-size: var(--size-sm); cursor: pointer; transition: color var(--dur-quick) ease, scale var(--dur-press) var(--ease-out); }
-.bar-quiet:active { scale: 0.97; }
-@media (hover: hover) and (pointer: fine) { .bar-quiet:hover { color: var(--name); } }
 
 /* The viewer. */
 .viewer { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -64,7 +61,6 @@ a { color: inherit; text-decoration: none; }
 .dot.Failed { background: var(--failed); }
 @keyframes pulse { 50% { opacity: 0.3; } }
 @keyframes done-dot { 30% { scale: 1.8; } }
-
 
 .latest-words { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere;
   margin: 12px 0 0; font-family: var(--serif); font-size: var(--size-lg); line-height: 1.4; color: var(--name); }
@@ -255,11 +251,6 @@ select.call-targets { field-sizing: content; }
 @media (prefers-reduced-motion: reduce) {
   .cut.done .cut-key, .dot.Running, .dot.Submitted, .wait-bar.sweep::after,
   .state-glyph i, .state-done svg { animation: none; }
-  .cut-key, .cut-fan { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
-.cut-link { stroke: var(--tract); stroke-width: 1; }
-.cut-link.target { stroke: color-mix(in srgb, var(--lavender) 55%, transparent); }
-.cut-link.shown { stroke: var(--lavender); }
-  .cut.done .cut-key { animation: none; }
 }
 @keyframes fade { from { opacity: 0; } }
 
@@ -280,7 +271,6 @@ select.call-targets { field-sizing: content; }
 .volume-axis.off { opacity: 0; }
 .volume-tip { position: absolute; left: 0; top: 0; display: flex; gap: var(--space-2); padding: 3px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--name); font-size: var(--size-xs); pointer-events: none; white-space: nowrap; }
 .volume-tip span { color: var(--muted); font-variant-numeric: tabular-nums; }
-
 
 .brain-strip { flex-shrink: 0; display: flex; align-items: stretch; gap: var(--space-4); padding: var(--space-3) var(--space-4) var(--space-2); border-bottom: 1px solid var(--line); }
 .strip-follow { flex: none; width: calc(var(--agent-column) - var(--space-4) * 2); display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; }

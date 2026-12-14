@@ -51,7 +51,8 @@ export function Start() {
         </nav>
         <div className="save-state" role="status">
           {failure ? <span className="bad-word">Change not saved</span> : !synced ? 'Reconnecting…' :
-            saving ? 'Saving…' : <><Icon name="check" size={15} />Saved locally</>}
+            saving ? 'Saving…' : <><span className="saved"><Icon name="check" size={15} />Saved locally</span>
+              <span className="unsaved">Check measurements</span></>}
         </div>
       </aside>
       <section className="setup-panel">
@@ -104,13 +105,13 @@ export function Handoff({ view }: { view: ProjectView }) {
   const line = view.handoff ?? '';
   const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState(false);
-  const { saving, synced, choices, run, failure } = useProjects();
+  const { saving, synced, choices, run } = useProjects();
   const jobs = Object.values(run?.brains ?? {}).filter(brain => brain.job !== null);
   const running = jobs.some(brain => brain.status === 'Running');
   const active = Object.entries(project.agents).filter(([, a]) => a.brains.length);
   const empty = !Object.keys(project.brains).length;
   const problems = view.problems ?? [];
-  const ready = !!active.length && !problems.length && !saving && !failure && synced && !!line;
+  const ready = !!active.length && !problems.length && !saving && synced && !!line;
   useEffect(() => {
     if (!copied) return;
     const timer = window.setTimeout(() => setCopied(false), 2500);
@@ -147,8 +148,7 @@ export function Handoff({ view }: { view: ProjectView }) {
         </button>
       </div> : <>
         <h2 className="setup-subhead">{jobs.length ? 'Project prompt' : 'Start registration'}</h2>
-        <p className="lead">{running ? 'Your agent already has a job open. You can follow its progress in Run.' :
-          'Send this prompt in Claude Code, Codex or Antigravity to start registration.'}</p>
+        {!running && <p className="lead">Send this prompt in Claude Code, Codex or Antigravity to start registration.</p>}
         <div className="copy-box">
           <p className="copy-line">{line}</p>
           <button type="button" className={jobs.length ? 'button' : 'button primary'} onClick={copy} disabled={!ready}>
