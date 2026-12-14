@@ -16,9 +16,40 @@ permissions:
 
 jobs:
   pytest-slow:
-    name: pytest -m slow (engine fits and searches)
+    name: pytest -m slow, shard ${{ matrix.shard }} of 4
     runs-on: ubuntu-latest
-    timeout-minutes: 120
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install LangSlice + dev extras
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+
+      - name: Run this shard's slow test files
+        run: |
+          python -m pytest -m slow --collect-only -q --ignore=tests/real \
+            | grep '::' | cut -d: -f1 | sort -u > files.txt
+          awk -v n=4 -v k=${{ matrix.shard }} '(NR - 1) % n == k' files.txt > mine.txt
+          cat mine.txt
+          python -m pytest -m slow --durations=15 $(cat mine.txt)
+
+  real-tissue:
+    name: real-tissue tests (nightly and by hand)
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
 
@@ -42,5 +73,5 @@ jobs:
       - name: Install the atlas the real-tissue tests read
         run: python -c "from brainglobe_atlasapi import BrainGlobeAtlas as A; A('allen_mouse_25um'); A('ccfv3augmented_mouse_25um')"
 
-      - name: Run the slow tests
-        run: python -m pytest -m slow
+      - name: Run the real-tissue tests
+        run: python -m pytest -m slow --durations=15 tests/real
