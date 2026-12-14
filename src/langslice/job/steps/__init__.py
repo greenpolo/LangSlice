@@ -1,1 +1,1 @@
-"""The job's history: each section's steps, undo and redo."""
+"""The job's history: each section's lines and the write numbers."""

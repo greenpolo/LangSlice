@@ -39,11 +39,6 @@ def build_parser() -> argparse.ArgumentParser:
 
     subparsers.add_parser("version", help="Print version info")
 
-    subparsers.add_parser(
-        "login",
-        help="Sign in with ChatGPT (OAuth) so LangSlice can use your subscription",
-    )
-
     linear = subparsers.add_parser(
         "linear",
         help="Linear methods: section order, position and in-plane alignment",
@@ -74,10 +69,6 @@ def main(argv: list[str] | None = None) -> int | None:
 
     if command == "version":
         print(f"langslice {langslice.__version__}")
-    elif command == "login":
-        from langslice.providers.oauth.login import login
-
-        print(f"Signed in. Credentials saved to {login()}")
     elif command == "gui":
         from langslice.cli.gui import run_gui
 

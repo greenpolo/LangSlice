@@ -35,8 +35,8 @@ nothing: fits from angles either side that end together are the answer.
 
 ## The call
 
-`emlddmm(sections, slot_um, section_image="preprocessed", extra_images=(), atlas_image="nissl",
-mask="none", kernel_um=500.0, warp_freedom=10000.0, iterations=100, sorting=None, fit="warp",
+`emlddmm(sections, slot_um, section_image="preprocessed", extra_images=(), atlas_image="nissl", mask=None,
+kernel_um=500.0, warp_freedom=10000.0, iterations=100, sorting=None, fit="warp",
 out_of_plane=False, plane="held")`:
 the joint fit of the placed sections at their written transforms, on the stack's current plane
 (`lock_slice_axis`, `out_of_plane=False`, slice matching), one fit over the whole stack. With
@@ -77,9 +77,7 @@ Inputs: the section image named by `section_image`, grey, as it is in [0, 1], wi
 `extra_images` image as one more channel (background 1 on a white slide, 0 on a black one) at
 58.88 um, resampled through the section's current registration; the atlas image at 50 um over
 its mean; marked damage (with the native margin) and everything outside the image get weight 0;
-each section weighs as the gap it stands for (`section_weight`). The fit's files
-(`settings.json`, `sections.csv`, `A.json`, `energy.csv`, `images/`, `weights.npz`, `log.txt`)
-go in a temporary folder deleted after the call.
+each section weighs as the gap it stands for (`section_weight`).
 
 ## Checked (2026-10-19)
 
@@ -91,6 +89,6 @@ after); without it the fit takes the same points from 229 to 113 um. The whole 2
 
 ## Limits (the engine's own)
 
-Takes a section mask as soft weights (`W0 *= weights`). Estimates its own three-class sorting,
+Takes a section mask as soft weights (`mask=`, multiplied into `W0`). Estimates its own three-class sorting,
 saved with each deformation. One smooth 3-D warp for the stack, no per-section bends; needs
 dense, evenly spaced sections. Brightness: the channel as it is, 0-1.

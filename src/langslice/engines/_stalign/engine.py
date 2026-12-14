@@ -48,9 +48,9 @@ import numpy as np
 from langslice.engines._shared.atlas_average import averaged_image
 from langslice.engines._shared.devices import CPU, on_gpu, resolve_device
 from langslice.engines._shared.sorting import Sorting
-from langslice.plugin_api import gpu_turn
 from langslice.runtime import service
 from langslice.runtime.cores import cpu_turn
+from langslice.runtime.gpu import gpu_turn
 from langslice.runtime.pool import drop_process_pool, kept_process_pool
 
 if TYPE_CHECKING:

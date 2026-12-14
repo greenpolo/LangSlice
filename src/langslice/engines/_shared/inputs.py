@@ -2,9 +2,7 @@
 
 :func:`inputs_block` names the section image, atlas image, mask, damage and
 regions a fit read (:mod:`langslice.core.fits.inputs`), with the atlas image
-it resolved to; :func:`estimated_block` what the fit estimated;
-:func:`refuse_unknown_inputs` refuses a call that names an image or mask the
-sections do not have, before anything runs.
+it resolved to; :func:`estimated_block` what the fit estimated.
 """
 
 from __future__ import annotations
@@ -21,12 +19,9 @@ from langslice.core.fits.inputs import (
     EstimatedBlock,
     InputsBlock,
     damage_block,
-    mask_block,
 )
 from langslice.core.sections import images as images_
 from langslice.core.stack.section import Section
-from langslice.core.stack.stack import Stack
-from langslice.tools.changing import masks as ops_masks
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
@@ -41,7 +36,6 @@ def damage_margin_mm(workspace: Workspace) -> float:
 
 
 def inputs_block(
-    state: Stack,
     workspace: Workspace,
     record: Section,
     *,
@@ -55,20 +49,15 @@ def inputs_block(
 ) -> InputsBlock:
     """What one native fit of *record* read, named: the section image (name,
     kind, file, digest), the atlas image as asked and as resolved, the section mask
-    (``"none"`` or its name, kind and staleness), the atlas-side damage and
+    (``"none"`` or ``"script"``), the atlas-side damage and
     the regions the fit was restricted to."""
     from langslice.core.atlas.images import nissl_note, resolve_image
 
-    entry = record.masks.get(mask) if mask != ops_masks.NO_MASK else None
-    kind = None if entry is None else entry.kind
-    held = mask_block()
-    if mask != ops_masks.NO_MASK:
-        held = mask_block(mask, kind, False, ops_masks.made_earlier(state, record, mask))
     return InputsBlock(
         section_image=images_.read_image(workspace, record, section_image).payload(),
         atlas_image=atlas_image,
         atlas_image_resolved=resolved or resolve_image(workspace.atlas, atlas_image),
-        mask=held,
+        mask=mask,
         damage=damage_block(list(damage), damage_margin_mm(workspace)),
         restrict_to=list(restrict_to),
         brightness=brightness,

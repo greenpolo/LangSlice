@@ -23,15 +23,15 @@ and CI) with no exceptions: a violation is fixed by moving code.
 | Package | Role |
 |---|---|
 | `core/` | the science and the stack's shapes: stack, geometry, atlas, section files and renders, pictures, fits (transforms, deformations and landmarks as stored), maps; `refusal.py` |
-| `job/` | the `Job` and its folder: state, undo, checkpoint, inputs, submit gates; the project file (`project.py`); `settings/` (`JobSpec`, the tool table `tool_table.py`, `ToolsOn` in `tools_on.py`) |
+| `job/` | the `Job` and its folder: state, undo, checkpoint, inputs, submit gates; the project file (`project.py`); `settings/` (`JobSpec`, the tool table `tool_table.py`) |
 | `tools/` | the operations, as functions on a job; the call pipeline (`pipeline.py`); the declarations and the job statement (`descriptions/`) |
-| `library/` | what a script and a tool plugin work with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes, `ToolContext`; the public facade is `plugin_api.py` |
+| `library/` | what a script works with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes, `ToolContext`; the names a script imports are `langslice.LIBRARY` |
 | `engines/` | every registration engine, one package each (Elastix, FireANTs, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, `stackfit`): its fit and `langslice.engines.<name>` for scripts (the landmarks engine also its tools); `_shared/` what they share |
-| `toolbox/` | every tool bound to its operation (`catalog.py`), the run's tools built over its job (`build.py`, `jobs.py`), the plugins' tools (`plugin_tools.py`), the tools MCP serves and the job folder's reference card |
+| `toolbox/` | every tool bound to its operation (`catalog.py`), the run's tools built over its job (`build.py`, `jobs.py`), the tools MCP serves and the job folder's reference card |
 | `mcp/`, `agent/`, `handle/`, `gui/` | the ways in: the MCP server, LangSlice's own benchmark agent, the script handle (`open_job`, `create_job`) and the LangSlice window |
 | `cli/` | the `langslice` command: `linear run`, `mcp`, `gui`, the `job` group for coding agents (`cli/job/`) and `project` (`cli/project.py`) |
 | `runtime/` | processes, worker pools, the engine service, the GPU queue, machine facts, file writes; imports nothing of LangSlice's |
-| `providers/` | the built-in agent's model access (OpenAI OAuth, OpenAI API, Anthropic API, Gemini API), its keys and the user's settings file; imports `core` and `runtime` only |
+| `providers/` | the built-in agent's model access (OpenAI API, Anthropic API, Gemini API), its keys and the user's settings file; imports `core` and `runtime` only |
 | `_vendor/` | STalign and emlddmm, copied from their labs |
 
 `connectors/` holds what is installed into someone else's program: the
@@ -60,17 +60,14 @@ installation.
   instructions, sentences of the job statement with their reason (a task
   left out, `JobSpec.facts`, a project's instructions). Nonlinear needs a
   linear placement first.
-- A tool is one row of `job/settings/tool_table.py`. Text that names a tool is
-  a Python function of the job's `ToolsOn`, so no model-facing sentence names a
-  plugin tool the job's atlas or plane does not fit. There is no text macro
-  language and no `tool:option` switch.
-- A tool of the user's own (`JobSpec.plugins`, `docs/developers/plugins.md`)
-  is written against `langslice.plugin_api`, the API the engines use; it
-  reads the job through `ctx.atlas`, `ctx.sections` and `ctx.section(name)`,
-  makes changes as `Proposal`s (from a section, or `ctx.exchange` for files made
-  elsewhere), writes job state only through `ctx.writes`, and writes files
-  only under `plugins/<tool>/`.
-- Every write is one undo step and checkpoints `state.json`. `registration.json`,
+- A tool is one row of `job/settings/tool_table.py`; every run has every tool.
+  There is no text macro language and no `tool:option` switch.
+- A script (`job.context`) reads the job through `ctx.atlas`, `ctx.sections` and
+  `ctx.section(name)`, makes changes as `Proposal`s (from a section, or
+  `ctx.exchange` for files made elsewhere) and writes job state only through
+  `ctx.writes`.
+- Every write appends a line to the history of each section it changed
+  and checkpoints `state.json`. `registration.json`,
   pictures and maps are derived from it and never read back.
 - A refusal is `RefusedError(code, message, **facts)` with one of the eleven
   `RefusalCode`s of `core/refusal.py`; each door converts it once. The message
@@ -122,7 +119,7 @@ site is the bare minimum a user needs: `index.md`, `getting-started/install.md`,
 pages. The reference for agents and developers stays in the repository, read on
 GitHub and left out of the site (`exclude_patterns`): `docs/agents/`,
 `docs/reference/` (`tools.md`, `settings.md`, `file_formats.md`) and
-`docs/developers/` (`library.md`, `plugins.md`, `architecture.md`, `gui.md`,
+`docs/developers/` (`library.md`, `architecture.md`, `gui.md`,
 `builtin.md`).
 A site page links to them by their GitHub address. `README.md` and
 `CONTRIBUTING.md` are for people.
@@ -159,9 +156,11 @@ uv run lint-imports
 `pytest` runs the everyday tests, about a minute on six workers (`-n 6`). The
 tests that fit an engine or search on the GPU are marked `slow` and left out;
 `uv run python -m pytest -m slow` runs them (the real-atlas tests of
-`tests/real` among them, which need `allen_mouse_25um` installed), and a change
-to an engine runs them before it merges. CI runs them nightly and on a pull
-request that touches engine code (`.github/workflows/engine-tests.yml`).
+`tests/real` among them, which need `allen_mouse_25um` installed). A pull
+request is gated by lint and the everyday tests on Linux and Windows, from a
+cached environment (`.github/workflows/tests.yml`). The slow tests, in four
+shards, and the real-tissue tests run nightly and by hand
+(`.github/workflows/engine-tests.yml`), never as a merge gate.
 
 A change that alters pictures or model-facing text is also checked by running
 a real brain and looking.

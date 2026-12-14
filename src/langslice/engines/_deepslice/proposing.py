@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._deepslice import engine
 from langslice.engines._deepslice.engine import EngineRequest
 from langslice.engines._deepslice.network import ENGINE
@@ -34,12 +35,8 @@ from langslice.engines._deepslice.proposal import (
     voted_angles,
 )
 from langslice.engines._shared.weights import weights_folder
-from langslice.plugin_api import (
-    Proposal,
-    RefusalCode,
-    RefusedError,
-    ToolContext,
-)
+from langslice.library.context import ToolContext
+from langslice.library.proposal import Proposal
 from langslice.runtime import service
 
 NAMED, MARKED = "named", "marked damage"

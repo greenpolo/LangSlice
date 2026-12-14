@@ -26,11 +26,10 @@ from hypothesis import strategies as st
 import langslice
 import langslice.job.job as job_module
 from langslice.handle.job import opened_behind
-from langslice.job.background import DONE, FAILED, Landed
 from langslice.job.folder.lock import FolderLock, JobBusy
 from langslice.runtime import gpu
 from langslice.runtime.gpu import GPU_SLOTS_VARIABLE
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.synthetic_job import POSITIONS, synthetic_job, written_lines
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
@@ -260,20 +259,14 @@ def registered(job: Any) -> Any:
     return {"sections": state["slices"], "angles": state["cutting_angles_deg"]}
 
 
-def undo_steps(job: Any) -> list[dict[str, Any]]:
-    """The undo steps the job folder holds, oldest first."""
-    path = Path(job.folder, "history", "undo.json")
-    return json.loads(path.read_text(encoding="utf-8"))["undo"] if path.is_file() else []
-
-
 def saved(job: Any) -> dict[str, bytes]:
-    """The job's state and undo files as they are on disk."""
+    """The job's state, histories and derived file as they are on disk."""
     folder = Path(job.folder)
-    return {
-        name: Path(folder, name).read_bytes()
-        for name in ("state.json", "history/undo.json", "registration.json")
-        if Path(folder, name).is_file()
-    }
+    names = ["state.json", "registration.json"]
+    names += [
+        path.relative_to(folder).as_posix() for path in folder.glob("sections/*/history.jsonl")
+    ]
+    return {name: Path(folder, name).read_bytes() for name in names if Path(folder, name).is_file()}
 
 
 section_names = st.sampled_from(SECTIONS)
@@ -382,18 +375,18 @@ scripts = st.lists(turns, min_size=1, max_size=3, unique=True)
 
 @FEW
 @given(st.lists(scripts, min_size=2, max_size=3), st.lists(st.booleans(), min_size=3, max_size=3))
-def test_writes_made_together_all_land_each_its_own_undo_step(
+def test_writes_made_together_all_land_each_its_own_history_line(
     turned: list[list[float]], own_handle: list[bool]
 ) -> None:
     """da532b58 and c9e86d07: threads that write different sections at once,
     through one handle or several, each land every write: every section ends
-    as its own thread left it, and every write is its own undo step that
-    names its section alone."""
+    as its own thread left it, and every write is its own history line
+    in its section."""
     with ExitStack() as opened:
         job = opened.enter_context(
             synthetic_job(positions=POSITIONS, tasks=["position", "transform"])
         )
-        start = len(undo_steps(job))
+        start = {(folder, line["seq"]) for folder, line in written_lines(job)}
         handles = [
             opened.enter_context(langslice.open_job(job.folder)) if own else job
             for own in own_handle
@@ -412,11 +405,11 @@ def test_writes_made_together_all_land_each_its_own_undo_step(
         rows = {row["id"]: row for row in job.status()["rows"]}
         for which, values in enumerate(turned):
             assert rows[SECTIONS[which]]["transform"]["rotation_deg"] == values[-1]
-        made = undo_steps(job)[start:]
+        made = [item for item in written_lines(job) if (item[0], item[1]["seq"]) not in start]
         assert len(made) == sum(map(len, turned))
+        assert len({line["step"] for _, line in made}) == len(made)
         for which, values in enumerate(turned):
-            assert [step for step in made if list(step["sections"]) == [SECTIONS[which]]]
-            assert sum(list(step["sections"]) == [SECTIONS[which]] for step in made) == len(values)
+            assert sum(folder == Path(SECTIONS[which]).stem for folder, _ in made) == len(values)
 
 
 def inputs(job: Any, section: str) -> dict[str, Any]:
@@ -463,62 +456,3 @@ def test_a_result_computed_from_a_changed_section_is_refused_stale(
             assert row["status"] != OK and row["error"] == STALE_INPUT, row
             assert result.written == []
             assert registered(job) == before
-
-
-works = st.lists(st.tuples(section_names, st.booleans()), min_size=1, max_size=5)
-
-
-@FEW
-@given(works, st.booleans())
-def test_background_work_lands_once_and_is_noticed_once(
-    plans: list[tuple[str, bool]], waiter_holds_the_lock: bool
-) -> None:
-    """a6534ba2 and 90182750: while work runs on a section a write to it is
-    refused BUSY and a write to another goes through; every piece of work
-    lands once, under the lock, also when the thread that waits for it
-    holds that lock; it finishes done or failed as its landing did, and its
-    notice is handed out once."""
-    with synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as handle:
-        job = opened_behind(handle).job
-        go = threading.Event()
-        landings: list[int] = []
-
-        def landing(which: int, fails: bool) -> Callable[[], Landed]:
-            def land() -> Landed:
-                go.wait(WAIT_S)
-                with job.writing():
-                    assert job.lock.held_here()
-                    landings.append(which)
-                if fails:
-                    raise RuntimeError("no fit")
-                return Landed(status=DONE, text=f"work {which} landed")
-
-            return land
-
-        work = [
-            job.background.start("fit", [section], landing(which, fails))
-            for which, (section, fails) in enumerate(plans)
-        ]
-        worked_on = {section for section, _fails in plans}
-        for name in SECTIONS:
-            before = registered(handle)
-            reply = handle.mark_damage(section=name, regions=["root"], note="")
-            if name in worked_on:
-                assert reply["status"] != OK and reply["error"] == BUSY, reply
-                assert registered(handle) == before
-            else:
-                assert reply["status"] == OK, reply
-        go.set()
-        with ExitStack() as held:
-            if waiter_holds_the_lock:
-                held.enter_context(job.writing())
-            job.background.wait_all(WAIT_S)
-        assert sorted(landings) == list(range(len(plans)))
-        assert [piece.status for piece in work] == [
-            FAILED if fails else DONE for _section, fails in plans
-        ]
-        assert [piece.id for piece in job.background.notices()] == [piece.id for piece in work]
-        assert job.background.notices() == []
-        for name in SECTIONS:
-            reply = handle.mark_damage(section=name, regions=[], note="")
-            assert reply["status"] == OK, reply

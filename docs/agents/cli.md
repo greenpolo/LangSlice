@@ -87,16 +87,14 @@ the command that installs a package into it, how a script opens the job
 (`langslice.open_job`: every tool as a method; for a method of its own, the
 proposals `job.section(name)` makes and `job.write` writes), that the tools and the scripts see each other's writes, and where
 the machine (cores, memory and the GPU, and that GPU code of its own runs
-inside `langslice.plugin_api.gpu_turn` to share the GPU queue) and where
+inside `langslice.gpu_turn` to share the GPU queue) and where
 its files go (`scripts/`, `scratch/`). Run `launch` again for each launch: it
 reflects the job as it stands. The `register` subagent's system prompt is
 the built-in agent's fixed text with its scripts added, the same for every job.
 
 The engines (Elastix, FireANTs, STalign, SPOmiAlign, emlddmm, DeepSlice) are
 no tools: a script calls them as `langslice.engines.*` and writes their
-proposals with `job.write`. A job made with tools of your own
-([plugins](../developers/plugins.md): `langslice linear run FOLDER --plugins
-MODULE:FACTORY`, or `create_job(plugins=...)` in Python) has those after the others in `schema`, `TOOLS.md` and the reference card.
+proposals with `job.write`.
 
 ## The tools are not commands
 
@@ -107,9 +105,9 @@ in a script. `langslice job --help` lists the commands.
 
 Tool names and arguments are shared by MCP, the library and the built-in
 agent. `langslice job FOLDER schema TOOL [TOOL ...]` gives the exact arguments
-enabled for that job, its tool plugins' included: one tool's entry, or several (separate or
+enabled for that job: one tool's entry, or several (separate or
 comma-separated) under `verbs`, every tool's without one. A FOLDER that holds
-no job declares every argument, and a plugin's tool is unknown there. Sections
+no job declares every argument. Sections
 are named by image filename (a unique stem also works), never by number.
 
 `export_maps` writes the job's maps from its present state, submitted or not
@@ -181,10 +179,8 @@ outside engine's answer) puts its result into the job as a proposal through the 
 card points to it.
 
 The library caps no pictures per call: `look`, `make_image` and the change
-tools save and return every picture they draw. What still limits a call is
-any limit a tool plugin declares; the job card states it, and the refusal
-(`BAD_ARGUMENT`) says why. (LangSlice's own agent and MCP keep four pictures
-per call.)
+tools save and return every picture they draw. (LangSlice's own agent and MCP
+keep four pictures per call.)
 
 ## The job's own Python environment
 

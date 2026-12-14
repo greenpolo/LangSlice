@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from langslice.core.fits.inputs import NO_MASK, SCRIPT_MASK
 from langslice.core.plain import plain
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.library.activity import Work
@@ -27,9 +28,6 @@ if TYPE_CHECKING:
     from langslice.library.section import Reach, Section
 
 
-SCRIPT_MASK = "script"
-
-
 def section_mask(mask: Any, section: Section) -> tuple[str, np.ndarray | None]:
     """*mask* as a fit takes it: ``("none", None)`` for None, or a
     :class:`~langslice.library.masks.SectionMask` of *section* or a fit-grid
@@ -38,7 +36,7 @@ def section_mask(mask: Any, section: Section) -> tuple[str, np.ndarray | None]:
     from langslice.library.masks import as_section_mask
 
     if mask is None:
-        return "none", None
+        return NO_MASK, None
     return SCRIPT_MASK, np.asarray(as_section_mask(mask, section).weights, dtype=np.float32)
 
 

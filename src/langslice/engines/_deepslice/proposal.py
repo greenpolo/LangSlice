@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import cast
 
 from langslice.engines._deepslice.engine import EngineRun
-from langslice.plugin_api import ToolContext
+from langslice.library.context import ToolContext
 
 NO_PLANE = "not placed by the registration reader"
 

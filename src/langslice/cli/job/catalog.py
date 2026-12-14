@@ -9,7 +9,7 @@ minutes);
 one verb's entry as the result, several verbs' (separate arguments or
 comma-separated) or every verb's under ``verbs``; declared as the folder's job
 settings declare it, or, where the folder holds no job, every argument
-(``hint`` says so, and a job's plugin verbs are unknown). ``schema`` is
+(``hint`` says so). ``schema`` is
 versioned (:data:`SCHEMA_VERSION`). ``schema`` of a job command (``init``,
 ``launch``, ``runs``, ``wait``, ``env``, ``python``: :data:`JOB_COMMANDS`)
 gives its summary, usage and flags (:func:`langslice.cli.job.parsers.flag_rows_of`);
@@ -31,8 +31,6 @@ from langslice.cli.job.envelope import (
 )
 from langslice.cli.job.parsers import FLAG_GROUPS, flag_rows_of, usage, verb_parser
 from langslice.core.refusal import RefusalCode
-from langslice.job.settings.spec import JobSpec
-from langslice.job.settings.tools_on import ToolsOn
 from langslice.tools.descriptions.description import DescriptionFacts
 from langslice.tools.descriptions.render import (
     arguments_schema,
@@ -60,7 +58,7 @@ JOB_COMMANDS: dict[str, str] = {
     "wait [ID]": "Wait for a background run (the latest without ID): its answer, or "
     "after 540 s its state `running` (wait again); --timeout SECONDS.",
     "schema [VERB ...]": "This job's verbs as `langslice job FOLDER schema` gives them, its tool "
-    "plugins' included: several at once, every verb without one.",
+    "several at once, every verb without one.",
     "env [install PACKAGE ...|remove]": "The job's own Python environment (made when "
     "missing; it also imports LangSlice's packages): its python, and `install` puts "
     "pip packages in it, listed in scripts/requirements.txt; `remove` deletes it and "
@@ -101,9 +99,7 @@ class Declared:
 
     def __init__(self, job: str | None) -> None:
         self.folder: str | None = None
-        self.spec: JobSpec | None = None
         self.variant = DescriptionFacts(auto=True, door="cli", uncapped=True)
-        self.on = ToolsOn()
         self.verbs: tuple[str, ...] | None = None
         if job:
             self._open(job)
@@ -114,14 +110,12 @@ class Declared:
         opened = open_folder(folder, persist=False, door="cli")
         try:
             self.folder = str(opened.job.folder)
-            self.spec = opened.spec
             self.variant = DescriptionFacts.from_spec(
                 opened.spec,
                 auto=True,
                 door="cli",
                 brain_scale=opened.ctx.brain_scale,
             )
-            self.on = opened.spec.tools_on
             self.verbs = tuple(opened.listed_verbs())
         finally:
             opened.close()
@@ -132,10 +126,10 @@ class Declared:
 
     def entry(self, name: str) -> dict[str, Any]:
         """One verb as this call declares it."""
-        from langslice.toolbox.catalog import verbs_for
+        from langslice.toolbox.catalog import VERBS
 
         declared = declaration(name, self.variant)
-        verb = verbs_for(self.spec)[name]
+        verb = VERBS[name]
         return {
             "summary": declared.summary,
             "description": declared.doc,
@@ -209,14 +203,13 @@ def argument_lines(name: str, variant: Any) -> list[str]:
     return lines
 
 
-def tools_text(folder: str, names: list[str], variant: Any, spec: Any) -> str:
+def tools_text(folder: str, names: list[str], variant: Any) -> str:
     """``TOOLS.md``: every verb of *names* (the job's, in order) as declared
     in *variant*, the run's declarations: its summary line, kind and group,
     its description and its arguments, the same words ``langslice job FOLDER
     schema`` gives as JSON."""
-    from langslice.toolbox.catalog import verbs_for
+    from langslice.toolbox.catalog import VERBS as verbs
 
-    verbs = verbs_for(spec)
     lines = [
         "# LangSlice tools",
         "",
@@ -257,7 +250,7 @@ def schema(folder: str, given: list[str]) -> Envelope:
     """``langslice job FOLDER schema [VERB ...]``: one verb's entry, several
     verbs' under ``verbs``, or every verb's; declared for the folder's job,
     or with every argument when it holds none."""
-    from langslice.toolbox.catalog import verbs_for
+    from langslice.toolbox.catalog import VERBS as verbs
     from langslice.toolbox.jobs import NoJob
 
     names = _names(given)
@@ -270,14 +263,9 @@ def schema(folder: str, given: list[str]) -> Envelope:
         )
     try:
         declared = Declared(_job_of(folder))
-        verbs = verbs_for(declared.spec)
         unknown = [name for name in names if name not in verbs and name not in commands]
         if unknown:
             message = f"No verb {', '.join(repr(name) for name in unknown)}."
-            if declared.folder is None:
-                message += (
-                    " This folder holds no job, and a job's tool plugins add verbs of their own."
-                )
             return Envelope.failure(
                 RefusalCode.BAD_ARGUMENT,
                 f"{message} `langslice job FOLDER schema` lists them.",

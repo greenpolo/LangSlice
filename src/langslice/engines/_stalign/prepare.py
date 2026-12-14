@@ -10,7 +10,9 @@ from typing import Any
 import cv2
 import numpy as np
 
+from langslice.core.fits.inputs import NO_MASK
 from langslice.core.fits.landmarks import orientation, section_pairs, transform
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._shared import blocks
 from langslice.engines._shared.pixels import (
     area_average,
@@ -29,12 +31,8 @@ from langslice.engines._stalign.settings import (
     SORTING_METHODS,
     SWAP,
 )
-from langslice.plugin_api import (
-    FitFrame,
-    RefusalCode,
-    RefusedError,
-    ToolContext,
-)
+from langslice.library.context import ToolContext
+from langslice.library.section import FitFrame
 
 
 @dataclass(frozen=True)
@@ -340,7 +338,7 @@ def prepare_section(ctx: ToolContext, call: LddmmCall, name: str) -> Prepared | 
             section_image=call.section_image,
             atlas_image=call.atlas_image,
             resolved=resolved,
-            mask=None,
+            mask=NO_MASK,
             brightness=BRIGHTNESS,
         ),
         target=target,

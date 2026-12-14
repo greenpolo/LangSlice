@@ -14,12 +14,11 @@ import re
 from collections.abc import Iterator
 from pathlib import Path
 
-from langslice import plugin_api
 from langslice.core.refusal import RefusalCode
 from langslice.gui import labels
 from langslice.job.settings.spec import JobSpec
 from langslice.job.settings.tool_table import PROPERTIES, TOOLS
-from langslice.toolbox.catalog import enabled, verbs_for
+from langslice.toolbox.catalog import VERBS, enabled
 from langslice.tools.descriptions.description import DescriptionFacts
 from langslice.tools.descriptions.render import declaration
 
@@ -44,19 +43,17 @@ def subsets(names: tuple[str, ...], least: int = 0) -> Iterator[list[str]]:
 
 def every_job() -> Iterator[JobSpec]:
     """Every choice of tasks."""
-    assert plugin_api.ToolsOn is not None
     for tasks in subsets(TASKS, least=1):
         yield JobSpec(image_folder=".", atlas="allen_mouse_25um", tasks=tasks)
 
 
 def test_every_run_has_every_tool() -> None:
-    """Invariant: restrictions are instructions, so every choice of tasks
-    builds every tool, and the texts are worded for exactly those."""
-    for spec in every_job():
-        built = set(enabled(spec, scripting=True))
-        assert built == set(TOOLS) == {n for n in verbs_for(spec) if spec.tools_on.has(n)}
-        for name in set(enabled(spec)) ^ built:
-            assert TOOLS[name].scripting
+    """Invariant: restrictions are instructions, so every run builds every
+    tool; the scripting ones are the only ones a model door leaves out."""
+    built = set(enabled(scripting=True))
+    assert built == set(TOOLS) == set(VERBS)
+    for name in set(enabled()) ^ built:
+        assert TOOLS[name].scripting
 
 
 def test_no_tool_text_names_a_tool_its_door_lacks() -> None:
@@ -66,8 +63,8 @@ def test_no_tool_text_names_a_tool_its_door_lacks() -> None:
     for spec in every_job():
         for door in ("mcp", "cli"):
             facts = DescriptionFacts.from_spec(spec, auto=True, door=door)
-            built = enabled(spec, scripting=door == "cli")
-            lacking = [name for name in verbs_for(spec) if name not in built and "_" in name]
+            built = enabled(scripting=door == "cli")
+            lacking = [name for name in VERBS if name not in built and "_" in name]
             for name in built:
                 text = declaration(name, facts).doc
                 named = [other for other in lacking if re.search(rf"\b{other}\b", text)]
@@ -78,7 +75,7 @@ def test_every_tool_is_declared_everywhere_once() -> None:
     """Invariant: the table is the one list of tools: each has its label,
     its declaration and its operation, and nothing else has one."""
     assert set(labels.TOOL_LABELS) == set(TOOLS)
-    assert set(verbs_for(None)) == set(TOOLS)
+    assert set(VERBS) == set(TOOLS)
     for name in TOOLS:
         assert declaration(name).doc.strip(), name
     for name, tool in TOOLS.items():
@@ -103,8 +100,7 @@ def refusals_raised() -> Iterator[tuple[str, int, str]]:
 def test_every_refusal_of_the_package_carries_one_of_the_eleven_codes() -> None:
     """Invariant: every refusal LangSlice itself makes names a member of
     ``RefusalCode`` or passes on the code of a refusal it was handed; none
-    is made from a text of its own. (A plugin of the user's may give its own
-    code, as the plugin guide says.)"""
+    is made from a text of its own."""
     assert len(RefusalCode) == 11
     members = {f"RefusalCode.{code.name}" for code in RefusalCode}
     strangers = [

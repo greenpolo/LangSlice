@@ -1,7 +1,7 @@
 """A FireANTs call as fit jobs: the choice, its settings, its cache key.
 
 :class:`Choice` is what the caller named (section and atlas image,
-smoothness, mask) and :meth:`Choice.settings` the engine's settings it stands
+smoothness) and :meth:`Choice.settings` the engine's settings it stands
 for; :func:`cache_key` names every input of a fit, so the same fit again
 reuses its record; :class:`FitJob` is one fit to run and :func:`run_jobs`
 prepares and runs them.
@@ -30,7 +30,6 @@ class Choice:
     fit_section: str
     fit_atlas: str
     smoothness_um: float = DEFAULT_SMOOTHNESS_UM
-    mask: str = "none"
 
     def settings(
         self, include: tuple[str, ...], exclude: tuple[str, ...], *, brain_scale: float = 1.0
@@ -52,7 +51,6 @@ class Choice:
         own field names, ``fit_section`` and ``fit_atlas``)."""
         return {
             "smoothness_um": self.smoothness_um,
-            "mask": self.mask,
             "fit_section": self.fit_section,
             "fit_atlas": self.fit_atlas,
         }

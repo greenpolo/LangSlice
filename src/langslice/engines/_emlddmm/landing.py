@@ -1,35 +1,27 @@
-"""Landing the stack's fit: each section's result written, as the call's background work."""
+"""Landing the stack's fit: each section's result read as a proposal."""
 
 from __future__ import annotations
 
-import csv
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._emlddmm import engine
-from langslice.engines._emlddmm.files import FileRecord, write_files
 from langslice.engines._emlddmm.run import (
     Lattice,
     expand,
     run_engine,
     share_set_aside,
-    summary_flags,
     weights_on_grid,
 )
-from langslice.engines._emlddmm.settings import ENGINE_VERSION, OVERLAYS, Array, Options
+from langslice.engines._emlddmm.settings import ENGINE_VERSION, Array, Options
 from langslice.engines._emlddmm.stack import Placed, Stack
 from langslice.engines._shared import blocks
-from langslice.plugin_api import (
-    Proposal,
-    RefusalCode,
-    RefusedError,
-    ToolContext,
-    ToolResult,
-    flag_words,
-)
+from langslice.library.context import ToolContext
+from langslice.library.proposal import Proposal
 
 
 @dataclass(frozen=True)
@@ -128,57 +120,10 @@ class _Record:
 
 
 @dataclass(frozen=True)
-class _Row:
-    """Hold what one section's landing wrote.
-
-    Parameters
-    ----------
-    record
-        The section's result.
-    summary
-        The written deformation's summary, empty without one.
-    wrote
-        What was written, in words.
-    problem
-        Why it was not (fully) written; empty when it was.
-    """
-
-    record: _Record
-    summary: dict[str, Any]
-    wrote: str
-    problem: str
-
-
-@dataclass
-class _Outcome:
-    """Keep what the writes of one landing gave."""
-
-    written: dict[str, str] = field(default_factory=dict)
-    failed: dict[str, dict[str, Any]] = field(default_factory=dict)
-    summaries: dict[str, dict[str, Any]] = field(default_factory=dict)
-
-
-@dataclass(frozen=True)
 class _StackLanding:
-    """Fit the stack and write each section's result, as the stack's background work."""
+    """Read the stack's fit as one proposal per section."""
 
     call: StackCall
-
-    def __call__(self, lctx: ToolContext) -> ToolResult:
-        """Run the fit, read it per section, save the files, write and report."""
-        call = self.call
-        result = run_engine(call.request, call.folder)
-        records = self.records(result)
-        write_files(
-            call.stack,
-            result,
-            call.folder,
-            FileRecord(call.asked, call.chosen, call.options.settings(), {}),
-        )
-        outcome = self._write(lctx, records)
-        rows = self._rows(records, outcome)
-        self._sections_csv(rows)
-        return self._report(lctx, result, rows, outcome)
 
     def records(self, result: engine.FitResult) -> list[_Record]:
         """Read the fit on each section's own plane."""
@@ -243,188 +188,6 @@ class _StackLanding:
             engine_settings=call.chosen,
             engine_version=ENGINE_VERSION,
             start="current" if current else "linear",
-        )
-
-    def _write(self, lctx: ToolContext, records: list[_Record]) -> _Outcome:
-        """Write the transforms, then the deformations, as one undo step."""
-        call = self.call
-        routes, digests = call.routes, call.digests
-        outcome = _Outcome()
-        transforms = {
-            rec.id: lctx.section(rec.id).transform_from(
-                rec.matrix, note=call.note, images=call.images, digest=digests[rec.id]
-            )
-            for rec in records
-            if routes[rec.id] == "transform"
-        }
-        proposals = {
-            rec.id: self.proposal(lctx, rec, from_current=True)
-            for rec in records
-            if routes[rec.id] == "deformation"
-        }
-        with lctx.writes.writing():
-            if transforms:
-                done = lctx.writes.write(list(transforms.values()))
-                for row in done.rows:
-                    if row.get("status") == "ok":
-                        outcome.written[row["id"]] = "transform"
-                    else:
-                        outcome.failed[row["id"]] = row
-            for rec in records:
-                if routes[rec.id] == "transform" and call.warp and rec.id not in outcome.failed:
-                    proposals[rec.id] = self.proposal(lctx, rec, from_current=False)
-            if proposals:
-                done = lctx.writes.write(list(proposals.values()))
-                for row in done.rows:
-                    if row.get("status") == "ok":
-                        outcome.summaries[row["id"]] = proposals[row["id"]].summary
-                        outcome.written[row["id"]] = self._words(
-                            outcome.written.get(row["id"]) == "transform"
-                        )
-                    else:
-                        outcome.failed[row["id"]] = row
-        return outcome
-
-    def _words(self, transform_too: bool) -> str:
-        """Say what a section's landing wrote when its deformation was written."""
-        if transform_too:
-            return "transform and deformation"
-        return "deformation (rigid folded in)" if self.call.rigid else "deformation"
-
-    def _rows(self, records: list[_Record], outcome: _Outcome) -> list[_Row]:
-        """One row per section: what was written and why not, if it was not."""
-        rows = []
-        for rec in records:
-            sid = rec.id
-            code = outcome.failed.get(sid, {}).get("error")
-            if sid in outcome.written and sid not in outcome.failed:
-                problem, wrote = "", outcome.written[sid]
-            elif sid in outcome.written:
-                problem, wrote = f"transform only, deformation {code}", "transform only"
-            else:
-                problem, wrote = code or "nothing proposed", "not written"
-            rows.append(_Row(rec, outcome.summaries.get(sid, {}), wrote, problem))
-        return rows
-
-    def _sections_csv(self, rows: list[_Row]) -> None:
-        """Save the per-section results as ``sections.csv``."""
-        with open(self.call.folder / "sections.csv", "w", encoding="utf-8", newline="") as fh:
-            writer = csv.writer(fh)
-            writer.writerow(
-                [
-                    "section",
-                    "slot",
-                    "snap_um",
-                    "moved_median_mm",
-                    "moved_max_mm",
-                    "off_plane_max_um",
-                    "displacement_median_mm",
-                    "displacement_max_mm",
-                    "fold_fraction",
-                    "flags",
-                    "set_aside_background",
-                    "set_aside_artifact",
-                    "written",
-                    "problem",
-                ]
-            )
-            for r in rows:
-                rec = r.record
-                disp = r.summary.get("displacement_mm", {})
-                writer.writerow(
-                    [
-                        rec.id,
-                        rec.placed.slot,
-                        round(rec.placed.snap_um, 2),
-                        round(rec.moved_mm[0], 4),
-                        round(rec.moved_mm[1], 4),
-                        round(rec.off_plane_um, 1),
-                        disp.get("median", ""),
-                        disp.get("max", ""),
-                        r.summary.get("fold_fraction", ""),
-                        " ".join(summary_flags(r.summary)),
-                        rec.set_aside["WB"],
-                        rec.set_aside["WA"],
-                        r.wrote,
-                        r.problem,
-                    ]
-                )
-
-    def _report(
-        self, lctx: ToolContext, result: engine.FitResult, rows: list[_Row], outcome: _Outcome
-    ) -> ToolResult:
-        """Word the landing's notice and draw the overlays."""
-        call = self.call
-        problems = [f"{r.record.id} ({r.problem})" for r in rows if r.problem]
-        flagged = [
-            f"{r.record.id} ({flag_words(r.summary)})" for r in rows if summary_flags(r.summary)
-        ]
-        shown = sorted(
-            (r for r in rows if r.record.id in outcome.written),
-            key=lambda r: (not summary_flags(r.summary), -r.record.moved_mm[0]),
-        )[:OVERLAYS]
-        drawn = ", ".join(f"{r.record.id} ({r.record.moved_mm[0]:.2f})" for r in shown)
-        relative = blocks.job_path(lctx, call.folder)
-        left = [
-            f"{r.record.id} ({r.record.estimated['left_out_fraction']:.0%})"
-            for r in rows
-            if r.record.estimated and r.record.estimated["left_out_fraction"] is not None
-        ]
-        energy = (
-            f"emlddmm's energy record: {relative}/energy.csv (plot: {relative}/energy.png)"
-            if result.energy_captured
-            else "emlddmm's energy record was not captured"
-        )
-        waited = result.gpu_wait_s
-        text = (
-            f"{call.note}: written for {len(outcome.written)} of {len(rows)} sections"
-            + (
-                f"; it waited {round(waited)} s for the machine's GPU queue"
-                if waited >= 1.0
-                else ""
-            )
-            + (f"; not (fully) written: {', '.join(problems)}" if problems else "")
-            + (f"; warp flags: {', '.join(flagged)}" if flagged else "")
-            + (
-                f"; the sorting emlddmm estimated left out, of the tissue, {', '.join(left)}, "
-                "saved with each deformation"
-                if left
-                else ""
-            )
-            + (
-                f". Overlays, with how far each moved (median, mm): {drawn}"
-                if call.view and shown
-                else ""
-            )
-            + f". {energy}; per-section results: {relative}/sections.csv; "
-            f"the images it saw: {relative}/images/."
-        )
-        pictures = (
-            [
-                lctx.pictures.caption(
-                    lctx.section(r.record.id).overlay(), f"{r.record.id}: after emlddmm"
-                )
-                for r in shown
-            ]
-            if call.view
-            else []
-        )
-        return ToolResult(
-            {
-                "notice": text,
-                "files": relative,
-                "settings": call.settings,
-                **({"gpu_wait_s": round(waited)} if waited >= 1.0 else {}),
-                "rows": [
-                    {
-                        "id": r.record.id,
-                        "inputs": r.record.placed.section.inputs,
-                        "estimated": r.record.estimated,
-                    }
-                    for r in rows
-                ],
-            },
-            pictures,
         )
 
 

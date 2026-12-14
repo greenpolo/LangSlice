@@ -39,7 +39,7 @@ class GlareFilter:
   field sampler, one provider table.
 - A typed object crosses a function boundary, not a `dict[str, Any]`.
   Untrusted input is checked once, where it enters.
-- Compose (`job.undo`, `job.traces`); do not split one object into mixin
+- Compose (`job.journal`, `job.traces`); do not split one object into mixin
   base classes.
 - Catch the exceptions a call is known to raise, by name.
 

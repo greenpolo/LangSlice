@@ -2,7 +2,7 @@
 
 A provider is an ACCESS METHOD, a vendor plus how you authenticate, never a
 product name. :data:`PROVIDERS` holds one :class:`Provider` per access method
-with everything any reader needs: its label in the window, the sign-in or the
+with everything any reader needs: its label in the window, the
 environment variables and key file that make it connected, the prefix of its
 ``--model`` strings, the agent models it offers with their default,
 and the list price of each model. Every other place (the window's Settings,
@@ -60,13 +60,10 @@ class Provider:
     Attributes
     ----------
     name
-        The canonical name (``openai-oauth``, ``openai-api``,
-        ``anthropic-api``, ``gemini-api``).
+        The canonical name (``openai-api``, ``anthropic-api``,
+        ``gemini-api``).
     label
         What the window's Settings calls it.
-    signin
-        True when a login makes it connected (``langslice login``); False when
-        an API key does.
     key_env
         The environment variables that hold its API key, the first being
         the one saved keys are loaded into.
@@ -86,7 +83,6 @@ class Provider:
 
     name: str
     label: str
-    signin: bool = False
     key_env: tuple[str, ...] = ()
     key_file: str | None = None
     model_prefix: str = ""
@@ -94,11 +90,6 @@ class Provider:
     agent_models: tuple[str, ...] = ()
     agent_default: str | None = None
     prices: dict[str, ModelPrice] = field(default_factory=dict)
-
-    @property
-    def kind(self) -> str:
-        """``signin`` or ``key``: how the window asks for its credential."""
-        return "signin" if self.signin else "key"
 
     def key_file_path(self) -> Path | None:
         """Where its key file is, read at call time."""
@@ -132,15 +123,7 @@ def _dated(*rows: tuple[date, float, float, float]) -> ModelPrice:
     return ModelPrice(tuple((since, Rate(i, c, o)) for since, i, c, o in rows))
 
 
-_OAUTH_AGENT_MODELS = (
-    "gpt-6.1-sol",
-    "gpt-6-astra",
-    "gpt-6-sol",
-    "gpt-6-luna",
-    "gpt-5.6-sol",
-    "gpt-5.6-terra",
-    "gpt-5.6-luna",
-)
+DEFAULT_REVIEW_MODEL = "gpt-6.1-sol"
 
 _ANTHROPIC_PRICES = {
     "claude-fable-5-1": _rate(10, 0.25, 50, 12.5),
@@ -199,19 +182,11 @@ _GEMINI_PRICES = {
 
 PROVIDERS: tuple[Provider, ...] = (
     Provider(
-        name="openai-oauth",
-        label="ChatGPT account",
-        signin=True,
-        model_prefix="openai-oauth/",
-        agent_models=_OAUTH_AGENT_MODELS,
-        agent_default=_OAUTH_AGENT_MODELS[0],
-    ),
-    Provider(
         name="openai-api",
         label="OpenAI API key",
         key_env=("OPENAI_API_KEY",),
         agent_models=tuple(_OPENAI_PRICES),
-        agent_default=_OAUTH_AGENT_MODELS[0],
+        agent_default=DEFAULT_REVIEW_MODEL,
         prices=_OPENAI_PRICES,
     ),
     Provider(
@@ -258,6 +233,7 @@ def provider(name: str) -> Provider:
 
 
 __all__ = [
+    "DEFAULT_REVIEW_MODEL",
     "KEY_PROVIDERS",
     "PROVIDERS",
     "ModelPrice",

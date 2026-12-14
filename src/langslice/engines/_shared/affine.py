@@ -18,13 +18,12 @@ import numpy as np
 from langslice.core.atlas.images import resolve_image
 from langslice.core.atlas.regions import RegionSet, sides_for
 from langslice.core.fits.engine_log import engine_output, failure_message
-from langslice.core.fits.inputs import InputsBlock
+from langslice.core.fits.inputs import NO_MASK, SCRIPT_MASK, InputsBlock
 from langslice.core.geometry.affine import IDENTITY_PARAMS
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.damage import exclusions
 from langslice.engines._shared.inputs import inputs_block
 from langslice.engines._shared.regions import region_entries
-from langslice.tools.changing import masks as ops_masks
 from langslice.tools.changing.images import check_image
 from langslice.tools.changing.warps import trial_placement
 from langslice.tools.refusal import named_section
@@ -183,7 +182,6 @@ def affine_fit(
     restrict_to: Sequence[str] = (),
     exclude: Sequence[str] = (),
     atlas_image: str = "nissl",
-    mask: str = "none",
     marked: bool = True,
     section_image: str = "preprocessed",
     position_mm: float | None = None,
@@ -202,11 +200,10 @@ def affine_fit(
     normalized numbers; ``report``; ``engine``; ``inputs``, what it read).
     *restrict_to* / *exclude*
     are region entries (checked, ``"CTX:left"`` for one side); *marked* adds
-    the section's marked damage regions to *exclude*; *mask* is ``"none"`` or
-    the name of one of the section's masks
-    (:mod:`langslice.tools.changing.masks`), its weights under 0.5 left out; *weights* (the fit
-    grid's, a script's section mask) take its place. *atlas_excluded* is atlas left out on the
-    native plane (a script's atlas mask). *start* (six normalized numbers,
+    the section's marked damage regions to *exclude*; *weights* (the fit
+    grid's, a script's section mask) have those under 0.5 left out.
+    *atlas_excluded* is atlas left out on the native plane (a script's atlas mask).
+    *start* (six normalized numbers,
     a transform's ``params``) is where the fit starts in place of the
     section's current transform.
 
@@ -225,8 +222,6 @@ def affine_fit(
     section_image = check_image(job, workspace, [record], section_image)
     include = region_entries(workspace, job.state, list(restrict_to))
     dropped = region_entries(workspace, job.state, list(exclude))
-    if weights is None:
-        weights = ops_masks.section_weights(job, record, mask)
     marks: tuple[str, ...] = ()
     if marked:
         include, marks = exclusions(record, include)
@@ -262,12 +257,11 @@ def affine_fit(
             ),
         ) from exc
     block = inputs_block(
-        state,
         workspace,
         record,
         section_image=section_image,
         atlas_image=str(atlas_image),
-        mask=str(mask or ops_masks.NO_MASK).strip(),
+        mask=NO_MASK if weights is None else SCRIPT_MASK,
         damage=dropped,
         restrict_to=include,
         resolved=resolved,

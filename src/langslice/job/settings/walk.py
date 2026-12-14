@@ -25,9 +25,9 @@ from typing import Any, Literal, Union, cast, get_args, get_origin
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
-FlagGroup = Literal["job", "plugins", "session", "resume", "init", "launch", "wait"]
+FlagGroup = Literal["job", "session", "resume", "init", "launch", "wait"]
 
-Kind = Literal["value", "csv", "repeat", "repeat_csv", "pairs", "json"]
+Kind = Literal["value", "csv", "repeat", "repeat_csv", "json"]
 
 ANSWER_PREFIX = "inputs."
 
@@ -42,7 +42,7 @@ class Cli:
     ----------
     group
         Which commands add the flag: ``job`` every command that opens a stack,
-        ``plugins`` and ``session`` ``linear run`` alone, ``resume`` the
+        ``session`` ``linear run`` alone, ``resume`` the
         commands that continue a folder's job, ``init``, ``launch`` and ``wait``
         the flags of those ``langslice job`` commands.
     flag
@@ -52,8 +52,8 @@ class Cli:
     kind
         How the value is read: ``value`` (the field's own type), ``csv`` (one
         comma-separated text), ``repeat`` (repeatable, each as given),
-        ``repeat_csv`` (repeatable, each a comma-separated list), ``pairs``
-        (repeatable ``KEY=JSON``), ``json`` (inline JSON or a JSON file).
+        ``repeat_csv`` (repeatable, each a comma-separated list), ``json``
+        (inline JSON or a JSON file).
     deferred
         The command works the default out (it depends on the other flags),
         so the flag has none of its own.

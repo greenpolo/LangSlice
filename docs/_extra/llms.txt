@@ -20,6 +20,5 @@ Rules for an agent setting up a registration: never register sections yourself; 
 - [Job settings](https://github.com/greenpolo/LangSlice/blob/main/docs/reference/settings.md): every `init` setting with its flag and default
 - [Job folder and file formats](https://github.com/greenpolo/LangSlice/blob/main/docs/reference/file_formats.md): the job folder, coordinate conventions, maps, exports, importing a registration
 - [Python library](https://github.com/greenpolo/LangSlice/blob/main/docs/developers/library.md)
-- [Tool plugins](https://github.com/greenpolo/LangSlice/blob/main/docs/developers/plugins.md)
 - [Architecture](https://github.com/greenpolo/LangSlice/blob/main/docs/developers/architecture.md)
 - [Source and connectors](https://github.com/greenpolo/LangSlice)

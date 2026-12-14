@@ -1,49 +1,28 @@
 """What the in-tree engines share: the atlas image a call used, the section mask it was
-given, and the ``inputs`` / ``estimated`` blocks every fit reply carries
-(``docs/developers/plugins.md``).
+given, and the ``inputs`` / ``estimated`` blocks every fit reply carries.
 
 The blocks are plain dicts of the shape ``langslice.core.fits.inputs`` gives
 the native fits; this module reaches the job through
-:mod:`langslice.plugin_api`. A reply names what the fit used and nothing about how well it did.
+:class:`~langslice.library.context.ToolContext`. A reply names what the fit used and
+nothing about how well it did.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import cv2
 import numpy as np
 
-from langslice.core.sections.masks import MaskView
-from langslice.plugin_api import FitFrame, RefusalCode, RefusedError, ToolContext
+from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.library.context import ToolContext
+from langslice.library.section import FitFrame
 
 NISSL = "nissl"
 BORROWED_NISSL = "ccfv3augmented_nissl"
 SORTING_SAVED = "saved with the deformation"
-
-
-def job_path(context: ToolContext, path: Path) -> str:
-    """Write a path as a reply or a record names it.
-
-    Parameters
-    ----------
-    context
-        The call's context, whose job folder the path is written against.
-    path
-        A file or folder the call made.
-
-    Returns
-    -------
-    str
-        The path relative to the job folder with ``/`` between its parts on
-        every platform, or the whole path when it lies outside the folder.
-    """
-    if path.is_relative_to(context.job_dir):
-        return path.relative_to(context.job_dir).as_posix()
-    return str(path)
 
 
 def frame_for(
@@ -130,14 +109,6 @@ def extra_channels(frame: FitFrame, inside: np.ndarray) -> list[np.ndarray]:
     return planes
 
 
-def section_mask(ctx: ToolContext, sid: str, mask: str) -> MaskView | None:
-    """The named mask of the section (``NOT_FOUND`` / ``STALE_INPUT`` refuse), or None for
-    ``"none"``."""
-    if mask == "none":
-        return None
-    return ctx.section(sid).mask(mask)
-
-
 def inputs_block(
     ctx: ToolContext,
     frame: FitFrame,
@@ -145,13 +116,13 @@ def inputs_block(
     section_image: str,
     atlas_image: str,
     resolved: str,
-    mask: MaskView | None,
+    mask: str,
     brightness: str,
 ) -> dict[str, Any]:
     """The ``inputs`` block of one section: the section image (name, kind, file, digest), the
     further section images fitted with it (``extra_images``, when there are any), the atlas
-    image (as asked and as resolved), the section mask, the atlas-side damage and what
-    the engine does to brightness."""
+    image (as asked and as resolved), the section mask (``"none"`` or ``"script"``), the
+    atlas-side damage and what the engine does to brightness."""
     reference = frame.section_image_ref
     extra = (
         {"extra_images": [dict(held) for held in frame.channel_refs.values()]}
@@ -168,14 +139,7 @@ def inputs_block(
             if atlas_image == NISSL and (note := frame.atlas_image_note)
             else {}
         ),
-        "mask": {"name": "none", "kind": None, "stale": False, "earlier_registration": False}
-        if mask is None
-        else {
-            "name": mask.name,
-            "kind": mask.kind,
-            "stale": bool(mask.stale),
-            "earlier_registration": bool(mask.earlier_registration),
-        },
+        "mask": mask,
         "damage": {
             "regions": list(ctx.section(frame.id).damaged_regions),
             "margin_mm": frame.damage_margin_mm,

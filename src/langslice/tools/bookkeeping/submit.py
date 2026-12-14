@@ -58,11 +58,8 @@ def submit(
     interval_breaks: Sequence[Any] = (),
     workspace: Workspace | None = None,
 ) -> Submitted:
-    """Check the job's submit gates, then end the run: ONE undo step.
+    """Check the job's submit gates, then end the run: ONE write.
 
-    First every piece of the job's background work is waited for
-    (:meth:`langslice.job.background.BackgroundWork.wait_all`: each piece
-    lands as its own undo step).
     The gates, in order: the job's (:func:`~langslice.job.gates.submit_errors`:
     positions, interval breaks, transforms, and, when the host requires one
     (``NonlinearSpec.require_deformation``), a deformation on every section).
@@ -77,12 +74,11 @@ def submit(
     with *workspace*, the stack's exports
     (:func:`langslice.tools.bookkeeping.exports.export_stack`: QuickNII,
     VisuAlign,
-    ``registration.json``, plugin layers; a failure there is logged, the submit
+    ``registration.json``, layers; a failure there is logged, the submit
     stands). The per-section maps are not written: the ``export_maps`` verb
     writes them on demand.
     """
     breaks = clean_breaks(job, interval_breaks)
-    job.background.wait_all()
     refusal = submit_errors(job.state, job.spec, breaks)
     if refusal is not None:
         raise refusal

@@ -43,8 +43,8 @@ from langslice.engines._spomialign.matching import (
     ranked_matches,
     torch_device,
 )
-from langslice.plugin_api import gpu_turn, retried_on_oom
 from langslice.runtime import service
+from langslice.runtime.gpu import gpu_turn, retried_on_oom
 
 if TYPE_CHECKING:
     import torch

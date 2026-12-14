@@ -135,7 +135,7 @@ class StackPlacement(torch.nn.Module):
         """Each section's position and in-plane transform as proposals, the
         transform held at the section's new plane (its picture draws there):
         ``job.write(model.proposals(), angles=model.angles)`` writes them as one
-        undo step."""
+        write."""
         positions = self.positions_mm.detach().cpu().numpy().astype(np.float64)
         linear = self.linear.detach().cpu().numpy().astype(np.float64)
         angles = self.angles

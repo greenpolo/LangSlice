@@ -69,7 +69,7 @@ def is_followed(name: str) -> bool:
     Returns
     -------
     bool
-        True for a write (a tool of kind ``write``, a plugin's tool or one
+        True for a write (a tool of kind ``write``, or one
         this version does not list, as the undo labels count them) and for
         :data:`FOLLOWED_READS`.
     """

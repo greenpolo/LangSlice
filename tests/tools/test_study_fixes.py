@@ -13,8 +13,9 @@ import torch
 from PIL import Image
 
 from langslice import engines
+from langslice.core.fits.deformable.record import map_folds
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.plugin_api import SectionMask, map_folds
+from langslice.library.masks import SectionMask
 from langslice.runtime.gpu import gpu_turn, on_gpu
 from tests.deformable_synthetic import STR
 from tests.refusals import refused

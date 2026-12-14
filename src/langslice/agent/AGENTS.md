@@ -43,14 +43,12 @@ method; it is guidance, not enforcement.
   proposals on the state; the user's image files are never modified.
 - The order follows the positions: a position write numbers the stack by
   position, so there is no ordering tool and no order gate.
-- Every write is one undo step; a landed piece of background work is a step
-  of its own.
 - Spend is the operator's: warnings go to the log and the trace, NEVER into a
   message or a tool reply (`spend.py`). No budget stops a run.
 
 ## Pictures and context
 
-The OAuth lane resends the whole history on every call. A cached input token
+The built-in agent resends the whole history on every call. A cached input token
 costs about 0.13 of an uncached one, so an unchanged prefix is nearly free and
 new images are most of a run's cost. Therefore:
 

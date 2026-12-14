@@ -47,9 +47,9 @@ import numpy as np
 import numpy.typing as npt
 
 from langslice.core.failures import ENGINE_FAILURES
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._deepslice import alignment, network
 from langslice.engines._deepslice.network import Weights
-from langslice.plugin_api import RefusalCode, RefusedError
 
 TARGET = "ABA_Mouse_CCFv3_2017_25um.cutlas"
 ALIGNER = "prerelease_1.0.0"

@@ -128,9 +128,7 @@ def _target(job: Job, picture: int | None) -> PictureRecord:
                 RefusalCode.PRECONDITION,
                 picture=number,
                 message=f"Picture {number} is not saved: this job keeps no pictures "
-                "beyond this process; draw it again with look"
-                + job.spec.tools_on.say("zoom", " and zoom")
-                + " in the same process.",
+                "beyond this process; draw it again with look and zoom in the same process.",
             )
         raise RefusedError(
             RefusalCode.NOT_FOUND,

@@ -240,20 +240,17 @@ These defaults apply to the built-in agent. Claude Code, Codex and
 Antigravity use their own settings. Agent tools cannot read or edit these
 preferences.
 
-- **Connection.** How LangSlice reaches a model: your ChatGPT account (the
-  **Sign in with ChatGPT** button opens the sign-in page in your browser), or
-  an OpenAI, Claude (Anthropic) or Gemini API key pasted into its card. Each
-  row says whether it is signed in, has a key saved, or has a key set in the
-  environment. Click a row to choose it. Keys are saved on this
-  computer in `~/.langslice/provider_credentials.json`, the sign-in in
-  `~/.langslice/openai_auth.json` (`LANGSLICE_OPENAI_AUTH` names another
-  file); a saved key is never shown again, and saving a new one replaces it.
+- **Connection.** How LangSlice reaches a model: an OpenAI, Claude
+  (Anthropic) or Gemini API key pasted into its card. Each row says whether
+  it has a key saved or a key set in the environment. Click a row to choose
+  it. Keys are saved on this computer in
+  `~/.langslice/provider_credentials.json`; a saved key is never shown again,
+  and saving a new one replaces it.
   A key set in the environment (`OPENAI_API_KEY`, `ANTHROPIC_API_KEY`,
   `GEMINI_API_KEY` or `GOOGLE_API_KEY`) wins over a saved one. A Claude key in
   `~/.langslice/anthropic_api_key` counts as saved.
 - **Agent model.** The model and reasoning effort for the chosen connection,
-  starting at LangSlice's default where it has one (the ChatGPT account's
-  `gpt-6.1-sol`, also offered for the OpenAI API key). The Claude and Gemini
+  starting at LangSlice's default where it has one (`gpt-6.1-sol` for the OpenAI API key). The Claude and Gemini
   keys have no LangSlice default: choose a model. `langslice linear run`
   started without `--model` uses the chosen connection's saved model, and its
   saved effort unless `--reasoning` is given; with nothing saved it uses its
