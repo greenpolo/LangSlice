@@ -34,7 +34,8 @@ export function Speaker({ model, status, words, calls, children }: {
               <Said key={words.n} className="words" title={words.text}>{spoken(words.text)}</Said>
             ) : (
               <motion.p key="waiting" className="words waiting" exit={{ opacity: 0, transition: { duration: DUR.quick } }}>
-                {done ? 'The run is finished.' : calls.length ? 'The agent is at work; its words will show here.' : 'Waiting for the agent to begin…'}
+                {done ? 'The run is finished.' : status === 'Running' ? 'The agent is at work; its words will show here.'
+                  : calls.length ? 'The agent is not working right now.' : 'Waiting for the agent to begin…'}
               </motion.p>
             )}
           </AnimatePresence>
