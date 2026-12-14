@@ -1,29 +1,35 @@
-"""A warp that cannot fold, as the flow of smooth velocity fields (LDDMM): :class:`VelocityWarp`.
+"""LDDMM's transform, the flow of time-varying velocity fields: :class:`VelocityField`.
 
-LDDMM bends space by carrying every point along a velocity field for a unit
-of time, in a few steps, each step's field its own. A field that is smooth
-moves neighbours together, so the map the steps compose is one to one: it
-bends without folding or tearing where the same bend made in one step, or a
-grid of displacements (:class:`~langslice.engines.stackfit.warp.WarpField`),
-folds. A bend many kernel widths large needs more steps: no single step may
-carry a point past its neighbour.
+LDDMM carries every point along a velocity field for a unit of time, in a
+few steps, each step's field its own. A field that is smooth moves
+neighbours together, so the transform the steps compose is one to one (a
+diffeomorphism): it bends without folding or tearing where the same bend
+made in one step, or a displacement field
+(:class:`~langslice.engines.stackfit.warp.WarpField`), folds. A bend many
+kernel widths large needs more steps: no single step may carry a point past
+its neighbour.
 
-The parameters are not the velocities but what a smoothing kernel turns into
-them (``momentum``; ``velocity()`` is the kernel applied): every value of the
-parameters is a smooth field, and a plain gradient step on them is the
-smoothed gradient step LDDMM takes on the velocities, so any torch optimizer
-fits it. The kernel is the inverse of ``(1 - kernel_um^2 * Laplacian)^power``,
-STalign's and emlddmm's regularizer: ``kernel_um`` is the width below which
-the warp does not bend. :meth:`VelocityWarp.energy` is what the regularizer
-charges, in square micrometres: a shift of ``d`` micrometres of everything
-costs ``d * d``, and a bend costs more the finer it is.
+The transform maps points of the fixed image (the section) to points of the
+moving image (the atlas), as ITK's and ANTs's do: the atlas is sampled at
+the transformed points.
 
-The same model bends each section in its plane
-(:meth:`VelocityWarp.per_section`: one field per section over the atlas
+The parameters are not the velocities but what a smoothing kernel turns
+into them (``whitened_velocity``; ``velocity()`` is the kernel applied):
+every value of the parameters is a smooth field, and a plain gradient step
+on them is the smoothed gradient step LDDMM takes on the velocities, so any
+torch optimizer fits it. The kernel is the inverse of
+``(1 - kernel_um^2 * Laplacian)^power``, STalign's and emlddmm's
+regularizer: ``kernel_um`` is the width below which the transform does not
+bend. :meth:`VelocityField.regularization` is what the regularizer charges,
+in square micrometres: a shift of ``d`` micrometres of everything costs
+``d * d``, and a bend costs more the finer it is.
+
+The same transform bends each section in its plane
+(:meth:`VelocityField.per_section`: one field per section over the atlas
 plane, read as :class:`WarpField` is) or the whole atlas in three dimensions
-(:meth:`VelocityWarp.whole_stack`: one field over the volume, every
+(:meth:`VelocityField.whole_stack`: one field over the volume, every
 section's points carried through it, so neighbouring sections bend
-together). The loss, its weights and the loop are the script's.
+together). The metric, its weights and the loop are the script's.
 """
 
 from __future__ import annotations
@@ -41,7 +47,7 @@ from langslice.engines.stackfit.model import StackPlacement
 
 @dataclass(frozen=True)
 class _Flow:
-    """The numbers of a velocity warp left at their defaults.
+    """The numbers of a velocity field left at their defaults.
 
     ``steps`` fields are flowed through one after another; ``power`` is the
     regularizer's (2, as STalign and emlddmm run it); the velocity grid's
@@ -89,8 +95,8 @@ def flow(
     return held
 
 
-class VelocityWarp(torch.nn.Module):
-    """Smooth velocity fields over a box, and the map their flow makes.
+class VelocityField(torch.nn.Module):
+    """Smooth velocity fields over a box, and the transform their flow makes.
 
     Parameters
     ----------
@@ -98,12 +104,12 @@ class VelocityWarp(torch.nn.Module):
         The box the points lie in, one number per axis (2 or 3 axes), in the
         points' units.
     kernel_um
-        The kernel's width: the scale below which the warp does not bend.
+        The kernel's width: the scale below which the transform does not bend.
     unit_um
         Micrometres per point unit, one for every axis or one per axis (the
         atlas's resolution for native pixels; 1 for atlas micrometres).
     fields
-        How many warps: one per section, or 1 for every point given.
+        How many transforms: one per section, or 1 for every point given.
     spacing_um
         The velocity grid's node spacing; None is half of *kernel_um*.
     steps
@@ -117,8 +123,8 @@ class VelocityWarp(torch.nn.Module):
 
     Attributes
     ----------
-    momentum
-        ``(fields, steps, d, *grid)``, zero to start (no warp): the
+    whitened_velocity
+        ``(fields, steps, d, *grid)``, zero to start (the identity): the
         parameters to fit.
     """
 
@@ -139,7 +145,7 @@ class VelocityWarp(torch.nn.Module):
         super().__init__()
         dims = len(low)
         if dims not in (2, 3) or len(high) != dims:
-            raise ValueError("a velocity warp's box has 2 or 3 axes, low and high alike")
+            raise ValueError("a velocity field's box has 2 or 3 axes, low and high alike")
         if not kernel_um > 0 or steps < 1 or fields < 1:
             raise ValueError("kernel_um is above 0, and steps and fields are 1 or more")
         units = [float(unit_um)] * dims if isinstance(unit_um, (int, float)) else list(unit_um)
@@ -157,7 +163,9 @@ class VelocityWarp(torch.nn.Module):
         self.kernel_um, self.power = float(kernel_um), float(power)
         self.spacing_um = tuple(spacing)
         grid = tuple(reversed(counts))
-        self.momentum = torch.nn.Parameter(torch.zeros((fields, steps, dims, *grid), device=device))
+        self.whitened_velocity = torch.nn.Parameter(
+            torch.zeros((fields, steps, dims, *grid), device=device)
+        )
         self.unit_um: torch.Tensor
         self.low_um: torch.Tensor
         self.high_um: torch.Tensor
@@ -172,9 +180,9 @@ class VelocityWarp(torch.nn.Module):
     @classmethod
     def per_section(
         cls, placement: StackPlacement, *, kernel_um: float, **options: Any
-    ) -> VelocityWarp:
-        """One in-plane warp per section of *placement*, over the atlas
-        plane's native pixels: ``warp.native(placement.native(fit_xy))`` is
+    ) -> VelocityField:
+        """One in-plane transform per section of *placement*, over the atlas
+        plane's native pixels: ``field.native(placement.native(fit_xy))`` is
         each pixel's bent native position, as ``WarpField.native`` gives it,
         and ``warp_proposals`` proposes it. *options* are the class's."""
         frame = placement.frame
@@ -192,10 +200,10 @@ class VelocityWarp(torch.nn.Module):
     @classmethod
     def whole_stack(
         cls, placement: StackPlacement, *, kernel_um: float, **options: Any
-    ) -> VelocityWarp:
-        """One 3-D warp of the atlas volume for the whole stack:
-        ``warp.moved(placement.points(fit_xy))`` is where each section pixel
-        reads the atlas, in micrometres, on its plane or off it
+    ) -> VelocityField:
+        """One 3-D transform of the atlas volume for the whole stack:
+        ``field.transform_points(placement.points(fit_xy))`` is where each
+        section pixel reads the atlas, in micrometres, on its plane or off it
         (``placement.in_plane`` gives the part on the plane and how far off
         the rest lies). *options* are the class's."""
         frame = placement.frame
@@ -210,19 +218,20 @@ class VelocityWarp(torch.nn.Module):
 
     def velocity(self) -> torch.Tensor:
         """``(fields, steps, d, *grid)``: the velocity fields, micrometres
-        per unit of time, the kernel applied to :attr:`momentum`."""
+        per unit of time, the kernel applied to :attr:`whitened_velocity`."""
         axes = tuple(range(-self.dims, 0))
-        size = tuple(self.momentum.shape[-self.dims :])
-        spectrum = torch.fft.rfftn(self.momentum, dim=axes) * self.root_kernel
+        size = tuple(self.whitened_velocity.shape[-self.dims :])
+        spectrum = torch.fft.rfftn(self.whitened_velocity, dim=axes) * self.root_kernel
         return torch.fft.irfftn(spectrum, s=size, dim=axes)
 
-    def moved(self, points: torch.Tensor) -> torch.Tensor:
-        """*points* ``(fields, ..., d)`` carried through the warp, in their
-        own units and shape; with one field, points of any shape."""
+    def transform_points(self, points: torch.Tensor) -> torch.Tensor:
+        """*points* ``(fields, ..., d)`` of the fixed image carried to the
+        moving image, in their own units and shape; with one field, points
+        of any shape."""
         shape = points.shape
         if self.fields > 1 and shape[0] != self.fields:
             raise ValueError(
-                f"the warp holds {self.fields} fields; the points' first axis is one each"
+                f"the transform holds {self.fields} fields; the points' first axis is one each"
             )
         flat = points.reshape(self.fields, -1, self.dims) * self.unit_um
         carried = flow(flat, self.velocity(), self.low_um, self.high_um) - flat
@@ -230,14 +239,14 @@ class VelocityWarp(torch.nn.Module):
 
     def native(self, linear_native: torch.Tensor) -> torch.Tensor:
         """``(n, H, W, 2)``: *linear_native* (``StackPlacement.native``) bent
-        by a :meth:`per_section` warp."""
-        return self.moved(linear_native)
+        by a :meth:`per_section` transform."""
+        return self.transform_points(linear_native)
 
-    def energy(self) -> torch.Tensor:
-        """``(fields,)``: what the regularizer charges each warp, square
-        micrometres (module text): the mean square of :attr:`momentum` over
-        the steps and the grid."""
-        squared = self.momentum.square().sum(dim=2)
+    def regularization(self) -> torch.Tensor:
+        """``(fields,)``: what the regularizer charges each transform,
+        square micrometres (module text): the mean square of
+        :attr:`whitened_velocity` over the steps and the grid."""
+        squared = self.whitened_velocity.square().sum(dim=2)
         return squared.mean(dim=tuple(range(1, squared.dim())))
 
 

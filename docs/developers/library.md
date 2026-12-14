@@ -657,60 +657,65 @@ job.write(model.proposals(), angles=model.angles)
   native-pixel displacements (`native(model.native(fit_xy))`, `smoothness()`);
   `warp_proposals(sections, images.rasters, native)` proposes each section's
   deformation once its placement is written.
-- `VelocityWarp` is LDDMM's warp: the flow of smooth velocity fields over a
-  few steps, a map that bends without folding where the same bend made in one
-  step folds. Its parameters (`momentum`, zero to start) are what a smoothing
-  kernel turns into the velocities, so any torch optimizer fits them;
-  `kernel_um` is the width below which the warp does not bend (the `a` of
-  STalign and emlddmm, whose regularizer the kernel inverts), and `energy()`
-  what the regularizer charges, in square micrometres (a shift of everything
-  by `d` um costs `d * d`). `VelocityWarp.per_section(placement,
-  kernel_um=)` holds one in-plane warp per section and is read as `WarpField`
-  is (`native(placement.native(fit_xy))`, then `warp_proposals`);
-  `VelocityWarp.whole_stack(placement, kernel_um=)` holds one 3-D warp of the
-  atlas volume for every section (`moved(placement.points(fit_xy))`, atlas
-  micrometres for the sampler), and `placement.in_plane(points_um)` gives the
-  native pixels of the part of it on each section's plane, for
-  `warp_proposals`, and how far off the plane the rest lies. `steps`,
-  `spacing_um`, `margin_um` and `power` are options of the class; a bend
-  many kernel widths large needs more steps.
-- `sort_pixels(residual, section, observed)` is the EM step of STalign and
-  emlddmm on its own: each pixel's share of three classes, `match` (the atlas
-  as fitted predicts it), `background` (it has the slide's brightness:
-  `background=`, or each section's `border_brightness`) and `artifact` (some
-  other brightness, `artifact=`; no such class without one). `match` is a
-  weight for any loss, so tissue the section lacks, or a fold or a label the
-  atlas lacks, stops pulling the fit. Nothing calls it unless the script
-  does. `spreads`, `priors`, `match_floor` and `rounds` are its options.
-- An LDDMM fit of each section in its plane, from those pieces (the loss,
+- `VelocityField` is LDDMM's transform: the flow of smooth, time-varying
+  velocity fields over a few steps, a diffeomorphism that bends without
+  folding where the same bend made in one step folds. It maps points of the
+  fixed image (the section) to points of the moving image (the atlas), as
+  ITK's and ANTs's transforms do. Its parameters (`whitened_velocity`, zero
+  to start) are what a smoothing kernel turns into the velocities, so any
+  torch optimizer fits them; `kernel_um` is the width below which the
+  transform does not bend (the `a` of STalign and emlddmm, whose regularizer
+  the kernel inverts), and `regularization()` what the regularizer charges,
+  in square micrometres (a shift of everything by `d` um costs `d * d`).
+  `VelocityField.per_section(placement, kernel_um=)` holds one in-plane
+  transform per section and is read as `WarpField` is
+  (`native(placement.native(fit_xy))`, then `warp_proposals`);
+  `VelocityField.whole_stack(placement, kernel_um=)` holds one 3-D transform
+  of the atlas volume for every section
+  (`transform_points(placement.points(fit_xy))`, atlas micrometres for the
+  sampler), and `placement.in_plane(points_um)` gives the native pixels of
+  the part of it on each section's plane, for `warp_proposals`, and how far
+  off the plane the rest lies. `steps`, `spacing_um`, `margin_um` and
+  `power` are options of the class; a bend many kernel widths large needs
+  more steps.
+- `mixture_weights(residual, fixed, observed)` is the EM step of STalign and
+  emlddmm on its own: each pixel's posterior probability of three classes,
+  `matching` (the moving image as fitted predicts it), `background` (it has
+  the slide's intensity: `background=`, or each section's
+  `border_intensity`) and `artifact` (some other intensity, `artifact=`; no
+  such class without one). `matching` is a weight for any metric, so tissue
+  the section lacks, or a fold or a label the atlas lacks, stops pulling the
+  fit. Nothing calls it unless the script does. `spreads`, `priors`,
+  `matching_floor` and `rounds` are its options.
+- An LDDMM fit of each section in its plane, from those pieces (the metric,
   its weights and the loop are the script's):
 
   ```python
   images = stackfit.StackImages.read(sections, um_per_px=50.0)
   sampler = job.atlas.sampler(images=("nissl",))
   placement = stackfit.StackPlacement(sections)
-  warp = stackfit.VelocityWarp.per_section(placement, kernel_um=500.0)
+  field = stackfit.VelocityField.per_section(placement, kernel_um=500.0)
   linear = placement.native(images.fit_xy).detach()
   weight = images.tissue * images.valid
-  match = torch.ones_like(weight)
-  optimizer = torch.optim.Adam(warp.parameters(), lr=4.0)
-  for step in range(300):
+  matching = torch.ones_like(weight)
+  optimizer = torch.optim.Adam(field.parameters(), lr=4.0)
+  for step in range(150):
       optimizer.zero_grad()
-      native = warp.native(linear)
-      atlas = sampler(placement.points(images.fit_xy, native))["nissl"][:, None]
-      predicted = stackfit.losses.brightness_matched(atlas, images.stain, weight)
+      native = field.native(linear)
+      moving = sampler(placement.points(images.fit_xy, native))["nissl"][:, None]
+      matched = stackfit.losses.intensity_matched(moving, images.stain, weight)
       if step % 10 == 0:
-          residual = predicted - images.stain
-          match = stackfit.sort_pixels(residual, images.stain, images.valid).match
-      loss = stackfit.losses.mismatch(predicted, images.stain, weight * match)
-      (loss + 1e-9 * warp.energy()).sum().backward()
+          residual = matched - images.stain
+          matching = stackfit.mixture_weights(residual, images.stain, images.valid).matching
+      metric = stackfit.losses.mean_squares(matched, images.stain, weight * matching)
+      (metric + 1e-8 * field.regularization()).sum().backward()
       optimizer.step()
   proposals = stackfit.warp_proposals(sections, images.rasters, native.detach())
   ```
 
-  Without the `sort_pixels` lines it is plain LDDMM; with
-  `losses.correlation` or `losses.unexplained` in place of `mismatch` the
-  same warp is fitted on another measure.
+  Without the `mixture_weights` lines it is plain LDDMM; with
+  `losses.correlation` or `losses.unexplained` in place of `mean_squares` the
+  same transform is fitted on another metric.
 - `stackfit.losses`: `outline`, `correlation` (masked, at several blurs,
   `high_pass=` for the inner contrast alone), `unexplained` (the share of the
   stain's variance one brightness per atlas class leaves; the classes come
@@ -718,11 +723,13 @@ job.write(model.proposals(), angles=model.angles)
   any region set, `sample.classes`), `anchors` (the mean distance of points to
   the regions they should lie in, from `sampler(points).distance`) and `folds`
   (where a map folds or tears against the one it bends), and
-  `brightness_matched` (the atlas images in the section's brightness: a
-  closed-form gain and offset per section, or a polynomial with `order=`)
-  with `mismatch` (its weighted squared difference from the section),
-  LDDMM's matching term. Each gives one value per section but
-  `brightness_matched`, which gives the images.
+  `intensity_matched` (the moving images in the fixed images' intensities:
+  a closed-form gain and offset per section, or a polynomial with `order=`)
+  with `mean_squares` (the mean-squares metric: its weighted squared
+  difference from the fixed images), LDDMM's matching term. `folds` takes a
+  mirrored placement and, with `weight=images.valid`, leaves a stack's
+  padding out. Each gives one value per section but
+  `intensity_matched`, which gives the images.
 - `search_depths(sections, images, sampler, positions_mm=, pitch_deg=,
   yaw_deg=, spacing_mm=)` finds where each section of a stack lies: every
   section is fitted at every candidate position at a few stack sizes (the
