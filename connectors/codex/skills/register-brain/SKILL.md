@@ -24,7 +24,8 @@ files in `agents/<agent>/`. The user edits the project in the LangSlice window
 (`langslice gui`); you edit the same file with `langslice project FOLDER
 COMMAND`, and the window shows your change as you make it. Every command prints
 the project as it now stands, with `problems` (what keeps it from a run) and
-`unassigned` (brains no agent has).
+`unassigned` (brains no agent has). The project's `unsorted` images are ones the
+user added in the window but put in no brain; no agent registers them.
 
 - The user's message names a project ("Read my LangSlice project at ..."):
   run `langslice project FOLDER show` and work from it.

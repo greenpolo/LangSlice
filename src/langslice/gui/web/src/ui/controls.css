@@ -251,3 +251,20 @@ textarea.input { display: block; resize: vertical; min-height: 4.8em; }
 .segment:disabled { cursor: not-allowed; }
 .segments:has(.segment:disabled) { border-style: dashed; }
 @media (hover: hover) and (pointer: fine) { .segment:hover:not(:disabled):not(.on) { color: var(--text); } }
+
+.pop-list {
+  position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; min-width: 190px; padding: 5px;
+  display: flex; flex-direction: column; transform-origin: top right;
+  background: color-mix(in srgb, var(--panel) 90%, transparent);
+  backdrop-filter: blur(24px) saturate(1.6); -webkit-backdrop-filter: blur(24px) saturate(1.6);
+  border: 1px solid color-mix(in srgb, white 12%, transparent); border-radius: 12px;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, white 10%, transparent), 0 16px 40px #000b;
+}
+.pop-list.up { top: auto; bottom: calc(100% + 10px); left: 50%; right: auto; translate: -50% 0; transform-origin: bottom center; }
+.pop-list button {
+  padding: 7px 10px; border: 0; border-radius: 7px; background: none; color: var(--text); font: inherit; font-size: var(--size-sm);
+  text-align: left; white-space: nowrap; cursor: pointer;
+}
+.pop-list button:not(:disabled):hover, .pop-list button:focus-visible { background: var(--lavender); color: var(--ground); outline: none; }
+.pop-list button:disabled { color: var(--faint); cursor: default; }
+.pop-list hr { margin: 4px 6px; border: 0; border-top: 1px solid var(--line); }

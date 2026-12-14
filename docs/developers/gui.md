@@ -58,32 +58,41 @@ Setup until a brain starts, then in Run. **Open folder** opens Setup.
 
 ## Setup
 
-The sidebar shows image and assignment counts and links to four sections.
+The sidebar shows image, unsorted image and assignment counts and links to
+four sections.
 Select the project name to rename it. Edits save to the project file.
 Changes made by an agent are highlighted briefly.
 
 1. **Brains & images.** Choose **Add images**, then select files or folders. To open
-   a folder by path, paste its path and press Enter or **Go**. **Review groups**
-   shows the new image count for each brain before you save. Use **One brain
-   per folder** for separate specimens, **Group by filename** for names like
-   `A_s001` and `B_s001`, or **Add to one brain** to give the selection a
-   new or existing brain name. LangSlice skips images already in the project
-   and leaves the files in place. Each brain shows up to six thumbnails.
-   Expand the brain to see every section. Labels omit a shared filename prefix.
-   Select one image and choose **Preview** to see a larger thumbnail and its path.
-   Click to select an image, Shift-click for
-   a range or Ctrl-click (Cmd on macOS) to add one. Drag the selection to
-   reorder it, move it to another brain or create a brain in the drop area.
-   Moving images to a specific position in a different brain saves the move
-   and the order in one edit. With images selected, **Move to…**, **Split here**
-   (the selected image and those after it become a new brain) and **Remove
-   from project** (the files stay where they are) act on them. A brain's
-   name can be clicked to rename it; **Sort by name**, **Reverse** and
-   **Merge into…** act on the whole brain. Under its thumbnails, a free-text
-   box holds notes on that brain (its stain, damage, sections out of order,
-   which hemisphere is marked, what its cell maps mark), given to its agent
-   as written; grey example text shows the kind of thing to write.
-   **Details** holds what may differ from the experiment for that brain:
+   a folder by path, paste its path and press Enter or **Go**. **Add** puts the
+   images in **Unsorted** at the top, in no brain: LangSlice skips images already
+   in the project and leaves the files in place, and no agent registers an
+   unsorted image. **Make brains…** sorts every unsorted image at once and shows
+   the image count for each brain before you save: **One brain per folder** for
+   separate specimens, **Group by filename** for names like `A_s001` and
+   `B_s001`, or **Add to one brain** with a new or existing brain name.
+   Each brain is one row: its name, its section count, what it sets for itself
+   (an atlas, a plane, thickness, interval, pixel size, cell maps) and a strip of
+   every section. Click a row to open it; one brain is open at a time, and its
+   sections fill the space in order, numbered. Click to select an image,
+   Shift-click for a range, Ctrl-click (Cmd on macOS) to add one, or drag a box
+   from any empty place on the page; Ctrl or Cmd+A selects the open brain's
+   images (or the unsorted ones), and Escape clears the selection. Double-click
+   an image, or press Space with one selected, to see it larger with its path.
+   Drag the selection to reorder it, onto another brain's row (hold it there to
+   open that brain and drop it at a place), onto **Unsorted**, or onto **New
+   brain**, which appears below the brains while you drag. Moving images to a
+   place in another brain saves the move and the order in one edit. While
+   images are selected, a bar at the bottom offers **Move to** (a brain or
+   **Unsorted**), **New brain** and **Remove** (out of the project; the files
+   stay where they are). Drag a brain's row onto another to merge the two.
+   A brain's **⋯** menu holds **Rename** (or double-click its name), **Brain
+   settings**, **Sort by file name**, **Reverse order** and **Move images to
+   Unsorted**. Under an open brain's sections, a free-text box holds notes on
+   that brain (its stain, damage, sections out of order, which hemisphere is
+   marked, what its cell maps mark), given to its agent as written; grey
+   example text shows the kind of thing to write.
+   **Brain settings** holds what may differ from the experiment for that brain:
    atlas, cutting plane, thickness, interval and pixel size. A field left
    empty shows in grey the value that applies: the experiment's, or for the
    pixel size the one the brain's image files record (the same tags the run
@@ -109,7 +118,8 @@ Changes made by an agent are highlighted briefly.
    Each agent shows its section count, model and effort. The default uses
    the current session’s settings. Removing an agent leaves its brains
    unassigned.
-4. **Review run.** Check the atlas, steps and assignments. **Copy prompt**
+4. **Review run.** Check the atlas, steps and assignments, the brains no
+   agent has and the unsorted images, which the run leaves out. **Copy prompt**
    copies the instruction to send in Claude Code, Codex or Antigravity.
    Sending it there starts registration. The window itself starts no jobs.
    When a job exists, **View run** opens its progress.

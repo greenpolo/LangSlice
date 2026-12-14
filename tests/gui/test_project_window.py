@@ -79,6 +79,24 @@ def test_moving_images_into_order_is_one_project_edit(tmp_path: Path) -> None:
         watch.write(edit({**request, "images": ["gone.png"]}))
 
 
+def test_added_images_wait_unsorted_until_moved_into_a_brain(tmp_path: Path) -> None:
+    where, files = _project(tmp_path)
+    loose = _images(tmp_path / "More", "C_s001.png", "C_s002.png")
+    watch = ProjectWatch(where)
+    watch.write(edit({"op": "add", "paths": [str(tmp_path / "More")], "group": "unsorted"}))
+    view = watch.view()
+    assert [row["path"] for row in view["unsorted"]] == loose
+    assert set(view["project"]["brains"]) == {"A", "B"}
+    order = [loose[0], *files[:3]]
+    watch.write(edit({"op": "move", "images": loose[:1], "to": "A", "order": order}))
+    watch.write(edit({"op": "unsort", "images": files[3:]}))
+    held = read_project(where)
+    assert held.brains["A"].images == order and "B" not in held.brains
+    assert held.unsorted == [loose[1], files[3]]
+    with pytest.raises(EditError, match="selection"):
+        watch.write(edit({"op": "unsort", "images": ["gone.png"]}))
+
+
 def test_an_idle_job_has_one_status_message(tmp_path: Path) -> None:
     job = tmp_path / "job.json"
     job.write_text("{}")
@@ -179,6 +197,9 @@ def test_the_server_makes_edits_and_shows_only_listed_images(tmp_path: Path) -> 
         thumb = server.answer(f"{base}projects/0/thumb?image={files[0]}", host)
         assert not isinstance(thumb, int) and thumb[1] == "image/jpeg"
         assert server.answer(f"{base}projects/0/thumb?image={stray}", host) == 404
+        code, _ = post("projects/0/edit", {"op": "add", "paths": [stray], "group": "unsorted"})
+        unsorted = server.answer(f"{base}projects/0/thumb?image={stray}", host)
+        assert code == 200 and not isinstance(unsorted, int) and unsorted[1] == "image/jpeg"
         assert server.post(base + "projects/0/edit", {**headers, "Origin": "x"}, b"{}") == 403
         assert {atlas["species"] for atlas in choices()["atlases"]} >= {"Mouse", "Rat"}
     finally:

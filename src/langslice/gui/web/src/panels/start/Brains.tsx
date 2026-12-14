@@ -1,17 +1,31 @@
-import { commonPrefix } from '../../ui/names';
-import { AnimatePresence, motion } from 'motion/react';
-import { memo, useEffect, useMemo, useRef, useState, type PointerEvent, type MouseEvent } from 'react';
-import { edit, fileName, isMarked, naturalCompare, stem, thumbUrl, useProjects, type EditOp, type ImageRow, type ProjectView } from '../../data/projects';
+import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
+import { edit, fileName, isMarked, naturalCompare, thumbUrl, useProjects, type Brain, type EditOp, type ImageRow, type ProjectView } from '../../data/projects';
 import { Icon, SlideStack } from '../../ui/Icon';
+import { Menu, type MenuItem } from '../../ui/Menu';
 import { useDrag } from '../../ui/drag';
-import { Select } from '../../ui/controls';
 import { DUR, EASE_OUT, LAYOUT_SPRING } from '../../ui/motion';
 import { Browser, Dialog, Sheet } from '../browse/Browser';
+import { GroupImages } from '../browse/Grouping';
 import { BrainDetails } from './BrainDetails';
 
 const THUMB_EDGE = 220;
+const GAP = 8;
+const SPRING_OPEN_MS = 650;
+const BRAIN_ROOM = 340;
+const TRAY_ROOM = 220;
 
-type Drop = { brain: string; index: number } | { brain: null; index: 0 };
+type Drop = { to: 'brain'; brain: string; index: number; row: boolean } | { to: 'new' } | { to: 'unsorted' };
+type Local = { version: number; brains: Record<string, string[]>; unsorted: string[] };
+type Box = { x: number; y: number; w: number; h: number };
+type Marquee = { pointer: number; x: number; y: number; top: number; base: string[]; active: boolean };
+type Run = (...ops: EditOp[]) => Promise<void>;
+type ThumbActions = {
+  onPick: (e: MouseEvent, path: string) => void;
+  onGrab: (e: PointerEvent, path: string) => void;
+  onLook: (path: string) => void;
+};
 
 function freeName(taken: string[], base = 'Brain') {
   for (let n = 1; ; n++) if (!taken.includes(`${base} ${n}`)) return `${base} ${n}`;
@@ -23,43 +37,168 @@ function insertAt(list: string[], moving: string[], index: number) {
   return [...kept.slice(0, before), ...moving, ...kept.slice(before)];
 }
 
+function plural(n: number, word: string) {
+  return `${n} ${word}${n === 1 ? '' : 's'}`;
+}
+
+function fit(width: number, n: number, room: number, least = 64, most = 120) {
+  const edge = (cols: number) => (width - (cols - 1) * GAP) / cols;
+  let cols = Math.max(1, Math.floor((width + GAP) / (most + GAP)));
+  if (!width || n <= cols) return { cols: Math.max(1, n), edge: Math.min(most, edge(Math.max(1, cols))) };
+  for (; edge(cols) >= least; cols++) {
+    const rows = Math.ceil(n / cols);
+    if (rows * edge(cols) * 0.75 + (rows - 1) * GAP <= room) return { cols, edge: edge(cols) };
+  }
+  cols = Math.max(1, Math.floor((width + GAP) / (least + GAP)));
+  return { cols, edge: edge(cols) };
+}
+
+function useWidth(ref: RefObject<HTMLElement | null>) {
+  const [width, setWidth] = useState(0);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    setWidth(node.clientWidth);
+    const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [ref]);
+  return width;
+}
+
+function ownSettings(brain: Brain | undefined) {
+  if (!brain) return '';
+  const pixel = brain.pixel_size_um;
+  return [
+    brain.atlas,
+    brain.plane,
+    brain.thickness_um !== null && `${brain.thickness_um} µm thick`,
+    brain.interval_um !== null && `every ${brain.interval_um} µm`,
+    pixel !== null && (typeof pixel === 'number' ? `${pixel} µm pixels` : 'pixel size per file'),
+    brain.cells.length > 0 && plural(brain.cells.length, 'cell map'),
+  ].filter(Boolean).join(' · ');
+}
+
 export function Brains({ view, home }: { view: ProjectView; home: string }) {
   const project = view.project!;
   const sections = view.sections ?? {};
   const marked = useProjects(s => s.marked);
   const [selected, setSelected] = useState<string[]>([]);
   const [anchor, setAnchor] = useState<string | null>(null);
-  const [local, setLocal] = useState<{ version: number; brains: Record<string, string[]> } | null>(null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [peek, setPeek] = useState<string | null>(null);
+  const [details, setDetails] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [local, setLocal] = useState<Local | null>(null);
   const [adding, setAdding] = useState(false);
+  const [grouping, setGrouping] = useState(false);
   const [inspect, setInspect] = useState<string | null>(null);
-  const { over: drop, grab, events, badge } = useDrag<Drop>('image', destination,
-    (items, target) => dropOn(items, target.brain, target.index));
+  const [box, setBox] = useState<Box | null>(null);
+  const scope = useRef<HTMLDivElement>(null);
+  const marquee = useRef<Marquee | null>(null);
+  const draggedBrain = useRef<string | null>(null);
 
+  const current = local && local.version === view.version ? local : null;
   const order = useMemo(() => {
     const base: Record<string, string[]> = Object.fromEntries(Object.entries(project.brains).map(([name, b]) => [name, b.images]));
-    return local && local.version === view.version ? { ...base, ...local.brains } : base;
-  }, [project, local, view.version]);
+    return current ? { ...base, ...current.brains } : base;
+  }, [project, current]);
+  const names = Object.keys(order).filter(name => order[name].length);
+  const inBrains = useMemo(() => new Set(Object.values(order).flat()), [order]);
+  const unsorted = useMemo(
+    () => (current ? current.unsorted : project.unsorted ?? []).filter(path => !inBrains.has(path)),
+    [current, project, inBrains]);
   const rows = useMemo(() => {
     const byPath: Record<string, ImageRow> = {};
     for (const list of Object.values(sections)) for (const row of list) byPath[row.path] = row;
+    for (const row of view.unsorted ?? []) byPath[row.path] = row;
     return byPath;
-  }, [sections]);
-  const names = Object.keys(order).filter(name => order[name].length);
-  const all = names.flatMap(name => order[name]);
+  }, [sections, view.unsorted]);
+  const all = useMemo(() => [...unsorted, ...names.flatMap(name => order[name])], [unsorted, names, order]);
+
+  const images = useDrag<Drop>('image', locate, dropOn, (items, over) => <DragStack items={items} index={view.index} over={over} />);
+  const brainDrag = useDrag<string>('brain', locateBrain, (items, into) => merge(items[0], into),
+    (items, over) => <span className="drag-count">{over ? `Merge into ${over}` : items[0]}</span>);
+  const hover = images.over?.to === 'brain' && images.over.row ? images.over.brain : null;
+
+  const selectedNow = useRef(selected);
+  selectedNow.current = selected;
 
   useEffect(() => { setSelected(s => s.filter(p => all.includes(p))); }, [view.version]);
   useEffect(() => {
+    const pane = scope.current?.closest<HTMLElement>('.setup-scroll');
+    if (!pane) return;
+    const end = () => { marquee.current = null; setBox(null); };
+    const down = (e: globalThis.PointerEvent) => {
+      if (e.button !== 0 || !e.isPrimary) return;
+      if ((e.target as HTMLElement).closest('[data-thumb], [data-head], button, input, textarea, select, a, label, dialog, .pop, .action-bar, .brain-details')) return;
+      const additive = e.shiftKey || e.metaKey || e.ctrlKey;
+      e.preventDefault();
+      (document.activeElement as HTMLElement | null)?.blur();
+      marquee.current = { pointer: e.pointerId, x: e.clientX, y: e.clientY, top: pane.scrollTop, base: additive ? selectedNow.current : [], active: false };
+      pane.setPointerCapture(e.pointerId);
+    };
+    const move = (e: globalThis.PointerEvent) => {
+      const m = marquee.current;
+      if (!m || m.pointer !== e.pointerId || !scope.current) return;
+      const startY = m.y - (pane.scrollTop - m.top);
+      if (!m.active && Math.hypot(e.clientX - m.x, e.clientY - startY) < 4) return;
+      m.active = true;
+      const edge = pane.getBoundingClientRect();
+      if (e.clientY < edge.top + 32) pane.scrollTop -= 18;
+      if (e.clientY > edge.bottom - 32) pane.scrollTop += 18;
+      const r = { x: Math.min(m.x, e.clientX), y: Math.min(startY, e.clientY), w: Math.abs(e.clientX - m.x), h: Math.abs(e.clientY - startY) };
+      setBox(r);
+      const hits = [...scope.current.querySelectorAll<HTMLElement>('[data-path]')].filter(node => {
+        const b = node.getBoundingClientRect();
+        return b.right > r.x && b.left < r.x + r.w && b.bottom > r.y && b.top < r.y + r.h;
+      }).map(node => node.dataset.path!);
+      setSelected([...new Set([...m.base, ...hits])]);
+    };
+    const up = (e: globalThis.PointerEvent) => {
+      const m = marquee.current;
+      if (!m || m.pointer !== e.pointerId) return;
+      if (!m.active && !m.base.length) setSelected([]);
+      end();
+    };
+    pane.addEventListener('pointerdown', down);
+    pane.addEventListener('pointermove', move);
+    pane.addEventListener('pointerup', up);
+    pane.addEventListener('pointercancel', end);
+    return () => {
+      pane.removeEventListener('pointerdown', down);
+      pane.removeEventListener('pointermove', move);
+      pane.removeEventListener('pointerup', up);
+      pane.removeEventListener('pointercancel', end);
+    };
+  }, []);
+  useEffect(() => {
+    if (!hover || hover === open || hover === peek) return;
+    const timer = window.setTimeout(() => setPeek(hover), SPRING_OPEN_MS);
+    return () => window.clearTimeout(timer);
+  }, [hover, open, peek]);
+  useEffect(() => { if (!images.dragging) setPeek(null); }, [images.dragging]);
+  useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.closest('input, textarea, select')) return;
-      if (e.key === 'Escape' && !document.querySelector('dialog[open]')) setSelected([]);
+      if ((e.target as HTMLElement)?.closest('input, textarea, select, [role=menu]') || document.querySelector('dialog[open]')) return;
+      if (e.key === 'Escape') setSelected([]);
+      if (e.key === ' ' && selected.length === 1) {
+        e.preventDefault();
+        setInspect(selected[0]);
+      }
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'a') {
+        const scopeImages = open ? order[open] ?? [] : unsorted;
+        if (!scopeImages.length) return;
+        e.preventDefault();
+        setSelected(scopeImages);
+      }
     };
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
-  }, []);
+  }, [selected, open, order, unsorted]);
 
   async function run(...ops: EditOp[]) {
     const error = await edit(...ops);
-
     if (error) setLocal(null);
   }
 
@@ -75,215 +214,328 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
     else setSelected(s => (s.length === 1 && s[0] === path ? [] : [path]));
   }
 
-  function startDrag(e: PointerEvent, path: string) {
-    grab(e, selected.includes(path) ? all.filter(p => selected.includes(p)) : [path]);
+  function grabImages(e: PointerEvent, path: string) {
+    images.grab(e, selected.includes(path) ? all.filter(p => selected.includes(p)) : [path]);
   }
 
-  function destination(at: Element, point: { x: number; y: number }): Drop | null {
-    if (at.closest('.new-brain-zone')) return { brain: null, index: 0 };
+  function grabBrain(e: PointerEvent, name: string) {
+    if ((e.target as HTMLElement).closest('input, .pop')) return;
+    draggedBrain.current = name;
+    brainDrag.grab(e, [name]);
+  }
+
+  function locate(at: Element, point: { x: number; y: number }): Drop | null {
+    if (at.closest('.new-brain-zone')) return { to: 'new' };
+    if (at.closest('[data-tray]')) return { to: 'unsorted' };
     const grid = at.closest<HTMLElement>('[data-grid]');
-    const brain = grid?.dataset.grid;
-    if (!grid || !brain) return null;
-    const tiles = [...grid.querySelectorAll<HTMLElement>('[data-thumb]')];
-    let index = tiles.length;
-    for (let i = 0; i < tiles.length; i++) {
-      const r = tiles[i].getBoundingClientRect();
-      if (point.y < r.bottom && (point.y < r.top || point.x < r.left + r.width / 2)) { index = i; break; }
+    const gridBrain = grid?.dataset.grid;
+    if (grid && gridBrain) {
+      const tiles = [...grid.querySelectorAll<HTMLElement>('[data-thumb]')];
+      let index = tiles.length;
+      for (let i = 0; i < tiles.length; i++) {
+        const r = tiles[i].getBoundingClientRect();
+        if (point.y < r.bottom && (point.y < r.top || point.x < r.left + r.width / 2)) { index = i; break; }
+      }
+      return { to: 'brain', brain: gridBrain, index, row: false };
     }
-    return { brain, index };
+    const brain = at.closest<HTMLElement>('[data-brain]')?.dataset.brain;
+    return brain && order[brain] ? { to: 'brain', brain, index: order[brain].length, row: true } : null;
   }
 
-  function dropOn(moving: string[], brain: string | null, index: number) {
+  function locateBrain(at: Element): string | null {
+    const brain = at.closest<HTMLElement>('[data-brain]')?.dataset.brain;
+    return brain && brain !== draggedBrain.current ? brain : null;
+  }
+
+  function without(moving: string[], except = '') {
+    return Object.fromEntries(names.filter(n => n !== except && order[n].some(p => moving.includes(p)))
+      .map(n => [n, order[n].filter(p => !moving.includes(p))]));
+  }
+
+  function dropOn(moving: string[], target: Drop) {
     if (!moving.length) return;
     setSelected(moving);
-    if (brain === null) {
+    const tray = unsorted.filter(p => !moving.includes(p));
+    if (target.to === 'unsorted') {
+      const leaving = moving.filter(p => inBrains.has(p));
+      if (!leaving.length) return;
+      setLocal({ version: view.version, brains: without(leaving), unsorted: [...tray, ...leaving] });
+      run({ op: 'unsort', images: leaving });
+      return;
+    }
+    if (target.to === 'new') {
       const to = freeName(Object.keys(project.brains));
-      setLocal({ version: view.version, brains: { ...Object.fromEntries(names.map(n => [n, order[n].filter(p => !moving.includes(p))])), [to]: moving } });
+      setLocal({ version: view.version, brains: { ...without(moving), [to]: moving }, unsorted: tray });
       run({ op: 'move', images: moving, to });
       return;
     }
-    const target = order[brain];
-    const next = insertAt(target, moving, index);
-    const from = names.filter(n => n !== brain && order[n].some(p => moving.includes(p)));
-    setLocal({
-      version: view.version,
-      brains: { ...Object.fromEntries(from.map(n => [n, order[n].filter(p => !moving.includes(p))])), [brain]: next },
-    });
-    if (!from.length) {
-      if (next.join('\n') !== target.join('\n')) run({ op: 'order', brain, images: next });
+    const { brain, index } = target;
+    const held = order[brain];
+    const next = insertAt(held, moving, index);
+    const from = without(moving, brain);
+    const fromTray = moving.some(p => unsorted.includes(p));
+    setLocal({ version: view.version, brains: { ...from, [brain]: next }, unsorted: tray });
+    if (!Object.keys(from).length && !fromTray) {
+      if (next.join('\n') !== held.join('\n')) run({ op: 'order', brain, images: next });
       return;
     }
     run({ op: 'move', images: moving, to: brain, order: next });
   }
 
-  const selectedBrains = names.filter(n => order[n].some(p => selected.includes(p)));
-  const one = selected.length === 1 ? selected[0] : null;
-  const oneBrain = one ? names.find(n => order[n].includes(one)) ?? null : null;
-  const canSplit = one !== null && oneBrain !== null && order[oneBrain][0] !== one;
+  function merge(from: string, into: string) {
+    draggedBrain.current = null;
+    if (!order[from] || !order[into] || from === into) return;
+    setLocal({ version: view.version, brains: { [from]: [], [into]: [...order[into], ...order[from]] }, unsorted });
+    if (open === from) setOpen(into);
+    run({ op: 'merge', brains: [from], into });
+  }
+
+  function toggle(name: string) {
+    setOpen(o => (o === name ? null : name));
+    if (details !== name) setDetails(null);
+  }
+
+  const chosen = all.filter(p => selected.includes(p));
+  const chosenBrains = names.filter(n => order[n].some(p => selected.includes(p)));
+  const moveItems: MenuItem[] = names
+    .filter(n => !(chosenBrains.length === 1 && chosen.every(p => order[n].includes(p))))
+    .map(n => ({ label: n, onPick: () => dropOn(chosen, { to: 'brain', brain: n, index: order[n].length, row: true }) }));
+  if (chosenBrains.length) moveItems.push(...(moveItems.length ? ['line' as const] : []), { label: 'Unsorted', onPick: () => dropOn(chosen, { to: 'unsorted' }) });
+  const actions: ThumbActions = { onPick: pick, onGrab: grabImages, onLook: setInspect };
+  const empty = !names.length && !unsorted.length;
 
   return (
-    <div className="brains" {...events}>
-      {badge}
-      {!selected.length && <div className={names.length ? 'brains-bar' : 'empty-images'}>
-        {!names.length && <>
+    <div className="brains" ref={scope}
+      onPointerMove={e => { images.events.onPointerMove(e); brainDrag.events.onPointerMove(e); }}
+      onPointerUp={e => { images.events.onPointerUp(e); brainDrag.events.onPointerUp(e); }}
+      onPointerCancel={() => { images.events.onPointerCancel(); brainDrag.events.onPointerCancel(); }}
+      onLostPointerCapture={() => { images.events.onLostPointerCapture(); brainDrag.events.onLostPointerCapture(); }}
+      onClickCapture={e => { images.events.onClickCapture(e); brainDrag.events.onClickCapture(e); }}
+      onPointerDownCapture={() => { images.events.onPointerDownCapture(); brainDrag.events.onPointerDownCapture(); }}>
+      {images.badge}
+      {brainDrag.badge}
+      {box && createPortal(<div className="marquee" style={{ left: box.x, top: box.y, width: box.w, height: box.h }} />, document.body)}
+      {empty ? (
+        <div className="empty-images">
           <SlideStack />
-          <h2>Add your first brain</h2>
-          <p>Choose section images or folders. You’ll see how the images group into brains before you add them.</p>
-        </>}
-        <button type="button" className="button primary" onClick={() => setAdding(true)}><Icon name="plus" />Add images</button>
-        {!!names.length && <p className="help brains-hint">Drag to reorder or move images. Shift selects a range. Ctrl or ⌘ selects individual images.</p>}
-      </div>}
-        {selected.length > 0 && (
-          <motion.div className="selection-bar" initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: DUR.quick, ease: EASE_OUT }}>
-            <span className="selection-count">{selected.length} selected</span>
-            {one && <button type="button" className="button" onClick={() => setInspect(one)}>Preview</button>}
-            <Select value="" aria-label="Move the selected images to a brain" onChange={e => {
-              const to = e.target.value === '/new' ? freeName(Object.keys(project.brains)) : e.target.value;
-              if (to) run({ op: 'move', images: all.filter(p => selected.includes(p)), to });
-            }}>
-              <option value="">Move to…</option>
-              {names.filter(n => !(selectedBrains.length === 1 && selectedBrains[0] === n)).map(n => <option key={n} value={n}>{n}</option>)}
-              <option value={'/new'}>A new brain</option>
-            </Select>
-            {canSplit && oneBrain && (
-              <button type="button" className="button" title="Move this image and every image after it to a new brain" onClick={() => run({ op: 'split', brain: oneBrain, from: one!, to: freeName(Object.keys(project.brains), oneBrain) })}>
-                Split here
-              </button>
-            )}
-            <button type="button" className="button" onClick={() => { run({ op: 'remove', images: selected }); setSelected([]); }}>Remove from project</button>
-            <button type="button" className="button quiet" onClick={() => setSelected([])}>Clear</button>
-          </motion.div>
-        )}
-      {inspect && <Dialog className="image-preview" title={fileName(inspect)} onClose={() => setInspect(null)}>
-        <header className="sheet-head"><h2 className="sheet-title">{fileName(inspect)}</h2></header>
-        <img src={thumbUrl(view.index, inspect, 640)} alt={fileName(inspect)} />
-        <footer className="sheet-foot">
-          <span className="path">{inspect}</span>
-          <button type="button" className="button" onClick={() => setInspect(null)}>Close</button>
-        </footer>
-      </Dialog>}
-      <motion.div className="brain-cards" layout>
+          <h2>Add section images</h2>
+          <p>Choose image files or folders. They stay where they are.</p>
+          <button type="button" className="button primary" onClick={() => setAdding(true)}><Icon name="plus" />Add images</button>
+        </div>
+      ) : (
+        <div className="brains-bar">
+          <button type="button" className="button" onClick={() => setAdding(true)}><Icon name="plus" />Add images</button>
+        </div>
+      )}
+      <LayoutGroup>
         <AnimatePresence initial={false}>
-          {names.map(name => (
-            <BrainCard key={name} name={name} images={order[name]} rows={rows} view={view} onSelectAll={() => setSelected(order[name])}
-              others={names.filter(n => n !== name)}
-              selected={selected} marked={isMarked(marked, 'brain', name) || isMarked(marked, 'order', name) || isMarked(marked, 'facts', name)}
-              markedImages={marked} drop={drop && drop.brain === name ? drop.index : null}
-              onPick={pick} onDragStart={startDrag} run={run} />
-          ))}
+          {unsorted.length > 0 && (
+            <motion.section key="tray" layout="position" className={'tray' + (images.over?.to === 'unsorted' ? ' over' : '')} data-tray
+              initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.98 }}
+              transition={{ duration: DUR.enter, ease: EASE_OUT }}>
+              <header className="tray-head">
+                <h2>Unsorted</h2>
+                <span className="brain-count">{plural(unsorted.length, 'image')}</span>
+                <button type="button" className="button small" onClick={() => setGrouping(true)}>Make brains…</button>
+              </header>
+              <FitGrid paths={unsorted} room={TRAY_ROOM} view={view} rows={rows} selected={selected} marked={marked} drop={null} actions={actions} />
+              <p className="tray-hint">{names.length
+                ? 'Drag images onto a brain, or select some and choose New brain.'
+                : 'Select images and choose New brain, or let Make brains group them by folder or file name.'}</p>
+            </motion.section>
+          )}
         </AnimatePresence>
-        {names.length > 0 && (
-          <div className={'new-brain-zone' + (drop && drop.brain === null ? ' over' : '')}
-          >
-            Drop images here to create a brain
-          </div>
-        )}
-      </motion.div>
+        <div className="brain-list">
+          <AnimatePresence initial={false}>
+            {names.map(name => (
+              <BrainRow key={name} name={name} images={order[name]} rows={rows} view={view} open={open === name || peek === name}
+                details={details === name && open === name} renaming={renaming === name}
+                selected={selected} marked={marked}
+                over={hover === name || brainDrag.over === name}
+                drop={images.over?.to === 'brain' && images.over.brain === name && !images.over.row ? images.over.index : null}
+                actions={actions} run={run}
+                onToggle={toggle} onGrab={grabBrain}
+                onRename={n => setRenaming(n)}
+                onRenamed={async to => { setRenaming(null); if (to && to !== name) { if (open === name) setOpen(to); await run({ op: 'rename', brain: name, to }); } }}
+                onDetails={n => { setOpen(n); setDetails(d => (d === n ? null : n)); }} />
+            ))}
+            {images.dragging && (
+              <motion.div key="new-brain" className={'new-brain-zone' + (images.over?.to === 'new' ? ' over' : '')}
+                initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 52 }} exit={{ opacity: 0, height: 0 }}
+                transition={{ duration: DUR.quick, ease: EASE_OUT }}>
+                <Icon name="plus" size={15} />New brain
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
+      </LayoutGroup>
+      <div className="action-dock">
+        <AnimatePresence>
+          {selected.length > 0 && (
+            <motion.div className="action-bar" initial={{ opacity: 0, y: 14, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 10, scale: 0.98 }} transition={{ duration: DUR.quick, ease: EASE_OUT }}>
+              <span className="selection-count">{selected.length} selected</span>
+              {moveItems.length > 0 && <Menu up label="Move to" className="bar-menu" items={moveItems}>Move to<Icon name="down" size={14} /></Menu>}
+              <button type="button" className="bar-button" onClick={() => dropOn(chosen, { to: 'new' })}>New brain</button>
+              <button type="button" className="bar-button" title="Take these images out of the project. The files stay where they are."
+                onClick={() => { run({ op: 'remove', images: chosen }); setSelected([]); }}>Remove</button>
+              <button type="button" className="bar-close" aria-label="Clear selection" onClick={() => setSelected([])}><Icon name="close" size={15} /></button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+      {inspect && (
+        <Dialog className="image-preview" title={fileName(inspect)} onClose={() => setInspect(null)}>
+          <header className="sheet-head"><h2 className="sheet-title">{fileName(inspect)}</h2></header>
+          <img src={thumbUrl(view.index, inspect, 640)} alt={fileName(inspect)} />
+          <footer className="sheet-foot">
+            <span className="path">{inspect}</span>
+            <button type="button" className="button" onClick={() => setInspect(null)}>Close</button>
+          </footer>
+        </Dialog>
+      )}
       <Sheet open={adding}>
         <Browser mode="images" title="Add images" start={home} onClose={() => setAdding(false)} />
       </Sheet>
+      {grouping && (
+        <Dialog title="Make brains" className="browser" onClose={() => setGrouping(false)}>
+          <GroupImages paths={unsorted} close={() => setGrouping(false)} />
+        </Dialog>
+      )}
     </div>
   );
 }
 
-function BrainCard({ name, images, rows, view, onSelectAll, others, selected, marked, markedImages, drop, onPick, onDragStart, run }: {
-  name: string; images: string[]; rows: Record<string, ImageRow>; view: ProjectView; onSelectAll: () => void; others: string[];
-  selected: string[]; marked: boolean; markedImages: Record<string, number>; drop: number | null;
-  onPick: (e: MouseEvent, path: string) => void; onDragStart: (e: PointerEvent, path: string) => void;
-
-  run: (...ops: EditOp[]) => Promise<void>;
+function BrainRow({ name, images, rows, view, open, details, renaming, selected, marked, over, drop, actions, run, onToggle, onGrab, onRename, onRenamed, onDetails }: {
+  name: string; images: string[]; rows: Record<string, ImageRow>; view: ProjectView; open: boolean; details: boolean; renaming: boolean;
+  selected: string[]; marked: Record<string, number>; over: boolean; drop: number | null; actions: ThumbActions; run: Run;
+  onToggle: (name: string) => void; onGrab: (e: PointerEvent, name: string) => void; onRename: (name: string) => void;
+  onRenamed: (to: string) => void; onDetails: (name: string) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const [renaming, setRenaming] = useState(false);
-  const [details, setDetails] = useState(false);
   const brain = view.project!.brains[name];
-  const notes = brain?.notes ?? '';
-  const labels = images.map(path => stem(rows[path]?.section || path));
-  const prefix = commonPrefix(labels);
-  const compact = images.length > 6 && !expanded;
-  const shown = compact ? images.slice(0, 6) : images;
-  const selectedCount = images.filter(p => selected.includes(p)).length;
+  const changed = isMarked(marked, 'brain', name) || isMarked(marked, 'order', name) || isMarked(marked, 'facts', name);
   const missing = images.filter(p => rows[p] && !rows[p].exists).length;
   const sorted = [...images].sort((a, b) => naturalCompare(fileName(a), fileName(b)));
   const isSorted = sorted.join('\n') === images.join('\n');
+  const chosenHere = images.filter(p => selected.includes(p)).length;
+  const own = ownSettings(brain);
+  const items: MenuItem[] = [
+    { label: 'Rename', onPick: () => onRename(name) },
+    { label: details ? 'Hide brain settings' : 'Brain settings', onPick: () => onDetails(name) },
+    'line',
+    { label: 'Sort by file name', disabled: isSorted, onPick: () => run({ op: 'order', brain: name, images: sorted }) },
+    { label: 'Reverse order', disabled: images.length < 2, onPick: () => run({ op: 'order', brain: name, images: [...images].reverse() }) },
+    'line',
+    { label: 'Move images to Unsorted', onPick: () => run({ op: 'unsort', images }) },
+  ];
   return (
-    <motion.section className={'brain-card' + (marked ? ' marked' : '')} layout="position"
-      initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.98 }}
+    <motion.section layout="position" data-brain={name}
+      className={'brain-row' + (open ? ' open' : '') + (over ? ' over' : '') + (changed ? ' marked' : '')}
+      initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.98 }}
       transition={{ duration: DUR.enter, ease: EASE_OUT }}>
-      <header className="brain-head">
-        {images.length > 6 && <button type="button" className="expand-brain" aria-label={`${expanded ? 'Collapse' : 'Expand'} ${name}`}
-          aria-expanded={expanded} onClick={() => setExpanded(!expanded)}>
-          <Icon name={expanded ? 'down' : 'right'} />
-        </button>}
-        {renaming
-          ? <RenameField name={name} onDone={async to => { setRenaming(false); if (to && to !== name) await run({ op: 'rename', brain: name, to }); }} />
-          : <button type="button" className="brain-name" title={`Rename ${name}`} onClick={() => setRenaming(true)}><span>{name}</span><Icon name="edit" size={14} /></button>}
-        <span className="brain-count">{selectedCount ? `${selectedCount} of ${images.length} selected` : `${images.length} section${images.length === 1 ? '' : 's'}`}{missing ? <span className="bad-word"> · {missing} missing</span> : null}</span>
+      <header className="brain-row-head" data-head onPointerDown={e => onGrab(e, name)}
+        onClick={e => { if (e.detail <= 1) onToggle(name); }}>
+        <span className="disclosure" aria-hidden="true"><Icon name="right" size={15} /></span>
+        <div className="brain-title">
+          {renaming
+            ? <RenameField name={name} onDone={onRenamed} />
+            : <button type="button" className="brain-name" aria-expanded={open}
+              onDoubleClick={e => { e.stopPropagation(); onRename(name); }}
+              onClick={e => { e.stopPropagation(); if (e.detail <= 1) onToggle(name); }}>{name}</button>}
+          <span className="brain-count">
+            {chosenHere ? `${chosenHere} of ${images.length} selected` : plural(images.length, 'section')}
+            {missing > 0 && <span className="bad-word"> · {missing} missing</span>}
+            {own && ` · ${own}`}
+          </span>
+        </div>
+        {open ? <span className="spacer" /> : <Filmstrip images={images} index={view.index} selected={selected} />}
         <AnimatePresence>
-          {marked && (
+          {changed && (
             <motion.span className="agent-tag" initial={{ opacity: 0, x: -4 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }} transition={{ duration: DUR.quick }}>
               Updated by your agent
             </motion.span>
           )}
         </AnimatePresence>
-        <div className="brain-actions">
-          <button type="button" className="text-button" onClick={onSelectAll}>Select all</button>
-          <button type="button" className="text-button" disabled={isSorted} onClick={() => run({ op: 'order', brain: name, images: sorted })}>Sort by name</button>
-          <button type="button" className="text-button" disabled={images.length < 2} onClick={() => run({ op: 'order', brain: name, images: [...images].reverse() })}>Reverse</button>
-          {others.length > 0 && (
-            <Select className="menu-select" value="" aria-label={`Merge ${name} into another brain`}
-              onChange={e => { if (e.target.value) run({ op: 'merge', brains: [name], into: e.target.value }); }}>
-              <option value="">Merge into…</option>
-              {others.map(n => <option key={n} value={n}>{n}</option>)}
-            </Select>
-          )}
-          <button type="button" className={'text-button' + (details ? ' on' : '')} aria-expanded={details} onClick={() => setDetails(d => !d)}>Details</button>
-        </div>
+        <Menu label={`More for ${name}`} className="row-menu" items={items}><Icon name="more" /></Menu>
       </header>
       <AnimatePresence initial={false}>
         {details && <BrainDetails key="details" name={name} view={view} run={run} />}
       </AnimatePresence>
-      <div className={'thumbs' + (compact ? ' compact' : '') + (drop !== null ? ' dropping' : '')} data-grid={name}>
-        {shown.map((path, i) => (
-          <Thumb key={path} path={path} label={labels[i].slice(prefix.length)} index={view.index} n={i + 1} row={rows[path]} selected={selected.includes(path)}
-            fresh={isMarked(markedImages, 'image', path)} before={drop === i} after={drop === shown.length && i === shown.length - 1}
-            onPick={onPick} onDragStart={onDragStart} />
-        ))}
-      </div>
-      {images.length > 6 && <button type="button" className="show-sections text-button" aria-expanded={expanded}
-        onClick={() => setExpanded(!expanded)}>
-        {expanded ? 'Show fewer' : `Show all ${images.length} sections`}<Icon name={expanded ? 'down' : 'right'} size={14} />
-      </button>}
-      <BrainNotes name={name} notes={notes} run={run} />
+      {open && (
+        <div className="brain-body">
+          <FitGrid name={name} paths={images} room={BRAIN_ROOM} view={view} rows={rows} selected={selected} marked={marked} drop={drop} actions={actions} numbered />
+          <BrainNotes name={name} notes={brain?.notes ?? ''} run={run} />
+        </div>
+      )}
     </motion.section>
   );
 }
 
-const Thumb = memo(function Thumb({ path, label, index, n, row, selected, fresh, before, after, onPick, onDragStart }: {
-  path: string; index: number; n: number; row?: ImageRow; selected: boolean; fresh: boolean; before: boolean; after: boolean; label: string;
-  onPick: (e: MouseEvent, path: string) => void; onDragStart: (e: PointerEvent, path: string) => void;
+function FitGrid({ name, paths, room, view, rows, selected, marked, drop, actions, numbered = false }: {
+  name?: string; paths: string[]; room: number; view: ProjectView; rows: Record<string, ImageRow>; selected: string[];
+  marked: Record<string, number>; drop: number | null; actions: ThumbActions; numbered?: boolean;
 }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const width = useWidth(ref);
+  const { cols, edge } = fit(width, paths.length, room);
+  return (
+    <div ref={ref} className={'fit-grid' + (drop !== null ? ' dropping' : '')} data-grid={name}
+      style={{ gridTemplateColumns: `repeat(${cols}, ${Math.floor(edge)}px)` }}>
+      {paths.map((path, i) => (
+        <Thumb key={path} path={path} index={view.index} n={numbered ? i + 1 : null} row={rows[path]}
+          selected={selected.includes(path)} fresh={isMarked(marked, 'image', path)}
+          before={drop === i} after={drop === paths.length && i === paths.length - 1} {...actions} />
+      ))}
+    </div>
+  );
+}
+
+const Filmstrip = memo(function Filmstrip({ images, index, selected }: { images: string[]; index: number; selected: string[] }) {
+  return (
+    <div className="filmstrip" aria-hidden="true">
+      {images.map(path => (
+        <motion.span key={path} layoutId={path} transition={LAYOUT_SPRING} className={'strip-tile' + (selected.includes(path) ? ' selected' : '')}>
+          <img src={thumbUrl(index, path, THUMB_EDGE)} alt="" loading="lazy" decoding="async" draggable={false} />
+        </motion.span>
+      ))}
+    </div>
+  );
+});
+
+const Thumb = memo(function Thumb({ path, index, n, row, selected, fresh, before, after, onPick, onGrab, onLook }: {
+  path: string; index: number; n: number | null; row?: ImageRow; selected: boolean; fresh: boolean; before: boolean; after: boolean;
+} & ThumbActions) {
   const [loaded, setLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const missing = row && !row.exists;
   return (
-    <motion.figure className={'thumb' + (selected ? ' selected' : '') + (fresh ? ' fresh' : '') + (before ? ' drop-before' : '') + (after ? ' drop-after' : '')}
-      layout transition={LAYOUT_SPRING} data-thumb>
-      <button type="button" className="thumb-hit" onPointerDown={e => onDragStart(e, path)}
-        onClick={e => onPick(e, path)} title={path} aria-label={fileName(path)} aria-pressed={selected}>
+    <motion.figure layoutId={path} transition={LAYOUT_SPRING} data-thumb data-path={path}
+      className={'thumb' + (selected ? ' selected' : '') + (fresh ? ' fresh' : '') + (before ? ' drop-before' : '') + (after ? ' drop-after' : '')}>
+      <button type="button" className="thumb-hit" onPointerDown={e => onGrab(e, path)} onClick={e => onPick(e, path)}
+        onDoubleClick={() => onLook(path)} title={row?.section ?? fileName(path)} aria-label={fileName(path)} aria-pressed={selected}>
         <span className="thumb-picture">
           {missing || failed
             ? <span className="thumb-missing">{missing ? 'Missing' : 'Unreadable'}</span>
             : <img src={thumbUrl(index, path, THUMB_EDGE)} alt="" loading="lazy" decoding="async" draggable={false}
-                className={loaded ? 'ready' : ''} onLoad={() => setLoaded(true)} onError={() => setFailed(true)} />}
-          <span className="thumb-n">{n}</span>
+              className={loaded ? 'ready' : ''} onLoad={() => setLoaded(true)} onError={() => setFailed(true)} />}
+          {n !== null && <span className="thumb-n">{n}</span>}
         </span>
-        <span className="thumb-name">{label}</span>
       </button>
     </motion.figure>
   );
 });
+
+function DragStack({ items, index, over }: { items: string[]; index: number; over: Drop | null }) {
+  const shown = items.slice(0, 3);
+  return (
+    <div className={'drag-stack' + (over ? ' over' : '')}>
+      {shown.map((path, i) => (
+        <img key={path} src={thumbUrl(index, path, THUMB_EDGE)} alt="" style={{ rotate: `${(i - (shown.length - 1) / 2) * 7}deg` }} />
+      ))}
+      <span className="drag-badge">{items.length}</span>
+    </div>
+  );
+}
 
 function RenameField({ name, onDone }: { name: string; onDone: (to: string) => void }) {
   const [value, setValue] = useState(name);
@@ -291,13 +543,14 @@ function RenameField({ name, onDone }: { name: string; onDone: (to: string) => v
   useEffect(() => { ref.current?.select(); }, []);
   return (
     <input ref={ref} className="input brain-rename" value={value} aria-label="Brain name" spellCheck={false}
+      onClick={e => e.stopPropagation()}
       onChange={e => setValue(e.target.value)}
       onBlur={() => onDone(value.trim())}
       onKeyDown={e => { if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') onDone(name); }} />
   );
 }
 
-function BrainNotes({ name, notes, run }: { name: string; notes: string; run: (...ops: EditOp[]) => Promise<void> }) {
+function BrainNotes({ name, notes, run }: { name: string; notes: string; run: Run }) {
   const [value, setValue] = useState(notes);
   const [focused, setFocused] = useState(false);
   useEffect(() => { if (!focused) setValue(notes); }, [notes, focused]);

@@ -323,7 +323,9 @@ class GuiServer:
         if part == "/thumb":
             image = query.get("image", [""])[0]
             held = watch.read()
-            listed = held is not None and any(image in b.images for b in held.brains.values())
+            listed = held is not None and (
+                image in held.unsorted or any(image in b.images for b in held.brains.values())
+            )
             if not listed:
                 return 404
             edge = edge_of(_int(query, "edge", THUMB_EDGE))
