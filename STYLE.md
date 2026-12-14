@@ -25,7 +25,7 @@ class GlareFilter:
     surround_ring_px: int = 6
 ```
 
-- Code copied from other labs (`src/langslice/_vendor`) stays as published.
+- These rules are not applied to code copied from other labs (`src/langslice/_vendor`).
 
 ## Design before rules
 

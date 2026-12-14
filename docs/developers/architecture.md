@@ -72,7 +72,7 @@ LangSlice stores it, and how a field or a map becomes one, stays in
 `core/fits/`. The landmark pair (`set_landmarks`, `landmark_triangulation`) is the one
 engine with tools of the catalog; the others are calls a script makes and
 writes with `job.write`, written against the [plugin API](plugins.md). Code copied from other labs
-(STalign, emlddmm) is `src/langslice/_vendor/`, kept as published. A job can also load tools of the user's own: `JobSpec.plugins` names
+(STalign, emlddmm) is `src/langslice/_vendor/`. A job can also load tools of the user's own: `JobSpec.plugins` names
 modules whose tools join the toolbox. `core/plugins.py` holds the plugin types and
 `job/plugins.py` loads a plugin by its `module:factory` reference, checks its tools and
 keeps the loaded ones, which `job/settings/tool_table.py` (`tools_for(spec)`)
