@@ -42,14 +42,14 @@ jobs:
         uses: actions/cache@v4
         with:
           path: .venv
-          key: venv-cpu-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('uv.lock') }}
+          key: venv-cpu2-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('uv.lock') }}
 
       - name: Install LangSlice + dev extras (locked, CPU torch)
         if: steps.venv.outputs.cache-hit != 'true'
         shell: bash
         run: |
           uv venv --python "${{ steps.python.outputs.python-path }}" .venv
-          uv export --frozen --extra dev --no-hashes --no-emit-project -o lock.txt
+          uv export --frozen --extra dev --no-hashes --no-emit-project | grep -viE '^(nvidia|cuda|triton)' > lock.txt
           uv pip install -r lock.txt --torch-backend=cpu
 
       - name: Install LangSlice itself
