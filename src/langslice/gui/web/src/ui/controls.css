@@ -38,6 +38,9 @@
 }
 .input, .select > select { padding: 7px 10px; line-height: 1.4; }
 .input::placeholder, .unit-input::placeholder { color: var(--faint); opacity: 1; }
+/* A select left at the value it inherits reads like a placeholder; its list keeps the usual colour. */
+.select.inherited > select { color: var(--faint); }
+.select.inherited > select option { color: var(--name); }
 .input.path { font-family: var(--mono); font-size: var(--size-sm); color: var(--violet); }
 textarea.input { display: block; resize: vertical; min-height: 4.8em; }
 .input:focus, .select > select:focus, .unit:focus-within { outline: 1px solid var(--lavender); outline-offset: -1px; border-color: var(--lavender); }

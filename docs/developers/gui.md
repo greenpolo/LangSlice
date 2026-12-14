@@ -80,25 +80,28 @@ a few seconds, and a brain it changed says **Updated by your agent**.
    name can be clicked to rename it; **Sort by name**, **Reverse** and
    **Merge into…** act on the whole brain. Under its thumbnails, a free-text
    box holds notes on that brain (its stain, damage, sections out of order,
-   which hemisphere is marked), given to its agent as written. **Details**
-   holds what differs from the project for that brain: atlas, cutting
-   plane, thickness, interval, pixel size, stain and an existing
-   registration to start from (a pixel size set per file reads "Per file
-   (N files)", and a number typed there replaces it), and its **Cell maps**: **Add cell maps…**
-   picks a folder of cell files (each named like its section) or one table
-   (`.csv`, `.tsv`, `.parquet`), and each channel's row holds its name, what
-   it marks, the table's section column and whether its coordinates are
-   pixels of the section images, micrometres or pixels of another size. They
-   become the brain's job's cell maps
-   ([settings](../reference/settings.md#cell-maps)).
+   which hemisphere is marked, what its cell maps mark), given to its agent
+   as written; grey example text shows the kind of thing to write.
+   **Details** holds what may differ from the experiment for that brain:
+   atlas, cutting plane, thickness, interval and pixel size. A field left
+   empty shows in grey the value that applies: the experiment's, or for the
+   pixel size the one the brain's image files record (the same tags the run
+   reads; "0.65 (2 of 3 files)" when only some record it, a range when they
+   differ, "Not in the files" when none does); a pixel size set per file
+   reads "Per file (N files)", and a number typed there replaces it. Its
+   **Cell maps** lists the files of the brain's segmented cells: **Add cell
+   maps…** picks a folder of cell files (each named like its section) or one
+   table (`.csv`, `.tsv`, `.parquet`), each a channel named after its file,
+   with **Change…** and a remove button. They become the brain's job's cell
+   maps ([settings](../reference/settings.md#cell-maps)); what they mark and
+   their units go in the brain's notes.
 2. **The experiment.** The atlas (every atlas BrainGlobe describes, grouped
    into mouse, rat and other, with its description), the cutting plane, and
-   the section thickness, interval and pixel size for every brain (the
-   pixel size is needed only when the image files do not record it).
-3. **What to do.** Place along the atlas, align in the plane, warp to fit
-   (the project's tasks). **Where you'll use the results**: the QUINT tools
-   and VERSO, DMC-BrainMap, ABBA; once a brain is checked, your agent
-   prepares the files each one ticked opens. **Tell the agents** is a free-text box given to
+   the section thickness, interval and pixel size for every brain (left
+   empty, the pixel size shows in grey what the image files record, as a
+   brain's does).
+3. **What to do.** Positioning, rigid registration, deformable registration
+   (the project's tasks). **Tell the agents** is a free-text box given to
    every agent as written. **Advanced** lists the engines; unticking one
    adds `Do not use <engine> in this project.` to that text, and ticking it
    again takes the line out.

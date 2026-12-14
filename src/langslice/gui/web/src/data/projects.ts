@@ -26,14 +26,37 @@ export type ProjectFile = {
   tasks: Task[]; instructions: string; exports: ExportProgram[];
   brains: Record<string, Brain>; agents: Record<string, Agent>;
 };
-export type Settings = Pick<ProjectFile, 'name' | 'atlas' | 'plane' | 'thickness_um' | 'interval_um' | 'pixel_size_um' | 'tasks' | 'instructions' | 'exports'>;
+export type Settings = Pick<ProjectFile, 'name' | 'atlas' | 'plane' | 'thickness_um' | 'interval_um' | 'pixel_size_um' | 'tasks' | 'instructions'>;
 export type Mark = { kind: string; name: string; at: number; images: string[] };
 export type ImageRow = { path: string; section: string; exists: boolean };
 export type ProjectView = {
   index: number; version: number; folder: string; error: string; marks: Mark[]; now: number;
   project: ProjectFile | null; problems?: string[]; unassigned?: string[];
-  sections?: Record<string, ImageRow[]>; handoff?: string;
+  sections?: Record<string, ImageRow[]>; handoff?: string; pixels?: Record<string, Recorded>;
 };
+export type Recorded = { values: number[]; files: number; total: number };
+
+const micrometres = (v: number) => String(Number(v.toPrecision(4)));
+
+export function recordedLine(recorded: Recorded | undefined): string {
+  if (!recorded?.total) return '';
+  const { values, files, total } = recorded;
+  if (!values.length) return 'Not in the files';
+  const size = values.length === 1 ? micrometres(values[0]) : `${micrometres(values[0])}–${micrometres(values[values.length - 1])}`;
+  return files < total ? `${size} (${files} of ${total} files)` : size;
+}
+
+export function allRecorded(pixels: Record<string, Recorded> | undefined): Recorded | undefined {
+  const brains = Object.values(pixels ?? {});
+  if (!brains.length) return undefined;
+  return {
+    values: [...new Set(brains.flatMap(b => b.values))].sort((a, b) => a - b),
+    files: brains.reduce((n, b) => n + b.files, 0),
+    total: brains.reduce((n, b) => n + b.total, 0),
+  };
+}
+
+export const inheritedNumber = (v: number | null) => (v === null ? null : micrometres(v));
 export type ProjectRow = {
   index: number; name: string; folder: string; atlas: string; brains: number; images: number;
   agents: number; state: string; changed_at: number;
@@ -57,7 +80,6 @@ export type Atlas = { name: string; about: string; species: string };
 export type Choices = {
   atlases: Atlas[]; default_atlas: string; planes: Plane[];
   tasks: { name: Task; label: string; about: string }[];
-  exports: { name: ExportProgram; label: string; about: string }[];
   engines: { name: string; about: string; line: string }[];
 };
 

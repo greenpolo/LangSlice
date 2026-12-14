@@ -293,7 +293,7 @@ function BrainNotes({ name, notes, run }: { name: string; notes: string; run: (.
   useEffect(() => { if (!focused) setValue(notes); }, [notes, focused]);
   return (
     <textarea className="brain-notes" rows={1} value={value} spellCheck
-      placeholder="Notes on this brain: stain, damage, sections out of order, which hemisphere is marked…"
+      placeholder="Notes on this brain, e.g. DAPI and cFos · left hemisphere nicked with a blade · sections 8 and 9 torn · the cFos cell table is in µm"
       onFocus={() => setFocused(true)}
       onChange={e => setValue(e.target.value)}
       onBlur={() => { setFocused(false); if (value !== notes) run({ op: 'facts', brain: name, facts: { notes: value } }); }} />

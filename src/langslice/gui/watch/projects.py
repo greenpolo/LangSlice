@@ -6,7 +6,9 @@ rereads it when its size or modification time changes and keeps a version that
 moves on every change, so the page asks for the project again only when it
 moved. A change the window did not write itself (the main agent's, through
 ``langslice project ...``) is kept for :data:`MARK_S` as :class:`Mark` rows, so
-the page can show what the agent changed. :class:`ProjectList` is the set of
+the page can show what the agent changed. The view also says what pixel size
+each brain's image files record (:class:`PixelSizes`), so a field the person
+left empty shows the value that will be used. :class:`ProjectList` is the set of
 projects one window serves: the folders it was given and the projects
 ``~/.langslice/recent_projects.jsonl`` names.
 """
@@ -21,6 +23,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from langslice.core.sections.reading import read_pixel_size_um
 from langslice.gui.watch.jobs import JobList, JobWatcher
 from langslice.job.folder.layout import JOB_FILE
 from langslice.job.folder.recent import read, remember_project
@@ -89,6 +92,40 @@ def changes(old: Project, new: Project, at: float) -> list[Mark]:
     return marks
 
 
+class PixelSizes:
+    """Micrometres per pixel that image files record, each file read again only
+    when its size or modification time changed (the view is asked for often)."""
+
+    def __init__(self) -> None:
+        self.known: dict[str, tuple[tuple[int, int], float | None]] = {}
+
+    def of(self, path: str) -> float | None:
+        """What *path* records (:func:`read_pixel_size_um`), None for a file that
+        records none or cannot be read."""
+        try:
+            info = os.stat(path)
+        except OSError:
+            return None
+        stamp = (info.st_size, info.st_mtime_ns)
+        held = self.known.get(path)
+        if held is not None and held[0] == stamp:
+            return held[1]
+        size = read_pixel_size_um(path)
+        self.known[path] = (stamp, size)
+        return size
+
+    def recorded(self, images: list[str]) -> dict[str, Any]:
+        """What a brain's *images* record: the distinct sizes (micrometres, to
+        six significant digits), how many files record one and how many there are."""
+        sizes = [self.of(path) for path in images]
+        found = sorted({float(f"{size:.6g}") for size in sizes if size is not None})
+        return {
+            "values": found,
+            "files": sum(size is not None for size in sizes),
+            "total": len(sizes),
+        }
+
+
 class ProjectWatch:
     """One project folder's file, reread when it changes (see the module text)."""
 
@@ -102,6 +139,7 @@ class ProjectWatch:
         self.marks: list[Mark] = []
         self._stamp: tuple[int, int] | None = None
         self._mine: Project | None = None
+        self.pixels = PixelSizes()
 
     def read(self) -> Project | None:
         """The project as its file now holds it (None when it cannot be read)."""
@@ -200,6 +238,9 @@ class ProjectWatch:
                 for name, brain in project.brains.items()
             },
             "handoff": handoff(self.folder),
+            "pixels": {
+                name: self.pixels.recorded(brain.images) for name, brain in project.brains.items()
+            },
         }
 
     def brain_jobs(self, jobs: JobList) -> dict[str, tuple[int, JobWatcher]]:

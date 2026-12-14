@@ -10,9 +10,8 @@ project function refuses it, or when it would add a problem
 (:func:`langslice.job.project.problems`) the project did not have.
 
 ``choices`` gives the page the atlases BrainGlobe describes, the planes, the
-steps a run can be asked for, with their people's labels, the programs the
-results can be prepared for (:data:`EXPORTS`) and the engines the Advanced part
-lists.
+steps a run can be asked for, with their people's labels, and the engines the
+Advanced part lists.
 """
 
 from __future__ import annotations
@@ -25,7 +24,7 @@ from langslice.core.atlas.details import descriptions
 from langslice.core.space import PLANES
 from langslice.gui import labels
 from langslice.job import project as projects
-from langslice.job.project import BRAIN_FACTS, PROJECT_SETTINGS, ExportProgram, Project
+from langslice.job.project import BRAIN_FACTS, PROJECT_SETTINGS, Project
 from langslice.job.settings.spec import ALL_TASKS, DEFAULT_ATLAS
 
 SPECIES: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -57,26 +56,6 @@ ENGINES: tuple[Engine, ...] = (
 )
 
 
-@dataclass(frozen=True)
-class Export:
-    """A program the person may open the results in (``Project.exports``)."""
-
-    name: ExportProgram
-    label: str
-    about: str
-
-
-EXPORTS: tuple[Export, ...] = (
-    Export(
-        "quint",
-        "QUINT tools and VERSO",
-        "PyNutil, QuickNII and VisuAlign files, and each section's atlas maps",
-    ),
-    Export("dmc-brainmap", "DMC-BrainMap", "an animal folder DMC-BrainMap reads"),
-    Export("abba", "ABBA", "an ABBA project with each section's fit and warp"),
-)
-
-
 class EditError(Exception):
     """An edit the window refuses, with its sentence for the person."""
 
@@ -104,10 +83,6 @@ def choices() -> dict[str, Any]:
         "tasks": [
             {"name": task, "label": labels.TASK_LABELS[task], "about": labels.TASK_ABOUT[task]}
             for task in ALL_TASKS
-        ],
-        "exports": [
-            {"name": export.name, "label": export.label, "about": export.about}
-            for export in EXPORTS
         ],
         "engines": [
             {"name": engine.name, "about": engine.about, "line": engine.line} for engine in ENGINES
