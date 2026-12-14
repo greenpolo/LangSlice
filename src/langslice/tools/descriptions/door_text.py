@@ -135,7 +135,10 @@ SCRIPT_OPEN = (
     "image of yours (a value per region, a stain the atlas predicts) that "
     "a fit taking `atlas_image=` reads by name; `elastix` takes any Elastix parameter "
     "(`parameters=`), `transform=` and `start=`, `elastix_warp` is its "
-    "B-spline, `fireants` takes `options=`; `langslice.engines.custom("
+    "B-spline, `fireants` takes `options=`; `fireants`, `elastix`, "
+    "`elastix_warp` and `custom` take `channels=`, more pairs of a section "
+    "image and an atlas image compared at once, each at its weight; "
+    "`langslice.engines.custom("
     "sections, solver)` runs a solver of yours on the images LangSlice "
     "prepares and makes its field or affine a proposal; `section.overlay` "
     'takes every `look` option, `space="section"` (the section unwarped) and '

@@ -58,8 +58,10 @@ never waits for another process's write lock.
 Registration requirements still apply. See [tools](../reference/tools.md).
 
 Leaving the `with` block or calling `close()` waits for the picture writes.
-`submit(...)` checks the job and writes
-the QuickNII and VisuAlign exports, not the per-section maps.
+`submit(summary=..., notes=[...], interval_breaks=[...])` takes the submit
+tool's three arguments, all three required (`notes` and `interval_breaks` may
+be empty lists); it checks the job and writes the QuickNII and VisuAlign
+exports, not the per-section maps.
 `export_maps(full_resolution=False)` writes the maps of placed sections at
 any point, submitted or not; `True` uses the source pixels.
 
@@ -896,6 +898,23 @@ Nothing of an engine is closed:
   (`iterations`, `scales`, `optimizer_lr`, `smooth_grad_sigma`,
   `smooth_warp_sigma` in grid pixels, `optimizer`, `loss_type` ...); FireANTs'
   own error says what does not fit (`iterations` and `scales` go together).
+- `channels=[...]` on `fireants`, `fireants_affine`, `elastix`,
+  `elastix_warp` and `custom` adds pairs of images the fit compares besides
+  `section_image` and `atlas_image`: each `(section_image, atlas_image)`,
+  `(section_image, atlas_image, weight)` or a dict with `metric` too
+  (`mutual_information`, `local_correlation` or `mean_squares`; the fit's own
+  when left out). The section image is one of the section's (a raw channel,
+  `preprocessed`, or one made with `c.writes.add_image`), the atlas image one
+  of the atlas's (`job.atlas.add_image` adds one); both are placed on the
+  fit's grid as the first pair is, under its masks, and stretched to 0 to 1
+  as it is, unless the dict says `"normalize": False`: then the section
+  image's 0 to 255 is read as 0 to 1 and the atlas image keeps the values it
+  was painted with, as a mask or a painted map needs. FireANTs adds a loss term
+  per pair at its weight, as it does for the edge channel; Elastix adds a
+  metric per pair (normalized correlation for `local_correlation`, mean
+  squares for `mean_squares`). The proposal records them under `channels`
+  and in its `inputs` block; a section without one of the images is in
+  `failed`, `NOT_FOUND`.
 - `langslice.engines.elastix_warp(sections, grid_um=400, bending=1.0,
   parameters=None, start="linear", ...)` is Elastix's B-spline deformation
   (mutual information plus the bending energy penalty), on the CPU.
@@ -903,15 +922,19 @@ Nothing of an engine is closed:
   engine of your own on the inputs LangSlice prepares and turns its answer
   into proposals. `solver(pair)` gets a `langslice.engines.FitPair`:
   `pair.fixed` (the section image), `pair.moving` (the atlas placed on it),
-  `fixed_mask`, `moving_mask`, `fixed_edges`, `moving_edges`, `spacing_mm`,
-  `origin_mm`, `px_to_mm`, and `pair.section_on_grid(array)` /
+  `fixed_mask`, `moving_mask`, `fixed_edges`, `moving_edges`, `channels`
+  (each with `section_image`, `atlas_image`, `fixed`, `moving`, `weight`,
+  `metric`), `spacing_mm`, `origin_mm`, `px_to_mm`, and
+  `pair.section_on_grid(array)` /
   `pair.atlas_on_grid(name_or_native_array)` to bring images of your own
   onto the grid. For `kind="deformation"` it returns a `(rows, cols, 2)` field
   of millimetres (the moving image read at `x + u(x)` matches the fixed image
   at `x`); for `kind="affine"` the 3x3 matrix taking a fixed point in the
   grid's millimetres to where the moving image is read (`at` and `start` as
-  `elastix`). The rest of the arguments are `elastix`'s, plus `detail` and
-  `name`. `langslice.engines.bspline_solver(grid_um=, bending=, parameters=)`
+  `elastix`). The rest of the arguments are `elastix`'s, plus `detail`,
+  `name` and `at_once` (that many sections fitted together on threads, for a
+  solver that waits on the GPU through `gpu_turn` and is safe on several
+  threads; 1 by default). `langslice.engines.bspline_solver(grid_um=, bending=, parameters=)`
   is the solver `elastix_warp` uses, to call or to copy.
 - `job.atlas.add_image(name, volume)` or `job.atlas.add_image(name,
   regions={"CTX": 0.8, "fiber tracts": 0.1}, outside=0)` adds an atlas image

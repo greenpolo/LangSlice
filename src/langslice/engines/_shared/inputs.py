@@ -25,6 +25,7 @@ from langslice.core.stack.section import Section
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
+    from langslice.engines._shared.channels import Channel
 
 
 def damage_margin_mm(workspace: Workspace) -> float:
@@ -46,11 +47,12 @@ def inputs_block(
     restrict_to: Sequence[str] = (),
     brightness: str = NATIVE_BRIGHTNESS,
     resolved: str | None = None,
+    channels: Sequence[Channel] = (),
 ) -> InputsBlock:
     """What one native fit of *record* read, named: the section image (name,
     kind, file, digest), the atlas image as asked and as resolved, the section mask
-    (``"none"`` or ``"script"``), the atlas-side damage and
-    the regions the fit was restricted to."""
+    (``"none"`` or ``"script"``), the atlas-side damage, the regions the fit
+    was restricted to and the *channels* it compared besides the first pair."""
     from langslice.core.atlas.images import nissl_note, resolve_image
 
     return InputsBlock(
@@ -62,6 +64,7 @@ def inputs_block(
         restrict_to=list(restrict_to),
         brightness=brightness,
         atlas_image_note=nissl_note(workspace.atlas, atlas_image),
+        channels=[channel.payload() for channel in channels],
     )
 
 

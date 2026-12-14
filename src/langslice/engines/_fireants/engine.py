@@ -324,7 +324,9 @@ def _invert(displacement: Any) -> Any:
 def _channels(
     inputs: EngineInputs, metric: str
 ) -> tuple[bool, list[tuple[str, float]], list[np.ndarray], list[np.ndarray]]:
-    """Whether the edge channel is in, the loss terms and both images' channels."""
+    """Whether the edge channel is in, the loss terms and both images'
+    channels: the first pair, the edges, then the caller's channels, each
+    with its own weight and metric (the fit's where it names none)."""
     edges = inputs.fixed_edges is not None and inputs.moving_edges is not None
     terms: list[tuple[str, float]] = [(metric, 1.0)]
     fixed_channels = [inputs.fixed]
@@ -333,6 +335,10 @@ def _channels(
         terms.append((metric, float(inputs.edge_weight)))
         fixed_channels.append(inputs.fixed_edges)
         moving_channels.append(inputs.moving_edges)
+    for channel in inputs.channels:
+        terms.append((channel.metric or metric, float(channel.weight)))
+        fixed_channels.append(channel.fixed)
+        moving_channels.append(channel.moving)
     return edges, terms, fixed_channels, moving_channels
 
 

@@ -13,7 +13,8 @@ fixed so a fit is the same on every machine), :data:`RANDOM_SEED` and
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Sequence
+from typing import TYPE_CHECKING, Any
 
 import cv2
 import numpy as np
@@ -25,6 +26,7 @@ from langslice.core.atlas.images import normalize_intensity
 from langslice.core.atlas.regions import RegionSet, sides_for, ventricle_ids
 from langslice.core.fits.deformable.building import (
     EngineInputs,
+    FitChannel,
     PreparedFit,
     atlas_record,
     on_section,
@@ -51,6 +53,9 @@ from langslice.core.fits.deformable.settings import (
     FitSettings,
 )
 from langslice.core.sections.mask_shapes import grown
+
+if TYPE_CHECKING:
+    from langslice.engines._shared.channels import Channel
 
 MUTUAL_INFORMATION_BINS = 32
 
@@ -114,6 +119,7 @@ def prepare_fit(
     previous: DeformableRecord | None = None,
     section_weights: np.ndarray | None = None,
     atlas_excluded: np.ndarray | None = None,
+    channels: Sequence[tuple[Channel, Image.Image]] = (),
 ) -> PreparedFit:
     """Build the working-grid images and masks for one candidate.
 
@@ -126,7 +132,9 @@ def prepare_fit(
     into the fixed mask; None compares every pixel
     the footprint covers. *atlas_excluded* (bool, the native atlas plane's
     ``(rows, cols)``: pixels a script painted out of the atlas) is left out
-    as the excluded regions are, their margin and all.
+    as the excluded regions are, their margin and all. *channels* are pairs
+    the fit compares besides its first, each with its section image on the
+    grid *placement* refers to: both prepared as the first pair is.
     """
     width, height = section_image.size
     if settings.section_image != "stain" or settings.labels != "none":
@@ -218,6 +226,42 @@ def prepare_fit(
         moving_edges = edge_image(source, moving_mask, sigma_px)
         details["edge_channel"] = {"sigma_um": sigma_um, "weight": EDGE_CHANNEL_WEIGHT}
 
+    extra = []
+    for channel, image in channels:
+        if image.size != (width, height):
+            raise ValueError(
+                f"channel {channel.section_image!r} is {image.size}; the section is "
+                f"{(width, height)}"
+            )
+        channel_moving = placed_atlas_image(
+            channel.atlas_image,
+            native,
+            placement.on(atlas),
+            atlas_to_working,
+            grid.size,
+            excluded_native,
+            normalized=channel.normalize,
+        )
+        if offset is not None:
+            channel_moving = remap(channel_moving, offset)
+        extra.append(
+            FitChannel(
+                section_image=channel.section_image,
+                atlas_image=channel.atlas_image,
+                fixed=np.ascontiguousarray(
+                    _normalize_stain(grid.to_working(_gray(image)), footprint)
+                    if channel.normalize
+                    else grid.to_working(_gray(image)) / 255.0,
+                    dtype=np.float32,
+                ),
+                moving=np.ascontiguousarray(channel_moving, dtype=np.float32),
+                weight=float(channel.weight),
+                metric=channel.metric,
+            )
+        )
+    if extra:
+        details["channels"] = [channel.payload() for channel, _image in channels]
+
     inputs = EngineInputs(
         fixed=np.ascontiguousarray(fixed, dtype=np.float32),
         moving=np.ascontiguousarray(moving, dtype=np.float32),
@@ -230,6 +274,7 @@ def prepare_fit(
         edge_weight=EDGE_CHANNEL_WEIGHT if fixed_edges is not None else 0.0,
         correlation_radius_px=max(1, round(CORRELATION_RADIUS_UM * scale / 1000.0 / spacing)),
         brain_scale=scale,
+        channels=tuple(extra),
     )
     return PreparedFit(
         settings=settings,
@@ -272,16 +317,20 @@ def placed_atlas_image(
     atlas_to_working: np.ndarray,
     working_size: tuple[int, int],
     excluded: np.ndarray | None,
+    *,
+    normalized: bool = True,
 ) -> np.ndarray:
     """The moving image on the working grid, excluded regions blanked first.
 
     *plane* is the placed atlas plane (``Placement.on(atlas)``), *labels* its
     annotation on the native grid; *excluded* is the native-plane mask of
     excluded pixels (a one-sided exclusion covers one half of its region), or
-    None.
+    None. *normalized* stretches the image's range in the kept brain to 0 to
+    1; without it the image keeps its own values.
     """
     keep = ~excluded if excluded is not None else np.ones(labels.shape, bool)
-    native = plane.sample(kind)
-    native = normalize_intensity(native, (labels > 0) & keep)
+    native = np.asarray(plane.sample(kind), dtype=np.float32)
+    if normalized:
+        native = normalize_intensity(native, (labels > 0) & keep)
     native = np.where(keep, native, 0.0).astype(np.float32)
     return warp_affine(native, atlas_to_working, working_size)

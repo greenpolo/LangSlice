@@ -22,6 +22,7 @@ from langslice.core.fits.inputs import NO_MASK, SCRIPT_MASK, InputsBlock
 from langslice.core.geometry.affine import IDENTITY_PARAMS
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.damage import exclusions
+from langslice.engines._shared.channels import Channel, checked, on_grid
 from langslice.engines._shared.inputs import inputs_block
 from langslice.engines._shared.regions import region_entries
 from langslice.tools.changing.images import check_image
@@ -105,6 +106,7 @@ def affine_on_grid(
     section_image: str = "preprocessed",
     section_weights: np.ndarray | None = None,
     atlas_excluded: np.ndarray | None = None,
+    channels: Sequence[Channel] = (),
 ) -> GridAffine:
     """Refine one section's placement with an intensity affine (*fit*).
 
@@ -119,8 +121,8 @@ def affine_on_grid(
     affine on the prepared fit) fits an affine from the identity. *section_weights* (float, the
     fit grid's ``(H, W)``; a section mask's weights) narrow the section's mask: pixels under 0.5
     are left out; *atlas_excluded* (bool, the native atlas plane's) is atlas
-    left out as excluded regions are. Raises on a
-    placement, region or engine failure.
+    left out as excluded regions are; *channels* are the pairs it compares
+    besides the first. Raises on a placement, region or engine failure.
     """
     from langslice.core.fits import deformation
     from langslice.engines._shared.stain import prepare_fit
@@ -135,6 +137,7 @@ def affine_on_grid(
         settings,
         section_weights=section_weights,
         atlas_excluded=atlas_excluded,
+        channels=on_grid(ctx, state, grid, channels),
     )
     _check_region(prepared, ctx.atlas, include)
     assert prepared.inputs is not None
@@ -189,6 +192,7 @@ def affine_fit(
     weights: Any = None,
     atlas_excluded: Any = None,
     start: Sequence[float] | None = None,
+    channels: Sequence[Channel] = (),
 ) -> GridAffine:
     """One affine of the section by an engine (*fit*, the engine's affine on
     the inputs *settings_of* prepares; *label* names it in messages) from its
@@ -205,7 +209,8 @@ def affine_fit(
     *atlas_excluded* is atlas left out on the native plane (a script's atlas mask).
     *start* (six normalized numbers,
     a transform's ``params``) is where the fit starts in place of the
-    section's current transform.
+    section's current transform. *channels* are pairs of images compared
+    besides the first (:mod:`langslice.engines._shared.channels`).
 
     Refused: ``NOT_FOUND``, ``BAD_ARGUMENT`` (an image
     the atlas does not have, a region too small), ``STALE_INPUT``,
@@ -220,6 +225,7 @@ def affine_fit(
     except ValueError as exc:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
     section_image = check_image(job, workspace, [record], section_image)
+    channels = checked(job, workspace, [record], channels)
     include = region_entries(workspace, job.state, list(restrict_to))
     dropped = region_entries(workspace, job.state, list(exclude))
     marks: tuple[str, ...] = ()
@@ -243,6 +249,7 @@ def affine_fit(
                 section_image=section_image,
                 section_weights=weights,
                 atlas_excluded=atlas_excluded,
+                channels=channels,
             )
     except RefusedError:
         raise
@@ -265,5 +272,6 @@ def affine_fit(
         damage=dropped,
         restrict_to=include,
         resolved=resolved,
+        channels=channels,
     )
     return replace(fitted, inputs=block)

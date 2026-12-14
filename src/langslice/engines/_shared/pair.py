@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 if TYPE_CHECKING:
-    from langslice.core.fits.deformable.building import EngineInputs, PreparedFit
+    from langslice.core.fits.deformable.building import EngineInputs, FitChannel, PreparedFit
     from langslice.library.section import Section
 
 
@@ -36,6 +36,11 @@ class FitPair:
         What the fit compares on each side, bool.
     fixed_edges, moving_edges
         The edge channels LangSlice adds (None with ``edges=False``).
+    channels
+        The pairs the call's *channels* named, each a
+        :class:`~langslice.core.fits.deformable.building.FitChannel`
+        (``section_image``, ``atlas_image``, ``fixed``, ``moving``,
+        ``weight``, ``metric``), prepared as ``fixed`` and ``moving`` are.
     spacing_mm, origin_mm
         The grid's ``(x, y)`` pixel spacing and the millimetres of pixel 0.
 
@@ -75,6 +80,10 @@ class FitPair:
     @property
     def moving_edges(self) -> np.ndarray | None:
         return self.inputs.moving_edges
+
+    @property
+    def channels(self) -> tuple[FitChannel, ...]:
+        return self.inputs.channels
 
     @property
     def spacing_mm(self) -> tuple[float, float]:

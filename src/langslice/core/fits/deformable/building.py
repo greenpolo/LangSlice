@@ -381,6 +381,23 @@ def finish_fit(
 
 
 @dataclass
+class FitChannel:
+    """A pair of images a fit compares besides its first: the section's
+    *section_image* and the atlas's *atlas_image* on the working grid,
+    placed as the first pair is (stretched to 0 to 1 as it is, or with
+    their own values when the call's channel said ``normalize`` False), its
+    loss term weighted *weight* and compared by *metric* (None: the fit's
+    own)."""
+
+    section_image: str
+    atlas_image: str
+    fixed: np.ndarray
+    moving: np.ndarray
+    weight: float = 1.0
+    metric: str | None = None
+
+
+@dataclass
 class EngineInputs:
     """One fit problem on the working grid (all arrays H x W)."""
 
@@ -395,6 +412,7 @@ class EngineInputs:
     edge_weight: float = 0.0
     correlation_radius_px: int = 4
     brain_scale: float = 1.0
+    channels: tuple[FitChannel, ...] = ()
 
 
 @dataclass

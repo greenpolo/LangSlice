@@ -16,6 +16,7 @@ from langslice.engines._shared.candidates import (
     section_mask,
     start_params,
 )
+from langslice.engines._shared.channels import channels_of
 from langslice.library.proposal import digest_now, params_proposal
 
 if TYPE_CHECKING:
@@ -40,6 +41,7 @@ def elastix_proposal(
     start: Any = None,
     parameters: Any = None,
     transform: str = "affine",
+    channels: Any = None,
 ) -> Proposal:
     """Run the Elastix affine on *section*, at a candidate plane when one is
     given, and return its transform as a proposal at that plane, with the
@@ -65,6 +67,7 @@ def elastix_proposal(
         start=start_params(start, section),
         parameters=parameters,
         transform=str(transform),
+        channels=channels_of(channels),
     )
     read = fitted.inputs
     resolved, inputs = atlas_image, None
@@ -87,6 +90,7 @@ def elastix_proposal(
             "mask": label,
             "transform": str(transform),
             "parameters": dict(parameters or {}),
+            "channels": [channel.payload() for channel in channels_of(channels)],
             "inputs": inputs,
             "position_mm": record.position_mm if position_mm is None else float(position_mm),
             "angles": list(record.angles if angles is None else angles),
@@ -111,6 +115,7 @@ def elastix(
     start: Any = None,
     parameters: Any = None,
     transform: str = "affine",
+    channels: Any = None,
 ) -> Proposals:
     """The Elastix affine of each section at each candidate plane, from the
     section's current transform (or *start*), as transform proposals not
@@ -137,10 +142,16 @@ def elastix(
     (``{"MaximumNumberOfIterations": 2000, "Metric":
     "AdvancedNormalizedCorrelation", "NumberOfResolutions": 5}``; a list
     gives one value per resolution or metric), over LangSlice's own; the
-    proposal's ``fit`` records the map Elastix ran. A deformation of
+    proposal's ``fit`` records the map Elastix ran. *channels* adds pairs of
+    images compared besides *section_image* and *atlas_image*, as
+    :func:`langslice.engines.fireants` takes them: each pair one more metric
+    of Elastix's at its weight (mutual information, or
+    ``AdvancedNormalizedCorrelation`` for ``local_correlation`` and
+    ``AdvancedMeanSquares`` for ``mean_squares``). A deformation of
     Elastix's is :func:`elastix_warp`. A candidate that fails is in
     ``.failed`` with its refusal; the others are still returned."""
     planes = candidate_planes(at)
+    held_channels = channels_of(channels)
 
     def fit(section: Section, position: float | None, angles: Any) -> Proposal:
         return elastix_proposal(
@@ -158,6 +169,7 @@ def elastix(
             start=start,
             parameters=parameters,
             transform=transform,
+            channels=held_channels,
         )
 
     return fit_each(sections, planes, fit)
