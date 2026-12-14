@@ -55,7 +55,7 @@ def _placed(job: Job, workspace: Workspace, section: Any) -> tuple[Any, Any, Any
         placement_problem,
         section_frame,
     )
-    from langslice.tools.bookkeeping.applied import applied_record
+    from langslice.job.exports.exporter import applied_warp
 
     record = named_section(job.state, section)
     problem = placement_problem(job.state, record)
@@ -63,7 +63,7 @@ def _placed(job: Job, workspace: Workspace, section: Any) -> tuple[Any, Any, Any
         raise RefusedError(RefusalCode.PRECONDITION, message=f"{record.id}: {problem}")
     frame = section_frame(job.state, workspace, record)
     try:
-        warp = applied_record(job, job.state, record)
+        warp, _stored = applied_warp(job, job.state, record)
     except ValueError as exc:
         name = record.id
         raise RefusedError(

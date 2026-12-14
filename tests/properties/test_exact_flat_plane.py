@@ -289,14 +289,16 @@ def test_an_off_grid_flat_stack_reads_back_at_the_positions_it_was_written_at() 
         for name, mm in zip(SECTIONS, OFF_GRID_MM, strict=True):
             along = np.asarray(job.section_maps(name).coords, dtype=np.float64)[..., 0]
             assert np.allclose(along[np.isfinite(along)], mm * 1000.0, atol=1e-3, rtol=0)
-        job.export_stack()
+        job.export("quicknii")
+        job.export("registration")
         files = (
             Path(job.folder, "exports", "quicknii.json"),
             Path(job.folder, "registration.json"),
         )
         for file in files:
             with synthetic_job(registration=file, tasks=["nonlinear"]) as again:
-                again.export_stack()
+                again.export("quicknii")
+                again.export("registration")
                 held = json.loads(
                     Path(again.folder, "registration.json").read_text(encoding="utf-8")
                 )

@@ -49,7 +49,7 @@ _FUNCTIONS: dict[str, Callable[..., Any]] = {
     "set_landmarks": landmarks.set_landmarks,
     "landmark_triangulation": landmark_tool.landmark_triangulation,
     "submit": submit.submit,
-    "export_maps": exports.export_maps,
+    "export_maps": exports.export,
 }
 
 if set(_FUNCTIONS) != set(TOOLS):

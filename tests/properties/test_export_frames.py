@@ -27,7 +27,7 @@ from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.maps import itk
 from langslice.core.maps.section_maps import section_frame
 from langslice.handle.job import opened_behind
-from langslice.job.exports.abba_world import abba_placement, atlas_um_to_world, rotations
+from langslice.job.exports.abba import abba_placement, atlas_um_to_world, rotations
 from langslice.job.exports.dmc_brainmap import dmc_depth, dmc_frame, dmc_placement
 from langslice.job.exports.quint import (
     AnchoringVector,
@@ -168,7 +168,8 @@ def plane_map(
 
 def registration(job: Any) -> dict[str, Any]:
     """The job's public registration, by section, its exports written."""
-    job.export_stack()
+    job.export("quicknii")
+    job.export("registration")
     held = json.loads(Path(job.folder, "registration.json").read_text(encoding="utf-8"))
     return {entry["id"]: entry for entry in held["sections"]}
 
@@ -594,7 +595,7 @@ def test_an_abba_project_places_every_pixel_where_the_maps_do(
         place(job, places, cut, turned)
         written = registration(job)
         order = [row["id"] for row in job.status()["rows"]]
-        exported = job.export_abba(warps=False)
+        exported = job.export("abba_linear")
         assert exported.sections == order and not exported.skipped
         angles, slices = abba_slices(exported.path)
         assert np.allclose(angles, [-math.radians(cut[0]), -math.radians(cut[1])])
@@ -628,6 +629,20 @@ def test_an_abba_project_places_every_pixel_where_the_maps_do(
             assert np.allclose(held.affine_mm[:2, :2], affine[:2, :2])
 
 
+def test_the_export_menu_writes_every_format_it_offers() -> None:
+    """The window's Export menu writes each of its formats through the
+    script's ``job.export``: every one names a file that is there, with
+    every placed section in it."""
+    from langslice.gui.forms.export import MENU, run_export
+
+    with placed_job(tasks=["position", "transform"]) as job:
+        place(job, [4.0, 6.0, 8.0], (0.0, 0.0), [{}, {}, {}])
+        for name in sorted(MENU):
+            written = run_export(Path(job.folder), name, 100)
+            assert Path(written.path).exists(), name
+            assert written.sections == SECTIONS and not written.skipped, name
+
+
 @FEW
 @given(stack_places, cuts, stack_knobs)
 def test_a_mirrored_section_exports_as_mirrored(
@@ -643,7 +658,7 @@ def test_a_mirrored_section_exports_as_mirrored(
         order = [row["id"] for row in job.status()["rows"]]
         flipped = {name: bool(turn["flip"]) for name, turn in zip(SECTIONS, turned, strict=True)}
         anchorings = quint_file(job, "quicknii.json")
-        _angles, slices = abba_slices(job.export_abba(warps=False).path)
+        _angles, slices = abba_slices(job.export("abba_linear").path)
         for name, (_location, affine) in zip(order, slices, strict=True):
             values = np.asarray(anchorings[name]["anchoring"])
             to_the_front = float(np.cross(values[3:6], values[6:])[1])
@@ -668,7 +683,7 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
     deformation."""
     from langslice.core.maps.section_maps import native_points
     from langslice.job.exports.abba import world_landmarks
-    from langslice.tools.bookkeeping.applied import applied_record
+    from langslice.job.exports.exporter import applied_warp
 
     assume(abs(push_px) >= 0.5)
     section = SECTIONS[1]
@@ -687,7 +702,7 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
         assert section in stored.written, stored
         record = opened_behind(job).job.state.by_id(section)
         frame = section_frame(opened_behind(job).job.state, opened_behind(job).ctx, record)
-        warp = applied_record(opened_behind(job).job, opened_behind(job).job.state, record)
+        warp, _stored = applied_warp(opened_behind(job).job, opened_behind(job).job.state, record)
         placed = abba_placement(frame, *rotations(*cut))
         marks = world_landmarks(
             frame, warp, placed.file_to_world, placed.native_to_world, max_points=most

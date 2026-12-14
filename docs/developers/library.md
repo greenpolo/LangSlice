@@ -1020,25 +1020,36 @@ grid pixels over the whole grid (None without a deformation),
 `grid_size` (`(width, height)`), `um_per_px` and `full_resolution`. The grid
 is the section's working copy, or with `full_resolution=True` the image
 file's own pixels. A section without a placement raises `ValueError` saying
-why. `job.export_stack()` writes what `submit` writes after its step, without
-submitting (the QuickNII and VisuAlign exports, `registration.json`;
-no per-section maps) and returns the files
-written. `job.export_dmc_brainmap(channel="dapi",
-section_image="preprocessed")` writes the job as a DMC-BrainMap animal folder,
-`exports/dmc_brainmap/<animal>/`, linear placements only (each applied
-deformation is left out and listed in its `langslice_export.json`), and
-returns a `langslice.tools.bookkeeping.dmc_export.DmcExported`: `folder`, `files`,
-`registered`, `skipped` (each section written without a registration and
-why) and `warps_left_out`. `job.export_abba(warps=True, landmarks=1089)` writes the job
-as an ABBA 0.25 project, `exports/<image folder>.abba` (File ‣ Load State in
-ABBA, on its Allen CCFv3 atlas), each section with its affine registration
-and its applied deformation as a BigWarp landmark registration
-(`warps=False`: linear only; `landmarks`, 16 to 1089, the most landmark
-pairs per warp: 1089 for about 2.5 um from the deformation, 100 for
-about 45 um), and returns a
-`langslice.tools.bookkeeping.abba_export.AbbaExported`: `path`, `sections`, `warped`,
-`skipped` and `warp_error_um`; the warps are converted in LangSlice's worker
-processes, which never run the calling script again.
+why.
+
+`job.export(format, **options)` writes the job in one format of
+`langslice.job.exports.formats.EXPORTERS`, from the stack as it stands, and
+returns a `langslice.job.exports.exporter.Written`: `path` (the file or
+folder to open), `message`, `files` (`(path, kind)`), `sections` (written),
+`skipped` (`{"id", "reason"}` per section left out), `written`, `seconds`
+and `facts`, the format's own. The formats:
+
+- `"abba"`: an ABBA 0.25 project, `exports/<image folder>.abba` (File ‣ Load
+  State in ABBA, on its Allen CCFv3 atlas), each section with its affine
+  registration and its applied deformation as a BigWarp landmark
+  registration; `landmarks=1089`, 16 to 1089, the most landmark pairs per
+  warp: 1089 for about 2.5 um from the deformation, 100 for about 45 um.
+  `facts`: `warped`, `landmarks` and `warp_error_um`. The warps are converted
+  in LangSlice's worker processes, which never run the calling script
+  again. `"abba_linear"`: the same, linear only.
+- `"quicknii"`, `"visualign"`: both QUINT files and the PNG copies they
+  name, in `exports/`.
+- `"dmc_brainmap"`: a DMC-BrainMap animal folder,
+  `exports/dmc_brainmap/<animal>/`, linear placements only (`channel="dapi"`,
+  `section_image="preprocessed"`); `facts["warps_left_out"]` names each
+  section whose applied deformation was left out.
+- `"maps"`: each section's maps in `sections/<name>/` (`sections=[...]`,
+  `full_resolution=False`), what `export_maps` writes before the stack's
+  files.
+- `"registration"`: `registration.json` and the layers' copy. `"quicknii"`
+  and `"registration"` are what `submit` writes after its step.
+
+An unknown format or option is refused with `BAD_ARGUMENT`.
 The handle exposes `folder`, `imported` and `verbs`; the job's state is
 read through `job.sections`, `job.status()` and the job folder's files, and
 changed through the tools and `job.context.writes`.

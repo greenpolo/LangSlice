@@ -68,14 +68,10 @@ from langslice.library.proposal import Proposal
 from langslice.library.section import Section
 from langslice.library.writes import WriteResult, Writes
 from langslice.toolbox.jobs import Opened, open_folder
-from langslice.tools.bookkeeping.abba_export import AbbaExported, export_abba
-from langslice.tools.bookkeeping.dmc_export import (
-    DmcExported,
-    export_dmc_brainmap,
-)
 
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionMaps
+    from langslice.job.exports.exporter import Written
 
 
 logger = logging.getLogger(__name__)
@@ -162,8 +158,8 @@ class JobHandle:
     writes proposals as one write.
 
     The handle's own methods: :meth:`close`, :meth:`section_maps` (a section's
-    atlas coordinates and labels as arrays), :meth:`export_stack`, :meth:`export_abba`,
-    :meth:`export_dmc_brainmap`; and :attr:`verbs`, :attr:`folder`,
+    atlas coordinates and labels as arrays), :meth:`export` (the job in
+    another program's format); and :attr:`verbs`, :attr:`folder`,
     :attr:`imported`.
 
     The rest of what a method of your own uses is on :attr:`context`
@@ -293,80 +289,40 @@ class JobHandle:
             self._opened.job, self._opened.ctx, section, full_resolution=full_resolution
         )
 
-    def export_stack(self) -> list[str]:
-        """Write what ``submit`` writes after its step, without submitting: the
-        stack's exports and ``registration.json``
-        (``tools.exports.export_stack``), never the per-section maps. Returns
-        the files written."""
-        from langslice.tools.bookkeeping.exports import export_stack
+    def export(self, format: str, **options: Any) -> Written:
+        """Write the job in *format*, under ``exports/`` (the per-section
+        maps and ``registration.json`` in the job folder), from the stack as
+        it stands; nothing in the state changes.
 
-        return [path for path, _kind in export_stack(self._opened.job, self._opened.ctx).files]
+        The formats (:data:`langslice.job.exports.formats.EXPORTERS`) and
+        their options:
 
-    def export_dmc_brainmap(
-        self,
-        *,
-        channel: str = "dapi",
-        section_image: str = "preprocessed",
-    ) -> DmcExported:
-        """Write the job as a DMC-BrainMap animal folder.
+        - ``abba``, ``abba_linear``: ``exports/<image folder>.abba``, which ABBA
+          0.25 opens with File > Load State on its Allen CCFv3 atlas, each
+          placed section's in-plane placement as an affine registration and
+          (``abba``) an applied deformation as a BigWarp landmark registration.
+          ``landmarks``: the most landmark pairs per warp, 16 to 1089 (the
+          default: about 2.5 um from the deformation; 100 about 45 um).
+        - ``quicknii``, ``visualign``: both QUINT files and the section images
+          they name (what ``submit`` writes, with ``registration``).
+        - ``dmc_brainmap``: ``exports/dmc_brainmap/<animal>/``, linear only
+          (each deformation is named in ``facts["warps_left_out"]``).
+          ``channel`` (``dapi``, ``green``, ``n3``, ``cy3``, ``cy5``) and
+          ``section_image`` (``preprocessed``, a raw channel or a made image).
+        - ``maps``: each section's maps in ``sections/<name>/``.
+          ``sections`` (filenames; every section when empty) and
+          ``full_resolution``.
+        - ``registration``: ``registration.json`` and the layers' copy.
 
-        The folder is ``exports/dmc_brainmap/<animal>/``: ``params.json``,
-        the section images resized to the atlas plane under
-        ``sharpy_track/<channel>/``, their ``registration.json`` and
-        ``langslice_export.json``. Linear only: each section's deformation
-        is left out and named in the record's ``warps_left_out``.
-
-        Parameters
-        ----------
-        channel : {"dapi", "green", "n3", "cy3", "cy5"}
-            The DMC channel folder the registration is written to.
-        section_image
-            The section image written: ``preprocessed``, a raw channel or a
-            made image.
-
-        Returns
-        -------
-        DmcExported
-            The folder, the files and the sections registered, skipped and
-            written without their deformation.
+        Returns the :class:`~langslice.job.exports.exporter.Written`: the file
+        to open (``path``), every file, the sections written and skipped with
+        why, and the format's own ``facts`` (an ABBA warp's distance from the
+        deformation, ``warp_error_um``). An unknown format or option is
+        ``BAD_ARGUMENT`` (:class:`langslice.core.refusal.RefusedError`).
         """
-        return export_dmc_brainmap(
-            self._opened.job,
-            self._opened.ctx,
-            channel=channel,
-            section_image=section_image,
-        )
+        from langslice.tools.bookkeeping.exports import export
 
-    def export_abba(self, *, warps: bool = True, landmarks: int = 1089) -> AbbaExported:
-        """Write the job as an ABBA project file.
-
-        The file is ``exports/<image folder>.abba``, which ABBA 0.25 opens
-        with File > Load State on its Allen CCFv3 atlas: each placed section
-        at its position and the stack's cutting angles, the in-plane
-        placement as an affine registration and an applied deformation as a
-        BigWarp landmark registration (``tools.abba_export``).
-
-        Parameters
-        ----------
-        warps
-            Whether applied deformations are written (False: linear only).
-        landmarks
-            The most landmark pairs per warp, 16 to 1089 (the default:
-            about 2.5 um from the deformation); fewer follow it less
-            closely (100 about 45 um).
-
-        Returns
-        -------
-        AbbaExported
-            The file, the sections written and left out, and each warp's
-            distance from the deformation.
-        """
-        return export_abba(
-            self._opened.job,
-            self._opened.ctx,
-            warps=warps,
-            landmarks=landmarks,
-        )
+        return export(format, self._opened.job, self._opened.ctx, **options)
 
     def close(self) -> None:
         """Finish writing the job's pictures. The job stays usable; a script
