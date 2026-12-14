@@ -26,9 +26,9 @@ TOOL_LABELS: dict[str, str] = {
 }
 
 TASK_LABELS: dict[str, str] = {
-    "position": "Place along the atlas",
-    "transform": "Align in the plane",
-    "nonlinear": "Warp to fit",
+    "position": "Positioning",
+    "transform": "Rigid registration",
+    "nonlinear": "Deformable registration",
 }
 
 TASK_ABOUT: dict[str, str] = {

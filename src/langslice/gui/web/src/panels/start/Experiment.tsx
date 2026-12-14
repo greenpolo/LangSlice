@@ -1,6 +1,6 @@
 import { motion } from 'motion/react';
 import { useEffect, useId, useState } from 'react';
-import { edit, useProjects, type Atlas, type Plane, type ProjectView, type Settings, type Task } from '../../data/projects';
+import { allRecorded, edit, recordedLine, useProjects, type Atlas, type Plane, type ProjectView, type Settings, type Task } from '../../data/projects';
 import { Select, Tick } from '../../ui/controls';
 import { DUR, EASE_IN_OUT } from '../../ui/motion';
 import { NumberFact } from './BrainDetails';
@@ -47,9 +47,9 @@ export function Experiment({ view }: { view: ProjectView }) {
         <Segments value={project.plane} options={planes} onPick={plane => set({ plane })} />
       </div>
       <div className={'experiment-units' + (['thickness_um', 'interval_um', 'pixel_size_um'].some(fresh) ? ' fresh-field' : '')}>
-        <NumberFact label="Section thickness" unit="µm" value={project.thickness_um} shared={null} onSet={v => set({ thickness_um: v })} />
-        <NumberFact label="Interval between sections" unit="µm" value={project.interval_um} shared={null} onSet={v => set({ interval_um: v })} />
-        <NumberFact label="Pixel size" unit="µm" value={project.pixel_size_um} shared={null} onSet={v => set({ pixel_size_um: v })} />
+        <NumberFact label="Section thickness" unit="µm" value={project.thickness_um} fallback="Not set" onSet={v => set({ thickness_um: v })} />
+        <NumberFact label="Interval between sections" unit="µm" value={project.interval_um} fallback="Not set" onSet={v => set({ interval_um: v })} />
+        <NumberFact label="Pixel size" unit="µm" value={project.pixel_size_um} fallback={recordedLine(allRecorded(view.pixels))} onSet={v => set({ pixel_size_um: v })} />
       </div>
       <p className="help">The same for every brain. A brain that differs says so under its own Details.</p>
       {said && <p className="said bad">{said}</p>}
@@ -98,25 +98,6 @@ export function WhatToDo({ view }: { view: ProjectView }) {
           );
         })}
       </div>
-      {choices && (
-        <div className={'field' + (fresh('exports') ? ' fresh-field' : '')}>
-          <span className="label">Where you'll use the results</span>
-          <div className="export-ticks">
-            {choices.exports.map(x => {
-              const on = project.exports.includes(x.name);
-              return (
-                <label key={x.name} className="check">
-                  <input type="checkbox" className="native" checked={on}
-                    onChange={() => set({ exports: choices.exports.map(e => e.name).filter(n => (n === x.name ? !on : project.exports.includes(n))) })} />
-                  <Tick />
-                  <span className="check-words"><span className="check-text">{x.label}</span><span className="help">{x.about}</span></span>
-                </label>
-              );
-            })}
-          </div>
-          <p className="help">Once a brain is checked, your agent prepares the files these programs open.</p>
-        </div>
-      )}
       <Instructions view={view} fresh={fresh('instructions')} onSet={instructions => set({ instructions })} />
       {said && <p className="said bad">{said}</p>}
     </div>

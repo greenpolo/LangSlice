@@ -17,7 +17,6 @@ from langslice.gui.watch.folders import listing
 from langslice.gui.watch.jobs import JobList
 from langslice.gui.watch.projects import ProjectList, ProjectWatch, changes
 from langslice.job.project import (
-    EXPORT_PROGRAMS,
     Project,
     add_images,
     assign,
@@ -174,8 +173,30 @@ def test_the_run_says_what_each_agent_is_doing(tmp_path: Path) -> None:
     assert run["agents"]["agent-1"]["current"] == "A" and run["brains"]["B"]["doing"] is None
 
 
-def test_the_page_offers_every_export_program_and_lists_cell_tables(tmp_path: Path) -> None:
-    assert [export["name"] for export in choices()["exports"]] == list(EXPORT_PROGRAMS)
+def test_the_cells_browser_lists_cell_tables(tmp_path: Path) -> None:
     (tmp_path / "TH_cells.csv").write_text("section,x,y\n")
     (tmp_path / "notes.txt").write_text("x")
     assert [entry["name"] for entry in listing(str(tmp_path))["tables"]] == ["TH_cells.csv"]
+
+
+def _calibrated(path: Path, um_per_px: float) -> str:
+    """A TIFF whose resolution tags say *um_per_px* (pixels per centimetre)."""
+    Image.fromarray(np.full((40, 60), 120, dtype=np.uint8)).save(
+        path, resolution=10000.0 / um_per_px, resolution_unit=3
+    )
+    return str(path.resolve())
+
+
+def test_the_view_says_what_pixel_size_each_brain_s_files_record(tmp_path: Path) -> None:
+    imaging = tmp_path / "Imaging"
+    imaging.mkdir()
+    a = [_calibrated(imaging / f"A_s00{n}.tif", 0.65) for n in (1, 2)]
+    b = [_calibrated(imaging / "B_s001.tif", 0.65), _calibrated(imaging / "B_s002.tif", 1.3)]
+    c = _images(imaging, "C_s001.png")
+    where = tmp_path / "exp"
+    new_project(where, "exp")
+    write_project(where, add_images(read_project(where), [*a, *b, *c]))
+    pixels = ProjectWatch(where).view()["pixels"]
+    assert pixels["A"] == {"values": [0.65], "files": 2, "total": 2}
+    assert pixels["B"] == {"values": [0.65, 1.3], "files": 2, "total": 2}
+    assert pixels["C"] == {"values": [], "files": 0, "total": 1}

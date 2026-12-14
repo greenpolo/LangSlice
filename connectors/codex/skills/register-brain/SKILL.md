@@ -49,7 +49,9 @@ message, the project and the files do not answer:
    brain (a tear, lost tissue, sections out of order: `set --brain NAME
    --notes`), and its cell maps if a segmentation found its cells
    (`set --brain NAME --cells JSON`, a list of channels like the job's
-   `--cells`). What applies to the whole experiment goes into
+   `--cells`; the window adds a cell map as its file alone, so what the
+   brain's notes say about it, such as what it marks or its units, goes into
+   its channel). What applies to the whole experiment goes into
    `set --instructions`, the user's text to the agents.
 4. **Full or partial registration**: all three steps (the default), or only
    some (`set --tasks`), or an existing registration kept for a brain
@@ -128,8 +130,8 @@ When a subagent returns, do not trust its summary alone. For each of its brains
 Starting a brain from another program's registration is `set --brain NAME
 --registration FILE` (step 1).
 
-When the project's `exports` (`quint`, `dmc-brainmap`, `abba`: what the user
-ticked in the window, or `set --exports`) or the user's message name software
+When the project's `exports` (`quint`, `dmc-brainmap`, `abba`, set with
+`set --exports`) or the user's message name software
 they will use the results in, prepare the results for it once a brain is
 submitted and you have checked it (step 3), without asking again, then tell
 the user which files to open and where they are. An
