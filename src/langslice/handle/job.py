@@ -46,7 +46,9 @@ Nothing here loads the agent framework or a model client.
 
 from __future__ import annotations
 
+import contextlib
 import dataclasses
+import faulthandler
 import functools
 import inspect
 import logging
@@ -101,8 +103,22 @@ def _hook_exit() -> None:
     at_exit(_close_open)
 
 
+@functools.cache
+def tell_crashes() -> None:
+    """Have a crash in native code write where the script was to standard
+    error, once (:mod:`faulthandler`). A script that an engine's library ends
+    with an access violation otherwise leaves an exit code and an empty log:
+    a stack search of a Kondo run ended so, with nothing to say where. A
+    process without a standard error is left as it is."""
+    if faulthandler.is_enabled():
+        return
+    with contextlib.suppress(AttributeError, OSError, RuntimeError, ValueError):
+        faulthandler.enable()
+
+
 def _track(opened: Opened) -> None:
     _hook_exit()
+    tell_crashes()
     key = id(opened)
     _OPEN[key] = weakref.ref(opened, lambda _ref: _OPEN.pop(key, None))
 
@@ -393,15 +409,34 @@ class JobHandle:
         return f"<langslice job {self.folder} ({len(self._opened.job.state.slices)} sections)>"
 
 
+def _named(value: Any) -> Any:
+    """*value* as a tool takes it: a ``Section`` is its filename, alone or
+    among the entries of a list, a tuple or a dict's values. The engines and
+    ``job.write`` take sections, the tools take filenames; a script holds
+    sections, so a tool's method takes either."""
+    if isinstance(value, Section):
+        return value.id
+    if isinstance(value, (list, tuple)):
+        return [_named(entry) for entry in value]
+    if isinstance(value, dict):
+        return {key: _named(entry) for key, entry in value.items()}
+    return value
+
+
 def _method(opened: Opened, tool: Callable[..., Any]) -> Callable[..., Reply]:
-    """The tool *tool* as a method of a script's handle: the tool's call, then
-    its pictures written, then its reply for a script (:func:`library_reply`)."""
+    """The tool *tool* as a method of a script's handle: the tool's call (a
+    ``Section`` among its arguments given as its filename, :func:`_named`),
+    then its pictures written, then its reply for a script
+    (:func:`library_reply`)."""
 
     job = opened.job
 
     @functools.wraps(tool)
     def method(*args: Any, **kwargs: Any) -> Reply:
-        reply = tool(*args, **kwargs)
+        reply = tool(
+            *(_named(value) for value in args),
+            **{name: _named(value) for name, value in kwargs.items()},
+        )
         job.views.flush()
         return library_reply(job, reply)
 

@@ -21,6 +21,7 @@ from langslice.core.plain import plain_numbers
 from langslice.engines._elastix.engine import (
     ELASTIX_METRIC,
     ELASTIX_SPATIAL_SAMPLES,
+    registered,
     with_parameters,
 )
 from langslice.engines._shared.stain import FIT_THREADS, MUTUAL_INFORMATION_BINS, RANDOM_SEED
@@ -92,9 +93,7 @@ def bspline_solver(
             method.SetFixedMask(image(pair.fixed_mask.astype(np.uint8), np.uint8))
             method.SetMovingMask(image(pair.moving_mask.astype(np.uint8), np.uint8))
             method.SetParameterObject(parameter_object)
-            method.SetLogToConsole(False)
-            method.UpdateLargestPossibleRegion()
-            transform = method.GetTransformParameterObject()
+            transform = registered(method)
             with TemporaryDirectory(prefix="langslice-transformix-") as scratch:
                 field = np.asarray(
                     itk.transformix_deformation_field(moving, transform, output_directory=scratch),

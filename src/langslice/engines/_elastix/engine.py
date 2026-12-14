@@ -10,9 +10,13 @@ for its random sampler, so identical inputs give identical results.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from collections.abc import Mapping
 from concurrent.futures.process import BrokenProcessPool
+from dataclasses import dataclass
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -82,9 +86,75 @@ def _elastix_register(
             method.AddFixedMask(fixed_mask)
             method.AddMovingMask(moving_mask)
         method.SetParameterObject(parameter_object)
+        return moving, registered(method)
+
+
+@dataclass(frozen=True)
+class _Stopped:
+    """How a failed Elastix run is told. ITK's exception says only "Internal
+    elastix error: See elastix log", so every run keeps Elastix's log
+    (*log_name*, in a folder of its own, removed after) and a failure is
+    told by the log's last ``Description:``, without ITK's prefix and the
+    object's address. *outside* is the one Elastix raises when fewer of the
+    points it sampled in the fixed mask land inside the moving mask than
+    ``RequiredRatioOfValidSamples`` (*required*, Elastix's default) asks;
+    it is told with what a caller can change (*way_out*): two thin masks,
+    a cortex-only piece fitted to the atlas cortex, lose that much overlap
+    while a fit moves."""
+
+    log_name: str = "elastix.log"
+    description: str = r"^\s*Description:\s*(?:ITK ERROR:\s*)?(?:\w+\([0-9A-Fa-fx]+\):\s*)?(.+)$"
+    outside: str = r"Too many samples map outside moving image buffer:\s*(\d+)\s*/\s*(\d+)"
+    required: float = 0.25
+    way_out: str = (
+        "Elastix stopped: {found} of {wanted} points sampled in the section mask lay inside "
+        "the atlas mask, under RequiredRatioOfValidSamples ({required:g}). Grow the atlas "
+        "mask, start nearer (start=), or lower it in parameters="
+    )
+
+
+STOPPED = _Stopped()
+
+
+def stopped_message(log: str, raised: str) -> str:
+    """What a failed Elastix run says: its log's last error description
+    (:class:`_Stopped`), or ITK's own text *raised* when the log has none."""
+    found = re.findall(STOPPED.description, log, flags=re.MULTILINE)
+    if not found:
+        return raised
+    said = str(found[-1]).strip()
+    outside = re.search(STOPPED.outside, said)
+    if outside is None:
+        return f"Elastix stopped: {said}"
+    required = STOPPED.required
+    asked = re.findall(r"\(RequiredRatioOfValidSamples\s+([0-9.eE+-]+)\)", log)
+    if asked:
+        required = float(asked[-1])
+    return STOPPED.way_out.format(
+        found=outside.group(1), wanted=outside.group(2), required=required
+    )
+
+
+def registered(method: Any) -> ParameterObject:
+    """Run *method* (an ``ElastixRegistrationMethod`` with its images, masks
+    and parameters set) and return its transform parameters; a run that fails
+    raises ``RuntimeError`` with Elastix's own reason (:func:`stopped_message`)."""
+    with TemporaryDirectory(prefix="langslice-elastix-") as scratch:
         method.SetLogToConsole(False)
-        method.UpdateLargestPossibleRegion()
-    return moving, method.GetTransformParameterObject()
+        method.SetLogToFile(True)
+        method.SetOutputDirectory(scratch)
+        method.SetLogFileName(STOPPED.log_name)
+        try:
+            method.UpdateLargestPossibleRegion()
+        except RuntimeError as exc:
+            try:
+                log = (Path(scratch) / STOPPED.log_name).read_text(
+                    encoding="utf-8", errors="replace"
+                )
+            except OSError:
+                log = ""
+            raise RuntimeError(stopped_message(log, str(exc))) from exc
+        return method.GetTransformParameterObject()
 
 
 def _parameter_maps(transform: ParameterObject) -> list[dict[str, list[str]]]:
