@@ -1,35 +1,33 @@
-/* The window: a calm dark room around the pictures (tokens.css holds every colour, face,
-   size and motion value). The Simple view is three things on one ground: who is speaking
-   and what it says, the sections it works on, and where they sit front to back. */
-
 html, body, #root { height: 100%; }
 body { margin: 0; overflow: hidden; }
 .window { height: 100%; display: flex; flex-direction: column; }
 a { color: inherit; text-decoration: none; }
 
-/* The top bar: the lockup, the tabs, and at the end the job and Settings. */
+.bar, .crumbs, .bar-end, .crumb, .brand { display: flex; align-items: center; gap: 8px; }
 .bar {
-  flex-shrink: 0;
-  height: var(--bar-height);
-  display: flex;
-  align-items: center;
-  gap: var(--space-5);
-  padding: 0 var(--space-4);
-  border-bottom: 1px solid var(--line);
+  flex: none; height: var(--bar-height); justify-content: space-between;
+  padding: 0 22px; border-bottom: 1px solid var(--line); background: var(--panel);
 }
-.lockup { height: 28px; }
-.tabs { display: flex; gap: var(--space-4); height: 100%; }
-.tab { position: relative; display: flex; align-items: center; height: 100%; padding: 0; background: none; border: 0; border-radius: 0; font: inherit; cursor: pointer; color: var(--muted); font-size: var(--size-md); transition: color var(--dur-press) ease; }
-@media (hover: hover) and (pointer: fine) { .tab:hover { color: var(--name); } }
-.tab.active { color: var(--name); }
-.tab-line { position: absolute; left: 0; right: 0; bottom: -1px; height: var(--rule); background: var(--lavender); border-radius: 1px; }
-.bar-end { margin-left: auto; display: flex; align-items: center; gap: var(--space-4); height: 100%; }
-.job { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; font-size: var(--size-sm); padding: 3px 6px; }
-.foot { flex-shrink: 0; height: 22px; display: flex; align-items: center; justify-content: space-between; padding: 0 var(--space-4); color: var(--faint); font-size: var(--size-xs); }
+.crumbs, .bar-end { flex: 1; min-width: 0; color: var(--muted); }
+.bar-end { justify-content: end; }
+.crumbs > svg { flex: none; }
+.crumb-name, .job { color: var(--name); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 600; }
+.crumb, .brand { background: none; color: var(--text); border: 0; cursor: pointer; font: inherit; border-radius: var(--radius-sm); }
+.crumb { padding: 7px 10px; font-size: var(--size-md); }
+.crumb:hover, .crumb:focus-visible { background: var(--wash); color: var(--name); }
+.brand { padding: 0; margin-right: 8px; }
+.lockup { height: 35px; }
+.bar .segments { align-self: center; }
+.project-modes .segment { min-width: 102px; }
+.job { min-width: 0; max-width: 480px; background: var(--wash); border: 1px solid var(--line); border-radius: var(--radius-sm); font: inherit; padding: 5px 10px; }
+@media (max-width: 850px) {
+  .bar { padding: 0 10px; }
+  .bar:has(.project-modes) .brand { display: none; }
+  .project-modes .segment { min-width: 0; padding-inline: 10px; }
+}
 .bar-quiet { height: 24px; padding: 0 9px; background: none; border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--muted); font: inherit; font-size: var(--size-sm); cursor: pointer; transition: color var(--dur-quick) ease, scale var(--dur-press) var(--ease-out); }
 .bar-quiet:active { scale: 0.97; }
 @media (hover: hover) and (pointer: fine) { .bar-quiet:hover { color: var(--name); } }
-.job-name { max-width: 260px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text); font-family: var(--mono); font-size: var(--size-sm); }
 
 /* The viewer. */
 .viewer { position: relative; flex: 1; min-height: 0; display: flex; flex-direction: column; }
@@ -358,7 +356,6 @@ main.extended.space { --margin-width: clamp(300px, 22vw, 400px); }
 .volume-tip { position: absolute; left: 0; top: 0; display: flex; gap: var(--space-2); padding: 3px 8px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--name); font-size: var(--size-xs); pointer-events: none; white-space: nowrap; }
 .volume-tip span { color: var(--muted); font-variant-numeric: tabular-nums; }
 
-.bar-project { max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: var(--space-4); border-left: 1px solid var(--line); color: var(--text); font-size: var(--size-sm); }
 
 .brain-strip { flex-shrink: 0; display: flex; align-items: stretch; gap: var(--space-4); padding: var(--space-3) var(--space-4) var(--space-2); border-bottom: 1px solid var(--line); }
 .strip-follow { flex: none; width: calc(clamp(300px, 23vw, 380px) - var(--space-4) * 2); display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; }

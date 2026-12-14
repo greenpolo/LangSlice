@@ -101,12 +101,17 @@ function BrainCard({ name, i, sections, agent, run, shown }: {
 }
 
 export function WatchNone() {
-  const name = useProjects(s => s.view?.project?.name ?? 'this project');
+  const view = useProjects(s => s.view);
+  const assigned = view?.project && Object.values(view.project.agents).some(a => a.brains.length);
   return (
     <div className="watch-none">
-      <p className="empty-title">No agent has started on {name} yet</p>
-      <p className="help">Copy the line at the end of the Start page into your agent app. Each brain appears above as its agent begins, and the viewer follows the agent.</p>
-      <button type="button" className="button" onClick={() => go({ tab: 'start' })}>Open Start</button>
+      <h1 className="empty-title">Registration hasn’t started</h1>
+      <p className="help">{assigned
+        ? 'Send the project prompt in your agent app. Progress will appear here as each brain starts.'
+        : 'Add images and assign brains in Setup to prepare this run.'}</p>
+      <button type="button" className="button primary" onClick={() => go({ tab: 'start', step: assigned ? 'launch' : 'images' })}>
+        {assigned ? 'View prompt' : 'Open setup'}
+      </button>
     </div>
   );
 }

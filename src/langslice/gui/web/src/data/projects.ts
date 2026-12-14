@@ -91,13 +91,15 @@ export type ProjectsState = {
   run: RunView | null;
   choices: Choices | null;
   synced: boolean;
+  saving: number;
+  failure: string;
   marked: Record<string, number>;
 };
 
 const LIST_MS = 2000, VIEW_MS = 800, RUN_MS = 1500, MARK_MS = 8000;
 
 let state: ProjectsState = {
-  list: null, home: '', index: null, view: null, run: null, choices: null, synced: false, marked: {},
+  list: null, home: '', index: null, view: null, run: null, choices: null, synced: false, saving: 0, failure: '', marked: {},
 };
 const listeners = new Set<() => void>();
 function set(patch: Partial<ProjectsState>) {
@@ -144,7 +146,7 @@ function hashProject(): number | null {
 
 export function chooseProject(index: number | null) {
   if (state.index === index) return;
-  set({ index, view: null, run: null, marked: {} });
+  set({ index, view: null, run: null, marked: {}, failure: '', synced: false });
   const p = new URLSearchParams(location.hash.slice(1));
   if (index === null) p.delete('project');
   else p.set('project', String(index));
@@ -254,6 +256,7 @@ let queue: Promise<unknown> = Promise.resolve();
 export function edit(...ops: EditOp[]): Promise<string> {
   const index = state.index;
   if (index === null) return Promise.resolve('No project is open.');
+  set({ saving: state.saving + 1 });
   const done = queue.then(async () => {
     for (const op of ops) {
       const { ok, body } = await postJson(`projects/${index}/edit`, op);
@@ -262,8 +265,12 @@ export function edit(...ops: EditOp[]): Promise<string> {
     }
     return '';
   });
-  queue = done.catch(() => '');
-  return done;
+  const result = done.then(failure => {
+    if (index === state.index) set({ failure });
+    return failure;
+  }).finally(() => set({ saving: state.saving - 1 }));
+  queue = result.catch(() => '');
+  return result;
 }
 
 export async function newProject(folder: string, name: string): Promise<string> {

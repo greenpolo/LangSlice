@@ -22,7 +22,7 @@ export function BrainDetails({ name, view, run }: { name: string; view: ProjectV
     <motion.div className="brain-details" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}
       transition={{ duration: DUR.disclose, ease: EASE_OUT }}>
       <div className="brain-details-inner">
-        <p className="help brain-details-lead">Grey values come from the experiment or the image files. Change one here for {name} only.</p>
+        <p className="help brain-details-lead">Settings for {name} only. Leave fields blank to use project settings or image metadata.</p>
         <div className="detail-grid">
           <label className="detail" htmlFor={`${ids}-atlas`}>
             <span className="detail-label">Atlas</span>

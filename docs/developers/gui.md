@@ -15,7 +15,7 @@ does not stop the run.
 
 ```bash
 langslice gui                          # the Projects page
-langslice gui ~/data/exp12             # a project folder (it holds langslice-project.json), on its Start page
+langslice gui ~/data/exp12             # a project folder (it holds langslice-project.json), on its Setup page
 langslice gui ~/data/brain1            # an image folder (its langslice/ job folder) ...
 langslice gui ~/data/brain1/langslice  # ... or the job folder itself, in the viewer
 langslice linear run ~/data/brain1 --gui   # start a run and open the window on it
@@ -35,11 +35,11 @@ until the window has been closed for five seconds.
 
 ## What it shows
 
-The top bar has three tabs, **Projects**, **Start** and **Watch**, and
-**Settings** at its right. Start and Watch show the chosen project, whose
-name stands beside the tabs. The window opens on the first project's Start
-page, else on the first job's viewer, else on the Projects page. In the job
-picker and its tooltips a path under your home folder is written from `~`.
+**Projects** takes you back to the project list. Inside a project, switch
+between **Setup** to edit the experiment and **Run** to monitor registration.
+**Settings** opens the application settings. **Done** returns to the previous
+page. **Recent jobs** on the Projects page opens the viewer independently of
+a project. Paths under your home folder are shortened to `~`.
 
 ## Projects
 
@@ -55,29 +55,28 @@ before any brain's registration began, **Running** while one runs,
 **New project** asks for a name and a location, chosen in the window's own
 file browser, and makes the project in a folder of that name there (its
 `langslice-project.json`, with `brains/` and `agents/` beside it).
-**Open…** opens a folder that already holds a project. Clicking a row opens
-the project on its Start page, or on Watch while it is running or once it
-has finished.
+**Open folder** opens a folder that already holds a project. Search by name, folder or atlas. A project opens in
+Setup until a brain starts, then in Run.
 
-## The Start page
+## Setup
 
-The Start page is one scrolling page in five numbered steps. Every change is
-saved to the project file as you make it: **Synced · your agent sees changes
-here** at the top says so. When your agent changes the project, what it
-changed (a brain and its new images, a setting, an agent) is highlighted for
-a few seconds, and a brain it changed says **Updated by your agent**.
+The sidebar shows image and assignment counts and links to four sections.
+Select the project name to rename it. Edits save to the project file.
+Changes made by an agent are highlighted briefly.
 
-1. **Brains.** Choose **Add images**, then select files or folders. To open
+1. **Brains & images.** Choose **Add images**, then select files or folders. To open
    a folder by path, paste its path and press Enter or **Go**. **Review groups**
    shows the new image count for each brain before you save. Use **One brain
    per folder** for separate specimens, **Group by filename** for names like
    `A_s001` and `B_s001`, or **Add to one brain** to give the selection a
    new or existing brain name. LangSlice skips images already in the project
-   and leaves the files in place. Each brain is a card
-   of thumbnails in section order. Click to select an image, Shift-click for
+   and leaves the files in place. Each brain shows up to six thumbnails.
+   Expand the brain to see every section. Labels omit a shared filename prefix.
+   Select one image and choose **Preview** to see a larger thumbnail and its path.
+   Click to select an image, Shift-click for
    a range, Ctrl-click (Cmd on macOS) to add one; drag the selection to
-   reorder it or onto another brain, or onto **Drop images here to start a
-   new brain**. With images selected, **Move to…**, **Split brain here**
+   reorder it or onto another brain, or onto **Drop images here to create a
+   brain**. With images selected, **Move to…**, **Split here**
    (the selected image and those after it become a new brain) and **Remove
    from project** (the files stay where they are) act on them. A brain's
    name can be clicked to rename it; **Sort by name**, **Reverse** and
@@ -98,30 +97,25 @@ a few seconds, and a brain it changed says **Updated by your agent**.
    with **Change…** and a remove button. They become the brain's job's cell
    maps ([settings](../reference/settings.md#cell-maps)); what they mark and
    their units go in the brain's notes.
-2. **The experiment.** The atlas (every atlas BrainGlobe describes, grouped
-   into mouse, rat and other, with its description), the cutting plane, and
-   the section thickness, interval and pixel size for every brain (left
-   empty, the pixel size shows in grey what the image files record, as a
-   brain's does).
-3. **What to do.** Positioning, rigid registration, deformable registration
-   (the project's tasks). **Tell the agents** is a free-text box given to
-   every agent as written. **Advanced** lists the engines; unticking one
-   adds `Do not use <engine> in this project.` to that text, and ticking it
-   again takes the line out.
-4. **Agents.** How many agents register the brains side by side, each in
-   its own session. Drag a brain onto the agent that should register it;
-   each agent shows its brains and sections, and its model and effort
-   (**as your session** unless you pick one). Brains on no agent are listed
-   under **Not in this run**, with their section counts; dropping a brain
-   there takes it off its agent. Nothing is shared out automatically.
-5. **Hand it to your agent.** The one line to paste into your agent app,
-   with **Copy**. What would keep the project from a run (a brain without
-   images, a missing file, a name that cannot be a folder name) is listed
-   above it.
+2. **Registration.** Choose the atlas, cutting plane, section thickness,
+   interval and pixel size. These defaults apply to all brains unless you
+   override them under **Details**. Select the registration steps and write
+   instructions for all agents. Under **Registration engines**, unchecking an
+   engine adds `Do not use <engine> in this project.` to the instructions.
+   Checking it again removes that line.
+3. **Agents.** Drag a brain from **Unassigned** to an agent, or select one
+   or more brains and use the destination’s drop button. Move brains back to
+   **Unassigned** to leave them out. **Add agent** creates another session.
+   Each agent shows its section count, model and effort. The default uses
+   the current session’s settings. Removing an agent leaves its brains
+   unassigned.
+4. **Review run.** Check the atlas, steps and assignments. **Copy prompt**
+   copies the instruction to send in Claude Code, Codex or Antigravity.
+   Sending it there starts registration. The window itself starts no jobs.
 
-## Watch
+## Run
 
-Watch shows the project's brains as a strip of cards above the agent
+Run shows the project's brains as a strip of cards above the agent
 viewer. Each card has the brain's name, its agent, its state, its section
 count and four bars, **Place**, **Align**, **Warp** and **Check**: how many
 of its sections are placed, aligned, warped and looked at. While its agent
@@ -131,7 +125,7 @@ done, and a command left in the background says so). A brain on no
 agent says **Not in this run**. Clicking the card of a brain whose
 registration has begun shows it in the viewer; **Following Agent N** at the left follows one agent, moving the
 viewer to the brain it is working on, with what that agent is doing under
-it. Before any brain's registration has begun, Watch says so.
+it. Before any brain's registration has begun, Run links back to setup.
 
 ## The agent viewer
 
