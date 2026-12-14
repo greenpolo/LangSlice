@@ -44,7 +44,7 @@ STATE_FORMAT_VERSION = 9
 OLDEST_FORMAT = 5
 BORDER_TRACE_KEY = "border_trace"
 ANGLES_KEY = "cutting_angles_deg"
-OPTIONAL_ROW_KEYS = ("layers", "masks", "images")
+OPTIONAL_ROW_KEYS = ("layers", "images")
 
 
 def json_object(text: str) -> JsonObject | None:
@@ -77,7 +77,7 @@ def stack_to_json(state: Stack) -> dict[str, JsonValue]:
     The cutting angles are written once, on the stack
     (``"cutting_angles_deg": {"pitch", "yaw"}``), when every section shares
     them; when they differ the stack's is null and each section row carries
-    its own. A section row leaves out its empty ``layers``, ``masks`` and
+    its own. A section row leaves out its empty ``layers`` and
     ``images``.
 
     Parameters

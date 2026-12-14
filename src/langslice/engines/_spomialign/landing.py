@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 
 from langslice.core.failures import ENGINE_FAILURES
+from langslice.core.fits.inputs import NO_MASK, SCRIPT_MASK
 from langslice.engines._shared import blocks
 from langslice.engines._shared.pixels import sample_pixels
 from langslice.engines._spomialign import engine, matching
@@ -121,8 +122,8 @@ class _Call:
     ----------
     mode
         The engine's mode (``rigid``, ``affine``, ``warp`` or ``affine_warp``).
-    section_image, atlas_image, mask
-        The images and mask asked for.
+    section_image, atlas_image
+        The images asked for.
     smoothness_um
         The warp's smoothing, um.
     matches
@@ -138,7 +139,6 @@ class _Call:
     mode: str
     section_image: str
     atlas_image: str
-    mask: str
     smoothness_um: float
     matches: int
     view: bool
@@ -177,7 +177,7 @@ def _call(
     rigid: bool,
     section_image: str,
     atlas_image: str,
-    mask: str,
+    masked: bool,
     smoothness_um: float,
     matches: int,
     view: bool,
@@ -206,7 +206,7 @@ def _call(
         "rigid": bool(rigid),
         "section_image": section_image,
         "atlas_image": atlas_image,
-        "mask": mask,
+        "mask": SCRIPT_MASK if masked else NO_MASK,
         "smoothness_um": float(smoothness_um),
         "matches": int(matches),
     }
@@ -214,7 +214,6 @@ def _call(
         mode=mode_of(fit, bool(rigid)),
         section_image=section_image,
         atlas_image=atlas_image,
-        mask=mask,
         smoothness_um=float(smoothness_um),
         matches=int(matches),
         view=view,
@@ -230,8 +229,7 @@ def _read_sections(
     weights: Mapping[str, np.ndarray] | None = None,
 ) -> tuple[list[dict[str, object]], list[_Ready], list[tuple[str, RefusedError]]]:
     """Read every section's pair; a section that cannot start has its refusal as a
-    row. *weights* are a script's section masks by section, in place of a saved
-    mask's."""
+    row. *weights* are a script's section masks by section."""
     rows: list[dict[str, object]] = []
     ready: list[_Ready] = []
     refused_by: list[tuple[str, RefusedError]] = []
@@ -245,18 +243,11 @@ def _read_sections(
             refused_by.append((view_of.id, refused))
             continue
         own = None if weights is None else weights.get(view_of.id)
-        held = None if own is not None else blocks.section_mask(ctx, view_of.id, call.mask)
         on_grid = call.mode == engine.WARP and frame.applied_map is not None
         pair = pair_inputs(
             frame,
             plane_image,
-            weights=(
-                np.asarray(own, np.float32)
-                if own is not None
-                else None
-                if held is None
-                else np.asarray(held.weights, np.float32)
-            ),
+            weights=None if own is None else np.asarray(own, np.float32),
             on_grid=on_grid,
             smoothness_um=call.smoothness_um,
         )
@@ -266,7 +257,7 @@ def _read_sections(
             section_image=call.section_image,
             atlas_image=call.atlas_image,
             resolved=resolved,
-            mask=held,
+            mask=NO_MASK if own is None else SCRIPT_MASK,
             brightness=BRIGHTNESS,
         )
         ready.append(_Ready(view_of.id, frame, pair, inputs, resolved))
@@ -317,7 +308,6 @@ def proposals(
     rigid: bool,
     section_image: str,
     atlas_image: str,
-    mask: str,
     smoothness_um: float,
     matches: int,
     weights: Mapping[str, np.ndarray] | None = None,
@@ -338,7 +328,7 @@ def proposals(
         rigid,
         section_image,
         atlas_image,
-        mask,
+        bool(weights),
         smoothness_um,
         matches,
         False,

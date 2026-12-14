@@ -153,7 +153,6 @@ class LookRequest:
     highlight: tuple[str, ...] = ()
     region_only: bool = False
     layers: tuple[str, ...] = ()
-    masks: tuple[str, ...] = ()
     depth: int = OVERLAY_DEPTH
     registrations: tuple[tuple[str, int, bool], ...] = ()
     cutting_angles: tuple[float, float] | None = None
@@ -183,7 +182,6 @@ class LookRequest:
             "depth": self.depth,
             **({"region_only": True} if self.region_only else {}),
             **({"layers": list(self.layers)} if self.layers else {}),
-            **({"masks": list(self.masks)} if self.masks else {}),
             **(
                 {
                     "registrations": [
@@ -223,7 +221,6 @@ class LookRequest:
             highlight=tuple(str(v) for v in args["highlight"]),
             region_only=bool(args.get("region_only", False)),
             layers=tuple(str(v) for v in args.get("layers") or ()),
-            masks=tuple(str(v) for v in args.get("masks") or ()),
             depth=int(args["depth"]),
             registrations=tuple(
                 (str(name), int(number), bool(held))
@@ -630,8 +627,6 @@ def _section_picture(
     drawn = picture.image.copy()
     draw_landmarks(drawn, panels, state, record)
     drawn_layers = _draw_layers(drawn, panels, state, record, request, ws)
-    drawn_masks = _draw_masks(drawn, panels, state, record, request, ws)
-    text += _mask_words(drawn_masks, record)
     image = caption(drawn, label, min_width=long_edge if request.zoom else 0)
     held = snapshot(state, [record.id])
     one = replace(request, sections=(record.id,))
@@ -647,7 +642,6 @@ def _section_picture(
         um_per_px=um,
         extra={
             **({"layers": drawn_layers} if drawn_layers else {}),
-            **({"masks": drawn_masks} if drawn_masks else {}),
         },
     )
 
@@ -806,8 +800,6 @@ def _overlay_picture(
     drawn_layers = _draw_layers(
         image, panels, state, record, request, ws, warp_record=canvas.frame.warp
     )
-    drawn_masks = _draw_masks(image, panels, state, record, request, ws, warp=canvas.frame.warp)
-    text += _mask_words(drawn_masks, record)
     recipe["endpoint_panels"] = panels
     recipe["registration_context"] = _landmark_context(state, record)
     return LookPicture(
@@ -820,7 +812,6 @@ def _overlay_picture(
         extra={
             **placed.row,
             **({"layers": drawn_layers} if drawn_layers else {}),
-            **({"masks": drawn_masks} if drawn_masks else {}),
         },
         frame=canvas.frame,
         panel=canvas.panel,
@@ -899,101 +890,6 @@ def _draw_layers(
 
     return draw_layers(
         picture, panels, state, record, request.layers, workspace=ws, warp_record=warp_record
-    )
-
-
-def _draw_masks(
-    picture: Image.Image,
-    panels: list[dict[str, Any]],
-    state: Stack,
-    record: Section,
-    request: LookRequest,
-    ws: Workspace,
-    *,
-    warp: Any = None,
-) -> list[dict[str, Any]]:
-    """The masks *request* names, outlined on *picture* over its *panels* where their
-    weight reaches 0.5, drawn as a scalar layer by
-    :mod:`langslice.core.pictures.plugin_layers` (never a fill). One note per
-    mask:
-    ``{"name", "kind", "stale", "drawn"}`` and, for one that is not drawn,
-    ``"reason"``. A mask this section does not hold is a note, not a refusal."""
-    if not request.masks or not panels:
-        return []
-    from langslice.core.pictures.plugin_layers import (
-        _colour,
-        _draw_scalar,
-        _Mapper,
-    )
-    from langslice.core.plugins import Layer
-    from langslice.core.sections import masks as section_masks
-    from langslice.core.sections.native import unorient
-
-    held = record.masks
-    mapper = _Mapper(state, record, panels, ws, warp)
-    notes: list[dict[str, Any]] = []
-    for index, name in enumerate(request.masks):
-        entry: dict[str, Any] = {"name": name}
-        notes.append(entry)
-        if name not in held:
-            entry.update(drawn=False, reason=f"{record.id} has no mask {name!r}")
-            continue
-        try:
-            if ws.job_folder is None:
-                raise ValueError("this workspace has no job folder to read a mask from")
-            view = section_masks.read_mask(ws.job_folder, state, record, name)
-            raster = np.asarray(
-                unorient(
-                    Image.fromarray(np.asarray(view.weights, dtype=np.float32), mode="F"),
-                    record.rotation_deg,
-                    record.flip,
-                ),
-                dtype=np.float32,
-            )
-            shown = _draw_scalar(
-                picture,
-                mapper,
-                Layer.scalar(raster, frame="section_px", level=0.5, name=name),
-                _colour(index),
-            )
-            entry.update(
-                kind=view.kind,
-                stale=bool(view.stale),
-                drawn=True,
-                shown=shown,
-                earlier_registration=bool(view.earlier_registration),
-            )
-        except KeyError:
-            entry.update(drawn=False, reason=f"{record.id} has no mask {name!r}")
-        except (OSError, ValueError) as exc:
-            logger.warning("mask %s of %s could not be drawn", name, record.id, exc_info=True)
-            entry.update(drawn=False, reason=f"the mask could not be read or placed ({exc})")
-    return notes
-
-
-def _mask_words(notes: list[dict[str, Any]], record: Section) -> str:
-    """The caption sentence saying what a mask outline means (the ringed patches are the
-    section pixels the mask leaves out of a fit) and the mask's name and source."""
-    parts = []
-    for note_ in notes:
-        if not note_.get("drawn"):
-            continue
-        entry = record.masks.get(cast("str", note_["name"]))
-        if note_.get("kind") == "fit":
-            source = "copied from the sorting the section's deformation saved"
-        else:
-            section_image, atlas_image = "?", "?"
-            if entry is not None:
-                section_image = entry.section_image
-                atlas_image = entry.atlas_image
-            source = f"sorted from section image {section_image} against atlas image {atlas_image}"
-        parts.append(f"{note_['name']!r} ({source})")
-    if not parts:
-        return ""
-    return (
-        "; coloured outlines trace the edge of the mask (its weight crossing 0.5): the "
-        "section pixels in the ringed patches are the ones it leaves out of a fit that "
-        "uses it, the rest is compared; mask " + ", ".join(parts)
     )
 
 

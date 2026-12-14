@@ -21,7 +21,6 @@ def emlddmm(
     section_image: str = "preprocessed",
     extra_images: Sequence[str] = (),
     atlas_image: str = "nissl",
-    mask: str = "none",
     kernel_um: float = 500.0,
     warp_freedom: float = 10000.0,
     iterations: int = 100,
@@ -62,7 +61,6 @@ def emlddmm(
         float(slot_um),
         section_image,
         atlas_image,
-        mask,
         need_transform=True,
         extra_images=blocks.extra_tuple(section_image, list(extra_images)),
     )
@@ -138,7 +136,6 @@ def emlddmm_plane(
         float(slot_um),
         section_image,
         atlas_image,
-        "none",
         need_transform=False,
     )
     made, failed = plane_proposals(held[0].context(), ask, iterations)

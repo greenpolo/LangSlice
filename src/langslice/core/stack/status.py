@@ -18,13 +18,6 @@ from langslice.core.stack.stack import Stack
 PER_SECTION = "per section"
 
 
-def mask_rows(state: Stack, section: Section) -> list[dict[str, Any]]:
-    """``[{name, kind, stale}]`` of *section*'s masks."""
-    from langslice.core.sections.masks import mask_rows as rows
-
-    return rows(state, section)
-
-
 _STEP_FACTS = ("method", "start", "note", "trace", "settings", "include", "exclude")
 _STEP_NAMES = {"fit_section": "section_image", "fit_atlas": "atlas_image"}
 
@@ -170,7 +163,6 @@ def status_rows(state: Stack) -> list[dict[str, Any]]:
                     if section.layers
                     else {}
                 ),
-                **({"masks": mask_rows(state, section)} if section.masks else {}),
                 "caveats": list(section.caveats),
             }
         )
@@ -238,7 +230,7 @@ def with_uniform_rows(reply: Any) -> Any:
 def _status_rows(value: Any) -> bool:
     """*value* is a list of status rows: dicts with no field outside
     :data:`ROW_FIELDS` (region rows under the same key are not)."""
-    fields = {*ROW_FIELDS, "layers", "masks"}
+    fields = {*ROW_FIELDS, "layers"}
     return isinstance(value, list) and all(
         isinstance(row, dict) and set(row) <= fields for row in value
     )

@@ -23,6 +23,7 @@ from langslice.core.fits.deformable.settings import (
     neighbourhood_um_for,
 )
 from langslice.core.fits.engine_log import engine_output, failure_message
+from langslice.core.fits.inputs import NO_MASK, SCRIPT_MASK
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections import images as images_
@@ -46,7 +47,6 @@ from langslice.engines._shared.regions import region_entries
 from langslice.engines._shared.stain import prepare_fit
 from langslice.library.proposal import digest_now, map_proposal, params_proposal
 from langslice.runtime.gpu import gpu_slots
-from langslice.tools.changing import masks as ops_masks
 from langslice.tools.changing.images import check_image
 from langslice.tools.refusal import named_section
 
@@ -78,7 +78,6 @@ def fit_record(
     settings: Any,
     *,
     start: str = "linear",
-    mask: str = "none",
     marked: bool = True,
     section_image: str = images_.PREPROCESSED,
     weights: Any = None,
@@ -94,13 +93,11 @@ def fit_record(
     ``current``). Its ``provenance`` holds the fit's ``inputs`` and
     ``estimated`` blocks (:mod:`langslice.core.fits.inputs`).
 
-    *mask* is ``"none"`` or the name of one of the section's masks
-    (:mod:`langslice.tools.changing.masks`): its weights, thresholded at 0.5,
-    narrow the
-    section mask (:func:`langslice.engines._shared.stain.prepare_fit`);
-    *marked* adds the section's marked damage regions to the settings'
-    ``exclude``, as every native fit leaves them out. *weights* (the fit
-    grid's, a script's section mask) take *mask*'s place, and
+    *weights* (the fit grid's, a script's section mask) are thresholded at 0.5
+    and narrow the section mask
+    (:func:`langslice.engines._shared.stain.prepare_fit`); *marked* adds the
+    section's marked damage regions to the settings' ``exclude``, as every
+    native fit leaves them out.
     *atlas_excluded* is atlas left out on the native plane (a script's atlas
     mask). *runner* fits the prepared fit in place of FireANTs (an engine of
     the caller's, or FireANTs with settings of its own).
@@ -124,9 +121,6 @@ def fit_record(
     if start not in tuple(deformation.FitStart):
         raise RefusedError(RefusalCode.BAD_ARGUMENT, message="start is 'linear' or 'current'.")
     refuse_without_engine()
-    label = str(mask or ops_masks.NO_MASK).strip()
-    if weights is None:
-        weights = ops_masks.section_weights(job, record, label)
     try:
         grid = deformation.fit_grid(job.state, workspace, record)
     except (ValueError, OSError) as exc:
@@ -172,12 +166,11 @@ def fit_record(
             ),
         ) from exc
     block = inputs_block(
-        job.state,
         workspace,
         record,
         section_image=image_name,
         atlas_image=str(settings.atlas_image),
-        mask=label,
+        mask=NO_MASK if weights is None else SCRIPT_MASK,
         damage=[str(name) for name in dropped] if marked else [],
         restrict_to=[str(name) for name in settings.structures],
         resolved=resolved_atlas_image(workspace, str(settings.atlas_image)),
@@ -267,7 +260,6 @@ def fireants_proposal(
         record.id,
         chosen,
         start=start,
-        mask=label,
         marked=bool(marked),
         section_image=str(section_image),
         weights=weights,
@@ -426,7 +418,6 @@ def fireants_affine_proposal(
         restrict_to=list(restrict_to),
         exclude=list(exclude),
         atlas_image=str(atlas_image),
-        mask=label,
         marked=bool(marked),
         section_image=str(section_image),
         position_mm=position_mm,

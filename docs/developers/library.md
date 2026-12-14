@@ -173,7 +173,7 @@ acronyms=False, regions=None, **look)` draws the overlay `look` draws (atlas
 borders on the section), as it stands or with a proposal NOT written, with
 every option `look` takes (`images`, `atlas_layers`, `atlas_opacity`,
 `warp="none"` for the linear placement alone, `zoom`, `highlight`,
-`region_only`, `layers`, `masks`, `depth`); `proposal.picture()` is the same
+`region_only`, `layers`, `depth`); `proposal.picture()` is the same
 picture. `space="section"` draws the section's own pixels, never resampled,
 with the borders its registration (or the proposal) puts on them (`image`,
 `images` and `depth` apply). `acronyms=True` writes each region's acronym in
@@ -807,8 +807,7 @@ transform="affine")` and
 metric="mutual_information", detail="standard", start="linear", options=None)`
 take the fits' settings (`restrict_to` fits those regions' neighbourhood only;
 `exclude` adds regions to leave out). `mask` is what the fit compares of the
-section, a `SectionMask` or a fit-grid array (an earlier job's saved mask:
-`SectionMask.from_array(section, job.section(id).mask(name).weights)`);
+section, a `SectionMask` or a fit-grid array;
 `atlas_mask` what it compares of the atlas, an `AtlasMask` or a native-plane
 array (see Masks above). `marked=False` keeps the
 section's marked damage regions in the fit. A setting out of range is

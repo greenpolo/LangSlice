@@ -7,7 +7,7 @@ import pytest
 
 from langslice.core.stack.affine import Calibration, FitRegions, PhysicalAffine, StoredAffine
 from langslice.core.stack.deformation import DeformationRef, LandmarkWarp
-from langslice.core.stack.images import ImageRef, LayerRef, MaskRef
+from langslice.core.stack.images import ImageRef, LayerRef
 from langslice.core.stack.landmarks import Endpoint, Landmarks, Pair
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
@@ -15,7 +15,6 @@ from langslice.job.state_file import stack_from_json, stack_to_json
 
 END = {"picture": 1, "registration_context": {"plane": "coronal"}, "geometry": {"size": [4, 4]}}
 LAYER = {"name": "n", "kind": "points", "frame": "f", "file": "f", "tool": "t", "call": "c"}
-MASK = {"kind": "em", "section_image": "s", "atlas_image": "a", "params": {}, "inputs": "i"}
 
 
 def endpoint() -> Endpoint:
@@ -64,7 +63,6 @@ def full_section() -> Section:
         ),
         landmarks=Landmarks(next_id=2, pairs=(pair,)),
         layers=[LayerRef(id="t/1", created="x", **LAYER)],
-        masks={"m": MaskRef(file="f", left_out=0.1, mask_note=0, **MASK)},
         images={"i": ImageRef(source={"opening": "plain"}, file="f", digest="d", made="m")},
         angles=(1.5, 2),
     )

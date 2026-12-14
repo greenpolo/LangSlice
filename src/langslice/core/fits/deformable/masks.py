@@ -7,8 +7,8 @@ Two kinds of mask:
   (moving) mask = the same footprint minus the excluded regions and an
   :data:`EXCLUSION_MARGIN_MM` margin around them (the damage zone). The
   damage zone is atlas-side and always applied; it never masks the section.
-- An EM SORTING mask, a section mask a script or an earlier job made
-  (:mod:`langslice.core.sections.masks`): a fit given one compares only the
+- An EM SORTING mask, a section mask a script passes
+  (``SectionMask``): a fit given one compares only the
   pixels whose P(match) is at least :data:`EM_MATCH_THRESHOLD`
   (:func:`langslice.engines._shared.stain.prepare_fit`,
   ``section_weights``); no fit makes one by itself.

@@ -49,7 +49,6 @@ def spomialign(
         rigid=rigid,
         section_image=section_image,
         atlas_image=atlas_image,
-        mask="none",
         smoothness_um=smoothness_um,
         matches=matches,
         weights=weights or None,

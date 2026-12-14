@@ -60,7 +60,7 @@ def _zoom_body(on: ToolsOn) -> str:
 
 def _status_summary(on: ToolsOn) -> str:
     return (
-        "Return stack state (sections, transforms, deformations, damage, images, masks, "
+        "Return stack state (sections, transforms, deformations, damage, images, "
         "angles, running work, writable tasks). Writes nothing."
     )
 
@@ -126,11 +126,6 @@ LOOK = ToolDescription(
             int,
             OVERLAY_DEPTH,
             'Atlas ontology depth for "borders" (0=root; larger=finer).',
-        ),
-        "masks": Argument(
-            list[str],
-            [],
-            "Mask names outlined at 0.5 on section/overlay.",
         ),
         "registrations": Argument(
             dict[str, int],

@@ -781,24 +781,6 @@ class Section:
             return np.asarray(alpha, dtype=np.float32)
         return np.asarray(alpha >= float(threshold), dtype=bool)
 
-    def mask(self, name: str) -> Any:
-        """The section's stored mask *name* (one an earlier job made) as a
-        :class:`langslice.core.sections.masks.MaskView`: ``weights`` (float
-        ``(H, W)`` on the fit grid, 0 to 1), ``kind`` (``em`` / ``fit``),
-        ``params`` and ``left_out``. ``RefusedError`` ``NOT_FOUND`` for a name the
-        section does not hold, ``STALE_INPUT`` when the section changed since
-        the mask was made."""
-        from langslice.tools.changing import masks as ops_masks
-
-        record = self._record()
-        view = ops_masks.read(self._at.run.job, record, str(name))
-        if view.stale:
-            raise RefusedError(
-                RefusalCode.STALE_INPUT,
-                ops_masks.stale_mask(record.id, str(name)),
-            )
-        return view
-
     @plain_numbers
     def raster(
         self,
@@ -1808,7 +1790,7 @@ class Section:
         section carried onto the atlas plane, with every option ``look``
         takes in *look* (``images``, ``atlas_layers``, ``atlas_opacity``,
         ``warp="none"`` for the linear placement alone, ``zoom``,
-        ``highlight``, ``region_only``, ``layers``, ``masks``, ``depth``).
+        ``highlight``, ``region_only``, ``layers``, ``depth``).
         *space* ``section`` draws the section's own pixels, never resampled,
         with the borders its registration puts on them (``image`` or
         ``images`` pick what is drawn, ``depth`` how fine the regions are).

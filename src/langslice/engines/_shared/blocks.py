@@ -17,7 +17,6 @@ from typing import Any
 import cv2
 import numpy as np
 
-from langslice.core.sections.masks import MaskView
 from langslice.plugin_api import FitFrame, RefusalCode, RefusedError, ToolContext
 
 NISSL = "nissl"
@@ -130,14 +129,6 @@ def extra_channels(frame: FitFrame, inside: np.ndarray) -> list[np.ndarray]:
     return planes
 
 
-def section_mask(ctx: ToolContext, sid: str, mask: str) -> MaskView | None:
-    """The named mask of the section (``NOT_FOUND`` / ``STALE_INPUT`` refuse), or None for
-    ``"none"``."""
-    if mask == "none":
-        return None
-    return ctx.section(sid).mask(mask)
-
-
 def inputs_block(
     ctx: ToolContext,
     frame: FitFrame,
@@ -145,13 +136,13 @@ def inputs_block(
     section_image: str,
     atlas_image: str,
     resolved: str,
-    mask: MaskView | None,
+    mask: str,
     brightness: str,
 ) -> dict[str, Any]:
     """The ``inputs`` block of one section: the section image (name, kind, file, digest), the
     further section images fitted with it (``extra_images``, when there are any), the atlas
-    image (as asked and as resolved), the section mask, the atlas-side damage and what
-    the engine does to brightness."""
+    image (as asked and as resolved), the section mask (``"none"`` or ``"script"``), the
+    atlas-side damage and what the engine does to brightness."""
     reference = frame.section_image_ref
     extra = (
         {"extra_images": [dict(held) for held in frame.channel_refs.values()]}
@@ -168,14 +159,7 @@ def inputs_block(
             if atlas_image == NISSL and (note := frame.atlas_image_note)
             else {}
         ),
-        "mask": {"name": "none", "kind": None, "stale": False, "earlier_registration": False}
-        if mask is None
-        else {
-            "name": mask.name,
-            "kind": mask.kind,
-            "stale": bool(mask.stale),
-            "earlier_registration": bool(mask.earlier_registration),
-        },
+        "mask": mask,
         "damage": {
             "regions": list(ctx.section(frame.id).damaged_regions),
             "margin_mm": frame.damage_margin_mm,
