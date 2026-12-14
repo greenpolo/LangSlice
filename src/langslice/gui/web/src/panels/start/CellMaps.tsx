@@ -45,7 +45,7 @@ export function CellMaps({ name, cells, near, onSet }: { name: string; cells: Ce
         <span className="detail-label">Cell maps</span>
         <button type="button" className="link" onClick={() => setBrowsing('new')}>Add cell maps…</button>
       </div>
-      {!cells.length && <p className="help">Segmented cells of {name}: a folder of files named like the sections, or one table. Every cell is placed in the atlas.</p>}
+      {!cells.length && <p className="help">Choose a single table or a folder with one file per section. Match the filenames to the section names.</p>}
       <AnimatePresence initial={false}>
         {cells.map((c, i) => (
           <motion.div key={`${i}-${c.table || c.folder}`} className="cell-row" layout
@@ -59,9 +59,9 @@ export function CellMaps({ name, cells, near, onSet }: { name: string; cells: Ce
           </motion.div>
         ))}
       </AnimatePresence>
-      {cells.length > 0 && <p className="help">What each marks, its units or anything else about it goes in the brain's notes.</p>}
+      {cells.length > 0 && <p className="help">Include the markers and units in this brain’s notes.</p>}
       <Sheet open={browsing !== null}>
-        <Browser mode="cells" title={browsing === 'new' ? `Cell maps of ${name}` : 'Where these cells are'} action="Use this folder"
+        <Browser mode="cells" title={browsing === 'new' ? `Cell maps for ${name}` : 'Change cell map'} action="Use this folder"
           start={start} onPick={pick} onClose={() => setBrowsing(null)} />
       </Sheet>
     </div>

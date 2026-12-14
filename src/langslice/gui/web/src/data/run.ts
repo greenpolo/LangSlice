@@ -3,7 +3,7 @@
 // the state moved), its strip (the axis) when the sections change. One store, read by the
 // components through `useRun(select)`, each re-drawn only when what it selects changes.
 // The run's log keeps every entry in order (the agent's words and reasoning, its calls,
-// the pictures it looked at, notes) for the Extended view's journal.
+// the pictures it looked at, notes) for the activity log.
 import { useSyncExternalStore } from 'react';
 
 export type Row = {
@@ -245,6 +245,7 @@ function take(snap: any) {
         if (!owner && item.path) loose.set(item.path, shown);
         if (owner) {
           const updated = { ...owner, ...seen(owner, shown) };
+          byKey.set(updated.key, updated);
           calls = calls.map(c => (c === owner ? updated : c));
           changed = true;
         }

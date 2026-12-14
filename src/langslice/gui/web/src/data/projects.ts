@@ -91,13 +91,15 @@ export type ProjectsState = {
   run: RunView | null;
   choices: Choices | null;
   synced: boolean;
+  saving: number;
+  failure: string;
   marked: Record<string, number>;
 };
 
 const LIST_MS = 2000, VIEW_MS = 800, RUN_MS = 1500, MARK_MS = 8000;
 
 let state: ProjectsState = {
-  list: null, home: '', index: null, view: null, run: null, choices: null, synced: false, marked: {},
+  list: null, home: '', index: null, view: null, run: null, choices: null, synced: false, saving: 0, failure: '', marked: {},
 };
 const listeners = new Set<() => void>();
 function set(patch: Partial<ProjectsState>) {
@@ -144,12 +146,12 @@ function hashProject(): number | null {
 
 export function chooseProject(index: number | null) {
   if (state.index === index) return;
-  set({ index, view: null, run: null, marked: {} });
+  set({ index, view: null, run: null, marked: {}, failure: '', synced: false });
   const p = new URLSearchParams(location.hash.slice(1));
   if (index === null) p.delete('project');
   else p.set('project', String(index));
   history.replaceState(null, '', '#' + p.toString());
-  if (index !== null) { pollView(true); pollRun(true); }
+  if (index !== null) { pollView(true); pollRun(); }
 }
 
 async function getJson(url: string) {
@@ -192,25 +194,26 @@ async function pollView(now = false) {
       const answer = await getJson(`projects/${index}${v}`);
       if ('folder' in answer) take(answer as ProjectView);
       else if (state.view && Object.keys(state.marked).length) set({ marked: takeMarks(state.view) });
-      if (!state.synced) set({ synced: true });
+      if (index === state.index && !state.synced) set({ synced: true });
     } catch {
-      if (state.synced) set({ synced: false });
+      if (index === state.index && state.synced) set({ synced: false });
     } finally { viewBusy = false; }
   }
   viewTimer = window.setTimeout(() => pollView(), VIEW_MS);
 }
 
-let runTimer = 0;
-async function pollRun(now = false) {
+let runTimer = 0, runGeneration = 0;
+async function pollRun() {
+  const generation = ++runGeneration;
   window.clearTimeout(runTimer);
   const index = state.index;
   if (index !== null) {
     try {
       const run: RunView = await getJson(`projects/${index}/run`);
-      if (index === state.index && JSON.stringify(run) !== JSON.stringify(state.run)) set({ run });
+      if (generation === runGeneration && index === state.index && JSON.stringify(run) !== JSON.stringify(state.run)) set({ run });
     } catch { /* asked again */ }
   }
-  if (!now || !runTimer) runTimer = window.setTimeout(() => pollRun(), RUN_MS);
+  if (generation === runGeneration) runTimer = window.setTimeout(pollRun, RUN_MS);
 }
 
 let started = false;
@@ -225,9 +228,17 @@ export function startProjects() {
   getJson('projects/choices').then(choices => set({ choices })).catch(() => {});
 }
 
+export type AddImages = { op: 'add'; paths: string[]; brain?: string; group?: 'folder' };
+
+export async function previewImages(index: number, request: AddImages): Promise<Record<string, number>> {
+  const { ok, body } = await postJson(`projects/${index}/edit`, { ...request, preview: true });
+  if (!ok) throw new Error(body.error || 'Could not read the selected images.');
+  return body.counts;
+}
+
 export type EditOp =
-  | { op: 'add'; paths: string[]; brain?: string }
-  | { op: 'move'; images: string[]; to: string }
+  | AddImages
+  | { op: 'move'; images: string[]; to: string; order?: string[] }
   | { op: 'order'; brain: string; images: string[] }
   | { op: 'rename'; brain: string; to: string }
   | { op: 'merge'; brains: string[]; into: string }
@@ -245,21 +256,26 @@ let queue: Promise<unknown> = Promise.resolve();
 export function edit(...ops: EditOp[]): Promise<string> {
   const index = state.index;
   if (index === null) return Promise.resolve('No project is open.');
+  set({ saving: state.saving + 1 });
   const done = queue.then(async () => {
     for (const op of ops) {
       const { ok, body } = await postJson(`projects/${index}/edit`, op);
-      if (!ok) return String(body.error || 'The change was not made.');
+      if (!ok) return String(body.error || 'Couldn’t save the change. Try again.');
       take(body as ProjectView);
     }
     return '';
   });
-  queue = done.catch(() => '');
-  return done;
+  const result = done.then(failure => {
+    if (index === state.index) set({ failure });
+    return failure;
+  }).finally(() => set({ saving: state.saving - 1 }));
+  queue = result.catch(() => '');
+  return result;
 }
 
 export async function newProject(folder: string, name: string): Promise<string> {
   const { ok, body } = await postJson('projects/new', { folder, name });
-  if (!ok) return String(body.error || 'The project was not made.');
+  if (!ok) return String(body.error || 'Couldn’t create the project. Check the folder location.');
   chooseProject(body.index);
   take(body as ProjectView);
   pollList();
@@ -268,7 +284,7 @@ export async function newProject(folder: string, name: string): Promise<string> 
 
 export async function openProject(folder: string): Promise<string> {
   const { ok, body } = await postJson('projects/open', { folder });
-  if (!ok) return String(body.error || 'The folder holds no LangSlice project.');
+  if (!ok) return String(body.error || 'Choose a folder containing langslice-project.json.');
   chooseProject(body.index);
   take(body as ProjectView);
   pollList();

@@ -1,9 +1,9 @@
-// A picture the agent looked at, large, with its caption; the arrow keys go through the
+// Agent image, large, with its caption; the arrow keys go through the
 // pictures it was opened with, Esc closes it.
 import { motion } from 'motion/react';
 import { useEffect, useState } from 'react';
-import { EASE_OUT } from '../../ui/motion';
-import { useRun } from '../../data/run';
+import { EASE_OUT } from '../ui/motion';
+import { useRun } from '../data/run';
 
 export function Lightbox({ numbers, start, onClose }: { numbers: number[]; start: number; onClose: () => void }) {
   const job = useRun(s => s.job);

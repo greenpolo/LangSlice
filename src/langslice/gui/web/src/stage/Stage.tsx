@@ -1,3 +1,4 @@
+import { commonPrefix } from '../ui/names';
 // The sections the agent is working on, on one stage. Up to three are large, side by
 // side; more are dealt out as a grid; a finished run shows every section. Every tile has
 // its own place (computed here, not by the page's flow), so on a new focus a section
@@ -73,6 +74,7 @@ export function Stage({ job, shown, rows, box, onPick, detailed = false }: {
   const pointed = useRun(s => s.words?.pointed);
   if (!box) return null;
   const g = geometry(shown.length, box);
+  const prefix = commonPrefix(rows.map(row => short(row.id)));
   const many = shown.length > MANY;
   const named = new Set(pointed?.sections ?? []);
   const regions = shown.length <= REGION_TILES ? pointed?.regions ?? [] : [];
@@ -82,14 +84,19 @@ export function Stage({ job, shown, rows, box, onPick, detailed = false }: {
         {shown.map((id, i) => {
           const row = byId.get(id);
           const at = g.places[i];
+          const pick = onPick && shown.length > 1 ? () => onPick(id) : undefined;
           const act = acts.get(id);
           return (
             <motion.figure
               key={id}
               layout
-              className={'tile' + (onPick ? ' pickable' : '') + actClass(act) + (named.has(id) ? ' pointed' : '') + (regions.length ? ' has-regions' : '')}
+              className={'tile' + (pick ? ' pickable' : '') + actClass(act) + (named.has(id) ? ' pointed' : '') + (regions.length ? ' has-regions' : '')}
               style={{ left: at.x, top: at.y, width: g.width }}
-              onClick={onPick && shown.length > 1 ? () => onPick(id) : undefined}
+              onClick={pick} tabIndex={pick ? 0 : undefined} role={pick ? 'button' : undefined}
+              aria-label={pick ? 'Show ' + short(id) : undefined}
+              onKeyDown={e => {
+                if (pick && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); pick(); }
+              }}
               initial={many ? { opacity: 0, scale: 0.96 } : { opacity: 0, scale: 0.97, filter: 'blur(2px)' }}
               animate={many ? { opacity: 1, scale: 1 } : { opacity: 1, scale: 1, filter: 'blur(0px)' }}
               exit={{ opacity: 0, transition: { duration: DUR.enter, ease: EASE_IN_OUT } }}
@@ -115,7 +122,7 @@ export function Stage({ job, shown, rows, box, onPick, detailed = false }: {
               </div>
               {g.named && (
                 <Caption>
-                  {short(id)}
+                  <span className="tile-id" title={id}>{shown.length > 1 ? short(id).slice(prefix.length) : short(id)}</span>
                   {typeof row?.position_mm === 'number' && <span className="tile-where">{row.position_mm.toFixed(2)} mm</span>}
                   {detailed && row && <Tags row={row} />}
                 </Caption>
@@ -145,13 +152,12 @@ function Caption({ children }: { children: ReactNode }) {
   );
 }
 
-// How a section stands, in plain words, for the Extended view's tiles.
-const HOW: Record<string, string> = { elastix: 'aligned automatically', interactive: 'aligned by hand' };
+const HOW: Record<string, string> = { elastix: 'Elastix', interactive: 'aligned by hand' };
 function Tags({ row }: { row: Row }) {
   const tags = [
     row.transform ? HOW[row.transform] || row.transform : '',
     row.deformation ? 'warped' : '',
-    row.position_source === 'initial' ? 'initial position' : '',
+    row.position_source === 'initial' ? 'initial' : '',
   ].filter(Boolean);
   return (
     <>
@@ -163,7 +169,7 @@ function Tags({ row }: { row: Row }) {
 
 // What the stage shows: the wanted sections, once the last focus has had its time and
 // their pictures are ready (asked for with the rows as they are when it is applied).
-export function useDirector(job: number | null, wanted: string[], rows: Row[], box: Box | null): string[] {
+export function useDirector(job: number | null, wanted: string[], rows: Row[], box: Box | null, automatic: boolean): string[] {
   const [shown, setShown] = useState<string[]>([]);
   const shownAt = useRef(0);
   const token = useRef(0);
@@ -171,8 +177,8 @@ export function useDirector(job: number | null, wanted: string[], rows: Row[], b
   const latest = useRef({ wanted, rows, box });
   latest.current = { wanted, rows, box };
   useEffect(() => {
-    if (key === shown.join('|')) return;
     const mine = ++token.current;
+    if (key === shown.join('|')) return;
     let timer = 0;
     const go = () => {
       const { wanted: ids, box: b } = latest.current;
@@ -187,7 +193,7 @@ export function useDirector(job: number | null, wanted: string[], rows: Row[], b
         shownAt.current = Date.now();
         setShown(ids);
       };
-      if (!shown.length) { apply(); return; }
+      if (!shown.length || !automatic) { apply(); return; }
       Promise.race([
         Promise.all(urls().map((url, i) => picture(url, i))),
         new Promise(done => setTimeout(done, READY_WAIT_MS)),
@@ -200,10 +206,10 @@ export function useDirector(job: number | null, wanted: string[], rows: Row[], b
       });
     };
     const dwell = shown.length > LARGE_MAX ? DECK_DWELL_MS : DWELL_MS;
-    const wait = shownAt.current + dwell - Date.now();
+    const wait = automatic ? shownAt.current + dwell - Date.now() : 0;
     if (wait > 0) timer = window.setTimeout(go, wait); else go();
     return () => clearTimeout(timer);
-  }, [key, job, box !== null]);
+  }, [key, job, box !== null, automatic]);
   const known = new Set(rows.map(r => r.id));
   return shown.filter(id => known.has(id));
 }
@@ -224,4 +230,3 @@ export function useBox<T extends HTMLElement>(): [(el: T | null) => void, Box | 
   }, [el]);
   return [setEl, box];
 }
-

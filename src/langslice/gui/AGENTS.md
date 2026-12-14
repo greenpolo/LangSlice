@@ -1,8 +1,8 @@
 # `gui/`: the LangSlice window
 
-A loopback page with the Projects page, a project's Start page (its brains,
-experiment, what to do and agents), the Watch tab (the project's brains over
-the agent viewer: Simple and Extended views, 2D and 3D) and the Settings tab. The page is a React app in `web/`
+A loopback page with Projects, a project's Setup and Run tabs, and Settings.
+Run shows the project's brains, the current work, an activity log and a 2D
+or 3D viewer. The page is a React app in `web/`
 built into `static/` (fixed names, no inline script or style, so the content
 policy stays `'self'`); the build is committed, so installing LangSlice needs no
 Node. The user's page is `docs/developers/gui.md`.
@@ -22,13 +22,13 @@ Node. The user's page is `docs/developers/gui.md`.
   their shared ink `inks.py`, and the overlay as three parts `parts.py`),
   the 3D view's cut-outs and numbers (`cutout.py`, `space.py`), and the
   thumbnails of a project's image files (`files.py`).
-- `forms/`: the Start page's edits and choices (`projects.py`), the Settings
+- `forms/`: the Setup page's edits and choices (`projects.py`), the Settings
   tab and the Export menu.
 - `web/src/`: `data/` (the polled stores, `run.ts` for jobs and `projects.ts`
   for projects, and the picture loader), `ui/`
   (controls, motion, the window's CSS), `stage/` (what the views share: the
   section pictures, the cutting axis, the speaker, the 3D stage), `views/`
-  (Viewer, Simple, Extended, Review, the Watch tab's brain strip),
+  (Viewer, Workspace, Journal, Review, the Run tab's brain strip),
   `panels/` (Projects, Start, the file browser, Settings, Export).
 - The page computes nothing the library knows: a project's problems,
   section names and handoff line, the export formats, the 3D view's frame
@@ -54,12 +54,12 @@ Node. The user's page is `docs/developers/gui.md`.
   against the revision it was read at (`ProjectWatch.write` applies the edit
   again when the agent wrote in between). An edit that would add a problem
   (`job.project.problems`) is refused. The window makes no brain's job
-  folder and starts no run: the main agent does, from the line the Start page
+  folder and starts no run: the main agent does, from the line the Setup page
   gives to copy. A change the window did not write is marked on the page for
   `watch.projects.MARK_S` seconds.
 - The thumbnails route serves only image files the project lists. The file
   browser lists folders and image files and reads nothing else.
-- Brains go on agents only by the person's drag and drop; nothing splits
+- Brains go on agents only by the person's explicit choice; nothing splits
   them automatically.
 - Nothing in the window is model-facing. The line it gives to copy is the
   person's to send, and its labels (`gui/labels.py`) are for people. What the

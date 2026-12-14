@@ -56,6 +56,7 @@ the project file only, through :mod:`langslice.job.project`:
 ``projects/new`` (``{"folder", "name"}``), ``projects/open``
 (``{"folder"}``) and ``projects/<n>/edit`` (one edit,
 :mod:`.forms.projects`), each answered with the project as it now stands.
+An add with ``preview: true`` only counts new images by brain.
 """
 
 from __future__ import annotations
@@ -75,7 +76,7 @@ from typing import Any, cast
 from urllib.parse import parse_qs, unquote, urlsplit
 
 from langslice.gui.forms.export import ExportError, Exports, export_menu, reveal
-from langslice.gui.forms.projects import EditError, choices, edit
+from langslice.gui.forms.projects import EditError, choices, edit, preview_add
 from langslice.gui.forms.settings import POSTS, Settings, SettingsError
 from langslice.gui.pictures.drawing import Style
 from langslice.gui.pictures.files import FileThumbs, ThumbError, edge_of
@@ -111,6 +112,7 @@ STATIC_TYPES = {
     "ico": "image/x-icon",
 }
 MAX_BODY = 16 * 1024
+MAX_PROJECT_EDIT = 2 * 1024 * 1024
 WORDS = frozenset({"agent", "reasoning"})
 _SNAPSHOT = re.compile(r"jobs/(\d+)/snapshot")
 _COMMENTS = re.compile(r"jobs/(\d+)/comments")
@@ -236,7 +238,9 @@ class GuiServer:
                     length = int(self.headers.get("Content-Length") or 0)
                 except ValueError:
                     length = -1
-                body = self.rfile.read(length) if 0 <= length <= MAX_BODY else None
+                resource = self.path.removeprefix(f"/{owner.token}/")
+                limit = MAX_PROJECT_EDIT if _PROJECT_EDIT.fullmatch(resource) else MAX_BODY
+                body = self.rfile.read(length) if 0 <= length <= limit else None
                 self._send(owner.post(self.path, self.headers, body))
 
             def do_GET(self) -> None:
@@ -349,6 +353,11 @@ class GuiServer:
                 watch = self.projects.get(index)
                 if watch is None:
                     return 404
+                if fields.get("op") == "add" and fields.get("preview") is True:
+                    project = watch.read()
+                    if project is None:
+                        return 404
+                    return self._json({"counts": preview_add(project, fields)})
                 watch.write(edit(request))
         except (EditError, OSError, ValueError) as exc:
             return (*self._json({"error": str(exc)}), 400)
@@ -521,7 +530,8 @@ class GuiServer:
         """A POST to a Settings, Export, review comment or project resource:
         the token, the ``Host``, an ``Origin`` of this server (a page of
         another site cannot send one), ``Sec-Fetch-Site`` same-origin when
-        sent, a JSON body of at most :data:`MAX_BODY` bytes. Every other path
+        sent, a JSON body of at most :data:`MAX_BODY` bytes (project edits
+        can list many paths, up to :data:`MAX_PROJECT_EDIT`). Every other path
         is GET only (405). A refused request is answered ``{"error"}`` with
         400."""
         parsed = urlsplit(raw_path)
