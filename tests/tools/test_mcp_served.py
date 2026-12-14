@@ -76,3 +76,34 @@ def test_one_server_holds_two_brains_and_each_call_names_one(images: Path) -> No
     finally:
         for held in sessions.values():
             held.close()
+
+
+def test_a_call_is_checked_against_its_schema_and_a_stray_argument_refused_by_the_toolbox(
+    images: Path,
+) -> None:
+    import pytest
+
+    import langslice
+    from langslice.mcp.server import ToolFailed
+
+    with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM, preprocess="none"):
+        pass
+    sessions: dict[str, Session] = {}
+    build = build_server(
+        no_new_job, str(images), atlas_loader=lambda _name: SyntheticAtlas(), sessions=sessions
+    )
+    try:
+        with pytest.raises(ToolFailed, match="Error executing tool look: 1 validation error"):
+            anyio.run(build.call_tool, "look", {})
+        stray = json.loads(_text(anyio.run(build.call_tool, "status", {"bogus": 1})))
+        assert (stray["error"], stray["problems"][0]["unknown"]) == ("BAD_ARGUMENT", ["bogus"])
+        nested = {"mode": "atlas", "positions_mm": [0.1], "cutting_angles": {"bogus": 1}}
+        refused = json.loads(_text(anyio.run(build.call_tool, "look", nested)))
+        assert refused["problems"][0]["argument"] == "cutting_angles"
+        numbered = json.loads(_text(anyio.run(build.call_tool, "set_landmarks", {"section": 0})))
+        assert numbered["error"] == "NOT_FOUND"
+        with pytest.raises(ToolFailed, match="Unknown tool: mark_damage"):
+            anyio.run(build.call_tool, "mark_damage", {})
+    finally:
+        for held in sessions.values():
+            held.close()

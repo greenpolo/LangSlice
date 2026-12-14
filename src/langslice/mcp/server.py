@@ -11,12 +11,11 @@ needed once more than one brain is open.
 
 from __future__ import annotations
 
-import inspect
 import json
 import logging
 import os
 import sys
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from contextlib import redirect_stdout
 from dataclasses import dataclass, field
 from functools import partial
@@ -26,33 +25,26 @@ from typing import Any, BinaryIO
 
 import anyio
 from anyio import to_thread
-from mcp.server.fastmcp import Context, FastMCP
-from mcp.server.fastmcp.tools import Tool
 from mcp.server.lowlevel.server import NotificationOptions, Server
 from mcp.server.models import InitializationOptions
-from mcp.server.session import ServerSession
 from mcp.server.stdio import stdio_server
-from mcp.types import ContentBlock, TextContent, ToolAnnotations
+from mcp.types import ContentBlock, TextContent, Tool, ToolAnnotations
+from pydantic import BaseModel, ConfigDict, ValidationError, create_model
 
-from langslice.core.pictures.opening import (
-    CLAUDE_MAX_VIEW_EDGE,
-)
+from langslice.core.pictures.opening import CLAUDE_MAX_VIEW_EDGE
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.job.folder.layout import JOB_DIRNAME
 from langslice.job.job import Job
 from langslice.job.settings.spec import JobSpec
-from langslice.mcp.pages import (
-    opening_pages,
-    result_blocks,
-    save_page,
-)
+from langslice.mcp.pages import opening_pages, result_blocks, save_page
 from langslice.mcp.stdio import protocol_input
 from langslice.toolbox.build import build_tools
 from langslice.toolbox.catalog import VERBS, enabled
 from langslice.toolbox.jobs import NoJob, Opened, create, find, read_spec
 from langslice.toolbox.served import SERVED
+from langslice.tools.arguments import normalize_arguments
 from langslice.tools.descriptions.door_text import (
     BRAIN_NOTES,
     BRAINS_SERVED,
@@ -63,7 +55,7 @@ from langslice.tools.descriptions.door_text import (
     read_notes,
     review_lines,
 )
-from langslice.tools.descriptions.render import signed
+from langslice.tools.descriptions.render import declaration
 from langslice.tools.descriptions.statement import (
     StatementFacts,
     brains_statement,
@@ -96,33 +88,10 @@ INSTRUCTIONS = (
 )
 
 
-class LangSliceServer(FastMCP):
-    """FastMCP, with the two members of its internals this door needs.
-
-    FastMCP has no public way to read a registered tool or to reach the
-    protocol server under it (to run it over the door's own streams); a
-    subclass reaches both through its own protected members, here and nowhere
-    else.
-    """
-
-    def registered_tool(self, name: str) -> Tool | None:
-        """Return the tool registered under *name*, None when there is none."""
-        return self._tool_manager.get_tool(name)
-
-    def protocol_server(self) -> Server:
-        """Return the protocol server this FastMCP serves."""
-        return self._mcp_server
-
-    def drop_schema_titles(self) -> None:
-        """Take the ``title`` pydantic gives every argument and model out of
-        each registered tool's input schema.
-
-        A title restates the argument's name in other capitals ("Positions
-        Mm"); the host sends every schema to the model on every turn, so the
-        titles were about a tenth of what the tools cost it.
-        """
-        for tool in self._tool_manager.list_tools():
-            tool.parameters = untitled(tool.parameters)
+SHOW_STACK = (
+    "Read a brain's opening-picture page (1-based); read every page of a brain\n"
+    "        before writing to it. brain: the brain, needed once more than one is open."
+)
 
 
 def untitled(schema: object) -> Any:
@@ -197,6 +166,18 @@ def open_job(opened: Opened) -> Session:
     return Session(opened, box, tools=enabled())
 
 
+def statement_facts(session: Session) -> StatementFacts:
+    """The facts of a brain's job statement as this door states them: every
+    tool the job has, the pictures at the door's size."""
+    return StatementFacts.from_run(
+        session.spec,
+        session.state,
+        session.ctx,
+        tool_names=session.tools,
+        max_resolution=session.box.max_view_edge,
+    )
+
+
 def mcp_statement(session: Session, *, scripting: str = "") -> str:
     """The job statement as the MCP door words it: the toolbox's tool names, its
     picture limit, the ``show_stack`` pages (drawn now when not yet), the
@@ -206,13 +187,7 @@ def mcp_statement(session: Session, *, scripting: str = "") -> str:
     scripts it adds after the opening's (``door_text.SCRIPTING``, filled)."""
     if not session.pages:
         session.pages = opening_pages(session)
-    facts = StatementFacts.from_run(
-        session.spec,
-        session.state,
-        session.ctx,
-        tool_names=session.tools,
-        max_resolution=session.box.max_view_edge,
-    )
+    facts = statement_facts(session)
     opening = opening_for_mcp(len(session.pages), served_names(session))
     if scripting:
         opening = [*opening, "", scripting]
@@ -238,20 +213,7 @@ def brains_mcp_statement(
     (:func:`~langslice.tools.descriptions.statement.brains_statement`), each
     brain's opening pages and notes, the MCP tools, the paragraph on scripts
     (*scripting*, filled) and the person's *instructions*."""
-    facts = [
-        (
-            name,
-            StatementFacts.from_run(
-                session.spec,
-                session.state,
-                session.ctx,
-                tool_names=session.tools,
-                max_resolution=session.box.max_view_edge,
-            ),
-        )
-        for name, session in named
-    ]
-    lines = [brains_statement(facts), ""]
+    lines = [brains_statement([(name, statement_facts(held)) for name, held in named]), ""]
     for name, session in named:
         if not session.pages:
             session.pages = opening_pages(session)
@@ -394,36 +356,164 @@ def refusal_blocks(refusal: RefusedError) -> list[ContentBlock]:
     return [TextContent(type="text", text=json.dumps(refusal.payload()))]
 
 
-def brain_tool(name: str, model: Callable[..., object], brains: Brains) -> Callable[..., Any]:
-    """Wrap the toolbox tool *name* for MCP over every open brain: its
-    docstring and arguments (those of *model*, the tool as one brain's toolbox
-    holds it) plus ``brain``.
+class ToolFailed(Exception):
+    """A call the door could not run; the host reads the message as the
+    error result."""
 
-    ``tool_context`` is ADK's and is dropped from the schema; the tools accept
-    ``None``. Each call runs in a worker thread of its own, so a long fit does
-    not stall the protocol and the calls the agents make together run
-    together, each brain's job held as each call needs it (the tool
-    pipeline's ``_hold_job``).
-    """
-    signature = inspect.signature(model, eval_str=True)
-    parameters = [p for key, p in signature.parameters.items() if key != "tool_context"]
-    parameters.append(
-        inspect.Parameter("brain", inspect.Parameter.KEYWORD_ONLY, default="", annotation=str)
+
+@dataclass(frozen=True)
+class Listed:
+    """One tool as this door lists it, and the model its arguments are
+    checked against (the schema the host was given)."""
+
+    tool: Tool
+    arguments: type[BaseModel]
+    parameters: Mapping[str, object] = field(default_factory=dict[str, object])
+
+
+def listed(
+    name: str,
+    description: str,
+    parameters: Mapping[str, tuple[object, object]],
+    *,
+    read_only: bool | None,
+) -> Listed:
+    """Declare tool *name* with *parameters* (``{argument: (type, default)}``,
+    ``...`` for a required one): its input schema is pydantic's for them, the
+    titles taken out (:func:`untitled`); an argument outside them is the
+    toolbox's to refuse."""
+    fields: dict[str, Any] = dict(parameters)
+    model = create_model(
+        f"{name}Arguments",
+        __config__=ConfigDict(extra="forbid", arbitrary_types_allowed=True),
+        **fields,
+    )
+    schema = untitled(model.model_json_schema())
+    schema.pop("additionalProperties", None)
+    tool = Tool(
+        name=name,
+        description=description,
+        inputSchema=schema,
+        annotations=None if read_only is None else ToolAnnotations(readOnlyHint=read_only),
+    )
+    return Listed(tool, model, {key: annotation for key, (annotation, _) in parameters.items()})
+
+
+def served_listing(name: str, box: ToolBox) -> Listed:
+    """The toolbox tool *name* as this door lists it: its declaration for the
+    box's run (:func:`~langslice.tools.descriptions.render.declaration`) and
+    ``brain``."""
+    declared = declaration(name, box.variant)
+    parameters: dict[str, tuple[object, object]] = {
+        key: (
+            parameter.annotation,
+            ... if parameter.default is parameter.empty else parameter.default,
+        )
+        for key, parameter in declared.signature.parameters.items()
+    }
+    parameters["brain"] = (str, "")
+    return listed(
+        name,
+        declared.doc + "\n\nbrain: " + BRAIN,
+        parameters,
+        read_only=name in READ_ONLY_TOOLS,
     )
 
-    async def run(brain: str = "", **kwargs: Any) -> list[ContentBlock]:
+
+def checked(
+    entry: Listed, name: str, arguments: Mapping[str, Any], tool: Callable[..., object] | None
+) -> tuple[dict[str, Any], bool]:
+    """*arguments* as the listed schema takes them, and whether they fit it.
+
+    A JSON text where an object, list or number belongs is read as JSON; with
+    the toolbox *tool*, a number where a section's filename belongs becomes
+    its text (:func:`~langslice.tools.arguments.normalize_arguments`). Then the
+    tool's argument model checks and converts them, every argument given
+    (defaults filled). When some argument is not the tool's, they are given
+    back as they are, unchecked, for the toolbox to refuse with every one it
+    does not know. ``ToolFailed`` when an argument does not fit the schema.
+    """
+    given = dict(arguments)
+    for key, value in arguments.items():
+        if isinstance(value, str) and entry.parameters.get(key, str) is not str:
+            try:
+                parsed = json.loads(value)
+            except json.JSONDecodeError:
+                continue
+            if not isinstance(parsed, str | int | float):
+                given[key] = parsed
+    if tool is not None:
+        given = normalize_arguments(tool, given)
+    try:
+        model = entry.arguments.model_validate(given)
+    except ValidationError as exc:
+        if any(error["type"] == "extra_forbidden" for error in exc.errors()):
+            return given, False
+        raise ToolFailed(f"Error executing tool {name}: {exc}") from exc
+    return {key: getattr(model, key) for key in type(model).model_fields}, True
+
+
+class Door:
+    """The MCP door: a low-level MCP :class:`~mcp.server.lowlevel.server.Server`
+    whose tools are the toolbox's over every brain it holds (:class:`Brains`),
+    plus its own ``start_job`` and ``show_stack``.
+
+    The tools are listed from the toolbox's declarations with ``brain`` added
+    (:func:`served_listing`); a call is checked against the schema it was
+    listed with and handed to the brain's toolbox, whose pipeline refuses an
+    argument the tool does not take. Each call runs in a worker thread of its
+    own, so a long fit does not stall the protocol and the calls the agents
+    make together run together, each brain's job held as each call needs it
+    (the tool pipeline's ``_hold_job``).
+    """
+
+    def __init__(
+        self,
+        spec_for: Callable[[str], JobSpec],
+        *,
+        atlas_loader: Callable[[str], Any] | None = None,
+        sessions: dict[str, Session] | None = None,
+    ) -> None:
+        self.spec_for = spec_for
+        self.atlas_loader = atlas_loader
+        self.brains = Brains({} if sessions is None else sessions)
+        self.listing: dict[str, Listed] = {
+            "start_job": listed("start_job", START_JOB, {"image_folder": (str, "")}, read_only=None)
+        }
+        self.server: Server[Any, Any] = Server(SERVER_NAME, instructions=INSTRUCTIONS)
+        self.server.list_tools()(self.list_tools)
+        self.server.call_tool(validate_input=False)(self.call_tool)
+
+    async def list_tools(self) -> list[Tool]:
+        """The tools listed so far, in the order they were added."""
+        return [entry.tool for entry in self.listing.values()]
+
+    async def call_tool(self, name: str, arguments: dict[str, Any]) -> list[ContentBlock]:
+        """Run the listed tool *name*; ``ToolFailed`` for a tool not listed or
+        a call that does not fit its schema."""
+        entry = self.listing.get(name)
+        if entry is None:
+            raise ToolFailed(f"Unknown tool: {name}")
+        if name in ("start_job", "show_stack"):
+            known = {key: value for key, value in arguments.items() if key in entry.parameters}
+            given, _fits = checked(entry, name, known, None)
+            if name == "start_job":
+                return await self.start_job(**given)
+            return await self.show_stack(**given)
+        brain = str(arguments.get("brain") or "")
         try:
-            session = brains.pick(brain)
+            session = self.brains.pick(brain)
         except RefusedError as refusal:
             return refusal_blocks(refusal)
         tool = next((held for held in session.box.tools if held.__name__ == name), None)
         if tool is None:
             refused = RefusedError(RefusalCode.BAD_ARGUMENT, f"Brain {brain} has no tool {name}.")
             return refusal_blocks(refused)
-        chosen = tool
+        given, _fits = checked(entry, name, arguments, tool)
+        sent = {key: value for key, value in given.items() if key != "brain"}
 
         def invoke() -> object:
-            result: object = chosen(**kwargs)
+            result: object = tool(**sent)
             if name == "submit" and session.state.submitted:
                 finish(session)
             return result
@@ -431,74 +521,71 @@ def brain_tool(name: str, model: Callable[..., object], brains: Brains) -> Calla
         result = await to_thread.run_sync(invoke)
         return result_blocks(result, job=session.job, tool=name)
 
-    run.__name__ = name
-    run.__doc__ = (model.__doc__ or "") + "\n\nbrain: " + BRAIN
-    return signed(
-        run, signature.replace(parameters=parameters, return_annotation=list[ContentBlock])
-    )
-
-
-def strict_arguments(
-    server: LangSliceServer,
-    name: str,
-    tool: Callable[..., Any],
-    door_arguments: tuple[str, ...] = (),
-) -> None:
-    """Refuse unknown or misplaced arguments on the registered tool *name*.
-
-    FastMCP validates arguments against a model built from the signature and
-    drops keys it does not know, so a stray argument would run the tool with
-    its default. The registered tool's argument check is replaced by one that
-    first applies :func:`langslice.tools.arguments.argument_refusal` (the same
-    rule the ADK plugin and the toolbox apply) to the arguments as sent, after
-    FastMCP's JSON pre-parse of string-encoded objects, then
-    :func:`~langslice.tools.arguments.normalize_arguments`, so what the ADK
-    agent may send (a number where a filename belongs, a null picture option)
-    passes FastMCP's schema check here too. *door_arguments*
-    are the door's own (``brain``): kept out of the tool's check and passed on.
-    """
-    from langslice.tools.arguments import argument_refusal, normalize_arguments
-
-    registered = server.registered_tool(name)
-    if registered is None:
-        return
-    metadata = registered.fn_metadata
-    base = type(metadata)
-
-    class Strict(base):
-        async def call_fn_with_arg_validation(
-            self,
-            fn: Callable[..., Any],
-            fn_is_async: bool,
-            arguments_to_validate: dict[str, Any],
-            arguments_to_pass_directly: dict[str, Any] | None,
-        ) -> Any:
-            parsed = self.pre_parse_json(arguments_to_validate)
-            own = {key: parsed[key] for key in door_arguments if key in parsed}
-            arguments = {key: value for key, value in parsed.items() if key not in own}
-            refusal = argument_refusal(tool, arguments)
-            if refusal is not None:
-                return result_blocks(refusal.payload())
-            return await super().call_fn_with_arg_validation(
-                fn,
-                fn_is_async,
-                {**normalize_arguments(tool, arguments), **own},
-                arguments_to_pass_directly,
+    def install(self, session: Session) -> tuple[str, bool]:
+        """Hold *session* and list the tools of :data:`SERVED` its toolbox has
+        that no brain listed yet, and the door's own ``show_stack``; its name,
+        and whether the list grew. Every other tool is a method of the brain
+        in a script."""
+        name = self.brains.add(session)
+        grew = False
+        for tool in session.box.tools:
+            if tool.__name__ not in self.listing:
+                self.listing[tool.__name__] = served_listing(tool.__name__, session.box)
+                grew = True
+        if "show_stack" not in self.listing:
+            self.listing["show_stack"] = listed(
+                "show_stack",
+                SHOW_STACK,
+                {"page": (int, ...), "brain": (str, "")},
+                read_only=True,
             )
+            grew = True
+        return name, grew
 
-    registered.fn_metadata = Strict.model_construct(
-        **{field: getattr(metadata, field) for field in base.model_fields}
-    )
+    async def show_stack(self, page: int, brain: str = "") -> list[ContentBlock]:
+        """:data:`SHOW_STACK`."""
+        try:
+            session = self.brains.pick(brain)
+        except RefusedError as refusal:
+            return refusal_blocks(refusal)
+        if not session.pages:
+            session.pages = await to_thread.run_sync(opening_pages, session)
+        if not 1 <= page <= len(session.pages):
+            raise ToolFailed(
+                f"Error executing tool show_stack: page must be between 1 and {len(session.pages)}"
+            )
+        blocks = session.pages[page - 1]
+        session.box.opening_read(page)
+        save_page(session, page, blocks)
+        return blocks
 
+    async def start_job(self, image_folder: str = "") -> list[ContentBlock]:
+        """:data:`START_JOB`: open a brain the launch message names and give its tools."""
+        if not image_folder:
+            refusal = RefusedError(
+                RefusalCode.BAD_ARGUMENT, "Name a brain's folder: start_job(image_folder=...)."
+            )
+            return refusal_blocks(refusal)
+        wanted = os.path.abspath(os.path.expanduser(image_folder))
+        session = self.brains.named(wanted)
+        if session is None:
+            session = await to_thread.run_sync(
+                partial(open_folder, wanted, self.spec_for, self.atlas_loader)
+            )
+            _name, grew = self.install(session)
+            if grew:
+                await self.tell_tools_changed()
+        name = next(key for key, held in self.brains.held.items() if held is session)
+        return await to_thread.run_sync(opened_reply, session, name, len(self.brains.held) - 1)
 
-async def tell_tools_changed(ctx: Context[ServerSession, object, object]) -> None:
-    """Tell the host the tool list grew; a call made outside a host's request
-    (a test, a script) has no host to tell."""
-    try:
-        session = ctx.session
-    except ValueError:
-        return
-    await session.send_tool_list_changed()
+    async def tell_tools_changed(self) -> None:
+        """Tell the host the tool list grew; a call made outside a host's
+        request (a test, a script) has no host to tell."""
+        try:
+            context = self.server.request_context
+        except LookupError:
+            return
+        await context.session.send_tool_list_changed()
 
 
 def build_server(
@@ -507,8 +594,8 @@ def build_server(
     *,
     atlas_loader: Callable[[str], Any] | None = None,
     sessions: dict[str, Session] | None = None,
-) -> LangSliceServer:
-    """The server. *spec_for* turns a folder into this server's job spec,
+) -> Door:
+    """The door. *spec_for* turns a folder into this server's job spec,
     for a folder without a job (:func:`open_folder`).
 
     With *folder*, that brain opens now and its tools are listed from the
@@ -516,90 +603,15 @@ def build_server(
     print mode ignores a later tool-list change); otherwise ``start_job``
     names a brain's folder and the tools appear then. Every brain opened
     stays open: each tool takes ``brain`` (:class:`Brains`). *atlas_loader*
-    is for tests and offline hosts, as in the engine. *sessions* holds the
-    open brains by name (the caller closes them when the server stops:
-    :func:`serve`).
+    is for tests and offline hosts. *sessions* holds the open brains by name
+    (the caller closes them when the server stops: :func:`serve`).
     """
-    server = LangSliceServer(SERVER_NAME, instructions=INSTRUCTIONS)
-    brains = Brains({} if sessions is None else sessions)
-    listed: set[str] = set()
-
-    def install(session: Session) -> tuple[str, bool]:
-        """Hold *session* and list the tools of :data:`SERVED` its toolbox has
-        (``session.box.tools``, declared by
-        :mod:`langslice.tools.descriptions.render`) that no brain listed yet,
-        and the door's own ``show_stack``; its name, and whether the list grew.
-        Every other tool is a method of the brain in a script."""
-        name = brains.add(session)
-        grew = False
-        for tool in session.box.tools:
-            if tool.__name__ in listed:
-                continue
-            server.add_tool(
-                brain_tool(tool.__name__, tool, brains),
-                annotations=ToolAnnotations(readOnlyHint=tool.__name__ in READ_ONLY_TOOLS),
-                structured_output=False,
-            )
-            strict_arguments(
-                server,
-                tool.__name__,
-                tool,
-                door_arguments=("brain",),
-            )
-            listed.add(tool.__name__)
-            grew = True
-        if "show_stack" not in listed:
-            server.add_tool(
-                show_stack,
-                structured_output=False,
-                annotations=ToolAnnotations(readOnlyHint=True),
-            )
-            listed.add("show_stack")
-            grew = True
-        server.drop_schema_titles()
-        return name, grew
-
-    async def show_stack(page: int, brain: str = "") -> list[ContentBlock]:
-        """Read a brain's opening-picture page (1-based); read every page of a brain
-        before writing to it. brain: the brain, needed once more than one is open."""
-        try:
-            session = brains.pick(brain)
-        except RefusedError as refusal:
-            return refusal_blocks(refusal)
-        if not session.pages:
-            session.pages = await to_thread.run_sync(opening_pages, session)
-        if not 1 <= page <= len(session.pages):
-            raise ValueError(f"page must be between 1 and {len(session.pages)}")
-        blocks = session.pages[page - 1]
-        session.box.opening_read(page)
-        save_page(session, page, blocks)
-        return blocks
-
-    async def start_job(
-        image_folder: str = "",
-        ctx: Context[ServerSession, object, object] | None = None,
-    ) -> list[ContentBlock]:
-        """:data:`START_JOB`: open a brain the launch message names and give its tools."""
-        if not image_folder:
-            refusal = RefusedError(
-                RefusalCode.BAD_ARGUMENT, "Name a brain's folder: start_job(image_folder=...)."
-            )
-            return refusal_blocks(refusal)
-        wanted = os.path.abspath(os.path.expanduser(image_folder))
-        session = brains.named(wanted)
-        if session is None:
-            session = await to_thread.run_sync(partial(open_folder, wanted, spec_for, atlas_loader))
-            _name, grew = install(session)
-            if grew and ctx is not None:
-                await tell_tools_changed(ctx)
-        name = next(key for key, held in brains.held.items() if held is session)
-        return await to_thread.run_sync(opened_reply, session, name, len(brains.held) - 1)
-
-    server.add_tool(start_job, description=START_JOB, structured_output=False)
-    server.drop_schema_titles()
+    door = Door(spec_for, atlas_loader=atlas_loader, sessions=sessions)
     if folder is not None:
-        install(open_folder(os.path.abspath(os.path.expanduser(folder)), spec_for, atlas_loader))
-    return server
+        door.install(
+            open_folder(os.path.abspath(os.path.expanduser(folder)), spec_for, atlas_loader)
+        )
+    return door
 
 
 def serve(spec_for: Callable[[str], JobSpec], folder: str | None = None) -> None:
@@ -618,28 +630,26 @@ def serve(spec_for: Callable[[str], JobSpec], folder: str | None = None) -> None
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     with redirect_stdout(sys.stderr), protocol_input() as host_input:
         sessions: dict[str, Session] = {}
-        server = build_server(spec_for, folder, sessions=sessions)
+        door = build_server(spec_for, folder, sessions=sessions)
         try:
-            anyio.run(_run_stdio, server, wire, host_input)
+            anyio.run(_run_stdio, door.server, wire, host_input)
         finally:
             for session in sessions.values():
                 session.close()
 
 
-def initialization_options(server: LangSliceServer) -> InitializationOptions:
+def initialization_options(server: Server[Any, Any]) -> InitializationOptions:
     """What the server tells the host when it connects: its capabilities with
     ``tools.listChanged``, so a host takes the tool list again when
     ``start_job`` installs a job's tools (``send_tool_list_changed``); a host
     ignores the notice from a server that does not advertise it."""
-    lowlevel = server.protocol_server()
-    return lowlevel.create_initialization_options(NotificationOptions(tools_changed=True))
+    return server.create_initialization_options(NotificationOptions(tools_changed=True))
 
 
-async def _run_stdio(server: LangSliceServer, wire: FileIO, host_input: BinaryIO) -> None:
+async def _run_stdio(server: Server[Any, Any], wire: FileIO, host_input: BinaryIO) -> None:
     text = TextIOWrapper(wire, encoding="utf-8", newline="\n", write_through=True)
     out = anyio.wrap_file(text)
     source = anyio.wrap_file(TextIOWrapper(host_input, encoding="utf-8", errors="replace"))
     streams = stdio_server(stdin=source, stdout=out)
     async with streams as (read_stream, write_stream):
-        lowlevel = server.protocol_server()
-        await lowlevel.run(read_stream, write_stream, initialization_options(server))
+        await server.run(read_stream, write_stream, initialization_options(server))
