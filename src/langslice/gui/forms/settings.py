@@ -25,8 +25,6 @@ from langslice.providers.table import KEY_PROVIDERS, PROVIDERS
 
 POSTS = ("settings", "settings/key")
 
-IDLE_SIGNIN = {"running": False, "url": None, "error": None}
-
 
 class SettingsError(ValueError):
     """A request the settings cannot take; its text is safe to show."""
@@ -54,7 +52,6 @@ class Settings:
                 {
                     "id": name,
                     "label": label,
-                    "kind": "key",
                     "present": configured,
                     "state": word,
                     "source": source,
@@ -78,7 +75,6 @@ class Settings:
             "connection": chosen,
             "agent": agent,
             "reasoning": list(store.REASONING),
-            "signin": IDLE_SIGNIN,
             "settings_file": str(store.settings_file() or ""),
             "credentials_error": found["credentials_error"],
         }
