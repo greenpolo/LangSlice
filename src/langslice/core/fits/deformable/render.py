@@ -31,7 +31,7 @@ def composed_native_grid(
     Fine pixel centre (i, j) sits at section position ((i - (s-1)/2)/s, ...);
     the residual field is sampled there bilinearly, then the inverse linear
     placement maps the displaced position to the native plane (the order of
-    ``core.maps.section_maps.native_points``).
+    ``core.maps.section_maps.warp_transform``).
     """
     map_x, map_y = supersampled_positions(record.section_size, supersample)
     scale = 1.0 / record.mm_per_px

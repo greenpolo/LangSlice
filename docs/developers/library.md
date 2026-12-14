@@ -334,12 +334,19 @@ working copy turned and flipped as the section is), `fit` (the fit grid every
 fit uses), `native` (the section's native atlas plane) and `atlas_um` (atlas
 micrometres, the atlas's axis order); a `SectionRaster` stands for its own
 pixels. `xy` is `(..., 2)` pixels, or `(..., 3)` micrometres for `atlas_um`.
-Between the section and the atlas the points go through the section's
-registration, its deformation included, or through `proposal` (at its
-candidate plane when it has one); points off the atlas volume are NaN. From
-the atlas back to the section, a proposal holding a deformation is refused
-(`PRECONDITION`); the section's own registration is inverted, deformation and
-all.
+Every frame is an image grid placed on the fit grid
+(`langslice.core.geometry.image.Image`), and the section's registration is a
+transform from the fit grid to the native plane
+(`langslice.core.geometry.transforms`: an `AffineTransform`, then a
+`DisplacementField` read linearly, its edge carried on past the grid); the
+native plane lies in atlas micrometres by its own affine, and atlas points are
+projected onto it. Between the section and the atlas the points go through
+the section's registration, its deformation included, or through `proposal`
+(at its candidate plane when it has one); points off the atlas volume are
+NaN. From the atlas back to the section, a proposal holding a deformation is
+refused (`PRECONDITION`); the section's own registration is inverted,
+deformation and all. `to_atlas_um`, `from_atlas_um`, `region_at` and the job
+folder's maps go the same way.
 
 `job.section(id).to_atlas_um(xy, grid="file")` takes `(N, 2)` `[x, y]` pixels of the
 image file (`grid="fit"`: of the fit grid) to `(N, 3)` atlas micrometres
@@ -988,8 +995,9 @@ and map them onto the fit grid automatically. The current composed map:
 `job.section(id).frame().applied_map`, `job.section_maps(id)`. Raw and
 preprocessed rasters at any physical scale or pixel size:
 `job.section(id).raster(image=None, um_per_px=, long_edge=, level=, raw=False,
-oriented=True)`, returning a `SectionRaster` with exact 3x3 pixel-centre
-matrices `to_file`, `from_file`, `to_fit`, and `from_fit`. Brightfield and
+oriented=True)`, returning a `SectionRaster` whose `grid` is its pixels as an
+image on the fit grid, and with the exact 3x3 pixel-centre matrices it gives,
+`to_file`, `from_file`, `to_fit`, and `from_fit`. Brightfield and
 darkfield tissue segmentation, every setting open: `job.section(id).tissue_mask(image="preprocessed",
 grid="fit" | "working" | raster, soft=False, threshold=0.5, **settings)` (The
 tissue cut above). Fit-grid

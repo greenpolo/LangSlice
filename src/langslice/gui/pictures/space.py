@@ -39,8 +39,8 @@ from typing import Protocol, cast
 import numpy as np
 import numpy.typing as npt
 
+from langslice.core.geometry.affine import orientation_matrix
 from langslice.core.maps.section_maps import (
-    orientation_matrix,
     placement_problem,
     section_frame,
 )

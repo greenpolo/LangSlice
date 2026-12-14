@@ -9,13 +9,14 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from langslice.core.geometry.affine import orientation_matrix
 from langslice.core.maps.imported import (
     ANGLE_EPSILON_DEG,
     RecoveredPlacement,
     implied_pixel_size_um,
     placement_from_pixel_map,
 )
-from langslice.core.maps.section_maps import SWAP, orientation_matrix
+from langslice.core.maps.section_maps import SWAP
 from langslice.job.exports.quint import (
     anchoring_from_pixel_map,
     from_target_grid,

@@ -12,7 +12,8 @@ import numpy as np
 import pytest
 
 from langslice import engines
-from langslice.core.fits.landmarks import orientation, section_pairs, transform
+from langslice.core.fits.landmarks import section_pairs, transform
+from langslice.core.geometry.affine import orientation_fractions
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.library.masks import SectionMask
 from langslice.library.proposal import Proposal
@@ -193,7 +194,11 @@ def landmark_error(proposal: Proposal, record: Any) -> np.ndarray:
     gh, gw = proposal.map.shape[:2]
     pairs = section_pairs(record)
     fractions = [pair.section_fraction_xy for pair in pairs]
-    ends = transform(np.linalg.inv(orientation(record)), fractions) * np.array([gw, gh]) - 0.5
+    ends = (
+        transform(orientation_fractions(record.rotation_deg, record.flip), fractions)
+        * np.array([gw, gh])
+        - 0.5
+    )
     reached = np.array([proposal.map[round(y), round(x)] for x, y in ends])
     wanted = np.array([pair.atlas_native_xy for pair in pairs])
     return np.linalg.norm(reached - wanted, axis=1)

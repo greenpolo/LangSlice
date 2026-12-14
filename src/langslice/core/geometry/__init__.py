@@ -1,1 +1,1 @@
-"""Pure geometry: in-plane affines, meshes and pixel frames."""
+"""Pure geometry: images, transforms and resampling, in-plane affines, meshes."""
