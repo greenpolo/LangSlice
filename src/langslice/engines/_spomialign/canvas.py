@@ -10,8 +10,11 @@ import numpy as np
 from langslice.engines._shared import blocks
 from langslice.engines._shared.pixels import slide_colour
 from langslice.engines._spomialign import engine
-from langslice.engines._spomialign.settings import ATLAS_WINDOW, CANVAS_EDGE, WORK_H, WORK_W
+from langslice.engines._spomialign.matching import H as WORK_H
+from langslice.engines._spomialign.matching import W as WORK_W
 from langslice.library.section import FitFrame
+
+CANVAS_EDGE = 1536
 
 
 def _canvas_scale(shape: tuple[int, int]) -> int:
@@ -19,13 +22,15 @@ def _canvas_scale(shape: tuple[int, int]) -> int:
     return max(1, round(CANVAS_EDGE / max(shape)))
 
 
-def _atlas_picture(image: np.ndarray, labels: np.ndarray) -> np.ndarray:
+def _atlas_picture(
+    image: np.ndarray, labels: np.ndarray, window: tuple[float, float]
+) -> np.ndarray:
     """The atlas image as SPOmiAlign's published reference looks, a brightfield Nissl
-    plate: white background, dense tissue dark (a percentile window inside the
-    brain), uint8 RGB."""
+    plate: white background, dense tissue dark (the *window* percentiles of the
+    image inside the brain map to black ink and to white), uint8 RGB."""
     inside = labels > 0
     values = image[inside] if inside.any() else image.ravel()
-    lo, hi = np.percentile(values.astype(np.float32), [ATLAS_WINDOW.low, ATLAS_WINDOW.high])
+    lo, hi = np.percentile(values.astype(np.float32), list(window))
     scaled = np.clip((image.astype(np.float32) - lo) / max(hi - lo, 1e-6), 0.0, 1.0)
     grey = (255 * (1.0 - scaled)).astype(np.uint8)
     return np.repeat(grey[..., None], 3, axis=2)
@@ -53,10 +58,6 @@ class Pair:
     applied
         The deformation as native atlas px at every fit-grid pixel, when the
         canvas is the fit grid.
-    um_per_px
-        The atlas micrometres one canvas pixel spans.
-    work_um
-        The atlas micrometres one pixel of SPOmiAlign's working grid spans.
     smoothing_px
         The field's Gaussian sigma, px of the working grid.
     """
@@ -68,8 +69,6 @@ class Pair:
     to_canvas: np.ndarray
     from_canvas: np.ndarray
     applied: np.ndarray | None
-    um_per_px: float
-    work_um: float
     smoothing_px: float
 
     @property
@@ -220,13 +219,14 @@ def pair_inputs(
     weights: np.ndarray | None,
     on_grid: bool,
     smoothness_um: float,
+    atlas_window: tuple[float, float],
 ) -> Pair:
     """The pair SPOmiAlign sees, on one canvas: over the atlas plane through the linear
     placement, or (``on_grid``) over the fit grid through the section's deformation. *weights*
     (a section mask on the fit grid) becomes ``section_keep`` on the section's canvas, True where
     the weight is at least one half."""
     labels = frame.atlas["annotation"]
-    picture = _atlas_picture(plane_image, labels)
+    picture = _atlas_picture(plane_image, labels, atlas_window)
     if frame.excluded is not None:
         picture[frame.excluded] = 255
     zone = frame.damage_zone if frame.damage_zone is not None else np.zeros(labels.shape, bool)
@@ -247,7 +247,5 @@ def pair_inputs(
         to_canvas=canvas.to_canvas,
         from_canvas=np.linalg.inv(canvas.scale),
         applied=applied,
-        um_per_px=canvas.um_per_px,
-        work_um=work_um,
         smoothing_px=smoothness_um / work_um,
     )

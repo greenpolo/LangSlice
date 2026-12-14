@@ -2,12 +2,11 @@
 
 SPOmiAlign (Wang et al. 2026, Brief Bioinform) as a script calls it:
 `langslice.engines.spomialign(sections, fit, rigid, mask, section_image, atlas_image,
-smoothness_um, matches)` returns transform or deformation proposals, nothing written;
+smoothness_um, matches, atlas_window, device)` returns transform or deformation proposals, nothing written;
 `job.write` writes the ones the script keeps.
 
-- `api.py`: the call.
-- `settings.py` (constants, `Options`), `canvas.py` (a section and its atlas plane on one
-  canvas), `landing.py` (each section's run and its proposal).
+- `api.py`: the call, each section's run and its proposal.
+- `canvas.py`: a section and its atlas plane on one canvas.
 - `matching.py`: RoMa's matches as SPOmiAlign takes them (the grid, the edge weighting, the
   suppression, the ranking).
 - `engine.py`: the fits on the matched pairs, and one call's run in the machine's GPU queue.
@@ -20,7 +19,7 @@ are. RoMa and torch are imported only when a call runs.
 
 ## Where it runs
 
-`Options` (its default): `device` `auto` (the first GPU when torch sees one, else the CPU). A
+`device` (default `auto`): the first GPU when torch sees one, else the CPU, `cpu`, `cuda` or a numbered GPU. A
 call, the matcher's loading included, holds a slot of the machine's GPU queue (`gpu_turn`,
 which FireANTs, STalign and emlddmm take too; `LANGSLICE_GPU_SLOTS` fits at once, else the
 GPU's memory over 2 GB), and lets the matcher go before it gives the slot back. RoMa's weights
@@ -31,8 +30,8 @@ load from torch's hub cache (`TORCH_HOME`, else `~/.cache/torch`; on Windows
 
 `fit` (`"transform"`, `"warp"`) and `rigid` choose the engine's mode: `"transform"` is
 SPOmiAlign's `affine`, or with `rigid` its `rigid`; `"warp"` its `bspline`. `rigid` with
-`"warp"` is refused `BAD_ARGUMENT`, and so is `"both"`: propose and write the transform,
-then propose the warp on it.
+`"warp"` is refused `BAD_ARGUMENT`: propose and write the transform, then propose the warp
+on it.
 
 1. **Refusals first**, per section, before the engine runs: `FROZEN` (the affine for
    rigid and affine; the deformation for warp),
@@ -49,7 +48,8 @@ then propose the warp on it.
    Nissl `ccfv3augmented_nissl` where the job offers it, on an Allen CCFv3 atlas, else
    `template`, which on `ccfv3augmented_mouse` is already the averaged Nissl) is rendered
    as SPOmiAlign's published reference looks, a brightfield Nissl plate: white background,
-   dense tissue dark.
+   dense tissue dark, through the percentile window `atlas_window` (default 0.5 and 99.5 of
+   the image inside the brain).
 4. **Matching.** SPOmiAlign's own steps: both images resized to 1152 x 864, RoMa outdoor
    matches (coarse resolution 560, upsampled to the grid), edge weighting (constants as the
    authors fixed them), 3 x 3 grid NMS. RoMa's optional fused local-correlation CUDA kernel

@@ -533,11 +533,12 @@ it; `min_area_ratio`, `max_area_ratio`). The engine calls and a section's
 `raster`, `tissue_mask`, `native_xy`, `adjusted` and `placed_at` take numpy
 numbers as plain ones, and `gpu_turn` takes a `torch.device`.
 `langslice.engines.spomialign(sections, fit="transform", rigid=False,
-mask=None, smoothness_um=150, matches=5000, ...)` matches each section with
-its atlas plane (RoMa, one model load for all of them) and proposes a
-transform (`fit="transform"`, rigid with `rigid=True`) or a deformation
-(`fit="warp"`); `fit="both"` is refused, since its warp holds on the
-transform it fits: propose the transform, write it, then propose the warp.
+mask=None, smoothness_um=150, matches=5000, atlas_window=(0.5, 99.5),
+device="auto", ...)` matches each section with its atlas plane (RoMa, one
+model load for all of them) and proposes a transform (`fit="transform"`,
+rigid with `rigid=True`) or a deformation (`fit="warp"`), which holds on the
+transform the section already has: propose the transform, write it, then
+propose the warp.
 `langslice.engines.stalign(sections, kernel_um=500, displacement_um=94,
 sorting=None, iterations=2000, fit="warp", landmarks=False,
 landmark_sd_um=20, ...)` proposes STalign's LDDMM deformation of each section
