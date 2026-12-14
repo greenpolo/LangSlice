@@ -6,12 +6,7 @@ from __future__ import annotations
 
 import argparse
 
-from langslice.cli.linear import (
-    add_trace_argument,
-    apply_trace_dir,
-    build_linear_spec,
-    spec_from_args,
-)
+from langslice.cli.linear import build_linear_spec, spec_from_args
 from langslice.job.settings.flags import add_flags
 
 
@@ -33,7 +28,6 @@ def add_mcp_parser(
         "through the start_job tool",
     )
     add_flags(p, "job")
-    add_trace_argument(p)
     p.set_defaults(resume=True)
 
 
@@ -44,5 +38,4 @@ def run_mcp(args: argparse.Namespace) -> None:
         spec_from_args(args, args.image_folder or ".")
     except ValueError as exc:
         raise SystemExit(f"langslice mcp: {exc}") from exc
-    apply_trace_dir(args)
     serve(lambda folder: build_linear_spec(args, folder), args.image_folder)

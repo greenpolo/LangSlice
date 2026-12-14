@@ -28,7 +28,7 @@ from langslice.tools.changing import (
     images,
 )
 from langslice.tools.descriptions.description import DescriptionFacts
-from langslice.tools.events import EventLog, LiveCallback
+from langslice.tools.events import EventLog
 from langslice.tools.landmarking import landmarks
 from langslice.tools.looking import look, machine, review, status, zoom
 from langslice.tools.pipeline import ToolBox, declared_tool
@@ -53,7 +53,6 @@ def build_tools(
     job: Job,
     *,
     max_view_edge: int,
-    on_event: LiveCallback | None = None,
     level: str | None = None,
     scripting: bool = False,
     door: str = "agent",
@@ -80,8 +79,8 @@ def build_tools(
     serves).
 
     Every call of every tool goes through the pipeline's steps
-    (:data:`langslice.tools.pipeline.TOOL_STEPS`); its events go to
-    *on_event* and to the job folder's ``logs/events.jsonl``.
+    (:data:`langslice.tools.pipeline.TOOL_STEPS`); its events go to the job
+    folder's ``logs/events.jsonl``.
     """
     ctx = job.workspace
     if ctx is None:
@@ -102,11 +101,7 @@ def build_tools(
         max_view_edge=max_view_edge,
         verbs=VERBS,
         door=event_door or door,
-        observers=tuple(
-            observer
-            for observer in (on_event, EventLog(job, event_door or door))
-            if observer is not None
-        ),
+        observers=(EventLog(job, event_door or door),),
     )
     run = Run(
         job=job,

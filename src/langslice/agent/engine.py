@@ -41,7 +41,6 @@ from langslice.tools.descriptions.statement import (
     StatementFacts,
     job_statement,
 )
-from langslice.tools.events import LiveCallback
 from langslice.tools.pipeline import ToolBox
 
 if TYPE_CHECKING:
@@ -86,38 +85,18 @@ def build_seed_message(state: Stack, ctx: Workspace, model: str, job: str) -> ty
     return types.Content(role="user", parts=parts)
 
 
-def save_opening(box: ToolBox, seed: types.Content) -> list[str]:
-    """Save the opening's pictures in the job folder, as the bytes sent;
-    return the saved pictures' paths (written in the background)."""
-    from langslice.job.pictures import PICTURE_FILE, captured
-
+def save_opening(box: ToolBox, seed: types.Content) -> None:
+    """Save the opening's pictures in the job folder, as the bytes sent
+    (written in the background)."""
     pictures = [
         part.inline_data.data
         for part in seed.parts or []
         if part.inline_data is not None and part.inline_data.data
     ]
     try:
-        with captured() as saved:
-            box.job.views.save(tool="opening", pictures=[(data, None) for data in pictures])
-        return [str(item.folder / PICTURE_FILE) for item in saved]
+        box.job.views.save(tool="opening", pictures=[(data, None) for data in pictures])
     except Exception:
         logger.warning("Could not queue the opening pictures", exc_info=True)
-        return []
-
-
-def with_seed_views(on_event: LiveCallback | None, views: list[str]) -> LiveCallback | None:
-    """*on_event*, with the saved opening pictures' paths added to the seed
-    event as ``views`` (hosts show them from the job folder, never bytes)."""
-    if on_event is None or not views:
-        return on_event
-    forward = on_event
-
-    def observe(event: dict[str, Any]) -> None:
-        if event.get("kind") == "seed":
-            event = {**event, "views": list(views)}
-        forward(event)
-
-    return observe
 
 
 def agent_tools(box: ToolBox) -> list[Any]:
@@ -127,12 +106,7 @@ def agent_tools(box: ToolBox) -> list[Any]:
     return packaged_tools([*box.tools, python_tool(box.job.layout)])
 
 
-async def run_session(
-    box: ToolBox,
-    model: str,
-    *,
-    on_event: LiveCallback | None = None,
-) -> tuple[int, int]:
+async def run_session(box: ToolBox, model: str) -> tuple[int, int]:
     """Drive the one stack session of *box*'s job with *model*; return
     ``(tool_calls, turns)``."""
     job = box.job
@@ -155,7 +129,7 @@ async def run_session(
     )
     sink: list[str] = []
     seed = build_seed_message(state, ctx, model, statement)
-    on_event = with_seed_views(on_event, save_opening(box, seed))
+    save_opening(box, seed)
     spend = UsageMeter(agent.model)
 
     def write_spend(monitor: UsageMeter) -> None:
@@ -177,10 +151,9 @@ async def run_session(
             debrief=DEBRIEF_PROMPT if spec.debrief else None,
             debrief_sink=sink,
             progress=ctx.progress,
-            on_event=on_event,
+            log_event=layout.log_event,
             spend=spend,
             on_spend=write_spend,
-            trace_mirror=box.job.layout.trace_dir,
         )
     finally:
         write_spend(spend)
@@ -195,7 +168,6 @@ async def run(
     *,
     emit: Callable[[str], None] | None = None,
     atlas_loader: Callable[[str], Any] | None = None,
-    on_event: LiveCallback | None = None,
     prepare: Callable[[Path], object] | None = None,
 ) -> Stack:
     """Run one linear job and return the final stack state. *prepare* gets
@@ -207,9 +179,9 @@ async def run(
     if prepare is not None:
         prepare(job.layout.folder)
     state = job.state
-    box = build_tools(job, max_view_edge=view_edge_limit(model), on_event=on_event)
+    box = build_tools(job, max_view_edge=view_edge_limit(model))
     try:
-        tool_calls, turns = await run_session(box, model, on_event=on_event)
+        tool_calls, turns = await run_session(box, model)
     finally:
         opened.close()
     progress = opened.ctx.progress

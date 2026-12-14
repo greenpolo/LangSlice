@@ -33,16 +33,16 @@ The files most readers use are the exports (`exports/quicknii.json`,
   review.json           the review comments drawn in the LangSlice window
   exports/              linear_results.json, spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request)
   layers/               the layers a script left through job.context (layers.json and the files)
-  logs/                 the agent CLI's calls (calls.jsonl, one line per call, and
-                        calls/<n>_<verb>.json, each call's whole envelope as printed),
+  logs/                 events.jsonl (the job's one record: opens, every tool call on every
+                        door, every agent CLI command, the built-in agent's session and model
+                        turns, a script_write line per write a script's job.context landed),
+                        calls/<n>_<verb>.json (each agent CLI command's whole envelope as printed),
                         launches/<n>_<role>.md (the exact launch prompts of `langslice job FOLDER launch`),
-                        runs/<id>.json and <id>.log (background runs), events.jsonl (job events: opens,
-                        every tool call on every door, a script_write line per write
-                        a script's job.context landed);
+                        runs/<id>.json and <id>.log (background runs);
                         engine.log (what the registration engines printed while they fit);
                         env.lock, held while env/ is made
   cache/renders/        the sections' renders up to 2048 px, named by what they show and their image file's size and time, read by later processes instead of decoding the image again (safe to delete)
-  trace/                agent transcripts: the built-in agent's trace (also when it is sent elsewhere), a coding agent's session copied in by its harness plugin, and its launch check (<harness>_<session>.launch.json)
+  trace/                a coding agent's session copied in by its harness plugin, and its launch check (<harness>_<session>.launch.json)
   env/                  the job's own Python environment (`langslice job FOLDER env`), removed when the harness session that submitted the job ends
   scripts/, scratch/    a coding agent's own files; scripts/requirements.txt lists the packages env/ holds
   AGENTS.md, CLAUDE.md  the reference card for coding agents
@@ -411,6 +411,12 @@ follow the job through it.
 | `script_write` | a script's `job.context` write landed | `property`, `sections`, `notes`, `argv0`, `call` |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
 | `tool_end` | that call ends | the same, plus `step`, `views`, `failed`, `status` |
+| `call` | an agent CLI command, or a script the built-in agent runs, was called | `door`, `tool` (the verb), `args` (as given), `outcome` (`ok`, `exit`, `error`, `message`, `warnings`, `artifacts`, `seconds`, `run`), `reply` (the command's envelope in `logs/calls/`) |
+| `session` | the built-in agent's session starts | `door`, `agent`, `model` |
+| `model` | one of its model turns | `door`, `turn`, `text`, `thought`, `function_calls`, `usage` |
+| `spend` | its spend estimate passed another step | `door`, `turn`, `text`, `usd`, `threshold` |
+| `error` | the model answered with an error; the session stops | `door`, `message` |
+| `summary` | its session ends | `door`, `tool_calls`, `turns`, `submitted`, `tokens`, `spend` |
 | `work_start` | an engine call or a stack search starts, from a script or a tool (`langslice.library.activity`) | `call`, `engine`, `work` (`fit`, `search`, `refine`), `sections` (this brain's), `total` (candidates), `argv0`; a search also `positions`, `from_mm`, `to_mm`, `angles` |
 | `work_step` | an engine call finishes one candidate | `call`, `engine`, `section`, `outcome`, `done`, `total` |
 | `work_end` | that call ends | `call`, `engine`, `done`, `total`, `failed` |

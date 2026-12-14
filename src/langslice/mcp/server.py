@@ -44,14 +44,12 @@ from langslice.job.folder.layout import JOB_DIRNAME
 from langslice.job.job import Job
 from langslice.job.settings.spec import JobSpec
 from langslice.mcp.pages import (
-    describe_blocks,
     opening_pages,
     result_blocks,
     save_page,
 )
 from langslice.mcp.stdio import protocol_input
 from langslice.toolbox.build import build_tools
-from langslice.toolbox.call_log import TRACE_DIR_ENV, HostTrace
 from langslice.toolbox.catalog import VERBS, enabled
 from langslice.toolbox.jobs import NoJob, Opened, create, find, read_spec
 from langslice.toolbox.served import SERVED
@@ -145,13 +143,11 @@ class Session:
     serves over it (:data:`SERVED`), whose gates and delivery bookkeeping it
     shares with the ADK agent's; ``tools`` names every tool the job has, the
     ones a script calls as methods included.
-    The rest is the door's own: the user's notes, the opening pages and the
-    trace.
+    The rest is the door's own: the user's notes and the opening pages.
     """
 
     opened: Opened
     box: ToolBox
-    trace: HostTrace | None
     tools: list[str] = field(default_factory=list)
     notes: str = ""
     pages: list[list[ContentBlock]] = field(default_factory=list)
@@ -191,8 +187,6 @@ def brain_name(session: Session) -> str:
 def open_job(opened: Opened) -> Session:
     """The session of a job opened for this door (:mod:`langslice.toolbox.jobs`):
     the tools of :data:`SERVED` over it, its pictures at Claude's size."""
-    trace_dir = os.environ.get(TRACE_DIR_ENV)
-    trace = HostTrace(trace_dir, opened.ctx.image_folder) if trace_dir else None
     box = build_tools(
         opened.job,
         max_view_edge=CLAUDE_MAX_VIEW_EDGE,
@@ -200,7 +194,7 @@ def open_job(opened: Opened) -> Session:
         only=SERVED,
     )
     box.answers_crashes = True
-    return Session(opened, box, trace, tools=enabled())
+    return Session(opened, box, tools=enabled())
 
 
 def mcp_statement(session: Session, *, scripting: str = "") -> str:
@@ -435,12 +429,7 @@ def brain_tool(name: str, model: Callable[..., object], brains: Brains) -> Calla
             return result
 
         result = await to_thread.run_sync(invoke)
-        blocks = result_blocks(result, job=session.job, tool=name)
-        if session.trace is not None:
-            session.trace.write(
-                "tool_result", name=name, args=kwargs, content=describe_blocks(blocks)
-            )
-        return blocks
+        return result_blocks(result, job=session.job, tool=name)
 
     run.__name__ = name
     run.__doc__ = (model.__doc__ or "") + "\n\nbrain: " + BRAIN
@@ -453,7 +442,6 @@ def strict_arguments(
     server: LangSliceServer,
     name: str,
     tool: Callable[..., Any],
-    trace: Callable[[], HostTrace | None] = lambda: None,
     door_arguments: tuple[str, ...] = (),
 ) -> None:
     """Refuse unknown or misplaced arguments on the registered tool *name*.
@@ -466,8 +454,7 @@ def strict_arguments(
     FastMCP's JSON pre-parse of string-encoded objects, then
     :func:`~langslice.tools.arguments.normalize_arguments`, so what the ADK
     agent may send (a number where a filename belongs, a null picture option)
-    passes FastMCP's schema check here too. A refusal is traced like any tool
-    result (*trace*: the session's trace, when it keeps one). *door_arguments*
+    passes FastMCP's schema check here too. *door_arguments*
     are the door's own (``brain``): kept out of the tool's check and passed on.
     """
     from langslice.tools.arguments import argument_refusal, normalize_arguments
@@ -491,13 +478,7 @@ def strict_arguments(
             arguments = {key: value for key, value in parsed.items() if key not in own}
             refusal = argument_refusal(tool, arguments)
             if refusal is not None:
-                blocks = result_blocks(refusal.payload())
-                held = trace()
-                if held is not None:
-                    held.write(
-                        "tool_result", name=name, args=arguments, content=describe_blocks(blocks)
-                    )
-                return blocks
+                return result_blocks(refusal.payload())
             return await super().call_fn_with_arg_validation(
                 fn,
                 fn_is_async,
@@ -563,7 +544,6 @@ def build_server(
                 server,
                 tool.__name__,
                 tool,
-                lambda: brains.pick("").trace if len(brains.held) == 1 else None,
                 door_arguments=("brain",),
             )
             listed.add(tool.__name__)
@@ -593,8 +573,6 @@ def build_server(
         blocks = session.pages[page - 1]
         session.box.opening_read(page)
         save_page(session, page, blocks)
-        if session.trace is not None:
-            session.trace.write("show_stack", page=page, content=describe_blocks(blocks))
         return blocks
 
     async def start_job(
@@ -615,10 +593,7 @@ def build_server(
             if grew and ctx is not None:
                 await tell_tools_changed(ctx)
         name = next(key for key, held in brains.held.items() if held is session)
-        blocks = await to_thread.run_sync(opened_reply, session, name, len(brains.held) - 1)
-        if session.trace is not None:
-            session.trace.write("briefing", content=describe_blocks(blocks))
-        return blocks
+        return await to_thread.run_sync(opened_reply, session, name, len(brains.held) - 1)
 
     server.add_tool(start_job, description=START_JOB, structured_output=False)
     server.drop_schema_titles()
