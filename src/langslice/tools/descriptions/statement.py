@@ -170,36 +170,36 @@ BEFORE_FITTING = (
     "already close and cannot repair a wrong plane."
 )
 READ_BY_EYE = (
-    "- Placing sections by eye can feel less rigorous than a search's score; "
-    "here it is the more accurate of the two. You know which structure "
-    "belongs at which depth. A score compares whole pictures, so tissue a "
-    "section lost, a stain unlike the atlas image, or a section turned or "
-    "cut at an angle pulls it: in past runs its best depths sat half a "
-    "millimetre or more from the anatomy on several brains, and its scores "
-    "across several degrees of cutting angle differed by about one percent. "
+    "- Read the depths by eye: you know which structure belongs at which "
+    "depth, and a search's score does not. A score compares whole pictures, "
+    "so tissue a section lost, a stain unlike the atlas image, or a section "
+    "turned or cut at an angle pulls it: in past runs its best depths sat "
+    "half a millimetre or more from the anatomy on several brains. "
     "Structures that appear, disappear or change shape within a few sections "
     "(a commissure crossing the midline, a ventricle opening, the first "
-    "section of a nucleus) pin a section's depth: drawn against the atlas at "
-    "a handful of candidate depths, one such key section reads in seconds. "
-    "The most accurate stacks so far came from a handful of key sections, a "
-    "line or gentle curve through them by section number, and small searches "
-    "around it."
+    "section of a nucleus) pin a key section's depth in seconds, drawn "
+    "against the atlas at a handful of candidate depths. Set key sections "
+    "along the whole stack, the middle as well as the ends, and place the "
+    "rest between them by section number. In one run a line through five "
+    "key sections left the middle of a stack 0.6 mm off and the summary "
+    "called that middle good: more key sections, and each section's overlay "
+    "held against the line, would have shown it."
 )
 EVEN_SERIES = (
     "- An evenly cut series falls near one line of depth against section "
     "number: a step about twice its neighbours' has marked a missing section, "
-    "the ends and the hardest-to-read sections are where lines went wrong, "
-    "and a key section in the middle checks the line."
+    "and the ends and the hardest-to-read sections are where lines went "
+    "wrong. A section whose anatomy disagrees with the line is a key section "
+    "of its own."
 )
 ANGLES_BY_EYE = (
     "- The cutting angles show in the anatomy too. A tilted section meets "
     "different depths in different parts, so the depth one part of a section "
     "matches against the depth a far part matches gives the tilt: top "
     "against bottom or front against back for pitch, left against right for "
-    "yaw. A search compares angles quickly once the depths are close; decide "
-    "between its candidates by their pictures, since its scores have barely "
-    "differed between them. With one hemisphere in view, yaw trades against "
-    "depth and is poorly set."
+    "yaw. Decide between angles by their pictures: a search's scores have "
+    "barely differed across several degrees. With one hemisphere in view, "
+    "yaw trades against depth and is poorly set."
 )
 TURNED = (
     "- A turned or mirrored section looks more like its neighbours than like "
@@ -214,10 +214,20 @@ PLANE_FIRST = (
     "transform fitted to the old plane."
 )
 DAMAGE = (
-    "- Some fitting methods cannot handle missing or damaged tissue: mark the "
-    "atlas regions a section has lost with `mark_damage`, and every fit leaves "
-    "them out. A large loss left unmarked pulls an affine fit, which shrinks "
-    "the atlas onto what is left; a piece that moved or a tear is not a loss."
+    "- A section that lost tissue (a hemisphere gone, cortex torn away, the "
+    "olfactory bulbs cut off) still has the whole atlas drawn on it, and "
+    "every fit compares the two: the missing part pulls an affine to shrink "
+    "the atlas onto what is left, and pulls the surviving tissue into the "
+    "gap. Marking the lost regions with `mark_damage` takes them out of every "
+    "fit of that section, so the tissue that survives drives it. In past "
+    "tests a large loss marked before the first fit kept the affine honest, "
+    "while marking it afterwards did not undo an affine already pulled; a "
+    "coarse mark (a whole region on one side) did as well as the lost "
+    "subregions; small losses (a frayed edge, a nick) moved no fit; and "
+    "marking a region that is mostly there made the fit worse, since its "
+    "tissue left the comparison. A piece that moved but is intact, a tear or "
+    "a hole is not a loss: marking it throws away tissue that can still be "
+    "placed."
 )
 LANDMARKS = (
     "- A whole-section fit can leave a local error: one structure beside its "
@@ -229,6 +239,13 @@ LANDMARKS = (
     "runs whole-section warps, B-splines included, left drooping flaps of "
     "tissue where they were; ten to twenty pairs with anchors moved them "
     "without folds."
+)
+CHECK_EVERY_OVERLAY = (
+    "- Before you submit a brain, look at every section's overlay at a size "
+    "where its internal borders show, and say in your summary which sections "
+    "still sit off their regions, and where. The person reads the summary "
+    "to decide which sections to trust: a stack called good where it is off "
+    "sends them to the wrong sections."
 )
 NARRATE = (
     "- Before each step, write one short plain sentence on what you are about "
@@ -567,7 +584,7 @@ def _method(spec: JobSpec, names: Collection[str]) -> list[str]:
         method.append(DAMAGE)
     if {"set_landmarks", "landmark_triangulation"} <= set(names):
         method.append(LANDMARKS)
-    method.append(NARRATE)
+    method += [CHECK_EVERY_OVERLAY, NARRATE]
     return method
 
 
