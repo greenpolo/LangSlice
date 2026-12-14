@@ -4,20 +4,16 @@ LangSlice sets no limit on tokens, time or tool calls, so nothing here stops a
 run or reaches the agent: a warning goes to the progress log, the live event
 stream (kind ``spend``), and the trace, for the person or agent running
 LangSlice. :class:`UsageMeter` is the one meter of a run: it receives every
-model call's usage and keeps the tokens, the cost and the usage window.
+model call's usage and keeps the tokens and the cost.
 
-- **Usage window** (the ChatGPT OAuth lane, whose responses carry the account's
-  usage-window reading): one warning each time this run's share passes another
-  10 percentage points. The share is the window's rise since the run's first
-  reading, in whole percent.
-- **Dollars** (the API-key lanes, ``anthropic-api``, ``openai-api``,
-  ``gemini-api``): a running estimate from the per-token list prices of the
-  provider table (:mod:`langslice.providers.table`), one warning each time it
-  passes $5, $10, $20, $40 and so on, doubling. A model with no price in the
-  table is said so once.
+- **Dollars** (``anthropic-api``, ``openai-api``, ``gemini-api``): a running
+  estimate from the per-token list prices of the provider table
+  (:mod:`langslice.providers.table`), one warning each time it passes
+  $5, $10, $20, $40 and so on, doubling. A model with no price in the table is
+  said so once.
 
-:meth:`UsageMeter.summary` is the run's final account (tokens by kind, the
-window share, the dollar estimate), written to ``exports/spend.json`` by the
+:meth:`UsageMeter.summary` is the run's final account (tokens by kind and the
+dollar estimate), written to ``exports/spend.json`` by the
 engine. The provider modules only supply raw usage and headers.
 """
 
@@ -29,7 +25,6 @@ from typing import Any
 
 from langslice.providers.table import Provider, find
 
-QUOTA_STEP = 10
 FIRST_DOLLAR_WARNING = 5.0
 CACHED_TOKEN_WEIGHT = 0.13
 _OPENAI_LITELLM_PREFIX = "openai/"
@@ -38,19 +33,15 @@ _OPENAI_LITELLM_PREFIX = "openai/"
 @dataclass(frozen=True)
 class SpendWarning:
     """One warning for the operator: its text and the numbers it states
-    (``used_percent`` for the usage window or ``usd`` for the dollar
-    estimate, and the ``threshold`` passed)."""
+    (``usd`` for the dollar estimate and the ``threshold`` passed)."""
 
     text: str
-    used_percent: int | None = None
     usd: float | None = None
     threshold: float | None = None
 
     def record(self) -> dict[str, Any]:
         """The warning as the trace and the live stream carry it."""
         out: dict[str, Any] = {"text": self.text}
-        if self.used_percent is not None:
-            out["used_percent"] = self.used_percent
         if self.usd is not None:
             out["usd"] = self.usd
         if self.threshold is not None:
@@ -71,8 +62,8 @@ def billing_of(model: Any) -> tuple[Provider | None, str]:
     """``(provider, model id)`` for the model an agent runs on.
 
     The provider bills it: a bare model string is native Gemini, a model
-    object names its provider in a ``provider`` class attribute (the OpenAI
-    OAuth and Anthropic clients, and the OpenAI API client built by
+    object names its provider in a ``provider`` class attribute (the Anthropic
+    client and the OpenAI API client built by
     :func:`langslice.agent.models.resolve_adk_model`). None is a model
     served another way (Gemma, OpenRouter, a local server, a custom endpoint).
     Read from the object ADK holds, never from its repr: a provider
@@ -112,10 +103,6 @@ class UsageMeter:
         self.usd = 0.0
         self.priced = False
         self._unpriced_said = False
-        self.quota_start: int | None = None
-        self.quota_used: int | None = None
-        self.quota_reading: dict[str, Any] | None = None
-        self._quota_said = 0
         self._next_usd = FIRST_DOLLAR_WARNING
 
     @property
@@ -130,7 +117,7 @@ class UsageMeter:
         all-token API-equivalent cost (that is ``usd``)."""
         return int(self.uncached + CACHED_TOKEN_WEIGHT * self.cached)
 
-    def add(self, usage: Any, quota: dict[str, Any] | None = None) -> Counted:
+    def add(self, usage: Any) -> Counted:
         """Count one model call: its one-line report and the warnings it
         triggers."""
         prompt = _int(getattr(usage, "prompt_token_count", None))
@@ -145,8 +132,6 @@ class UsageMeter:
         self.latest_input = prompt
         self.peak_input = max(self.peak_input, prompt)
         warnings: list[SpendWarning] = []
-        if quota:
-            warnings += self._quota(quota)
         if self.provider is not None and self.provider.prices:
             warnings += self._dollars(prompt, cached, candidates, thoughts)
         elif self.provider is None and not self._unpriced_said:
@@ -161,33 +146,7 @@ class UsageMeter:
             f"call {self.calls}: request_input={prompt} (cached {cached}) out={candidates}; "
             f"cumulative_input={self.input} peak_input={self.peak_input} paid~{self.paid}"
         )
-        if quota and self.quota_used is not None:
-            line += f"; quota {quota}; window used by this run {self.quota_used}%"
-        elif quota:
-            line += f"; quota {quota}"
         return Counted(line, warnings)
-
-    def _quota(self, quota: dict[str, Any]) -> list[SpendWarning]:
-        try:
-            percent = int(str(quota.get("primary_used_percent")))
-        except ValueError:
-            return []
-        self.quota_reading = dict(quota)
-        if self.quota_start is None:
-            self.quota_start = percent
-        self.quota_used = used = percent - self.quota_start
-        out = []
-        while (self._quota_said + 1) * QUOTA_STEP <= used:
-            self._quota_said += 1
-            step = self._quota_said * QUOTA_STEP
-            out.append(
-                SpendWarning(
-                    f"[spend] this run has used {used}% of the usage window (passed {step}%)",
-                    used_percent=used,
-                    threshold=step,
-                )
-            )
-        return out
 
     def _dollars(
         self, prompt: int, cached: int, candidates: int, thoughts: int
@@ -244,8 +203,8 @@ class UsageMeter:
         )
 
     def summary(self) -> dict[str, Any]:
-        """The run's final account: tokens by kind, the window share when the
-        provider reported one, the dollar estimate when the model is priced."""
+        """The run's final account: tokens by kind, the dollar estimate when
+        the model is priced."""
         return {
             "lane": self.provider.name if self.provider else None,
             "model": self.model,
@@ -255,21 +214,16 @@ class UsageMeter:
                 "output": self.output,
                 "reasoning": self.reasoning,
             },
-            "quota_used_percent": self.quota_used,
-            "quota_reading": self.quota_reading,
             "usd_estimate": round(self.usd, 4) if self.priced else None,
             "note": (
                 "usd_estimate is list prices times the reported tokens (output = "
-                "candidates, plus thinking tokens where the lane reports them apart); "
-                "quota_used_percent is the usage window's rise since this run's first reading"
+                "candidates, plus thinking tokens where the lane reports them apart)"
             ),
         }
 
     def line(self) -> str:
         """The run-total line for the operator's log."""
         parts = []
-        if self.quota_used is not None:
-            parts.append(f"{self.quota_used}% of the usage window")
         if self.priced:
             parts.append(f"~${self.usd:.2f} at list prices")
         if not parts:

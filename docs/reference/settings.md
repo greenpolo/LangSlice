@@ -280,7 +280,7 @@ chooses the model.
 
 | Key | Default | Flag | What it does |
 |---|---|---|---|
-| `model` | `openai-oauth/gpt-6.1-sol`, or the model chosen in the LangSlice window's Settings | `--model` | The model that drives the run. Without `--model`, the model saved in `~/.langslice/settings.json` ([format](file_formats.md#settings-langslicesettingsjson)) is used when one is saved (`~` is the home folder: `C:\Users\<name>` on Windows). |
+| `model` | `gpt-6.1-sol`, or the model chosen in the LangSlice window's Settings | `--model` | The model that drives the run. Without `--model`, the model saved in `~/.langslice/settings.json` ([format](file_formats.md#settings-langslicesettingsjson)) is used when one is saved (`~` is the home folder: `C:\Users\<name>` on Windows). |
 | `reasoning` | the provider's, or the effort saved with that model | `--reasoning low|medium|high|xhigh|max` | Reasoning effort, for models that expose one. |
 | `debrief` | on, on every door | `--no-debrief` | After `submit`, one more model call asks what tools the agent missed. |
 

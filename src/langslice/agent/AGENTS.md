@@ -49,7 +49,7 @@ method; it is guidance, not enforcement.
 
 ## Pictures and context
 
-The OAuth lane resends the whole history on every call. A cached input token
+The built-in agent resends the whole history on every call. A cached input token
 costs about 0.13 of an uncached one, so an unchanged prefix is nearly free and
 new images are most of a run's cost. Therefore:
 

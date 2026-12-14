@@ -176,11 +176,10 @@ async def run_agent_session(
     tool_calls = 0
     turns = 0
 
-    def count(usage: Any, event: Any, turn: int) -> None:
+    def count(usage: Any, turn: int) -> None:
         """Add one call's usage to the meter; the warnings go to the
         operator."""
-        quota = (getattr(event, "custom_metadata", None) or {}).get("quota")
-        counted = spend.add(usage, quota)
+        counted = spend.add(usage)
         (progress or logger.info)(f"[tokens] {counted.line}")
         if on_spend is not None:
             try:
@@ -222,7 +221,7 @@ async def run_agent_session(
                     continue
                 usage = getattr(event, "usage_metadata", None)
                 if usage is not None:
-                    count(usage, event, turns)
+                    count(usage, turns)
                 calls = event.get_function_calls() or []
                 if calls:
                     saw_tool_call = True
@@ -265,7 +264,7 @@ async def run_agent_session(
                         continue
                     usage = getattr(event, "usage_metadata", None)
                     if usage is not None:
-                        count(usage, event, turns + 1)
+                        count(usage, turns + 1)
                     for part in getattr(getattr(event, "content", None), "parts", None) or []:
                         text = getattr(part, "text", None)
                         if isinstance(text, str) and text and not getattr(part, "thought", False):

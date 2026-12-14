@@ -486,20 +486,20 @@ file is rewritten with the newest line of each of the newest 500 job folders.
 ## Settings (`~/.langslice/settings.json`)
 
 Outside the job folder: what the LangSlice window's Settings tab saves
-([the LangSlice window](../developers/gui.md)). No key or sign-in is in it.
+([the LangSlice window](../developers/gui.md)). No key is in it.
 
 ```json
 {
  "version": 1,
- "connection": "openai-oauth",
+ "connection": "openai-api",
  "agent": {
-  "openai-oauth": {"model": "openai-oauth/gpt-6.1-sol", "reasoning": null},
+  "openai-api": {"model": "gpt-6.1-sol", "reasoning": null},
   "anthropic-api": {"model": "anthropic-api/claude-opus-5-5", "reasoning": "high"}
  }
 }
 ```
 
-`connection` is one of `openai-oauth`, `openai-api`, `anthropic-api`,
+`connection` is one of `openai-api`, `anthropic-api`,
 `gemini-api`, or null. `agent` keeps a model per connection, spelled as
 `langslice linear run --model` takes it, and a `reasoning` effort (`low`,
 `medium`, `high`, `xhigh`, `max`, or null for the provider's own).
@@ -665,9 +665,7 @@ call, so it holds the account so far while the run goes, and once more when
 the session ends (also when it fails), for the person or agent monitoring the
 run: `lane` and `model`; `tokens`
 (`input_uncached`, `input_cached`, `output`, `reasoning`, the model's reported
-counts summed over the run); `quota_used_percent` (the usage window's rise since
-the run's first reading, null when the provider reports no window) and
-`quota_reading` (the last reading); `usd_estimate` (list prices times tokens,
+counts summed over the run); `usd_estimate` (list prices times tokens,
 null for a model without a known price); `note`.
 
 ## Importing a registration

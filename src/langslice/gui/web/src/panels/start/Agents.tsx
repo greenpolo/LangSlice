@@ -1,12 +1,15 @@
-import { AnimatePresence, motion } from 'motion/react';
-import { useRef, useState, type DragEvent } from 'react';
-import { edit, isMarked, naturalCompare, useProjects, type EditOp, type ProjectView } from '../../data/projects';
+import { motion } from 'motion/react';
+import { useState } from 'react';
+import { edit, isMarked, naturalCompare, thumbUrl, useProjects, type EditOp, type ProjectView } from '../../data/projects';
 import { Select } from '../../ui/controls';
-import { DUR, EASE_OUT, LAYOUT_SPRING } from '../../ui/motion';
+import { LAYOUT_SPRING } from '../../ui/motion';
+import { useDrag } from '../../ui/drag';
+import { Icon } from '../../ui/Icon';
+import { go } from '../../data/nav';
+import { Dialog } from '../browse/Browser';
 
 const MODELS = ['opus', 'sonnet', 'fable', 'haiku'];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
-const DRAG_TYPE = 'application/x-langslice-brain';
 
 export const agentLabel = (name: string) => {
   const m = /^agent-(\d+)$/.exec(name);
@@ -20,105 +23,126 @@ function nextAgent(taken: string[]) {
 export function Agents({ view }: { view: ProjectView }) {
   const project = view.project!;
   const marked = useProjects(s => s.marked);
-  const [said, setSaid] = useState('');
-  const [over, setOver] = useState<string | null>(null);
-  const dragging = useRef<string | null>(null);
+  const busy = useProjects(s => s.saving > 0);
+  const [picked, setPicked] = useState<string[]>([]);
+  const { over, grab, events, badge } = useDrag('brain',
+    at => at.closest<HTMLElement>('[data-agent]')?.dataset.agent ?? null,
+    (items, name) => drop(name, items));
+  const [removing, setRemoving] = useState('');
   const real = Object.keys(project.agents).sort(naturalCompare);
   const agents = real.length ? real : ['agent-1'];
-  const agentOf = (name: string) => project.agents[name] ?? { brains: [], model: '', effort: '' };
   const brains = Object.keys(project.brains);
-  const unassigned = view.unassigned ?? brains.filter(b => !real.some(a => project.agents[a].brains.includes(b)));
+  const unassigned = view.unassigned ?? [];
   const size = (brain: string) => project.brains[brain]?.images.length ?? 0;
+  const held = picked.filter(name => brains.includes(name));
 
-  async function run(...ops: EditOp[]) { setSaid(await edit(...ops)); }
+  function addAgent() {
+    const names = real.length ? [nextAgent(real)] : ['agent-1', 'agent-2'];
+    edit(...names.map((agent): EditOp => ({ op: 'agent', agent, settings: {} })));
+  }
+  function cancel() {
+    setPicked([]);
+  }
+  function drop(target: string, selection = held) {
+    const ops: EditOp[] = [];
+    for (const brain of selection) {
+      if (!target && !unassigned.includes(brain)) ops.push({ op: 'unassign', brain });
+      if (target && !project.agents[target]?.brains.includes(brain)) ops.push({ op: 'assign', brain, agent: target });
+    }
+    if (ops.length) edit(...ops);
+    cancel();
+  }
+  function chip(brain: string) {
+    const images = project.brains[brain]?.images;
+    const cover = images?.[Math.floor(images.length / 2)];
+    return <motion.div key={brain} layoutId={`chip-${brain}`} transition={LAYOUT_SPRING}>
+      <button type="button" className="brain-chip" aria-pressed={held.includes(brain)}
+      onClick={() => setPicked(list => list.includes(brain) ? list.filter(n => n !== brain) : [...list, brain])}
+      onPointerDown={e => grab(e, held.includes(brain) ? held : [brain])}>
+      <Icon name="grip" />
+      {cover && <img alt="" draggable={false} src={thumbUrl(view.index, cover, 96)} />}
+      <span>{brain}<small>{size(brain)} section{size(brain) === 1 ? '' : 's'}</small></span>
+      {held.includes(brain) && <Icon name="check" />}
+    </button>
+    </motion.div>;
+  }
+  function target(name: string, members: string[]) {
+    const n = held.filter(b => !members.includes(b)).length;
+    if (n) return (
+      <button className="drop-target ready" type="button" onClick={() => drop(name)}>
+        <Icon name="down" />{name ? `Assign ${n} to ${agentLabel(name)}` : `Leave ${n} out of this run`}
+      </button>
+    );
+    if (!members.length) return <span className="drop-target">{name ? 'Drop brains here' : 'All brains assigned'}</span>;
+    return null;
+  }
 
-  const more = () => (real.length
-    ? run({ op: 'agent', agent: nextAgent(real), settings: {} })
-    : run({ op: 'agent', agent: 'agent-1', settings: {} }, { op: 'agent', agent: 'agent-2', settings: {} }));
-  const fewer = () => { const last = agents[agents.length - 1]; if (last && agents.length > 1) run({ op: 'remove_agent', agent: last }); };
-
-  const lane = (target: string | null) => ({
-    onDragOver: (e: DragEvent) => { if (dragging.current) { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; setOver(target ?? '\u0000out'); } },
-    onDragLeave: (e: DragEvent) => { if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) setOver(null); },
-    onDrop: (e: DragEvent) => {
-      e.preventDefault();
-      const brain = dragging.current;
-      dragging.current = null;
-      setOver(null);
-      if (!brain) return;
-      if (target === null) run({ op: 'unassign', brain });
-      else if (!agentOf(target).brains.includes(brain)) run({ op: 'assign', brain, agent: target });
-    },
-  });
-  const chip = (brain: string) => (
-    <motion.span key={brain} layout layoutId={`chip-${brain}`} transition={LAYOUT_SPRING} className="chip-slot">
-      <span className={'brain-chip' + (isMarked(marked, 'agent', brain) ? ' fresh' : '')} draggable
-        onDragStart={e => { dragging.current = brain; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData(DRAG_TYPE, brain); e.dataTransfer.setData('text/plain', brain); }}
-        onDragEnd={() => { dragging.current = null; setOver(null); }}>
-        <span className="chip-name">{brain}</span>
-        <span className="chip-count">{size(brain)}</span>
-      </span>
-    </motion.span>
-  );
+  if (!brains.length) return <div className="not-ready">
+    <p>Add images before assigning brains to agents.</p>
+    <button type="button" className="button primary" onClick={() => go({ step: 'images' })}>Brains & images<Icon name="arrow" /></button>
+  </div>;
 
   return (
-    <div className="agents">
+    <div className="agents" {...events} onKeyDown={e => { if (e.key === 'Escape') cancel(); }}>
+      {badge}
       <div className="agents-bar">
-        <span className="label">Agents in this run</span>
-        <div className="stepper" role="group" aria-label="Number of agents">
-          <button type="button" onClick={fewer} disabled={agents.length <= 1} aria-label="One agent fewer">−</button>
-          <span className="stepper-n" aria-live="polite">{agents.length}</span>
-          <button type="button" onClick={more} aria-label="One agent more">+</button>
-        </div>
-        <p className="help agents-hint">Drag brains onto the agent that should register them. Each agent works in its own session, side by side.</p>
+        {picked.length ? <span role="status">{held.length} selected · <button className="link" onClick={cancel}>Clear selection</button></span>
+          : <p className="lead">Drag a brain to an agent, or select several and choose Assign.</p>}
+        <button className="button" type="button" disabled={busy} onClick={addAgent}><Icon name="plus" />Add agent</button>
       </div>
-      <div className="agent-lanes">
-        <AnimatePresence initial={false}>
+      <div className="agent-board">
+        <section className={'agent-lane unassigned' + (over === '' ? ' over' : '')} data-agent="">
+          <header className="lane-head"><h2>Unassigned</h2><span>{unassigned.length}</span></header>
+          <p className="help">Unassigned brains won’t be registered.</p>
+          {target('', unassigned)}
+          {unassigned.map(chip)}
+        </section>
+        <div className="agent-lanes">
           {agents.map(name => {
-            const agent = agentOf(name);
+            const agent = project.agents[name] ?? { brains: [], model: '', effort: '' };
             const total = agent.brains.reduce((sum, b) => sum + size(b), 0);
+            const label = agentLabel(name);
             return (
-              <motion.div key={name} className={'agent-lane' + (over === name ? ' over' : '') + (isMarked(marked, 'agent', name) ? ' marked' : '')} layout
-                initial={{ opacity: 0, scale: 0.98 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.98 }}
-                transition={{ duration: DUR.enter, ease: EASE_OUT }} {...lane(name)}>
-                <div className="lane-head">
-                  <span className="lane-name">{agentLabel(name)}</span>
-                  <span className="lane-total">{agent.brains.length ? `${agent.brains.length} brain${agent.brains.length === 1 ? '' : 's'} · ${total} sections` : 'No brains yet'}</span>
-                </div>
-                <div className="lane-chips">
-                  {agent.brains.map(chip)}
-                  {!agent.brains.length && <span className="lane-empty">Drop brains here</span>}
-                </div>
+              <section key={name} className={'agent-lane' + (over === name ? ' over' : '') + (isMarked(marked, 'agent', name) ? ' marked' : '')} data-agent={name}>
+                <header className="lane-head">
+                  <h2>{label}</h2>
+                  <span>{agent.brains.length} brain{agent.brains.length === 1 ? '' : 's'} · {total} section{total === 1 ? '' : 's'}</span>
+                  {agents.length > 1 && <button type="button" className="text-button" aria-label={`Remove ${label}`}
+                    disabled={busy} onClick={() => setRemoving(name)}><Icon name="close" /></button>}
+                </header>
+                {target(name, agent.brains)}
+                {agent.brains.map(chip)}
                 <div className="lane-settings">
-                  <ModelField value={agent.model} onSet={model => run({ op: 'agent', agent: name, settings: { model } })} />
-                  <Select value={agent.effort} aria-label={`${agentLabel(name)}'s effort`} onChange={e => run({ op: 'agent', agent: name, settings: { effort: e.target.value } })}>
-                    <option value="">Effort: as your session</option>
-                    {EFFORTS.map(x => <option key={x} value={x}>Effort: {x}</option>)}
-                  </Select>
+                  <label>Model
+                    <Select value={agent.model} aria-label={`${label} model`} onChange={e => edit({ op: 'agent', agent: name, settings: { model: e.target.value } })}>
+                      <option value="">Session default</option>
+                      {MODELS.map(m => <option key={m} value={m}>{m[0].toUpperCase() + m.slice(1)}</option>)}
+                      {agent.model && !MODELS.includes(agent.model) && <option value={agent.model}>{agent.model}</option>}
+                    </Select>
+                  </label>
+                  <label>Effort
+                    <Select value={agent.effort} aria-label={`${label} effort`} onChange={e => edit({ op: 'agent', agent: name, settings: { effort: e.target.value } })}>
+                      <option value="">Session default</option>
+                      {EFFORTS.map(x => <option key={x} value={x}>{x[0].toUpperCase() + x.slice(1)}</option>)}
+                      {agent.effort && !EFFORTS.includes(agent.effort) && <option value={agent.effort}>{agent.effort}</option>}
+                    </Select>
+                  </label>
                 </div>
-              </motion.div>
+              </section>
             );
           })}
-        </AnimatePresence>
-      </div>
-      <div className={'not-in-run' + (over === '\u0000out' ? ' over' : '')} {...lane(null)}>
-        <span className="lane-name">Not in this run</span>
-        <div className="lane-chips">
-          {unassigned.map(chip)}
-          {!unassigned.length && <span className="lane-empty">Every brain is on an agent. Drag one here to leave it out.</span>}
         </div>
       </div>
-      {said && <p className="said bad">{said}</p>}
+      {removing && <Dialog className="remove-agent" title="Remove agent" onClose={() => setRemoving('')}>
+        <header className="sheet-head">
+          <h2 className="sheet-title">Remove {agentLabel(removing)}?</h2>
+          <p className="lead">Its brains will return to Unassigned.</p>
+        </header>
+        <footer className="sheet-foot">
+          <button className="button quiet" onClick={() => setRemoving('')}>Cancel</button>
+          <button className="button primary" onClick={() => { edit({ op: 'remove_agent', agent: removing }); setRemoving(''); }}>Remove agent</button>
+        </footer>
+      </Dialog>}
     </div>
-  );
-}
-
-function ModelField({ value, onSet }: { value: string; onSet: (v: string) => void }) {
-  return (
-    <Select value={MODELS.includes(value) || !value ? value : value} aria-label="Model" onChange={e => onSet(e.target.value)}>
-      <option value="">Model: as your session</option>
-      {MODELS.map(m => <option key={m} value={m}>Model: {m[0].toUpperCase() + m.slice(1)}</option>)}
-      {value && !MODELS.includes(value) && <option value={value}>Model: {value}</option>}
-    </Select>
   );
 }

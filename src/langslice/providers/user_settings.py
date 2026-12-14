@@ -2,14 +2,14 @@
 registration runs (``~/.langslice/settings.json``).
 
 Only a person sets it, in the LangSlice window's Settings tab
-(``gui/forms/settings.py``); no agent tool reads or writes it. Keys and
-logins are not in it: they stay where :mod:`langslice.providers.credentials` keeps
+(``gui/forms/settings.py``); no agent tool reads or writes it. Keys are
+not in it: they stay where :mod:`langslice.providers.credentials` keeps
 them. ``LANGSLICE_SETTINGS`` (:data:`SETTINGS_ENV`) names another file, or
 ``off`` (also ``0``, ``false``, ``no``, ``none``, empty) for none; the test
 suite sets it off. The format (``version`` 1)::
 
     {"version": 1,
-     "connection": "openai-oauth" | "openai-api" | "anthropic-api" | "gemini-api" | null,
+     "connection": "openai-api" | "anthropic-api" | "gemini-api" | null,
      "agent": {"<connection>": {"model": "<--model string>", "reasoning": "<effort>" | null}}}
 
 ``agent`` keeps a choice per connection, so switching back finds it again.

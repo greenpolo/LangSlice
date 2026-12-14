@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from 'motion/react';
+import { motion } from 'motion/react';
 import { useEffect, useRef, useState } from 'react';
 import { go } from '../data/nav';
 import { chooseJob, useRun } from '../data/run';
@@ -8,76 +8,73 @@ import { DUR, EASE_OUT } from '../ui/motion';
 import { agentLabel } from '../panels/start/Agents';
 
 const STEPS: { key: keyof Progress; label: string; about: string }[] = [
-  { key: 'placed', label: 'Place', about: 'Sections given their place along the atlas' },
-  { key: 'aligned', label: 'Align', about: 'Sections turned, moved and scaled onto their atlas plane' },
-  { key: 'warped', label: 'Warp', about: 'Sections with the atlas bent onto them' },
-  { key: 'checked', label: 'Check', about: 'Sections the agent has looked at in a picture' },
+  { key: 'placed', label: 'Place', about: 'Sections placed along the cutting axis' },
+  { key: 'aligned', label: 'Align', about: 'Sections aligned to the atlas plane' },
+  { key: 'warped', label: 'Warp', about: 'Sections with nonlinear registration' },
+  { key: 'checked', label: 'Check', about: 'Sections the agent has viewed' },
 ];
 
-export function BrainStrip() {
+export function BrainStrip({ inspecting }: { inspecting: boolean }) {
   const view = useProjects(s => s.view);
   const run = useProjects(s => s.run);
   const job = useRun(s => s.job);
   const project = view?.project;
   const agents = project ? Object.keys(project.agents).sort(naturalCompare) : [];
   const [following, setFollowing] = useState<string | null>(null);
-  const lastFollowed = useRef<number | null>(null);
-  const followed = following ?? agents.find(a => run?.agents[a]?.doing) ?? agents.find(a => run?.agents[a]?.current) ?? null;
-  const current = followed ? run?.agents[followed]?.current ?? null : null;
-  const currentJob = current ? run?.brains[current]?.job ?? null : null;
+  const auto = agents.find(a => run?.agents[a]?.doing) ?? agents.find(a => run?.agents[a]?.current);
+  const followed = following && agents.includes(following) ? following : auto;
+  const current = followed ? run?.agents[followed]?.current : null;
+  const first = run && Object.values(run.brains).find(b => b.job != null)?.job;
+  const currentJob = current ? run?.brains[current]?.job : null;
+  const pinned = following === '' && run && Object.values(run.brains).some(b => b.job === job);
 
   useEffect(() => {
-    if (currentJob === null || currentJob === lastFollowed.current) return;
-    lastFollowed.current = currentJob;
-    if (currentJob !== job) chooseJob(currentJob);
-  }, [currentJob]);
+    const target = currentJob ?? first;
+    if (!inspecting && !pinned && target != null && target !== job) chooseJob(target);
+  }, [currentJob, first, pinned, job, inspecting]);
 
   if (!project) return null;
   const brains = Object.keys(project.brains);
   const agentOf = (brain: string) => agents.find(a => project.agents[a].brains.includes(brain)) ?? null;
-  const started = brains.some(b => run?.brains[b]?.job != null);
+  if (first == null) return null;
   return (
     <div className="brain-strip">
       <div className="strip-follow">
-        {agents.length > 1
-          ? (
-            <Select className="follow-pill" value={followed ?? ''} aria-label="The agent the viewer follows" onChange={e => { setFollowing(e.target.value || null); lastFollowed.current = null; }}>
-              {agents.map(a => <option key={a} value={a}>Following {agentLabel(a)}</option>)}
-            </Select>
-          )
-          : <span className="follow-word">{started ? `Following ${agentLabel(agents[0] ?? 'agent-1')}` : 'Not started'}</span>}
-        {followed && run?.agents[followed] && (
-          <AnimatePresence mode="wait" initial={false}>
-            <motion.span key={run.agents[followed].doing?.title ?? run.agents[followed].sentence} className={'follow-sentence' + (run.agents[followed].doing ? ' now' : '')}
-              initial={{ opacity: 0, y: 3 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -3 }} transition={{ duration: DUR.quick, ease: EASE_OUT }}>
-              {run.agents[followed].doing ? doingLine(run.agents[followed].doing!) : run.agents[followed].sentence}
-            </motion.span>
-          </AnimatePresence>
-        )}
+        <span className="follow-sentence">{brains.length === 1 ? '1 brain' : `${brains.length} brains`} · {agents.length === 1 ? '1 agent' : `${agents.length} agents`}</span>
+        <Select className="follow-pill" disabled={inspecting} value={inspecting || pinned ? '/pin' : following && agents.includes(following) ? following : ''}
+          aria-label="Brain to follow" onChange={e => setFollowing(e.target.value === '/pin' ? '' : e.target.value || null)}>
+          <option value="">Follow active agent</option>
+          {agents.map(a => <option key={a} value={a} disabled={!run?.agents[a]?.current}>Follow {agentLabel(a)}</option>)}
+          <option value="/pin">Stay on this brain</option>
+        </Select>
       </div>
       <div className="strip-cards">
         {brains.map((name, i) => (
           <BrainCard key={name} name={name} i={i} sections={project.brains[name].images.length} agent={agentOf(name)}
-            run={run?.brains[name]} shown={run?.brains[name]?.job === job && job !== null} />
+            onSelect={index => { setFollowing(''); chooseJob(index); }} run={run?.brains[name]} shown={run?.brains[name]?.job === job && job !== null} />
         ))}
       </div>
     </div>
   );
 }
 
-function BrainCard({ name, i, sections, agent, run, shown }: {
-  name: string; i: number; sections: number; agent: string | null; run?: BrainRun; shown: boolean;
+function BrainCard({ name, i, sections, agent, run, shown, onSelect }: {
+  name: string; i: number; sections: number; agent: string | null; run?: BrainRun; shown: boolean; onSelect: (index: number) => void;
 }) {
+  const button = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (shown) button.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [shown]);
   const progress = run?.progress;
   const status = !agent ? 'Not in this run' : run?.status || 'Not started';
   const open = run?.job != null;
   return (
-    <motion.button type="button" className={'strip-card' + (shown ? ' shown' : '') + (open ? '' : ' idle')}
-      disabled={!open} onClick={() => open && chooseJob(run!.job!)}
+    <motion.button ref={button} type="button" className={'strip-card' + (shown ? ' shown' : '') + (open ? '' : ' idle')}
+      aria-pressed={shown} title={name} disabled={!open} onClick={() => run?.job != null && onSelect(run.job)}
       initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: DUR.enter, ease: EASE_OUT, delay: Math.min(i, 10) * 0.03 }}>
       <span className="strip-top">
         <span className="strip-name">{name}</span>
-        {agent && <span className="agent-badge">{agentLabel(agent).replace('Agent ', 'A')}</span>}
+        {agent && <span className="agent-badge">{agentLabel(agent)}</span>}
       </span>
       <span className="strip-status">
         <i className={'dot ' + (agent ? run?.status || '' : '')} aria-hidden="true" />
@@ -101,12 +98,17 @@ function BrainCard({ name, i, sections, agent, run, shown }: {
 }
 
 export function WatchNone() {
-  const name = useProjects(s => s.view?.project?.name ?? 'this project');
+  const view = useProjects(s => s.view);
+  const assigned = view?.project && Object.values(view.project.agents).some(a => a.brains.length);
   return (
     <div className="watch-none">
-      <p className="empty-title">No agent has started on {name} yet</p>
-      <p className="help">Copy the line at the end of the Start page into your agent app. Each brain appears above as its agent begins, and the viewer follows the agent.</p>
-      <button type="button" className="button" onClick={() => go({ tab: 'start' })}>Open Start</button>
+      <h1 className="empty-title">Registration hasn’t started</h1>
+      <p className="help">{assigned
+        ? 'Send the project prompt in your agent app. Progress will appear here as each brain starts.'
+        : 'Add images and assign brains in Setup to prepare this run.'}</p>
+      <button type="button" className="button primary" onClick={() => go({ tab: 'start', step: assigned ? 'launch' : 'images' })}>
+        {assigned ? 'View prompt' : 'Open setup'}
+      </button>
     </div>
   );
 }

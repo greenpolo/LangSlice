@@ -1,9 +1,8 @@
-import { AnimatePresence, motion } from 'motion/react';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useId, useState } from 'react';
 import { go } from '../../data/nav';
-import { chooseProject, displayPath, joinPath, newProject, openProject, parentName, useProjects, type ProjectRow } from '../../data/projects';
-import { DUR, EASE_OUT } from '../../ui/motion';
-import { Browser, Sheet } from '../browse/Browser';
+import { chooseProject, displayPath, joinPath, newProject, openProject, useProjects, type ProjectRow } from '../../data/projects';
+import { Icon, SlideStack } from '../../ui/Icon';
+import { Browser, Dialog } from '../browse/Browser';
 import './projects.css';
 
 const LOCATION_KEY = 'langslice.projects.location';
@@ -26,70 +25,75 @@ export function Projects() {
   const [making, setMaking] = useState(false);
   const [opening, setOpening] = useState(false);
   const [said, setSaid] = useState('');
+  const [search, setSearch] = useState('');
   const open = (row: ProjectRow) => {
     chooseProject(row.index);
-    go({ tab: row.state === 'Running' || row.state === 'Finished' ? 'viewer' : 'start' });
+    go({ tab: row.state === 'Setting up' ? 'start' : 'viewer', step: 'images' });
   };
-  const empty = list !== null && list.length === 0;
+  const matches = list?.filter(row => [row.name, row.folder, row.atlas].some(field =>
+    field.toLowerCase().includes(search.trim().toLowerCase())));
+  const empty = list?.length === 0;
+  const actions = <div className="projects-actions">
+    <button type="button" className="button primary" onClick={() => setMaking(true)}><Icon name="plus" />New project</button>
+    <button type="button" className="button" onClick={() => setOpening(true)}><Icon name="folder" />Open folder</button>
+  </div>;
   return (
-    <div className="page projects">
-      <header className="projects-head">
-        <div>
+    <main className={'page projects' + (empty ? ' welcome' : '')}>
+      {empty ? (
+        <section className="projects-empty">
+          <SlideStack />
+          <h1 className="hero-title">Register brain sections</h1>
+          <p className="lead">Create a project to group your images, choose an atlas and assign brains to agents.</p>
+          {actions}
+        </section>
+      ) : (
+        <header className="projects-head">
           <h1 className="hero-title">Projects</h1>
-          <p className="lead">A project is one experiment: its brains, the agents that register them, and what they should do.</p>
-        </div>
-        <div className="projects-actions">
-          <button type="button" className="button" onClick={() => setOpening(true)}>Open…</button>
-          <button type="button" className="button primary" onClick={() => setMaking(m => !m)} aria-expanded={making}>New project</button>
-        </div>
-      </header>
-      <AnimatePresence initial={false}>
-        {making && <NewProject key="new" home={home} onDone={() => setMaking(false)} />}
-      </AnimatePresence>
-      {said && <p className="said bad">{said}</p>}
-      {empty && !making && (
-        <div className="projects-empty">
-          <p className="empty-title">No projects yet</p>
-          <p className="help">Make one for your next experiment, or open a folder that already holds one.</p>
-        </div>
+          {actions}
+        </header>
       )}
-      {list && list.length > 0 && (
+      {said && <p className="said bad" role="alert">{said}</p>}
+      {!list && <p role="status">Loading projects…</p>}
+      {!!list?.length && <>
+        <div className="project-search">
+          <span>Recent projects</span>
+          <label><Icon name="search" /><input type="search" className="input" placeholder="Search projects"
+            aria-label="Search projects" value={search} onChange={e => setSearch(e.target.value)} /></label>
+        </div>
+        {!matches?.length && <p>No projects match “{search}”.</p>}
         <ul className="project-list" aria-label="Projects">
-          {list.map((row, i) => (
-            <motion.li key={row.folder} className="project-row" layout
-              initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: DUR.enter, ease: EASE_OUT, delay: Math.min(i, 8) * 0.03 }}>
+          {matches?.map(row => (
+            <li key={row.folder} className="project-row">
               <button type="button" className="project-open" onClick={() => open(row)}>
+                <span className="project-symbol"><Icon name="images" size={24} /></span>
                 <span className="project-main">
                   <span className="project-name">{row.name}</span>
-                  <span className="project-folder">{displayPath(row.folder, home)}</span>
+                  <span className="project-folder" title={row.folder}>{displayPath(row.folder, home)}</span>
                 </span>
                 <span className="project-counts">
-                  <span>{plural(row.brains, 'brain')}</span>
-                  <span>{plural(row.images, 'image')}</span>
-                  <span>{plural(row.agents, 'agent')}</span>
+                  <span>{plural(row.brains, 'brain')} · {plural(row.images, 'image')}</span>
+                  <span>{row.atlas}</span>
                 </span>
                 <span className={'project-state state-' + row.state.toLowerCase().replace(/\s+/g, '-')}>
                   <i aria-hidden="true" />{row.state}
                 </span>
                 <span className="project-when">{ago(row.changed_at)}</span>
-                <span className="project-chevron" aria-hidden="true" />
+                <Icon name="right" />
               </button>
-            </motion.li>
+            </li>
           ))}
         </ul>
-      )}
-      <Sheet open={opening}>
-        <Browser mode="folder" title="Open a project folder" action="Open" start={home}
-          onClose={() => setOpening(false)}
-          onPick={async ([folder]) => {
-            setOpening(false);
-            const error = await openProject(folder);
-            setSaid(error);
-            if (!error) go({ tab: 'start' });
-          }} />
-      </Sheet>
-    </div>
+      </>}
+      {making && <NewProject home={home} onDone={() => setMaking(false)} />}
+      {opening && <Browser mode="folder" title="Open project folder" action="Open project" start={home}
+        onClose={() => setOpening(false)}
+        onPick={async ([folder]) => {
+          setOpening(false);
+          const error = await openProject(folder);
+          setSaid(error);
+          if (!error) go({ tab: 'start', step: 'images' });
+        }} />}
+    </main>
   );
 }
 
@@ -102,10 +106,9 @@ function NewProject({ home, onDone }: { home: string; onDone: () => void }) {
   const [browsing, setBrowsing] = useState(false);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
-  const nameRef = useRef<HTMLInputElement>(null);
-  useEffect(() => { nameRef.current?.focus(); }, []);
   const location = where || home;
-  const folder = name.trim() ? joinPath(location, name.trim()) : '';
+  const invalid = /[\\/]/.test(name) || ['.', '..'].includes(name.trim());
+  const folder = location && name.trim() && !invalid ? joinPath(location, name.trim()) : '';
   async function make() {
     if (!folder || busy) return;
     setBusy(true);
@@ -114,41 +117,36 @@ function NewProject({ home, onDone }: { home: string; onDone: () => void }) {
     if (said) { setError(said); return; }
     try { localStorage.setItem(LOCATION_KEY, location); } catch { /* not kept */ }
     onDone();
-    go({ tab: 'start' });
+    go({ tab: 'start', step: 'images' });
   }
   return (
-    <motion.form className="new-project"
-      initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}
-      transition={{ duration: DUR.disclose, ease: EASE_OUT }}
-      onSubmit={e => { e.preventDefault(); make(); }}>
-      <div className="new-project-inner">
-        <div className="field">
-          <label className="label" htmlFor={`${ids}-name`}>Name</label>
-          <input id={`${ids}-name`} ref={nameRef} className="input big" value={name} placeholder="Exp12 cFos"
-            onChange={e => { setName(e.target.value); setError(''); }} autoComplete="off" spellCheck={false} />
-        </div>
-        <div className="field">
-          <span className="label">Where</span>
-          <div className="where-row">
-            <span className="where-path" title={location}>{displayPath(location, home) || '…'}</span>
-            <button type="button" className="button" onClick={() => setBrowsing(true)}>Choose…</button>
+    <Dialog title="New project" className="new-project" onClose={() => { if (!busy) onDone(); }}>
+      <form onSubmit={e => { e.preventDefault(); make(); }}>
+        <div className="new-project-inner">
+          <h2 className="sheet-title">New project</h2>
+          <div className="field">
+            <label className="label" htmlFor={`${ids}-name`}>Project name</label>
+            <input id={`${ids}-name`} className="input big" value={name} placeholder="e.g. Myelin study" autoFocus
+              onChange={e => { setName(e.target.value); setError(''); }} autoComplete="off" spellCheck={false} />
           </div>
+          <div className="field">
+            <label className="label" htmlFor={`${ids}-where`}>Save in</label>
+            <div className="where-row">
+              <input id={`${ids}-where`} className="input path" value={location} readOnly onFocus={e => e.target.select()} />
+              <button type="button" className="button" onClick={() => setBrowsing(true)}>Browse</button>
+            </div>
+            <p className="help">{folder ? <>New folder <span className="path">{displayPath(folder, home)}</span></>
+              : 'LangSlice creates a folder with the project name.'}</p>
+          </div>
+          {(invalid || error) && <p className="said bad" role="alert">{invalid ? 'Enter a name without a folder path.' : error}</p>}
         </div>
-        <p className="help new-project-note">
-          {folder
-            ? <>LangSlice makes the folder <span className="path">{displayPath(folder, home)}</span>. Your images stay where they are; the project lists them.</>
-            : <>The project gets a folder of its own, named after it, in {parentName(joinPath(location, 'x')) || 'this folder'}.</>}
-        </p>
-        {error && <p className="said bad">{error}</p>}
-        <div className="new-project-actions">
-          <button type="button" className="button quiet" onClick={onDone}>Cancel</button>
-          <button type="submit" className="button primary" disabled={!folder || busy}>Create project</button>
-        </div>
-      </div>
-      <Sheet open={browsing}>
-        <Browser mode="folder" title="Where the project's folder goes" action="Choose this folder" start={location}
-          onClose={() => setBrowsing(false)} onPick={([path]) => { setWhere(path); setBrowsing(false); }} />
-      </Sheet>
-    </motion.form>
+        <footer className="sheet-foot">
+          <button type="button" className="button quiet" disabled={busy} onClick={onDone}>Cancel</button>
+          <button type="submit" className="button primary" disabled={!folder || busy}>{busy ? 'Creating…' : 'Create project'}</button>
+        </footer>
+      </form>
+      {browsing && <Browser mode="folder" title="Choose a project location" action="Choose folder" start={location}
+        onClose={() => setBrowsing(false)} onPick={([path]) => { setWhere(path); setError(''); setBrowsing(false); }} />}
+    </Dialog>
   );
 }
