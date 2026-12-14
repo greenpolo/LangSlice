@@ -14,6 +14,8 @@ from langslice.core.refusal import RefusalCode, Refused
 from langslice.engines import stackfit
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
+pytestmark = pytest.mark.slow
+
 SECTION = "s0.png"
 
 

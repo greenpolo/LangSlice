@@ -9,6 +9,8 @@ import pytest
 
 from langslice.engines._stalign import engine
 
+pytestmark = pytest.mark.slow
+
 
 def _request(shift_px: int) -> engine.LddmmRequest:
     rows = np.arange(32) * 50.0

@@ -17,6 +17,8 @@ import pytest
 from langslice import engines
 from tests.real_brain import CUTS, POSITIONS, error_um, real_job
 
+pytestmark = pytest.mark.slow
+
 SAME_IMAGE = "template"
 
 

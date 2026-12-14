@@ -148,6 +148,7 @@ def identity_map(frame: object) -> np.ndarray:
     return native[..., :2].astype(np.float32)
 
 
+@pytest.mark.slow
 def test_a_script_sees_a_section_under_an_earlier_deformed_registration(images: Path) -> None:
     with langslice.create_job(
         images,
@@ -258,6 +259,7 @@ def test_the_registering_agent_is_told_it_may_use_any_method() -> None:
     assert all("any software you judge best" in path.read_text(encoding="utf-8") for path in agents)
 
 
+@pytest.mark.slow
 def test_an_affine_fit_at_a_candidate_plane_writes_nothing(images: Path) -> None:
     with langslice.create_job(
         images,

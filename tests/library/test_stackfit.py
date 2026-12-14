@@ -28,6 +28,7 @@ def test_the_torch_plane_is_the_jobs_plane(position: float, pitch: float, yaw: f
         assert np.allclose(made.numpy(), planes.pixel_to_um(), atol=1e-6)
 
 
+@pytest.mark.slow
 def test_the_placement_starts_where_the_job_holds_the_sections() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -41,6 +42,7 @@ def test_the_placement_starts_where_the_job_holds_the_sections() -> None:
             assert np.allclose(held, expected, atol=0.5)
 
 
+@pytest.mark.slow
 def test_gradients_reach_every_part_of_the_placement() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -70,6 +72,7 @@ def test_the_sampler_reads_what_the_plane_samples() -> None:
         assert (read.distance("STR").numpy()[~inside_striatum] > 0).all()
 
 
+@pytest.mark.slow
 def test_a_written_fit_puts_the_sections_where_the_model_has_them() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -89,6 +92,7 @@ def test_a_written_fit_puts_the_sections_where_the_model_has_them() -> None:
             assert np.allclose(section.fit_to_native, linear, atol=1e-3)
 
 
+@pytest.mark.slow
 def test_a_fit_from_the_pieces_brings_a_moved_section_back() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -125,6 +129,7 @@ def test_folds_cost_nothing_for_a_smooth_map_and_most_where_it_folds() -> None:
     assert float(stackfit.losses.folds(folded, start)[0]) > 0.1
 
 
+@pytest.mark.slow
 def test_a_warp_field_starts_flat_and_its_proposal_is_the_map_it_bends() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))

@@ -68,6 +68,7 @@ def test_section_masks_paint_combine_and_carry_from_other_frames() -> None:
         assert wrong.value.code == RefusalCode.BAD_ARGUMENT
 
 
+@pytest.mark.slow
 def test_a_region_mask_on_the_section_and_on_the_atlas_cover_the_same_anatomy() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
@@ -110,6 +111,7 @@ def test_a_region_mask_on_the_section_and_on_the_atlas_cover_the_same_anatomy() 
         assert np.mean(across_um > (columns / 2 - 0.5) * 50.0) > 0.95
 
 
+@pytest.mark.slow
 def test_a_fit_takes_a_scripts_section_mask_and_atlas_mask() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])

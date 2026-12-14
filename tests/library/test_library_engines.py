@@ -38,6 +38,7 @@ def affine_error(job: Any, name: str, truth: np.ndarray, inside: dict[str, np.nd
     return mean_error_px(job.section(name).frame().native_xy(), truth, inside[name])
 
 
+@pytest.mark.slow
 def test_elastix_over_sections_and_candidate_planes_writes_nothing() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -68,6 +69,7 @@ def test_elastix_over_sections_and_candidate_planes_writes_nothing() -> None:
         assert len(single) == 1 and single[0].at_position_mm == pytest.approx(0.12)
 
 
+@pytest.mark.slow
 def test_a_failed_candidate_keeps_the_rest_and_says_why() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
@@ -78,6 +80,7 @@ def test_a_failed_candidate_keeps_the_rest_and_says_why() -> None:
         assert made.failed[0].refusal.code == RefusalCode.FIT_FAILED
 
 
+@pytest.mark.slow
 def test_each_section_can_take_its_own_mask() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -97,6 +100,7 @@ def test_each_section_can_take_its_own_mask() -> None:
         assert job.write(mine.for_section(SECTION)).ok
 
 
+@pytest.mark.slow
 def test_fireants_proposes_a_deformation_that_lands_nearer_the_true_placement() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
@@ -109,6 +113,7 @@ def test_fireants_proposes_a_deformation_that_lands_nearer_the_true_placement() 
         assert deformed < 0.65 * linear and deformed < 0.5
 
 
+@pytest.mark.slow
 def test_fireants_greedy_lands_nearer_the_true_placement_and_an_unknown_method_is_refused() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
@@ -121,6 +126,7 @@ def test_fireants_greedy_lands_nearer_the_true_placement_and_an_unknown_method_i
         assert not refused and refused.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
 
 
+@pytest.mark.slow
 def test_fireants_affine_agrees_with_elastix_and_writes_nothing() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
@@ -134,6 +140,7 @@ def test_fireants_affine_agrees_with_elastix_and_writes_nothing() -> None:
         assert job.write(made).ok
 
 
+@pytest.mark.slow
 def test_spomialign_proposes_transforms_without_writing() -> None:
     from langslice.engines._spomialign.matching import weights_missing
 
@@ -156,6 +163,7 @@ def test_spomialign_proposes_transforms_without_writing() -> None:
         assert both.value.code == RefusalCode.BAD_ARGUMENT and "both" in str(both.value)
 
 
+@pytest.mark.slow
 def test_stalign_proposes_a_deformation_nearer_the_truth_without_writing() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
@@ -170,6 +178,7 @@ def test_stalign_proposes_a_deformation_nearer_the_truth_without_writing() -> No
         assert not unplaced and unplaced.failed[0].refusal.code == RefusalCode.PRECONDITION
 
 
+@pytest.mark.slow
 def test_stalign_both_proposes_the_whole_map_and_refuses_a_bent_section() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
@@ -190,6 +199,7 @@ def landmark_error(proposal: Proposal, record: Any) -> np.ndarray:
     return np.linalg.norm(reached - wanted, axis=1)
 
 
+@pytest.mark.slow
 def test_stalign_landmarks_pull_each_pair_together() -> None:
     ends = [((100.0, 100.0), (112.0, 108.0)), ((200.0, 120.0), (212.0, 128.0))]
     ends.append(((150.0, 200.0), (162.0, 208.0)))
@@ -218,6 +228,7 @@ def test_stalign_landmarks_pull_each_pair_together() -> None:
         assert not bare and bare.failed[0].refusal.code == "PRECONDITION"
 
 
+@pytest.mark.slow
 def test_emlddmm_proposes_each_sections_cut_of_one_warp_without_writing() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -233,6 +244,7 @@ def test_emlddmm_proposes_each_sections_cut_of_one_warp_without_writing() -> Non
             assert mean_error_px(proposal.map, truth, inside[proposal.id]) < 1.0
 
 
+@pytest.mark.slow
 def test_emlddmm_proposes_slice_motions_as_transforms_and_both_as_deformations() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -254,6 +266,7 @@ def test_emlddmm_proposes_slice_motions_as_transforms_and_both_as_deformations()
         assert job.write(both).ok
 
 
+@pytest.mark.slow
 def test_stalign_plane_proposes_each_sections_plane_and_writes_it_whole() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         held = [job.section(name) for name in POSITIONS]
@@ -269,6 +282,7 @@ def test_stalign_plane_proposes_each_sections_plane_and_writes_it_whole() -> Non
             assert job.section(proposal.id).angles == pytest.approx(proposal.at_angles)
 
 
+@pytest.mark.slow
 def test_emlddmm_plane_finds_the_planes_and_the_square_cut_of_the_stack() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         held = [job.section(name) for name in POSITIONS]
@@ -283,6 +297,7 @@ def test_emlddmm_plane_finds_the_planes_and_the_square_cut_of_the_stack() -> Non
         assert [job.section(name).position_mm for name in POSITIONS] == list(POSITIONS.values())
 
 
+@pytest.mark.slow
 def test_a_deformation_made_at_a_new_plane_moves_the_section_in_the_same_write() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
@@ -313,6 +328,7 @@ def test_a_section_placed_in_the_atlas_lands_back_on_its_own_pixels() -> None:
         assert np.allclose(back, xy) and np.allclose(off, 0.0)
 
 
+@pytest.mark.slow
 def test_stalign_3d_answers_for_every_section_and_refuses_a_plane_off_the_atlas() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -325,6 +341,7 @@ def test_stalign_3d_answers_for_every_section_and_refuses_a_plane_off_the_atlas(
         assert [job.section(name).position_mm for name in POSITIONS] == list(POSITIONS.values())
 
 
+@pytest.mark.slow
 def test_emlddmm_lets_the_warp_bend_out_of_plane_and_stays_near_the_truth() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -337,6 +354,7 @@ def test_emlddmm_lets_the_warp_bend_out_of_plane_and_stays_near_the_truth() -> N
         assert job.write(made).ok
 
 
+@pytest.mark.slow
 def test_emlddmm_free_plane_finds_the_plane_and_the_warp_in_one_write() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -354,6 +372,7 @@ def test_emlddmm_free_plane_finds_the_plane_and_the_warp_in_one_write() -> None:
         assert refused.value.code == RefusalCode.BAD_ARGUMENT
 
 
+@pytest.mark.slow
 def test_a_saved_batch_loads_in_a_later_script_and_still_refuses_when_stale(
     tmp_path: Path,
 ) -> None:

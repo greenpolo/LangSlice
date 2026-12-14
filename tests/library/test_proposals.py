@@ -34,6 +34,7 @@ def undo_steps(job: object) -> int:
     return len(json.loads(path.read_text(encoding="utf-8"))["undo"]) if path.is_file() else 0
 
 
+@pytest.mark.slow
 def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [FIRST])
@@ -119,6 +120,7 @@ def test_the_stacks_angles_are_written_for_every_section_or_not_at_all() -> None
         assert undo_steps(job) == steps + 1
 
 
+@pytest.mark.slow
 def test_a_proposal_of_ones_own_refuses_what_it_cannot_hold() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         section = job.section(FIRST)
@@ -130,6 +132,7 @@ def test_a_proposal_of_ones_own_refuses_what_it_cannot_hold() -> None:
             section.deformation_from(frame.native_xy()).at(position_mm=0.2)
 
 
+@pytest.mark.slow
 def test_a_proposal_gives_back_the_facts_recorded_with_its_deformation() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [FIRST])

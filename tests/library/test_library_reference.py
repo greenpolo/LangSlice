@@ -8,6 +8,8 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
+import pytest
+
 import langslice
 from langslice import engines
 from langslice.handle.reference import PIECE_EXAMPLE, library_text
@@ -49,6 +51,7 @@ def test_library_ends_with_the_piece_example_for_its_job(tmp_path: Path) -> None
     ast.parse(code)
 
 
+@pytest.mark.slow
 def test_every_call_of_the_piece_example_fits_the_library_it_calls() -> None:
     targets = {
         "pieces": SectionMask.pieces,
