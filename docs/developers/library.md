@@ -572,7 +572,8 @@ with that plane's angles (`job.write(made, angles=made[0].at_angles)`).
 `langslice.engines.emlddmm_plane(sections, slot_um, iterations=100)` runs
 emlddmm's joint fit of one 3-D affine and each section's rigid motion, with no
 warp, and proposes each section's position held at the stack's one plane.
-`langslice.engines.deepslice(sections, order=(), bad_sections=None)` runs
+`langslice.engines.deepslice(sections, order=(), bad_sections=None, ensemble=True,
+long_edge=3072, weights_folder="")` runs
 DeepSlice once over the sections (Allen mouse coronal jobs) and proposes, at
 DeepSlice's plane (`at_position_mm`, the stack's voted `at_angles`), each
 section's in-plane transform read there; keep a plane by writing
