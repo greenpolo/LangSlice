@@ -3,7 +3,7 @@
 STalign and emlddmm take a ``device`` option: ``auto`` (the GPU
 when torch sees one, else the CPU), ``cpu``, ``cuda`` or a numbered GPU such
 as ``cuda:1``. A fit on a GPU takes the machine's GPU queue
-(``langslice.plugin_api.gpu_turn``); whether a device is a GPU is the core's
+(``langslice.runtime.gpu.gpu_turn``); whether a device is a GPU is the core's
 :func:`~langslice.runtime.gpu.on_gpu`.
 """
 

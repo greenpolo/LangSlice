@@ -9,8 +9,7 @@ are long, what it writes) is the job's tool table,
 :data:`langslice.job.settings.tool_table.TOOLS`, which this one binds to the
 operations.
 Every run has every tool whatever its tasks: what the person wants left
-alone reaches the agent as an instruction in the job statement. A plugin's
-tool whose atlases or planes do not fit the job is the one left out.
+alone reaches the agent as an instruction in the job statement.
 
 Every door is generated from this list: the agent tools and the MCP tools
 (``build_tools`` builds the verbs :func:`enabled` names for the run, in this
@@ -18,11 +17,6 @@ order, each one declared by :mod:`langslice.tools.descriptions.render`), the
 agent CLI (``langslice job FOLDER schema``, and the four tools it runs:
 ``status``, ``machine``, ``review-comments``, ``export-maps``), the library's job methods
 and the job folder's reference card.
-
-:func:`verbs_for` is the per-spec view (:data:`VERBS`, then one
-:class:`Verb` per tool the job's ``plugins`` add,
-``docs/developers/plugins.md``, whose function is its handler).
-:data:`VERBS` holds the tools whose operation is here.
 """
 
 from __future__ import annotations
@@ -31,10 +25,7 @@ from collections.abc import Callable
 from typing import Any
 
 from langslice.engines._landmarks import tool as landmark_tool
-from langslice.job.settings.tool_table import (
-    TOOLS,
-    tools_for,
-)
+from langslice.job.settings.tool_table import TOOLS
 from langslice.tools.bookkeeping import exports, submit
 from langslice.tools.changing import (
     damage,
@@ -44,7 +35,7 @@ from langslice.tools.landmarking import landmarks
 from langslice.tools.looking import look, machine, review, status, zoom
 from langslice.tools.pipeline import Verb
 
-__all__ = ["VERBS", "enabled", "verbs_for"]
+__all__ = ["VERBS", "enabled"]
 
 
 _FUNCTIONS: dict[str, Callable[..., Any]] = {
@@ -72,36 +63,8 @@ VERBS: dict[str, Verb] = {
 }
 
 
-def verbs_for(spec: Any = None) -> dict[str, Verb]:
-    """Every verb a job of *spec* can have: :data:`VERBS`, then one verb per
-    tool of the plugins its ``plugins`` name (each loaded when not yet)."""
-    from langslice.job import plugins
-
-    return {
-        **VERBS,
-        **{
-            name: Verb(
-                name,
-                tool.handler,
-                tool.kind,
-                tool.group,
-                plugins.tool_def(tool),
-                limits=dict(tool.limits),
-            )
-            for name, (_plugin, tool) in plugins.tool_specs(spec).items()
-        },
-    }
-
-
-def enabled(spec: Any, *, scripting: bool = False) -> list[str]:
-    """The verbs a run of *spec*
-    (a :class:`~langslice.job.settings.spec.JobSpec`) has, in :data:`VERBS`
-    order: the tools every door builds for it: those
-    its tasks give, less the ones its ``disabled`` list names. The scripting
-    verbs (``Verb.scripting``) only with *scripting*: the agent
-    CLI's and the library's toolbox, never the agent tools or MCP."""
-    return [
-        name
-        for name, tool in tools_for(spec).items()
-        if tool.is_on(spec) and (scripting or not tool.scripting)
-    ]
+def enabled(*, scripting: bool = False) -> list[str]:
+    """The verbs every run has, in :data:`VERBS` order: the tools every door
+    builds. The scripting verbs (``Verb.scripting``) only with *scripting*: the
+    agent CLI's and the library's toolbox, never the agent tools or MCP."""
+    return [name for name, tool in TOOLS.items() if scripting or not tool.scripting]

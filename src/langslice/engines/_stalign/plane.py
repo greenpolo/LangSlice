@@ -18,18 +18,15 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._shared.pixels import placed_matrix
 from langslice.engines._stalign import engine
 from langslice.engines._stalign.landing import run_engine
 from langslice.engines._stalign.prepare import section_frame, section_target
-from langslice.plugin_api import (
-    FitFrame,
-    Proposal,
-    RefusalCode,
-    RefusedError,
-    ToolContext,
-    map_sections,
-)
+from langslice.library.context import ToolContext
+from langslice.library.proposal import Proposal
+from langslice.library.section import FitFrame
+from langslice.runtime.machine import map_sections
 
 
 @dataclass(frozen=True)

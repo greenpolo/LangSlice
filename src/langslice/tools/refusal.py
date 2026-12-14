@@ -1,15 +1,14 @@
-"""The refusals every tool shares: unknown, frozen or busy sections, caps.
+"""The refusals every tool shares: unknown sections and the section rows.
 
 The refusal itself is the core's (:class:`langslice.core.refusal.RefusedError`,
 its codes :class:`langslice.core.refusal.RefusalCode`); these are the ones
 the job's rules decide, raised for a whole call or given as one section's
-row of a per-section answer. A call naming more sections than its tool
-takes is refused whole (:func:`check_section_count`).
+row of a per-section answer.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterable
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, cast
 
 from langslice.core.refusal import RefusalCode, RefusedError
@@ -21,7 +20,6 @@ from langslice.core.stack.stack import (
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import Section
-    from langslice.job.job import Job
 
 
 PUT_BACK = (
@@ -80,36 +78,6 @@ def named_sections(state: Stack, refs: Iterable[object], *, unique: bool = True)
     if unknown:
         raise unknown_sections(state, unknown)
     return found
-
-
-def check_busy(job: Job, section_ids: Collection[str]) -> None:
-    """Raise :class:`RefusedError` ``BUSY`` when background work is running on any
-    of *section_ids* (:meth:`~langslice.job.job.Job.busy_refusal`): the whole
-    call refuses, nothing written."""
-    found = job.busy_refusal(section_ids)
-    if found is not None:
-        raise found
-
-
-def section_refusal(job: Job, section_id: str) -> RefusedError | None:
-    """Return one section's busy refusal (:func:`check_busy`).
-
-    Parameters
-    ----------
-    job
-        The job whose background work decides.
-    section_id
-        The section's filename.
-
-    Returns
-    -------
-    RefusedError or None
-        ``BUSY`` (``work``, ``message``); None when the section may be written.
-    """
-    refusal = job.busy_refusal([section_id])
-    if refusal is None:
-        return None
-    return RefusedError(refusal.code, work=refusal.facts["work"], message=refusal.message)
 
 
 def refused_row(section_id: str, refusal: RefusedError) -> Written:

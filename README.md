@@ -108,7 +108,6 @@ get.
   own workflows using the same tools.
 
 [Tools](https://github.com/greenpolo/LangSlice/blob/main/docs/tools.md) ·
-[Tool plugins](https://github.com/greenpolo/LangSlice/blob/main/docs/developers/plugins.md) ·
 [File formats](https://github.com/greenpolo/LangSlice/blob/main/docs/reference/file_formats.md) ·
 [Architecture](https://github.com/greenpolo/LangSlice/blob/main/docs/developers/architecture.md) ·
 [Full documentation](https://langslice.readthedocs.io)

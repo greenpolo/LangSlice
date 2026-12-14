@@ -1,6 +1,6 @@
 """JSON values: their types, and the one function that makes a value one.
 
-A reply, a picture's recipe, a saved fit's metadata and a plugin's facts
+A reply, a picture's recipe, a saved fit's metadata and a script's facts
 are JSON values by the time they leave the package: mappings with text
 keys, lists, numbers, text, booleans and null. :func:`to_jsonable` turns
 the values the code holds on the way (tuples, numpy numbers and arrays,

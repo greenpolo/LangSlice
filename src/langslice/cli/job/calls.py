@@ -72,8 +72,6 @@ from langslice.tools.descriptions.door_text import NOTES_KEY
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from langslice.job.job import Job
-
 
 logger = logging.getLogger(__name__)
 
@@ -287,17 +285,6 @@ def _finish_run(folder: str, run_id: str, envelope: Envelope) -> None:
         logger.exception("Could not record background run %s", run_id)
 
 
-def _spec_of(folder: str) -> Any:
-    """The settings of the job at *folder* (its tool plugins loaded), or None
-    when it has no readable ones (the call then fails on its own)."""
-    from langslice.toolbox.jobs import find, read_spec
-
-    try:
-        return read_spec(find(folder))
-    except (LookupError, OSError, TypeError, ValueError):
-        return None
-
-
 def _open(folder: str, *, persist: bool, atlas_loader: Any) -> Opened:
     from langslice.toolbox.jobs import NoJob, open_folder
 
@@ -321,7 +308,7 @@ def call(
 ) -> Envelope:
     """Run the tool *verb* with *arguments* on the job *folder* names (see
     the module text)."""
-    from langslice.toolbox.catalog import verbs_for
+    from langslice.toolbox.catalog import VERBS
 
     dry_run = bool(options.get("dry_run"))
     if dry_run and options.get("background"):
@@ -349,7 +336,7 @@ def call(
                 )
             )
         tool = tools[verb]
-        long = verbs_for(opened.spec)[verb].long
+        long = VERBS[verb].long
         if options.get("run_id"):
             background.begin(opened.job.layout, options["run_id"])
         if options.get("background") and not options.get("run_id"):
@@ -392,10 +379,10 @@ def _unknown_command(folder: str, name: str) -> Refusal:
         ``TOOL_OFF`` for a registration tool, its message saying where the
         tool is; else ``BAD_ARGUMENT``, naming the commands.
     """
-    from langslice.toolbox.catalog import verbs_for
+    from langslice.toolbox.catalog import VERBS
 
     tools = ", ".join(sorted(name.replace("_", "-") for name in CLI_VERBS))
-    if name in verbs_for(_spec_of(folder)):
+    if name in VERBS:
         return Refusal(
             Envelope.failure(
                 RefusalCode.TOOL_OFF,
@@ -459,19 +446,11 @@ def _run(
 ) -> Envelope:
     from langslice.job.pictures import artifacts as picture_artifacts
     from langslice.job.pictures import captured
-    from langslice.toolbox.catalog import verbs_for
-    from langslice.tools.pipeline import work_pictures
+    from langslice.toolbox.catalog import VERBS
 
-    verbs = verbs_for(opened.spec)
     job = opened.job
     with captured() as saved:
         reply = tool(**arguments)
-        work = cast("Job", job).background
-        work.wait_all()
-    if isinstance(reply, dict):
-        from langslice.tools.pipeline import with_notices
-
-        reply = with_notices(job, reply)
     artifacts: list[dict[str, Any]] = []
     warnings: list[str] = []
     ok = not (isinstance(reply, dict) and reply.get("status") in FAILED_STATUSES)
@@ -481,13 +460,12 @@ def _run(
     pictures, unsaved = picture_artifacts(saved, verb)
     artifacts += pictures
     warnings += unsaved
-    artifacts += work_pictures(cast("Job", job), cast(object, reply), start=len(pictures))
     result = shape(verb, reply, verbose=verbose)
     if verb == "status" and isinstance(result, dict):
         result["verbs"] = opened.listed_verbs()
     if dry_run and isinstance(result, dict):
         result["dry_run"] = True
-        if verbs[verb].scripting:
+        if VERBS[verb].scripting:
             warnings.append(
                 f"{verb} wrote nothing under --dry-run; `files` lists what it would write."
             )
@@ -650,7 +628,7 @@ def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
             "atlas": opened.spec.atlas,
             "plane": opened.spec.plane,
             "verbs": listed_verbs,
-            "resumed": bool(opened.job.undo.steps or opened.job.undo.redo_steps),
+            "resumed": opened.job.resumed,
             **launches.facts(opened),
         }
         if imported is not None:

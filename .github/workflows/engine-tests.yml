@@ -3,12 +3,6 @@ name: engine tests
 on:
   schedule:
     - cron: "0 9 * * *"
-  pull_request:
-    paths:
-      - "src/langslice/engines/**"
-      - "src/langslice/_vendor/**"
-      - "src/langslice/core/fits/**"
-      - "src/langslice/runtime/**"
   workflow_dispatch:
 
 permissions:
@@ -16,22 +10,85 @@ permissions:
 
 jobs:
   pytest-slow:
-    name: pytest -m slow (engine fits and searches)
+    name: pytest -m slow, shard ${{ matrix.shard }} of 4 (nightly and by hand)
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     steps:
       - uses: actions/checkout@v4
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
+      - uses: astral-sh/setup-uv@v6
         with:
           python-version: "3.11"
-          cache: pip
 
-      - name: Install LangSlice + dev extras
+      - name: Keep the environment between runs
+        id: venv
+        uses: actions/cache@v4
+        with:
+          path: .venv
+          key: venv-cpu-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+
+      - name: Install LangSlice + dev extras (locked, CPU torch)
+        if: steps.venv.outputs.cache-hit != 'true'
         run: |
-          python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          uv venv --python 3.11 .venv
+          uv export --frozen --extra dev --no-hashes --no-emit-project -o lock.txt
+          uv pip install -r lock.txt --torch-backend=cpu
 
-      - name: Run the slow tests
-        run: python -m pytest -m slow
+      - name: Use the environment
+        run: |
+          uv pip install --no-deps -e .
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Run this shard's slow test files
+        run: |
+          python -m pytest -m slow --collect-only -q --ignore=tests/real \
+            | grep '::' | cut -d: -f1 | sort -u > files.txt
+          awk -v n=4 -v k=${{ matrix.shard }} '(NR - 1) % n == k' files.txt > mine.txt
+          cat mine.txt
+          python -m pytest -m slow --durations=15 $(cat mine.txt)
+
+  real-tissue:
+    name: real-tissue tests (nightly and by hand)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.11"
+
+      - name: Keep the environment between runs
+        id: venv
+        uses: actions/cache@v4
+        with:
+          path: .venv
+          key: venv-cpu-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+
+      - name: Install LangSlice + dev extras (locked, CPU torch)
+        if: steps.venv.outputs.cache-hit != 'true'
+        run: |
+          uv venv --python 3.11 .venv
+          uv export --frozen --extra dev --no-hashes --no-emit-project -o lock.txt
+          uv pip install -r lock.txt --torch-backend=cpu
+
+      - name: Use the environment
+        run: |
+          uv pip install --no-deps -e .
+          echo "$PWD/.venv/bin" >> "$GITHUB_PATH"
+
+      - name: Keep the atlas between runs
+        uses: actions/cache@v4
+        with:
+          path: ~/.brainglobe
+          key: brainglobe-allen_mouse_25um-ccfv3augmented_mouse_25um
+
+      - name: Install the atlas the real-tissue tests read
+        run: python -c "from brainglobe_atlasapi import BrainGlobeAtlas as A; A('allen_mouse_25um'); A('ccfv3augmented_mouse_25um')"
+
+      - name: Run the real-tissue tests
+        run: python -m pytest -m slow --durations=15 tests/real

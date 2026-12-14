@@ -6,7 +6,7 @@ numbers on the section's working frame, the exact map,
 :mod:`langslice.core.geometry.affine`), ``physical`` (the same map as the knobs
 about a pivot in canvas fractions), the ``calibration`` it was drawn with, and
 ``mirrored``. :func:`transform_record` builds it from knobs; :func:`set_transforms` writes any
-number of them as one undo step (what ``job.write`` makes of a script's
+number of them as one write (what ``job.write`` makes of a script's
 transform proposals).
 """
 
@@ -16,10 +16,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
 from langslice.core.stack.affine import PhysicalAffine, StoredAffine
-from langslice.tools.refusal import (
-    check_busy,
-    unknown_sections,
-)
+from langslice.tools.refusal import unknown_sections
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import Section
@@ -45,13 +42,11 @@ def physical_knobs(transform: StoredAffine | None) -> PhysicalAffine:
 
 
 def set_transforms(job: Job, transforms: Mapping[str, StoredAffine]) -> list[str]:
-    """Write each ``{section id: transform record}`` as ONE undo step.
+    """Write each ``{section id: transform record}`` as ONE write.
 
-    The record replaces the section's transform whole. A section background
-    work holds is refused (:class:`RefusedError` ``BUSY``, nothing written). Returns
+    The record replaces the section's transform whole. Returns
     the ids written; nothing is committed for an empty mapping.
     """
-    check_busy(job, list(transforms))
     with job.writing():
         records: list[Section] = []
         for name in transforms:

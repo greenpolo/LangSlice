@@ -15,11 +15,9 @@ import hashlib
 import json
 from typing import Any
 
+from langslice.core.fits.deformation import linear_key
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.core.sections.masks import (
-    registration_digest,
-    registration_parts,
-)
+from langslice.core.sections.images import images_digest
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 
@@ -36,9 +34,13 @@ def section_inputs(
     damage (the marked regions, which every fit leaves out), and with
     *deformation* its applied deformation
     (a fit on top of it)."""
+    held: dict[str, Any] = {
+        "linear": linear_key(state, record),
+        "images": images_digest(record),
+        "damage": {"regions": list(record.damaged_regions)},
+    }
     if deformation:
-        return registration_digest(state, record)
-    held: dict[str, Any] = registration_parts(state, record)
+        held["deformation"] = record.deformation_key
     text = json.dumps(held, sort_keys=True, default=str)
     return hashlib.sha256(text.encode()).hexdigest()
 

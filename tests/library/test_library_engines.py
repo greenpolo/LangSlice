@@ -14,9 +14,9 @@ import pytest
 from langslice import engines
 from langslice.core.fits.landmarks import orientation, section_pairs, transform
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.library.masks import SectionMask
 from langslice.library.proposal import Proposal
 from langslice.library.proposals import Proposals
-from langslice.plugin_api import SectionMask
 from tests.deformable_synthetic import plane_of
 from tests.library.fit_truth import mean_error_px, tissue_pixels, true_native_map
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
@@ -242,6 +242,13 @@ def test_emlddmm_proposes_each_sections_cut_of_one_warp_without_writing() -> Non
         for proposal in made:
             assert proposal.map.shape[:2] == truth.shape[:2]
             assert mean_error_px(proposal.map, truth, inside[proposal.id]) < 1.0
+        first = held[0].id
+        masked = engines.emlddmm(
+            held, slot_um=50.0, iterations=4, mask={first: inside[first].astype(np.float32)}
+        )
+        marks = {proposal.id: proposal.meta["inputs"]["mask"] for proposal in masked}
+        assert marks[first] == "script"
+        assert all(mark == "none" for name, mark in marks.items() if name != first)
 
 
 @pytest.mark.slow

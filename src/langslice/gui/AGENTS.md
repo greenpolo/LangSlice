@@ -43,7 +43,7 @@ Node. The user's page is `docs/developers/gui.md`.
   reads a job as the agent CLI does, never opens it, and nothing imports it but
   `cli/gui.py`.
 - It changes no registration. Its only writes: the Settings tab's three POSTs
-  (the user's settings file, a saved key, the ChatGPT sign-in), the review
+  (the user's settings file, a saved key), the review
   comments (`review.json`, through `job.review`) and the Export menu (a job's
   `exports/` folder and its `registration.json`, never its state;
   `export/reveal` opens that folder) and a project's file. Every other

@@ -18,7 +18,7 @@ Where everything is:
   regions by name, its volumes), ``job.sections`` and ``job.section(name)``
   (a section's facts, images, fit grid, atlas plane and points, and the
   proposals it makes: a transform, a deformation or a position of your own,
-  not written), ``job.write`` (proposals written as one undo step) and
+  not written), ``job.write`` (proposals written as one write) and
   ``job.pictures`` (several pictures on one sheet, a picture saved). The
   tools, grouped, each a method with the agent tool's
   name and arguments (``help(job.look)``). The handle's own methods:
@@ -30,17 +30,18 @@ Where everything is:
   your own).
 - :func:`open_job`, :func:`create_job` (:mod:`langslice.handle.job`):
   open a job, or make one from a folder of sections.
-- :mod:`langslice.plugin_api`: the types these give back, and how to add a
-  tool of your own to a job.
+- the types these give back (``langslice.Section``, ``langslice.Proposal``,
+  ``langslice.Layer``, ``langslice.SectionMask`` ...), the helpers a script
+  takes from the library (``langslice.gpu_turn``, ``langslice.map_folds``,
+  ``langslice.map_sections`` ...) and the refusal a call raises
+  (``langslice.RefusedError``, ``langslice.RefusalCode``).
 - The job folder's ``AGENTS.md``: its files (``state.json`` is the truth,
   the rest is derived) and its coordinates.
 
 Each name is loaded on first use, so ``import langslice`` stays light:
-``langslice.engines`` and ``langslice.plugin_api`` are there without an
-import of their own, and ``langslice.Proposals`` reads a saved batch. The library's types are
-there too (``langslice.SectionMask``, ``langslice.Proposal``,
-``langslice.RegionSet``, ``langslice.Atlas`` ...), the same as
-:mod:`langslice.plugin_api`'s.
+``langslice.engines`` is there without an import of its own, and
+``langslice.Proposals`` reads a saved batch. The names in :data:`LIBRARY` are
+there too.
 ``docs/developers/library.md`` is the scripting guide.
 """
 
@@ -66,20 +67,37 @@ _PUBLIC = {
     "create_job": ("langslice.handle.job", "create_job"),
     "Proposals": ("langslice.library.proposals", "Proposals"),
 }
-_MODULES = ("engines", "plugin_api")
-_LIBRARY = frozenset(
-    {
-        "Atlas",
-        "AtlasMask",
-        "AtlasPlanes",
-        "Picture",
-        "Proposal",
-        "RegionSet",
-        "Section",
-        "SectionMask",
-        "SectionRaster",
-    }
-)
+LIBRARY: dict[str, str] = {
+    "AffineView": "langslice.library.section",
+    "Atlas": "langslice.library.atlas",
+    "AtlasMask": "langslice.library.masks",
+    "AtlasPlanes": "langslice.core.atlas.planes",
+    "ENGINE_FAILURES": "langslice.core.failures",
+    "FitFrame": "langslice.library.section",
+    "Layer": "langslice.core.pictures.section_layers",
+    "LayerRef": "langslice.library.section",
+    "Picture": "langslice.library.picture",
+    "Proposal": "langslice.library.proposal",
+    "RefusalCode": "langslice.core.refusal",
+    "RefusedError": "langslice.core.refusal",
+    "RegionCoverage": "langslice.library.masks",
+    "RegionSet": "langslice.core.atlas.regions",
+    "Section": "langslice.library.section",
+    "SectionMask": "langslice.library.masks",
+    "SectionRaster": "langslice.library.section",
+    "ToolContext": "langslice.library.context",
+    "WriteResult": "langslice.library.writes",
+    "flag_words": "langslice.core.fits.deformation",
+    "gpu_turn": "langslice.runtime.gpu",
+    "map_folds": "langslice.core.fits.deformable.record",
+    "map_sections": "langslice.runtime.machine",
+    "pieces_deformation": "langslice.library.masks",
+    "region_coverage": "langslice.library.masks",
+    "retried_on_oom": "langslice.runtime.gpu",
+}
+"""The names ``langslice.<name>`` loads on first use, each with its module."""
+
+_MODULES = ("engines",)
 
 
 def __getattr__(name: str) -> Any:
@@ -90,10 +108,10 @@ def __getattr__(name: str) -> Any:
         value = getattr(importlib.import_module(module), attribute)
         globals()[name] = value
         return value
-    if name in _LIBRARY:
+    if name in LIBRARY:
         import importlib
 
-        value = getattr(importlib.import_module("langslice.plugin_api"), name)
+        value = getattr(importlib.import_module(LIBRARY[name]), name)
         globals()[name] = value
         return value
     if name in _MODULES:

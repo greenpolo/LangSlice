@@ -6,7 +6,6 @@ Each tool's description is data, read as
 
 from __future__ import annotations
 
-from langslice.job.settings.tools_on import ToolsOn
 from langslice.tools.arguments import LandmarkPair
 from langslice.tools.descriptions.description import (
     PICTURE_SIZE,
@@ -16,28 +15,20 @@ from langslice.tools.descriptions.description import (
     ToolDescription,
 )
 
-
-def _landmarks_body(on: ToolsOn) -> str:
-    grid = on.say(
-        "zoom",
-        " On a zoom, use grid numbers (whole-picture px), naming zoom or whole picture.",
-    )
-    return (
-        "Endpoints are x,y px from whole-picture top-left (including panel offsets; no "
-        f"fractions/atlas coords).{grid} Warped overlay points map back to the section. Refuses "
-        "gutter/out-of-image/off-atlas points (off-atlas refusal gives nearest valid point). "
-        'Atlas-only pictures require look(mode="atlas", sections=[section]). Plane changes flag '
-        "atlas endpoints stale. Equal endpoints on an overlay anchor tissue in place. Omit both "
-        "pairs and delete to list current pairs without writing. One undoable write; run "
-        "landmark_triangulation to apply."
-    )
-
-
 SET_LANDMARKS = ToolDescription(
     summary=(
         "Add, update, or delete corresponding landmark pairs for a section. Does not apply a warp."
     ),
-    body=(_landmarks_body,),
+    body=(
+        "Endpoints are x,y px from whole-picture top-left (including panel offsets; no "
+        "fractions/atlas coords). On a zoom, use grid numbers (whole-picture px), naming zoom "
+        "or whole picture. Warped overlay points map back to the section. Refuses "
+        "gutter/out-of-image/off-atlas points (off-atlas refusal gives nearest valid point). "
+        'Atlas-only pictures require look(mode="atlas", sections=[section]). Plane changes flag '
+        "atlas endpoints stale. Equal endpoints on an overlay anchor tissue in place. Omit both "
+        "pairs and delete to list current pairs without writing. One undoable write; run "
+        "landmark_triangulation to apply.",
+    ),
     arguments={
         "section": Argument(
             str,

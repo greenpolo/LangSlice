@@ -21,13 +21,6 @@ image get weight 0. The background mean muB is 1 on a white slide (the median of
 border over 0.5: brightfield, with muA 0) or 0 on a black one (fluorescence). The atlas
 image is read from BrainGlobe at 50 um
 (``_atlas_average.py``), divided by its mean.
-
-Files go in the call's folder (a temporary one, deleted after the call):
-``settings.json`` (asked, chosen, options, what emlddmm chose, whether its
-energy record was captured), ``sections.csv`` (the stack's per-section
-results), ``A.json`` (emlddmm's own matrices), ``energy.csv`` and
-``energy.png``, ``images/``, ``weights.npz`` and ``log.txt`` (what emlddmm
-printed).
 """
 
 from __future__ import annotations
@@ -35,6 +28,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._emlddmm.landing import StackCall
 from langslice.engines._emlddmm.run import (
     atlas_extent_um,
@@ -52,11 +46,7 @@ from langslice.engines._emlddmm.settings import (
 )
 from langslice.engines._emlddmm.stack import Ask, build_stack
 from langslice.engines._shared.sorting import Sorting
-from langslice.plugin_api import (
-    RefusalCode,
-    RefusedError,
-    ToolContext,
-)
+from langslice.library.context import ToolContext
 
 
 def stack_call(
@@ -108,7 +98,6 @@ def stack_call(
         "section_image": ask.section_image,
         **({"extra_images": list(ask.extra_images)} if ask.extra_images else {}),
         "atlas_image": ask.atlas_image,
-        "mask": ask.mask,
         "kernel_um": kernel_um,
         "fit": fit,
         "slot_um": ask.slot_um,

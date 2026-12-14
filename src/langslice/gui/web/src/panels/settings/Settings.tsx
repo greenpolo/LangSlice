@@ -1,18 +1,16 @@
-// The Settings tab: Connection (the ChatGPT sign-in, the API keys) and Agent model.
+// The Settings tab: Connection (the API keys) and Agent model.
 // The state comes from GET settings; each change is a POST whose
 // answer is the new state (gui/forms/settings.py). A saved key is never sent back to the
-// page. Refreshed whenever the tab is opened, and every second while a sign-in runs; a
-// key being typed survives every refresh.
+// page. Refreshed whenever the tab is opened; a key being typed survives every refresh.
 import { useEffect, useRef, useState } from 'react';
 import { Prose, Radio, Select } from '../../ui/controls';
 import './settings.css';
 
-type Connection = { id: string; label: string; kind: 'signin' | 'key' | string; state: string; present: boolean };
+type Connection = { id: string; label: string; state: string; present: boolean };
 type Agent = { model: string | null; models: string[]; default: string | null; reasoning: string | null };
 export type SettingsState = {
   connections: Connection[];
   connection: string | null;
-  signin: { running: boolean; url?: string | null; error?: string | null };
   credentials_error?: string | null;
   agent: Record<string, Agent>;
   reasoning: string[];
@@ -30,7 +28,6 @@ export function Settings({ shown }: { shown: boolean }) {
   const [failed, setFailed] = useState(false);
   const [said, setSaid] = useState<Record<string, Said>>({});
   const [keys, setKeys] = useState<Record<string, string>>({});
-  const polling = useRef(false);
 
   const say = (slot: string, text: string, bad?: boolean) => setSaid(s => ({ ...s, [slot]: { text, bad } }));
 
@@ -48,29 +45,14 @@ export function Settings({ shown }: { shown: boolean }) {
     } catch { say(slot, 'Lost connection to LangSlice. Try again when it reconnects.', true); return false; }
   }
 
-  async function startPolling() {
-    if (polling.current) return;
-    polling.current = true;
-    try {
-      while (true) {
-        await new Promise(done => setTimeout(done, 1000));
-        const next = await load().catch(() => null);
-        if (next) setState(next);
-        if (!next || !next.signin.running) break;
-      }
-    } finally { polling.current = false; }
-  }
-
   // The first load, then a refresh each time the tab is opened.
   const first = useRef(true);
   useEffect(() => {
     if (!shown && !first.current) return;
     const initial = first.current;
     first.current = false;
-    load().then(next => {
-      setState(next); setFailed(false);
-      if (initial && next.signin.running) startPolling();
-    }).catch(() => { if (initial) setFailed(true); });
+    load().then(next => { setState(next); setFailed(false); })
+      .catch(() => { if (initial) setFailed(true); });
   }, [shown]);
 
   if (failed) return <div className="page settings"><p className="lead">Couldn’t load settings. Reopen Settings to try again.</p></div>;
@@ -95,9 +77,8 @@ export function Settings({ shown }: { shown: boolean }) {
         <div className="choices" role="radiogroup" aria-labelledby="set-connection">
           {state.connections.map(row => {
             const on = chosen === row.id;
-            const s = state.signin;
             const own = said[row.id];
-            const message = row.kind === 'signin' && s.error ? { text: s.error, bad: true } : own?.text ? own : null;
+            const message = own?.text ? own : null;
             return (
               <div
                 key={row.id}
@@ -112,30 +93,20 @@ export function Settings({ shown }: { shown: boolean }) {
                 </label>
                 <span className={'tag' + (row.present ? ' present' : '')}>{row.state}</span>
                 <div className="conn-action">
-                  {row.kind === 'signin' ? (
-                    <>
-                      <button type="button" className="button" disabled={s.running}
-                        onClick={() => post('settings/signin', {}, row.id).then(ok => { if (ok) startPolling(); })}>
-                        {s.running ? 'Waiting for sign-in…' : row.present ? 'Sign in again' : 'Sign in with ChatGPT'}
-                      </button>
-                      {s.running && s.url && <a className="link" href={s.url} target="_blank" rel="noopener noreferrer">Open sign-in page</a>}
-                    </>
-                  ) : (
-                    <form className="key" onSubmit={async e => {
-                      e.preventDefault();
-                      const key = keys[row.id] || '';
-                      if (!key.trim()) { say(row.id, 'Enter an API key.', true); return; }
-                      setKeys(k => ({ ...k, [row.id]: '' }));
-                      if (await post('settings/key', { provider: row.id, key }, row.id)) say(row.id, row.label + ' saved.');
-                    }}>
-                      <input className="input" type="password" autoComplete="off" spellCheck={false}
-                        placeholder={row.present ? 'Replacement API key' : 'API key'} aria-label={row.label}
-                        value={keys[row.id] || ''} onChange={e => { const v = e.target.value; setKeys(k => ({ ...k, [row.id]: v })); }} />
-                      <button type="submit" className="button" disabled={!keys[row.id]?.trim()}>
-                        {row.present ? 'Replace key' : 'Save key'}
-                      </button>
-                    </form>
-                  )}
+                  <form className="key" onSubmit={async e => {
+                    e.preventDefault();
+                    const key = keys[row.id] || '';
+                    if (!key.trim()) { say(row.id, 'Enter an API key.', true); return; }
+                    setKeys(k => ({ ...k, [row.id]: '' }));
+                    if (await post('settings/key', { provider: row.id, key }, row.id)) say(row.id, row.label + ' saved.');
+                  }}>
+                    <input className="input" type="password" autoComplete="off" spellCheck={false}
+                      placeholder={row.present ? 'Replacement API key' : 'API key'} aria-label={row.label}
+                      value={keys[row.id] || ''} onChange={e => { const v = e.target.value; setKeys(k => ({ ...k, [row.id]: v })); }} />
+                    <button type="submit" className="button" disabled={!keys[row.id]?.trim()}>
+                      {row.present ? 'Replace key' : 'Save key'}
+                    </button>
+                  </form>
                 </div>
                 {message && <p className={'said' + (message.bad ? ' bad' : '')} role={message.bad ? 'alert' : 'status'}>{message.text}</p>}
               </div>

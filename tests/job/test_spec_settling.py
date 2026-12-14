@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import warnings
 
-from langslice import plugin_api
 from langslice.job.settings.spec import JobSpec
 
 
@@ -19,7 +18,3 @@ def test_a_spec_is_settled_alike_by_init_and_validate() -> None:
         )
     assert made == validated
     assert made.facts == ["Stained for NeuN."]
-    assert made.plugins == []
-    assert isinstance(made.tools_on, plugin_api.ToolsOn)
-    assert made.tools_on.has("zoom") and validated.tools_on.has("zoom")
-    assert made.tools_on.has("look")

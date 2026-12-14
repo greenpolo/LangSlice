@@ -11,7 +11,6 @@ and gets back is appended to a JSONL trace
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import Callable
 from contextlib import aclosing
@@ -128,8 +127,6 @@ async def run_agent_session(
     debrief_sink: list[str] | None = None,
     progress: Callable[[str], None] | None = None,
     on_event: LiveCallback | None = None,
-    background: Callable[[], list[Any] | None] | None = None,
-    plugins: list[dict[str, Any]] | None = None,
     spend: UsageMeter | None = None,
     on_spend: Callable[[UsageMeter], None] | None = None,
     trace_mirror: str | Path | None = None,
@@ -149,21 +146,13 @@ async def run_agent_session(
     too when it goes to another folder
     (:func:`~langslice.agent.trace.open_trace`).
 
-    *background*, when the model ends its turn without submitting: waits
-    for the job's background work still running and returns what to say
-    (texts and pictures: the notices of the work that finished), or None
-    when there is nothing; that is then the next message instead of a
-    nudge.
-
-    *plugins* is the provenance of the tool plugins the job loaded
-    (``ToolBox.plugins``), written to the trace as its ``plugins`` record.
     """
     live = LiveEvents(on_event) if on_event is not None else None
     run_config = RunConfig(
         max_llm_calls=0,
         streaming_mode=StreamingMode.SSE if live else StreamingMode.NONE,
     )
-    trace = open_trace(run_label, agent=agent, plugins=plugins, mirror_dir=trace_mirror)
+    trace = open_trace(run_label, agent=agent, mirror_dir=trace_mirror)
     if trace is not None and hasattr(agent.model, "capture_usage_details"):
         cast(Any, agent.model).capture_usage_details = True
     app = App(
@@ -187,11 +176,10 @@ async def run_agent_session(
     tool_calls = 0
     turns = 0
 
-    def count(usage: Any, event: Any, turn: int) -> None:
+    def count(usage: Any, turn: int) -> None:
         """Add one call's usage to the meter; the warnings go to the
         operator."""
-        quota = (getattr(event, "custom_metadata", None) or {}).get("quota")
-        counted = spend.add(usage, quota)
+        counted = spend.add(usage)
         (progress or logger.info)(f"[tokens] {counted.line}")
         if on_spend is not None:
             try:
@@ -233,7 +221,7 @@ async def run_agent_session(
                     continue
                 usage = getattr(event, "usage_metadata", None)
                 if usage is not None:
-                    count(usage, event, turns)
+                    count(usage, turns)
                 calls = event.get_function_calls() or []
                 if calls:
                     saw_tool_call = True
@@ -249,14 +237,6 @@ async def run_agent_session(
                     break
         if done():
             break
-        if background is not None:
-            items = await asyncio.to_thread(background)
-            if items:
-                from langslice.agent.media import items_to_parts
-
-                nudge = "\n".join(item for item in items if isinstance(item, str))
-                message = types.Content(role="user", parts=items_to_parts(items))
-                continue
         nudge = nudge_continue if saw_tool_call else nudge_no_tool
         message = types.Content(role="user", parts=[types.Part.from_text(text=nudge)])
 
@@ -284,7 +264,7 @@ async def run_agent_session(
                         continue
                     usage = getattr(event, "usage_metadata", None)
                     if usage is not None:
-                        count(usage, event, turns + 1)
+                        count(usage, turns + 1)
                     for part in getattr(getattr(event, "content", None), "parts", None) or []:
                         text = getattr(part, "text", None)
                         if isinstance(text, str) and text and not getattr(part, "thought", False):

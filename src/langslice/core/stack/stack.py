@@ -285,7 +285,7 @@ class Stack(Shape):
     def replace_with(self, new_state: Stack) -> None:
         """Overwrite this stack's contents with another stack's, in place.
 
-        The tools close over one stack object, so undo and redo refill it
+        The tools close over one stack object, so a reload refills it
         rather than swap it.
 
         Parameters

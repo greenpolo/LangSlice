@@ -14,7 +14,6 @@ from langslice.providers.table import provider
 if TYPE_CHECKING:
     from google.adk.models.base_llm import BaseLlm
 
-_OAUTH = provider("openai-oauth")
 _ANTHROPIC = provider("anthropic-api")
 _GEMINI = provider("gemini-api")
 _PROXY_PREFIX = "litellm-proxy:"
@@ -103,8 +102,7 @@ def default_http_options() -> types.HttpOptions:
     Passed unconditionally on ``GenerateContentConfig``: the native genai
     client (Gemini and ADK ``Gemma``) honors it directly, and ADK's LiteLlm
     wrapper maps ``timeout``/``retry_options.attempts`` onto LiteLLM's
-    ``timeout``/``num_retries`` since google-adk 2.7. Backends that ignore it
-    (e.g. OpenAIOAuthLlm) are unaffected.
+    ``timeout``/``num_retries`` since google-adk 2.7.
     """
     return types.HttpOptions(
         timeout=300_000,
@@ -142,14 +140,6 @@ def resolve_adk_model(model: str | BaseLlm) -> str | BaseLlm:
         lowered = stripped.lower()
         if not stripped:
             raise ValueError("gemini-api model strings require a model id after '/'")
-
-    if lowered.startswith(_OAUTH.model_prefix):
-        model_id = stripped[len(_OAUTH.model_prefix) :].strip()
-        if not model_id:
-            raise ValueError("openai-oauth model strings require a model id after '/'")
-        from langslice.providers.oauth.transport import OpenAIOAuthLlm
-
-        return OpenAIOAuthLlm(model=model_id)
 
     if lowered.startswith(_ANTHROPIC.model_prefix):
         model_id = stripped[len(_ANTHROPIC.model_prefix) :].strip()

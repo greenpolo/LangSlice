@@ -27,9 +27,8 @@ when ``section.history`` lists the one the section holds; a line
 holding a numbered one repeats its number. A ``host`` line's registration
 is listed as made by what its content says made it (:func:`guessed_maker`).
 
-Undo, redo and a written history entry put lines back on sections
-(:func:`set_head`), each appending a line of its own; the undo steps that
-name the lines are ``history/undo.json`` (``undo_steps.py``).
+Undo and a written history entry put lines back on sections
+(:func:`set_head`), each appending a line of its own.
 
 **Record folders.** After each write, a folder under a changed section's
 ``deformable/`` that neither the section nor a line of its history names,
@@ -70,7 +69,7 @@ REGISTRATION_KEYS = ("flip", "rotation_deg", "transform", "deformation")
 
 
 def now() -> str:
-    """Return the local time a line or an undo step is written with.
+    """Return the local time a line is written with.
 
     Returns
     -------

@@ -2,8 +2,8 @@
 
 A name says what a line is and a docstring says why. A ``noqa``, a
 ``type: ignore``, a ``pyright: ignore``, a ``pragma`` and a ``fmt`` switch
-are comments too, so one rule covers them all. Code copied from other labs
-(``src/langslice/_vendor``) stays as published, so this test skips that folder.
+are comments too, so one rule covers them all. This test skips code copied
+from other labs (``src/langslice/_vendor``).
 """
 
 from __future__ import annotations

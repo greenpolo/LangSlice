@@ -8,15 +8,12 @@ The lock is ``job.lock`` in the job folder, held through ``filelock``
 releases it when a process dies). It is reentrant in the thread that holds
 it, and two :class:`FolderLock` objects on one folder (two jobs in one
 process) exclude each other like two processes do. Threads of one process
-holding one :class:`FolderLock` (a job's background work beside the agent's
-calls) also exclude each other through a thread gate taken first, which
-holds even where the folder lock cannot be used. The gate lets readers in
+holding one :class:`FolderLock` (a job's threads) also exclude each other
+through a thread gate taken first, which holds even where the folder lock
+cannot be used. The gate lets readers in
 together (:meth:`FolderLock.shared`: looks, zooms and the other reads run side
 by side) and a writer alone; a thread that reads and then has to write gives
-its read up while it waits, so two such threads never wait on each other. A waiting thread can be
-told to give up instead (``held(abort=...)``: :class:`LockYielded`), which
-is how a job's background work gives way to a thread that holds the lock
-and waits for that work (:mod:`langslice.job.background`).
+its read up while it waits, so two such threads never wait on each other.
 
 A folder that does not exist yet (a job made around a state, nothing
 written) or cannot be written (a job read off read-only media) is used
@@ -43,15 +40,10 @@ logger = logging.getLogger(__name__)
 
 LOCK_FILE = "job.lock"
 LOCK_TIMEOUT_S = 300.0
-ABORT_POLL_S = 0.05
 
 
 class JobBusy(RuntimeError):
     """Another writer held the job folder's lock past the timeout."""
-
-
-class LockYielded(RuntimeError):
-    """A thread waiting for the lock gave up because its ``abort`` check said so."""
 
 
 class _Gate:
@@ -135,18 +127,9 @@ class FolderLock:
         return self._owner == threading.get_ident()
 
     @contextlib.contextmanager
-    def held(self, abort: Callable[[], bool] | None = None) -> Iterator[None]:
-        """Hold the lock for the block (reentrant in this thread).
-
-        With *abort*, a thread that has to wait for another one asks it every
-        :data:`ABORT_POLL_S` seconds and raises :class:`LockYielded` once it
-        says True (nothing held)."""
-        if abort is None or self.held_here():
-            self._gate.write()
-        else:
-            while not self._gate.write(timeout_s=ABORT_POLL_S):
-                if abort():
-                    raise LockYielded(f"gave way to another writer of {self.path.parent}")
+    def held(self) -> Iterator[None]:
+        """Hold the lock for the block (reentrant in this thread)."""
+        self._gate.write()
         self._owner = threading.get_ident()
         self._depth += 1
         try:

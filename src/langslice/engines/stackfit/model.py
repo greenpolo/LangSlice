@@ -111,6 +111,20 @@ class StackPlacement(torch.nn.Module):
         um = flat @ to_um[:, :, :2].transpose(1, 2) + to_um[:, None, :, 2]
         return um.reshape(*at.shape[:-1], 3)
 
+    def in_plane(self, points_um: torch.Tensor) -> tuple[torch.Tensor, torch.Tensor]:
+        """``(n, ..., 2)`` and ``(n, ...)``: the native atlas pixels of the
+        nearest point of each section's plane to *points_um* ``(n, ..., 3)``,
+        and how far off the plane each point lies, micrometres. A 3-D warp
+        moves a section's points off its plane; a section's deformation is
+        the part on it (``warp_proposals`` takes the pixels)."""
+        to_um = self.to_um()
+        axes = to_um[:, :, :2]
+        flat = points_um.reshape(points_um.shape[0], -1, 3) - to_um[:, None, :, 2]
+        onto = torch.linalg.solve(axes.transpose(1, 2) @ axes, axes.transpose(1, 2))
+        native = flat @ onto.transpose(1, 2)
+        off = (flat - native @ axes.transpose(1, 2)).norm(dim=-1)
+        return native.reshape(*points_um.shape[:-1], 2), off.reshape(points_um.shape[:-1])
+
     @property
     def angles(self) -> tuple[float, float]:
         """The stack's cutting angles as plain numbers, for ``job.write``."""
@@ -121,7 +135,7 @@ class StackPlacement(torch.nn.Module):
         """Each section's position and in-plane transform as proposals, the
         transform held at the section's new plane (its picture draws there):
         ``job.write(model.proposals(), angles=model.angles)`` writes them as one
-        undo step."""
+        write."""
         positions = self.positions_mm.detach().cpu().numpy().astype(np.float64)
         linear = self.linear.detach().cpu().numpy().astype(np.float64)
         angles = self.angles

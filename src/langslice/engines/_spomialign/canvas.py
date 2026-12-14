@@ -11,9 +11,7 @@ from langslice.engines._shared import blocks
 from langslice.engines._shared.pixels import slide_colour
 from langslice.engines._spomialign import engine
 from langslice.engines._spomialign.settings import ATLAS_WINDOW, CANVAS_EDGE, WORK_H, WORK_W
-from langslice.plugin_api import (
-    FitFrame,
-)
+from langslice.library.section import FitFrame
 
 
 def _canvas_scale(shape: tuple[int, int]) -> int:

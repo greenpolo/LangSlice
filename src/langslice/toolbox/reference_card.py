@@ -3,10 +3,10 @@
 A coding agent (Claude Code reads ``CLAUDE.md``, Codex ``AGENTS.md``) that
 opens a job folder reads this first: what the folder holds, which file is the
 truth and which are derived, how to get atlas coordinates for a picture, the
-CLI verbs, their per-call limits, the Python import path and what a method
+CLI verbs, the Python import path and what a method
 returns, and where the agent keeps its own files. Generated from code (the
 verbs the job's run has, :func:`langslice.toolbox.catalog.enabled` with the
-scripting verbs, their declarations and ``Verb.limits``, the job's own
+scripting verbs and their declarations, the job's own
 transform cap), so it cannot drift from what the doors offer; written when a
 job folder is created and rewritten whenever a LangSlice that would word it
 differently opens the folder (:func:`write_card`). One screen: the details are
@@ -16,16 +16,11 @@ one command away (``langslice job FOLDER schema TOOL``).
 from __future__ import annotations
 
 import logging
-from collections.abc import Mapping
 from pathlib import Path
-from typing import Any, cast
 
 import langslice
-from langslice.core.jsonable import JsonObject
-from langslice.job.folder.layout import JobLayout, read_job_file
-from langslice.job.settings.spec import JobSpec
-from langslice.job.settings.tools_on import ToolsOn
-from langslice.toolbox.catalog import VERBS, enabled, verbs_for
+from langslice.job.folder.layout import JobLayout
+from langslice.toolbox.catalog import VERBS, enabled
 from langslice.toolbox.served import SERVED
 from langslice.tools.descriptions.render import summary
 
@@ -35,68 +30,18 @@ CARD_FILES = ("AGENTS.md", "CLAUDE.md")
 TOOLS_FILE = "TOOLS.md"
 
 
-LIMIT_WORDS = {"fits": "section x candidate fits"}
-
-
-def limits_note(limits: Mapping[str, int]) -> str:
-    """A verb's per-call limits (``Verb.limits``) as the card words them."""
-    if not limits:
-        return ""
-    return (
-        "; at most "
-        + ", ".join(f"{most} {LIMIT_WORDS.get(what, what)}" for what, most in limits.items())
-        + " per call"
-    )
-
-
-def job_spec(layout: JobLayout) -> JobSpec:
-    """The job's settings as ``job.json`` holds them (the tool plugins it
-    names loaded)."""
-    record = read_job_file(layout) or {}
-    saved = cast("JsonObject", record.get("spec") or {})
-    return JobSpec.from_dict(dict(saved))
-
-
-def off_tools(spec: Any) -> ToolsOn:
-    """What the card words by for a job of *spec*: the verbs its run does not
-    have (a plugin's tool its atlas or plane does not fit), so the card never
-    names a verb the job lacks."""
-    run = set(enabled(spec, scripting=True))
-    return ToolsOn(
-        frozenset([*spec.tools_on.off, *(name for name in verbs_for(spec) if name not in run)])
-    )
-
-
 def card_text(layout: JobLayout) -> str:
     """The card for the job folder *layout* (see the module text)."""
     images = str(layout.image_folder) if layout.image_folder is not None else "the images"
-    spec = job_spec(layout)
-    on = off_tools(spec)
-    run = set(enabled(spec, scripting=True))
-    from langslice.tools.descriptions.description import DescriptionFacts
-
-    variant = DescriptionFacts.from_spec(spec, auto=True, door="cli")
+    run = set(enabled(scripting=True))
     verbs = "\n".join(
-        f"- `{name}` ({verb.kind}, {verb.group}{', long' if verb.long else ''}"
-        f"{limits_note(verb.limits)}): "
-        f"{summary(name) if name in VERBS else summary(name, variant)}"
-        for name, verb in verbs_for(spec).items()
+        f"- `{name}` ({verb.kind}, {verb.group}{', long' if verb.long else ''}): {summary(name)}"
+        for name, verb in VERBS.items()
         if name in run
     )
-    served = ", ".join(f"`{name}`" for name in enabled(spec) if name in SERVED)
+    served = ", ".join(f"`{name}`" for name in enabled() if name in SERVED)
     example = "(`job.status()`)"
-    histories = (
-        "`history/undo.json`: the undo steps; "
-        "`sections/<name>/history.jsonl`: every registration a section held."
-    )
-    exported = on.say(
-        "export_maps", " written by `export_maps`", ", not written by this job's verbs"
-    )
-    export_command = on.say(
-        "export_maps",
-        "`export_maps` (answers within 30 s: its result, or its run id; `wait [id]`, `runs`), ",
-    )
-    review_command = on.say("review_comments", "`review_comments` (the window's review comments), ")
+    histories = "`sections/<name>/history.jsonl`: every registration a section held."
     return f"""# LangSlice job folder
 
 One registration job: the sections in `{images}` placed in a BrainGlobe atlas.
@@ -108,14 +53,14 @@ A registering agent's job is the message that launched it, made by
 ## Files: settings, state and derived outputs
 - `state.json`: THE TRUTH. Order, positions, flips, transforms and the applied
   deformation of every section. Change it through the verbs below; a direct
-  edit by a script is picked up by a running agent as one undo step.
+  edit by a script is picked up by a running agent.
 - `registration.json`: the same registrations in public units (read only,
   rewritten on every change): per section its parameters and `pixel_to_atlas_um`
   (image file pixel [row, col, 1] -> atlas um).
 - `job.json`: settings (tasks, atlas, plane); {histories}
 - `sections/<name>/`: per section `deformable/<key>/` (applied deformation
   records), `views/`, and the
-  maps{exported} (on the image's working copy; submit does not write them):
+  maps written by `export_maps` (on the image's working copy; submit does not write them):
   - `coords.tif`: float32 (3, rows, cols) atlas um per pixel, NaN outside the atlas.
   - `labels.tif`: uint32 atlas ids per pixel (0 outside the atlas); `labels_fiji.tif`
     + `labels.csv`: a uint16 index Fiji opens, and index -> id, acronym, name, RGB.
@@ -139,7 +84,9 @@ millimetres along the slicing axis.
 ## Command line (JSON on stdout: ok, result, artifacts, warnings, next)
 For the session that sets a job up and checks it, not for registering:
 `langslice job {layout.folder} COMMAND`: `init` (`schema init`: its flags), `launch`,
-`status`, {review_command}{export_command}`env`, `python SCRIPT`.
+`status`, `review_comments` (the window's review comments),
+`export_maps` (answers within 30 s: its result, or its run id; `wait [id]`, `runs`),
+`env`, `python SCRIPT`.
 Exit codes: 0 ok, 2 bad arguments, 3 refused by the job (`error.code`, `error.message`), 4 internal.
 
 ## Tools

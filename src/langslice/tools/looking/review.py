@@ -5,7 +5,7 @@ part that looks wrong and type a short comment (:mod:`langslice.job.review`,
 ``review.json``). :func:`review_pictures` reads them and draws, for each
 section with an open comment, the section's overlay as the person saw it
 with each box outlined and numbered; :func:`review_comments_tool` is the
-tool. Writes no state and takes no undo step.
+tool. Writes no state and writes no history line.
 """
 
 from __future__ import annotations

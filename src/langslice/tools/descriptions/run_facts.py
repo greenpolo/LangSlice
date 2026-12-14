@@ -28,7 +28,6 @@ from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.job.settings.spec import JobSpec
-from langslice.job.settings.tools_on import ToolsOn
 from langslice.tools.descriptions.looking import CELL_FIT_WORDS
 
 Channels = list[str] | dict[str, list[str]]
@@ -54,7 +53,7 @@ STARTING_ANGLES = (
 )
 
 
-def mixed_angles(on: ToolsOn) -> str:
+def mixed_angles() -> str:
     """The fact on a stack whose sections' cutting angles differ."""
     return (
         "- Cutting angles: these differ between sections, as supplied; each "
@@ -105,16 +104,16 @@ CHANNELS_SHARED = "- Raw channels of every section's file: {names}."
 CHANNELS_PER_SECTION = "- Raw channels of each section's file: {names}."
 
 
-def section_images(on: ToolsOn, opening: str) -> str:
+def section_images(absent: frozenset[str], opening: str) -> str:
     """The fact on the section images, with *opening* saying how
-    ``preprocessed`` was made."""
-    made = on.say("make_image", " make_image makes others.")
+    ``preprocessed`` was made; *absent* the tools the run lacks."""
+    made = "" if "make_image" in absent else " make_image makes others."
     return (
         f"- The default section image `preprocessed` was made when the job opened: {opening}.{made}"
     )
 
 
-def cell_facts(channels: Sequence[CellChannel], on: ToolsOn) -> list[str]:
+def cell_facts(channels: Sequence[CellChannel], absent: frozenset[str]) -> list[str]:
     """Return the facts on the user's cell maps: each channel and its marker, how an
     image is made from them, how a fit reads it and why counting a channel a fit read
     is circular.
@@ -123,8 +122,8 @@ def cell_facts(channels: Sequence[CellChannel], on: ToolsOn) -> list[str]:
     ----------
     channels
         The job's cell channels (``inputs.cells``).
-    on
-        What the job switches off and the run lacks.
+    absent
+        The tools the run lacks.
 
     Returns
     -------
@@ -137,19 +136,20 @@ def cell_facts(channels: Sequence[CellChannel], on: ToolsOn) -> list[str]:
         f"`{channel.name}`" + (f" ({channel.marker})" if channel.marker else "")
         for channel in channels
     )
-    made = on.say(
-        "make_image",
-        " Nothing is drawn from them until you make an image: make_image with cells "
+    made = (
+        ""
+        if "make_image" in absent
+        else " Nothing is drawn from them until you make an image: make_image with cells "
         "({channel: weight}) and cell_kernel_um draws their density as a section image "
         "you name, for a section with a cell table and no useful stain, or a marker used "
-        f"as an anatomical landmark.{CELL_FIT_WORDS}",
+        f"as an anatomical landmark.{CELL_FIT_WORDS}"
     )
-    counted = on.say(
-        "export_maps",
-        " export_maps writes every channel's cells with their atlas region (cells_ccf.csv) "
+    counted = (
+        " Counting the cells a fit read is circular: the fit pulled the borders onto them."
+        if "export_maps" in absent
+        else " export_maps writes every channel's cells with their atlas region (cells_ccf.csv) "
         "and marks the channels a fit of that section read: counting the cells that pulled "
-        "the borders onto themselves is circular.",
-        " Counting the cells a fit read is circular: the fit pulled the borders onto them.",
+        "the borders onto themselves is circular."
     )
     return [
         f"- Cell maps from the user (segmented cells, by channel): {named}. A channel's "
@@ -204,7 +204,7 @@ def run_facts(
     facts = [
         RANGE.format(axis=axis, low=low, high=high, low_end=axis_ends[0], high_end=axis_ends[1]),
         *_interval_fact(state),
-        _angles_fact(state, spec.tools_on, supplied=bool(spec.inputs.get("angles"))),
+        _angles_fact(state, supplied=bool(spec.inputs.get("angles"))),
         *_section_facts(spec, state),
         *_change_facts(spec),
     ]
@@ -223,11 +223,11 @@ def _interval_fact(state: Stack) -> list[str]:
     return [INTERVAL.format(interval=state.interval_mm, thickness=thickness)]
 
 
-def _angles_fact(state: Stack, on: ToolsOn, *, supplied: bool) -> str:
+def _angles_fact(state: Stack, *, supplied: bool) -> str:
     """The statement's line on the cutting angles: supplied ones as a fact,
     the job's own setting as a starting point."""
     if state.mixed_angles:
-        return mixed_angles(on)
+        return mixed_angles()
     pitch, yaw = state.stack_angles
     words = STACK_ANGLES if supplied else STARTING_ANGLES
     return words.format(pitch=pitch, yaw=yaw)
@@ -275,7 +275,7 @@ def channel_facts(
     *,
     max_resolution: int | None,
     nissl_image: str | None,
-    on: ToolsOn,
+    absent: frozenset[str],
 ) -> list[str]:
     """Return the facts on what the pictures and fits read.
 
@@ -292,8 +292,8 @@ def channel_facts(
         where it does not.
     nissl_image
         What the fits' default ``nissl`` image is on this atlas.
-    on
-        What the job switches off and the run lacks.
+    absent
+        The tools the run lacks.
 
     Returns
     -------
@@ -312,8 +312,8 @@ def channel_facts(
     settings = spec.image_settings()
     opening = opening_words(opening_source(settings))
     if opening:
-        facts.append(section_images(on, opening))
-    facts += cell_facts(settings.cell_channels, on)
+        facts.append(section_images(absent, opening))
+    facts += cell_facts(settings.cell_channels, absent)
     images = [name for name in atlas_channels or () if name not in (BORDERS, NISSL)]
     if images:
         line = ATLAS_IMAGES.format(images=", ".join(images))

@@ -16,27 +16,21 @@ field              what the model reads
 
 A text is prose at no indentation, broken into lines as the model reads
 it; a line too long for the source ends in a backslash, which joins it to
-the next. A text that names a tool is a function of the run's
-:class:`~langslice.job.settings.tools_on.ToolsOn` (:data:`Text`) that builds
-the text from the pieces whose tools are on; an argument that exists only
-where a tool is on names it in ``requires``. A slot is ``${name}``, filled in
-the text a function returns.
+the next. A slot is ``${name}``, filled in the text.
 """
 
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable, Mapping
+from collections.abc import Mapping
 from dataclasses import KW_ONLY, dataclass, field
 from enum import Enum, auto
 
-from langslice.job.plugins import LoadedPlugin, added
 from langslice.job.settings.spec import JobSpec
-from langslice.job.settings.tools_on import ToolsOn
 
 REQUIRED = inspect.Parameter.empty
 
-Text = str | Callable[[ToolsOn], str]
+Text = str
 
 AGENT_DOOR = "agent"
 
@@ -62,8 +56,6 @@ class DescriptionFacts:
     forced_view: bool = False
     positions: bool = True
     uncapped: bool = False
-    on: ToolsOn = ToolsOn()
-    plugins: tuple[LoadedPlugin, ...] = ()
     brain_scale: float = 1.0
 
     @classmethod
@@ -96,7 +88,6 @@ class DescriptionFacts:
         DescriptionFacts
             The facts the run's tool descriptions are rendered with.
         """
-        plugins = tuple(added(spec))
         if uncapped is None:
             uncapped = door == CLI_DOOR
         return cls(
@@ -105,8 +96,6 @@ class DescriptionFacts:
             forced_view=spec.force_view,
             positions=spec.has("position"),
             uncapped=uncapped,
-            on=spec.tools_on,
-            plugins=plugins,
             brain_scale=brain_scale,
         )
 
@@ -146,14 +135,12 @@ Slot = PerCap | PerDoor | Distance
 
 @dataclass(frozen=True)
 class Argument:
-    """One argument of a tool: its type, its default and its text; with
-    ``requires``, the tool that must be on for the run to offer it."""
+    """One argument of a tool: its type, its default and its text."""
 
     annotation: object
     default: object
     text: Text
     _: KW_ONLY
-    requires: str = ""
     offered: Offered = Offered.ALWAYS
 
 

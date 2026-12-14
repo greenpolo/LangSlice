@@ -57,9 +57,8 @@ def job_viewer(layout: JobLayout) -> str:
 
 
 def close_job(job: Job) -> None:
-    """Finish a job's background work when a door lets it go: its
-    pictures are flushed. Every door ends a job through it: the agent CLI
-    and the library (:meth:`Opened.close`), the MCP door (a replaced
+    """Flush a job's pictures when a door lets it go. Every door ends a job through
+    it: the agent CLI and the library (:meth:`Opened.close`), the MCP door (a replaced
     session, the end of ``serve``) and LangSlice's own agent
     (``langslice.agent.engine.run``)."""
     job.close()

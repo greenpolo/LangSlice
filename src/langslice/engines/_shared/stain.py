@@ -120,8 +120,8 @@ def prepare_fit(
     *section_image* is the section on the grid *placement* refers to. With
     *previous*, this is the next step of a sequential fit: the atlas starts where *previous*
     left it and the result composes onto it. *section_weights* (float, the
-    section grid's ``(H, W)``: a section mask's EM weights,
-    :func:`langslice.core.sections.masks.section_weights`) are thresholded at
+    section grid's ``(H, W)``: a script's section mask's
+    weights) are thresholded at
     :data:`~langslice.core.fits.deformable.masks.EM_MATCH_THRESHOLD` and ANDed
     into the fixed mask; None compares every pixel
     the footprint covers. *atlas_excluded* (bool, the native atlas plane's
