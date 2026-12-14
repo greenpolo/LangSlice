@@ -832,6 +832,20 @@ Nothing of an engine is closed:
   (`iterations`, `scales`, `optimizer_lr`, `smooth_grad_sigma`,
   `smooth_warp_sigma` in grid pixels, `optimizer`, `loss_type` ...); FireANTs'
   own error says what does not fit (`iterations` and `scales` go together).
+- `channels=[...]` on `fireants`, `fireants_affine`, `elastix`,
+  `elastix_warp` and `custom` adds pairs of images the fit compares besides
+  `section_image` and `atlas_image`: each `(section_image, atlas_image)`,
+  `(section_image, atlas_image, weight)` or a dict with `metric` too
+  (`mutual_information`, `local_correlation` or `mean_squares`; the fit's own
+  when left out). The section image is one of the section's (a raw channel,
+  `preprocessed`, or one made with `c.writes.add_image`), the atlas image one
+  of the atlas's (`job.atlas.add_image` adds one); both are prepared on the
+  fit's grid as the first pair is, under its masks. FireANTs adds a loss term
+  per pair at its weight, as it does for the edge channel; Elastix adds a
+  metric per pair (normalized correlation for `local_correlation`, mean
+  squares for `mean_squares`). The proposal records them under `channels`
+  and in its `inputs` block; a section without one of the images is in
+  `failed`, `NOT_FOUND`.
 - `langslice.engines.elastix_warp(sections, grid_um=400, bending=1.0,
   parameters=None, start="linear", ...)` is Elastix's B-spline deformation
   (mutual information plus the bending energy penalty), on the CPU.
@@ -839,8 +853,10 @@ Nothing of an engine is closed:
   engine of your own on the inputs LangSlice prepares and turns its answer
   into proposals. `solver(pair)` gets a `langslice.engines.FitPair`:
   `pair.fixed` (the section image), `pair.moving` (the atlas placed on it),
-  `fixed_mask`, `moving_mask`, `fixed_edges`, `moving_edges`, `spacing_mm`,
-  `origin_mm`, `px_to_mm`, and `pair.section_on_grid(array)` /
+  `fixed_mask`, `moving_mask`, `fixed_edges`, `moving_edges`, `channels`
+  (each with `section_image`, `atlas_image`, `fixed`, `moving`, `weight`,
+  `metric`), `spacing_mm`, `origin_mm`, `px_to_mm`, and
+  `pair.section_on_grid(array)` /
   `pair.atlas_on_grid(name_or_native_array)` to bring images of your own
   onto the grid. For `kind="deformation"` it returns a `(rows, cols, 2)` field
   of millimetres (the moving image read at `x + u(x)` matches the fixed image

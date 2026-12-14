@@ -41,6 +41,7 @@ from langslice.engines._shared.candidates import (
     section_mask,
     start_params,
 )
+from langslice.engines._shared.channels import Channel, channels_of, checked, on_grid
 from langslice.engines._shared.inputs import estimated_block, inputs_block, resolved_atlas_image
 from langslice.engines._shared.regions import region_entries
 from langslice.engines._shared.stain import prepare_fit
@@ -84,6 +85,7 @@ def fit_record(
     weights: Any = None,
     atlas_excluded: Any = None,
     runner: Callable[[PreparedFit], EngineResult] | None = None,
+    channels: Sequence[Channel] = (),
 ) -> DeformableRecord:
     """One FireANTs SyN fit of the section with *settings* (a
     :class:`~langslice.core.fits.deformable.settings.FitSettings`: a stain fit,
@@ -103,7 +105,9 @@ def fit_record(
     grid's, a script's section mask) take *mask*'s place, and
     *atlas_excluded* is atlas left out on the native plane (a script's atlas
     mask). *runner* fits the prepared fit in place of FireANTs (an engine of
-    the caller's, or FireANTs with settings of its own).
+    the caller's, or FireANTs with settings of its own). *channels* are pairs
+    of images compared besides the first
+    (:mod:`langslice.engines._shared.channels`).
 
     Refused: ``NOT_FOUND``, ``ENGINE_UNAVAILABLE``, ``BAD_ARGUMENT`` (settings
     that are not a FireANTs stain fit, a start that is neither), ``PRECONDITION``
@@ -140,6 +144,7 @@ def fit_record(
                 message=f"{record.id} has no deformation to start from.",
             )
     image_name = check_image(job, workspace, [record], section_image)
+    channels = checked(job, workspace, [record], channels)
     _kept, dropped = exclusions(record, tuple(str(name) for name in settings.structures))
     if marked:
         settings = replace(
@@ -156,6 +161,7 @@ def fit_record(
             previous=previous,
             section_weights=weights,
             atlas_excluded=atlas_excluded,
+            channels=on_grid(workspace, job.state, grid, channels),
         )
         with engine_output(job.engine_log, f"FireANTs fit of {record.id}"):
             outcome = (
@@ -181,6 +187,7 @@ def fit_record(
         damage=[str(name) for name in dropped] if marked else [],
         restrict_to=[str(name) for name in settings.structures],
         resolved=resolved_atlas_image(workspace, str(settings.atlas_image)),
+        channels=channels,
     )
     estimated = estimated_block(outcome)
     outcome.provenance = {
@@ -210,6 +217,7 @@ def fireants_proposal(
     options: Any = None,
     runner: Callable[[PreparedFit], EngineResult] | None = None,
     engine: str = "fireants",
+    channels: Any = None,
 ) -> Proposal:
     """Run FireANTs SyN on *section* (with *options* over its settings, or
     *runner* in its place, named *engine*) and return its deformation as a
@@ -220,6 +228,7 @@ def fireants_proposal(
     workspace = reach.run.workspace
     label, weights = section_mask(mask, section)
     left_out_pixels = atlas_left_out(reach, record, atlas_mask)
+    held_channels = channels_of(channels)
     if str(metric) not in METRICS:
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
@@ -273,6 +282,7 @@ def fireants_proposal(
         weights=weights,
         atlas_excluded=left_out_pixels,
         runner=runner,
+        channels=held_channels,
     )
     native_xy = np.stack(composed_native_grid(fitted, 1), axis=-1).astype(np.float64)
     settings = {
@@ -287,6 +297,7 @@ def fireants_proposal(
         "detail": str(detail),
         "method": str(method),
         "marked": bool(marked),
+        "channels": [channel.payload() for channel in held_channels],
         "options": {
             key: value if isinstance(value, (bool, int, float, str, list, tuple)) else repr(value)
             for key, value in held_options.items()
@@ -336,6 +347,7 @@ def fireants(
     marked: bool = True,
     method: str = "syn",
     options: Any = None,
+    channels: Any = None,
 ) -> Proposals:
     """FireANTs SyN (or Greedy, *method* ``greedy``) on each section at its written placement, as
     deformation proposals not written. *options* sets any argument of
@@ -348,7 +360,16 @@ def fireants(
     *smoothness_um*, *metric* (``mutual_information`` or
     ``local_correlation``), *detail* (``coarse``, ``standard``, ``fine``) and
     *start* (``linear`` fits from the linear placement, ``current`` on top of
-    the deformation the section holds)."""
+    the deformation the section holds). *channels* adds pairs of images the
+    fit compares besides *section_image* and *atlas_image*: a list of
+    ``(section_image, atlas_image)`` or ``(section_image, atlas_image,
+    weight)``, or dicts with ``metric`` too (``mutual_information``,
+    ``local_correlation`` or ``mean_squares``; the fit's *metric* when left
+    out); each section image is one of the section's (``job.add_image``
+    makes one) and each atlas image one of the atlas's (``job.atlas.add_image``
+    adds one), each pair one more term of the loss at its weight, as the
+    edge channel is."""
+    held_channels = channels_of(channels)
 
     def fit(section: Section, _position: float | None, _angles: Any) -> Proposal:
         return fireants_proposal(
@@ -367,6 +388,7 @@ def fireants(
             marked=marked,
             method=method,
             options=options,
+            channels=held_channels,
         )
 
     return fit_each(sections, [(None, None)], fit, at_once=_at_once())
@@ -387,6 +409,7 @@ def fireants_affine_proposal(
     position_mm: float | None = None,
     angles: tuple[float, float] | None = None,
     start: Any = None,
+    channels: Any = None,
 ) -> Proposal:
     """Run FireANTs' affine on *section*, at a candidate plane when one is
     given, and return its transform as a proposal at that plane, with the
@@ -434,6 +457,7 @@ def fireants_affine_proposal(
         weights=weights,
         atlas_excluded=atlas_left_out(reach, record, atlas_mask, position_mm, angles),
         start=start_params(start, section),
+        channels=channels_of(channels),
     )
     read = fitted.inputs
     resolved, inputs = atlas_image, None
@@ -456,6 +480,7 @@ def fireants_affine_proposal(
             "edges": bool(edges),
             "marked": bool(marked),
             "mask": label,
+            "channels": [channel.payload() for channel in channels_of(channels)],
             "inputs": inputs,
             "position_mm": record.position_mm if position_mm is None else float(position_mm),
             "angles": list(record.angles if angles is None else angles),
@@ -479,14 +504,16 @@ def fireants_affine(
     edges: bool = True,
     marked: bool = True,
     start: Any = None,
+    channels: Any = None,
 ) -> Proposals:
     """FireANTs' affine (``AffineRegistration``) of each section at each
     candidate plane, from the section's current transform (or *start*), as
     transform proposals not written; the arguments are
     :func:`langslice.engines.elastix`'s, and *metric* is
-    ``mutual_information`` or ``local_correlation``. On the GPU when there
-    is one."""
+    ``mutual_information`` or ``local_correlation``; *channels* is
+    :func:`fireants`'. On the GPU when there is one."""
     planes = candidate_planes(at)
+    held_channels = channels_of(channels)
 
     def fit(section: Section, position: float | None, angles: Any) -> Proposal:
         return fireants_affine_proposal(
@@ -503,6 +530,7 @@ def fireants_affine(
             position_mm=position,
             angles=None if angles is None else (float(angles[0]), float(angles[1])),
             start=start,
+            channels=held_channels,
         )
 
     return fit_each(sections, planes, fit, at_once=_at_once())

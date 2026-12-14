@@ -60,6 +60,39 @@ def _elastix_image(
     return result
 
 
+CHANNEL_METRICS = {
+    "mutual_information": ELASTIX_METRIC,
+    "local_correlation": "AdvancedNormalizedCorrelation",
+    "mean_squares": "AdvancedMeanSquares",
+}
+
+
+def metric_terms(inputs: EngineInputs) -> list[tuple[str, float]]:
+    """Elastix's metric and weight for each image pair, in order: the first
+    pair and the edges by mutual information (the edges at their weight),
+    then each of the caller's channels by its own metric (Elastix's
+    normalized correlation for ``local_correlation``)."""
+    terms = [(ELASTIX_METRIC, 1.0)]
+    if inputs.fixed_edges is not None and inputs.moving_edges is not None:
+        terms.append((ELASTIX_METRIC, float(inputs.edge_weight)))
+    terms.extend(
+        (CHANNEL_METRICS[channel.metric or "mutual_information"], float(channel.weight))
+        for channel in inputs.channels
+    )
+    return terms
+
+
+def paired_images(inputs: EngineInputs) -> list[tuple[Image, Image]]:
+    """The image pairs after the first, in :func:`metric_terms`' order."""
+    pairs: list[tuple[np.ndarray, np.ndarray]] = []
+    if inputs.fixed_edges is not None and inputs.moving_edges is not None:
+        pairs.append((inputs.fixed_edges, inputs.moving_edges))
+    pairs.extend((channel.fixed, channel.moving) for channel in inputs.channels)
+    return [
+        (_elastix_image(fixed, inputs), _elastix_image(moving, inputs)) for fixed, moving in pairs
+    ]
+
+
 def _elastix_register(
     inputs: EngineInputs,
     parameter_object: ParameterObject,
@@ -280,17 +313,18 @@ def run_elastix_affine(
         raise ValueError(f"transform is one of {list(TRANSFORMS)}; got {transform!r}")
     start = time.perf_counter()
     edges = inputs.fixed_edges is not None and inputs.moving_edges is not None
-    metrics = 2 if edges else 1
+    terms = metric_terms(inputs)
+    metrics = len(terms)
     parameter_object = itk.ParameterObject.New()
     pm = parameter_object.GetDefaultParameterMap("affine")
     pm["Transform"] = (TRANSFORMS[transform],)
     pm["AutomaticTransformInitialization"] = ("false",)
     pm["AutomaticScalesEstimation"] = ("true",)
-    pm["Metric"] = (ELASTIX_METRIC,) * metrics
-    if edges:
+    pm["Metric"] = tuple(name for name, _weight in terms)
+    if metrics > 1:
         pm["Registration"] = ("MultiMetricMultiResolutionRegistration",)
-        pm["Metric0Weight"] = ("1.0",)
-        pm["Metric1Weight"] = (repr(float(inputs.edge_weight)),)
+        for k, (_name, weight) in enumerate(terms):
+            pm[f"Metric{k}Weight"] = (repr(float(weight)),)
     for key in ("FixedImagePyramid", "MovingImagePyramid", "Interpolator"):
         pm[key] = (pm[key][0],) * metrics
     pm["ImageSampler"] = ("RandomCoordinate",) * metrics
@@ -309,16 +343,7 @@ def run_elastix_affine(
         pm[key] = value
     parameter_object.AddParameterMap(pm)
     requested = {key: list(value) for key, value in held.items()}
-    extra_pairs: list[tuple[Image, Image]] = []
-    if edges:
-        assert inputs.fixed_edges is not None and inputs.moving_edges is not None
-        extra_pairs = [
-            (
-                _elastix_image(inputs.fixed_edges, inputs),
-                _elastix_image(inputs.moving_edges, inputs),
-            )
-        ]
-    _moving, registered = _elastix_register(inputs, parameter_object, extra_pairs)
+    _moving, registered = _elastix_register(inputs, parameter_object, paired_images(inputs))
     maps = _parameter_maps(registered)
     final = maps[-1]
     try:

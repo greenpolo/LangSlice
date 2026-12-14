@@ -19,6 +19,7 @@ import numpy as np
 from langslice.core.fits.deformable.building import EngineResult
 from langslice.core.plain import plain_numbers
 from langslice.engines._elastix.engine import (
+    CHANNEL_METRICS,
     ELASTIX_METRIC,
     ELASTIX_SPATIAL_SAMPLES,
     registered,
@@ -46,8 +47,10 @@ def bspline_solver(
 ) -> Callable[[FitPair], EngineResult]:
     """A solver for :func:`langslice.engines.custom`: Elastix's B-spline with
     control points every *grid_um* micrometres of tissue, mutual information
-    plus *bending* times the bending energy penalty, *parameters* set over
-    the map."""
+    plus the pair's channels (each by its own metric and weight) plus
+    *bending* times the bending energy penalty, *parameters* set over the
+    map. With channels, every metric has its image pair, the penalty the
+    first pair again."""
 
     def solve(pair: FitPair) -> EngineResult:
         import itk
@@ -62,18 +65,29 @@ def bspline_solver(
             held.SetOrigin([float(v) for v in pair.origin_mm])
             return held
 
+        terms = [
+            (ELASTIX_METRIC, 1.0),
+            *(
+                (CHANNEL_METRICS[channel.metric or "mutual_information"], float(channel.weight))
+                for channel in pair.channels
+            ),
+            ("TransformBendingEnergyPenalty", float(bending)),
+        ]
         parameter_object = itk.ParameterObject.New()
         pm = parameter_object.GetDefaultParameterMap("bspline")
         pm["Registration"] = ("MultiMetricMultiResolutionRegistration",)
-        pm["Metric"] = (ELASTIX_METRIC, "TransformBendingEnergyPenalty")
-        pm["Metric0Weight"] = ("1.0",)
-        pm["Metric1Weight"] = (repr(float(bending)),)
+        pm["Metric"] = tuple(name for name, _weight in terms)
+        for k, (_name, weight) in enumerate(terms):
+            pm[f"Metric{k}Weight"] = (repr(weight),)
+        if pair.channels:
+            for key in ("FixedImagePyramid", "MovingImagePyramid", "Interpolator"):
+                pm[key] = (pm[key][0],) * len(terms)
         pm["FinalGridSpacingInPhysicalUnits"] = (repr(float(grid_um) / 1000.0),)
         pm["NumberOfResolutions"] = (str(BSPLINE_RESOLUTIONS),)
         pm["MaximumNumberOfIterations"] = (str(BSPLINE_ITERATIONS),)
         pm["NumberOfHistogramBins"] = (str(MUTUAL_INFORMATION_BINS),)
         pm["NumberOfSpatialSamples"] = (str(ELASTIX_SPATIAL_SAMPLES),)
-        pm["ImageSampler"] = ("RandomCoordinate",)
+        pm["ImageSampler"] = ("RandomCoordinate",) * (len(terms) if pair.channels else 1)
         pm["NewSamplesEveryIteration"] = ("true",)
         pm["RandomSeed"] = (str(RANDOM_SEED),)
         pm["ErodeMask"] = ("false",)
@@ -92,6 +106,17 @@ def bspline_solver(
             method = itk.ElastixRegistrationMethod.New(fixed, moving)
             method.SetFixedMask(image(pair.fixed_mask.astype(np.uint8), np.uint8))
             method.SetMovingMask(image(pair.moving_mask.astype(np.uint8), np.uint8))
+            if pair.channels:
+                fixed_mask = image(pair.fixed_mask.astype(np.uint8), np.uint8)
+                moving_mask = image(pair.moving_mask.astype(np.uint8), np.uint8)
+                for channel_fixed, channel_moving in (
+                    *((channel.fixed, channel.moving) for channel in pair.channels),
+                    (pair.fixed, pair.moving),
+                ):
+                    method.AddFixedImage(image(channel_fixed))
+                    method.AddMovingImage(image(channel_moving))
+                    method.AddFixedMask(fixed_mask)
+                    method.AddMovingMask(moving_mask)
             method.SetParameterObject(parameter_object)
             transform = registered(method)
             with TemporaryDirectory(prefix="langslice-transformix-") as scratch:
@@ -133,6 +158,7 @@ def elastix_warp(
     atlas_image: str = "nissl",
     marked: bool = True,
     detail: str = "standard",
+    channels: Any = None,
 ) -> Proposals:
     """Elastix's B-spline deformation of each section at its written
     placement, as deformation proposals not written, on the CPU: control
@@ -140,7 +166,9 @@ def elastix_warp(
     *bending* times the bending energy penalty, any key of Elastix's
     parameter map set with *parameters* (``{"Metric0Weight": 1,
     "MaximumNumberOfIterations": [800, 400, 200]}``). *start* ``current``
-    fits on top of the deformation the section holds. The rest are
+    fits on top of the deformation the section holds. *channels* adds pairs
+    of images compared besides the first, each one more metric at its weight
+    (:func:`langslice.engines.elastix`). The rest are
     :func:`langslice.engines.custom`'s."""
     from langslice.engines._custom.api import custom
 
@@ -159,4 +187,5 @@ def elastix_warp(
         edges=False,
         marked=marked,
         detail=detail,
+        channels=channels,
     )

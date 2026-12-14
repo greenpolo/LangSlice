@@ -820,7 +820,9 @@ channel). An image made from cell maps has `cells` (`{channel: weight}`) and
 `cell_kernel_um` in its recipe, `weights` `"auto"`, and no `weights_used`. A section's stored transform records the section
 images its fit read under `fit_images` when they were other than
 `preprocessed` alone (an Elastix fit's `section_image`, an engine's
-`section_image` and `extra_images`). The
+`section_image` and `extra_images`); a fit with `channels` records each pair
+(`section_image`, `atlas_image`, `weight`, `metric`) under its `fit` and in
+its `inputs` block. The
 opening `preprocessed` file is the automatic path run on the working copy;
 like every made image, each reader reads the file, resized to its own size.
 

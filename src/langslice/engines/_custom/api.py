@@ -31,6 +31,7 @@ from langslice.engines._shared.candidates import (
     section_mask,
     start_params,
 )
+from langslice.engines._shared.channels import channels_of
 from langslice.engines._shared.pair import FitPair
 from langslice.library.proposal import digest_now, params_proposal
 
@@ -115,6 +116,7 @@ def custom_affine_proposal(
     marked: bool = True,
     position_mm: float | None = None,
     angles: tuple[float, float] | None = None,
+    channels: Any = None,
 ) -> Proposal:
     """*solver*'s affine of *section*, at a candidate plane when one is given,
     as a transform proposal there."""
@@ -149,6 +151,7 @@ def custom_affine_proposal(
         weights=weights,
         atlas_excluded=atlas_left_out(reach, record, atlas_mask, position_mm, angles),
         start=start_params(start, section),
+        channels=channels_of(channels),
     )
     read = fitted.inputs
     proposal = params_proposal(
@@ -166,6 +169,7 @@ def custom_affine_proposal(
             "edges": bool(edges),
             "marked": bool(marked),
             "mask": label,
+            "channels": [channel.payload() for channel in channels_of(channels)],
             "inputs": None if read is None else read.payload(),
             "position_mm": record.position_mm if position_mm is None else float(position_mm),
             "angles": list(record.angles if angles is None else angles),
@@ -192,6 +196,7 @@ def custom(
     edges: bool = True,
     marked: bool = True,
     detail: str = "standard",
+    channels: Any = None,
 ) -> Proposals:
     """An engine of your own over sections, on LangSlice's inputs and
     outputs, as proposals not written.
@@ -199,7 +204,9 @@ def custom(
     For each section LangSlice prepares the fit as for its own engines and
     calls ``solver(pair)`` with a :class:`~langslice.engines._shared.pair.FitPair`
     (``pair.fixed`` the section image, ``pair.moving`` the atlas placed on
-    it, ``fixed_mask``, ``moving_mask``, the edge channels, ``spacing_mm``,
+    it, ``fixed_mask``, ``moving_mask``, the edge channels, ``pair.channels``
+    (the pairs *channels* names, prepared as ``fixed`` and ``moving`` are,
+    as :func:`langslice.engines.fireants` takes them), ``spacing_mm``,
     ``origin_mm``; ``pair.section_on_grid(array)`` and
     ``pair.atlas_on_grid(name_or_native_array)`` bring images of your own
     onto the grid). *solver* runs in your process: any library, your own
@@ -222,6 +229,7 @@ def custom(
         raise RefusedError(RefusalCode.BAD_ARGUMENT, f"kind is one of {list(KINDS)}; got {kind!r}")
     if not callable(solver):
         raise RefusedError(RefusalCode.BAD_ARGUMENT, "solver is a function of a FitPair")
+    held_channels = channels_of(channels)
     if kind == "affine":
         planes = candidate_planes(at)
 
@@ -241,6 +249,7 @@ def custom(
                 marked=marked,
                 position_mm=position,
                 angles=None if angles is None else (float(angles[0]), float(angles[1])),
+                channels=held_channels,
             )
 
         return fit_each(sections, planes, fit_affine)
@@ -268,6 +277,7 @@ def custom(
             marked=marked,
             runner=runner,
             engine=name,
+            channels=held_channels,
         )
 
     return fit_each(sections, [(None, None)], fit_warp)
