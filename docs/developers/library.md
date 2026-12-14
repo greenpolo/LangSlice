@@ -25,7 +25,9 @@ method with the same name and arguments as the agent tool. `help(job)` lists
 them, grouped, with the handle's own methods; `help(job.look)` gives one
 verb's arguments, `job.verbs` their names. `help(langslice)` is the index of
 the rest of the library.
-Sections are named by filename or a unique filename stem.
+Sections are named by filename or a unique filename stem; a tool's method
+also takes a `Section` (`job.section(name)`, one of `job.sections`) wherever
+it takes a filename.
 
 A reply is a JSON-safe dict: the full tool result, each entry of its
 `pictures` with the `path` of its file. `reply.pictures` is an attribute, not
@@ -519,7 +521,7 @@ keeps a batch for a later script (a gzip-compressed pickle; a deformation
 proposal carries its fields and full map) and `Proposals.load(path, job)` reads it
 back bound to the job, each proposal with the digest it was computed from, so
 a write still refuses one whose section changed since (`STALE_INPUT`);
-`langslice.Proposals` is the class. An engine call over more than one
+`langslice.Proposals` is the class (`langslice.engines.Proposals` too). An engine call over more than one
 candidate writes a line to standard error as each ends (flushed) and keeps
 each candidate's proposal once in the folder `logs/partial/<engine>-<time>/`,
 a path it names first, so `Proposals.load(path, job)` reads the finished
@@ -717,8 +719,11 @@ job.write(model.proposals(), angles=model.angles)
   section's position and every section's in-plane map together, in one
   gradient descent over the whole stack, from one placement: `start=` a
   `DepthSearch`, an `AngleSearch`, an earlier `StackRefinement`, or None for
-  the job's own placement (`positions_mm=` and `angles=` replace the
-  start's). Every section's gradient pulls on the same two angles, and
+  the job's own placement (`positions_mm=`, `angles=` and `linear=`, the
+  `(n, 2, 3)` in-plane maps a search or an earlier refinement found,
+  replace the start's; a refinement moves each section's map a little and
+  does not find one, so from the job's own placement a section with no
+  in-plane transform is refused unless `linear=` gives its map). Every section's gradient pulls on the same two angles, and
   nothing is held to a grid step. The total is the depth search's: each
   section's loss and priors (rotation, stretch and shear from where it
   started, its log size off the stack's) and the spacing prior. A descent
@@ -817,7 +822,12 @@ Nothing of an engine is closed:
   a value per resolution or metric); `transform` is `affine`, `similarity` or
   `rigid`; `start` is where the fit starts in place of the section's
   transform (a transform proposal, a 2x3 fit-grid to native map, or a dict of
-  them by section id). `fireants_affine` takes `start` too.
+  them by section id). `fireants_affine` takes `start` too. A run Elastix
+  stops is in `failed` with Elastix's own reason, read from its log: when
+  too few of the points it samples in the section mask lie inside the atlas
+  mask (two thin masks that part as the fit moves), the refusal gives the
+  count and names `RequiredRatioOfValidSamples` (0.25 unless `parameters`
+  sets it).
 - `fireants(..., options={...})` sets any argument of FireANTs' registration
   (`iterations`, `scales`, `optimizer_lr`, `smooth_grad_sigma`,
   `smooth_warp_sigma` in grid pixels, `optimizer`, `loss_type` ...); FireANTs'

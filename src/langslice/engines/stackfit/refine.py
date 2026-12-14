@@ -220,6 +220,7 @@ def refine_stack(
     start: Start = None,
     positions_mm: Any = None,
     angles: Sequence[float] | None = None,
+    linear: Any = None,
     spacing_mm: Any = None,
     descending: bool = False,
     seeds_deg: Sequence[Sequence[float]] = ((0.0, 0.0),),
@@ -245,6 +246,17 @@ def refine_stack(
         job's own placement of the sections.
     positions_mm, angles
         ``(n,)`` positions and one ``(pitch, yaw)`` that replace the start's.
+    linear
+        ``(n, 2, 3)`` in-plane maps (fit-grid pixels to native atlas pixels)
+        that replace the start's: the ``linear`` a search or an earlier
+        refinement found, kept in a file by another script. A refinement
+        moves each map a little from where it starts and does not find one:
+        from the job's own placement, a section with no in-plane transform
+        yet is refused (``PRECONDITION``) unless its map is given here. On a
+        Kondo rat brain a descent started at a search's depths and angles
+        with the unplaced job's maps ended 5 degrees of pitch from the
+        curators' with the front sections a millimetre off; from the
+        search's own maps it ended within two degrees, the depths where they were.
     spacing_mm
         The expected step between neighbours, one number or one per step
         (``(n - 1,)``, for gaps); None lets the stack's spacing move, with
@@ -281,7 +293,7 @@ def refine_stack(
             RefusalCode.BAD_ARGUMENT,
             "images were read from other sections, or in another order, than sections",
         )
-    placed = _placement(sections, start, positions_mm, angles)
+    placed = _placement(sections, start, positions_mm, angles, linear)
     seeds = np.asarray(seeds_deg, dtype=np.float64).reshape(-1, 2)
     if not len(seeds):
         raise ValueError("refine_stack needs at least one seed")
@@ -361,10 +373,15 @@ def _angle_rise(
 
 
 def _placement(
-    sections: Sequence[Section], start: Start, positions_mm: Any, angles: Sequence[float] | None
+    sections: Sequence[Section],
+    start: Start,
+    positions_mm: Any,
+    angles: Sequence[float] | None,
+    linear: Any = None,
 ) -> _Placement:
     """Where *start* (as :func:`refine_stack` takes it) puts *sections*,
-    with *positions_mm* and *angles* in place of its own when given."""
+    with *positions_mm*, *angles* and *linear* in place of its own when
+    given."""
     n = len(sections)
     ids = [section.id for section in sections]
     if isinstance(start, AngleSearch):
@@ -400,6 +417,14 @@ def _placement(
                 f"{', '.join(unplaced[:5])} have no position: write positions first, "
                 "pass positions_mm, or start from a search",
             )
+        bare = [section.id for section in sections if section.affine is None]
+        if bare and linear is None:
+            raise Refused(
+                RefusalCode.PRECONDITION,
+                f"{', '.join(bare[:5])} have no in-plane transform: a refinement moves each "
+                "section's map a little and does not find one. Start from a search (start=), "
+                "give the maps it found (linear=), or write the transforms first",
+            )
         held = _Placement(
             np.array([float(section.position_mm or 0.0) for section in sections]),
             np.asarray(np.mean([section.angles for section in sections], axis=0), np.float64),
@@ -410,6 +435,13 @@ def _placement(
         if given.shape != (n,):
             raise Refused(RefusalCode.BAD_ARGUMENT, f"positions_mm takes {n} numbers")
         held = _Placement(given, held.angles_deg, held.linear)
+    if linear is not None:
+        maps = np.asarray(linear, dtype=np.float64)
+        if maps.shape != (n, 2, 3):
+            raise Refused(
+                RefusalCode.BAD_ARGUMENT, f"linear takes {n} maps of 2 rows and 3 columns"
+            )
+        held = _Placement(held.positions_mm, held.angles_deg, maps)
     if angles is not None:
         held = _Placement(
             held.positions_mm, np.asarray(angles, dtype=np.float64).reshape(2), held.linear

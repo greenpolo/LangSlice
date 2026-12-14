@@ -123,8 +123,10 @@ def library_text(folder: str) -> str:
     lines += _class_lines(Section, "job.section(name), job.sections")
     lines += _class_lines(Atlas, "job.atlas")
     lines += _class_lines(Pictures, "job.pictures")
-    lines += _class_lines(Proposal, "Proposal")
-    lines += _class_lines(Proposals, "Proposals (what langslice.engines returns)")
+    lines += _class_lines(Proposal, "Proposal (langslice.Proposal)")
+    lines += _class_lines(
+        Proposals, "Proposals (langslice.Proposals; what langslice.engines returns)"
+    )
     lines += _class_lines(SectionMask, "SectionMask (langslice.plugin_api)")
     lines += _class_lines(AtlasMask, "AtlasMask (langslice.plugin_api)")
     lines += _class_lines(SectionRaster, "SectionRaster (section.raster)")

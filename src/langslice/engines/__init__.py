@@ -26,6 +26,8 @@ A script calls an engine on sections and gets
   an affine) on the inputs LangSlice prepares, its result a proposal.
 
 :mod:`.stackfit` holds the pieces for fitting a whole stack at once in torch.
+:class:`Proposal` and :class:`Proposals`, what every call here returns, are
+imported from here too (`from langslice.engines import Proposals`).
 
 Each engine's package holds all of it: the fit and the call above
 (``api``); the landmark triangulation (``_landmarks``) also holds the
@@ -50,9 +52,13 @@ from langslice.engines._fireants.api import fireants, fireants_affine
 from langslice.engines._shared.pair import FitPair
 from langslice.engines._spomialign.api import spomialign
 from langslice.engines._stalign.api import stalign, stalign_3d, stalign_plane
+from langslice.library.proposal import Proposal
+from langslice.library.proposals import Proposals
 
 __all__ = [
     "FitPair",
+    "Proposal",
+    "Proposals",
     "bspline_solver",
     "custom",
     "deepslice",
