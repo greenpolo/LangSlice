@@ -53,7 +53,12 @@ import numpy as np
 from langslice.core.atlas.planes import AtlasPlanes, PlaneCut
 from langslice.core.fits.deformation import FIT_LONG_EDGE
 from langslice.core.fits.frame import linear_placement_matrix
-from langslice.core.geometry.affine import IDENTITY_PARAMS, pixel_center_map
+from langslice.core.geometry.affine import (
+    IDENTITY_PARAMS,
+    orientation_matrix,
+    pixel_center_map,
+    turned,
+)
 from langslice.core.geometry.image import Image, homogeneous
 from langslice.core.geometry.transforms import (
     AffineTransform,
@@ -82,36 +87,6 @@ MARKER_MARGIN_PX = 1.0
 def rowcol(matrix: np.ndarray) -> np.ndarray:
     """A 3x3 on ``[x, y, 1]`` as the same map on ``[row, col, 1]``."""
     return SWAP @ np.asarray(matrix, dtype=np.float64) @ SWAP
-
-
-def orientation_matrix(size: tuple[int, int], rotation_deg: int, flip: bool) -> np.ndarray:
-    """3x3 on ``[x, y, 1]``: pixel centres of an unturned render of *size*
-    (width, height) onto the render as turned and flipped
-    (:func:`langslice.core.sections.renders.render_slice`: ROTATE first, then
-    FLIP).
-    PIL's quarter turns are counter-clockwise."""
-    width, height = float(size[0]), float(size[1])
-    rotation = int(rotation_deg) % 360
-    if rotation == 90:
-        turn = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, width - 1.0], [0.0, 0.0, 1.0]])
-        turned_width = height
-    elif rotation == 180:
-        turn = np.array([[-1.0, 0.0, width - 1.0], [0.0, -1.0, height - 1.0], [0.0, 0.0, 1.0]])
-        turned_width = width
-    elif rotation == 270:
-        turn = np.array([[0.0, -1.0, height - 1.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
-        turned_width = height
-    else:
-        turn = np.eye(3)
-        turned_width = width
-    if flip:
-        turn = np.array([[-1.0, 0.0, turned_width - 1.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]) @ turn
-    return turn
-
-
-def turned(size: tuple[int, int], rotation_deg: int) -> tuple[int, int]:
-    """The size a quarter turn of *rotation_deg* gives *size* (either way)."""
-    return (size[1], size[0]) if int(rotation_deg) % 180 == 90 else (size[0], size[1])
 
 
 def section_grid(

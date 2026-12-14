@@ -136,3 +136,44 @@ def test_a_volume_shifted_by_whole_voxels_gathers_the_neighbouring_labels(
     moved = resample(volume, AffineTransform(step), volume, order=0, fill=0)
     assert np.array_equal(moved.array[:, :, :-1], labels[:, :, 1:])
     assert not moved.array[:, :, -1].any()
+
+
+@given(
+    st.tuples(st.integers(1, 7), st.integers(1, 7)),
+    st.sampled_from([0, 90, 180, 270]),
+    st.booleans(),
+)
+def test_the_one_orientation_moves_pixels_where_the_renders_turn_them(
+    size: tuple[int, int], rotation: int, flip: bool
+) -> None:
+    from PIL import Image as PILImage
+
+    from langslice.core.geometry.affine import (
+        orientation_fractions,
+        orientation_matrix,
+        pixel_fraction_map,
+        turned,
+    )
+    from langslice.core.sections.renders import _ROTATE_OPS as ROTATE_OPS
+
+    width, height = size
+    ids = np.arange(width * height, dtype=np.int32).reshape(height, width)
+    drawn = PILImage.fromarray(ids, mode="I")
+    if rotation:
+        drawn = drawn.transpose(ROTATE_OPS[rotation])
+    if flip:
+        drawn = drawn.transpose(PILImage.Transpose.FLIP_LEFT_RIGHT)
+    shown = np.asarray(drawn)
+    assert shown.shape[::-1] == turned(size, rotation)
+    image = Image.grid((height, width), np.eye(3))
+    moved = AffineTransform(orientation_matrix(size, rotation, flip)).transform_points(
+        image.index_grid()
+    )
+    cols, rows = np.rint(moved[..., 0]).astype(int), np.rint(moved[..., 1]).astype(int)
+    assert np.array_equal(shown[rows, cols], ids)
+    on_fractions = pixel_fraction_map(turned(size, rotation)) @ orientation_matrix(
+        size, rotation, flip
+    )
+    assert np.allclose(
+        on_fractions, orientation_fractions(rotation, flip) @ pixel_fraction_map(size)
+    )

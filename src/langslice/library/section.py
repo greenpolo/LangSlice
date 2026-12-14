@@ -1102,7 +1102,8 @@ class Section:
 
     def _grid(self, frame: Frame | SectionRaster) -> Image:
         """The grid of a section frame or a raster on the fit grid."""
-        from langslice.core.maps.section_maps import render_sizes, turned
+        from langslice.core.geometry.affine import turned
+        from langslice.core.maps.section_maps import render_sizes
 
         if isinstance(frame, SectionRaster):
             return frame.grid
