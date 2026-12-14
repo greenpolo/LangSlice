@@ -371,7 +371,7 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
       </LayoutGroup>
       <div className="action-dock">
         <AnimatePresence>
-          {selected.length > 0 && (
+          {selected.length > 0 && !images.dragging && (
             <motion.div className="action-bar" initial={{ opacity: 0, y: 14, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 10, scale: 0.98 }} transition={{ duration: DUR.quick, ease: EASE_OUT }}>
               <span className="selection-count">{selected.length} selected</span>
