@@ -25,8 +25,6 @@ async function load(): Promise<SettingsState> {
   return r.json();
 }
 
-// The first open of the window with no connection chosen lands on Settings, unless the
-// address names a tab.
 export function Settings({ shown }: { shown: boolean }) {
   const [state, setState] = useState<SettingsState | null>(null);
   const [failed, setFailed] = useState(false);
@@ -44,10 +42,10 @@ export function Settings({ shown }: { shown: boolean }) {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store',
       });
       const answer = await r.json().catch(() => ({ error: 'LangSlice did not answer.' }));
-      if (!r.ok || answer.error) { say(slot, answer.error || 'That did not work.', true); return false; }
+      if (!r.ok || answer.error) { say(slot, answer.error || 'Couldn’t save this change. Try again.', true); return false; }
       setState(answer);
       return true;
-    } catch { say(slot, 'LangSlice is not reachable.', true); return false; }
+    } catch { say(slot, 'Lost connection to LangSlice. Try again when it reconnects.', true); return false; }
   }
 
   async function startPolling() {
@@ -75,7 +73,7 @@ export function Settings({ shown }: { shown: boolean }) {
     }).catch(() => { if (initial) setFailed(true); });
   }, [shown]);
 
-  if (failed) return <div className="page settings"><p className="lead">Settings could not be loaded.</p></div>;
+  if (failed) return <div className="page settings"><p className="lead">Couldn’t load settings. Reopen Settings to try again.</p></div>;
   if (!state) return <div className="page settings" aria-busy="true" />;
 
   const chosen = state.connection;
@@ -85,14 +83,14 @@ export function Settings({ shown }: { shown: boolean }) {
   return (
     <div className="page settings">
       <header className="page-head">
-        <h1 className="page-title">Settings</h1>
-        <p className="lead">How LangSlice reaches a model, and which one it uses. Only you set these, in this window; no agent tool reads or changes them.</p>
+        <h1 className="hero-title">Built-in agent</h1>
+        <p className="lead">These defaults apply to <code>langslice linear run</code>. Projects launched from Claude Code, Codex or Antigravity use the settings in those apps.</p>
       </header>
 
       <section className="part" aria-labelledby="set-connection">
         <div className="part-head">
           <h2 id="set-connection" className="part-title">Connection</h2>
-          <p className="help">Choose the one LangSlice uses.</p>
+          <p className="help">Select a provider to choose a model.</p>
         </div>
         <div className="choices" role="radiogroup" aria-labelledby="set-connection">
           {state.connections.map(row => {
@@ -118,22 +116,24 @@ export function Settings({ shown }: { shown: boolean }) {
                     <>
                       <button type="button" className="button" disabled={s.running}
                         onClick={() => post('settings/signin', {}, row.id).then(ok => { if (ok) startPolling(); })}>
-                        {s.running ? 'Waiting for the browser…' : row.present ? 'Sign in again' : 'Sign in with ChatGPT'}
+                        {s.running ? 'Waiting for sign-in…' : row.present ? 'Sign in again' : 'Sign in with ChatGPT'}
                       </button>
-                      {s.running && s.url && <a className="link" href={s.url} target="_blank" rel="noopener noreferrer">Open the sign-in page</a>}
+                      {s.running && s.url && <a className="link" href={s.url} target="_blank" rel="noopener noreferrer">Open sign-in page</a>}
                     </>
                   ) : (
                     <form className="key" onSubmit={async e => {
                       e.preventDefault();
                       const key = keys[row.id] || '';
-                      if (!key.trim()) { say(row.id, 'Paste a key first.', true); return; }
+                      if (!key.trim()) { say(row.id, 'Enter an API key.', true); return; }
                       setKeys(k => ({ ...k, [row.id]: '' }));
                       if (await post('settings/key', { provider: row.id, key }, row.id)) say(row.id, row.label + ' saved.');
                     }}>
                       <input className="input" type="password" autoComplete="off" spellCheck={false}
-                        placeholder={row.present ? 'Paste a new key' : 'Paste a key'} aria-label={row.label}
+                        placeholder={row.present ? 'Replacement API key' : 'API key'} aria-label={row.label}
                         value={keys[row.id] || ''} onChange={e => { const v = e.target.value; setKeys(k => ({ ...k, [row.id]: v })); }} />
-                      <button type="submit" className="button">Save</button>
+                      <button type="submit" className="button" disabled={!keys[row.id]?.trim()}>
+                        {row.present ? 'Replace key' : 'Save key'}
+                      </button>
                     </form>
                   )}
                 </div>
@@ -144,14 +144,14 @@ export function Settings({ shown }: { shown: boolean }) {
         </div>
         <Said said={said.connection} />
         {state.credentials_error && <p className="said bad">{state.credentials_error}</p>}
-        <Prose className="help" parts={['Keys and the sign-in are kept on this computer (', ['~/.langslice/'], '). A saved key is never shown again; save a new one to replace it.']} />
+        <Prose className="help" parts={['LangSlice stores credentials on this computer in ', ['~/.langslice/'], '. Saved keys stay hidden. Environment variables take priority.']} />
       </section>
 
       {chosen && agent && (
         <section className="part" aria-labelledby="set-agent">
           <div className="part-head">
             <h2 id="set-agent" className="part-title">Agent model</h2>
-            <span className="part-sub">for the {state.connections.find(c => c.id === chosen)?.label}</span>
+            <span className="part-sub">{state.connections.find(c => c.id === chosen)?.label}</span>
           </div>
           <div className="pairs">
             <label className="label" htmlFor="set-model">Model</label>
@@ -159,15 +159,15 @@ export function Settings({ shown }: { shown: boolean }) {
               {!agent.model && <option value="">Choose a model</option>}
               {models.map(name => <option key={name} value={name}>{name === agent.default ? name + ' (LangSlice default)' : name}</option>)}
             </Select>
-            <label className="label" htmlFor="set-reasoning">Reasoning</label>
+            <label className="label" htmlFor="set-reasoning">Reasoning effort</label>
             <Select id="set-reasoning" value={agent.reasoning || ''} onChange={e => post('settings', { reasoning: e.target.value || null }, 'agent')}>
               <option value="">Provider default</option>
               {state.reasoning.map(effort => <option key={effort} value={effort}>{effort}</option>)}
             </Select>
           </div>
-          {!agent.model && <p className="said">LangSlice has no default model for this connection; choose one.</p>}
+          {!agent.model && <p className="said">Choose a model before running the built-in agent.</p>}
           <Said said={said.agent} />
-          <Prose className="help" parts={['LangSlice’s own agent (', ['langslice linear run'], ') uses this model when you start it without ', ['--model'], '. Reasoning applies to models that take an effort setting.']} />
+          <Prose className="help" parts={['Override these defaults for a single run with ', ['--model'], ' or ', ['--reasoning'], '. Some models ignore reasoning effort.']} />
         </section>
       )}
     </div>

@@ -113,7 +113,7 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
       if (next.join('\n') !== target.join('\n')) run({ op: 'order', brain, images: next });
       return;
     }
-    run({ op: 'move', images: moving, to: brain }, { op: 'order', brain, images: next });
+    run({ op: 'move', images: moving, to: brain, order: next });
   }
 
   const selectedBrains = names.filter(n => order[n].some(p => selected.includes(p)));

@@ -104,11 +104,13 @@ export function Handoff({ view }: { view: ProjectView }) {
   const line = view.handoff ?? '';
   const [copied, setCopied] = useState(false);
   const [manual, setManual] = useState(false);
-  const { saving, synced, choices } = useProjects();
+  const { saving, synced, choices, run, failure } = useProjects();
+  const jobs = Object.values(run?.brains ?? {}).filter(brain => brain.job !== null);
+  const running = jobs.some(brain => brain.status === 'Running');
   const active = Object.entries(project.agents).filter(([, a]) => a.brains.length);
   const empty = !Object.keys(project.brains).length;
   const problems = view.problems ?? [];
-  const ready = !!active.length && !problems.length && !saving && synced && !!line;
+  const ready = !!active.length && !problems.length && !saving && !failure && synced && !!line;
   useEffect(() => {
     if (!copied) return;
     const timer = window.setTimeout(() => setCopied(false), 2500);
@@ -123,6 +125,12 @@ export function Handoff({ view }: { view: ProjectView }) {
   }
   return (
     <div className="handoff">
+      {jobs.length > 0 && <div className="run-link">
+        <p>{running ? 'Registration is in progress.' : `${count(jobs.length, 'job')} in this project.`}</p>
+        <button className="button primary" type="button" onClick={() => go({ tab: 'viewer' })}>
+          View run<Icon name="arrow" />
+        </button>
+      </div>}
       {active.length > 0 && <>
         <div className="run-summary">
           <div><strong>Default atlas</strong><span>{project.atlas} · {project.plane}</span></div>
@@ -138,16 +146,17 @@ export function Handoff({ view }: { view: ProjectView }) {
           {empty || problems.length ? 'Brains & images' : 'Assign brains'}<Icon name="arrow" />
         </button>
       </div> : <>
-        <h2 className="setup-subhead">Start registration</h2>
-        <p className="lead">Send this prompt in Claude Code, Codex or Antigravity to start the run.</p>
+        <h2 className="setup-subhead">{jobs.length ? 'Project prompt' : 'Start registration'}</h2>
+        <p className="lead">{running ? 'Your agent already has a job open. You can follow its progress in Run.' :
+          'Send this prompt in Claude Code, Codex or Antigravity to start registration.'}</p>
         <div className="copy-box">
           <p className="copy-line">{line}</p>
-          <button type="button" className="button primary" onClick={copy} disabled={!ready}>
+          <button type="button" className={jobs.length ? 'button' : 'button primary'} onClick={copy} disabled={!ready}>
             <Icon name={copied ? 'check' : 'copy'} />{copied ? 'Copied' : 'Copy prompt'}
           </button>
         </div>
         {manual && <p role="alert">Select the prompt above and copy it with your keyboard.</p>}
-        <p className="help">You can close this window while agents work. <button className="link" type="button" onClick={() => go({ tab: 'viewer' })}>View run</button></p>
+        <p className="help">Closing LangSlice won’t stop a run.</p>
       </>}
     </div>
   );

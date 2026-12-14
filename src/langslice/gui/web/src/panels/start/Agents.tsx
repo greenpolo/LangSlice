@@ -70,7 +70,7 @@ export function Agents({ view }: { view: ProjectView }) {
     const n = held.filter(b => !members.includes(b)).length;
     if (n) return (
       <button className="drop-target ready" type="button" onClick={() => drop(name)}>
-        <Icon name="down" />{name ? `Drop ${n} on ${agentLabel(name)}` : `Leave ${n} out of this run`}
+        <Icon name="down" />{name ? `Assign ${n} to ${agentLabel(name)}` : `Leave ${n} out of this run`}
       </button>
     );
     if (!members.length) return <span className="drop-target">{name ? 'Drop brains here' : 'All brains assigned'}</span>;
@@ -87,13 +87,13 @@ export function Agents({ view }: { view: ProjectView }) {
       {badge}
       <div className="agents-bar">
         {picked.length ? <span role="status">{held.length} selected · <button className="link" onClick={cancel}>Clear selection</button></span>
-          : <p className="lead">Drag brains to an agent, or select them and choose where to drop them.</p>}
+          : <p className="lead">Drag a brain to an agent, or select several and choose Assign.</p>}
         <button className="button" type="button" disabled={busy} onClick={addAgent}><Icon name="plus" />Add agent</button>
       </div>
       <div className="agent-board">
         <section className={'agent-lane unassigned' + (over === '' ? ' over' : '')} data-agent="">
           <header className="lane-head"><h2>Unassigned</h2><span>{unassigned.length}</span></header>
-          <p className="help">Brains here stay out of the run.</p>
+          <p className="help">Unassigned brains won’t be registered.</p>
           {target('', unassigned)}
           {unassigned.map(chip)}
         </section>
@@ -136,7 +136,7 @@ export function Agents({ view }: { view: ProjectView }) {
       {removing && <Dialog className="remove-agent" title="Remove agent" onClose={() => setRemoving('')}>
         <header className="sheet-head">
           <h2 className="sheet-title">Remove {agentLabel(removing)}?</h2>
-          <p className="lead">Any brains assigned to this agent will move to Unassigned.</p>
+          <p className="lead">Its brains will return to Unassigned.</p>
         </header>
         <footer className="sheet-foot">
           <button className="button quiet" onClick={() => setRemoving('')}>Cancel</button>

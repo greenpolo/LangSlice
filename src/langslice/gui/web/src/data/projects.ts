@@ -194,9 +194,9 @@ async function pollView(now = false) {
       const answer = await getJson(`projects/${index}${v}`);
       if ('folder' in answer) take(answer as ProjectView);
       else if (state.view && Object.keys(state.marked).length) set({ marked: takeMarks(state.view) });
-      if (!state.synced) set({ synced: true });
+      if (index === state.index && !state.synced) set({ synced: true });
     } catch {
-      if (state.synced) set({ synced: false });
+      if (index === state.index && state.synced) set({ synced: false });
     } finally { viewBusy = false; }
   }
   viewTimer = window.setTimeout(() => pollView(), VIEW_MS);
@@ -238,7 +238,7 @@ export async function previewImages(index: number, request: AddImages): Promise<
 
 export type EditOp =
   | AddImages
-  | { op: 'move'; images: string[]; to: string }
+  | { op: 'move'; images: string[]; to: string; order?: string[] }
   | { op: 'order'; brain: string; images: string[] }
   | { op: 'rename'; brain: string; to: string }
   | { op: 'merge'; brains: string[]; into: string }
@@ -260,7 +260,7 @@ export function edit(...ops: EditOp[]): Promise<string> {
   const done = queue.then(async () => {
     for (const op of ops) {
       const { ok, body } = await postJson(`projects/${index}/edit`, op);
-      if (!ok) return String(body.error || 'The change was not made.');
+      if (!ok) return String(body.error || 'Couldn’t save the change. Try again.');
       take(body as ProjectView);
     }
     return '';
@@ -275,7 +275,7 @@ export function edit(...ops: EditOp[]): Promise<string> {
 
 export async function newProject(folder: string, name: string): Promise<string> {
   const { ok, body } = await postJson('projects/new', { folder, name });
-  if (!ok) return String(body.error || 'The project was not made.');
+  if (!ok) return String(body.error || 'Couldn’t create the project. Check the folder location.');
   chooseProject(body.index);
   take(body as ProjectView);
   pollList();
@@ -284,7 +284,7 @@ export async function newProject(folder: string, name: string): Promise<string> 
 
 export async function openProject(folder: string): Promise<string> {
   const { ok, body } = await postJson('projects/open', { folder });
-  if (!ok) return String(body.error || 'The folder holds no LangSlice project.');
+  if (!ok) return String(body.error || 'Choose a folder containing langslice-project.json.');
   chooseProject(body.index);
   take(body as ProjectView);
   pollList();

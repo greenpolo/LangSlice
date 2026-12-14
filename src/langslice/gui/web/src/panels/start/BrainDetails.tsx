@@ -58,22 +58,37 @@ export function NumberFact({ label, unit, value, fallback, onSet, keep = false }
   const id = useId();
   const [text, setText] = useState(value === null ? '' : String(value));
   const [focused, setFocused] = useState(false);
-  useEffect(() => { if (!focused) setText(value === null ? '' : String(value)); }, [value, focused]);
+  const [invalid, setInvalid] = useState(false);
+  const number = text.trim() === '' ? null : Number(text);
+  const valid = number === null || (Number.isFinite(number) && number > 0);
+  useEffect(() => {
+    if (!focused && !invalid) setText(value === null ? '' : String(value));
+  }, [value, focused, invalid]);
   const commit = () => {
     setFocused(false);
-    const v = text.trim() === '' ? null : Number(text);
-    if ((v === null && keep) || (v !== null && !(Number.isFinite(v) && v > 0))) { setText(value === null ? '' : String(value)); return; }
-    if (v !== value) onSet(v);
+    if (!valid) { setInvalid(true); return; }
+    if (number !== value && !(keep && number === null)) onSet(number);
   };
   return (
     <label className="detail" htmlFor={id}>
       <span className="detail-label">{label}</span>
       <span className="unit">
         <input id={id} className="unit-input" inputMode="decimal" value={text} placeholder={fallback}
-          onFocus={() => setFocused(true)} onChange={e => setText(e.target.value)} onBlur={commit}
-          onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
+          aria-invalid={invalid} aria-describedby={invalid ? id + '-problem' : undefined}
+          onFocus={() => setFocused(true)} onBlur={commit}
+          onChange={e => { setInvalid(false); setText(e.target.value); }}
+          onKeyDown={e => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+            if (e.key === 'Escape') {
+              setText(value === null ? '' : String(value));
+              setInvalid(false);
+            }
+          }} />
         <span className="unit-name">{unit}</span>
       </span>
+      {invalid && <span id={id + '-problem'} className="measurement-error" role="alert">
+        Not saved. Enter a number above zero or press Esc to reset.
+      </span>}
     </label>
   );
 }

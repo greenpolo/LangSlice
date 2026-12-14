@@ -246,3 +246,8 @@
   position: fixed; z-index: 40; pointer-events: none; padding: 6px 12px; border-radius: 20px;
   background: var(--lavender); color: var(--ground); font-weight: 600;
 }
+
+.measurement-error { color: var(--pink); font-size: var(--size-sm); }
+.unit:has([aria-invalid="true"]) { border-color: var(--pink); }
+.run-link { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.run-link p { margin: 0; color: var(--text); }

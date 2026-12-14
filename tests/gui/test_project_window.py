@@ -14,7 +14,7 @@ from PIL import Image
 from langslice.gui.forms.projects import EditError, choices, edit
 from langslice.gui.server import GuiServer
 from langslice.gui.watch.folders import listing
-from langslice.gui.watch.jobs import JobList
+from langslice.gui.watch.jobs import JobList, JobWatcher
 from langslice.gui.watch.projects import ProjectList, ProjectWatch, changes
 from langslice.job.project import (
     Project,
@@ -59,6 +59,31 @@ def test_an_edit_applies_to_the_file_as_it_stands(tmp_path: Path) -> None:
     assert held.brains["A"].images == files[:3] and "A2" not in held.brains
     assert held.agents["agent-1"].brains == ["A"]
     assert held.brains["B"].notes == "left scored"
+
+
+def test_moving_images_into_order_is_one_project_edit(tmp_path: Path) -> None:
+    where, files = _project(tmp_path)
+    watch = ProjectWatch(where)
+    request = {"op": "move", "images": files[1:3], "to": "B"}
+    before = read_project(where)
+    with pytest.raises(EditError, match="order"):
+        watch.write(edit({**request, "order": files[1:3]}))
+    assert read_project(where) == before
+    order = [files[1], files[3], files[2]]
+    watch.write(edit({**request, "order": order}))
+    after = read_project(where)
+    assert after.revision == before.revision + 1
+    assert after.brains["A"].images == files[:1]
+    assert after.brains["B"].images == order
+    with pytest.raises(EditError, match="selection"):
+        watch.write(edit({**request, "images": ["gone.png"]}))
+
+
+def test_an_idle_job_has_one_status_message(tmp_path: Path) -> None:
+    job = tmp_path / "job.json"
+    job.write_text("{}")
+    watcher = JobWatcher(tmp_path, clock=lambda: job.stat().st_mtime + 900)
+    assert watcher.status() == {"word": "Idle", "sentence": "No activity for 15 min."}
 
 
 def test_an_edit_that_adds_a_problem_or_names_nothing_is_refused(tmp_path: Path) -> None:

@@ -1,15 +1,13 @@
 # The LangSlice window
 
-The LangSlice window is where you set up an experiment's registration and
-watch it run. A project holds the experiment's brains, each a list of image
-files wherever they are, what the agents are asked and which agent
-registers which brain; you hand it to your agent app (Claude Code, Codex or
-Antigravity) with one line. While the agents work, the window shows each
-brain's progress, the pictures the agent looks at, what it is doing, the
-sections' current placements and the steps it can undo. It reads the
-project file and the brains' job folders, so it works the same whether the
-run is a coding agent, LangSlice's own agent or a script. Closing the window
-does not stop the run.
+Use the LangSlice window to group section images by brain, choose an atlas
+and assign brains to agents. A project stores the image paths, assignments
+and instructions. Copy the project prompt into Claude Code, Codex or
+Antigravity to start registration.
+
+The viewer reads each brain's job folder and shows current placements,
+agent activity and progress. It also works for jobs run by scripts or
+LangSlice's built-in agent. Closing the window leaves the run alone.
 
 ## Opening it
 
@@ -37,8 +35,8 @@ until the window has been closed for five seconds.
 
 **Projects** takes you back to the project list. Inside a project, switch
 between **Setup** to edit the experiment and **Run** to monitor registration.
-**Settings** opens the application settings. **Done** returns to the previous
-page. **Recent jobs** on the Projects page opens the viewer independently of
+**Settings** opens preferences for LangSlice's built-in agent. **Done**
+returns to the previous page, including your selected brain and page of sections. **Recent jobs** on the Projects page opens the viewer independently of
 a project. Paths under your home folder are shortened to `~`.
 
 ## Projects
@@ -55,8 +53,8 @@ before any brain's registration began, **Running** while one runs,
 **New project** asks for a name and a location, chosen in the window's own
 file browser, and makes the project in a folder of that name there (its
 `langslice-project.json`, with `brains/` and `agents/` beside it).
-**Open folder** opens a folder that already holds a project. Search by name, folder or atlas. A project opens in
-Setup until a brain starts, then in Run.
+**Open folder** opens a folder that already holds a project. Search by name, folder or atlas. Recent projects open in
+Setup until a brain starts, then in Run. **Open folder** opens Setup.
 
 ## Setup
 
@@ -74,9 +72,10 @@ Changes made by an agent are highlighted briefly.
    Expand the brain to see every section. Labels omit a shared filename prefix.
    Select one image and choose **Preview** to see a larger thumbnail and its path.
    Click to select an image, Shift-click for
-   a range, Ctrl-click (Cmd on macOS) to add one; drag the selection to
-   reorder it or onto another brain, or onto **Drop images here to create a
-   brain**. With images selected, **Move to…**, **Split here**
+   a range or Ctrl-click (Cmd on macOS) to add one. Drag the selection to
+   reorder it, move it to another brain or create a brain in the drop area.
+   Moving images to a specific position in a different brain saves the move
+   and the order in one edit. With images selected, **Move to…**, **Split here**
    (the selected image and those after it become a new brain) and **Remove
    from project** (the files stay where they are) act on them. A brain's
    name can be clicked to rename it; **Sort by name**, **Reverse** and
@@ -99,12 +98,13 @@ Changes made by an agent are highlighted briefly.
    their units go in the brain's notes.
 2. **Registration.** Choose the atlas, cutting plane, section thickness,
    interval and pixel size. These defaults apply to all brains unless you
-   override them under **Details**. Select the registration steps and write
+   override them under **Details**. Measurements must be positive. Press
+   Escape to reset an invalid entry. Select the registration steps and write
    instructions for all agents. Under **Registration engines**, unchecking an
    engine adds `Do not use <engine> in this project.` to the instructions.
    Checking it again removes that line.
 3. **Agents.** Drag a brain from **Unassigned** to an agent, or select one
-   or more brains and use the destination’s drop button. Move brains back to
+   or more brains and use **Assign** on the destination agent. Move brains back to
    **Unassigned** to leave them out. **Add agent** creates another session.
    Each agent shows its section count, model and effort. The default uses
    the current session’s settings. Removing an agent leaves its brains
@@ -112,6 +112,7 @@ Changes made by an agent are highlighted briefly.
 4. **Review run.** Check the atlas, steps and assignments. **Copy prompt**
    copies the instruction to send in Claude Code, Codex or Antigravity.
    Sending it there starts registration. The window itself starts no jobs.
+   When a job exists, **View run** opens its progress.
 
 ## Run
 
@@ -235,14 +236,15 @@ cutting angles for the whole stack.
 
 ## Settings
 
-Only you set these, in the window; no agent tool reads or changes them.
-Three cards, in this order:
+These defaults apply to the built-in agent. Claude Code, Codex and
+Antigravity use their own settings. Agent tools cannot read or edit these
+preferences.
 
-- **Connections.** How LangSlice reaches a model: your ChatGPT account (the
+- **Connection.** How LangSlice reaches a model: your ChatGPT account (the
   **Sign in with ChatGPT** button opens the sign-in page in your browser), or
   an OpenAI, Claude (Anthropic) or Gemini API key pasted into its card. Each
-  card says whether it is signed in, has a key saved, or has a key set in the
-  environment. Click a card to choose it. Keys are saved on this
+  row says whether it is signed in, has a key saved, or has a key set in the
+  environment. Click a row to choose it. Keys are saved on this
   computer in `~/.langslice/provider_credentials.json`, the sign-in in
   `~/.langslice/openai_auth.json` (`LANGSLICE_OPENAI_AUTH` names another
   file); a saved key is never shown again, and saving a new one replaces it.

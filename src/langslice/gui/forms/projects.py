@@ -152,7 +152,15 @@ def preview_add(project: Project, fields: dict[str, object]) -> dict[str, int]:
 
 
 def _move(project: Project, fields: dict[str, Any]) -> Project:
-    return projects.move_images(project, _texts(fields, "images"), _text(fields, "to"))
+    target = _text(fields, "to")
+    images = _texts(fields, "images")
+    held = {path for brain in project.brains.values() for path in brain.images}
+    if not held.issuperset(images):
+        raise EditError("The selection has changed. Select the images again.")
+    moved = projects.move_images(project, images, target)
+    if "order" in fields:
+        return projects.order_images(moved, target, _texts(fields, "order"))
+    return moved
 
 
 def _order(project: Project, fields: dict[str, Any]) -> Project:
