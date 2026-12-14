@@ -160,7 +160,9 @@ tests that fit an engine or search on the GPU are marked `slow` and left out;
 request is gated by lint and the everyday tests on Linux and Windows, from a
 cached environment (`.github/workflows/tests.yml`). The slow tests, in four
 shards, and the real-tissue tests run nightly and by hand
-(`.github/workflows/engine-tests.yml`), never as a merge gate.
+(`.github/workflows/engine-tests.yml`), never as a merge gate. The wheel
+builds (`.github/workflows/package.yml`) run nightly, on `main` and on a pull
+request that changes the packaging.
 
 A change that alters pictures or model-facing text is also checked by running
 a real brain and looking.
