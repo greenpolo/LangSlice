@@ -31,7 +31,7 @@ from typing import TYPE_CHECKING, Any
 from pydantic import ConfigDict, with_config
 from typing_extensions import TypedDict, is_typeddict
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 
 if TYPE_CHECKING:
     from langslice.core.stack.stack import Stack
@@ -169,7 +169,7 @@ def normalize_arguments(func: Callable[..., Any], args: Mapping[str, Any]) -> di
     return out
 
 
-def argument_refusal(func: Callable[..., Any], args: Mapping[str, Any]) -> Refused | None:
+def argument_refusal(func: Callable[..., Any], args: Mapping[str, Any]) -> RefusedError | None:
     """The refusal for unknown or misplaced arguments, or None when all are known.
 
     The refusal is ``BAD_ARGUMENT``, with ``tool``, ``problems`` and
@@ -241,7 +241,7 @@ def argument_refusal(func: Callable[..., Any], args: Mapping[str, Any]) -> Refus
         + ("".join(f" {text}" for text in problem.get("notes", [])))
         for problem in problems
     )
-    return Refused(
+    return RefusedError(
         RefusalCode.BAD_ARGUMENT,
         tool=name,
         problems=problems,
@@ -259,6 +259,6 @@ def asked_angles(state: Stack, given: Mapping[str, Any] | None) -> tuple[float, 
     try:
         return float(given.get("pitch_deg", pitch)), float(given.get("yaw_deg", yaw))
     except (TypeError, ValueError):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT, "cutting_angles takes numbers pitch_deg and yaw_deg."
         ) from None

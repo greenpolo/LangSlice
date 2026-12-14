@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 from langslice import AtlasMask, engines
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import FitPair, stackfit
 from langslice.engines.stackfit.search import SEARCH
 from langslice.library.section import Section
@@ -163,10 +163,10 @@ def test_an_atlas_mask_is_read_at_the_candidate_plane() -> None:
         assert not elsewhere and elsewhere.failed[0].refusal.code == RefusalCode.PRECONDITION
         regions = ~AtlasMask.from_regions(job.atlas.regions("STR"))
         assert engines.elastix(section, at=[0.2], atlas_mask=regions)
-        with pytest.raises(Refused) as other_section:
+        with pytest.raises(RefusedError) as other_section:
             painted.on(job.section("s1.png"))
         assert other_section.value.code == RefusalCode.PRECONDITION
-        with pytest.raises(Refused) as other_plane:
+        with pytest.raises(RefusedError) as other_plane:
             painted.on(section, far)
         assert other_plane.value.code == RefusalCode.PRECONDITION
 
@@ -175,7 +175,7 @@ def test_masks_painted_on_two_sections_do_not_combine() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         first = AtlasMask.from_brush(job.section(SECTION), [[5, 5]], radius_um=200.0)
         second = AtlasMask.from_brush(job.section("s1.png"), [[5, 5]], radius_um=200.0)
-        with pytest.raises(Refused) as joined:
+        with pytest.raises(RefusedError) as joined:
             first | second
         assert joined.value.code == RefusalCode.BAD_ARGUMENT
         regions = AtlasMask.from_regions(job.atlas.regions("STR"))

@@ -4,7 +4,7 @@ A tool plugin adds tools to a job's toolbox at run time
 (``docs/developers/plugins.md``). This module holds what every layer must
 know about one: the declaration of a tool (:class:`ToolSpec`), what its
 handler returns (:class:`ToolResult`), the layer a tool leaves on a section
-(:class:`Layer`) and the one error a tool raises (:class:`Refused`). The
+(:class:`Layer`) and the one error a tool raises (:class:`RefusedError`). The
 checks a declaration must pass and the registry of loaded plugins are the
 job's; nothing here imports a module by name.
 
@@ -20,7 +20,7 @@ from typing import Any
 
 import numpy as np
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.tool_kinds import Group, Kind
 
 PLUGIN_API_VERSION = 2
@@ -181,34 +181,34 @@ class Layer:
         return layer
 
     def check(self) -> None:
-        """``Refused`` ``BAD_ARGUMENT`` naming what is wrong."""
+        """``RefusedError`` ``BAD_ARGUMENT`` naming what is wrong."""
         if self.kind not in LAYER_KINDS:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"a layer's kind is one of {', '.join(LAYER_KINDS)}; got {self.kind!r}",
             )
         if self.frame not in KIND_FRAMES[self.kind]:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"a {self.kind} layer's frame is "
                 f"{' or '.join(KIND_FRAMES[self.kind])}; got {self.frame!r}",
             )
         if len(self.name) > MAX_LAYER_NAME:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT, f"a layer's name is at most {MAX_LAYER_NAME} characters"
             )
         width = 2 if self.frame == "section_px" else 3
         if self.kind == "points":
             if self.xy is None or self.xy.ndim != 2 or self.xy.shape[1] != width:
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT, f"points in {self.frame} are an (N, {width}) array"
                 )
             if not np.isfinite(self.xy).all():
-                raise Refused(RefusalCode.BAD_ARGUMENT, "points must be finite")
+                raise RefusedError(RefusalCode.BAD_ARGUMENT, "points must be finite")
             if self.tags and len(self.tags) != len(self.xy):
-                raise Refused(RefusalCode.BAD_ARGUMENT, "points take one label each, or none")
+                raise RefusedError(RefusalCode.BAD_ARGUMENT, "points take one label each, or none")
             if self.values and len(self.values) != len(self.xy):
-                raise Refused(RefusalCode.BAD_ARGUMENT, "points take one value each, or none")
+                raise RefusedError(RefusalCode.BAD_ARGUMENT, "points take one value each, or none")
         elif self.kind == "lines":
             for coordinates, _closed in self.paths:
                 if (
@@ -217,20 +217,20 @@ class Layer:
                     or len(coordinates) < 2
                     or not np.isfinite(coordinates).all()
                 ):
-                    raise Refused(
+                    raise RefusedError(
                         RefusalCode.BAD_ARGUMENT,
                         f"each line in {self.frame} is a finite "
                         f"(M, {width}) array with at least two points",
                     )
             if self.tags and len(self.tags) != len(self.paths):
-                raise Refused(RefusalCode.BAD_ARGUMENT, "lines take one label each, or none")
+                raise RefusedError(RefusalCode.BAD_ARGUMENT, "lines take one label each, or none")
         elif self.kind in ("labels", "scalar"):
             raster = self.raster
             if raster is None or raster.ndim != 2 or raster.size == 0:
-                raise Refused(RefusalCode.BAD_ARGUMENT, f"a {self.kind} layer is a 2-D raster")
+                raise RefusedError(RefusalCode.BAD_ARGUMENT, f"a {self.kind} layer is a 2-D raster")
             if self.kind == "labels" and not np.issubdtype(raster.dtype, np.integer):
-                raise Refused(RefusalCode.BAD_ARGUMENT, "a labels raster holds integers")
+                raise RefusedError(RefusalCode.BAD_ARGUMENT, "a labels raster holds integers")
             if self.kind == "labels" and raster.size and int(raster.min()) < 0:
-                raise Refused(RefusalCode.BAD_ARGUMENT, "label ids are not negative")
+                raise RefusedError(RefusalCode.BAD_ARGUMENT, "label ids are not negative")
         elif self.image is None:
-            raise Refused(RefusalCode.BAD_ARGUMENT, "a picture layer holds an image")
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, "a picture layer holds an image")

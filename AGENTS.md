@@ -72,7 +72,7 @@ installation.
   only under `plugins/<tool>/`.
 - Every write is one undo step and checkpoints `state.json`. `registration.json`,
   pictures and maps are derived from it and never read back.
-- A refusal is `Refused(code, message, **facts)` with one of the eleven
+- A refusal is `RefusedError(code, message, **facts)` with one of the eleven
   `RefusalCode`s of `core/refusal.py`; each door converts it once. The message
   says what to do next.
 - Positions are atlas millimetres from the anterior edge of the volume; axis

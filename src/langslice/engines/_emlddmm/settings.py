@@ -15,7 +15,7 @@ from langslice.engines._shared.devices import resolve_device
 from langslice.engines._shared.sorting import SORTING_KEYS
 from langslice.plugin_api import (
     RefusalCode,
-    Refused,
+    RefusedError,
 )
 
 Array = np.ndarray
@@ -280,7 +280,7 @@ def check_iterations(iterations: Any) -> list[int]:
         or not isinstance(iterations, int)
         or iterations < MIN_ITERATIONS
     ):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             "iterations is a whole number of steps at the coarsest "
             "scale, 4 or more (the finer scales take half and a quarter)",
@@ -291,7 +291,7 @@ def check_iterations(iterations: Any) -> list[int]:
 def check_sorting(sorting: dict[str, Any]) -> dict[str, float]:
     held = [key for key in sorting if key in ("method", "artifact")]
     if held:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"emlddmm's sorting is its own EM with an artifact class: "
             f"it takes no {' or '.join(held)}; its keys are "
@@ -299,7 +299,7 @@ def check_sorting(sorting: dict[str, Any]) -> dict[str, float]:
         )
     unknown = [key for key in sorting if key not in SORTING_KEYS]
     if unknown:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"unknown sorting keys {unknown}; the keys are {', '.join(SORTING_KEYS)}",
         )

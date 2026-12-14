@@ -18,7 +18,7 @@ from PIL import Image
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.pictures.sheet import MAX_TILES
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.library.picture import Picture, array_tile
 from langslice.library.pictures import NOT_WRITTEN
 from tests.deformable_synthetic import STR, plane_labels
@@ -56,11 +56,11 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         assert atlas.regions("VS").partition_of(labels).tolist() == [
             [0, int(atlas.regions("VS").entries[0].root)]
         ]
-        with pytest.raises(Refused) as bad_structure:
+        with pytest.raises(RefusedError) as bad_structure:
             atlas.regions("ctz")
         assert bad_structure.value.code == RefusalCode.NOT_FOUND
         assert "CTX" in str(bad_structure.value)
-        with pytest.raises(Refused) as no_partition:
+        with pytest.raises(RefusedError) as no_partition:
             atlas.partition("summary_structures")
         assert no_partition.value.code == RefusalCode.NOT_FOUND
         assert "allen_mouse_25um" in str(no_partition.value)
@@ -80,7 +80,7 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         assert points.shape == (1, 3)
         assert points[0, 0] == pytest.approx(POSITIONS[SECTION] * 1000.0)
         assert (points[0, 1:] > 0.0).all() and (points[0, 1:] < 6000.0).all()
-        with pytest.raises(Refused, match="grid is one of") as bad_grid:
+        with pytest.raises(RefusedError, match="grid is one of") as bad_grid:
             section.to_atlas_um([[10.0, 10.0]], grid="canvas")
         assert bad_grid.value.code == RefusalCode.BAD_ARGUMENT
         assert isinstance(frame.plane, AtlasPlanes) and frame.plane.batch_shape == ()
@@ -104,14 +104,14 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
             full = int((plane_labels(round(depth_mm / 0.05)) == STR).sum()) * voxel_mm2
             assert sided.tolist() == pytest.approx(list(expected))
             assert sided[0] == pytest.approx(full)
-        with pytest.raises(Refused) as unknown:
+        with pytest.raises(RefusedError) as unknown:
             atlas.regions(["Nope"])
         assert unknown.value.code == RefusalCode.NOT_FOUND
-        with pytest.raises(Refused) as sided:
+        with pytest.raises(RefusedError) as sided:
             atlas.regions(["CTX:port"])
         assert sided.value.code == RefusalCode.BAD_ARGUMENT
         for wrong in ({}, {"position_mm": 0.1, "sections": [SECTION]}, {"position_mm": np.nan}):
-            with pytest.raises(Refused) as unknown:
+            with pytest.raises(RefusedError) as unknown:
                 atlas.planes(**wrong)
             assert unknown.value.code == RefusalCode.BAD_ARGUMENT
 
@@ -304,10 +304,10 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
         raster_rows, raster_cols = tm_raster.shape
         assert tm_raster[raster_rows // 2, raster_cols // 2] and not tm_raster[0, 0]
         assert 0.3 < tm_raster.mean() < 0.9
-        with pytest.raises(Refused) as bad_img:
+        with pytest.raises(RefusedError) as bad_img:
             section.tissue_mask(image="no_such_image")
         assert bad_img.value.code == RefusalCode.NOT_FOUND
-        with pytest.raises(Refused) as bad_grid:
+        with pytest.raises(RefusedError) as bad_grid:
             section.tissue_mask(grid="invalid")
         assert bad_grid.value.code == RefusalCode.BAD_ARGUMENT
 

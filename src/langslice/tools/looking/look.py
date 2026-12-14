@@ -38,7 +38,7 @@ from langslice.core.pictures.sizes import (
     MIN_RESOLUTION,
     clamp_resolution,
 )
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.pictures import has_frame, view_number
 from langslice.tools.arguments import asked_angles
 from langslice.tools.refusal import named_sections
@@ -145,7 +145,7 @@ def _strings(value: Any, name: str) -> list[Any]:
     if value is None:
         return []
     if isinstance(value, (str, bytes)) or not isinstance(value, Sequence):
-        raise Refused(RefusalCode.BAD_ARGUMENT, message=f"{name} must be a list.")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, message=f"{name} must be a list.")
     return list(value)
 
 
@@ -255,7 +255,7 @@ def requested_edge(run: Run, resolution: float | None) -> tuple[int | None, str]
 
     Raises
     ------
-    Refused
+    RefusedError
         ``BAD_ARGUMENT`` when ``resolution`` is not a number.
     """
     if not resolution or run.level != AUTO_RESOLUTION:
@@ -263,7 +263,9 @@ def requested_edge(run: Run, resolution: float | None) -> tuple[int | None, str]
     try:
         return clamp_resolution(resolution, run.max_view_edge)
     except (TypeError, ValueError):
-        raise Refused(RefusalCode.BAD_ARGUMENT, "resolution is a whole number of pixels.") from None
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT, "resolution is a whole number of pixels."
+        ) from None
 
 
 def look_pictures(
@@ -330,14 +332,16 @@ def look_pictures(
     try:
         positions = tuple(float(v) for v in _strings(positions_mm, "positions_mm"))
     except (TypeError, ValueError):
-        raise Refused(RefusalCode.BAD_ARGUMENT, message="positions_mm must be numbers.") from None
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT, message="positions_mm must be numbers."
+        ) from None
     layers = (
         None
         if atlas_layers is None
         else tuple(str(v) for v in _strings(atlas_layers, "atlas_layers"))
     )
     if atlas_opacity is not None and not 0.0 <= float(atlas_opacity) <= 1.0:
-        raise Refused(RefusalCode.BAD_ARGUMENT, message="atlas_opacity is between 0 and 1.")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, message="atlas_opacity is between 0 and 1.")
     edge = max(int(resolution), MIN_RESOLUTION) if resolution else None
     named = tuple(str(v) for v in _strings(plugin_layers, "layers"))
     if named:
@@ -346,7 +350,7 @@ def look_pictures(
     if mask_names:
         _check_masks(job, str(mode), ids, mask_names)
     if isinstance(depth, bool) or not isinstance(depth, int) or depth < 0:
-        raise Refused(RefusalCode.BAD_ARGUMENT, message="depth is a whole number, 0 or more.")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, message="depth is a whole number, 0 or more.")
     request = looks.LookRequest(
         mode=str(mode),
         sections=tuple(ids),
@@ -388,18 +392,18 @@ def _under_registrations(
     from langslice.tools.changing import registrations as ops_registrations
 
     if mode not in ("section", "overlay"):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT, message="registrations are drawn in mode section or overlay."
         )
     if not isinstance(registrations, Mapping):
-        raise Refused(RefusalCode.BAD_ARGUMENT, message="registrations is {filename: number}.")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, message="registrations is {filename: number}.")
     trial = copy.deepcopy(job.state)
     shown: list[tuple[str, int, bool]] = []
     for ref, number in registrations.items():
         given = cast("object", number)
         record, entry, held = ops_registrations.entry_for(job, ref, given)
         if ids and record.id not in ids:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 message=f"registrations names {record.id}, which is not "
                 "among the sections to draw; add it to sections, or leave sections "
@@ -421,14 +425,14 @@ def _check_plugin_layers(job: Job, mode: str, ids: Sequence[str], names: Sequenc
     from langslice.core.pictures.plugin_layers import known_names
 
     if mode not in ("section", "overlay"):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message="layers are drawn on pictures of mode section or overlay.",
         )
     held = known_names(job.state, ids)
     unknown = [name for name in names if name != "all" and name not in held]
     if unknown:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.NOT_FOUND,
             unknown=unknown,
             layers=held,
@@ -439,7 +443,7 @@ def _check_plugin_layers(job: Job, mode: str, ids: Sequence[str], names: Sequenc
 
 def _check_masks(job: Job, mode: str, ids: Sequence[str], names: Sequence[str]) -> None:
     if mode not in ("section", "overlay"):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message="masks are outlined on pictures of mode section or overlay.",
         )
@@ -450,7 +454,7 @@ def _check_masks(job: Job, mode: str, ids: Sequence[str], names: Sequence[str]) 
     held = sorted({name for record in records for name in record.masks})
     unknown = [name for name in names if name not in held]
     if unknown:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.NOT_FOUND,
             unknown=unknown,
             masks=held,
@@ -648,7 +652,7 @@ def show_result(
         )
         try:
             drawn = looks.look(workspace, state, request, store=job.deformations)
-        except Refused as refusal:
+        except RefusedError as refusal:
             failed.append({"error": refusal.code, "message": str(refusal)})
         except IMAGE_FAILURES as exc:
             failed.append(
@@ -671,7 +675,7 @@ def show_result(
             )
             try:
                 drawn += looks.look(workspace, state, request, store=job.deformations)
-            except Refused as refusal:
+            except RefusedError as refusal:
                 failed.append({"id": section, "error": refusal.code, "message": str(refusal)})
             except IMAGE_FAILURES as exc:
                 failed.append(

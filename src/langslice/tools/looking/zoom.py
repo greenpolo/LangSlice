@@ -18,7 +18,7 @@ from langslice.core.geometry.pixel_frames import source_frame
 from langslice.core.pictures import sheet as sheets
 from langslice.core.pictures import zoom as zooms
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.pictures import PICTURE_FILE, PictureRecord
 from langslice.tools.looking.look import requested_edge, save_pictures
 from langslice.tools.run import as_list
@@ -67,7 +67,7 @@ def zoom_tool(
     try:
         number = int(picture or 0) or None
     except (TypeError, ValueError):
-        raise Refused(RefusalCode.BAD_ARGUMENT, "picture is a picture number.") from None
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, "picture is a picture number.") from None
     edge, note = requested_edge(run, resolution)
     done = zoom_picture(
         run.job, run.workspace, as_list(box), picture=number, region=region, size=edge
@@ -111,18 +111,20 @@ def _target(job: Job, picture: int | None) -> PictureRecord:
     if picture is None:
         found = job.views.latest(exclude_tool=ZOOM_TOOL)
         if found is None:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.NOT_FOUND, message="No picture has been shown yet; look first."
             )
         return found
     try:
         number = int(picture)
     except (TypeError, ValueError):
-        raise Refused(RefusalCode.BAD_ARGUMENT, message="picture is a picture number.") from None
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT, message="picture is a picture number."
+        ) from None
     found = job.views.lookup(number)
     if found is None:
         if not job.persist:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.PRECONDITION,
                 picture=number,
                 message=f"Picture {number} is not saved: this job keeps no pictures "
@@ -130,7 +132,7 @@ def _target(job: Job, picture: int | None) -> PictureRecord:
                 + job.spec.tools_on.say("zoom", " and zoom")
                 + " in the same process.",
             )
-        raise Refused(
+        raise RefusedError(
             RefusalCode.NOT_FOUND,
             picture=number,
             message=f"There is no picture {number}; use a number a reply gave.",
@@ -207,7 +209,7 @@ def zoom_picture(
         original = job.views.lookup(source_number) if source_number else None
         saved = _saved_image(job, original) if original is not None else None
         if saved is None:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.PRECONDITION,
                 picture=target.seq,
                 message=(
@@ -218,7 +220,7 @@ def zoom_picture(
     else:
         saved = _saved_image(job, target)
         if saved is None and renderer not in zooms.REDRAWERS:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.PRECONDITION,
                 picture=target.seq,
                 message=f"Picture {target.seq} is not saved and cannot be redrawn; "
@@ -242,7 +244,7 @@ def zoom_picture(
             size=size,
             region=region,
         )
-    except Refused as refusal:
+    except RefusedError as refusal:
         if frame is None or region or refusal.code != RefusalCode.BAD_ARGUMENT:
             raise
         text = (
@@ -250,7 +252,7 @@ def zoom_picture(
             f"too thin; picture {target.seq} covers {_covers_words(frame.covers())} "
             "(the grid's numbers)."
         )
-        raise Refused(refusal.code, message=text) from refusal
+        raise RefusedError(refusal.code, message=text) from refusal
     if not made.redrawn:
         made.recipe["source"] = source_number
     entries = save_pictures(
@@ -290,7 +292,7 @@ def _zoom_sheet(
     numbers = [int(tile["picture"]) for tile in recipe.get("tiles") or []]
     listed = ", ".join(str(n) for n in numbers)
     if region:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             picture=target.seq,
             message=(
@@ -301,18 +303,18 @@ def _zoom_sheet(
     try:
         asked = [float(v) for v in box]
     except (TypeError, ValueError):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT, message="box is [x0, y0, x1, y1] in pixels."
         ) from None
     if len(asked) != 4 or asked[2] <= asked[0] or asked[3] <= asked[1]:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message=f"Picture {target.seq} is a sheet: give a box "
             "[x0, y0, x1, y1] in its pixels over one tile.",
         )
     held = sheets.tile_under(recipe, asked)
     if held is None:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message=f"The box {asked} covers no tile of sheet "
             f"{target.seq}; its tiles are pictures {listed}, each at its box: "

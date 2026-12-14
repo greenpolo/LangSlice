@@ -32,7 +32,7 @@ from pathlib import Path
 
 import langslice
 from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.refusal import Refused
+from langslice.core.refusal import RefusedError
 from langslice.job.exports.abba import MAX_POINTS
 from langslice.tools.bookkeeping.export_formats import EXPORT_FORMATS, Written, write_export
 
@@ -188,7 +188,7 @@ class Exports:
                 message=written.message,
                 skipped=written.skipped,
             )
-        except Refused as refusal:
+        except RefusedError as refusal:
             done = ExportState(state=ExportStatus.FAILED, format=kind, message=str(refusal))
         except IMAGE_FAILURES as exc:
             message = str(exc) or type(exc).__name__

@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 
 if TYPE_CHECKING:
     from langslice.core.sections.masks import MaskView
@@ -38,13 +38,13 @@ def read(job: Job, section: Section, name: str) -> MaskView:
     try:
         return read_mask(job.layout.folder, job.state, section, name)
     except KeyError as exc:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.NOT_FOUND,
             message=f"{section.id} has no mask {name!r}; status lists each section's masks.",
             masks=sorted(section.masks),
         ) from exc
     except ValueError as exc:
-        raise Refused(RefusalCode.FIT_FAILED, message=str(exc)) from exc
+        raise RefusedError(RefusalCode.FIT_FAILED, message=str(exc)) from exc
 
 
 def stale_mask(section_id: str, name: str) -> str:
@@ -80,7 +80,7 @@ def section_weights(job: Job, section: Section, name: str) -> np.ndarray | None:
         return None
     view = read(job, section, label)
     if view.stale:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.STALE_INPUT,
             message=stale_mask(section.id, label),
         )

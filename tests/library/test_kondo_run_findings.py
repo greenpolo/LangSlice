@@ -4,7 +4,8 @@
 ``LIBRARY.md`` heading that called the class what the engines return; a
 tool's method refused the ``Section`` the engines had just been given; a
 stack search on the processor ended with exit 139 (an access violation) and
-an empty log.
+an empty log; a script stopped by a refusal printed nothing a loop watching
+its log for ``Error`` could find.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from pathlib import Path
 import pytest
 
 import langslice
+from langslice.core.refusal import RefusedError
 from langslice.handle import job as handle_job
 from langslice.handle.reference import library_text
 from tests.synthetic_job import POSITIONS, synthetic_job
@@ -87,6 +89,20 @@ def test_a_native_crash_in_a_script_names_the_line_it_was_on(tmp_path: Path) -> 
     assert ended.returncode != 0
     assert "Fatal Python error" in ended.stderr or "fatal exception" in ended.stderr
     assert 'crash.py", line 5 in fit' in ended.stderr
+
+
+def test_a_script_stopped_by_a_refusal_ends_with_a_line_that_says_error(tmp_path: Path) -> None:
+    script = tmp_path / "refused.py"
+    script.write_text(
+        "from langslice import engines\nengines.fireants(['s001.png'])\n", encoding="utf-8"
+    )
+    ended = subprocess.run(
+        [sys.executable, str(script)], capture_output=True, text=True, timeout=300, check=False
+    )
+    last = ended.stderr.strip().splitlines()[-1]
+    assert ended.returncode == 1
+    assert last.startswith("langslice.core.refusal.RefusedError: sections is a Section")
+    assert RefusedError.__name__.endswith("Error")
 
 
 def test_a_tools_method_takes_a_section_where_it_takes_a_filename() -> None:

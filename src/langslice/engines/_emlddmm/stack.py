@@ -30,7 +30,7 @@ from langslice.engines._shared.pixels import (
 from langslice.plugin_api import (
     FitFrame,
     RefusalCode,
-    Refused,
+    RefusedError,
     Section,
     ToolContext,
 )
@@ -321,7 +321,7 @@ class Stack:
     """
 
     sections: list[Placed]
-    refused: list[tuple[str, Refused]]
+    refused: list[tuple[str, RefusedError]]
     normal: Array
     dx: Array
     dy: Array
@@ -396,33 +396,33 @@ def _memory_gb(n_slots: int, ny: int, nx: int, dtype: str) -> float:
     return megavoxels * MEMORY.gb_per_megavoxel / (2.0 if dtype == "float32" else 1.0)
 
 
-def _left_out(refused: list[tuple[str, Refused]]) -> list[dict[str, Any]]:
+def _left_out(refused: list[tuple[str, RefusedError]]) -> list[dict[str, Any]]:
     """The sections that could not enter, as a reply names them."""
     return [{"id": sid, "why": exc.code, "message": exc.message} for sid, exc in refused]
 
 
 def _gather(
     ctx: ToolContext, options: Options, ask: Ask
-) -> tuple[list[_Section], list[tuple[str, Refused]]]:
+) -> tuple[list[_Section], list[tuple[str, RefusedError]]]:
     """Read every section that can enter the stack; a section that cannot (no placement) is left
     out with its reason."""
-    refused: list[tuple[str, Refused]] = []
+    refused: list[tuple[str, RefusedError]] = []
     sections: list[_Section] = []
     for view in [ctx.section(name) for name in ask.names] if ask.names else ctx.sections:
         try:
             if ask.need_transform and view.affine is None:
-                raise Refused(RefusalCode.PRECONDITION, NEEDS_TRANSFORM)
+                raise RefusedError(RefusalCode.PRECONDITION, NEEDS_TRANSFORM)
             section = _read_section(ctx, view, ask, options.section_um)
             if ask.need_transform and not section.has_transform:
-                raise Refused(RefusalCode.PRECONDITION, NEEDS_TRANSFORM)
-        except Refused as exc:
+                raise RefusedError(RefusalCode.PRECONDITION, NEEDS_TRANSFORM)
+        except RefusedError as exc:
             if exc.code == RefusalCode.BAD_ARGUMENT:
                 raise
             refused.append((view.id, exc))
             continue
         sections.append(section)
     if len(sections) < 2:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.PRECONDITION,
             "emlddmm fits a stack: at least two sections with "
             "positions" + (" and transforms" if ask.need_transform else ""),
@@ -457,7 +457,7 @@ def _cutting_axes(sections: list[_Section]) -> _Axes:
     cosine = float(np.clip(min((dxs @ dx).min(), (dys @ dy).min()), -1, 1))
     tilt = max(math.degrees(math.acos(cosine)), 0.0)
     if tilt > ANGLE_TOLERANCE_DEG:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.PRECONDITION,
             f"the sections' planes differ by {tilt:.1f} degrees: "
             "emlddmm needs one cutting angle for the stack",
@@ -510,7 +510,7 @@ def _check_fits(
     taken: dict[int, str] = {}
     for k, section in zip(slots.tolist(), sections, strict=True):
         if k in taken:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"{taken[k]} and {section.id} share a {slot_um:g} um "
                 f"slot; {_separating(depths, cos)} (or leave one of them out)",
@@ -534,7 +534,7 @@ def _check_fits(
         advice = f"a slot_um of {fits:g} or more would fit" + (
             ", but then two sections share a slot: leave some sections out" if shared else ""
         )
-    raise Refused(
+    raise RefusedError(
         RefusalCode.BAD_ARGUMENT,
         f"{n_slots} slots of {ny} x {nx} pixels "
         f"need about {memory:.0f} GB, over the {limit:g} GB limit; {advice}",
@@ -577,7 +577,7 @@ def _paint(
 def build_stack(ctx: ToolContext, options: Options, ask: Ask) -> Stack:
     """The stack of the placed sections: geometry, slots, memory check, images on the stack grid."""
     if not ask.slot_um > 0:
-        raise Refused(RefusalCode.BAD_ARGUMENT, "slot_um is a positive number of micrometres")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, "slot_um is a positive number of micrometres")
     gathered, refused = _gather(ctx, options, ask)
     axes = _cutting_axes(gathered)
     centres = np.array([s.centre for s in gathered])

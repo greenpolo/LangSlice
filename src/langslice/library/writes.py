@@ -20,7 +20,7 @@ import numpy as np
 
 from langslice.core.jsonable import to_jsonable
 from langslice.core.plugins import Layer
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.part import Written
 from langslice.library.history import Registration
 from langslice.library.proposal import Proposal, is_stale
@@ -62,7 +62,7 @@ class WriteResult:
         return [row for row in self.rows if row.get("status") != "ok"]
 
     @classmethod
-    def refused(cls, refusal: Refused) -> WriteResult:
+    def refused(cls, refusal: RefusedError) -> WriteResult:
         return cls(
             accepted=False,
             error=refusal.code,
@@ -70,7 +70,7 @@ class WriteResult:
             details={key: value for key, value in refusal.facts.items() if key != "message"},
         )
 
-    def refusal(self, section: str) -> Refused:
+    def refusal(self, section: str) -> RefusedError:
         """Return why *section* was not written, as the error to raise.
 
         Parameters
@@ -80,7 +80,7 @@ class WriteResult:
 
         Returns
         -------
-        Refused
+        RefusedError
             The code and words of that section's row, or of the whole
             call when it was refused whole; ``PRECONDITION`` when neither
             names a reason.
@@ -91,12 +91,12 @@ class WriteResult:
         for row in rows:
             if row.get("id") == section and "error" in row:
                 code, words = row["error"], row.get("message", "")
-        return Refused(str(code), str(words))
+        return RefusedError(str(code), str(words))
 
     def reply(self) -> dict[str, Any]:
         """The result as reply fields: ``written`` and ``rows``, or the refusal."""
         if not self.accepted:
-            return Refused(str(self.error), message=self.message, **self.details).payload()
+            return RefusedError(str(self.error), message=self.message, **self.details).payload()
         return {"written": list(self.written), "rows": [dict(row) for row in self.rows]}
 
 
@@ -130,7 +130,7 @@ class Writes:
         would be a mirror image); ``uint8``, or floats from 0 to 1. Saved as
         ``sections/<stem>/images/<name>.png``, one undo step; every fit and
         ``look`` can then read it by name. Returns its entry (``source``,
-        ``file``, ``digest``). ``Refused`` ``BAD_ARGUMENT`` for a raw channel's
+        ``file``, ``digest``). ``RefusedError`` ``BAD_ARGUMENT`` for a raw channel's
         name, another shape or values."""
         from langslice.tools.changing import images as ops_images
 
@@ -146,13 +146,13 @@ class Writes:
     def _require(self, *properties: str) -> None:
         caller = self._caller
         if caller.kind != "write":
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.INTERNAL,
                 f"{caller.name} is declared a read tool and writes nothing; declare kind='write'",
             )
         outside = [name for name in properties if name not in caller.writes]
         if outside:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.INTERNAL,
                 f"{caller.name} writes {outside} but declares writes={list(caller.writes)}",
             )
@@ -292,7 +292,7 @@ class Writes:
             }
         )
         if foreign:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"proposals of another job's sections ({', '.join(foreign)}): "
                 "write each with its own job's write",
@@ -387,7 +387,7 @@ class Writes:
         proposals: list[Proposal],
         angles: tuple[float, float] | None,
         restored: set[str],
-    ) -> Refused | None:
+    ) -> RefusedError | None:
         """The whole-call refusal the placement part of a write would meet
         once the sections in *restored* are put back (their proposals are
         stale by then), or None."""
@@ -404,7 +404,7 @@ class Writes:
         tilt = None if angles is None else {"pitch_deg": angles[0], "yaw_deg": angles[1]}
         try:
             positions.checked_request(self._run.job, todo, tilt)
-        except Refused as refusal:
+        except RefusedError as refusal:
             return refusal
         return None
 
@@ -431,7 +431,7 @@ class Writes:
                 tilt = None if angles is None else {"pitch_deg": angles[0], "yaw_deg": angles[1]}
                 try:
                     done = positions.position_sections(job, workspace, todo, tilt)
-                except Refused as refusal:
+                except RefusedError as refusal:
                     return WriteResult.refused(refusal)
                 moved = dict(done.written)
                 clamped = {name: (asked, used) for name, asked, used in done.clamped}
@@ -474,7 +474,7 @@ class Writes:
                 name = proposals[at].id
                 try:
                     done_ids = transforms.set_transforms(job, {name: stored})
-                except Refused as refusal:
+                except RefusedError as refusal:
                     rows[at] = refusal.payload(section_id=name)
                     rows[at].pop("ids", None)
                     continue
@@ -531,7 +531,7 @@ class Writes:
                         list(row.get("regions") or ()),
                         str(row.get("note") or ""),
                     )
-                except Refused as refusal:
+                except RefusedError as refusal:
                     out.append(refusal.payload(section_id=name))
                     continue
                 out.append(
@@ -661,9 +661,9 @@ def _new_angles(proposal: Proposal) -> tuple[float, float] | None:
     return float(proposal.at_angles[0]), float(proposal.at_angles[1])
 
 
-def _angles_refusal(proposal: Proposal) -> Refused:
+def _angles_refusal(proposal: Proposal) -> RefusedError:
     pitch, yaw = proposal.at_angles or (0.0, 0.0)
-    return Refused(
+    return RefusedError(
         RefusalCode.PRECONDITION,
         f"{proposal.id}'s proposal was made at pitch {pitch:g}, yaw {yaw:g}, not at the "
         "angles this write gives every section: write it in a call without angles=, "

@@ -50,7 +50,7 @@ from langslice.core.pictures.jpeg import encode_jpeg
 from langslice.core.pictures.look import (
     snapshot,
 )
-from langslice.core.refusal import Refused
+from langslice.core.refusal import RefusedError
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
@@ -421,7 +421,7 @@ class JobRenderer:
                 with self._drawing:
                     thumb = _thumb_picture(opened, sections[len(sections) // 2], GROUND_EDGE_PX)
                 ground = slide_ground(np.asarray(thumb.convert("RGB")))
-            except (OSError, ValueError, Refused):
+            except (OSError, ValueError, RefusedError):
                 logger.warning("No slide ground for %s", self.folder, exc_info=True)
         self._slide = (opened, ground)
         return ground
@@ -907,7 +907,7 @@ def _drawn_safely(draw: Callable[[], Image.Image], key: _Key) -> Image.Image:
     """*draw*'s picture; a refusal or a failure as :class:`RenderError`."""
     try:
         return draw()
-    except Refused as refusal:
+    except RefusedError as refusal:
         raise RenderError(str(refusal)) from refusal
     except Exception as exc:
         logger.warning("The viewer could not draw %s", key, exc_info=True)

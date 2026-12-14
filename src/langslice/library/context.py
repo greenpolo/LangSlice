@@ -41,7 +41,7 @@ from typing import TYPE_CHECKING, Any
 
 from langslice.core.jsonable import to_jsonable
 from langslice.core.plugins import ToolResult
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.library.atlas import Atlas
 from langslice.library.caller import Call, Caller
 from langslice.library.exchange import Exchange
@@ -54,8 +54,8 @@ if TYPE_CHECKING:
     from langslice.tools.run import Run
 
 
-def _not_for_scripts(what: str) -> Refused:
-    return Refused(RefusalCode.TOOL_OFF, what)
+def _not_for_scripts(what: str) -> RefusedError:
+    return RefusedError(RefusalCode.TOOL_OFF, what)
 
 
 class ToolContext:
@@ -150,7 +150,7 @@ class ToolContext:
         changed meanwhile is refused). Its :class:`ToolResult` is the work's
         notice: ``reply["notice"]`` (one paragraph) its text, the reply its
         result and the pictures saved and numbered with the job's. A
-        :class:`Refused` or :class:`Refused` it raises fails the work with
+        :class:`RefusedError` or :class:`RefusedError` it raises fails the work with
         its message. The next tool reply carries the notice
         (``background``); ``status`` lists running work; ``submit`` waits
         for it. While it runs, a write to any of *sections*, by any tool, is
@@ -173,7 +173,7 @@ class ToolContext:
             context = ToolContext(door, caller, f"{self.call}-bg")
             try:
                 result = land(context)
-            except Refused as refusal:
+            except RefusedError as refusal:
                 return Landed(status=FAILED, text=str(refusal))
             reply = dict(result.reply)
             return Landed(

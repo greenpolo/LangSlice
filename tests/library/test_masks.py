@@ -7,7 +7,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import elastix
 from langslice.plugin_api import AtlasMask, SectionMask
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
@@ -60,10 +60,10 @@ def test_section_masks_paint_combine_and_carry_from_other_frames() -> None:
         assert 0.5 * hole.mean() < filled.fraction - holed.fraction < 1.2 * hole.mean()
         own = SectionMask.tissue(section, signal=np.where(disk, 200.0, 0.0))
         assert abs(own.fraction - disk.mean()) < 0.05
-        with pytest.raises(Refused) as unknown:
+        with pytest.raises(RefusedError) as unknown:
             SectionMask.tissue(section, no_such_setting=1)
         assert unknown.value.code == RefusalCode.BAD_ARGUMENT
-        with pytest.raises(Refused) as wrong:
+        with pytest.raises(RefusedError) as wrong:
             SectionMask.from_array(section, np.zeros((3, 3)))
         assert wrong.value.code == RefusalCode.BAD_ARGUMENT
 
@@ -93,7 +93,7 @@ def test_a_region_mask_on_the_section_and_on_the_atlas_cover_the_same_anatomy() 
         assert picture.number is None and SECTION in picture.caption
         assert job.pictures.show(picture)[0].number is not None
         other = job.section("s1.png")
-        with pytest.raises(Refused) as elsewhere:
+        with pytest.raises(RefusedError) as elsewhere:
             painted.on(other)
         assert elsewhere.value.code == RefusalCode.PRECONDITION
         columns = tight.shape[1]

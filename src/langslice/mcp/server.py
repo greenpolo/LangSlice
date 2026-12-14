@@ -37,7 +37,7 @@ from mcp.types import ContentBlock, TextContent, ToolAnnotations
 from langslice.core.pictures.opening import (
     CLAUDE_MAX_VIEW_EDGE,
 )
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.stack import Stack
 from langslice.job.folder.layout import JOB_DIRNAME, locate_job_folder
 from langslice.job.job import Job
@@ -387,31 +387,31 @@ class Brains:
 
         Raises
         ------
-        Refused
+        RefusedError
             ``BAD_ARGUMENT`` when none is open, when several are and *brain*
             names none, or when it names one that is not open.
         """
         if not self.held:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT, "Open a brain first: start_job(image_folder=...)."
             )
         if brain:
             found = self.held.get(brain) or self.named(brain)
             if found is None:
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     f"No open brain {brain!r}. Open: {', '.join(self.held)}.",
                 )
             return found
         if len(self.held) > 1:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"Several brains are open ({', '.join(self.held)}): say which with brain=.",
             )
         return next(iter(self.held.values()))
 
 
-def refusal_blocks(refusal: Refused) -> list[ContentBlock]:
+def refusal_blocks(refusal: RefusedError) -> list[ContentBlock]:
     """A refusal as a tool's reply."""
     return [TextContent(type="text", text=json.dumps(refusal.payload()))]
 
@@ -436,11 +436,11 @@ def brain_tool(name: str, model: Callable[..., object], brains: Brains) -> Calla
     async def run(brain: str = "", **kwargs: Any) -> list[ContentBlock]:
         try:
             session = brains.pick(brain)
-        except Refused as refusal:
+        except RefusedError as refusal:
             return refusal_blocks(refusal)
         tool = next((held for held in session.box.tools if held.__name__ == name), None)
         if tool is None:
-            refused = Refused(RefusalCode.BAD_ARGUMENT, f"Brain {brain} has no tool {name}.")
+            refused = RefusedError(RefusalCode.BAD_ARGUMENT, f"Brain {brain} has no tool {name}.")
             return refusal_blocks(refused)
         chosen = tool
 
@@ -600,7 +600,7 @@ def build_server(
         before writing to it. brain: the brain, needed once more than one is open."""
         try:
             session = brains.pick(brain)
-        except Refused as refusal:
+        except RefusedError as refusal:
             return refusal_blocks(refusal)
         if not session.pages:
             session.pages = await to_thread.run_sync(opening_pages, session)
@@ -619,7 +619,7 @@ def build_server(
     ) -> list[ContentBlock]:
         """:data:`START_JOB`: open a brain the launch message names and give its tools."""
         if not image_folder:
-            refusal = Refused(
+            refusal = RefusedError(
                 RefusalCode.BAD_ARGUMENT, "Name a brain's folder: start_job(image_folder=...)."
             )
             return refusal_blocks(refusal)

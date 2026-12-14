@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from langslice.core.plain import plain
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.library.activity import Work
 from langslice.library.proposals import Failed, Proposals
 
@@ -62,7 +62,7 @@ def atlas_left_out(
     if isinstance(atlas_mask, np.ndarray):
         atlas_mask = AtlasMask.from_array(section, atlas_mask)
     if not isinstance(atlas_mask, AtlasMask):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             "atlas_mask is an AtlasMask, a bool array on the native atlas plane, or None",
         )
@@ -94,13 +94,13 @@ def sections_of(sections: Any) -> list[Section]:
 
     held = [sections] if isinstance(sections, Section) else list(sections)
     if not held or not all(isinstance(item, Section) for item in held):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             "sections is a Section or a list of them (job.section(name), job.sections)",
         )
     jobs = {str(Path(item.reach.run.job.layout.folder).resolve()) for item in held}
     if len(jobs) > 1:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"the sections belong to {len(jobs)} jobs: call the engine once per job",
         )
@@ -138,7 +138,7 @@ def candidate_planes(at: Any) -> list[Plane]:
                 )
             )
         else:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 "at is a position (mm), a list of them, (position_mm, (pitch, yaw)) pairs "
                 f"or atlas planes; got {item!r}",
@@ -176,7 +176,7 @@ def fit_each(
             made: Proposal | None = fit(section, position, angles)
             failed = None
             outcome = "done"
-        except Refused as refusal:
+        except RefusedError as refusal:
             made, failed = None, Failed(section.id, position, angles, refusal)
             outcome = f"failed ({refusal.code})"
         done = progress.step(index, section.id, outcome, time.monotonic() - begun, made, failed)
@@ -283,10 +283,10 @@ def start_params(start: Any, section: Section) -> list[float] | None:
     if not isinstance(held, Proposal):
         held = section.transform_from(held)
     if held.id != section.id:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT, f"the start is {held.id}'s proposal, not {section.id}'s"
         )
     transform = held.stored.transform
     if transform is None:
-        raise Refused(RefusalCode.BAD_ARGUMENT, "the start proposal holds no transform")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, "the start proposal holds no transform")
     return [float(value) for value in transform.params]

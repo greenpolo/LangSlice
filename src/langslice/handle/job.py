@@ -289,7 +289,7 @@ class JobHandle:
         *full_resolution* the image file's own pixels. A section without a
         placement, or whose deformation record or file cannot be read, raises
         ``ValueError``; an unknown name, ``NOT_FOUND``
-        (:class:`langslice.core.refusal.Refused`)."""
+        (:class:`langslice.core.refusal.RefusedError`)."""
         from langslice.tools.bookkeeping.exports import section_maps
 
         return section_maps(

@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.stack import break_ids, normalize_to_atlas_order
 from langslice.job.gates import submit_errors
 from langslice.tools.bookkeeping.exports import Exported
@@ -43,7 +43,7 @@ def clean_breaks(job: Job, values: Any) -> list[int]:
     if values is None:
         return []
     if not isinstance(values, (list, tuple)):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message="interval_breaks is a list of filenames.",
         )
@@ -66,7 +66,7 @@ def submit(
     The gates, in order: the job's (:func:`~langslice.job.gates.submit_errors`:
     positions, interval breaks, transforms, and, when the host requires one
     (``NonlinearSpec.require_deformation``), a deformation on every section).
-    A refusal is :class:`Refused` with the gate's payload, nothing written.
+    A refusal is :class:`RefusedError` with the gate's payload, nothing written.
 
     The write: the interval breaks (*interval_breaks*: the filenames of the
     sections after each gap, :func:`clean_breaks`; kept as corrected indices,

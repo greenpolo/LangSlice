@@ -84,7 +84,7 @@ from langslice.core.pictures.positioning import (
 )
 from langslice.core.pictures.scale import framed_um_per_px
 from langslice.core.pictures.sizes import picture_edge
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections import images as images_
 from langslice.core.sections.channels import colour_words
 from langslice.core.sections.images import PREPROCESSED
@@ -204,7 +204,7 @@ class LookRequest:
     def from_args(cls, args: dict[str, Any]) -> LookRequest:
         unknown = sorted(set(args) - set(cls.__dataclass_fields__))
         if unknown:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.STALE_INPUT,
                 f"Unknown picture recipe key(s) {unknown} (views.jsonl)",
             )
@@ -332,7 +332,7 @@ def changed_since(state: Stack, held: dict[str, Any], *, besides: Collection[str
     return now != then
 
 
-class SectionGone(Refused):
+class SectionGone(RefusedError):
     """``NOT_FOUND``: a section a picture showed is no longer in the stack."""
 
     def __init__(self, section_id: str) -> None:
@@ -372,7 +372,7 @@ def _images_for(
     known = images_.image_names(ws, record)
     unknown = [name for name in wanted if name not in known]
     if unknown:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.NOT_FOUND,
             f"{record.id} has no section image "
             f"{', '.join(map(repr, unknown))}; its images: {', '.join(known)}",
@@ -382,13 +382,13 @@ def _images_for(
     raw = images_.raw_names(ws, record.id)
     made = [name for name in wanted if name not in raw]
     if made:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"{made[0]!r} is a made image and is drawn alone; "
             "several images are drawn together only when all are raw channels",
         )
     if len(wanted) > MAX_OVERLAY_CHANNELS:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"at most {MAX_OVERLAY_CHANNELS} raw channels are drawn together",
         )
@@ -416,7 +416,7 @@ def _atlas_layers(ws: Workspace, request: LookRequest) -> tuple[str, ...]:
     allowed = available_atlas_channels(ws)
     unknown = [name for name in layers if name not in allowed]
     if unknown:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.NOT_FOUND,
             f"atlas layer {', '.join(map(repr, unknown))} is not "
             f"drawn here; layers: {', '.join(allowed)}",
@@ -426,13 +426,13 @@ def _atlas_layers(ws: Workspace, request: LookRequest) -> tuple[str, ...]:
 
 def _highlighted(ws: Workspace, request: LookRequest) -> RegionSet | None:
     """The request's highlighted regions as the renderers take them (None
-    when it names none); :class:`Refused` ``NOT_FOUND``."""
+    when it names none); :class:`RefusedError` ``NOT_FOUND``."""
     if not request.highlight:
         return None
     try:
         return RegionSet.of(ws.atlas, list(request.highlight))
     except ValueError as exc:
-        raise Refused(RefusalCode.NOT_FOUND, message=str(exc)) from None
+        raise RefusedError(RefusalCode.NOT_FOUND, message=str(exc)) from None
 
 
 def _options(
@@ -514,7 +514,7 @@ def _records(state: Stack, ids: Sequence[str]) -> list[Section]:
     records = [state.by_id(str(name)) for name in ids]
     unknown = [str(name) for name, record in zip(ids, records, strict=True) if record is None]
     if unknown:
-        raise Refused(RefusalCode.NOT_FOUND, **unknown_sections(state, unknown))
+        raise RefusedError(RefusalCode.NOT_FOUND, **unknown_sections(state, unknown))
     return [record for record in records if record is not None]
 
 
@@ -848,7 +848,7 @@ def overlay_region_window(
     drawn = restored(state, held) if held else state
     records = _records(drawn, request.sections)
     if len(records) != 1:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             "region needs an overlay picture of one section; "
             "draw that section's overlay alone and give its "
@@ -867,7 +867,7 @@ def overlay_region_window(
     placed = placement_pictures(ws, drawn, record, record.position_mm, options, {}, store=store)
     panel = placed.canvas.panel
     if not panel.highlighted:
-        raise Refused(RefusalCode.NOT_FOUND, f"Region {region!r} is absent from this overlay.")
+        raise RefusedError(RefusalCode.NOT_FOUND, f"Region {region!r} is absent from this overlay.")
     points = np.concatenate(panel.highlighted)
     geometry = panel.geometry
     points = points * geometry.atlas_scale + np.asarray(geometry.atlas_offset)
@@ -1149,7 +1149,7 @@ def _positioning(
             shown=words[0] if len(words) == 1 else "",
         )
     except IndexError as exc:
-        raise Refused(RefusalCode.BAD_ARGUMENT, message=str(exc)) from None
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, message=str(exc)) from None
     held = snapshot(state, [record.id for record in records], view_angles=True)
     whole = replace(request, sections=tuple(r.id for r in records))
     out: list[LookPicture] = []
@@ -1218,18 +1218,20 @@ def look(
     long edge (None: the unzoomed picture's).
     """
     if request.mode not in MODES:
-        raise Refused(RefusalCode.BAD_ARGUMENT, f"mode must be one of {', '.join(MODES)}")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, f"mode must be one of {', '.join(MODES)}")
     if request.warp not in WARP_CHOICES:
-        raise Refused(RefusalCode.BAD_ARGUMENT, f"warp must be one of {', '.join(WARP_CHOICES)}")
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT, f"warp must be one of {', '.join(WARP_CHOICES)}"
+        )
     long_edge = int(request.long_edge or picture_edge(ws))
     if request.cutting_angles is not None and request.mode not in ("atlas", "planes"):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             "cutting_angles draws atlas or planes mode at positions_mm; a section's picture "
             "is at its own plane. Nothing was drawn.",
         )
     if request.mode == "atlas" and request.cutting_angles is not None and request.sections:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             "cutting_angles draws atlas mode at positions_mm, not a section's own plane; "
             "planes mode draws a section beside the atlas at positions and angles. "
@@ -1251,7 +1253,7 @@ def look(
             records = _records(state, request.sections)
             own = tuple(record.position_mm for record in records)
             if request.positions_mm and tuple(request.positions_mm) != own:
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     "Name sections or give positions_mm, not both: a "
                     "section's atlas picture is at its own plane.",
@@ -1270,7 +1272,7 @@ def look(
                 for record in records
             ]
         if not request.positions_mm:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 "atlas mode needs positions_mm or sections; nothing was drawn.",
             )
@@ -1316,9 +1318,9 @@ def _planes_picture(
 
     records = _records(state, request.sections)
     if len(records) != 1:
-        raise Refused(RefusalCode.BAD_ARGUMENT, "planes mode draws one section; name one.")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, "planes mode draws one section; name one.")
     if not request.positions_mm or len(request.positions_mm) > PLANES.max_planes:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"planes mode needs 1 to {PLANES.max_planes} positions_mm; nothing was drawn.",
         )

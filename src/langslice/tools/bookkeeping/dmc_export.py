@@ -34,7 +34,7 @@ from PIL import Image
 
 import langslice
 from langslice.core.maps.section_maps import placement_problem, section_frame
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.images import image_plane
 from langslice.core.space import atlas_space_context
 from langslice.job.exports.dmc_brainmap import (
@@ -133,12 +133,12 @@ def export_dmc_brainmap(
 
     Raises
     ------
-    Refused
+    RefusedError
         ``BAD_ARGUMENT`` for a channel DMC-BrainMap does not offer, or an atlas
         whose axes it cannot read.
     """
     if channel not in DMC_CHANNELS:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"channel {channel!r} is not a DMC-BrainMap channel; "
             f"use one of {', '.join(DMC_CHANNELS)}",
@@ -225,7 +225,7 @@ def _frame(state: Stack, workspace: Workspace) -> DmcFrame:
             state.plane,
         )
     except ValueError as error:
-        raise Refused(RefusalCode.BAD_ARGUMENT, str(error)) from error
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, str(error)) from error
 
 
 def _row(

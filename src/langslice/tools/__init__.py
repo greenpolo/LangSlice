@@ -9,7 +9,7 @@ one step and the checkpoint), and returns a plain record of what changed.
 Pictures are the core's: a tool given display options returns the pictures the
 core draws, never drawing its own. No wording for a model: that belongs to the
 doors (the agent tools, MCP, the CLI), which call these and add them. A refusal
-is the core's :class:`~langslice.core.refusal.Refused`, carrying its code (a
+is the core's :class:`~langslice.core.refusal.RefusedError`, carrying its code (a
 :class:`~langslice.core.refusal.RefusalCode`) and the plain facts behind it.
 
 The layer rule (``tests/repo/test_import_layers.py``): this package imports the

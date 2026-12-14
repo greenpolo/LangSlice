@@ -26,7 +26,7 @@ from langslice.plugin_api import (
     FitFrame,
     Proposal,
     RefusalCode,
-    Refused,
+    RefusedError,
     ToolContext,
     map_sections,
 )
@@ -57,7 +57,7 @@ def target_to_atlas(frame: FitFrame, um: float) -> np.ndarray:
     return basis
 
 
-def _search(call: _PlaneCall, name: str) -> Proposal | Refused:
+def _search(call: _PlaneCall, name: str) -> Proposal | RefusedError:
     """Search one section's plane."""
     ctx = call.ctx
     try:
@@ -80,7 +80,7 @@ def _search(call: _PlaneCall, name: str) -> Proposal | Refused:
         )
         result = run_engine(partial(engine.run_plane_search, request), call.folder / sid)
         if not result.prefit.get("ran"):
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.FIT_FAILED,
                 f"STalign's plane search did not run on {sid} "
                 f"({result.prefit.get('reason')}); the section keeps its placement.",
@@ -90,7 +90,7 @@ def _search(call: _PlaneCall, name: str) -> Proposal | Refused:
         centre = basis @ np.array([0.0, *middle, 1.0])
         normal = np.cross(basis[:3, 2], basis[:3, 1])
         plane = ctx.atlas.placement_of(normal.tolist(), centre[:3].tolist())
-    except Refused as refusal:
+    except RefusedError as refusal:
         return refusal
     position = float(plane["position_mm"])
     angles = (float(plane["pitch_deg"]), float(plane["yaw_deg"]))
@@ -103,11 +103,11 @@ def plane_proposals(
     sections: list[str],
     section_image: str,
     atlas_image: str,
-) -> tuple[list[Proposal], list[tuple[str, Refused]]]:
+) -> tuple[list[Proposal], list[tuple[str, RefusedError]]]:
     """Each section's searched plane as a proposal not written, and each
     section the search failed on with its refusal."""
     if not sections:
-        raise Refused(RefusalCode.BAD_ARGUMENT, "name at least one section")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, "name at least one section")
     with TemporaryDirectory(prefix="langslice-stalign-plane-") as scratch:
         call = _PlaneCall(ctx, machine, Path(scratch), section_image, atlas_image)
         found = map_sections(partial(_search, call), list(sections), machine.threads)
@@ -115,7 +115,7 @@ def plane_proposals(
     failed = [
         (name, item)
         for name, item in zip(sections, found, strict=True)
-        if isinstance(item, Refused)
+        if isinstance(item, RefusedError)
     ]
     return made, failed
 

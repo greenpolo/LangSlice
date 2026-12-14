@@ -26,7 +26,7 @@ from typing import Any
 import numpy as np
 import torch
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
 from langslice.engines.stackfit.images import StackImages
 from langslice.engines.stackfit.search import (
@@ -284,12 +284,12 @@ def refine_stack(
         raise ValueError("refine_stack needs at least one section")
     unknown = set(hold) - HOLDABLE
     if unknown:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"hold takes {', '.join(sorted(HOLDABLE))}; not {', '.join(sorted(unknown))}",
         )
     if list(images.ids) != [section.id for section in sections]:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             "images were read from other sections, or in another order, than sections",
         )
@@ -389,7 +389,7 @@ def _placement(
     if isinstance(start, DepthSearch):
         fits = start.kept
         if [section.id for section in fits.sections] != ids:
-            raise Refused(RefusalCode.BAD_ARGUMENT, "the search was of other sections")
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, "the search was of other sections")
         rows = np.arange(n)
         held = _Placement(
             fits.positions_mm[rows, start.choice].astype(np.float64),
@@ -403,7 +403,7 @@ def _placement(
         )
     elif isinstance(start, StackRefinement):
         if [section.id for section in start.sections] != ids:
-            raise Refused(RefusalCode.BAD_ARGUMENT, "the refinement was of other sections")
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, "the refinement was of other sections")
         held = _Placement(
             start.positions_mm[start.best].astype(np.float64),
             start.angles_deg[start.best].astype(np.float64),
@@ -412,14 +412,14 @@ def _placement(
     else:
         unplaced = [section.id for section in sections if section.position_mm is None]
         if unplaced and positions_mm is None:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.PRECONDITION,
                 f"{', '.join(unplaced[:5])} have no position: write positions first, "
                 "pass positions_mm, or start from a search",
             )
         bare = [section.id for section in sections if section.affine is None]
         if bare and linear is None:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.PRECONDITION,
                 f"{', '.join(bare[:5])} have no in-plane transform: a refinement moves each "
                 "section's map a little and does not find one. Start from a search (start=), "
@@ -433,12 +433,12 @@ def _placement(
     if positions_mm is not None:
         given = np.asarray(positions_mm, dtype=np.float64).reshape(-1)
         if given.shape != (n,):
-            raise Refused(RefusalCode.BAD_ARGUMENT, f"positions_mm takes {n} numbers")
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, f"positions_mm takes {n} numbers")
         held = _Placement(given, held.angles_deg, held.linear)
     if linear is not None:
         maps = np.asarray(linear, dtype=np.float64)
         if maps.shape != (n, 2, 3):
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT, f"linear takes {n} maps of 2 rows and 3 columns"
             )
         held = _Placement(held.positions_mm, held.angles_deg, maps)
@@ -503,7 +503,7 @@ class _Descent:
             if images.masked and v < refine.least_tissue_share
         ]
         if bare:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.PRECONDITION,
                 f"{', '.join(bare)}: the tissue mask given covers almost nothing; give those "
                 "sections another mask (StackImages.read(tissue=)), or leave them out",
@@ -633,7 +633,7 @@ class _Descent:
         )
         value = loss(self.sampler.at_grid(grid), images)
         if value.shape != (int(pairs.shape[0]),):
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"the loss gave a value of shape {tuple(value.shape)} for {int(pairs.shape[0])} "
                 "pairs; it gives one value per pair",
@@ -695,7 +695,7 @@ class _Descent:
         return per_section, per_section.sum(dim=1) + spacing.detach()
 
     def check(self, loss: Loss) -> None:
-        """``Refused`` ``BAD_ARGUMENT`` when *loss* does not give each pair a
+        """``RefusedError`` ``BAD_ARGUMENT`` when *loss* does not give each pair a
         value of its own: the first pair's value alone and among its batch
         differ (``PROBE``)."""
         pairs, images = self.batches[0], self.pair_images[0]
@@ -713,7 +713,7 @@ class _Descent:
             together = float(self._batch(pairs, images, loss)[0][0])
             single = float(self._batch(pairs[:1], alone, loss)[0][0])
         if not np.isclose(together, single, rtol=PROBE.rtol, atol=PROBE.atol):
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"the loss of a pair changes with the other pairs of its batch ({single:.6g} "
                 f"alone, {together:.6g} among {int(pairs.shape[0])}): each pair's value comes "

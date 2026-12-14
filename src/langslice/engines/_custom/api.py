@@ -18,7 +18,7 @@ import numpy as np
 
 from langslice.core.fits.deformable.building import EngineResult
 from langslice.core.plain import plain_numbers
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._elastix.fit import elastix_settings
 from langslice.engines._fireants.api import fireants_proposal
 from langslice.engines._shared.affine import AffineResult, affine_fit
@@ -219,9 +219,9 @@ def custom(
     are as for :func:`langslice.engines.elastix`. *name* names the engine in
     the proposals. A section whose solver raises is in ``.failed``."""
     if kind not in KINDS:
-        raise Refused(RefusalCode.BAD_ARGUMENT, f"kind is one of {list(KINDS)}; got {kind!r}")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, f"kind is one of {list(KINDS)}; got {kind!r}")
     if not callable(solver):
-        raise Refused(RefusalCode.BAD_ARGUMENT, "solver is a function of a FitPair")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, "solver is a function of a FitPair")
     if kind == "affine":
         planes = candidate_planes(at)
 
@@ -245,7 +245,9 @@ def custom(
 
         return fit_each(sections, planes, fit_affine)
     if at is not None:
-        raise Refused(RefusalCode.BAD_ARGUMENT, "a deformation fits at the section's own plane")
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT, "a deformation fits at the section's own plane"
+        )
 
     def fit_warp(section: Section, _position: float | None, _angles: Any) -> Proposal:
         def runner(prepared: PreparedFit) -> EngineResult:

@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.exports.abba import MAX_POINTS
 from langslice.tools.bookkeeping.abba_export import AbbaExported, export_abba
 from langslice.tools.bookkeeping.dmc_export import export_dmc_brainmap
@@ -100,7 +100,7 @@ def _quint(export: ExportFormat, job: Job, workspace: Workspace, _landmarks: int
     files = [Path(path) for path, _kind in export_stack(job, workspace).files]
     named = [path for path in files if path.name == export.name + export.suffix]
     if not named:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.PRECONDITION, "no section has a placement to write: place a section first"
         )
     count = sum(1 for path in files if path.suffix == ".png")
@@ -176,11 +176,11 @@ def write_export(
 
     Raises
     ------
-    Refused
+    RefusedError
         ``BAD_ARGUMENT`` for a name that is no format; the format's own
         refusals (``PRECONDITION`` when nothing has a placement, and so on).
     """
     export = EXPORT_FORMATS.get(name)
     if export is None:
-        raise Refused(RefusalCode.BAD_ARGUMENT, message=f"LangSlice cannot export {name!r}")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, message=f"LangSlice cannot export {name!r}")
     return export.write(export, job, workspace, landmarks)

@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import logging
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 
 logger = logging.getLogger(__name__)
 
@@ -43,7 +43,7 @@ def refuse_without_engine() -> None:
     """Refuse ``ENGINE_UNAVAILABLE`` (nothing done) when the deformable engine does
     not import."""
     if not engine_ready():
-        raise Refused(
+        raise RefusedError(
             RefusalCode.ENGINE_UNAVAILABLE,
             message=DEFORMABLE_ENGINE_UNIMPORTABLE
             + ". Use another method, or ask the user to install it.",

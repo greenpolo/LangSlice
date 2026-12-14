@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING, Any, cast
 
 from langslice.core.atlas.regions import RegionSet, has_sides
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.damage import normalized_entries
 
 if TYPE_CHECKING:
@@ -30,7 +30,7 @@ def region_entries(workspace: Workspace, state: Stack, entries: Any) -> tuple[st
     (not a list of names, or a side that does not exist), ``NOT_FOUND``,
     ``PRECONDITION`` (a side on a sagittal stack)."""
     if isinstance(entries, str) or not isinstance(entries, (list, tuple)):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message="restrict_to is a list of atlas regions.",
         )
@@ -38,11 +38,11 @@ def region_entries(workspace: Workspace, state: Stack, entries: Any) -> tuple[st
         items = cast("Sequence[object]", entries)
         names = normalized_entries(str(entry) for entry in items)
     except ValueError as exc:
-        raise Refused(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
     if names:
         RegionSet.of(workspace.atlas, names)
         if state.plane == "sagittal" and has_sides(names):
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.PRECONDITION,
                 message="A sagittal section lies within one "
                 "hemisphere, so a region cannot be limited to one side.",

@@ -44,7 +44,7 @@ from typing import TYPE_CHECKING, Any
 
 from langslice.core.fits import deformation
 from langslice.core.jsonable import JsonObject
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections import images as section_images
 from langslice.core.sections.discovery import section_files
 from langslice.core.space import as_plane
@@ -635,8 +635,8 @@ class Job:
                 self.undo.save()
             self.checkpoints.write()
 
-    def busy_refusal(self, section_ids: Collection[str]) -> Refused | None:
-        """:class:`Refused` ``BUSY`` (``ids``, ``work``, ``message``) when background
+    def busy_refusal(self, section_ids: Collection[str]) -> RefusedError | None:
+        """:class:`RefusedError` ``BUSY`` (``ids``, ``work``, ``message``) when background
         work is running on any of *section_ids* (it will write them when it
         lands, from what they hold now), else None. The landing of that work
         itself is not refused."""
@@ -650,7 +650,7 @@ class Job:
             + ")"
             for work in works
         )
-        return Refused(
+        return RefusedError(
             RefusalCode.BUSY,
             ids=list(busy),
             work=[work.id for work in works],

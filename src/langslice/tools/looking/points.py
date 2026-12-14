@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.tools.refusal import PUT_BACK, named_section
 
 if TYPE_CHECKING:
@@ -60,13 +60,13 @@ def _placed(job: Job, workspace: Workspace, section: Any) -> tuple[Any, Any, Any
     record = named_section(job.state, section)
     problem = placement_problem(job.state, record)
     if problem is not None:
-        raise Refused(RefusalCode.PRECONDITION, message=f"{record.id}: {problem}")
+        raise RefusedError(RefusalCode.PRECONDITION, message=f"{record.id}: {problem}")
     frame = section_frame(job.state, workspace, record)
     try:
         warp = applied_record(job, job.state, record)
     except ValueError as exc:
         name = record.id
-        raise Refused(
+        raise RefusedError(
             RefusalCode.IO_ERROR,
             message=f"{name}: {exc} {PUT_BACK}",
         ) from exc
@@ -97,13 +97,15 @@ def _points(value: Any, width: int, name: str) -> np.ndarray:
     if array.ndim == 1:
         array = array[None, :]
     if array.ndim != 2 or array.shape[1] != width or not np.isfinite(array).all():
-        raise Refused(RefusalCode.BAD_ARGUMENT, message=f"{name} is N x {width} finite numbers.")
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT, message=f"{name} is N x {width} finite numbers."
+        )
     return array
 
 
 def _frame_of(frame_name: str) -> str:
     if frame_name not in FRAMES:
-        raise Refused(RefusalCode.BAD_ARGUMENT, message=f"frame is one of {list(FRAMES)}.")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, message=f"frame is one of {list(FRAMES)}.")
     return frame_name
 
 
@@ -156,7 +158,7 @@ def section_points(
         x, y = file_points(held, warp, cols, rows)
     except ValueError as exc:
         name = record.id
-        raise Refused(
+        raise RefusedError(
             RefusalCode.IO_ERROR,
             message=f"{name}: {exc} {PUT_BACK}",
         ) from exc

@@ -27,7 +27,7 @@ from langslice.plugin_api import (
     FitFrame,
     Proposal,
     RefusalCode,
-    Refused,
+    RefusedError,
     Section,
     ToolContext,
 )
@@ -50,7 +50,7 @@ def _engine(options: Options, mode: str, matches: int, pairs: list[Pair]) -> eng
     except ENGINE_FAILURES as error:
         missing = [name for name in matching.weights_missing() if name in absent]
         if missing:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.ENGINE_UNAVAILABLE,
                 "SPOmiAlign's matcher weights are not in torch's "
                 "hub cache and could not be downloaded: "
@@ -58,7 +58,7 @@ def _engine(options: Options, mode: str, matches: int, pairs: list[Pair]) -> eng
                 + ". Use another method, or ask the user to install it.",
             ) from error
         first = str(error).strip().splitlines()[:1] or ["no message"]
-        raise Refused(
+        raise RefusedError(
             RefusalCode.FIT_FAILED, f"SPOmiAlign did not run: {type(error).__name__}: {first[0]}"
         ) from error
 
@@ -97,15 +97,15 @@ def _full_map(frame: FitFrame, pair: Pair, matrix: np.ndarray, residual: np.ndar
     return _to_native(pair, moved).T.reshape(gh, gw, 2)
 
 
-def _refusal(view_of: Section, frame: FitFrame, mode: str) -> Refused | None:
+def _refusal(view_of: Section, frame: FitFrame, mode: str) -> RefusedError | None:
     """Why the engine *mode* cannot start on this section, before the engine runs."""
     if frame.placed_atlas_to_section is None:
-        return Refused(
+        return RefusedError(
             RefusalCode.PRECONDITION,
             "SPOmiAlign starts from the section's placement: give it a transform first",
         )
     if mode != engine.WARP and view_of.deformation:
-        return Refused(
+        return RefusedError(
             RefusalCode.PRECONDITION,
             "this fit would write a new transform, which clears the "
             'section\'s deformation; fit "warp" to build on it',
@@ -185,20 +185,22 @@ def _call(
 ) -> _Call:
     """Check a call's arguments and gather them."""
     if fit not in FITS:
-        raise Refused(RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}")
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}"
+        )
     if rigid and fit != "transform":
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             "rigid fits the transform alone: SPOmiAlign's warp "
             "follows an affine or the registration the section holds; give fit "
             '"transform" with rigid, or leave rigid false',
         )
     if not sections:
-        raise Refused(RefusalCode.BAD_ARGUMENT, "name one to twenty sections")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, "name one to twenty sections")
     if int(matches) < MIN_MATCHES:
-        raise Refused(RefusalCode.BAD_ARGUMENT, f"matches is at least {MIN_MATCHES}")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, f"matches is at least {MIN_MATCHES}")
     if not float(smoothness_um) > 0:
-        raise Refused(RefusalCode.BAD_ARGUMENT, "smoothness_um is above 0")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, "smoothness_um is above 0")
     settings = {
         "fit": fit,
         "rigid": bool(rigid),
@@ -226,13 +228,13 @@ def _read_sections(
     call: _Call,
     sections: list[str],
     weights: Mapping[str, np.ndarray] | None = None,
-) -> tuple[list[dict[str, object]], list[_Ready], list[tuple[str, Refused]]]:
+) -> tuple[list[dict[str, object]], list[_Ready], list[tuple[str, RefusedError]]]:
     """Read every section's pair; a section that cannot start has its refusal as a
     row. *weights* are a script's section masks by section, in place of a saved
     mask's."""
     rows: list[dict[str, object]] = []
     ready: list[_Ready] = []
-    refused_by: list[tuple[str, Refused]] = []
+    refused_by: list[tuple[str, RefusedError]] = []
     for name in sections:
         view_of = ctx.section(name)
         frame = blocks.frame_for(ctx, view_of.id, call.atlas_image, call.section_image)
@@ -319,13 +321,13 @@ def proposals(
     smoothness_um: float,
     matches: int,
     weights: Mapping[str, np.ndarray] | None = None,
-) -> tuple[list[Proposal], list[tuple[str, Refused]]]:
+) -> tuple[list[Proposal], list[tuple[str, RefusedError]]]:
     """SPOmiAlign on *sections* as proposals not written, and each section that
     gave none with its refusal: what ``langslice.engines._spomialign`` returns.
     ``fit`` ``both`` is refused: its warp holds on the transform it fits, so
     write the transform first and fit the warp on it."""
     if fit == "both":
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             'fit "both" is not proposed in one call: propose fit "transform", write it, '
             'then propose fit "warp"',
@@ -349,7 +351,9 @@ def proposals(
     run = _engine(options, call.mode, call.matches, [section.pair for section in ready])
     for section, got in zip(ready, run.answers, strict=True):
         if got.error or got.matrix is None or (call.mode == engine.WARP and got.residual is None):
-            failed.append((section.sid, Refused(RefusalCode.FIT_FAILED, got.error or "no fit")))
+            failed.append(
+                (section.sid, RefusedError(RefusalCode.FIT_FAILED, got.error or "no fit"))
+            )
             continue
         note = f"SPOmiAlign {call.mode}, atlas {section.resolved}, {got.pairs} pairs"
         if call.mode == engine.WARP:

@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from tests.synthetic_job import POSITIONS, synthetic_job
 
 SECTION = "s0.png"
@@ -116,20 +116,20 @@ def test_adjustments_chain_after_a_turn_on_a_proposal_and_on_the_written_transfo
 def test_an_adjustment_with_a_bad_start_or_bad_numbers_is_refused() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
-        with pytest.raises(Refused) as unknown_start:
+        with pytest.raises(RefusedError) as unknown_start:
             section.adjusted(start="somewhere")
         assert unknown_start.value.code == RefusalCode.BAD_ARGUMENT
-        with pytest.raises(Refused) as not_finite:
+        with pytest.raises(RefusedError) as not_finite:
             section.adjusted(shift_mm=(float("nan"), 0.0))
         assert not_finite.value.code == RefusalCode.BAD_ARGUMENT
-        with pytest.raises(Refused) as three_scales:
+        with pytest.raises(RefusedError) as three_scales:
             section.adjusted(scale=(1.0, 1.0, 1.0))
         assert three_scales.value.code == RefusalCode.BAD_ARGUMENT
         assert job.write([section.adjusted(rotate_deg=1.0)]).ok
         placed = job.section(SECTION)
         frame = placed.frame()
         bent = placed.deformation_from(frame.native_xy(), digest=frame.digest)
-        with pytest.raises(Refused) as warp_start:
+        with pytest.raises(RefusedError) as warp_start:
             placed.adjusted(start=bent)
         assert warp_start.value.code == RefusalCode.BAD_ARGUMENT
 
@@ -151,7 +151,7 @@ def test_a_zoom_draws_the_box_again_and_is_saved_and_numbered() -> None:
         assert elsewhere.number is not None and elsewhere.number > zoomed.number
         by_number = job.pictures.zoom(zoomed.number, box=[0, 0, 60, 60])
         assert by_number.number is not None and by_number.number > elsewhere.number
-        with pytest.raises(Refused) as refused:
+        with pytest.raises(RefusedError) as refused:
             job.pictures.zoom(picture)
         assert refused.value.code == RefusalCode.BAD_ARGUMENT
 

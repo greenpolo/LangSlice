@@ -18,7 +18,7 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.pictures.drawn import Drawn, PictureNote, image_of
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 
 if TYPE_CHECKING:
     from langslice.job.job import Job
@@ -65,20 +65,20 @@ class Picture:
         cols, 3)`` float32: the three channels are the atlas axes in the
         atlas's own order, voxel ``i``'s centre at ``i * resolution``; NaN
         where the picture shows no atlas plane (its caption band).
-        ``Refused`` ``PRECONDITION`` for a picture that is not saved or
+        ``RefusedError`` ``PRECONDITION`` for a picture that is not saved or
         shows no placement."""
         from langslice.core.pictures.layers import coordinate_map
         from langslice.job.pictures import VIEW_FILE
 
         if self.path is None:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.PRECONDITION,
                 "the picture is not saved yet: save it with job.pictures.show first",
             )
         try:
             return coordinate_map(self.path.parent / VIEW_FILE)
         except (ValueError, OSError) as exc:
-            raise Refused(RefusalCode.PRECONDITION, str(exc)) from exc
+            raise RefusedError(RefusalCode.PRECONDITION, str(exc)) from exc
 
     def gridded(self, step: int = 100) -> Picture:
         """The picture with a light grid every *step* of its pixels, each line
@@ -132,7 +132,9 @@ def array_tile(array: np.ndarray) -> Image.Image:
     :data:`ARRAY_PERCENTILE` percentile above zero."""
     values = np.asarray(array)
     if values.ndim not in (2, 3) or (values.ndim == 3 and values.shape[2] != 3):
-        raise Refused(RefusalCode.BAD_ARGUMENT, "an array to tile is (H, W) or (H, W, 3) uint8")
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT, "an array to tile is (H, W) or (H, W, 3) uint8"
+        )
     if values.dtype == np.bool_:
         values = values.astype(np.uint8) * 255
     elif values.dtype != np.uint8:
@@ -183,13 +185,13 @@ def saved_picture(
 ) -> Picture:
     """The job's saved picture *number* as a :class:`Picture`: its file read
     unless the *image* is at hand, with the caption the index holds unless
-    one is given. ``Refused`` ``NOT_FOUND`` for a number the job has no
+    one is given. ``RefusedError`` ``NOT_FOUND`` for a number the job has no
     picture of."""
     from langslice.job.pictures import PICTURE_FILE
 
     record = job.views.lookup(int(number))
     if record is None or not record.path:
-        raise Refused(RefusalCode.NOT_FOUND, f"the job has no saved picture {number}")
+        raise RefusedError(RefusalCode.NOT_FOUND, f"the job has no saved picture {number}")
     path = Path(job.layout.resolve(record.path)) / PICTURE_FILE
     if image is None:
         job.views.flush()
@@ -197,7 +199,9 @@ def saved_picture(
             with Image.open(path) as opened:
                 image = opened.convert("RGB")
         except OSError as exc:
-            raise Refused(RefusalCode.NOT_FOUND, f"picture {number} has no file: {exc}") from exc
+            raise RefusedError(
+                RefusalCode.NOT_FOUND, f"picture {number} has no file: {exc}"
+            ) from exc
     said = record.caption if caption is None else caption
     return Picture(
         image=image,

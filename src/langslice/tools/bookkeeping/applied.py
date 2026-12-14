@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from langslice.core.refusal import Refused
+from langslice.core.refusal import RefusedError
 from langslice.job.exports.public_files import applied_deformation
 
 if TYPE_CHECKING:
@@ -26,7 +26,7 @@ def applied_warp(
         return None, None
     try:
         loaded = job.deformations.get(record.id, held.key or "")
-    except Refused as exc:
+    except RefusedError as exc:
         raise ValueError(exc.message or str(exc)) from exc
     if loaded is None:
         raise ValueError("its applied deformation record cannot be read")

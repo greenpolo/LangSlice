@@ -19,7 +19,7 @@ import pytest
 
 import langslice
 from langslice import engines
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._emlddmm.settings import check_iterations
 from langslice.runtime import service
 from langslice.runtime.processes import child_environment, start_detached
@@ -52,7 +52,7 @@ def test_a_kept_model_loads_once_and_goes_when_idle() -> None:
 
 
 def test_a_refusal_crosses_processes_whole() -> None:
-    refusal = Refused(RefusalCode.BUSY, "busy here", ids=["s0.png"], status="refused")
+    refusal = RefusedError(RefusalCode.BUSY, "busy here", ids=["s0.png"], status="refused")
     back = pickle.loads(pickle.dumps(refusal))
     assert (back.code, back.message, back.status) == (refusal.code, "busy here", "refused")
     assert back.facts == refusal.facts
@@ -75,7 +75,7 @@ def test_a_task_runs_in_the_service_and_its_refusal_is_raised_here(
     there = service.run(os.getpid)
     assert there != os.getpid()
     assert service.run(os.getpid) == there
-    with pytest.raises(Refused) as raised:
+    with pytest.raises(RefusedError) as raised:
         service.run(check_iterations, 1)
     assert raised.value.code == RefusalCode.BAD_ARGUMENT
     assert "iterations" in raised.value.message

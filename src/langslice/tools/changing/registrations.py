@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from langslice.core.fits.deformation import linear_key
 from langslice.core.jsonable import JsonObject
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.section import Angles, Section
 from langslice.core.stack.stack import Stack
 from langslice.core.stack.status import deformation_entry, transform_entry
@@ -65,7 +65,7 @@ class Restored:
     registration: int = 0
     replaced: int | None = None
     written: bool = False
-    refusal: Refused | None = None
+    refusal: RefusedError | None = None
 
 
 @dataclass(frozen=True)
@@ -199,14 +199,14 @@ def listing(job: Job, section: str) -> Listed:
         return Listed(id=record.id, held=held, rows=rows)
 
 
-def _unknown(job: Job, record: Section, number: object) -> Refused:
+def _unknown(job: Job, record: Section, number: object) -> RefusedError:
     numbers = [entry.registration for entry in job.histories.registrations(record.id)]
     listed = (
         f"its registrations are {', '.join(str(n) for n in numbers)}"
         if numbers
         else "it has none listed yet"
     )
-    return Refused(
+    return RefusedError(
         RefusalCode.NOT_FOUND,
         id=record.id,
         registration=number,
@@ -220,7 +220,7 @@ def _number(section: Section, number: object) -> int:
     anything but a whole number from 1.
     """
     if isinstance(number, bool) or not isinstance(number, int) or number < 1:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message=f"{section.id}: a registration is a number from 1; got {number!r}.",
         )
@@ -257,7 +257,7 @@ def _check_entry(job: Job, record: Section, entry: Row) -> None:
     """Refuse *entry* where it cannot sit on *record* as it stands."""
     elsewhere = _elsewhere(job.state, record, entry)
     if elsewhere:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.STALE_INPUT,
             id=record.id,
             registration=entry.registration,
@@ -270,7 +270,7 @@ def _check_entry(job: Job, record: Section, entry: Row) -> None:
         deformation is not None
         and not (job.layout.resolve(deformation.record or "") / "record.json").is_file()
     ):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.IO_ERROR,
             id=record.id,
             registration=entry.registration,
@@ -327,7 +327,7 @@ def restore(job: Job, sections: Any) -> RestoredMany:
     if not entries or not all(
         isinstance(e, dict) and set(e) == {"id", "registration"} for e in entries
     ):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message='sections is a list of {"id": filename, '
             '"registration": number}, one per section to put back.',
@@ -338,7 +338,7 @@ def restore(job: Job, sections: Any) -> RestoredMany:
         ids = [record.id for record in named]
         doubled = sorted({name for name in ids if ids.count(name) > 1})
         if doubled:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 duplicate_ids=doubled,
                 message="Name each section once.",
@@ -351,7 +351,7 @@ def restore(job: Job, sections: Any) -> RestoredMany:
                 try:
                     number = cast("object", item["registration"])
                     done = _restore_one(job, record, number)
-                except Refused as refusal:
+                except RefusedError as refusal:
                     rows.append(Restored(record.id, refusal=refusal))
                     continue
                 rows.append(done)

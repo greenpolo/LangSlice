@@ -15,7 +15,7 @@ import hashlib
 import json
 from typing import Any
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.masks import (
     registration_digest,
     registration_parts,
@@ -43,15 +43,15 @@ def section_inputs(
     return hashlib.sha256(text.encode()).hexdigest()
 
 
-def stale_refusal() -> Refused:
+def stale_refusal() -> RefusedError:
     """Return the refusal of a section whose inputs changed meanwhile.
 
     Returns
     -------
-    Refused
+    RefusedError
         ``STALE_INPUT``, saying to run the fit again.
     """
-    return Refused(
+    return RefusedError(
         RefusalCode.STALE_INPUT,
         "This section's placement, images or deformation changed while the "
         "fit ran; nothing was written for it. Run the fit again.",

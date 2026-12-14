@@ -12,7 +12,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.tools.refusal import check_busy
 
 if TYPE_CHECKING:
@@ -108,21 +108,21 @@ def checked_request(
     entries = list(sections) if sections is not None else []
     for entry in entries:
         if not isinstance(entry, Mapping) or "id" not in entry:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 message="each section is {id, position_mm}",
             )
         given = cast("Mapping[str, object]", entry).get("position_mm")
         if not isinstance(given, (int, float, str)):
-            raise Refused(RefusalCode.BAD_ARGUMENT, message="position_mm must be a number")
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, message="position_mm must be a number")
         try:
             value = float(given)
         except ValueError:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT, message="position_mm must be a number"
             ) from None
         if not math.isfinite(value):
-            raise Refused(RefusalCode.BAD_ARGUMENT, message="position_mm must be finite")
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, message="position_mm must be finite")
         pairs.append((entry["id"], value))
     angles: tuple[float, float] | None = None
     if cutting_angles is not None:
@@ -132,16 +132,16 @@ def checked_request(
                 float(cutting_angles["yaw_deg"]),
             )
         except (TypeError, ValueError, KeyError):
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 message="cutting_angles is {pitch_deg, yaw_deg}",
             ) from None
         if not all(math.isfinite(value) for value in angles):
-            raise Refused(RefusalCode.BAD_ARGUMENT, message="cutting angles must be finite")
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, message="cutting angles must be finite")
     if not pairs and angles is None:
-        raise Refused(RefusalCode.BAD_ARGUMENT, message="give sections or cutting_angles")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, message="give sections or cutting_angles")
     if angles is not None and pairs and len(pairs) < len(job.state.slices):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message=(
                 f"cutting_angles tilt the plane of all {len(job.state.slices)} sections, not "
