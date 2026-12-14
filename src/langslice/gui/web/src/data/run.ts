@@ -30,6 +30,10 @@ export type Call = {
   endedAt?: number;          // when the window saw it end (Date.now()); 0 for one already over when it opened
   doneAt?: string;           // when the run says it ended
   seenAt?: number;           // when it began on the window's clock: Date.now() when seen live, else its `at`
+  activity?: string;         // what kind of work it is (watch/doing.py): script, waiting, looking, fit, warp, search...
+  background?: boolean;      // a command the agent left running in the background
+  done?: number | null;      // an engine's or a search's candidates done so far, of `total`
+  total?: number | null;
 };
 // What the agent's words point at, as the server reads them against the job (watch/
 // pointing.py): sections, atlas regions, places on the axis, the cutting angles.
@@ -44,7 +48,7 @@ export type Strip = {
   sections: { id: string; order: number; position_mm: number; position_source: string; thumb_key: string }[];
   ground: [number, number, number];   // the slides' own glass, which the window takes for its ground
 };
-export type Job = { index: number; name: string; path: string; changed_at?: number; status?: string };
+export type Job = { index: number; name: string; path: string; changed_at?: number; status?: string; review?: string };
 // A review comment: its box as [x0, y0, x1, y1] fractions of the section's picture as
 // the window draws it (the overlay's content, oriented as the section is kept).
 export type Comment = { id: string; section: string; box: number[]; text: string; revised: boolean };
@@ -83,6 +87,7 @@ type Item = {
   number?: number; call?: string; caption?: string; tool?: string; error?: boolean;
   args?: unknown; step?: number | null; door?: string | null; status?: string | null;
   views?: string[]; path?: string; zoom?: number[] | null; pointed?: Pointed;
+  activity?: string; background?: boolean; done?: number | null; total?: number | null;
 };
 
 // What a picture adds to the call that drew it: its number, its sections when the call
@@ -208,6 +213,10 @@ function take(snap: any) {
         if (item.step !== undefined) call.step = item.step;
         if (item.door) call.door = item.door;
         if (item.status) call.status = item.status;
+        if (item.activity) call.activity = item.activity;
+        if (item.background !== undefined) call.background = item.background;
+        if (typeof item.total === 'number') call.total = item.total;
+        if (typeof item.done === 'number') call.done = item.done;
         if (item.phase === 'start' && item.at) call.at = item.at;
         if (item.phase === 'start') call.seenAt ??= catchingUp ? Date.parse(item.at ?? '') : Date.now();
         if (item.phase === 'end' && item.at) call.doneAt = item.at;
@@ -240,6 +249,14 @@ function take(snap: any) {
           changed = true;
         }
         added.push({ kind: 'picture', number: item.number, call: item.call, caption: item.caption, sections: item.sections, tool: item.tool, title: item.title });
+      } else if (item.kind === 'progress' && item.key) {
+        const old = byKey.get(item.key);
+        if (old && typeof item.done === 'number') {
+          const call = { ...old, done: item.done, total: typeof item.total === 'number' ? item.total : old.total };
+          byKey.set(call.key, call);
+          calls = calls.map(c => (c.key === call.key ? call : c));
+          changed = true;
+        }
       } else if (item.kind === 'note' && item.text) {
         added.push({ kind: 'note', text: item.text, error: item.error });
       }

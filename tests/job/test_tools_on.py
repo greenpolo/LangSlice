@@ -1,5 +1,6 @@
-"""A job's ``tools_on`` says a tool is off when the run does not have it at
-all, so no reply worded from it names a tool its tasks leave out."""
+"""A job's ``tools_on`` has every tool whatever its tasks: what the person
+wants left alone reaches the agent as an instruction, never as a tool taken
+away."""
 
 from __future__ import annotations
 
@@ -7,9 +8,9 @@ from langslice import plugin_api
 from langslice.job.settings.spec import JobSpec
 
 
-def test_a_tool_of_a_task_that_is_off_is_off() -> None:
+def test_a_run_has_every_tool_whatever_its_tasks() -> None:
     spec = JobSpec(image_folder=".", tasks=["transform"])
     on = spec.tools_on
     assert isinstance(on, plugin_api.ToolsOn)
     assert on.has("look")
-    assert not on.has("landmark_triangulation")
+    assert on.has("landmark_triangulation")

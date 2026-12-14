@@ -8,12 +8,12 @@ as long as its job handle. Who is calling is a :class:`Caller`: a plugin tool
 data in LangSlice's documented units and frames; writes go through the same
 operations the native tools use (``tools.positions``, ``tools.transforms``,
 ``tools.deformable``, ``tools.damage``), so every write is one undo step that
-checkpoints the state and rewrites ``registration.json``, frozen properties are
-refused (``FROZEN``), and a proposal whose section changed since its digest
+checkpoints the state and rewrites ``registration.json``, a section background
+work holds is refused (``BUSY``), and a proposal whose section changed since its digest
 was taken is refused (``STALE_INPUT``). A tool declared ``read`` cannot write; a ``write``
 tool writes the section properties named in its
 :attr:`~langslice.core.plugins.ToolSpec.writes` only; a script writes any
-property the job does not freeze. A plugin's files go under
+property. A plugin's files go under
 :meth:`ToolContext.work_dir` and nowhere else.
 
 A context gives the job's things: ``atlas``

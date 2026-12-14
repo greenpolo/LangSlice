@@ -32,12 +32,15 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal, Self, TypeVar
 
 from filelock import FileLock
-from pydantic import Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from langslice.core.sections.cells import cell_channels
 from langslice.core.sections.discovery import IMAGE_EXTENSIONS, discover_slices, natural_key
 from langslice.core.space import Plane
+from langslice.job.folder.recent import remember_project
 from langslice.job.settings.spec import (
     ALL_TASKS,
     DEFAULT_ATLAS,
@@ -53,6 +56,73 @@ PROJECT_LOCK = ".langslice-project.lock"
 BRAINS_DIR = "brains"
 AGENTS_DIR = "agents"
 PROJECT_FORMAT = 1
+_Model = TypeVar("_Model", bound=BaseModel)
+PROJECT_SETTINGS = (
+    "name",
+    "atlas",
+    "plane",
+    "thickness_um",
+    "interval_um",
+    "pixel_size_um",
+    "tasks",
+    "instructions",
+    "exports",
+)
+BRAIN_FACTS = (
+    "atlas",
+    "plane",
+    "thickness_um",
+    "interval_um",
+    "pixel_size_um",
+    "stain",
+    "registration",
+    "notes",
+    "cells",
+)
+ExportProgram = Literal["quint", "dmc-brainmap", "abba"]
+EXPORT_PROGRAMS: tuple[ExportProgram, ...] = ("quint", "dmc-brainmap", "abba")
+
+
+class ProjectCells(Strict):
+    """One channel of a brain's cell maps, its job's ``inputs.cells`` entry
+    (:mod:`langslice.core.sections.cells`): the channel's name, what it marks,
+    its cells as a folder of files (each matched to a section by name) or as
+    one table (each row's section in ``section_column``), and the units of
+    their coordinates: pixels of the section images (``px``), micrometres
+    (``um``), or pixels of another size (``px`` with ``pixel_size_um``).
+    """
+
+    channel: str
+    marker: str = ""
+    folder: str = ""
+    table: str = ""
+    section_column: str = ""
+    units: Literal["px", "um"] = "px"
+    pixel_size_um: float | None = None
+
+    @model_validator(mode="after")
+    def _readable(self) -> Self:
+        cell_channels([self.entry()])
+        return self
+
+    def entry(self) -> dict[str, object]:
+        """The channel as an ``inputs.cells`` entry."""
+        entry: dict[str, object] = {"channel": self.channel, "units": self.units}
+        if self.marker:
+            entry["marker"] = self.marker
+        if self.table:
+            entry["table"] = self.table
+            if self.section_column:
+                entry["section_column"] = self.section_column
+        elif self.folder:
+            entry["folder"] = self.folder
+        if self.pixel_size_um is not None:
+            entry["pixel_size_um"] = self.pixel_size_um
+        return entry
+
+    def place(self) -> str:
+        """The folder or table the channel's cells are in."""
+        return self.table or self.folder
 
 
 class ProjectBrain(Strict):
@@ -60,7 +130,7 @@ class ProjectBrain(Strict):
 
     ``registration`` is a file to start this brain from (QuickNII, VisuAlign,
     DeepSlice or LangSlice's own); ``stain`` and ``notes`` reach its agent as
-    facts about the brain.
+    facts about the brain; ``cells`` are its cell maps, one per channel.
     """
 
     images: list[str] = Field(default_factory=list)
@@ -68,10 +138,11 @@ class ProjectBrain(Strict):
     plane: Plane | None = None
     thickness_um: float | None = None
     interval_um: float | None = None
-    pixel_size_um: float | None = None
+    pixel_size_um: float | dict[str, float] | None = None
     stain: str = ""
     registration: str = ""
     notes: str = ""
+    cells: list[ProjectCells] = Field(default_factory=list)
 
 
 class ProjectAgent(Strict):
@@ -90,7 +161,10 @@ class Project(Strict):
     brain that sets none of its own. ``tasks`` are the steps asked for
     (``position`` places, ``transform`` aligns in plane, ``nonlinear``
     warps); ``instructions`` is the person's own text to the agents, given
-    as written. ``revision`` counts the writes (:func:`write_project`).
+    as written; ``exports`` are the programs the person will open the results
+    in (:data:`EXPORT_PROGRAMS`: the QUINT tools and VERSO, DMC-BrainMap,
+    ABBA), which the main agent prepares once a brain is checked.
+    ``revision`` counts the writes (:func:`write_project`).
     """
 
     format: int = PROJECT_FORMAT
@@ -103,6 +177,7 @@ class Project(Strict):
     pixel_size_um: float | None = None
     tasks: list[Task] = Field(default_factory=lambda: list(ALL_TASKS))
     instructions: str = ""
+    exports: list[ExportProgram] = Field(default_factory=list)
     brains: dict[str, ProjectBrain] = Field(default_factory=dict)
     agents: dict[str, ProjectAgent] = Field(default_factory=dict)
 
@@ -200,7 +275,9 @@ def write_project(folder: str | os.PathLike[str], project: Project) -> Project:
 
 
 def new_project(folder: str | os.PathLike[str], name: str = "") -> Project:
-    """Make a project in *folder* (made when missing), named *name* or after the folder.
+    """Make a project in *folder* (made when missing), named *name* or after the
+    folder, and add it to the projects this computer lists
+    (:func:`~langslice.job.folder.recent.remember_project`).
 
     Raises
     ------
@@ -212,7 +289,9 @@ def new_project(folder: str | os.PathLike[str], name: str = "") -> Project:
         raise FileExistsError(f"{where} already holds a LangSlice project")
     for part in (where / BRAINS_DIR, where / AGENTS_DIR):
         part.mkdir(parents=True, exist_ok=True)
-    return write_project(where, Project(name=name or where.name))
+    project = write_project(where, Project(name=name or where.name))
+    remember_project(where)
+    return project
 
 
 def image_files(paths: list[str]) -> list[str]:
@@ -411,7 +490,8 @@ def section_ids(brain: ProjectBrain) -> dict[str, str]:
 
 def problems(project: Project) -> list[str]:
     """What keeps the project from a run, each said so a person can fix it;
-    empty when nothing does."""
+    empty when nothing does. A brain's per-file pixel sizes may leave files
+    out (those read their own tags) but may not name a file it lacks."""
     found: list[str] = []
     for kind, names in (("brain", project.brains), ("agent", project.agents)):
         for name in names:
@@ -425,6 +505,16 @@ def problems(project: Project) -> list[str]:
             owners.setdefault(os.path.normcase(path), []).append(name)
             if not os.path.isfile(path):
                 found.append(f"brain {name}: {path} is missing")
+        for cells in brain.cells:
+            if not os.path.exists(cells.place()):
+                found.append(f"brain {name}: cell map {cells.channel}'s {cells.place()} is missing")
+        if isinstance(brain.pixel_size_um, dict):
+            known = {*section_ids(brain), *(Path(path).name for path in brain.images)}
+            stray = sorted(set(brain.pixel_size_um) - known)
+            if stray:
+                found.append(f"brain {name}: pixel sizes name files it lacks: {', '.join(stray)}")
+        channels = Counter(cells.channel for cells in brain.cells)
+        found += [f"brain {name} has two cell maps named {c}" for c, n in channels.items() if n > 1]
     found += [
         f"{path} is in brains {', '.join(names)}"
         for path, names in owners.items()
@@ -450,9 +540,12 @@ def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> 
     The brain's folder is both its job folder and its image folder: its
     images are the files it lists (:func:`section_ids`), wherever they are,
     so the job stays the brain's however the files are filed. Thickness,
-    interval and pixel size are the brain's, else the project's; the steps
-    asked for are the project's. A brain's ``registration`` file is imported
-    by the caller (``langslice.toolbox.jobs.with_registration``).
+    interval and pixel size are the brain's, else the project's (a brain's
+    pixel size is one number, or ``{file name: um}`` for files that differ, a
+    file it does not name reading its own tags); the steps
+    asked for are the project's; its cell maps are the job's
+    ``inputs.cells``. A brain's ``registration`` file is imported by the
+    caller (``langslice.toolbox.jobs.with_registration``).
 
     Raises
     ------
@@ -464,14 +557,23 @@ def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> 
     thickness = held.thickness_um if held.thickness_um is not None else project.thickness_um
     interval = held.interval_um if held.interval_um is not None else project.interval_um
     pixel = held.pixel_size_um if held.pixel_size_um is not None else project.pixel_size_um
+    files = section_ids(held)
+    if isinstance(pixel, dict):
+        pixel = {
+            name: size
+            for name, path in files.items()
+            if (size := pixel.get(name, pixel.get(Path(path).name))) is not None
+        }
     position = PositionSpec(
         thickness_um=None if thickness is None else round(thickness),
         interval_um=None if interval is None else round(interval),
     )
-    inputs = {} if pixel is None else {"pixel_size_um": pixel}
+    inputs: dict[str, object] = {} if pixel is None else {"pixel_size_um": pixel}
+    if held.cells:
+        inputs["cells"] = [cells.entry() for cells in held.cells]
     return JobSpec(
         image_folder=where,
-        images=section_ids(held),
+        images=files,
         job_dir=where,
         atlas=held.atlas or project.atlas,
         plane=held.plane or project.plane,
@@ -479,3 +581,89 @@ def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> 
         position=position,
         inputs=inputs,
     )
+
+
+def _checked(model: type[_Model], held: _Model, changes: dict[str, object]) -> _Model:
+    """*held* with *changes*, validated as a whole (a value of the wrong kind
+    is refused)."""
+    try:
+        return model.model_validate({**held.model_dump(), **changes})
+    except ValidationError as exc:
+        raise ValueError(str(exc)) from exc
+
+
+def set_project(project: Project, **settings: object) -> Project:
+    """Change the project's settings (:data:`PROJECT_SETTINGS`).
+
+    Raises
+    ------
+    ValueError
+        For another setting or a value it cannot take.
+    """
+    unknown = set(settings) - set(PROJECT_SETTINGS)
+    if unknown:
+        raise ValueError(f"a project has no setting {', '.join(sorted(unknown))}")
+    return _checked(Project, project, settings)
+
+
+def set_brain(project: Project, brain: str, **facts: object) -> Project:
+    """Change brain *brain*'s facts (:data:`BRAIN_FACTS`); None gives a fact
+    back to the project's.
+
+    Raises
+    ------
+    KeyError
+        When the project has no such brain.
+    ValueError
+        For another fact or a value it cannot take.
+    """
+    held = project.brains[brain]
+    unknown = set(facts) - set(BRAIN_FACTS)
+    if unknown:
+        raise ValueError(f"a brain has no fact {', '.join(sorted(unknown))}")
+    updated = _checked(ProjectBrain, held, facts)
+    return project.model_copy(update={"brains": {**project.brains, brain: updated}})
+
+
+def set_agent(project: Project, agent: str, **settings: object) -> Project:
+    """Change agent *agent*'s ``model`` or ``effort`` (made when new).
+
+    Raises
+    ------
+    ValueError
+        For another setting (its brains change through :func:`assign`).
+    """
+    unknown = set(settings) - {"model", "effort"}
+    if unknown:
+        raise ValueError(f"an agent has no setting {', '.join(sorted(unknown))}")
+    held = project.agents.get(agent, ProjectAgent())
+    updated = _checked(ProjectAgent, held, settings)
+    return project.model_copy(update={"agents": {**project.agents, agent: updated}})
+
+
+def remove_agent(project: Project, agent: str) -> Project:
+    """Drop agent *agent*; its brains are left on no agent."""
+    agents = {name: held for name, held in project.agents.items() if name != agent}
+    return project.model_copy(update={"agents": agents})
+
+
+def unassign(project: Project, brain: str) -> Project:
+    """Take brain *brain* off whichever agent registers it."""
+    agents = {
+        name: held.model_copy(update={"brains": [b for b in held.brains if b != brain]})
+        for name, held in project.agents.items()
+    }
+    return project.model_copy(update={"agents": agents})
+
+
+def remove_images(project: Project, images: list[str]) -> Project:
+    """Take *images* out of the project (the files stay where they are); a brain
+    left without images is dropped, from its agent too."""
+    keys = {os.path.normcase(os.path.abspath(path)) for path in images}
+    brains = {
+        name: brain.model_copy(
+            update={"images": [p for p in brain.images if os.path.normcase(p) not in keys]}
+        )
+        for name, brain in project.brains.items()
+    }
+    return _without_empty(project, brains)

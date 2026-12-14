@@ -397,10 +397,13 @@ class JobWatcher:
         elif kind in ("work_start", "work_end"):
             self._add_work(record)
         elif kind == "work_step":
+            key = str(record.get("call") or "")
+            if key in self.open_tools:
+                self.open_tools[key]["done"] = record.get("done")
             self._append(
                 {
                     "kind": "progress",
-                    "key": str(record.get("call") or ""),
+                    "key": key,
                     "section": str(record.get("section") or ""),
                     "outcome": str(record.get("outcome") or ""),
                     "done": record.get("done"),
@@ -765,6 +768,48 @@ class JobWatcher:
         with self._lock:
             return self.stack
 
+    def progress(self) -> dict[str, int]:
+        """How far the registration is, in sections: ``sections`` in all,
+        ``placed`` (a position someone wrote or gave), ``aligned`` (a transform),
+        ``warped`` (a deformation) and ``checked`` (shown in a picture the agent
+        looked at, through ``look`` or by opening it)."""
+        stack = self.current_stack()
+        if stack is None:
+            return {"sections": 0, "placed": 0, "aligned": 0, "warped": 0, "checked": 0}
+        sections = stack.in_order()
+        with self._lock:
+            seen = {
+                section
+                for item in self.items
+                if item["kind"] == "picture" or item.get("activity") == "looking"
+                for section in item.get("sections") or []
+            }
+        return {
+            "sections": len(sections),
+            "placed": sum(s.position_source != "initial" for s in sections),
+            "aligned": sum(s.transform is not None for s in sections),
+            "warped": sum(bool(s.deformation) for s in sections),
+            "checked": sum(s.id in seen for s in sections),
+        }
+
+    def doing(self) -> dict[str, Any] | None:
+        """What the agent is doing now, None between calls: the newest open
+        call's plain ``title``, ``activity``, ``sections``, ``background`` and,
+        for engine and search work, its candidates ``done`` of ``total``."""
+        with self._lock:
+            if not self.open_tools:
+                return None
+            item = list(self.open_tools.values())[-1]
+            return {
+                "title": item.get("title") or item.get("label") or "",
+                "activity": item.get("activity") or "",
+                "sections": list(item.get("sections") or []),
+                "background": bool(item.get("background")),
+                "done": item.get("done"),
+                "total": item.get("total"),
+                "at": item.get("at"),
+            }
+
     def _focus(self) -> Focus:
         """Return the sections the agent works on (call with the lock held).
 
@@ -891,6 +936,14 @@ class JobList:
         self.watchers.append(watcher)
         return watcher
 
+    def add(self, folder: Path) -> tuple[int, JobWatcher]:
+        """List the job in *folder* (a project's brain) when it is not yet; its
+        index and watcher."""
+        path = Path(os.path.abspath(folder))
+        with self.lock:
+            watcher = self._add(path)
+            return self._index[path], watcher
+
     def refresh(self) -> None:
         """Add the jobs the recent-jobs file names that are not listed yet."""
         if self.recent is None:
@@ -945,9 +998,16 @@ class JobList:
                     "changed_at": changed,
                     "status": watcher.status()["word"],
                     "given": watcher.folder in self.given,
+                    "review": review_handoff(watcher.folder),
                 }
             )
         return out
+
+
+def review_handoff(folder: Path) -> str:
+    """The line a person pastes into their agent app once they have left review
+    comments on the job in *folder*."""
+    return f'Address my review comments in "{folder}".'
 
 
 def _zoom_window(view: dict[str, Any]) -> list[float] | None:

@@ -51,8 +51,7 @@ class ImageSettings:
     """The settings of a job the core reads, and only those.
 
     The job makes one from its form and hands it to the workspace; the core
-    knows nothing else of the job's settings (its tasks, what is frozen or
-    disabled).
+    knows nothing else of the job's settings (its tasks, its facts).
     """
 
     atlas: str

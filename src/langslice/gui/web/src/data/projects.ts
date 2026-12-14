@@ -1,0 +1,288 @@
+import { useSyncExternalStore } from 'react';
+
+export type Plane = 'coronal' | 'sagittal' | 'horizontal';
+export type Task = 'position' | 'transform' | 'nonlinear';
+export type Brain = {
+  images: string[];
+  atlas: string | null;
+  plane: Plane | null;
+  thickness_um: number | null;
+  interval_um: number | null;
+  pixel_size_um: number | Record<string, number> | null;
+  stain: string;
+  registration: string;
+  notes: string;
+  cells: Cells[];
+};
+export type Cells = {
+  channel: string; marker: string; folder: string; table: string; section_column: string;
+  units: 'px' | 'um'; pixel_size_um: number | null;
+};
+export type ExportProgram = 'quint' | 'dmc-brainmap' | 'abba';
+export type Agent = { brains: string[]; model: string; effort: string };
+export type ProjectFile = {
+  format: number; revision: number; name: string; atlas: string; plane: Plane;
+  thickness_um: number | null; interval_um: number | null; pixel_size_um: number | null;
+  tasks: Task[]; instructions: string; exports: ExportProgram[];
+  brains: Record<string, Brain>; agents: Record<string, Agent>;
+};
+export type Settings = Pick<ProjectFile, 'name' | 'atlas' | 'plane' | 'thickness_um' | 'interval_um' | 'pixel_size_um' | 'tasks' | 'instructions' | 'exports'>;
+export type Mark = { kind: string; name: string; at: number; images: string[] };
+export type ImageRow = { path: string; section: string; exists: boolean };
+export type ProjectView = {
+  index: number; version: number; folder: string; error: string; marks: Mark[]; now: number;
+  project: ProjectFile | null; problems?: string[]; unassigned?: string[];
+  sections?: Record<string, ImageRow[]>; handoff?: string;
+};
+export type ProjectRow = {
+  index: number; name: string; folder: string; atlas: string; brains: number; images: number;
+  agents: number; state: string; changed_at: number;
+};
+export type Progress = { sections: number; placed: number; aligned: number; warped: number; checked: number };
+export type Doing = {
+  title: string; activity: string; sections: string[]; background: boolean;
+  done: number | null; total: number | null; at: string | null;
+};
+export type BrainRun = { job: number | null; status: string; sentence: string; doing: Doing | null; changed_at: number; progress?: Progress };
+export type AgentRun = { state: string; current: string | null; sentence: string; doing: Doing | null };
+
+// What an agent is doing, in one line: its own words for the call, and how many of an
+// engine's or a search's candidates are done.
+export function doingLine(doing: Doing) {
+  const count = doing.total ? ` · ${doing.done ?? 0} of ${doing.total}` : '';
+  return doing.title + count + (doing.background ? ' (in the background)' : '');
+}
+export type RunView = { brains: Record<string, BrainRun>; agents: Record<string, AgentRun> };
+export type Atlas = { name: string; about: string; species: string };
+export type Choices = {
+  atlases: Atlas[]; default_atlas: string; planes: Plane[];
+  tasks: { name: Task; label: string; about: string }[];
+  exports: { name: ExportProgram; label: string; about: string }[];
+  engines: { name: string; about: string; line: string }[];
+};
+
+export type ProjectsState = {
+  list: ProjectRow[] | null;
+  home: string;
+  index: number | null;
+  view: ProjectView | null;
+  run: RunView | null;
+  choices: Choices | null;
+  synced: boolean;
+  marked: Record<string, number>;
+};
+
+const LIST_MS = 2000, VIEW_MS = 800, RUN_MS = 1500, MARK_MS = 8000;
+
+let state: ProjectsState = {
+  list: null, home: '', index: null, view: null, run: null, choices: null, synced: false, marked: {},
+};
+const listeners = new Set<() => void>();
+function set(patch: Partial<ProjectsState>) {
+  state = { ...state, ...patch };
+  for (const l of listeners) l();
+}
+const subscribe = (cb: () => void) => { listeners.add(cb); return () => { listeners.delete(cb); }; };
+
+export function useProjects(): ProjectsState;
+export function useProjects<T>(select: (s: ProjectsState) => T): T;
+export function useProjects<T>(select?: (s: ProjectsState) => T) {
+  return useSyncExternalStore(subscribe, () => (select ? select(state) : state));
+}
+
+export const markKey = (kind: string, name: string) => `${kind}\u0000${name}`;
+
+function takeMarks(view: ProjectView) {
+  const now = Date.now();
+  const marked: Record<string, number> = {};
+  for (const [key, until] of Object.entries(state.marked)) if (until > now) marked[key] = until;
+  for (const mark of view.marks) {
+    const until = now + MARK_MS - (view.now - mark.at) * 1000;
+    if (until <= now) continue;
+    marked[markKey(mark.kind, mark.name)] = Math.max(marked[markKey(mark.kind, mark.name)] ?? 0, until);
+    for (const image of mark.images) marked[markKey('image', image)] = until;
+  }
+  return marked;
+}
+
+export function isMarked(marked: Record<string, number>, kind: string, name: string) {
+  return (marked[markKey(kind, name)] ?? 0) > Date.now();
+}
+
+function take(view: ProjectView) {
+  if (view.index !== state.index) return;
+  set({ view, marked: takeMarks(view), synced: true });
+}
+
+function hashProject(): number | null {
+  const p = new URLSearchParams(location.hash.slice(1));
+  const n = Number(p.get('project'));
+  return p.has('project') && Number.isInteger(n) && n >= 0 ? n : null;
+}
+
+export function chooseProject(index: number | null) {
+  if (state.index === index) return;
+  set({ index, view: null, run: null, marked: {} });
+  const p = new URLSearchParams(location.hash.slice(1));
+  if (index === null) p.delete('project');
+  else p.set('project', String(index));
+  history.replaceState(null, '', '#' + p.toString());
+  if (index !== null) { pollView(true); pollRun(true); }
+}
+
+async function getJson(url: string) {
+  const r = await fetch(url, { cache: 'no-store' });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(String(body.error || r.status));
+  return body;
+}
+
+async function postJson(url: string, body: unknown): Promise<{ ok: boolean; body: any }> {
+  try {
+    const r = await fetch(url, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store',
+    });
+    return { ok: r.ok, body: await r.json().catch(() => ({})) };
+  } catch {
+    return { ok: false, body: { error: 'LangSlice is not reachable.' } };
+  }
+}
+
+let listTimer = 0;
+async function pollList() {
+  window.clearTimeout(listTimer);
+  try {
+    const answer = await getJson('projects');
+    const list: ProjectRow[] = answer.projects || [];
+    if (JSON.stringify(list) !== JSON.stringify(state.list) || answer.home !== state.home) set({ list, home: String(answer.home || '') });
+  } catch { /* asked again */ }
+  listTimer = window.setTimeout(pollList, LIST_MS);
+}
+
+let viewTimer = 0, viewBusy = false;
+async function pollView(now = false) {
+  window.clearTimeout(viewTimer);
+  const index = state.index;
+  if (index !== null && !viewBusy) {
+    viewBusy = true;
+    try {
+      const v = now || !state.view ? '' : `?v=${state.view.version}`;
+      const answer = await getJson(`projects/${index}${v}`);
+      if ('folder' in answer) take(answer as ProjectView);
+      else if (state.view && Object.keys(state.marked).length) set({ marked: takeMarks(state.view) });
+      if (!state.synced) set({ synced: true });
+    } catch {
+      if (state.synced) set({ synced: false });
+    } finally { viewBusy = false; }
+  }
+  viewTimer = window.setTimeout(() => pollView(), VIEW_MS);
+}
+
+let runTimer = 0;
+async function pollRun(now = false) {
+  window.clearTimeout(runTimer);
+  const index = state.index;
+  if (index !== null) {
+    try {
+      const run: RunView = await getJson(`projects/${index}/run`);
+      if (index === state.index && JSON.stringify(run) !== JSON.stringify(state.run)) set({ run });
+    } catch { /* asked again */ }
+  }
+  if (!now || !runTimer) runTimer = window.setTimeout(() => pollRun(), RUN_MS);
+}
+
+let started = false;
+export function startProjects() {
+  if (started) return;
+  started = true;
+  const named = hashProject();
+  if (named !== null) set({ index: named });
+  pollList();
+  pollView();
+  pollRun();
+  getJson('projects/choices').then(choices => set({ choices })).catch(() => {});
+}
+
+export type EditOp =
+  | { op: 'add'; paths: string[]; brain?: string }
+  | { op: 'move'; images: string[]; to: string }
+  | { op: 'order'; brain: string; images: string[] }
+  | { op: 'rename'; brain: string; to: string }
+  | { op: 'merge'; brains: string[]; into: string }
+  | { op: 'split'; brain: string; from: string; to: string }
+  | { op: 'remove'; images: string[] }
+  | { op: 'assign'; brain: string; agent: string }
+  | { op: 'unassign'; brain: string }
+  | { op: 'agent'; agent: string; settings: Partial<Pick<Agent, 'model' | 'effort'>> }
+  | { op: 'remove_agent'; agent: string }
+  | { op: 'facts'; brain?: string; brains?: string[]; facts: Partial<Omit<Brain, 'images'>> }
+  | { op: 'settings'; settings: Partial<Settings> };
+
+let queue: Promise<unknown> = Promise.resolve();
+
+export function edit(...ops: EditOp[]): Promise<string> {
+  const index = state.index;
+  if (index === null) return Promise.resolve('No project is open.');
+  const done = queue.then(async () => {
+    for (const op of ops) {
+      const { ok, body } = await postJson(`projects/${index}/edit`, op);
+      if (!ok) return String(body.error || 'The change was not made.');
+      take(body as ProjectView);
+    }
+    return '';
+  });
+  queue = done.catch(() => '');
+  return done;
+}
+
+export async function newProject(folder: string, name: string): Promise<string> {
+  const { ok, body } = await postJson('projects/new', { folder, name });
+  if (!ok) return String(body.error || 'The project was not made.');
+  chooseProject(body.index);
+  take(body as ProjectView);
+  pollList();
+  return '';
+}
+
+export async function openProject(folder: string): Promise<string> {
+  const { ok, body } = await postJson('projects/open', { folder });
+  if (!ok) return String(body.error || 'The folder holds no LangSlice project.');
+  chooseProject(body.index);
+  take(body as ProjectView);
+  pollList();
+  return '';
+}
+
+export type Listing = {
+  path: string; parent: string | null; folders: { name: string; path: string }[];
+  images: { name: string; path: string }[]; tables: { name: string; path: string }[];
+  more: boolean; roots: string[];
+};
+
+export async function browse(path: string): Promise<Listing> {
+  return getJson(`browse?path=${encodeURIComponent(path)}`);
+}
+
+export const thumbUrl = (index: number, path: string, edge: number) =>
+  `projects/${index}/thumb?edge=${edge}&image=${encodeURIComponent(path)}`;
+
+export const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
+export const parentName = (path: string) => {
+  const parts = path.split(/[\\/]/);
+  return parts.length > 1 ? parts[parts.length - 2] : '';
+};
+export const stem = (path: string) => fileName(path).replace(/\.[A-Za-z0-9]{2,5}$/, '');
+
+export function displayPath(path: string, home: string) {
+  if (home && (path === home || path.startsWith(home + '/') || path.startsWith(home + '\\'))) return '~' + path.slice(home.length);
+  return path;
+}
+
+export function joinPath(folder: string, name: string) {
+  const sep = folder.includes('\\') && !folder.includes('/') ? '\\' : '/';
+  return folder.replace(/[\\/]+$/, '') + sep + name;
+}
+
+export function naturalCompare(a: string, b: string) {
+  return a.localeCompare(b, undefined, { numeric: true, sensitivity: 'base' });
+}

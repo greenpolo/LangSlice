@@ -182,10 +182,9 @@ def weights_on_grid(stack: Stack, placed: Placed, stack_weights: np.ndarray) -> 
 def route_of(view: Section, *, rigid: bool, warp: bool) -> str:
     """How one section's result is written: ``transform`` (its transform, then the warp on top),
     ``deformation`` (the rigid change folded into its deformation) or ``none``."""
-    free_a, free_d = "affine" not in view.frozen, "deformation" not in view.frozen
-    if rigid and free_a and not view.deformation:
-        return "transform" if (not warp or free_d) else "none"
-    return "deformation" if (warp or rigid) and free_d else "none"
+    if rigid and not view.deformation:
+        return "transform"
+    return "deformation" if (warp or rigid) else "none"
 
 
 def atlas_extent_um(ctx: ToolContext) -> tuple[float, float, float]:

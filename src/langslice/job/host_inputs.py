@@ -1,7 +1,8 @@
 """What a host supplies for a job: its inputs, applied to a new stack.
 
 A host configures a job with ``JobSpec.inputs`` (what is already known per
-section) and ``JobSpec.frozen`` (what the agent may not change).
+section); what the agent should leave alone reaches it as instructions in the
+job statement.
 :func:`apply_host_inputs` writes them into a freshly ingested stack, and
 :func:`changed_inputs` tells a resume that was made from other inputs.
 """
@@ -20,18 +21,15 @@ from langslice.core.sections.damage import (
     normalized_entries,
     side_pair_refusal,
 )
-from langslice.core.stack.affine import IDENTITY_PHYSICAL, StoredAffine
+from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.section import INPUT, ROTATIONS, Section
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
-from langslice.job.settings import frozen as freeze
 from langslice.job.settings.spec import (
     JobSpec,
     supplied_angles,
     supplied_damaged_regions,
 )
-
-HOST_TRANSFORM_KIND = "host"
 
 
 def _named(spec: JobSpec, key: str) -> set[str]:
@@ -43,17 +41,6 @@ def host_damaged_ids(spec: JobSpec) -> set[str]:
     """Sections the host gave a damage note (``inputs.damaged``); the note
     stays first in the section's ``damage_note``."""
     return _named(spec, "damaged")
-
-
-def host_transform() -> StoredAffine:
-    """The identity transform a section with a frozen affine and none supplied
-    carries: the host's snapshot is already aligned in-plane."""
-    return StoredAffine(
-        kind=HOST_TRANSFORM_KIND,
-        params=(1.0, 0.0, 0.0, 0.0, 1.0, 0.0),
-        physical=IDENTITY_PHYSICAL,
-        mirrored=False,
-    )
 
 
 def _section(state: Stack, key: str, name: object) -> Section:
@@ -87,13 +74,9 @@ def apply_host_inputs(state: Stack, spec: JobSpec) -> None:
     a starting point, not a constraint. A ``damaged`` note becomes the
     section's ``damage_note`` (shown in status, so the agent can mark the
     regions it names); it does not make the section damaged, and it stays
-    first in the note whatever the agent marks. ``spec.frozen`` is the
-    constraint (:mod:`langslice.job.settings.frozen`): it must name sections
-    that are here, a frozen position must have been supplied, and a section
-    with a frozen affine and no supplied transform carries the ``"host"``
-    identity (:func:`host_transform`), because its snapshot is already
-    aligned. The other "none" values (the flat plane, no flip and no turn,
-    no deformation) are what a section starts with.
+    first in the note whatever the agent marks. What is not supplied starts at
+    its "none": the flat plane, no flip and no turn, no transform, no
+    deformation.
     """
     inputs = spec.inputs
 
@@ -177,32 +160,6 @@ def apply_host_inputs(state: Stack, spec: JobSpec) -> None:
 
     _apply_damage(state, spec)
 
-    frozen = spec.frozen
-    if frozen:
-        unknown = freeze.unknown_names(frozen, {record.id for record in state.slices})
-        if unknown:
-            raise ValueError(f"frozen names sections that are not here: {unknown}")
-        held = freeze.sections_of(frozen, [record.id for record in state.in_order()])
-        unsupplied = [
-            name
-            for name, props in held.items()
-            if "position" in props
-            and (rec := state.by_id(name)) is not None
-            and rec.position_source != INPUT
-        ]
-        if unsupplied:
-            raise ValueError(
-                f"frozen: the position of {unsupplied} is frozen, and a frozen position "
-                "must be supplied: supply it in inputs.positions"
-            )
-        for name, props in held.items():
-            record = _section(state, "frozen", name)
-            if "affine" in props and record.transform is None:
-                record.transform = host_transform()
-        state.notes.append(
-            f"inputs: {len(held)} section(s) with a frozen property (the agent may not change it)"
-        )
-
 
 def _apply_damage(state: Stack, spec: JobSpec) -> None:
     """Write the host's damage notes and marks onto their sections.
@@ -278,7 +235,7 @@ START_FRESH = (
 
 
 def changed_inputs(saved_spec: Any, spec: JobSpec) -> list[str]:
-    """The ``inputs`` keys, and ``frozen``, whose values differ between a
+    """The ``inputs`` keys whose values differ between a
     checkpoint's spec (*saved_spec*, the dict it stores) and *spec*; none
     when the checkpoint records no spec inputs."""
     if not isinstance(saved_spec, dict) or "inputs" not in saved_spec:
@@ -293,8 +250,6 @@ def changed_inputs(saved_spec: Any, spec: JobSpec) -> list[str]:
     new = to_jsonable(spec.inputs)
     keys = set(old) | set(new)
     changed = [key for key in keys if old.get(key) != new.get(key)]
-    if freeze.clean(saved.get("frozen")) != freeze.clean(spec.frozen):
-        changed.append("frozen")
     return sorted(changed)
 
 

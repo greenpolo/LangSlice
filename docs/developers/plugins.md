@@ -66,12 +66,12 @@ another version is refused.
 |---|---|
 | `name` | The tool's name: an identifier; not a native tool's nor another plugin tool's |
 | `stub` | A function whose signature is the tool's arguments and whose docstring is its description, laid out as the native tools' descriptions read: a summary line, paragraphs, then `Args:` and `Returns:`. The arguments may be keyword-only (after `*`). Whatever its return annotation, the tool is declared to return its reply (`dict[str, Any]`), as every native tool is |
-| `description` | The tool's description in place of the stub's docstring, laid out the same way: a string, or a function of `ToolsOn` (importable from `langslice.plugin_api`) that returns the string. A sentence that names another tool is built only where `on.has("zoom")` is true, for example `on.say("zoom", ", or zoom")`, so no description names a tool the job switched off. Empty: the stub's docstring |
+| `description` | The tool's description in place of the stub's docstring, laid out the same way: a string, or a function of `ToolsOn` (importable from `langslice.plugin_api`) that returns the string. A sentence that names another tool is built only where `on.has("zoom")` is true, for example `on.say("zoom", ", or zoom")`, so no description names a tool the job lacks (a plugin tool whose `atlases` or `planes` do not fit it). Empty: the stub's docstring |
 | `handler` | `handler(ctx, **arguments)`, returns a `ToolResult` |
 | `kind` | `read` or `write` |
 | `group` | `Common`, `Positioning`, `Linear` or `Nonlinear`: where a host lists it |
 | `task` | `position`, `transform`, `nonlinear` or `None`: the tool exists only while that task is on; `angles`: while the agent may write the cutting angles (the position task on, or the transform task leaving the angles to the agent) |
-| `writes` | The section properties it may write (`position`, `angles`, `orientation`, `affine`, `deformation`, `damage`). A write outside this set is refused; a tool that writes only properties frozen on every section is not offered |
+| `writes` | The section properties it may write (`position`, `angles`, `orientation`, `affine`, `deformation`, `damage`). A write outside this set is refused |
 | `long` | Computes outside the job's write lock and applies under it (see [long tools](#long-tools-and-stale_input)). A write tool not declared `long` runs whole under the write lock, so the agent's other calls in the process wait for it; a read tool runs beside the other reads |
 | `limits` | The most one call takes: `{"sections": 4}` refuses a longer `sections` argument (`BAD_ARGUMENT`); `{"pictures": 2}` sends at most two pictures |
 | `needs` | What the tool needs while it is on: groups of tool names, one of each on (`(("zoom",),)`), as for native tools |
@@ -85,16 +85,13 @@ A tool whose stub has a `view` argument also takes `resolution` in a job whose
 declaration and holds the size for the call, so the pictures `ctx.pictures`
 draws take it. The handler is not handed it unless it names `resolution` itself.
 
-A tool whose `atlases` or `planes` do not fit the job is absent, as a disabled
-tool is: it is not declared or listed, and every sentence
+A tool whose `atlases` or `planes` do not fit the job is absent: it is not
+declared or listed, and every sentence
 that names it in the other tools' descriptions (built from the job's
 `ToolsOn`, as a plugin's `description` is) is left out. The provenance records
 the two fields.
 
-A plugin's `description` is also called by the tools the job's tasks leave out:
-`on.has("landmark_triangulation")` is true only where the Nonlinear task is
-on and `landmark_triangulation` is not disabled or frozen away. The native tools' texts are
-built the same way.
+The native tools' texts are built the same way.
 
 The checks run when the factory is called: a name that clashes (with a native
 tool, another plugin tool, or `script`, the name a script's writes are
@@ -151,7 +148,7 @@ refused (`TOOL_OFF`).
 
 | Call | Gives |
 |---|---|
-| `ctx.sections`, `ctx.section(id)` | `Section`: `id`, `index`, `file_size`, `pixel_size_um`, `pixel_size_source`, `position_mm`, `angles`, `flip`, `rotation_deg`, `affine` (`kind`, the six normalized numbers `params`, `knobs`, `mirrored`, `note`, `fit`), `deformation`, `damaged_regions`, `damage_note`, `layers`, `frozen` |
+| `ctx.sections`, `ctx.section(id)` | `Section`: `id`, `index`, `file_size`, `pixel_size_um`, `pixel_size_source`, `position_mm`, `angles`, `flip`, `rotation_deg`, `affine` (`kind`, the six normalized numbers `params`, `knobs`, `mirrored`, `note`, `fit`), `deformation`, `damaged_regions`, `damage_note`, `layers` |
 | `ctx.section(id).channels` | The names of the section's raw channels in file order (`red`, `green`, `blue` or `gray` for a colour file; the host's names or `ch1`, `ch2`... for a multi-page file) |
 | `ctx.section(id).image_names` | Every section image of the section ([section images](../reference/tools.md#make_image)): its raw channels, then `preprocessed` and the images made since; what `images=[name]`, `fit_frame(image=)` and every fit's `section_image` take |
 | `ctx.section(id).fit_size`, `ctx.section(id).fit_um_per_px` | `(width, height)` and micrometres per pixel of the section's oriented fit grid |
@@ -247,7 +244,7 @@ record's provenance.
 
 A write returns a `WriteResult`: `ok` is false when the call was refused whole
 (`error`, `message`); otherwise `rows` has one row per proposal (or section) asked, in order
-(`status` `ok` or `error` with the code: `FROZEN`, `STALE_INPUT`,
+(`status` `ok` or `error` with the code: `BUSY`, `STALE_INPUT`,
 `NOT_FOUND`, ...) and `written` the ids written. `result.reply()` is
 those as reply fields; `result.refusal(id)` is the `Refused` that says why
 one section was not written. A read tool that writes, or a write outside `writes`, is
@@ -351,8 +348,8 @@ with ctx.writes.writing():                                    # one undo step
 
 Positions and angles go first: `transform_from` builds its record on the placement
 the section holds when it is called, and takes its digest then. `write` takes one
-stack-wide angle pair (`angles`). A frozen affine is that row's `FROZEN`, a transform
-write clears the deformation, and the whole block is one step.
+stack-wide angle pair (`angles`). A transform write clears the deformation, and
+the whole block is one step.
 
 ### Long tools and `STALE_INPUT`
 
@@ -528,10 +525,7 @@ A plugin that cannot be loaded, or whose tools clash, is refused with one line
 when the spec is made. The plugin tools follow the native ones in every
 listing: the built-in agent's tools and job statement, `langslice job FOLDER
 schema` (in a job folder), the job's `AGENTS.md` card, the library's `verbs`,
-and `status`' `can_change`. They are named in `disabled` like native tools
-(`--disabled nudge_sections`), are absent while their task is off, and plugin
-writers do not count toward a task's requirement that one of its own tools
-stays on.
+and `status`' `can_change`.
 
 A job without plugins has LangSlice's own tools only, the engines' among
 them: no `plugins` in its `job.json`.
@@ -557,13 +551,12 @@ A plugin keeps its files under `plugins/<tool>/` of the job (`ctx.work_dir()`).
 
 ## Errors a plugin tool can reply
 
-A refusal's code is one of twelve (`RefusalCode`, in `langslice.plugin_api`); its message says the specific reason and what to do next. A plugin may give a code of its own, a plain string, in `Refused`.
+A refusal's code is one of eleven (`RefusalCode`, in `langslice.plugin_api`); its message says the specific reason and what to do next. A plugin may give a code of its own, a plain string, in `Refused`.
 
 | Code | Meaning for a plugin tool |
 |---|---|
 | `BAD_ARGUMENT` | A wrong argument: more sections than `limits["sections"]` (the message says so, and that it is the plugin's limit); a degenerate or non-finite linear map; a deformation map that is not a finite float `(H, W, 2)` array on the fit grid; a malformed layer; a made image among several in `images`; regions that cannot be fitted (too small, a side a sagittal plane lacks) |
 | `NOT_FOUND` | A named section, image, mask, region or `look` layer that does not exist |
-| `FROZEN` | A write to a property the job froze (a row of a write, as for native tools) |
 | `BUSY` | Background work is running on the section |
 | `STALE_INPUT` | The section changed under a fit, or a mask is stale (a row of a write, as for native tools) |
 | `PRECONDITION` | A section whose transform is missing or cannot be used (marked stale, made on another orientation), or that holds a deformation a new transform would leave misplaced; regions with no sides on this plane |

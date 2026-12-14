@@ -35,17 +35,10 @@ from langslice.core.plugins import (
 )
 from langslice.core.space import PLANES
 from langslice.core.tool_kinds import GROUPS
-from langslice.job.settings import frozen as freeze
-from langslice.job.settings.tool_table import (
-    ANGLES,
-    TOOLS,
-    ToolDef,
-    positions_on,
-)
+from langslice.job.settings.tool_table import PROPERTIES, TOOLS, ToolDef
 
 logger = logging.getLogger(__name__)
 
-TASKS: tuple[str, ...] = tuple(freeze.TASK_PROPERTIES)
 SIGNATURE_FAILURES = (
     AttributeError,
     NameError,
@@ -79,10 +72,6 @@ def check_tool(tool: object, *, taken: Sequence[str] = ()) -> str | None:
         return f"{where}: kind is read or write; got {tool.kind!r}"
     if tool.group not in GROUPS:
         return f"{where}: group is one of {', '.join(GROUPS)}; got {tool.group!r}"
-    if tool.task is not None and tool.task not in (*TASKS, ANGLES):
-        return (
-            f"{where}: unknown task {tool.task!r}; the tasks are {', '.join(TASKS)} (or {ANGLES!r})"
-        )
     if not callable(tool.handler):
         return f"{where}: the handler is not callable"
     if not callable(tool.stub):
@@ -93,20 +82,17 @@ def check_tool(tool: object, *, taken: Sequence[str] = ()) -> str | None:
         inspect.signature(tool.stub, eval_str=True)
     except SIGNATURE_FAILURES as exc:
         return f"{where}: the stub's signature cannot be read ({exc})"
-    unknown = [item for item in tool.writes if item not in freeze.PROPERTIES]
+    unknown = [item for item in tool.writes if item not in PROPERTIES]
     if unknown:
         return (
             f"{where}: writes {unknown} are no section properties; the properties are "
-            f"{', '.join(freeze.PROPERTIES)}"
+            f"{', '.join(PROPERTIES)}"
         )
     if tool.kind == "read" and tool.writes:
         return f"{where}: a read tool writes nothing; declare kind='write' for writes"
     for key, value in dict(tool.limits).items():
         if not isinstance(value, int) or isinstance(value, bool) or value < 1:
             return f"{where}: limit {key!r} is a positive whole number"
-    for group in tool.needs:
-        if not group or not all(isinstance(item, str) and item for item in group):
-            return f"{where}: needs is a tuple of non-empty tuples of names"
     if isinstance(tool.atlases, str) or not all(
         isinstance(item, str) and item for item in tool.atlases
     ):
@@ -126,7 +112,7 @@ def offered_on(tool: ToolSpec, atlas: str, plane: str) -> bool:
 
 def not_offered(spec: Any) -> list[str]:
     """The names of the tools *spec*'s ``plugins`` add that its atlas or
-    plane does not fit; they count as switched off, so no text names them."""
+    plane does not fit: the run has them not, so no text names them."""
     tools: list[ToolSpec] = []
     for plugin in added(cast("object", spec)):
         tools.extend(plugin.tools)
@@ -135,24 +121,7 @@ def not_offered(spec: Any) -> list[str]:
 
 def tool_def(tool: ToolSpec) -> ToolDef:
     """The core's definition of a plugin tool (what the per-spec views list)."""
-    task = tool.task
-
-    def when(spec: Any, _task: str | None = task) -> bool:
-        if not offered_on(tool, str(spec.atlas), str(spec.plane)):
-            return False
-        if _task == ANGLES:
-            return positions_on(spec)
-        return _task is None or bool(spec.has(_task))
-
-    return ToolDef(
-        tool.name,
-        tool.kind,
-        tool.group,
-        when=when,
-        long=tool.long,
-        needs=tuple(tuple(group) for group in tool.needs),
-        writes=tuple(tool.writes),
-    )
+    return ToolDef(tool.name, tool.kind, tool.group, long=tool.long, writes=tuple(tool.writes))
 
 
 @dataclass(frozen=True, eq=False)

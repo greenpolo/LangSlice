@@ -174,7 +174,6 @@ def plugin_records(facts: DescriptionFacts) -> list[dict[str, Any]]:
                     "name": tool.name,
                     "kind": tool.kind,
                     "group": tool.group,
-                    "task": tool.task,
                     "writes": list(tool.writes),
                     "long": tool.long,
                     "limits": dict(tool.limits),

@@ -58,12 +58,12 @@ def job_spec(layout: JobLayout) -> JobSpec:
 
 
 def off_tools(spec: Any) -> ToolsOn:
-    """What the card words by for a job of *spec*: its switched-off names and
-    the verbs its run does not have (a task that is off takes its tools out of
-    the run), so the card never names a verb the job refuses."""
+    """What the card words by for a job of *spec*: the verbs its run does not
+    have (a plugin's tool its atlas or plane does not fit), so the card never
+    names a verb the job lacks."""
     run = set(enabled(spec, scripting=True))
     return ToolsOn(
-        frozenset([*spec.switched_off, *(name for name in verbs_for(spec) if name not in run)])
+        frozenset([*spec.tools_on.off, *(name for name in verbs_for(spec) if name not in run)])
     )
 
 

@@ -1,11 +1,11 @@
 # Tools
 
 The registration agent works only through LangSlice's tools.
-This page lists every tool, what it does, its arguments, whether a
-job can switch it off, and what it needs while it is on. You do not call these
-tools yourself; your agent does. Read this page to know what the agent could
-do in a run, and to choose what to switch off in the
-[job settings](settings.md#disabled).
+This page lists every tool, what it does and its arguments. You do not call
+these tools yourself; your agent does. Read this page to know what the agent
+could do in a run. Every run has every tool: what the person wants left alone
+reaches the agent as an instruction ([`facts`](settings.md#facts)), never as a
+tool taken away.
 
 Every way into LangSlice gives the agent the same tools under the same names:
 the MCP server, the Python library and the built-in agent
@@ -20,22 +20,21 @@ folder's `TOOLS.md` lists them all.
 The registration agent places, aligns and deforms sections in Python
 scripts on the library (`section.placed_at`, `section.adjusted`,
 `langslice.engines.*`, then `job.write`); the tools are for looking,
-marking, the landmark pair and submitting. Common tools are in every run.
-"Off" says whether the tool can be switched off.
+marking, the landmark pair and submitting.
 
-| Tool | Writes | In a run when | Off |
-|---|---|---|---|
-| [`look`](#look) | no | always | no |
-| [`zoom`](#zoom) | no | always | yes |
-| [`make_image`](#make_image) | yes | always | yes |
-| [`status`](#status) | no | always | no |
-| [`machine`](#machine) | no | always | yes |
-| [`review_comments`](#review_comments) | no | always | yes |
-| [`mark_damage`](#mark_damage) | yes | always | yes |
-| [`submit`](#submit) | yes | always | no |
-| [`export_maps`](#export_maps) | files only | agent CLI and library only | yes |
-| [`set_landmarks`](#set_landmarks) | yes | Nonlinear on | with `landmark_triangulation` |
-| [`landmark_triangulation`](#landmark_triangulation) | yes | Nonlinear on | with `set_landmarks` |
+| Tool | Writes | Where |
+|---|---|---|
+| [`look`](#look) | no | every door |
+| [`zoom`](#zoom) | no | every door |
+| [`make_image`](#make_image) | yes | every door |
+| [`status`](#status) | no | every door |
+| [`machine`](#machine) | no | every door |
+| [`review_comments`](#review_comments) | no | every door |
+| [`mark_damage`](#mark_damage) | yes | every door |
+| [`submit`](#submit) | yes | every door |
+| [`export_maps`](#export_maps) | files only | agent CLI and library only |
+| [`set_landmarks`](#set_landmarks) | yes | every door |
+| [`landmark_triangulation`](#landmark_triangulation) | yes | every door |
 
 The Positioning task is `position` in the settings, Linear is `transform` and
 Nonlinear is `nonlinear` ([tasks](settings.md#tasks)). A job's own
@@ -43,54 +42,11 @@ Nonlinear is `nonlinear` ([tasks](settings.md#tasks)). A job's own
 
 ## Which tools a run has
 
-Four things decide which tools the agent gets.
-
-1. **Tasks.** A task that is off brings none of its tools, and its
-   properties are frozen on every section: Positioning writes position and
-   cutting angles, Linear writes orientation and the affine, Nonlinear writes
-   the deformation. A task whose properties are all frozen on every section
-   counts as off.
-2. **What is frozen.** A tool that writes only properties frozen on every
-   section is not offered: `mark_damage`, `set_landmarks` and
-   `landmark_triangulation`, by what they write. See
-   [`frozen`](settings.md#frozen).
-3. **The `disabled` list.** It switches off single tools on top
-   of what the tasks give. See [`disabled`](settings.md#disabled) and the
-   rules [below](#switching-tools-off).
-4. **The door.**
-   `export_maps` exists only on the agent CLI and in the library, and
-   `look`'s `sheet` argument only in the library, never for a model on MCP
-   or the built-in agent.
-
-`look`, `status` and `submit` are in every run and cannot be switched off.
-
-## Switching tools off
-
-A name in a job's `disabled` list is a tool (`zoom`). The valid names are:
-
-| Name | What it removes |
-|---|---|
-| `zoom`, `make_image`, `machine`, `review_comments`, `mark_damage` | the tool |
-| `set_landmarks`, `landmark_triangulation` | the landmark pair; each needs the other, so both must be switched off together |
-| `export_maps` | the scripting verb |
-
-The tools of the job's own plugins are valid names too, for that job.
-
-A list that cannot work is refused when the job is made, with one line
-saying why. The checks, in order:
-
-- every name is a tool above (or a plugin tool), and none is
-  `look`, `status` or `submit`;
-- a tool that is on keeps the tools it needs (the "Needs" line of each
-  tool below).
-
-What a job switches off is absent everywhere the agent looks: the tool is not
-built, and no sentence of the job statement, a tool description, the
-`status` reply or a refusal names it.
-
-Switching a tool off saves the agent's context; it is not a guard. A script's
-own writes through the library are not checked against `disabled`. What a
-job freezes holds for every tool and every script.
+Every run has every tool above, whatever its tasks. The door decides the
+rest: `export_maps` exists only on the agent CLI and in the library, and
+`look`'s `sheet` argument only in the library, never for a model on MCP or
+the built-in agent. A plugin tool whose `atlases` or `planes` do not fit the
+job is absent from it.
 
 ## Limits per call
 
@@ -211,7 +167,6 @@ Atlas borders are drawn as cased lines: a black core with a white edge on
 light tissue, a white core with a black edge on dark tissue; the caption
 says which.
 
-**Switch off:** cannot be switched off.
 
 **Details.** Every section has a position from the moment the job is made, as
 ABBA places a new stack: the first section at `position.start_mm` and each
@@ -284,7 +239,6 @@ coordinates of a further zoom and of a landmark endpoint.
 A zoom of a picture whose sections have changed since draws them as they
 were and says `stale`.
 
-**Switch off:** `zoom`.
 
 **Details.** Without `picture`, the newest picture that is not a zoom is used.
 A zoom of a tall or narrow box is padded with black beside its picture and
@@ -349,7 +303,6 @@ cells makes counting that channel's cells by region circular
 (`export_maps` marks it). Files are never deleted: a name made again with other
 pixels gets a new file (`<name>.2.png`), so undo finds the old one.
 
-**Switch off:** `make_image`. The raw channels and `preprocessed` stay.
 
 **Details.** For a job whose host sends preprocessing settings,
 `preprocessed` is the host's channel blend. It is made once on the working
@@ -398,13 +351,12 @@ holds:
   host; `written`, a tool or a script), spacing to the next section, flip and
   quarter turn, transform, damaged regions and note,
   deformation and how it was made, the number of the registration it holds,
-  masks, and frozen properties;
+  and masks;
 - the cutting angles and the interval breaks;
 - the raw channels and the section images made;
 - the background work still running;
-- what this run lets the agent change.
+- what this run asks the agent to change.
 
-**Switch off:** cannot be switched off.
 
 **Details.** Every status row (here, and the rows of the sections a write
 changed) gives the section's `transform`: its `kind`, the knobs (`rotation_deg`, `scale_x`, `scale_y`, `shear`,
@@ -439,7 +391,6 @@ working folder is in) and `command`. The reply has `now` (that sample),
 and `monitor` (`started now`, `running`). `LANGSLICE_MONITOR=off` starts no
 monitor and answers one sample taken in the caller.
 
-**Switch off:** `machine`.
 
 ### `review_comments`
 
@@ -466,7 +417,6 @@ A job with open comments says so in the statement the MCP door gives (and so
 the prompt `langslice job FOLDER launch` prints) (`A person reviewed this registration ... left 2
 comments on ...`), so an agent launched on the job starts with them.
 
-**Switch off:** `review_comments`.
 
 ### `mark_damage`
 
@@ -488,7 +438,6 @@ damaged exactly when it has marked regions. A note supplied in the job's
 Returns a picture of the marked regions shaded on the section beside the same
 regions on the atlas.
 
-**Switch off:** `mark_damage`.
 
 **Details.** Its description tells the agent to leave intact tissue shifted
 near its place unmarked, for the warp to fit; to move tissue shifted further
@@ -511,8 +460,7 @@ while something is missing:
 - Linear on: every section needs a transform, damaged ones included.
 - Nonlinear on: no deformation is required, unless the job sets
   [`require_deformation`](settings.md#nonlinear-settings); then every
-  section needs one at its current placement (`GATE_REFUSED`),
-  except sections whose deformation is frozen.
+  section needs one at its current placement (`GATE_REFUSED`).
 
 | Argument | What it does |
 |---|---|
@@ -520,7 +468,6 @@ while something is missing:
 | `notes` | Short observations worth carrying forward. |
 | `interval_breaks` | Filenames of the sections after a gap the agent concludes is real. |
 
-**Switch off:** cannot be switched off.
 
 ### `export_maps`
 
@@ -540,7 +487,6 @@ also gives `written`, `skipped` (each with its reason), `files` and
 Tool plugins' layers are copied to `exports/plugins/<tool>/`. See
 [file formats](file_formats.md#per-section-maps-sectionsname).
 
-**Switch off:** `export_maps`.
 
 ## Nonlinear tools
 
@@ -564,8 +510,7 @@ nearest point inside it. Pair ids are never reused. A change of the
 section's position or cutting angles keeps the pairs and marks their atlas
 endpoints stale.
 
-**In a run when** Nonlinear is on. **Switch off:** only together with
-`landmark_triangulation`. **Needs:** `landmark_triangulation`.
+**Needs:** `landmark_triangulation` to apply the pairs.
 
 **Details.** Endpoints are x,y pixels of a numbered picture, from the top-left
 of the whole image, panel offsets included. On a zoom, x,y are the numbers its
@@ -594,8 +539,7 @@ x,y, and says what to do: a point outside the image content gives the
 picture's content box, a picture without geometry for the section or drawn at
 an earlier atlas plane says which picture to draw again, and
 `BAD_ARGUMENT` says to resend with `view=false` or in calls of
-four. A section whose `deformation` is frozen is refused (`FROZEN`) by both
-landmark tools.
+four.
 
 The `view` crop carries the atlas region borders as `look` draws them. A zoom
 of it is a saved-image crop and reports `redrawn=False`. Later section views
@@ -635,8 +579,7 @@ earlier landmark warp.
 Arguments: `section` (required), `view` (default true), and `resolution` when
 the job's `image_resolution` is `auto`.
 
-**In a run when** Nonlinear is on. **Switch off:** only together with
-`set_landmarks`. **Needs:** `set_landmarks`.
+**Needs:** the pairs `set_landmarks` writes.
 
 **Details.** The triangulation is of the pairs' section points in their pixel
 aspect ratio, with the four corners 10% outside the frame, and a piecewise

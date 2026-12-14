@@ -125,8 +125,8 @@ def proposals(
     section it placed nowhere with its refusal: what
     ``langslice.engines.deepslice`` returns. Each proposal holds at
     DeepSlice's plane (``at_position_mm``, and the stack's voted angles as
-    ``at_angles``): its in-plane transform read there, or, where the section's
-    affine is frozen or has no pixel size, its position alone. One run over
+    ``at_angles``): its in-plane transform read there, or, where the section
+    has no pixel size, its position alone. One run over
     the sections, in this process, its files in a folder deleted after."""
     _check_atlas(context)
     run_ids, ordered = _run_and_order(context, sections, order)
@@ -158,7 +158,7 @@ def proposals(
             continue
         here = context.section(row.id)
         numbers = params.get(row.id)
-        if numbers is not None and "affine" not in here.frozen:
+        if numbers is not None:
             proposal = here.transform_from(params=numbers, note=TRANSFORM_NOTE)
         else:
             proposal = here.placed_at(plane[0])

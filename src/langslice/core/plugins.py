@@ -64,11 +64,9 @@ class ToolSpec:
     handler: Callable[..., ToolResult]
     kind: Kind
     group: Group
-    task: str | None = None
     writes: tuple[str, ...] = ()
     long: bool = False
     limits: Mapping[str, int] = field(default_factory=dict)
-    needs: tuple[tuple[str, ...], ...] = ()
     version: str = ""
     api_version: int = PLUGIN_API_VERSION
     meta: Mapping[str, Any] = field(default_factory=dict)

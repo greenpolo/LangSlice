@@ -30,6 +30,7 @@ from langslice.core.refusal import RefusalCode
 from langslice.job import project as projects
 from langslice.job.folder.layout import JobLayout
 from langslice.job.project import Project
+from langslice.job.settings.flags import load_json_arg
 
 COMMANDS = {
     "new": "make the project in FOLDER (made when missing): new [--name NAME]",
@@ -40,9 +41,10 @@ COMMANDS = {
     "order": "put a brain's images in order: order BRAIN IMAGE [IMAGE ...]",
     "rename": "rename a brain: rename OLD NEW",
     "set": "set the project's settings, or one brain's with --brain NAME: set [--brain NAME] "
-    "[--atlas A] [--plane P] [--thickness-um N] [--interval-um N] [--pixel-size-um N] "
-    "[--stain TEXT] [--registration FILE] [--notes TEXT] (the last three per brain) "
-    "[--tasks position,transform,nonlinear] [--instructions TEXT]",
+    "[--atlas A] [--plane P] [--thickness-um N] [--interval-um N] [--pixel-size-um N or JSON] "
+    "[--stain TEXT] [--registration FILE] [--notes TEXT] [--cells JSON] (the last four per "
+    "brain) [--tasks position,transform,nonlinear] [--instructions TEXT] "
+    "[--exports quint,dmc-brainmap,abba]",
     "assign": "give a brain to an agent (made when new): assign BRAIN --agent NAME "
     "[--model M] [--effort E]",
     "prepare": "make or continue each brain's job folder from the project",
@@ -87,12 +89,14 @@ def _parser(command: str) -> argparse.ArgumentParser:
         p.add_argument("--plane", choices=["coronal", "sagittal", "horizontal"])
         p.add_argument("--thickness-um", type=float)
         p.add_argument("--interval-um", type=float)
-        p.add_argument("--pixel-size-um", type=float)
+        p.add_argument("--pixel-size-um")
         p.add_argument("--stain")
         p.add_argument("--registration")
         p.add_argument("--notes")
+        p.add_argument("--cells")
         p.add_argument("--tasks")
         p.add_argument("--instructions")
+        p.add_argument("--exports")
     elif command == "launch":
         p.add_argument("--agent", default="")
     elif command == "assign":
@@ -114,28 +118,56 @@ def described(folder: Path, project: Project) -> dict[str, Any]:
 
 
 SHARED = ("atlas", "plane", "thickness_um", "interval_um", "pixel_size_um")
-BRAIN_ONLY = ("stain", "registration", "notes")
+BRAIN_ONLY = ("stain", "registration", "notes", "cells")
+
+
+def _listed(text: str) -> list[str]:
+    return [item.strip() for item in text.split(",") if item.strip()]
 
 
 def _set(project: Project, args: argparse.Namespace) -> Project:
     """*project* with the settings ``set`` names: the project's, or with
-    ``--brain`` that brain's (``--stain``, ``--registration`` and ``--notes``
-    are a brain's only); the steps and the instructions are the project's."""
+    ``--brain`` that brain's (``--stain``, ``--registration``, ``--notes`` and
+    ``--cells``, a JSON list of cell maps, are a brain's only); the steps, the
+    instructions and the exports are the project's. Every value is checked
+    (:func:`langslice.job.project.set_project`, ``set_brain``)."""
     shared = {key: getattr(args, key) for key in SHARED if getattr(args, key) is not None}
-    own = {key: getattr(args, key) for key in BRAIN_ONLY if getattr(args, key) is not None}
+    own: dict[str, Any] = {
+        key: getattr(args, key) for key in BRAIN_ONLY if getattr(args, key) is not None
+    }
+    if "cells" in own:
+        own["cells"] = load_json_arg(own["cells"], "--cells")
+    if "pixel_size_um" in shared:
+        shared["pixel_size_um"] = pixel_sizes(shared["pixel_size_um"], brain=bool(args.brain))
     if args.brain:
-        brain = project.brains[args.brain].model_copy(update={**shared, **own})
-        project = project.model_copy(update={"brains": {**project.brains, args.brain: brain}})
+        project = projects.set_brain(project, args.brain, **shared, **own)
     elif own:
-        raise ValueError("--stain, --registration and --notes are a brain's: add --brain NAME")
+        raise ValueError(
+            "--stain, --registration, --notes and --cells are a brain's: add --brain NAME"
+        )
     else:
-        project = project.model_copy(update=shared)
+        project = projects.set_project(project, **shared)
     asked: dict[str, Any] = {}
     if args.tasks is not None:
-        asked["tasks"] = [task.strip() for task in args.tasks.split(",") if task.strip()]
+        asked["tasks"] = _listed(args.tasks)
     if args.instructions is not None:
         asked["instructions"] = args.instructions
-    return project.model_copy(update=asked)
+    if args.exports is not None:
+        asked["exports"] = _listed(args.exports)
+    return projects.set_project(project, **asked)
+
+
+def pixel_sizes(text: str, *, brain: bool) -> object:
+    """``--pixel-size-um``: one number, or for a brain whose files differ JSON
+    ``{file name: um}`` (inline or a file's path)."""
+    try:
+        return float(text)
+    except ValueError:
+        if not brain:
+            raise ValueError(
+                "--pixel-size-um per file is a brain's: add --brain NAME, or give one number"
+            ) from None
+    return load_json_arg(text, "--pixel-size-um")
 
 
 def _assign(project: Project, args: argparse.Namespace) -> Project:

@@ -52,17 +52,6 @@ class PhysicalAffine(Part):
     pivot: Point | None = omitted()
 
 
-IDENTITY_PHYSICAL = PhysicalAffine(
-    rotation_deg=0.0,
-    scale_x=1.0,
-    scale_y=1.0,
-    translate_x_mm=0.0,
-    translate_y_mm=0.0,
-    shear=0.0,
-    pivot=(0.5, 0.5),
-)
-
-
 class Calibration(Part):
     """Hold the section's scale an affine's millimetres are measured at.
 

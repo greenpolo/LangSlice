@@ -5,7 +5,6 @@
 // key being typed survives every refresh.
 import { useEffect, useRef, useState } from 'react';
 import { Prose, Radio, Select } from '../../ui/controls';
-import { go } from '../../data/nav';
 import './settings.css';
 
 type Connection = { id: string; label: string; kind: 'signin' | 'key' | string; state: string; present: boolean };
@@ -28,11 +27,6 @@ async function load(): Promise<SettingsState> {
 
 // The first open of the window with no connection chosen lands on Settings, unless the
 // address names a tab.
-export function landOnSettingsIfUnset() {
-  if (new URLSearchParams(location.hash.slice(1)).get('tab')) return;
-  load().then(s => { if (!s.connection) go({ tab: 'settings' }); }).catch(() => {});
-}
-
 export function Settings({ shown }: { shown: boolean }) {
   const [state, setState] = useState<SettingsState | null>(null);
   const [failed, setFailed] = useState(false);

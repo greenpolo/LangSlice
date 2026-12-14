@@ -1,18 +1,16 @@
 """Which tools a job has on, for the text a model reads.
 
-A sentence that names a tool is written only where the tool is on: the code
-that words a text asks a :class:`ToolsOn` and builds the text from the pieces
-that stand, as plain Python. A name is off when it is in the job's list of
-switched-off tools (:func:`langslice.job.settings.tool_table.is_off`), so a
-plugin's tool is asked the same way as a native one.
+A sentence that names a tool is written only where the run has the tool: the
+code that words a text asks a :class:`ToolsOn` and builds the text from the
+pieces that stand, as plain Python. Every run has every native tool; a
+plugin's tool that the job's atlas or plane does not fit is off
+(:func:`langslice.job.plugins.not_offered`).
 """
 
 from __future__ import annotations
 
 from collections.abc import Iterable
 from dataclasses import dataclass
-
-from langslice.job.settings.tool_table import is_off
 
 
 @dataclass(frozen=True)
@@ -23,7 +21,7 @@ class ToolsOn:
 
     def has(self, name: str) -> bool:
         """Whether the tool *name* is on."""
-        return not is_off(self.off, name)
+        return name not in self.off
 
     def say(self, name: str, text: str, otherwise: str = "") -> str:
         """*text* when the tool *name* is on, else *otherwise*."""

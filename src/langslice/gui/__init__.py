@@ -1,8 +1,10 @@
-"""The LangSlice GUI: one local window with the agent viewer (``langslice gui``).
+"""The LangSlice GUI: one local window with projects, their setup and the agent
+viewer (``langslice gui``).
 
 LangSlice serves the page on this computer (:mod:`.server`) and opens it as a
-browser window without an address bar (:mod:`.window`). The agent viewer
-watches job folders (:mod:`.watch`); it is read-only, and closing the window
+browser window without an address bar (:mod:`.window`). The project pages
+edit a project's file through :mod:`langslice.job.project`; the agent viewer
+watches job folders (:mod:`.watch`) and is read-only. Closing the window
 never stops a run.
 """
 
@@ -19,24 +21,28 @@ LINGER_S = 5.0
 def serve(
     folders: list[Path],
     *,
+    projects: list[Path] | None = None,
     port: int = 0,
     window: bool = True,
-    tab: str = "viewer",
+    tab: str | None = None,
     say: Callable[[str], None] = print,
 ) -> None:
-    """Serve the GUI for *folders* and the recent jobs until Ctrl-C, or until
-    its app window has been closed for ``LINGER_S``; the window opens on
-    *tab* (:data:`.window.TABS`). A port that cannot be served ends with
-    one sentence (``SystemExit``); the address is written at once, also
-    when the output is a file."""
+    """Serve the GUI for the job *folders*, the project folders *projects*
+    and the recent jobs and projects until Ctrl-C, or until its app window
+    has been closed for ``LINGER_S``; the window opens on *tab*
+    (:data:`.window.TABS`; None: the page the folders call for). A port that
+    cannot be served ends with one sentence (``SystemExit``); the address is
+    written at once, also when the output is a file."""
     from langslice.gui.server import GuiServer, port_in_use
     from langslice.gui.watch.jobs import JobList
+    from langslice.gui.watch.projects import ProjectList
     from langslice.gui.window import Opened, open_window, start_address
-    from langslice.job.folder.recent import recent_file
+    from langslice.job.folder.recent import recent_file, recent_projects_file
 
     jobs = JobList(folders, recent=recent_file())
+    listed = ProjectList(projects, recent=recent_projects_file())
     try:
-        server = GuiServer(jobs, port=port)
+        server = GuiServer(jobs, port=port, projects=listed)
     except OSError as exc:
         in_use = port_in_use(exc)
         reason = "is in use" if in_use else f"cannot be used ({exc.strerror})"
@@ -44,7 +50,7 @@ def serve(
             f"Port {port} {reason}: choose another with --port, or leave --port out."
         ) from None
     server.start()
-    address = start_address(server.url, tab, folders=bool(folders))
+    address = start_address(server.url, tab, project=bool(projects), job=bool(folders))
     say(f"LangSlice GUI at {address}")
     sys.stdout.flush()
     opened = open_window(address, say=say) if window else Opened("none")

@@ -1,6 +1,6 @@
 """Invariants of the tool table, proved by going through every case.
 
-The table, the tasks, the freezable properties and the refusal codes are
+The table, the tasks and the refusal codes are
 finite, so each invariant below is checked on every combination there is
 (or, for the code scan, on every call in the package). Proof level:
 exhaustive over the stated domain.
@@ -17,9 +17,8 @@ from pathlib import Path
 from langslice import plugin_api
 from langslice.core.refusal import RefusalCode
 from langslice.gui import labels
-from langslice.job.settings import frozen
 from langslice.job.settings.spec import JobSpec
-from langslice.job.settings.tool_table import TOOLS
+from langslice.job.settings.tool_table import PROPERTIES, TOOLS
 from langslice.toolbox.catalog import enabled, verbs_for
 from langslice.tools.descriptions.description import DescriptionFacts
 from langslice.tools.descriptions.render import declaration
@@ -31,7 +30,6 @@ FORWARDED_CODES = {
     "code",
     "str(code)",
     "refusal.code",
-    "frozen.code",
     "str(self.error)",
     "str(payload.get('error'))",
 }
@@ -45,74 +43,35 @@ def subsets(names: tuple[str, ...], least: int = 0) -> Iterator[list[str]]:
 
 
 def every_job() -> Iterator[JobSpec]:
-    """Every choice of tasks, with each tool switched off alone; a choice the
-    settings refuse is no job."""
+    """Every choice of tasks."""
     assert plugin_api.ToolsOn is not None
-    can_be_off = [name for name, tool in TOOLS.items() if not tool.essential]
     for tasks in subsets(TASKS, least=1):
-        switches = [{}, *({"disabled": [name]} for name in can_be_off)]
-        for switch in switches:
-            try:
-                yield JobSpec(image_folder=".", atlas="allen_mouse_25um", tasks=tasks, **switch)
-            except ValueError:
-                continue
+        yield JobSpec(image_folder=".", atlas="allen_mouse_25um", tasks=tasks)
 
 
-def test_every_door_builds_the_tools_the_texts_are_worded_for() -> None:
-    """Invariant: the tools a door builds, the tools the texts call on and
-    the tools the job leaves on are one set; a disabled tool is in none; an
-    essential tool is in all."""
-    jobs = 0
+def test_every_run_has_every_tool() -> None:
+    """Invariant: restrictions are instructions, so every choice of tasks
+    builds every tool, and the texts are worded for exactly those."""
     for spec in every_job():
-        jobs += 1
         built = set(enabled(spec, scripting=True))
-        assert built == {name for name in verbs_for(spec) if spec.tools_on.has(name)}
-        assert not built & set(spec.disabled)
-        assert {name for name, tool in TOOLS.items() if tool.essential} <= built
+        assert built == set(TOOLS) == {n for n in verbs_for(spec) if spec.tools_on.has(n)}
         for name in set(enabled(spec)) ^ built:
             assert TOOLS[name].scripting
-    assert jobs > 40
 
 
-def test_no_tool_text_names_a_tool_its_job_lacks() -> None:
-    """Invariant: no declaration a model reads names a tool the job lacks
-    (a tool whose name is an everyday word, such as ``note``, is left out:
-    the word alone names no tool)."""
+def test_no_tool_text_names_a_tool_its_door_lacks() -> None:
+    """Invariant: no declaration a model reads names a tool its door does
+    not build (a tool whose name is an everyday word, such as ``note``, is
+    left out: the word alone names no tool)."""
     for spec in every_job():
-        has = enabled(spec, scripting=True)
-        lacking = [name for name in verbs_for(spec) if name not in has and "_" in name]
         for door in ("mcp", "cli"):
             facts = DescriptionFacts.from_spec(spec, auto=True, door=door)
-            for name in enabled(spec, scripting=door == "cli"):
+            built = enabled(spec, scripting=door == "cli")
+            lacking = [name for name in verbs_for(spec) if name not in built and "_" in name]
+            for name in built:
                 text = declaration(name, facts).doc
                 named = [other for other in lacking if re.search(rf"\b{other}\b", text)]
-                assert not named, (spec.tasks, spec.disabled, name, named)
-
-
-def test_a_tool_left_on_can_always_write_something() -> None:
-    """Invariant: for every set of properties frozen on every section and
-    every choice of tasks, a task is on exactly when one of its properties
-    is free, and a tool is offered only when one of its writes is free."""
-    cases = 0
-    for tasks in subsets(TASKS, least=1):
-        for held in subsets(tuple(name for name in frozen.PROPERTIES if name != "position")):
-            spec = JobSpec(
-                image_folder=".", atlas="allen_mouse_25um", tasks=tasks, frozen={"*": held}
-            )
-            cases += 1
-            for task in TASKS:
-                free = set(frozen.TASK_PROPERTIES[task]) - set(held)
-                assert spec.has(task) is (task in tasks and bool(free))
-            on = [task for task in TASKS if spec.has(task)]
-            fixed = set(held) | set(
-                frozen.derived(
-                    on, angles_free=bool(spec.has("transform") and spec.transform.angles)
-                )
-            )
-            for name in enabled(spec, scripting=True):
-                writes = set(TOOLS[name].writes)
-                assert not writes or writes - fixed, (tasks, held, name)
-    assert cases == 7 * 32
+                assert not named, (spec.tasks, name, named)
 
 
 def test_every_tool_is_declared_everywhere_once() -> None:
@@ -123,7 +82,7 @@ def test_every_tool_is_declared_everywhere_once() -> None:
     for name in TOOLS:
         assert declaration(name).doc.strip(), name
     for name, tool in TOOLS.items():
-        assert set(tool.writes) <= set(frozen.PROPERTIES), name
+        assert set(tool.writes) <= set(PROPERTIES), name
         assert tool.kind == "write" or not tool.writes, name
 
 
@@ -141,12 +100,12 @@ def refusals_raised() -> Iterator[tuple[str, int, str]]:
                 yield where, node.lineno, ast.unparse(node.args[0])
 
 
-def test_every_refusal_of_the_package_carries_one_of_the_twelve_codes() -> None:
+def test_every_refusal_of_the_package_carries_one_of_the_eleven_codes() -> None:
     """Invariant: every refusal LangSlice itself makes names a member of
     ``RefusalCode`` or passes on the code of a refusal it was handed; none
     is made from a text of its own. (A plugin of the user's may give its own
     code, as the plugin guide says.)"""
-    assert len(RefusalCode) == 12
+    assert len(RefusalCode) == 11
     members = {f"RefusalCode.{code.name}" for code in RefusalCode}
     strangers = [
         f"{where}:{line} {code}"

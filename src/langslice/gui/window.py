@@ -56,10 +56,10 @@ MAC_APPS = (
 )
 OWN_WINDOW_START_S = 2.0
 OWN_WINDOW_MODULE = "langslice.gui.app"
-TABS = ("viewer", "prompt")
+TABS = ("projects", "start", "viewer", "settings")
 
 
-def start_address(url: str, tab: str, *, folders: bool) -> str:
+def start_address(url: str, tab: str | None, *, project: bool, job: bool) -> str:
     """Make the address the window opens on *tab*.
 
     Parameters
@@ -67,23 +67,27 @@ def start_address(url: str, tab: str, *, folders: bool) -> str:
     url
         The server's page.
     tab
-        One of :data:`TABS`.
-    folders
-        Whether folders were given: the prompt generator then starts from
-        the first one's job (index 0 of the job list).
+        One of :data:`TABS`, or None for the page given folders call for: a
+        project's Start page, a job's viewer, else the Projects page.
+    project
+        Whether a project folder was given: the window shows the first one
+        (index 0 of the project list).
+    job
+        Whether a job folder was given: the viewer shows the first one
+        (index 0 of the job list).
 
     Returns
     -------
     str
-        *url* with a fragment naming the tab and the job. The agent viewer
-        with no folders given is *url* as it is: the page then chooses (the
-        Settings tab while no connection is chosen).
+        *url* with a fragment naming the tab, and the project or the job.
     """
-    if tab == "viewer":
-        return url + "#tab=viewer&job=0" if folders else url
-    if folders:
-        return url + "#tab=prompt&job=0"
-    return url + "#tab=prompt"
+    chosen = tab or ("start" if project else "viewer" if job else "projects")
+    parts = [f"tab={chosen}"]
+    if project:
+        parts.append("project=0")
+    if job:
+        parts.append("job=0")
+    return url + "#" + "&".join(parts)
 
 
 def candidates(platform: str, env: dict[str, str], home: Path) -> list[Path]:

@@ -1,4 +1,4 @@
-/* The window's form controls and the pages that hold them (the Prompt generator,
+/* The window's form controls and the pages that hold them (the Start page,
    Settings). tokens.css's names only. One accent: lavender marks what is chosen, on, or
    has the focus; edges are 1 px and quiet until hovered; nothing glows or casts a shadow.
    Motion: a control answers in 140-200 ms on the strong ease-out; a press scales down a
@@ -229,3 +229,24 @@ textarea.input { display: block; resize: vertical; min-height: 4.8em; }
   .tick svg { transition: none; }
 }
 @keyframes fade { from { opacity: 0; } }
+
+.segments { display: inline-flex; padding: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.segment {
+  position: relative;
+  margin: 0;
+  padding: 5px 16px;
+  font: inherit;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-radius: 3px;
+  cursor: pointer;
+  transition: color var(--dur-press) ease, scale var(--dur-press) var(--ease-out);
+}
+.segment:active:not(:disabled) { scale: 0.97; }
+.segment.on { color: var(--name); }
+.segment-ground { position: absolute; inset: 0; border-radius: 3px; background: var(--selected); border: 1px solid var(--tract); }
+.segment-text { position: relative; }
+.segment:disabled { cursor: not-allowed; }
+.segments:has(.segment:disabled) { border-style: dashed; }
+@media (hover: hover) and (pointer: fine) { .segment:hover:not(:disabled):not(.on) { color: var(--text); } }

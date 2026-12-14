@@ -1,0 +1,267 @@
+"""The window's edits of a project, and the choices its Start page offers.
+
+Every change the person makes on the Start page is POSTed as one edit
+(``{"op": ..., ...}``) and applied with :mod:`langslice.job.project`'s
+functions to the project as its file holds it at that moment
+(:meth:`langslice.gui.watch.projects.ProjectWatch.write`), so an edit the main
+agent made a moment earlier is kept. An edit is refused (:class:`EditError`,
+its sentence for the person) when its fields are not what the op takes, when a
+project function refuses it, or when it would add a problem
+(:func:`langslice.job.project.problems`) the project did not have.
+
+``choices`` gives the page the atlases BrainGlobe describes, the planes, the
+steps a run can be asked for, with their people's labels, the programs the
+results can be prepared for (:data:`EXPORTS`) and the engines the Advanced part
+lists.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Any
+
+from langslice.core.atlas.details import descriptions
+from langslice.core.space import PLANES
+from langslice.gui import labels
+from langslice.job import project as projects
+from langslice.job.project import BRAIN_FACTS, PROJECT_SETTINGS, ExportProgram, Project
+from langslice.job.settings.spec import ALL_TASKS, DEFAULT_ATLAS
+
+SPECIES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("Mouse", ("mouse",)),
+    ("Rat", ("_rat_",)),
+)
+
+
+@dataclass(frozen=True)
+class Engine:
+    """An engine the Start page's Advanced part lists: turning it off adds
+    :attr:`line` to the instructions the agents are given."""
+
+    name: str
+    about: str
+
+    @property
+    def line(self) -> str:
+        return f"Do not use {self.name} in this project."
+
+
+ENGINES: tuple[Engine, ...] = (
+    Engine("Elastix", "affine fits and B-spline warps"),
+    Engine("FireANTs", "affine fits and SyN warps"),
+    Engine("SPOmiAlign", "feature-matched transforms and warps"),
+    Engine("STalign", "plane search, 3-D-to-slice fits and LDDMM warps"),
+    Engine("emlddmm", "plane search and a joint 3-D warp of the stack"),
+    Engine("DeepSlice", "positions, angles and transforms from a trained network"),
+)
+
+
+@dataclass(frozen=True)
+class Export:
+    """A program the person may open the results in (``Project.exports``)."""
+
+    name: ExportProgram
+    label: str
+    about: str
+
+
+EXPORTS: tuple[Export, ...] = (
+    Export(
+        "quint",
+        "QUINT tools and VERSO",
+        "PyNutil, QuickNII and VisuAlign files, and each section's atlas maps",
+    ),
+    Export("dmc-brainmap", "DMC-BrainMap", "an animal folder DMC-BrainMap reads"),
+    Export("abba", "ABBA", "an ABBA project with each section's fit and warp"),
+)
+
+
+class EditError(Exception):
+    """An edit the window refuses, with its sentence for the person."""
+
+
+def species(name: str) -> str:
+    """The group atlas *name* is listed under: Mouse, Rat or Other."""
+    for group, words in SPECIES:
+        if any(word in name for word in words):
+            return group
+    return "Other"
+
+
+def choices() -> dict[str, Any]:
+    """The Start page's choices (``GET projects/choices``)."""
+    atlases = [
+        {"name": name, "about": about, "species": species(name)}
+        for name, about in sorted(descriptions().items())
+    ]
+    if not any(atlas["name"] == DEFAULT_ATLAS for atlas in atlases):
+        atlases.insert(0, {"name": DEFAULT_ATLAS, "about": "", "species": species(DEFAULT_ATLAS)})
+    return {
+        "atlases": atlases,
+        "default_atlas": DEFAULT_ATLAS,
+        "planes": list(PLANES),
+        "tasks": [
+            {"name": task, "label": labels.TASK_LABELS[task], "about": labels.TASK_ABOUT[task]}
+            for task in ALL_TASKS
+        ],
+        "exports": [
+            {"name": export.name, "label": export.label, "about": export.about}
+            for export in EXPORTS
+        ],
+        "engines": [
+            {"name": engine.name, "about": engine.about, "line": engine.line} for engine in ENGINES
+        ],
+    }
+
+
+def _text(fields: dict[str, Any], key: str) -> str:
+    value = fields.get(key)
+    if not isinstance(value, str) or not value:
+        raise EditError(f"The edit needs {key} as a text.")
+    return value
+
+
+def _texts(fields: dict[str, Any], key: str) -> list[str]:
+    value = fields.get(key)
+    if not isinstance(value, list) or not all(isinstance(v, str) for v in value):
+        raise EditError(f"The edit needs {key} as a list of texts.")
+    return list(value)
+
+
+def _picked(fields: dict[str, Any], key: str, allowed: tuple[str, ...]) -> dict[str, object]:
+    value = fields.get(key)
+    if not isinstance(value, dict) or not set(value) <= set(allowed):
+        raise EditError(f"The edit's {key} may only name {', '.join(allowed)}.")
+    return {str(k): v for k, v in value.items()}
+
+
+def _brain(project: Project, fields: dict[str, Any], key: str = "brain") -> str:
+    name = _text(fields, key)
+    if name not in project.brains:
+        raise EditError(f"The project has no brain {name}.")
+    return name
+
+
+def _add(project: Project, fields: dict[str, Any]) -> Project:
+    brain = fields.get("brain") or ""
+    if not isinstance(brain, str):
+        raise EditError("The edit's brain must be a text.")
+    return projects.add_images(project, _texts(fields, "paths"), brain)
+
+
+def _move(project: Project, fields: dict[str, Any]) -> Project:
+    return projects.move_images(project, _texts(fields, "images"), _text(fields, "to"))
+
+
+def _order(project: Project, fields: dict[str, Any]) -> Project:
+    return projects.order_images(project, _brain(project, fields), _texts(fields, "images"))
+
+
+def _rename(project: Project, fields: dict[str, Any]) -> Project:
+    return projects.rename_brain(project, _brain(project, fields), _text(fields, "to"))
+
+
+def _merge(project: Project, fields: dict[str, Any]) -> Project:
+    into = _brain(project, fields, "into")
+    images = [
+        path
+        for name in _texts(fields, "brains")
+        if name != into and name in project.brains
+        for path in project.brains[name].images
+    ]
+    return projects.move_images(project, images, into) if images else project
+
+
+def _split(project: Project, fields: dict[str, Any]) -> Project:
+    brain = _brain(project, fields)
+    held = project.brains[brain].images
+    start = _text(fields, "from")
+    if start not in held:
+        raise EditError(f"Brain {brain} has no image {start}.")
+    to = _text(fields, "to")
+    if to in project.brains:
+        raise EditError(f"A brain is already called {to}.")
+    return projects.move_images(project, held[held.index(start) :], to)
+
+
+def _remove(project: Project, fields: dict[str, Any]) -> Project:
+    return projects.remove_images(project, _texts(fields, "images"))
+
+
+def _assign(project: Project, fields: dict[str, Any]) -> Project:
+    return projects.assign(project, _brain(project, fields), _text(fields, "agent"))
+
+
+def _unassign(project: Project, fields: dict[str, Any]) -> Project:
+    return projects.unassign(project, _brain(project, fields))
+
+
+def _agent(project: Project, fields: dict[str, Any]) -> Project:
+    settings = _picked(fields, "settings", ("model", "effort"))
+    return projects.set_agent(project, _text(fields, "agent"), **settings)
+
+
+def _remove_agent(project: Project, fields: dict[str, Any]) -> Project:
+    return projects.remove_agent(project, _text(fields, "agent"))
+
+
+def _facts(project: Project, fields: dict[str, Any]) -> Project:
+    facts = _picked(fields, "facts", BRAIN_FACTS)
+    names = _texts(fields, "brains") if "brains" in fields else [_brain(project, fields)]
+    for name in names:
+        if name not in project.brains:
+            raise EditError(f"The project has no brain {name}.")
+        project = projects.set_brain(project, name, **facts)
+    return project
+
+
+def _settings(project: Project, fields: dict[str, Any]) -> Project:
+    return projects.set_project(project, **_picked(fields, "settings", PROJECT_SETTINGS))
+
+
+EDITS: dict[str, Callable[[Project, dict[str, Any]], Project]] = {
+    "add": _add,
+    "move": _move,
+    "order": _order,
+    "rename": _rename,
+    "merge": _merge,
+    "split": _split,
+    "remove": _remove,
+    "assign": _assign,
+    "unassign": _unassign,
+    "agent": _agent,
+    "remove_agent": _remove_agent,
+    "facts": _facts,
+    "settings": _settings,
+}
+
+
+def edit(request: object) -> Callable[[Project], Project]:
+    """The change *request* (the POSTed body) asks for, as a function of the
+    project it applies to.
+
+    Raises
+    ------
+    EditError
+        When the request names no edit the window makes.
+    """
+    if not isinstance(request, dict):
+        raise EditError("An edit is a JSON object.")
+    fields: dict[str, Any] = {str(k): v for k, v in request.items()}
+    op = EDITS.get(str(fields.get("op")))
+    if op is None:
+        raise EditError(f"The window makes no edit {fields.get('op')!r}.")
+
+    def apply(project: Project) -> Project:
+        try:
+            edited = op(project, fields)
+        except (KeyError, ValueError) as exc:
+            raise EditError(str(exc).strip("'\"")) from exc
+        before = set(projects.problems(project))
+        added = [problem for problem in projects.problems(edited) if problem not in before]
+        if added:
+            raise EditError(added[0][0].upper() + added[0][1:] + ".")
+        return edited
+
+    return apply
