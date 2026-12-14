@@ -23,12 +23,12 @@ LangSlice's Python:
 ```python
 import langslice
 
-job = langslice.open_job("/data/brains/M04")
+job = langslice.open_job("/data/exp12/brains/M04")
 job.export_dmc_brainmap()
 ```
 
-This writes `langslice/exports/dmc_brainmap/M04/`, named after your image
-folder, which DMC-BrainMap reads as the animal id:
+This writes `exports/dmc_brainmap/M04/` in the brain's folder, named after
+the brain, which DMC-BrainMap reads as the animal id:
 
 | File | What it is |
 |---|---|

@@ -7,7 +7,8 @@ cells per region, and VisuAlign to look at or adjust the warps.
 
 ## The files
 
-After a run, `langslice/exports/` in your image folder holds:
+Once a brain is submitted, its `exports/` folder (in the project,
+`brains/<brain>/exports/`) holds:
 
 | File | What it is |
 |---|---|
@@ -24,7 +25,7 @@ runs anywhere.
 
 If you gave LangSlice your cell tables, its region maps already include
 `cells_ccf.csv`, each cell with its atlas region
-([Register a brain](register.md)); PyNutil counts from segmentation images.
+([Register brains](register.md#get-the-results)); PyNutil counts from segmentation images.
 
 1. **Segment** your sections with any tool (ilastik, Cellpose, a threshold in
    Fiji): one image per section, the objects in one colour on a plain
@@ -42,11 +43,11 @@ If you gave LangSlice your cell tables, its region maps already include
    import PyNutil as pnt
 
    atlas = BrainGlobeAtlas("allen_mouse_25um")
-   alignment = pnt.read_alignment("/data/brains/M04/langslice/exports/visualign.json")
-   segmentations = pnt.read_segmentation_dir("/data/brains/M04/segmentations", pixel_id="auto")
+   alignment = pnt.read_alignment("/data/exp12/brains/M04/exports/visualign.json")
+   segmentations = pnt.read_segmentation_dir("/data/exp12/segmentations/M04", pixel_id="auto")
    coords = pnt.seg_to_coords(segmentations, alignment, atlas)
    counts = pnt.quantify_coords(coords, atlas)
-   pnt.save_analysis("/data/brains/M04/pynutil", coords, atlas, label_df=counts)
+   pnt.save_analysis("/data/exp12/pynutil/M04", coords, atlas, label_df=counts)
    ```
 
 PyNutil writes the object count and area of every region, per hemisphere,

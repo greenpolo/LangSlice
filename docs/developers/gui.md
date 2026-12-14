@@ -83,7 +83,7 @@ Changes made by an agent are highlighted briefly.
    open that brain and drop it at a place), onto **Unsorted**, or onto **New
    brain**, which appears below the brains while you drag. Moving images to a
    place in another brain saves the move and the order in one edit. While
-   images are selected, a bar at the bottom offers **Move to** (a brain or
+   images are selected, a bar at the bottom (hidden while you drag) offers **Move to** (a brain or
    **Unsorted**), **New brain** and **Remove** (out of the project; the files
    stay where they are). Drag a brain's row onto another to merge the two.
    A brain's **⋯** menu holds **Rename** (or double-click its name), **Brain
@@ -106,8 +106,8 @@ Changes made by an agent are highlighted briefly.
    maps ([settings](../reference/settings.md#cell-maps)); what they mark and
    their units go in the brain's notes.
 2. **Registration.** Choose the atlas, cutting plane, section thickness,
-   interval and pixel size. These defaults apply to all brains unless you
-   override them under **Details**. Measurements must be positive. Press
+   interval and pixel size. These defaults apply to all brains unless a
+   brain's **Brain settings** override them. Measurements must be positive. Press
    Escape to reset an invalid entry. Select the registration steps and write
    instructions for all agents. Under **Registration engines**, unchecking an
    engine adds `Do not use <engine> in this project.` to the instructions.
