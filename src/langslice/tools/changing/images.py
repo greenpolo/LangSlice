@@ -15,7 +15,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from concurrent.futures import Executor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -28,8 +28,7 @@ from langslice.core.sections import images
 from langslice.core.sections.images import NAME_PATTERN, PREPROCESSED
 from langslice.core.sections.reading import ITK_THREADS
 from langslice.core.stack.images import ImageRef
-from langslice.runtime.machine import map_sections
-from langslice.runtime.pool import map_processes, process_pool
+from langslice.runtime import executor
 from langslice.tools.looking.look import show_result
 from langslice.tools.refusal import named_sections
 from langslice.tools.run import as_list, pictured, spread
@@ -349,18 +348,16 @@ def make_section_image(
                 ) from exc
     reset = label == PREPROCESSED and recipe == images.OPENING_RECIPE
     read = {record.id: _sources_of(record, recipe) for record in records}
-    tasks = 2 * len(records) if recipe["n4"] and not reset else 0
-    with process_pool(tasks, threads_each=ITK_THREADS) as pool:
-        making = _Making(
-            job,
-            workspace,
-            label,
-            recipe,
-            reset,
-            _InProcesses(pool),
-            tuple(record.id for record in state.slices),
-        )
-        made_all = map_sections(partial(_made, making), records, 1)
+    making = _Making(
+        job,
+        workspace,
+        label,
+        recipe,
+        reset,
+        _n4_in_workers,
+        tuple(record.id for record in state.slices),
+    )
+    made_all = executor.map(partial(_made, making), records, cost=executor.Cost(cpu=0))
     entries = {record.id: entry for record, entry in zip(records, made_all, strict=True)}
     applied: list[str] = []
     stale: list[str] = []
@@ -401,14 +398,19 @@ def _sources_of(record: Section, recipe: Mapping[str, object]) -> str:
     )
 
 
-@dataclass(frozen=True)
-class _InProcesses:
-    """N4 in worker processes (:data:`images.Enhance`)."""
+N4_WORKERS = "n4"
 
-    pool: Executor | None
 
-    def __call__(self, planes: list[np.ndarray]) -> list[np.ndarray]:
-        return map_processes(images.n4_plane, planes, self.pool)
+def _n4_in_workers(planes: list[np.ndarray]) -> list[np.ndarray]:
+    """N4 in this process's kept N4 worker processes (:data:`images.Enhance`):
+    SimpleITK holds Python's lock while it works. A worker that died leaves
+    the planes to this process."""
+    try:
+        return executor.map(
+            images.n4_plane, planes, cost=executor.Cost(cpu=ITK_THREADS), keep=N4_WORKERS
+        )
+    except BrokenProcessPool:
+        return images.n4_here(planes)
 
 
 @dataclass(frozen=True)

@@ -28,21 +28,22 @@ from langslice.engines._spomialign.settings import (
 from langslice.library.context import ToolContext
 from langslice.library.proposal import Proposal
 from langslice.library.section import FitFrame, Section
-from langslice.runtime import service
+from langslice.runtime import executor
 
 
 def _engine(options: Options, mode: str, matches: int, pairs: list[Pair]) -> engine.EngineRun:
     """Run the engine on every section's pair in the machine's engine service
-    (:mod:`langslice.runtime.service`), or in this process without one: one
+    (:func:`langslice.runtime.executor.run`), or in this process without one: one
     matcher, kept loaded between calls."""
     absent = matching.weights_missing()
     try:
-        return service.run(
+        return executor.run(
             engine.fit_pairs,
             [pair.engine_pair() for pair in pairs],
             mode=mode,
             top_k=matches,
             device_name=options.device,
+            cost=executor.Cost(cpu=0),
         )
     except ENGINE_FAILURES as error:
         missing = [name for name in matching.weights_missing() if name in absent]

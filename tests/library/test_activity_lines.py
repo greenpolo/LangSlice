@@ -6,10 +6,13 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from langslice import engines
 from tests.synthetic_job import POSITIONS, synthetic_job
 
 
+@pytest.mark.slow
 def test_an_engine_call_logs_its_start_each_section_and_its_end() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         sections = [job.section(name) for name in POSITIONS]

@@ -74,8 +74,8 @@ from langslice.core.space import (
     shown_transposed,
     slice_axis_index,
 )
-from langslice.runtime.gpu import gpu_turn
 from langslice.runtime.machine import memory_scaled
+from langslice.runtime.slots import gpu_turn
 
 if TYPE_CHECKING:
     from langslice.core.atlas.regions import RegionSet
@@ -900,7 +900,7 @@ class AtlasPlanes:
         *regions* is a :class:`~langslice.core.atlas.regions.RegionSet` or
         region names/ids resolved against this atlas. *device* defaults to
         ``cpu``; a torch device (such as ``cuda``) runs in memory-bounded
-        chunks under :func:`~langslice.runtime.gpu.gpu_turn`.
+        chunks under :func:`~langslice.runtime.slots.gpu_turn`.
         """
         resolved = self._resolve_regions(regions)
         if any(side not in (None, *HEMISPHERES) for side in resolved.sides):

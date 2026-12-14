@@ -30,8 +30,8 @@ from langslice.job.job import Job
 from langslice.job.settings.spec import JobSpec
 from langslice.providers.table import DEFAULT_REVIEW_MODEL
 from langslice.runtime.files import write_json_atomic
-from langslice.runtime.gpu import gpu_slots
 from langslice.runtime.machine import machine_words
+from langslice.runtime.slots import gpu_slots
 from langslice.toolbox.build import build_tools
 from langslice.toolbox.jobs import JobContext, close_job
 from langslice.toolbox.reference_card import write_card

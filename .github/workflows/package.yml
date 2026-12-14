@@ -1,7 +1,16 @@
 name: Package
 
 on:
+  schedule:
+    - cron: "0 9 * * *"
+  push:
+    branches: [main]
   pull_request:
+    paths:
+      - "pyproject.toml"
+      - "uv.lock"
+      - "packaging/**"
+      - "environment.yml"
   workflow_dispatch:
 
 permissions:
