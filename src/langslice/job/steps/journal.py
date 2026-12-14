@@ -57,6 +57,8 @@ class Journal:
     ) -> None:
         self.registered: list[tuple[int, str, int]] = []
         self._next: int | None = None
+        self._open = 0
+        self._held_step: int | None = None
         self._state = state
         self._histories = histories
         self._lock = lock
@@ -82,6 +84,18 @@ class Journal:
             self._next = max(seen, default=0) + 1
         return self._next
 
+    def open_write(self) -> None:
+        """Enter a block of writes that share one number (the job's
+        :meth:`~langslice.job.job.Job.writing`); blocks nest, and the outermost
+        one sets the number at its first line."""
+        self._open += 1
+
+    def close_write(self) -> None:
+        """Leave a block that :meth:`open_write` entered."""
+        self._open -= 1
+        if self._open == 0:
+            self._held_step = None
+
     def registered_since(self, mark: int) -> dict[str, int]:
         """The registration each section holds after this thread's writes
         since ``len(journal.registered)`` was *mark*, by section."""
@@ -97,9 +111,13 @@ class Journal:
         *step* joins the lines to that write (:meth:`amend`); None numbers a
         new one.
         """
+        if step is None and self._held_step is not None:
+            step = self._held_step
         if step is None:
             step = self._numbered()
             self._next = step + 1
+            if self._open:
+                self._held_step = step
         then_state = stack_from_json(before)
         changed: list[str] = []
         for section in self._state.slices:

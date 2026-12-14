@@ -473,11 +473,17 @@ class Job:
         are new objects after a reload: resolve them by id inside the block.
         A thread running the job's background work gives way to a lock holder
         that waits for that work (:mod:`langslice.job.background`:
-        ``LockYielded``).
+        ``LockYielded``). The writes inside one outermost block share one
+        write number in the section histories.
         """
         abort = self.background.gives_way if in_worker() else None
         with self.lock.held(abort):
-            yield self.sync()
+            synced = self.sync()
+            self.journal.open_write()
+            try:
+                yield synced
+            finally:
+                self.journal.close_write()
 
     @contextlib.contextmanager
     def reading(self) -> Iterator[None]:

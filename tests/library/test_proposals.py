@@ -110,7 +110,7 @@ def test_the_stacks_angles_are_written_for_every_section_or_not_at_all() -> None
             everywhere = [job.section(name).placed_at(mm + 0.01) for name, mm in POSITIONS.items()]
             assert job.write(everywhere, angles=(0.0, 0.0)).ok
             assert job.write([job.section(FIRST).transform_from(params=TURNED)]).ok
-        assert len(write_numbers(job)) == steps + 2
+        assert len(write_numbers(job)) == steps + 1
 
 
 @pytest.mark.slow
