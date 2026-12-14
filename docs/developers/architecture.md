@@ -70,7 +70,7 @@ LangSlice stores it, and how a field or a map becomes one, stays in
 `core/fits/`. The landmark pair (`set_landmarks`, `landmark_triangulation`) is the one
 engine with tools of the catalog; the others are calls a script makes and
 writes with `job.write` (see [the scripting library](library.md)). Code copied from other labs
-(STalign, emlddmm) is `src/langslice/_vendor/`, kept as published. A script's context
+(STalign, emlddmm) is `src/langslice/_vendor/`. A script's context
 (`library/context.py`) writes through the same operations the tools use.
 
 `state.json` is the checkpoint; every write appends a line to the history of

@@ -127,6 +127,15 @@ def test_folds_cost_nothing_for_a_smooth_map_and_most_where_it_folds() -> None:
     folded = start.clone()
     folded[0, :, 4:, 0] = 8.0 - folded[0, :, 4:, 0]
     assert float(stackfit.losses.folds(folded, start)[0]) > 0.1
+    mirrored = start * torch.tensor([-1.0, 1.0])
+    assert float(stackfit.losses.folds(mirrored * 1.2, mirrored)[0]) == 0.0
+    assert float(stackfit.losses.folds(folded * torch.tensor([-1.0, 1.0]), mirrored)[0]) > 0.1
+    padded = start.clone()
+    padded[0, 6:] = 0.0
+    padded[0, :, 6:] = 0.0
+    held = torch.zeros(1, 1, 8, 8)
+    held[..., :6, :6] = 1.0
+    assert float(stackfit.losses.folds(padded, padded, weight=held)[0]) == 0.0
 
 
 @pytest.mark.slow
