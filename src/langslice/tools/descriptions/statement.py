@@ -214,10 +214,20 @@ PLANE_FIRST = (
     "transform fitted to the old plane."
 )
 DAMAGE = (
-    "- Some fitting methods cannot handle missing or damaged tissue: mark the "
-    "atlas regions a section has lost with `mark_damage`, and every fit leaves "
-    "them out. A large loss left unmarked pulls an affine fit, which shrinks "
-    "the atlas onto what is left; a piece that moved or a tear is not a loss."
+    "- A section that lost tissue (a hemisphere gone, cortex torn away, the "
+    "olfactory bulbs cut off) still has the whole atlas drawn on it, and "
+    "every fit compares the two: the missing part pulls an affine to shrink "
+    "the atlas onto what is left, and pulls the surviving tissue into the "
+    "gap. Marking the lost regions with `mark_damage` takes them out of every "
+    "fit of that section, so the tissue that survives drives it. In past "
+    "tests a large loss marked before the first fit kept the affine honest, "
+    "while marking it afterwards did not undo an affine already pulled; a "
+    "coarse mark (a whole region on one side) did as well as the lost "
+    "subregions; small losses (a frayed edge, a nick) moved no fit; and "
+    "marking a region that is mostly there made the fit worse, since its "
+    "tissue left the comparison. A piece that moved but is intact, a tear or "
+    "a hole is not a loss: marking it throws away tissue that can still be "
+    "placed."
 )
 LANDMARKS = (
     "- A whole-section fit can leave a local error: one structure beside its "

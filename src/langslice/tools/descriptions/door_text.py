@@ -158,12 +158,17 @@ SCRIPT_PIECES = (
     "`{folder}/LIBRARY.md` ends with these steps written out."
 )
 SCRIPT_LEAVE_OUT = (
-    "- A stack search compares the atlas's whole outline with each section, "
-    "so an atlas structure the sections lack (a lost part, one beyond the "
-    "cut) pulls its depths and angles toward planes without it. One run left "
-    "a missing structure out with a loss of its own on an atlas image from "
-    "`job.atlas.add_image`, and placed its sections most accurately of any "
-    "run."
+    "- Missing tissue pulls searches as it pulls fits: a stack search "
+    "compares the atlas's whole outline with each section, so an atlas "
+    "structure the sections lack (a lost part, one beyond the cut) draws "
+    "their depths and angles toward planes without it. The PV rat 25205 run "
+    "left its missing olfactory bulb out of its depth search, with a loss of "
+    "its own on an atlas image from `job.atlas.add_image`, and placed its "
+    "sections to 32 um, the most accurate of any run. What to leave out is "
+    "yours to choose and to check by the overlays: a mask (`mask=`, "
+    "`atlas_mask=`, `AtlasMask.from_regions`) leaves it out of one call, "
+    "`mark_damage` out of every fit of that section, and nothing is left out "
+    "on its own."
 )
 SCRIPT_MACHINE = (
     "- This computer has {machine}. LangSlice's engines run in one service "
