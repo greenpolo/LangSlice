@@ -19,17 +19,20 @@ native grid is the atlas's own (:class:`~langslice.core.atlas.planes.AtlasPlanes
 from __future__ import annotations
 
 import copy
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from PIL import Image
+import PIL.Image
 
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.geometry.frames import ATLAS_FRAMES, Frame
+from langslice.core.geometry.image import Image, homogeneous
+from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
+from langslice.core.maps.section_maps import section_grid
 from langslice.core.pictures.sizes import PICTURE_EDGES
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
@@ -39,6 +42,7 @@ from langslice.tools.refusal import unknown_sections
 from langslice.tools.stale import section_inputs
 
 if TYPE_CHECKING:
+    from langslice.core.maps.section_maps import SectionFrame
     from langslice.core.stack.affine import StoredAffine
     from langslice.library.context import ToolContext
     from langslice.library.history import Registration
@@ -122,58 +126,42 @@ class SectionRaster:
             return None
         return self.pixel_size_um * max(self.file_size) / max(self.array.shape[:2])
 
-    def _matrix(self) -> np.ndarray:
-        """3x3: oriented edge fractions to file edge fractions."""
-        from langslice.core.fits.landmarks import affine_from_points
-        from langslice.core.sections.native import unoriented_fractions
-
-        corners = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
-        x, y = unoriented_fractions(corners[:, 0], corners[:, 1], self.rotation_deg, self.flip)
-        return affine_from_points(np.stack([x, y], axis=1))
-
     @property
-    def to_file(self) -> np.ndarray:
-        """3x3 ``float64`` map from ``array`` pixel centres ``[x, y, 1]`` to
-        unoriented image-file pixel centres (``section_px``)."""
-        from langslice.core.geometry.affine import pixel_center_map, pixel_fraction_map
-
+    def grid(self) -> Image:
+        """``array`` as an image on the section's fit grid: its affine takes
+        ``array``'s pixel centres ``[x, y]`` to fit-grid pixel centres."""
         height, width = int(self.array.shape[0]), int(self.array.shape[1])
-        if not self.oriented:
-            return pixel_center_map((width, height), self.file_size)
-        return np.asarray(
-            np.linalg.inv(pixel_fraction_map(self.file_size))
-            @ self._matrix()
-            @ pixel_fraction_map((width, height)),
-            dtype=np.float64,
+        placed = section_grid(
+            (width, height), self.fit_size, self.rotation_deg, self.flip, oriented=self.oriented
         )
-
-    @property
-    def from_file(self) -> np.ndarray:
-        """3x3 ``float64`` map from unoriented image-file pixel centres
-        (``section_px``) to ``array`` pixel centres (inverse of :attr:`to_file`)."""
-        return np.asarray(np.linalg.inv(self.to_file), dtype=np.float64)
+        return placed.with_array(self.array)
 
     @property
     def to_fit(self) -> np.ndarray:
         """3x3 ``float64`` map from ``array`` pixel centres ``[x, y, 1]`` to
         oriented fit-grid pixel centres (:attr:`FitFrame.image`)."""
-        from langslice.core.geometry.affine import pixel_center_map, pixel_fraction_map
-
-        height, width = int(self.array.shape[0]), int(self.array.shape[1])
-        if self.oriented:
-            return pixel_center_map((width, height), self.fit_size)
-        return np.asarray(
-            np.linalg.inv(pixel_fraction_map(self.fit_size))
-            @ np.linalg.inv(self._matrix())
-            @ pixel_fraction_map((width, height)),
-            dtype=np.float64,
-        )
+        return self.grid.affine.copy()
 
     @property
     def from_fit(self) -> np.ndarray:
         """3x3 ``float64`` map from oriented fit-grid pixel centres to
         ``array`` pixel centres (inverse of :attr:`to_fit`)."""
-        return np.asarray(np.linalg.inv(self.to_fit), dtype=np.float64)
+        return np.linalg.inv(self.grid.affine)
+
+    @property
+    def to_file(self) -> np.ndarray:
+        """3x3 ``float64`` map from ``array`` pixel centres ``[x, y, 1]`` to
+        unoriented image-file pixel centres (``section_px``)."""
+        on_file = section_grid(
+            self.file_size, self.fit_size, self.rotation_deg, self.flip, oriented=False
+        )
+        return np.linalg.inv(on_file.affine) @ self.grid.affine
+
+    @property
+    def from_file(self) -> np.ndarray:
+        """3x3 ``float64`` map from unoriented image-file pixel centres
+        (``section_px``) to ``array`` pixel centres (inverse of :attr:`to_file`)."""
+        return np.linalg.inv(self.to_file)
 
     def mask_to_section_px(self, raster: Any) -> np.ndarray:
         """A raster in ``array``'s orientation as one in the file's."""
@@ -188,7 +176,7 @@ def unorient_raster(raster: np.ndarray, rotation_deg: int, flip: bool) -> np.nda
     from langslice.core.sections.native import unorient
 
     kind = "F" if np.issubdtype(raster.dtype, np.floating) else "I"
-    image = Image.fromarray(raster.astype(np.float32 if kind == "F" else np.int32), mode=kind)
+    image = PIL.Image.fromarray(raster.astype(np.float32 if kind == "F" else np.int32), mode=kind)
     return np.asarray(unorient(image, rotation_deg, flip)).astype(raster.dtype)
 
 
@@ -766,14 +754,14 @@ class Section:
             if grid == "fit":
                 pil_image = render_slice(workspace, record, long_edge=FIT_LONG_EDGE, look=look)
             elif grid == "working" and images is None:
-                pil_image = Image.fromarray(image_plane(workspace, record, names[0]))
+                pil_image = PIL.Image.fromarray(image_plane(workspace, record, names[0]))
             else:
                 oriented = isinstance(grid, SectionRaster) and grid.oriented
                 pil_image = render_slice(workspace, record, long_edge=max(size), look=look)
                 if not oriented:
                     pil_image = unorient(pil_image, int(record.rotation_deg), bool(record.flip))
             if pil_image.size != size:
-                pil_image = pil_image.resize(size, Image.Resampling.BILINEAR)
+                pil_image = pil_image.resize(size, PIL.Image.Resampling.BILINEAR)
             alpha = tissue_alpha(pil_image, rules)
         if soft:
             return np.asarray(alpha, dtype=np.float32)
@@ -1077,7 +1065,8 @@ class Section:
         the atlas back to the section a proposal that holds a deformation is
         refused (``PRECONDITION``): its inverse is not worked out; the
         section's own registration is inverted, deformation and all. Points
-        off the atlas volume come back NaN in ``atlas_um``."""
+        off the atlas volume come back NaN in ``atlas_um``; atlas points are
+        projected onto the plane."""
         source, target = _frame_ref(src), _frame_ref(dst)
         points = np.asarray(xy, dtype=np.float64)
         width = 3 if source == Frame.ATLAS_UM else 2
@@ -1086,58 +1075,117 @@ class Section:
                 RefusalCode.BAD_ARGUMENT,
                 f"xy in {_frame_name(source)} is (..., {width}); got shape {points.shape}",
             )
-        shape = points.shape[:-1]
-        flat = points.reshape(-1, width)
         if source == target and not isinstance(source, SectionRaster):
-            return flat.reshape(*shape, width).copy()
-        if not _is_atlas(source):
-            fit = _apply(self._to_fit(source), flat)
-            if not _is_atlas(target):
-                out = _apply(np.linalg.inv(self._to_fit(target)), fit)
-                return out.reshape(*shape, 2)
-            native = self._fit_to_native(fit, proposal)
-            if target == Frame.NATIVE:
-                return native.reshape(*shape, 2)
-            return self._native_to_um(native, proposal).reshape(*shape, 3)
-        native = flat if source == Frame.NATIVE else self._um_to_native(flat, proposal)
+            return points.copy()
+        if not _is_atlas(source) and not _is_atlas(target):
+            route = AffineTransform(self._grid(target).affine).inverse() @ AffineTransform(
+                self._grid(source).affine
+            )
+            return route.transform_points(points)
+        to_native, plane, volume = self._to_atlas(proposal)
+        if _is_atlas(source):
+            native = points if source == Frame.NATIVE else plane.physical_to_index(points)
+        else:
+            native = (to_native @ AffineTransform(self._grid(source).affine)).transform_points(
+                points
+            )
         if target == Frame.NATIVE:
-            return native.reshape(*shape, 2)
+            return native
         if target == Frame.ATLAS_UM:
-            return self._native_to_um(native, proposal).reshape(*shape, 3)
-        fit = self._native_to_fit(native, proposal)
-        return _apply(np.linalg.inv(self._to_fit(target)), fit).reshape(*shape, 2)
-
-    def _grid_size(self, frame: Frame) -> tuple[int, int]:
-        from langslice.core.maps.section_maps import render_sizes
-
-        record = self._record()
-        workspace = self._at.run.workspace
-        if frame == Frame.FILE:
-            return render_sizes(workspace, record.id).file_size
-        width, height = workspace.working_source(record.id)[0].size
-        if frame == Frame.ORIENTED and int(record.rotation_deg) % 180:
-            return int(height), int(width)
-        return int(width), int(height)
-
-    def _to_fit(self, frame: Frame | SectionRaster) -> np.ndarray:
-        """3x3 from *frame*'s pixel centres to the fit grid's."""
-        if isinstance(frame, SectionRaster):
-            return frame.to_fit
-        record = self._record()
-        fit_size = self._at.grids.of(record).image.size
-        if frame == Frame.FIT:
-            return np.eye(3)
-        width, height = self._grid_size(frame)
-        held = SectionRaster(
-            id=record.id,
-            array=np.empty((height, width), dtype=np.uint8),
-            file_size=self._grid_size(Frame.FILE),
-            fit_size=(int(fit_size[0]), int(fit_size[1])),
-            rotation_deg=int(record.rotation_deg),
-            flip=bool(record.flip),
-            oriented=frame == Frame.ORIENTED,
+            um = plane.index_to_physical(native)
+            um[~volume.contains(um)] = np.nan
+            return um
+        back = self._inverse(to_native, proposal)
+        return (AffineTransform(self._grid(target).affine).inverse() @ back).transform_points(
+            native
         )
-        return held.to_fit
+
+    def _grid(self, frame: Frame | SectionRaster) -> Image:
+        """The grid of a section frame or a raster on the fit grid."""
+        from langslice.core.maps.section_maps import render_sizes, turned
+
+        if isinstance(frame, SectionRaster):
+            return frame.grid
+        record = self._record()
+        fit_size = self.fit_size
+        if frame == Frame.FIT:
+            return Image.grid((fit_size[1], fit_size[0]), np.eye(3))
+        sizes = render_sizes(self._at.run.workspace, record.id)
+        rotation = int(record.rotation_deg)
+        if frame == Frame.FILE:
+            size = sizes.file_size
+        elif frame == Frame.WORKING:
+            size = sizes.working_size
+        else:
+            size = turned(sizes.working_size, rotation)
+        return section_grid(
+            size, fit_size, rotation, bool(record.flip), oriented=frame == Frame.ORIENTED
+        )
+
+    def _frame(self) -> SectionFrame:
+        """The section's linear frame; ``PRECONDITION`` while it has none."""
+        from langslice.core.maps.section_maps import placement_problem, section_frame
+
+        self._at.records.fresh()
+        record = self._record()
+        state = self._at.run.state
+        problem = placement_problem(state, record)
+        if problem is not None:
+            raise RefusedError(RefusalCode.PRECONDITION, f"{record.id}: {problem}")
+        return section_frame(state, self._at.run.workspace, record)
+
+    def _placed(self) -> tuple[SectionFrame, Transform]:
+        """The section's frame and its transform from the fit grid to the
+        native plane, its applied deformation included; ``IO_ERROR`` when
+        that deformation cannot be read."""
+        from langslice.tools.bookkeeping.applied import applied_record
+        from langslice.tools.refusal import PUT_BACK
+
+        frame = self._frame()
+        run = self._at.run
+        try:
+            warp = applied_record(run.job, run.state, self._record())
+        except ValueError as exc:
+            raise RefusedError(RefusalCode.IO_ERROR, f"{self.id}: {exc} {PUT_BACK}") from exc
+        return frame, frame.to_native(warp)
+
+    def _to_atlas(self, proposal: Proposal | None) -> tuple[Transform, Image, Image]:
+        """The transform from the fit grid to the native plane, the plane in
+        atlas micrometres and the volume's grid: the section's own, or
+        *proposal*'s at its plane."""
+        from langslice.core.maps.section_maps import volume_grid
+        from langslice.core.space import atlas_space_context
+
+        if proposal is None:
+            frame, to_native = self._placed()
+            return to_native, frame.plane, frame.volume
+        if proposal.stored.warp is None:
+            to_native: Transform = AffineTransform(np.vstack([proposal.matrix, [0.0, 0.0, 1.0]]))
+        else:
+            native = np.asarray(proposal.map, dtype=np.float64)
+            grid = Image.grid(native.shape[:2], np.eye(3))
+            to_native = DisplacementField(grid.with_array(native - grid.index_grid()))
+        planes = self.plane_of(proposal)
+        to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)
+        plane = Image.grid(planes.grid_shape, homogeneous(to_um[:, :2], to_um[:, 2]))
+        context = atlas_space_context(self._at.run.workspace.atlas)
+        return to_native, plane, volume_grid(context.shape, context.resolution_um)
+
+    def _inverse(self, to_native: Transform, proposal: Proposal | None) -> Transform:
+        """*to_native*'s inverse: ``PRECONDITION`` for a proposal's
+        deformation, ``IO_ERROR`` for a section's deformation without one."""
+        from langslice.tools.refusal import PUT_BACK
+
+        try:
+            return to_native.inverse()
+        except ValueError as exc:
+            if proposal is not None:
+                raise RefusedError(
+                    RefusalCode.PRECONDITION,
+                    "a proposal's deformation is not inverted: carry the points from the "
+                    "section to the atlas, or write the proposal and map with the section's own",
+                ) from exc
+            raise RefusedError(RefusalCode.IO_ERROR, f"{self.id}: {exc} {PUT_BACK}") from exc
 
     @property
     def reach(self) -> Reach:
@@ -1166,65 +1214,12 @@ class Section:
             self._at.run.workspace.atlas, self._at.run.state.plane, position, pitch, yaw
         )
 
-    def _fit_to_native(self, fit: np.ndarray, proposal: Proposal | None) -> np.ndarray:
-        if proposal is not None:
-            if proposal.stored.warp is None:
-                return _apply(np.vstack([proposal.matrix, [0.0, 0.0, 1.0]]), fit)
-            return _bilinear_extended(proposal.map, fit[:, 0], fit[:, 1])
-        if self._record().deformation is None:
-            return _apply(self._linear_to_native(), fit)
-        return _bilinear_extended(self.frame().native_xy(), fit[:, 0], fit[:, 1])
-
     @property
     def fit_to_native(self) -> np.ndarray:
         """2x3: fit-grid pixels ``[x, y, 1]`` to native atlas pixels under the
         section's written transform at its plane (the identity placement
         when it has none); its deformation is not in it."""
-        return self._linear_to_native()[:2]
-
-    def _linear_to_native(self) -> np.ndarray:
-        """3x3 fit-grid pixels to native atlas pixels under the section's
-        written transform (the identity placement when it has none)."""
-        from langslice.core.geometry.affine import IDENTITY_PARAMS
-        from langslice.library.proposal import placement_matrix
-
-        record = self._record()
-        held = record.transform
-        params = list(IDENTITY_PARAMS) if held is None else [float(v) for v in held.params]
-        return np.vstack([placement_matrix(self._at, record, params), [0.0, 0.0, 1.0]])
-
-    def _native_to_fit(self, native: np.ndarray, proposal: Proposal | None) -> np.ndarray:
-        if proposal is not None:
-            if proposal.stored.warp is not None:
-                raise RefusedError(
-                    RefusalCode.PRECONDITION,
-                    "a proposal's deformation is not inverted: carry the points from the "
-                    "section to the atlas, or write the proposal and map with the section's own",
-                )
-            return _apply(np.linalg.inv(np.vstack([proposal.matrix, [0.0, 0.0, 1.0]])), native)
-        if self._record().deformation is None:
-            return _apply(np.linalg.inv(self._linear_to_native()), native)
-        return np.asarray(
-            self.from_atlas_um(self._native_to_um(native, None), grid="fit"), dtype=np.float64
-        )
-
-    def _native_to_um(self, native: np.ndarray, proposal: Proposal | None) -> np.ndarray:
-        planes = self.plane_of(proposal)
-        to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)
-        to_index = np.asarray(planes.pixel_to_index(), dtype=np.float64).reshape(3, 3)
-        um = native[:, :1] * to_um[:, 0] + native[:, 1:2] * to_um[:, 1] + to_um[:, 2]
-        index = native[:, :1] * to_index[:, 0] + native[:, 1:2] * to_index[:, 1] + to_index[:, 2]
-        shape = np.asarray(self._at.run.workspace.atlas.annotation.shape, dtype=np.float64)
-        outside = ((index < -0.5) | (index > shape - 0.5)).any(axis=1)
-        um[outside] = np.nan
-        return um
-
-    def _um_to_native(self, um: np.ndarray, proposal: Proposal | None) -> np.ndarray:
-        """Atlas micrometres projected onto the plane, as native pixels."""
-        planes = self.plane_of(proposal)
-        to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)
-        solved = np.linalg.lstsq(to_um[:, :2], (um - to_um[:, 2]).T, rcond=None)[0]
-        return np.asarray(solved.T, dtype=np.float64)
+        return np.linalg.inv(self._frame().atlas_to_fit)[:2]
 
     def to_atlas_um(self, xy: Any, *, grid: str = "file") -> np.ndarray:
         """Section points *xy* (``(N, 2)`` ``[x, y]`` pixels: of the image file
@@ -1232,9 +1227,7 @@ class Section:
         fit grid, :attr:`FitFrame.image`, with ``fit``) in atlas micrometres,
         ``(N, 3)`` in the atlas's axis order, through the section's current
         registration, its deformation included; NaN outside the atlas volume."""
-        from langslice.tools.looking.points import atlas_points
-
-        return self._points(atlas_points, xy, grid).um
+        return self._atlas_points(xy, grid)[0]
 
     def from_atlas_um(
         self,
@@ -1248,16 +1241,30 @@ class Section:
         and carried back through its current registration, its deformation's
         inverse included. :meth:`plane_distance_um` says how far off the
         plane each point lies."""
-        from langslice.tools.looking.points import section_points
-
-        return self._points(section_points, xyz_um, grid).xy
+        on = _grid_name(grid)
+        points = _point_rows(xyz_um, 3, "xyz_um")
+        frame, to_native = self._placed()
+        native = frame.plane.physical_to_index(points)
+        back = AffineTransform(self._grid(on).affine).inverse() @ self._inverse(to_native, None)
+        return back.transform_points(native)
 
     def plane_distance_um(self, xyz_um: Any) -> np.ndarray:
         """How far each atlas point *xyz_um* lies off the section's atlas
         plane, in micrometres, ``(N,)``."""
-        from langslice.tools.looking.points import section_points
+        points = _point_rows(xyz_um, 3, "xyz_um")
+        plane = self._frame().plane
+        return np.linalg.norm(
+            plane.index_to_physical(plane.physical_to_index(points)) - points, axis=-1
+        )
 
-        return self._points(section_points, xyz_um, "file").off_plane_um
+    def _atlas_points(self, xy: Any, grid: str) -> tuple[np.ndarray, np.ndarray]:
+        """Section points *xy* on *grid* as atlas micrometres and atlas ids
+        (:meth:`~langslice.core.maps.section_maps.SectionFrame.place`)."""
+        on = _grid_name(grid)
+        points = _point_rows(xy, 2, "xy")
+        frame, to_native = self._placed()
+        native = (to_native @ AffineTransform(self._grid(on).affine)).transform_points(points)
+        return frame.place(native)
 
     def coverage(
         self,
@@ -1302,12 +1309,10 @@ class Section:
         """The atlas region under each section point *xy* (*grid* as
         :meth:`to_atlas_um`) through the section's current registration:
         ``{"id", "acronym", "name"}`` per point, None outside the atlas."""
-        from langslice.tools.looking.points import atlas_points
-
-        found = self._points(atlas_points, xy, grid)
+        ids = self._atlas_points(xy, grid)[1]
         structures = self._at.run.workspace.atlas.structures
         out: list[dict[str, Any] | None] = []
-        for value in found.ids.tolist():
+        for value in ids.tolist():
             if not value:
                 out.append(None)
                 continue
@@ -1371,7 +1376,7 @@ class Section:
             look={"image": "preprocessed"},
         )
         if picture.size != self.fit_size:
-            picture = picture.resize(self.fit_size, Image.Resampling.BILINEAR)
+            picture = picture.resize(self.fit_size, PIL.Image.Resampling.BILINEAR)
         return np.asarray(picture)
 
     @plain_numbers
@@ -1834,14 +1839,6 @@ class Section:
             picture, regions=regions, depth=look.get("depth"), borders=regions is not None
         )
 
-    def _points(self, function: Callable[..., Any], values: Any, grid: str) -> Any:
-        if grid not in GRIDS:
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT, f"grid is one of {list(GRIDS)}; got {grid!r}"
-            )
-        self._at.records.fresh()
-        return function(self._at.run.job, self._at.run.workspace, self.id, values, frame=grid)
-
 
 def section_of(reach: Reach, record: SectionRecord) -> Section:
     """*record* as the :class:`Section` a caller gets: its facts as they stand."""
@@ -1892,6 +1889,24 @@ def _bilinear_extended(values: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.n
     return top * (1 - ty) + bottom * ty
 
 
+def _grid_name(grid: object) -> Frame:
+    """*grid*, ``file`` or ``fit``, as its frame; ``BAD_ARGUMENT`` otherwise."""
+    if grid not in GRIDS:
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, f"grid is one of {list(GRIDS)}; got {grid!r}")
+    return Frame(str(grid))
+
+
+def _point_rows(value: Any, width: int, name: str) -> np.ndarray:
+    """*value* as ``(N, width)`` finite points (one point may be 1-D);
+    ``BAD_ARGUMENT`` otherwise."""
+    array = np.asarray(value, dtype=np.float64)
+    if array.ndim == 1:
+        array = array[None, :]
+    if array.ndim != 2 or array.shape[1] != width or not np.isfinite(array).all():
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, f"{name} is N x {width} finite numbers.")
+    return array
+
+
 def _frame_ref(value: object) -> Frame | SectionRaster:
     """*value* as a frame, or the raster it names; ``BAD_ARGUMENT`` otherwise."""
     if isinstance(value, SectionRaster):
@@ -1911,9 +1926,3 @@ def _frame_name(frame: Frame | SectionRaster) -> str:
 
 def _is_atlas(frame: Frame | SectionRaster) -> bool:
     return not isinstance(frame, SectionRaster) and frame in ATLAS_FRAMES
-
-
-def _apply(matrix: np.ndarray, xy: np.ndarray) -> np.ndarray:
-    """``(N, 2)`` points through a 3x3 map of ``[x, y, 1]``."""
-    held = np.asarray(matrix, dtype=np.float64)
-    return xy @ held[:2, :2].T + held[:2, 2]

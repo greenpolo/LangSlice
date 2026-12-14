@@ -12,7 +12,7 @@ section's file pixel to ABBA's centred world millimetres after the affine
 step (the section side of a pair), and ``native_to_world`` takes a native
 atlas-plane pixel to the same millimetres. The atlas point the deformation
 gives a file pixel ``f`` is ``n_w(f)``
-(:func:`langslice.core.maps.section_maps.native_points`: the record's field
+(:meth:`langslice.core.maps.section_maps.SectionFrame.to_native`: the record's field
 on its fit grid, the working-grid resize and the orientation handled there).
 The warp step moves ``file_to_world(f)`` to ``native_to_world(n_w(f))``. Its
 landmark pairs are returned as ``source`` = the point before (the section
@@ -64,12 +64,8 @@ from typing import TYPE_CHECKING, cast
 import numpy as np
 from numpy.typing import NDArray
 
-from langslice.core.fits.deformable.geometry import sample_native
-from langslice.core.maps.section_maps import (
-    file_to_fit,
-    native_points,
-    point_rows,
-)
+from langslice.core.geometry.affine import pixel_center_map
+from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.maps.tps_landmarks import (
     Accuracy,
     BoolArray,
@@ -163,14 +159,8 @@ class _WorldMap:
         return before, _apply(self.native_to_world, native)
 
     def warped_native(self, points_px: FloatArray) -> FloatArray:
-        count = len(points_px)
-        nx, ny = native_points(
-            self.frame,
-            self.record,
-            point_rows(points_px[:, 0]),
-            point_rows(points_px[:, 1]),
-        )
-        return np.column_stack((nx.ravel()[:count], ny.ravel()[:count]))
+        to_native = self.frame.to_native(self.record) @ AffineTransform(self.frame.grid().affine)
+        return to_native.transform_points(points_px)
 
     def stretch(self, points_px: FloatArray) -> FloatArray:
         """Differentiate the deformation's target by its source.
@@ -197,7 +187,8 @@ class _WorldMap:
         """
         footprint = np.asarray(self.record.footprint, dtype=bool)
         fit_size = (footprint.shape[1], footprint.shape[0])
-        on_fit = _apply(file_to_fit(self.frame, fit_size), points_px)
+        to_footprint = pixel_center_map(self.frame.fit_size, fit_size) @ self.frame.grid().affine
+        on_fit = _apply(to_footprint, points_px)
         pixel = np.rint(on_fit).astype(np.int64)
         column, row = pixel[:, 0], pixel[:, 1]
         inside = cast(
@@ -209,10 +200,7 @@ class _WorldMap:
         on_footprint[inside] = footprint[row[inside], column[inside]]
 
         native = self.warped_native(points_px)
-        labels = cast(
-            "NDArray[np.uint32]",
-            sample_native(self.frame.annotation, native[None]),
-        )
+        labels = cast("NDArray[np.uint32]", self.frame.plane.values(native, order=0, fill=0))
         in_brain = cast("BoolArray", labels.reshape(-1) != 0)
         return on_footprint | in_brain
 

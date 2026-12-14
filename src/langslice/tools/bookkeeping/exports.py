@@ -255,7 +255,7 @@ def placed_cells(
     registration, each marked when a fit of that registration read the channel's image
     (:func:`langslice.core.sections.cells.fitting_channels`); and each channel whose file
     could not be read, with why."""
-    from langslice.core.maps.section_maps import atlas_points
+    from langslice.core.geometry.transforms import AffineTransform
     from langslice.core.sections.cells import (
         fitting_channels,
         section_cells,
@@ -276,7 +276,8 @@ def placed_cells(
             continue
         if cells is None:
             continue
-        um, regions = atlas_points(frame, warp, cells.xy_px[:, 0], cells.xy_px[:, 1])
+        to_native = frame.to_native(warp) @ AffineTransform(frame.grid().affine)
+        um, regions = frame.place(to_native.transform_points(cells.xy_px[:, :2]))
         out.append(PlacedCells(cells, um, regions, fitted_on=channel.name in fitted))
     return out, unread
 
