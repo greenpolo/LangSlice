@@ -240,6 +240,7 @@ def prepare_fit(
             atlas_to_working,
             grid.size,
             excluded_native,
+            normalized=channel.normalize,
         )
         if offset is not None:
             channel_moving = remap(channel_moving, offset)
@@ -248,7 +249,10 @@ def prepare_fit(
                 section_image=channel.section_image,
                 atlas_image=channel.atlas_image,
                 fixed=np.ascontiguousarray(
-                    _normalize_stain(grid.to_working(_gray(image)), footprint), dtype=np.float32
+                    _normalize_stain(grid.to_working(_gray(image)), footprint)
+                    if channel.normalize
+                    else grid.to_working(_gray(image)) / 255.0,
+                    dtype=np.float32,
                 ),
                 moving=np.ascontiguousarray(channel_moving, dtype=np.float32),
                 weight=float(channel.weight),
@@ -313,16 +317,20 @@ def placed_atlas_image(
     atlas_to_working: np.ndarray,
     working_size: tuple[int, int],
     excluded: np.ndarray | None,
+    *,
+    normalized: bool = True,
 ) -> np.ndarray:
     """The moving image on the working grid, excluded regions blanked first.
 
     *plane* is the placed atlas plane (``Placement.on(atlas)``), *labels* its
     annotation on the native grid; *excluded* is the native-plane mask of
     excluded pixels (a one-sided exclusion covers one half of its region), or
-    None.
+    None. *normalized* stretches the image's range in the kept brain to 0 to
+    1; without it the image keeps its own values.
     """
     keep = ~excluded if excluded is not None else np.ones(labels.shape, bool)
-    native = plane.sample(kind)
-    native = normalize_intensity(native, (labels > 0) & keep)
+    native = np.asarray(plane.sample(kind), dtype=np.float32)
+    if normalized:
+        native = normalize_intensity(native, (labels > 0) & keep)
     native = np.where(keep, native, 0.0).astype(np.float32)
     return warp_affine(native, atlas_to_working, working_size)

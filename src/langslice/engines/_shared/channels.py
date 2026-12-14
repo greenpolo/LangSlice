@@ -3,11 +3,15 @@
 ``elastix_warp`` and ``custom``.
 
 A channel pairs one of the section's images (a raw channel, ``preprocessed``
-or one a script made with ``job.add_image``) with one of the atlas's (its own
-or one added with ``job.atlas.add_image``); both are prepared on the fit's
+or one a script made with ``c.writes.add_image``) with one of the atlas's (its
+own or one added with ``job.atlas.add_image``); both are placed on the fit's
 grid as its first pair is, with its masks, and the engine adds a loss term
 for the pair, weighted *weight* and compared by *metric* (None: the fit's
-own).
+own). With *normalize* (the default) each image is stretched as the first
+pair's are (the section's 1st to 99th percentile in the footprint, the atlas
+image's range in the brain, to 0 to 1); without it each keeps its own values
+(the section image's 0 to 255 read as 0 to 1, the atlas image as painted), as
+a mask or a painted map needs.
 """
 
 from __future__ import annotations
@@ -32,7 +36,8 @@ if TYPE_CHECKING:
 METRICS = ("mutual_information", "local_correlation", "mean_squares")
 FORM = (
     "channels is a list of (section_image, atlas_image) or (section_image, atlas_image, "
-    "weight) pairs, or dicts with section_image, atlas_image and optional weight and metric"
+    "weight) pairs, or dicts with section_image, atlas_image and optional weight, metric and "
+    "normalize"
 )
 
 
@@ -44,6 +49,7 @@ class Channel:
     atlas_image: str
     weight: float = 1.0
     metric: str | None = None
+    normalize: bool = True
 
     def payload(self) -> dict[str, Any]:
         return {
@@ -51,6 +57,7 @@ class Channel:
             "atlas_image": self.atlas_image,
             "weight": self.weight,
             "metric": self.metric,
+            "normalize": self.normalize,
         }
 
 
@@ -58,7 +65,7 @@ def _one(given: Any) -> Channel:
     if isinstance(given, Channel):
         held = given
     elif isinstance(given, Mapping):
-        unknown = set(given) - {"section_image", "atlas_image", "weight", "metric"}
+        unknown = set(given) - {"section_image", "atlas_image", "weight", "metric", "normalize"}
         if unknown or "section_image" not in given or "atlas_image" not in given:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, f"{FORM}; got {dict(given)!r}")
         held = Channel(
@@ -66,6 +73,7 @@ def _one(given: Any) -> Channel:
             str(given["atlas_image"]),
             float(given.get("weight", 1.0)),
             None if given.get("metric") is None else str(given["metric"]),
+            bool(given.get("normalize", True)),
         )
     elif isinstance(given, Sequence) and not isinstance(given, str) and len(given) in (2, 3):
         held = Channel(str(given[0]), str(given[1]), float(given[2]) if len(given) == 3 else 1.0)
@@ -109,7 +117,9 @@ def checked(
             resolve_image(workspace.atlas, channel.atlas_image)
         except ValueError as exc:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
-        held.append(Channel(name, channel.atlas_image, channel.weight, channel.metric))
+        held.append(
+            Channel(name, channel.atlas_image, channel.weight, channel.metric, channel.normalize)
+        )
     return tuple(held)
 
 

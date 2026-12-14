@@ -29,6 +29,9 @@ def test_a_channel_is_a_pair_a_triple_a_dict_or_a_channel() -> None:
         Channel("a", "b", 0.5, "mean_squares"),
         Channel("c", "d"),
     )
+    assert channels_of([{**given, "normalize": False}]) == (
+        Channel("a", "b", 0.5, "mean_squares", normalize=False),
+    )
 
 
 @pytest.mark.parametrize(
@@ -86,6 +89,20 @@ def test_a_solver_sees_each_channel_prepared_as_the_first_pair_and_an_unknown_im
             [job.section(name) for name in POSITIONS], still, detail="coarse", at_once=3
         )
         assert len(together) == 3 and not together.failed, together.failed
+        rows, cols = np.asarray(section.raster(raw=True, oriented=False).array).shape[:2]
+        half = np.zeros((rows, cols), np.float32)
+        half[:, : cols // 2] = 1.0
+        job.context.writes.add_image(SECTION, "half", half)
+        job.atlas.add_image("painted", regions={"root": 0.5})
+        own = {"section_image": "half", "atlas_image": "painted", "normalize": False}
+        seen.clear()
+        engines.custom(section, still, detail="coarse", channels=[own, {**own, "normalize": True}])
+        kept, stretched = seen[0].channels
+        brain = seen[0].moving_mask
+        assert set(np.unique(np.round(kept.fixed, 3))) <= {0.0, 1.0}
+        assert np.median(kept.moving[brain]) == pytest.approx(0.5, abs=0.01)
+        assert kept.moving.max() <= 0.51
+        assert stretched.moving[brain].max() > 0.9
         unknown = engines.custom(section, still, detail="coarse", channels=[("nope", "nissl")])
         assert not unknown and len(unknown.failed) == 1
         assert unknown.failed[0].refusal.code == RefusalCode.NOT_FOUND
@@ -111,7 +128,13 @@ def test_elastix_and_fireants_fit_a_channel_where_the_first_pair_is_flat() -> No
         assert deformation is not None
         step = deformation["steps"][0]["settings"]
         assert step["channels"] == [
-            {"section_image": "preprocessed", "atlas_image": "nissl", "weight": 1.0, "metric": None}
+            {
+                "section_image": "preprocessed",
+                "atlas_image": "nissl",
+                "weight": 1.0,
+                "metric": None,
+                "normalize": True,
+            }
         ]
 
         alone = engines.fireants(section, **flat)
@@ -145,8 +168,11 @@ def test_the_elastix_affine_fits_a_channel_by_its_own_metric_where_the_first_pai
         assert shift() == pytest.approx([3.0, 0.0], abs=0.05)
         assert shift(channels=[stain]) == pytest.approx([0.0, 0.0], abs=0.3)
         squares = engines.elastix(section, **flat, channels=[{**stain, "metric": "mean_squares"}])
-        fit = squares[0].transform.fit
-        held = {**stain, "metric": "mean_squares"}
+        transform = squares[0].transform
+        assert transform is not None
+        fit = transform.fit
+        assert fit is not None
+        held = {**stain, "metric": "mean_squares", "normalize": True}
         assert fit["channels"] == [held]
         assert fit["inputs"]["channels"] == [held]
         assert not np.allclose(squares[0].matrix[:, 2] - section.fit_to_native[:, 2], 0.0, atol=0.3)

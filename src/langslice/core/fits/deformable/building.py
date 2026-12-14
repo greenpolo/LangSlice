@@ -384,8 +384,10 @@ def finish_fit(
 class FitChannel:
     """A pair of images a fit compares besides its first: the section's
     *section_image* and the atlas's *atlas_image* on the working grid,
-    prepared as the first pair is, its loss term weighted *weight* and
-    compared by *metric* (None: the fit's own)."""
+    placed as the first pair is (stretched to 0 to 1 as it is, or with
+    their own values when the call's channel said ``normalize`` False), its
+    loss term weighted *weight* and compared by *metric* (None: the fit's
+    own)."""
 
     section_image: str
     atlas_image: str

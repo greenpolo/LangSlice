@@ -841,8 +841,11 @@ Nothing of an engine is closed:
   (`mutual_information`, `local_correlation` or `mean_squares`; the fit's own
   when left out). The section image is one of the section's (a raw channel,
   `preprocessed`, or one made with `c.writes.add_image`), the atlas image one
-  of the atlas's (`job.atlas.add_image` adds one); both are prepared on the
-  fit's grid as the first pair is, under its masks. FireANTs adds a loss term
+  of the atlas's (`job.atlas.add_image` adds one); both are placed on the
+  fit's grid as the first pair is, under its masks, and stretched to 0 to 1
+  as it is, unless the dict says `"normalize": False`: then the section
+  image's 0 to 255 is read as 0 to 1 and the atlas image keeps the values it
+  was painted with, as a mask or a painted map needs. FireANTs adds a loss term
   per pair at its weight, as it does for the edge channel; Elastix adds a
   metric per pair (normalized correlation for `local_correlation`, mean
   squares for `mean_squares`). The proposal records them under `channels`
