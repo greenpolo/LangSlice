@@ -18,7 +18,7 @@ import numpy as np
 from langslice.core.atlas.planes import HEMISPHERES, LEFT, AtlasPlanes
 from langslice.core.atlas.regions import RegionSet, split_side
 from langslice.core.atlas.sampling import ANNOTATION
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.space import Plane
 from langslice.library.section import Records
 
@@ -131,11 +131,11 @@ class Atlas:
             many = job.atlas.planes(positions, pitch_deg=pitches)   # (B,)
             values = many.sample("template", xy=xy, xy_per_plane=True, device="cuda")
 
-        ``Refused`` ``BAD_ARGUMENT`` for values that are not finite, or for
+        ``RefusedError`` ``BAD_ARGUMENT`` for values that are not finite, or for
         both or neither of *position_mm* and *sections*."""
         atlas, state = self._run.workspace.atlas, self._run.state
         if (position_mm is None) == (sections is None):
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT, "give position_mm (with the angles) or sections"
             )
         try:
@@ -150,7 +150,7 @@ class Atlas:
                 [record.yaw_deg for record in records],
             )
         except (TypeError, ValueError) as exc:
-            raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
 
     def regions(self, entries: str | int | Iterable[str | int]) -> RegionSet:
         """Atlas regions by name (:class:`~langslice.core.atlas.regions.RegionSet`):
@@ -164,7 +164,7 @@ class Atlas:
         ``regions.merged()`` their union as one region;
         ``planes.sample(regions)``, ``planes.masks(regions)``,
         ``planes.mask(regions)`` and ``planes.areas_mm2(regions)`` read them
-        on atlas planes. ``Refused`` ``NOT_FOUND`` for a name the atlas does
+        on atlas planes. ``RefusedError`` ``NOT_FOUND`` for a name the atlas does
         not have (listing closest structures; :meth:`find` searches its
         names), ``BAD_ARGUMENT`` for an unknown side."""
         items: list[str | int] = [entries] if isinstance(entries, (str, int)) else list(entries)
@@ -172,12 +172,12 @@ class Atlas:
             for entry in items:
                 split_side(entry)
         except ValueError as exc:
-            raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
         try:
             return RegionSet.of(self._run.workspace.atlas, items)
-        except Refused as exc:
+        except RefusedError as exc:
             details = {k: v for k, v in exc.facts.items() if k != "message"}
-            raise Refused(RefusalCode.NOT_FOUND, exc.message or str(exc), **details) from exc
+            raise RefusedError(RefusalCode.NOT_FOUND, exc.message or str(exc), **details) from exc
 
     def find(self, text: str, *, section: object = None, limit: int = 40) -> RegionSet:
         """The regions whose id, acronym or name matches *text*, best match
@@ -207,7 +207,7 @@ class Atlas:
         """A partition the atlas publishes of the whole brain, as a
         :class:`~langslice.core.atlas.regions.RegionSet`:
         ``"major_divisions"`` or ``"summary_structures"`` (Allen's lists and
-        the same for the Kim and SilvaLab mouse atlases). ``Refused``
+        the same for the Kim and SilvaLab mouse atlases). ``RefusedError``
         ``NOT_FOUND`` names the atlases that publish one when this one does not;
         ``regions.at_depth(n)``, ``.leaves()`` and ``.cover()`` make a
         partition of your own."""
@@ -215,9 +215,9 @@ class Atlas:
         empty = RegionSet.of(atlas, [])
         try:
             listed = empty.ontology.partition(partition)
-        except Refused as exc:
+        except RefusedError as exc:
             details = {k: v for k, v in exc.facts.items() if k != "message"}
-            raise Refused(RefusalCode.NOT_FOUND, exc.message or str(exc), **details) from exc
+            raise RefusedError(RefusalCode.NOT_FOUND, exc.message or str(exc), **details) from exc
         return empty.of_ids((sid, None) for sid in listed)
 
     def volume(self, kind: str = "template", *, um: float | None = None) -> np.ndarray:
@@ -233,10 +233,10 @@ class Atlas:
         atlas = self._run.workspace.atlas
         if kind == ANNOTATION:
             if um is not None:
-                raise Refused(RefusalCode.BAD_ARGUMENT, "the annotation is not averaged")
+                raise RefusedError(RefusalCode.BAD_ARGUMENT, "the annotation is not averaged")
             return np.asarray(atlas.annotation)
         if kind not in atlas_images(atlas):
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"kind is annotation or one of {', '.join(atlas_images(atlas))}; got {kind!r}",
             )
@@ -295,7 +295,7 @@ class Atlas:
 
         atlas = self._run.workspace.atlas
         if (volume is None) == (regions is None):
-            raise Refused(RefusalCode.BAD_ARGUMENT, "give either volume or regions")
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, "give either volume or regions")
         if regions is not None:
             ids, index = compact_annotation(atlas)
             held_index = np.asarray(index)
@@ -309,7 +309,7 @@ class Atlas:
         try:
             return add_image(atlas, name, volume)
         except ValueError as exc:
-            raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
 
     def sampler(
         self,
@@ -336,7 +336,7 @@ class Atlas:
         atlas = self._run.workspace.atlas
         for name in images:
             if name not in self.images:
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     f"images are among {', '.join(self.images)}; got {name!r}",
                 )
@@ -378,7 +378,7 @@ class Atlas:
                 yaw_deg=float(yaw_deg),
             )
         except ValueError as exc:
-            raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
 
     def placement_of(
         self, normal_um: Sequence[float], point_um: Sequence[float]
@@ -388,7 +388,7 @@ class Atlas:
         ``planes.pixel_to_um()`` gives a plane's points): ``position_mm``
         (where it crosses the volume's in-plane centre, the stack's position
         convention), ``pitch_deg`` and ``yaw_deg`` (the stack's cutting-angle
-        convention). Nothing is written. ``Refused`` ``BAD_ARGUMENT`` for a
+        convention). Nothing is written. ``RefusedError`` ``BAD_ARGUMENT`` for a
         plane tilted past what a cutting angle can say."""
         from langslice.core.maps.imported import plane_angles, plane_position_mm
 
@@ -402,14 +402,14 @@ class Atlas:
             or not (np.isfinite(normal).all() and np.isfinite(point).all())
             or not normal.any()
         ):
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 "normal_um and point_um are three finite numbers, the normal not zero",
             )
         try:
             pitch, yaw = plane_angles(normal, atlas, plane)
         except ValueError as exc:
-            raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
         return {
             "position_mm": float(plane_position_mm(point, normal, atlas, plane)),
             "pitch_deg": float(pitch),
@@ -421,7 +421,7 @@ def _one_side(atlas: Any, covered: np.ndarray, side: str, entry: str) -> np.ndar
     """*covered* (a bool volume on the atlas grid) limited to the hemisphere
     *side*; ``BAD_ARGUMENT`` for a half of a picture, which a volume has not."""
     if side not in HEMISPHERES:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"{entry!r} names a half of a picture; an atlas image takes a hemisphere "
             f"({' or '.join(HEMISPHERES)})",

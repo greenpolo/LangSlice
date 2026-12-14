@@ -23,7 +23,7 @@ from langslice.engines._shared.pixels import sample_pixels
 from langslice.engines._shared.sorting import Sorting
 from langslice.plugin_api import (
     RefusalCode,
-    Refused,
+    RefusedError,
     Section,
     ToolContext,
 )
@@ -65,7 +65,7 @@ def run_engine(request: engine.FitRequest, folder: Path) -> engine.FitResult:
         result = service.run(engine.run, request)
     except ENGINE_FAILURES as exc:
         failure = f"{type(exc).__name__}: {exc}"
-        raise Refused(RefusalCode.FIT_FAILED, f"emlddmm failed: {failure}") from exc
+        raise RefusedError(RefusalCode.FIT_FAILED, f"emlddmm failed: {failure}") from exc
     (folder / "log.txt").write_text(result.log, encoding="utf-8", newline="\n")
     return result
 

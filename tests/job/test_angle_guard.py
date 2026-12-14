@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, cast
 
 import pytest
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 from langslice.job.settings.tools_on import ToolsOn
@@ -25,7 +25,7 @@ def _job(ids: list[str]) -> Job:
 
 def test_angles_with_the_positions_of_some_sections_are_refused() -> None:
     job = _job(["a__s01.png", "a__s02.png", "a__s03.png"])
-    with pytest.raises(Refused) as refused:
+    with pytest.raises(RefusedError) as refused:
         position_sections(
             job,
             cast("Workspace", None),

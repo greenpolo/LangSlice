@@ -29,7 +29,7 @@ from langslice.engines._stalign.landing import run_engine
 from langslice.engines._stalign.plane import target_to_atlas
 from langslice.engines._stalign.prepare import grid_query, section_frame, section_target
 from langslice.engines._stalign.settings import ENGINE_VERSION
-from langslice.plugin_api import Proposal, RefusalCode, Refused, ToolContext
+from langslice.plugin_api import Proposal, RefusalCode, RefusedError, ToolContext
 
 
 @dataclass(frozen=True)
@@ -64,12 +64,12 @@ def _own_angles(ctx: ToolContext, points: np.ndarray, centre: np.ndarray) -> lis
     _values, vectors = np.linalg.eigh(np.cov((points - centre).T))
     try:
         own = ctx.atlas.placement_of(vectors[:, 0].tolist(), centre.tolist())
-    except Refused:
+    except RefusedError:
         return None
     return [round(float(own["pitch_deg"]), 3), round(float(own["yaw_deg"]), 3)]
 
 
-def _fit(call: _SliceCall, name: str) -> Proposal | Refused:
+def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
     """Fit one section and read its map on the plane at the stack's angles."""
     ctx = call.ctx
     try:
@@ -79,7 +79,7 @@ def _fit(call: _SliceCall, name: str) -> Proposal | Refused:
             ctx, sid, call.atlas_image, call.section_image
         )
         if frame.placed_atlas_to_section is None:
-            raise Refused(RefusalCode.PRECONDITION, f"{sid} needs a transform first")
+            raise RefusedError(RefusalCode.PRECONDITION, f"{sid} needs a transform first")
         target = section_target(frame)
         gw, gh = target.size
         um = target.um_per_px
@@ -114,7 +114,7 @@ def _fit(call: _SliceCall, name: str) -> Proposal | Refused:
                 points
             )
         except ValueError as exc:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.FIT_FAILED,
                 f"STalign carried {sid} to a plane outside the atlas ({exc}); "
                 "the section keeps its placement.",
@@ -138,7 +138,7 @@ def _fit(call: _SliceCall, name: str) -> Proposal | Refused:
             engine_settings={**result.chosen, "device": result.device},
             engine_version=ENGINE_VERSION,
         )
-    except Refused as refusal:
+    except RefusedError as refusal:
         return refusal
 
 
@@ -152,15 +152,15 @@ def slice_proposals(
     kernel_um: float,
     displacement_um: float,
     iterations: int,
-) -> tuple[list[Proposal], list[tuple[str, Refused]]]:
+) -> tuple[list[Proposal], list[tuple[str, RefusedError]]]:
     """Each section's 3-D-to-slice fit as a deformation proposal held at its
     plane, not written, and each section that gave none with its refusal."""
     if not sections:
-        raise Refused(RefusalCode.BAD_ARGUMENT, "name at least one section")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, "name at least one section")
     if int(iterations) < 0:
-        raise Refused(RefusalCode.BAD_ARGUMENT, f"iterations is 0 or more; got {iterations}")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, f"iterations is 0 or more; got {iterations}")
     made: list[Proposal] = []
-    failed: list[tuple[str, Refused]] = []
+    failed: list[tuple[str, RefusedError]] = []
     with TemporaryDirectory(prefix="langslice-stalign-3d-") as scratch:
         call = _SliceCall(
             ctx,
@@ -174,7 +174,7 @@ def slice_proposals(
         )
         for name in sections:
             found = _fit(call, name)
-            if isinstance(found, Refused):
+            if isinstance(found, RefusedError):
                 failed.append((name, found))
             else:
                 made.append(found)

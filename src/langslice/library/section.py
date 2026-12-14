@@ -32,7 +32,7 @@ from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.geometry.frames import ATLAS_FRAMES, Frame
 from langslice.core.pictures.sizes import PICTURE_EDGES
 from langslice.core.plain import plain_numbers
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.section import Section as SectionRecord
 from langslice.library.caller import Call, Caller
 from langslice.tools.refusal import unknown_sections
@@ -331,12 +331,12 @@ class FitFrame:
         taking every *stride*-th row and column (``>= 1``).
         """
         if warp not in ("applied", "linear"):
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"warp is 'applied' or 'linear'; got {warp!r}",
             )
         if isinstance(stride, bool) or not isinstance(stride, int) or stride < 1:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"stride must be a positive integer; got {stride!r}",
             )
@@ -348,7 +348,7 @@ class FitFrame:
         else:
             to_native = np.asarray(matrix, dtype=np.float64)
             if to_native.shape not in ((2, 3), (3, 3)) or not np.isfinite(to_native).all():
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     "matrix is the 2x3 map from fit-grid pixels to native atlas pixels",
                 )
@@ -439,7 +439,7 @@ class Grids:
                     self._run.state, self._run.workspace, record, params=list(IDENTITY_PARAMS)
                 )
             except ValueError as exc:
-                raise Refused(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
+                raise RefusedError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
         return self._made[key]
 
     def placed(self, record: SectionRecord) -> np.ndarray:
@@ -453,7 +453,7 @@ class Grids:
         try:
             grid = deformation.fit_grid(self._run.state, self._run.workspace, record)
         except ValueError as exc:
-            raise Refused(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
+            raise RefusedError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
         return np.asarray(grid.placement.atlas_to_section, dtype=np.float64)
 
 
@@ -715,7 +715,7 @@ class Section:
         names = [str(name) for name in images] if images is not None else [str(image)]
         unknown = [name for name in names if name not in known]
         if unknown:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.NOT_FOUND,
                 f"{record.id} has no section image {', '.join(map(repr, unknown))}; "
                 f"its images: {', '.join(known)}",
@@ -725,14 +725,14 @@ class Section:
             or not isinstance(threshold, (int, float))
             or not np.isfinite(threshold)
         ):
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"threshold must be a finite number; got {threshold!r}",
             )
         try:
             rules = RULES.with_settings(**settings)
         except (TypeError, ValueError) as exc:
-            raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
         look: Any = {"image": names[0]} if images is None else {"overlay": names}
         if grid == "fit":
             size = self.fit_size
@@ -741,20 +741,20 @@ class Section:
             size = (int(plane.shape[1]), int(plane.shape[0]))
         elif isinstance(grid, SectionRaster):
             if grid.id != record.id:
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     f"grid belongs to section {grid.id!r}, not {record.id!r}",
                 )
             size = (int(grid.array.shape[1]), int(grid.array.shape[0]))
         else:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"grid is 'fit', 'working' or a SectionRaster; got {grid!r}",
             )
         if signal is not None:
             values = np.asarray(signal, dtype=np.float32)
             if values.shape != (size[1], size[0]):
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     f"signal is {values.shape} on a grid of {(size[1], size[0])} (rows, cols)",
                 )
@@ -785,7 +785,7 @@ class Section:
         """The section's stored mask *name* (one an earlier job made) as a
         :class:`langslice.core.sections.masks.MaskView`: ``weights`` (float
         ``(H, W)`` on the fit grid, 0 to 1), ``kind`` (``em`` / ``fit``),
-        ``params`` and ``left_out``. ``Refused`` ``NOT_FOUND`` for a name the
+        ``params`` and ``left_out``. ``RefusedError`` ``NOT_FOUND`` for a name the
         section does not hold, ``STALE_INPUT`` when the section changed since
         the mask was made."""
         from langslice.tools.changing import masks as ops_masks
@@ -793,7 +793,7 @@ class Section:
         record = self._record()
         view = ops_masks.read(self._at.run.job, record, str(name))
         if view.stale:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.STALE_INPUT,
                 ops_masks.stale_mask(record.id, str(name)),
             )
@@ -836,10 +836,10 @@ class Section:
         record = self._record()
         workspace = self._at.run.workspace
         if image is not None and images is not None:
-            raise Refused(RefusalCode.BAD_ARGUMENT, "give image or images, not both")
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, "give image or images, not both")
         size_args = sum(arg is not None for arg in (level, long_edge, um_per_px))
         if size_args > 1:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 "give at most one of level, long_edge and um_per_px",
             )
@@ -852,32 +852,32 @@ class Section:
                 or not np.isfinite(um_per_px)
                 or float(um_per_px) <= 0
             ):
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     f"um_per_px must be a positive finite number; got {um_per_px!r}",
                 )
             if pixel_size is None:
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.PRECONDITION,
                     f"{record.id} has no pixel_size_um; pass long_edge or level instead",
                 )
             edge = max(1, round(max(file_size) * float(pixel_size) / float(um_per_px)))
         elif long_edge is not None:
             if isinstance(long_edge, bool) or not isinstance(long_edge, int) or long_edge < 1:
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     f"long_edge must be a positive integer; got {long_edge!r}",
                 )
             edge = int(long_edge)
         elif level is not None:
             if isinstance(level, bool):
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     f"level is a pixel size or one of {', '.join(PICTURE_EDGES)}; got {level!r}",
                 )
             if isinstance(level, int):
                 if level < 1:
-                    raise Refused(
+                    raise RefusedError(
                         RefusalCode.BAD_ARGUMENT,
                         f"level must be a positive integer; got {level!r}",
                     )
@@ -887,7 +887,7 @@ class Section:
             elif level in PICTURE_EDGES:
                 edge = PICTURE_EDGES[level][1]
             else:
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     f"level is a pixel size or one of {', '.join(PICTURE_EDGES)}; got {level!r}",
                 )
@@ -900,7 +900,7 @@ class Section:
         known = self.image_names
         unknown = [name for name in names if name not in known]
         if unknown:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.NOT_FOUND,
                 f"{record.id} has no section image "
                 f"{', '.join(map(repr, unknown))}; its images: {', '.join(known)}",
@@ -908,7 +908,7 @@ class Section:
         look: Any = None
         if raw:
             if len(names) > 1 or (names and kind_of(workspace, record, names[0]) != "raw"):
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     "raw takes no image (the file as it is) or one raw channel name",
                 )
@@ -917,7 +917,7 @@ class Section:
             look = {"image": names[0]}
         elif names:
             if any(kind_of(workspace, record, name) != "raw" for name in names):
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     "several images are drawn together only when all are raw channels",
                 )
@@ -925,7 +925,7 @@ class Section:
         try:
             rendered = render_slice(workspace, record, long_edge=edge, look=look)
         except ValueError as exc:
-            raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
         if not oriented:
             rendered = unorient(rendered, int(record.rotation_deg), bool(record.flip))
         return SectionRaster(
@@ -971,7 +971,7 @@ class Section:
         asked for and under the image's own; a name the atlas does not have is
         skipped. *image* adds that section image on the grid: a raw channel,
         ``"preprocessed"`` or another made image (:attr:`image_names`);
-        ``Refused`` ``NOT_FOUND`` for another. *stain* True is
+        ``RefusedError`` ``NOT_FOUND`` for another. *stain* True is
         ``image="preprocessed"`` and also fills ``stain``. *channels* adds
         further section images on the grid, by name, the same way."""
         from langslice.core.atlas.brain_size import brain_scale
@@ -1035,7 +1035,7 @@ class Section:
             from langslice.core.sections.images import read_image
 
             if name not in known:
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.NOT_FOUND,
                     f"{record.id} has no section image {name!r}; its images: {', '.join(known)}",
                     images=list(known),
@@ -1102,7 +1102,7 @@ class Section:
         points = np.asarray(xy, dtype=np.float64)
         width = 3 if source == Frame.ATLAS_UM else 2
         if points.shape[-1:] != (width,):
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"xy in {_frame_name(source)} is (..., {width}); got shape {points.shape}",
             )
@@ -1216,7 +1216,7 @@ class Section:
     def _native_to_fit(self, native: np.ndarray, proposal: Proposal | None) -> np.ndarray:
         if proposal is not None:
             if proposal.stored.warp is not None:
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.PRECONDITION,
                     "a proposal's deformation is not inverted: carry the points from the "
                     "section to the atlas, or write the proposal and map with the section's own",
@@ -1360,7 +1360,7 @@ class Section:
 
         entry = previous(self.history)
         if entry is None:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.NOT_FOUND,
                 f"{self.id} holds the first registration of its history: none is listed "
                 "before it; job.write([section.history[n]]) puts any entry back",
@@ -1452,7 +1452,7 @@ class Section:
             )
             target = np.asarray(plane.mask(held)).reshape(-1, *plane.grid_shape)[0] > 0
         if not np.any(weight > 0) or not target.any():
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.PRECONDITION,
                 f"{self.id}: "
                 + (
@@ -1512,7 +1512,7 @@ class Section:
         if isinstance(start, Made):
             held = start.transform
             if start.stored.warp is not None or held is None or held.params is None:
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     "start is a transform proposal; this one holds no transform",
                 )
@@ -1522,14 +1522,14 @@ class Section:
         elif start == "current" and record.transform is not None:
             base = [float(v) for v in record.transform.params]
         else:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"start is 'current', 'identity' or a transform proposal; got {start!r}",
             )
         scales = (float(scale), float(scale)) if isinstance(scale, (int, float)) else tuple(scale)
         shift = tuple(float(v) for v in shift_mm)
         if len(scales) != 2 or len(shift) != 2 or not all(np.isfinite([*scales, *shift])):
-            raise Refused(RefusalCode.BAD_ARGUMENT, "shift_mm and scale are (x, y) numbers")
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, "shift_mm and scale are (x, y) numbers")
         size = self._at.grids.of(record).image.size
         knobs = physical_affine_matrix(
             rotation_deg=float(rotate_deg),
@@ -1582,13 +1582,13 @@ class Section:
         from langslice.library.proposal import matrix_proposal, params_proposal
 
         if (matrix is None) == (params is None):
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT, "give matrix (2x3, fit px to native px) or params (six)"
             )
         record = self._record()
         if params is not None:
             if from_grid != "fit":
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     "from_grid applies to matrix, not params",
                 )
@@ -1599,14 +1599,14 @@ class Section:
         if from_grid != "fit":
             if isinstance(from_grid, SectionRaster):
                 if from_grid.id != record.id:
-                    raise Refused(
+                    raise RefusedError(
                         RefusalCode.BAD_ARGUMENT,
                         f"from_grid belongs to section {from_grid.id!r}, not {record.id!r}",
                     )
                 given = np.asarray(matrix, dtype=np.float64)
                 if given.shape == (3, 3):
                     if not np.allclose(given[2], [0.0, 0.0, 1.0], atol=1e-9):
-                        raise Refused(
+                        raise RefusedError(
                             RefusalCode.BAD_ARGUMENT,
                             "3x3 matrix must be affine with bottom row [0, 0, 1]",
                         )
@@ -1614,19 +1614,19 @@ class Section:
                 elif given.size == 6:
                     m3 = np.vstack([given.reshape(2, 3), [0.0, 0.0, 1.0]])
                 else:
-                    raise Refused(
+                    raise RefusedError(
                         RefusalCode.BAD_ARGUMENT,
                         "matrix is the 2x3 or 3x3 map from raster pixels to native atlas pixels",
                     )
                 fit_matrix = (m3 @ from_grid.from_fit)[:2]
             elif from_grid == "oriented":
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     "from_grid='oriented' needs a SectionRaster for transform_from "
                     "(a bare matrix has no grid shape); pass from_grid=raster",
                 )
             else:
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     f"from_grid is 'fit' or a SectionRaster; got {from_grid!r}",
                 )
@@ -1735,12 +1735,12 @@ class Section:
 
         if isinstance(from_grid, SectionRaster):
             if from_grid.id != record.id:
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     f"from_grid belongs to section {from_grid.id!r}, not {record.id!r}",
                 )
         elif from_grid != "oriented":
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"from_grid is 'fit', 'oriented' or a SectionRaster; got {from_grid!r}",
             )
@@ -1751,17 +1751,17 @@ class Section:
             or not np.issubdtype(arr.dtype, np.floating)
             or not np.isfinite(arr).all()
         ):
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 "native_xy is a finite float (H, W, 2) array of native atlas [x, y] pixels",
             )
         rh, rw = int(arr.shape[0]), int(arr.shape[1])
         if rh < 1 or rw < 1:
-            raise Refused(RefusalCode.BAD_ARGUMENT, "native_xy must be non-empty")
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, "native_xy must be non-empty")
         if isinstance(from_grid, SectionRaster):
             expected = (int(from_grid.array.shape[0]), int(from_grid.array.shape[1]))
             if (rh, rw) != expected:
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     f"native_xy shape {(rh, rw)} does not match from_grid raster shape {expected}",
                 )
@@ -1828,7 +1828,7 @@ class Section:
             known = {"image", "images", "depth"}
             unknown = sorted(set(look) - known)
             if unknown:
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     f"a section-space overlay takes image, images and depth; not "
                     f"{', '.join(unknown)}",
@@ -1844,7 +1844,9 @@ class Section:
                 acronyms=acronyms,
             )
         if space != "atlas":
-            raise Refused(RefusalCode.BAD_ARGUMENT, f"space is atlas or section; got {space!r}")
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT, f"space is atlas or section; got {space!r}"
+            )
         picture = overlay_picture(self._at, self.id, proposal, resolution, look)
         if not acronyms and regions is None:
             return picture
@@ -1854,7 +1856,9 @@ class Section:
 
     def _points(self, function: Callable[..., Any], values: Any, grid: str) -> Any:
         if grid not in GRIDS:
-            raise Refused(RefusalCode.BAD_ARGUMENT, f"grid is one of {list(GRIDS)}; got {grid!r}")
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT, f"grid is one of {list(GRIDS)}; got {grid!r}"
+            )
         self._at.records.fresh()
         return function(self._at.run.job, self._at.run.workspace, self.id, values, frame=grid)
 
@@ -1916,7 +1920,7 @@ def _frame_ref(value: object) -> Frame | SectionRaster:
         return Frame(str(value))
     except ValueError:
         names = ", ".join(frame.value for frame in Frame)
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT, f"a frame is one of {names} or a SectionRaster; got {value!r}"
         ) from None
 

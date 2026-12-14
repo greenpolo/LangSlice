@@ -29,7 +29,7 @@ from PIL import Image
 
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.geometry.frames import Frame
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.mask_shapes import (
     brush_mask,
     grown,
@@ -247,11 +247,11 @@ class SectionMask:
         :class:`SectionRaster` of the section), carried onto the fit grid."""
         values = np.asarray(array, dtype=np.float32)
         if values.ndim != 2:
-            raise Refused(RefusalCode.BAD_ARGUMENT, "a mask array is (rows, cols)")
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, "a mask array is (rows, cols)")
         height, width = _shape(section)
         if str(grid) == Frame.FIT:
             if values.shape != (height, width):
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     f"a fit-grid mask is {(height, width)}; got {values.shape}",
                 )
@@ -276,7 +276,7 @@ class SectionMask:
         import cv2
 
         if raster.id != self.section_id:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"the raster is {raster.id}'s, the mask {self.section_id}'s",
             )
@@ -297,7 +297,7 @@ class SectionMask:
 
     def _same(self, other: SectionMask) -> None:
         if other.section_id != self.section_id or other.shape != self.shape:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"masks of different sections: {self.section_id} and {other.section_id}",
             )
@@ -366,10 +366,10 @@ class SectionMask:
         try:
             lines = strokes_of(strokes)
         except (TypeError, ValueError) as exc:
-            raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
         if str(grid) != Frame.FIT:
             if section is None or section.id != self.section_id:
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     "strokes off the fit grid need the mask's section to carry them over",
                 )
@@ -379,7 +379,7 @@ class SectionMask:
                 np.float32
             )
         except ValueError as exc:
-            raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
 
 
 def as_section_mask(mask: Any, section: Section) -> SectionMask:
@@ -387,14 +387,14 @@ def as_section_mask(mask: Any, section: Section) -> SectionMask:
     its fit grid, 1 in the mask) as a :class:`SectionMask`."""
     if isinstance(mask, SectionMask):
         if mask.section_id != section.id:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"the mask belongs to {mask.section_id}, not {section.id}",
             )
         return mask
     if isinstance(mask, np.ndarray):
         return SectionMask.from_array(section, mask)
-    raise Refused(
+    raise RefusedError(
         RefusalCode.BAD_ARGUMENT,
         "a section mask is a SectionMask or a (rows, cols) array on the section's fit grid",
     )
@@ -456,7 +456,7 @@ class AtlasMask:
         ``section.plane.grid_shape``)."""
         held = np.asarray(array, dtype=bool)
         if held.shape != _native_shape(section):
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"a native-plane mask is {_native_shape(section)}; got {held.shape}",
             )
@@ -492,12 +492,12 @@ class AtlasMask:
         held = section.plane if planes is None else planes
         if self.section_id is not None:
             if self.section_id != section.id:
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.PRECONDITION,
                     f"this atlas mask holds on {self.section_id}'s plane, not {section.id}'s",
                 )
             if planes is not None and not _same_plane(planes, section.plane):
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.PRECONDITION,
                     f"this atlas mask was painted on {section.id}'s own plane, not on the "
                     "candidate plane: make it from regions, or paint it on that plane",
@@ -508,7 +508,9 @@ class AtlasMask:
         self, other: AtlasMask, join: Callable[[np.ndarray, np.ndarray], np.ndarray], word: str
     ) -> AtlasMask:
         if self.section_id and other.section_id and self.section_id != other.section_id:
-            raise Refused(RefusalCode.BAD_ARGUMENT, "masks on two sections' planes do not combine")
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT, "masks on two sections' planes do not combine"
+            )
         first, second = self.pixels, other.pixels
         return AtlasMask(
             lambda section, planes: join(first(section, planes), second(section, planes)),
@@ -573,7 +575,7 @@ def _brushed_native(section: Section, strokes: Any, radius_um: float, grid: Any)
         radius = float(radius_um) / float(min(section.plane.px_um))
         return brush_mask(_native_shape(section), lines, radius)
     except (TypeError, ValueError) as exc:
-        raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
 
 
 def _native_shape(section: Section) -> tuple[int, int]:
@@ -683,7 +685,7 @@ def pieces_deformation(
     from scipy import ndimage
 
     if not moves:
-        raise Refused(RefusalCode.BAD_ARGUMENT, "give at least one (piece, map) pair")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, "give at least one (piece, map) pair")
     height, width = _shape(section)
     y, x = np.mgrid[0:height, 0:width].astype(np.float64)
     total = np.zeros((height, width, 2))
@@ -702,13 +704,13 @@ def pieces_deformation(
         elif held.shape == (height, width, 2):
             mapped = held
         else:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 "each map is a 2x3 matrix or an (H, W, 2) map from fit-grid pixels to native "
                 f"atlas pixels, the fit grid being {(height, width)}; got {held.shape}",
             )
         if not np.isfinite(mapped).all():
-            raise Refused(RefusalCode.BAD_ARGUMENT, "a piece's map is not finite")
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, "a piece's map is not finite")
         distance = np.asarray(ndimage.distance_transform_edt(~inside))
         weight = 1.0 / np.power(distance + float(soften_px), float(power))
         weight = np.where(inside, 1e12, weight)

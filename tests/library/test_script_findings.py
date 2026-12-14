@@ -21,7 +21,7 @@ import pytest
 import langslice
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import PlaneSides, Region, RegionSet
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.part import Shape
 from langslice.engines import elastix
 from langslice.library.picture import Picture
@@ -294,7 +294,7 @@ def test_the_tool_texts_say_what_the_agent_had_to_guess() -> None:
 
 def test_a_section_with_one_registration_cannot_be_undone() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        with pytest.raises(Refused) as refused:
+        with pytest.raises(RefusedError) as refused:
             job.section("s0.png").undo()
     assert refused.value.code == RefusalCode.NOT_FOUND
     assert "s0.png" in str(refused.value)

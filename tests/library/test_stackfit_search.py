@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 import torch
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import stackfit
 from langslice.engines.stackfit.search import SEARCH
 from tests.deformable_synthetic import CTX, HY, STR, TH, plane_labels
@@ -184,7 +184,7 @@ def test_each_piece_is_carried_by_its_own_map_and_the_ground_between_is_blended(
             ([(left, np.eye(2))], "2x3"),
             ([(left, np.full((2, 3), np.nan))], "finite"),
         ):
-            with pytest.raises(Refused, match=why) as refused:
+            with pytest.raises(RefusedError, match=why) as refused:
                 section.pieces_deformation(moves)
             assert refused.value.code == RefusalCode.BAD_ARGUMENT
 
@@ -277,7 +277,7 @@ def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
             landed = proposal.matrix @ np.array([100.0, 90.0, 1.0])
             assert np.allclose(landed[:2], centroid(plane_labels(plane) == HY), atol=0.6)
         assert later.at_position_mm == 0.25
-        with pytest.raises(Refused) as empty:
+        with pytest.raises(RefusedError) as empty:
             section.initial_transform(["CTX"], tissue=np.zeros_like(flat))
         assert empty.value.code == RefusalCode.PRECONDITION
         assert "tissue is empty" in str(empty.value)
@@ -316,7 +316,7 @@ def test_search_angles_searches_depths_once_and_fits_the_other_angles_near_that_
 def test_a_loss_that_does_not_give_one_value_per_pair_is_refused() -> None:
     import pytest
 
-    from langslice.core.refusal import RefusalCode, Refused
+    from langslice.core.refusal import RefusalCode, RefusedError
 
     def broadcast(sample: stackfit.AtlasSample, images: stackfit.PairImages) -> torch.Tensor:
         return stackfit.losses.outline(sample.inside, images.tissue, images.background)
@@ -326,7 +326,7 @@ def test_a_loss_that_does_not_give_one_value_per_pair_is_refused() -> None:
         sections = job.sections
         sampler = job.atlas.sampler(images=("template",), device="cpu")
         images = stackfit.StackImages.read(sections, um_per_px=50.0)
-        with pytest.raises(Refused) as refused:
+        with pytest.raises(RefusedError) as refused:
             stackfit.fit_at_planes(
                 sections, images, sampler, positions_mm=[0.1, 0.2], loss=broadcast
             )

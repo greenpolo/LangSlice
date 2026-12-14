@@ -17,7 +17,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, overload
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 
 if TYPE_CHECKING:
     from langslice.library.proposal import Proposal
@@ -42,7 +42,7 @@ class Failed:
     section: str
     position_mm: float | None
     angles: tuple[float, float] | None
-    refusal: Refused
+    refusal: RefusedError
 
 
 @dataclass(frozen=True)
@@ -139,11 +139,13 @@ class Proposals(Sequence["Proposal"]):
         with gzip.open(source, "rb") if compressed else source.open("rb") as handle:
             held = pickle.load(handle)
         if not isinstance(held, dict) or held.get("format") != SAVE_FORMAT:
-            raise Refused(RefusalCode.BAD_ARGUMENT, f"{path} is not a saved batch of proposals")
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT, f"{path} is not a saved batch of proposals"
+            )
         saved_from = held.get("job")
         here = str(Path(job.folder).resolve())
         if saved_from is not None and saved_from != here:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"{path} holds proposals of the job in {saved_from}, not of {here}",
             )

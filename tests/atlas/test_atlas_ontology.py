@@ -14,7 +14,7 @@ import pytest
 
 from langslice.core.atlas.ontology import PARTITIONS, Ontology
 from langslice.core.atlas.regions import RegionSet
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 
 ALLEN_SLICE: dict[str, tuple[int, str | None]] = {
     "root": (997, None),
@@ -105,7 +105,7 @@ def test_published_partitions_are_data_and_refused_where_an_atlas_has_none() -> 
     divisions = Ontology.build(_atlas()).partition("major_divisions")
     assert set(divisions) <= {sid for sid, _parent in ALLEN_SLICE.values()}
     assert {ALLEN_SLICE["Isocortex"][0], ALLEN_SLICE["CB"][0]} <= set(divisions)
-    with pytest.raises(Refused) as refused:
+    with pytest.raises(RefusedError) as refused:
         Ontology.build(_atlas("whs_sd_rat_39um")).partition("summary_structures")
     assert refused.value.code == RefusalCode.NOT_FOUND
     assert "kim_mouse_25um" in str(refused.value)

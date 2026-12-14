@@ -16,7 +16,7 @@ from langslice.core.fits import landmarks as geometry
 from langslice.core.geometry.pixel_frames import source_frame
 from langslice.core.jsonable import JsonObject
 from langslice.core.pictures.landmarks import pair_picture
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.landmarks import Endpoint, Landmarks, Pair
 from langslice.tools.looking.look import Looked, save_pictures
 from langslice.tools.refusal import check_busy, named_section
@@ -50,7 +50,7 @@ def landmark_section(job: Job, section: str) -> Section:
 
     Raises
     ------
-    Refused
+    RefusedError
         ``NOT_FOUND``; ``BUSY``, as :func:`langslice.tools.refusal.check_busy`.
     """
     record = named_section(job.state, section)
@@ -89,7 +89,7 @@ def _endpoint(
     *label* says which pair of the call it is, for the refusals."""
     here = f"{label}, {role} endpoint"
     if not isinstance(point, dict):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message=f"{here}: an endpoint is an object with picture, x and y.",
         )
@@ -97,21 +97,21 @@ def _endpoint(
         seq, x, y = int(point["picture"]), float(point["x"]), float(point["y"])
         given = (x, y)
     except (KeyError, TypeError, ValueError):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message=f"{here}: an endpoint needs picture, x and y in pixels.",
         ) from None
     if point.get("picture") != seq or isinstance(point.get("picture"), bool):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT, message=f"{here}: picture is a whole saved picture number."
         )
     if set(point) - {"picture", "x", "y"}:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT, message=f"{here}: an endpoint accepts picture, x and y only."
         )
     picture = job.views.lookup(seq)
     if picture is None:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.NOT_FOUND,
             picture=seq,
             message=f"{here}: there is no saved picture {seq}"
@@ -132,7 +132,7 @@ def _endpoint(
     panels = [p for p in every if p.get("section") == record.id]
     if not panels:
         others = sorted({str(p.get("section")) for p in every})
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             picture=seq,
             message=(
@@ -154,7 +154,7 @@ def _endpoint(
         if p["bounds"][0] <= x < p["bounds"][2] and p["bounds"][1] <= y < p["bounds"][3]
     ]
     if not eligible or not np.isfinite([x, y]).all():
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             picture=seq,
             message=(
@@ -169,7 +169,7 @@ def _endpoint(
     if role == "atlas":
         now = geometry.plane_context(job.state, record)
         if held.get("plane") != now:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.STALE_INPUT,
                 picture=seq,
                 message=(
@@ -191,7 +191,7 @@ def _endpoint(
                 logger.warning("Landmark view warp of %s unreadable", record.id, exc_info=True)
                 warp = None
             if warp is None:
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.IO_ERROR,
                     picture=seq,
                     message=f"{here}: the warped view in picture {seq} needs its stored "
@@ -200,7 +200,7 @@ def _endpoint(
         canonical = geometry.section_point(panel, [x, y], warp)
         limits = np.ones(2)
     if not np.isfinite(canonical).all() or np.any(canonical < 0) or np.any(canonical >= limits):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             picture=seq,
             message=(
@@ -297,7 +297,7 @@ def _refuse_outside(
                 px, py = (float(v) for v in frame.to_source([px, py]))
             sentence += f"; the nearest point inside it is ({px:.0f}, {py:.0f}) in picture {seq}"
         sentences.append(sentence + ".")
-    raise Refused(
+    raise RefusedError(
         RefusalCode.BAD_ARGUMENT,
         pairs=[label for label, _pair in outside],
         message=" ".join(sentences) + " Nothing was written. Send the pairs "
@@ -439,7 +439,7 @@ def set_landmarks(
         or not isinstance(delete, Sequence)
         or any(not isinstance(pair_id, str) for pair_id in delete)
     ):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message="pairs is a list of objects; delete is a list of pair IDs.",
         )
@@ -450,7 +450,7 @@ def set_landmarks(
     if len(set(delete)) != len(delete) or len({p.get("id") for p in pairs if p.get("id")}) != sum(
         bool(p.get("id")) for p in pairs
     ):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message="A pair ID may be edited or deleted only once per batch.",
         )
@@ -459,10 +459,12 @@ def set_landmarks(
     labels: list[str] = []
     deleted = list(by_id) if DELETE_ALL in delete else list(delete)
     if DELETE_ALL in delete and len(delete) > 1:
-        raise Refused(RefusalCode.BAD_ARGUMENT, message=f'delete ["{DELETE_ALL}"] stands alone.')
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT, message=f'delete ["{DELETE_ALL}"] stands alone.'
+        )
     for pair_id in deleted:
         if pair_id not in by_id:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.NOT_FOUND,
                 id=pair_id,
                 message=(
@@ -475,7 +477,7 @@ def set_landmarks(
         pair_id = str(edit.get("id") or "")
         label = f"pairs[{index}] ({pair_id or 'new pair'})"
         if pair_id and pair_id not in by_id:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.NOT_FOUND,
                 id=pair_id,
                 message=(
@@ -484,17 +486,17 @@ def set_landmarks(
                 ),
             )
         if set(edit) - {"id", "atlas", "section"}:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 message=f"{label}: pair entries accept id, atlas and section only.",
             )
         if not any(role in edit for role in ("atlas", "section")):
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT, message=f"{label}: an edit needs at least one endpoint."
             )
         previous = by_id.get(pair_id)
         if not previous and (not edit.get("atlas") or not edit.get("section")):
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 message=f"{label}: a new pair needs explicit atlas and section endpoints.",
             )
@@ -561,7 +563,7 @@ def set_landmarks_tool(
     """
     job, workspace = run.job, run.workspace
     if run.shows(view) and len(pairs) > MAX_PAIR_PICTURES:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"You sent {len(pairs)} pairs with view true, and a call draws one "
             "picture per pair for at most four. Nothing was written. Send "
@@ -586,6 +588,6 @@ def set_landmarks_tool(
         entries = save_pictures(job, workspace, "set_landmarks", pictures, {})
         looked = Looked(pictures=[p.image for p in pictures], entries=entries)
         return pictured(result, looked)
-    except (Refused, *IMAGE_FAILURES) as exc:
+    except (RefusedError, *IMAGE_FAILURES) as exc:
         result["render_failed"] = str(exc)
         return result

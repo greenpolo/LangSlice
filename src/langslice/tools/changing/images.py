@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from langslice.core.jsonable import JsonObject
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections import images
 from langslice.core.sections.images import NAME_PATTERN, PREPROCESSED
 from langslice.core.sections.reading import ITK_THREADS
@@ -108,7 +108,7 @@ def check_image(
     for record in records:
         known = images.image_names(workspace, record)
         if label not in known:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.NOT_FOUND,
                 image=label,
                 images=known,
@@ -127,7 +127,7 @@ def read(job: Job, workspace: Workspace, record: Section, name: str) -> ImageVie
 def _check_name(workspace: Workspace, state: Stack, name: object) -> str:
     label = str(name or "").strip()
     if label.lower() in RESERVED or not NAME_PATTERN.match(label):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message=f"an image's name is 1 to {images.MAX_NAME} letters, "
             "digits, '_' or '-', starting with a letter or digit, and not "
@@ -135,7 +135,7 @@ def _check_name(workspace: Workspace, state: Stack, name: object) -> str:
         )
     raw = {value for record in state.slices for value in images.raw_names(workspace, record.id)}
     if label in raw:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message=f"{label!r} is a raw channel of the image files; a raw "
             "channel is never edited. Make an image from it under another name.",
@@ -193,7 +193,7 @@ def make_image_tool(
     try:
         exponent = _exponent(gamma)
     except (TypeError, ValueError):
-        raise Refused(RefusalCode.BAD_ARGUMENT, "gamma is a number.") from None
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, "gamma is a number.") from None
     given = ImageRecipe(
         weights=dict(weights or {}),
         clahe_clip=clahe_clip,
@@ -288,14 +288,14 @@ def make_section_image(
     records = _records(job, sections)
     if delete:
         if label == PREPROCESSED:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 message="preprocessed is what every fit reads by "
                 "default and cannot be deleted; make it again instead.",
             )
         holding = [record for record in records if label in record.images]
         if not holding:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.NOT_FOUND,
                 image=label,
                 message=f"no section named holds a made image {label!r}.",
@@ -329,10 +329,10 @@ def make_section_image(
             cell_kernel_um=given.cell_kernel_um,
         )
     except ValueError as exc:
-        raise Refused(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
     held = recipe["weights"]
     if isinstance(held, Mapping) and label in held:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message=f"an image is made from other images; {label!r} "
             "cannot be one of its own sources.",
@@ -342,7 +342,7 @@ def make_section_image(
             try:
                 images.sources_of(workspace, record.id, record.images, recipe)
             except ValueError as exc:
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.NOT_FOUND,
                     message=str(exc),
                     images=images.image_names(workspace, record),
@@ -376,7 +376,7 @@ def make_section_image(
         if applied:
             job.commit(before)
     if not applied:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.STALE_INPUT,
             sections=stale,
             message=f"the images {label!r} is made from changed on every section while it "
@@ -439,7 +439,7 @@ def _made(making: _Making, section: Section) -> ImageRef:
             section_ids=making.section_ids,
         )
     except (OSError, ValueError, RuntimeError) as exc:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.IO_ERROR,
             message=f"{section.id}: {exc}; check the section file opens, then try again.",
         ) from exc
@@ -451,7 +451,7 @@ def _made(making: _Making, section: Section) -> ImageRef:
             layout, section.id, making.label, array, {"recipe": recipe}, extra=extra
         )
     except (OSError, ValueError, RuntimeError) as exc:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.IO_ERROR,
             message=f"{section.id}: {exc}; check the section file opens, then try again.",
         ) from exc
@@ -475,7 +475,7 @@ def add_image(
     held = np.asarray(array)
     width, height = workspace.working_source(record.id)[0].size
     if held.shape != (height, width):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message=f"{record.id}'s images are (H, W) = ({height}, "
             f"{width}) on its working grid, in the file's orientation; got "
@@ -483,7 +483,7 @@ def add_image(
         )
     if held.dtype != np.uint8:
         if not np.issubdtype(held.dtype, np.floating) or not np.isfinite(held).all():
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT, message="an image is uint8, or finite floats from 0 to 1."
             )
         held = np.rint(np.clip(held, 0.0, 1.0) * 255.0).astype(np.uint8)

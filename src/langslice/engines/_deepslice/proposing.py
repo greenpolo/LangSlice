@@ -37,7 +37,7 @@ from langslice.engines._shared.weights import weights_folder
 from langslice.plugin_api import (
     Proposal,
     RefusalCode,
-    Refused,
+    RefusedError,
     ToolContext,
 )
 from langslice.runtime import service
@@ -120,7 +120,7 @@ def proposals(
     sections: list[str],
     order: list[str],
     bad_sections: list[str] | None,
-) -> tuple[list[Proposal], list[tuple[str, Refused]]]:
+) -> tuple[list[Proposal], list[tuple[str, RefusedError]]]:
     """DeepSlice's answer for *sections* as proposals not written, and each
     section it placed nowhere with its refusal: what
     ``langslice.engines.deepslice`` returns. Each proposal holds at
@@ -142,14 +142,14 @@ def proposals(
         }
         params = in_plane_params(context, ran.run, planes)
     made: list[Proposal] = []
-    failed: list[tuple[str, Refused]] = []
+    failed: list[tuple[str, RefusedError]] = []
     for row in ran.rows:
         plane = planes.get(row.id)
         if plane is None:
             failed.append(
                 (
                     row.id,
-                    Refused(
+                    RefusedError(
                         RefusalCode.FIT_FAILED,
                         f"DeepSlice placed {row.id} nowhere: {row.refused or 'no plane'}",
                     ),
@@ -170,7 +170,7 @@ def _check_atlas(context: ToolContext) -> None:
     """Refuse a job DeepSlice's networks do not know: another atlas or plane."""
     atlas, plane = context.atlas.name, str(context.spec.get("plane", ""))
     if plane != PLANE or not any(fnmatch.fnmatchcase(atlas, name) for name in ATLASES):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.PRECONDITION,
             f"DeepSlice knows the Allen mouse atlas ({', '.join(ATLASES)}) cut {PLANE}ly; "
             f"this job is {atlas}, {plane or 'no plane'}",
@@ -190,17 +190,17 @@ def _run_and_order(
     if sections:
         run = [context.section(name).id for name in sections]
     if len(set(run)) != len(run):
-        raise Refused(RefusalCode.BAD_ARGUMENT, "a section is named twice in sections")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, "a section is named twice in sections")
 
     ordered = [context.section(name).id for name in order]
     repeated = len(set(ordered)) != len(ordered)
     if ordered and (repeated or set(ordered) != set(run)):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             "order must list every section run exactly once, anterior to posterior",
         )
     if ordered and len(run) < 2:
-        raise Refused(RefusalCode.BAD_ARGUMENT, "order needs at least two sections")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, "order needs at least two sections")
 
     return run, ordered
 
@@ -212,7 +212,7 @@ def _bad_sections(context: ToolContext, run: list[str], names: list[str] | None)
     else:
         bad = _named_bad(context, run, names)
     if len(bad) >= len(run):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             "every section is a bad section; DeepSlice needs at least one section to vote",
         )
@@ -224,7 +224,7 @@ def _named_bad(context: ToolContext, run: list[str], names: list[str]) -> dict[s
     named = [context.section(name).id for name in names]
     outside = [section for section in named if section not in run]
     if outside:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"bad_sections names sections that are not run: {outside}",
         )

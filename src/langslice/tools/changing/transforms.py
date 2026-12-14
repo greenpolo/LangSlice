@@ -48,7 +48,7 @@ def set_transforms(job: Job, transforms: Mapping[str, StoredAffine]) -> list[str
     """Write each ``{section id: transform record}`` as ONE undo step.
 
     The record replaces the section's transform whole. A section background
-    work holds is refused (:class:`Refused` ``BUSY``, nothing written). Returns
+    work holds is refused (:class:`RefusedError` ``BUSY``, nothing written). Returns
     the ids written; nothing is committed for an empty mapping.
     """
     check_busy(job, list(transforms))

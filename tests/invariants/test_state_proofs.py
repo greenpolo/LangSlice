@@ -18,7 +18,7 @@ from hypothesis import example, given, settings
 from hypothesis import strategies as st
 
 import langslice
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from tests.synthetic_job import POSITIONS, synthetic_job
 
 SECTIONS = list(POSITIONS)
@@ -167,7 +167,7 @@ def test_each_write_and_the_derived_file_follow_the_model_on_every_order(
                     accepted = False
                     try:
                         job.section(name).undo()
-                    except Refused as raised:
+                    except RefusedError as raised:
                         assert raised.code == RefusalCode.NOT_FOUND
                     else:
                         raise AssertionError("an undo with nothing before it was written")

@@ -24,7 +24,7 @@ from langslice.core.fits.deformable.settings import (
 )
 from langslice.core.fits.engine_log import engine_output, failure_message
 from langslice.core.plain import plain_numbers
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections import images as images_
 from langslice.core.sections.damage import exclusions
 from langslice.engines._fireants.engine import fit_device, run_affine, run_engine
@@ -116,13 +116,13 @@ def fit_record(
         or settings.engine != "fireants"
         or (settings.section_image != "stain" or settings.labels != "none")
     ):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message="settings are a FireANTs stain fit's FitSettings "
             "(engine fireants, section_image stain, labels none).",
         )
     if start not in tuple(deformation.FitStart):
-        raise Refused(RefusalCode.BAD_ARGUMENT, message="start is 'linear' or 'current'.")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, message="start is 'linear' or 'current'.")
     refuse_without_engine()
     label = str(mask or ops_masks.NO_MASK).strip()
     if weights is None:
@@ -130,12 +130,12 @@ def fit_record(
     try:
         grid = deformation.fit_grid(job.state, workspace, record)
     except (ValueError, OSError) as exc:
-        raise Refused(RefusalCode.PRECONDITION, message=f"{record.id}: {exc}") from exc
+        raise RefusedError(RefusalCode.PRECONDITION, message=f"{record.id}: {exc}") from exc
     previous = None
     if start == deformation.FitStart.CURRENT:
         previous = job.deformations.current(job.state, record)
         if previous is None:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 message=f"{record.id} has no deformation to start from.",
             )
@@ -162,7 +162,7 @@ def fit_record(
                 run_prepared(prepared) if runner is None else finish_fit(prepared, runner(prepared))
             )
     except ENGINE_FAILURES as exc:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.FIT_FAILED,
             message=f"{record.id}: "
             + failure_message(
@@ -221,17 +221,17 @@ def fireants_proposal(
     label, weights = section_mask(mask, section)
     left_out_pixels = atlas_left_out(reach, record, atlas_mask)
     if str(metric) not in METRICS:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"metric is one of {list(METRICS)}; got {metric!r}",
         )
     if str(method) not in METHODS:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"method is one of {list(METHODS)}; got {method!r}",
         )
     if str(detail) not in DETAILS:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"detail is one of {list(DETAILS)}; got {detail!r}",
         )
@@ -251,7 +251,7 @@ def fireants_proposal(
         )
         resolve_image(workspace.atlas, str(chosen.atlas_image))
     except (TypeError, ValueError) as exc:
-        raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
     held_options = dict(options or {})
 
     def with_options(prepared: PreparedFit) -> EngineResult:
@@ -392,7 +392,7 @@ def fireants_affine_proposal(
     given, and return its transform as a proposal at that plane, with the
     digest of the section as the fit found it."""
     if str(metric) not in METRICS:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"metric is one of {list(METRICS)}; got {metric!r}",
         )

@@ -49,7 +49,7 @@ import numpy.typing as npt
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.engines._deepslice import alignment, network
 from langslice.engines._deepslice.network import Weights
-from langslice.plugin_api import RefusalCode, Refused
+from langslice.plugin_api import RefusalCode, RefusedError
 
 TARGET = "ABA_Mouse_CCFv3_2017_25um.cutlas"
 ALIGNER = "prerelease_1.0.0"
@@ -219,14 +219,14 @@ def fetched_weights(cache_folder: Path) -> Weights:
 
     Raises
     ------
-    Refused
+    RefusedError
         ``ENGINE_UNAVAILABLE`` when a file cannot be fetched or is not
         DeepSlice's.
     """
     try:
         return network.fetch_weights(cache_folder)
     except (OSError, ValueError) as error:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.ENGINE_UNAVAILABLE,
             f"DeepSlice cannot run here: its weights could not be fetched "
             f"into {cache_folder.expanduser()} ({error}). Use another method, or ask the user "
@@ -249,7 +249,7 @@ def run_deepslice(request: EngineRequest) -> EngineRun:
 
     Raises
     ------
-    Refused
+    RefusedError
         ``FIT_FAILED`` for a failure of DeepSlice or TensorFlow (its
         traceback in the run's ``deepslice_error.log``).
     """
@@ -264,7 +264,7 @@ def run_deepslice(request: EngineRequest) -> EngineRun:
             (request.out_folder / "deepslice_error.log").write_text(
                 traceback.format_exc(), encoding="utf-8", newline="\n"
             )
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.FIT_FAILED,
                 f"DeepSlice: {type(error).__name__}: {error}",
             ) from error

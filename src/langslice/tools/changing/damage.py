@@ -24,7 +24,7 @@ from langslice.core.pictures.drawn import Drawn
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.options import default_options
 from langslice.core.pictures.sizes import picture_edge
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.damage import (
     checked_entries,
     damage_picture,
@@ -102,7 +102,7 @@ def mark_damage(
     side refusals of :func:`langslice.core.atlas.regions.plane_sides`.
     """
     if isinstance(regions, (str, bytes)) or not isinstance(regions, Sequence):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message="regions must be a list of acronyms or ids",
         )
@@ -153,7 +153,7 @@ def mark_damage(
                     border_thickness=options.border_thickness,
                 )
             ]
-        except Refused as refusal:
+        except RefusedError as refusal:
             failed = {"error": refusal.code, "message": str(refusal)}
         except IMAGE_FAILURES as exc:
             failed = {

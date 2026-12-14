@@ -33,7 +33,7 @@ FORWARDED_CODES = {
     "str(self.error)",
     "str(payload.get('error'))",
 }
-RAISERS = {"Refused"}
+RAISERS = {"RefusedError"}
 
 
 def subsets(names: tuple[str, ...], least: int = 0) -> Iterator[list[str]]:

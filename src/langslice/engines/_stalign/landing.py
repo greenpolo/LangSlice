@@ -32,7 +32,7 @@ from langslice.engines._stalign.settings import (
 from langslice.plugin_api import (
     Proposal,
     RefusalCode,
-    Refused,
+    RefusedError,
     ToolContext,
 )
 
@@ -44,7 +44,7 @@ def run_engine(call: Callable[[], Result], folder: Path) -> Result:
         return call()
     except (*ENGINE_FAILURES, BrokenProcessPool) as exc:
         failure = f"{type(exc).__name__}: {exc}"
-        raise Refused(RefusalCode.FIT_FAILED, f"STalign failed: {failure}") from exc
+        raise RefusedError(RefusalCode.FIT_FAILED, f"STalign failed: {failure}") from exc
 
 
 def fitted(call: LddmmCall, section: Prepared) -> engine.LddmmResult:
@@ -104,7 +104,9 @@ def lddmm_call(
 ) -> LddmmCall:
     """One STalign call's settings, checked; its files go in *folder*."""
     if fit not in FITS:
-        raise Refused(RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}")
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}"
+        )
     spreads, classes = sorting_settings(sorting)
     extra = blocks.extra_tuple(section_image, extra_images)
     settings = {
@@ -147,7 +149,7 @@ def proposals(
     machine: engine.Machine,
     sections: list[str],
     **settings: Any,
-) -> tuple[list[Proposal], list[tuple[str, Refused]]]:
+) -> tuple[list[Proposal], list[tuple[str, RefusedError]]]:
     """STalign's LDDMM of *sections* as deformation proposals not written, one
     section after another, and each section that gave none with its refusal:
     what ``langslice.engines.stalign`` returns. With ``fit`` ``both`` the
@@ -160,13 +162,13 @@ def proposals(
 
 def _proposed(
     ctx: ToolContext, call: LddmmCall, sections: list[str]
-) -> tuple[list[Proposal], list[tuple[str, Refused]]]:
+) -> tuple[list[Proposal], list[tuple[str, RefusedError]]]:
     made: list[Proposal] = []
-    failed: list[tuple[str, Refused]] = []
+    failed: list[tuple[str, RefusedError]] = []
     for name in sections:
         prepared = prepare_section(ctx, call, name)
         if isinstance(prepared, dict):
-            reason = Refused(
+            reason = RefusedError(
                 RefusalCode.PRECONDITION,
                 str(prepared.get("message", "")),
                 cause=prepared.get("error"),
@@ -175,7 +177,7 @@ def _proposed(
             continue
         try:
             result = fitted(call, prepared)
-        except Refused as refusal:
+        except RefusedError as refusal:
             failed.append((name, refusal))
             continue
         native = native_map(result.source_um, prepared.source, prepared.target)

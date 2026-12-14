@@ -15,7 +15,7 @@ from collections.abc import Mapping
 from typing import Any, cast
 
 from langslice.core.jsonable import Json, JsonObject, to_jsonable
-from langslice.core.refusal import Refused
+from langslice.core.refusal import RefusedError
 from langslice.core.sections.damage import (
     checked_entries,
     normalized_entries,
@@ -216,7 +216,7 @@ def check_damaged_regions(state: Stack, spec: JobSpec, workspace: Workspace) -> 
         where = f"inputs.damaged_regions[{name!r}]"
         try:
             names = checked_entries(atlas, regions, state.plane)
-        except Refused as refusal:
+        except RefusedError as refusal:
             raise ValueError(f"{where}: {refusal.message}") from None
         refusal = side_pair_refusal(state, workspace, record, names)
         if refusal is not None:

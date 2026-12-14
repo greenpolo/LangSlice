@@ -9,7 +9,7 @@ import numpy as np
 import pytest
 import torch
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import stackfit
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
@@ -127,23 +127,23 @@ def test_bad_inputs_are_refused() -> None:
         sections = sorted(job.sections, key=lambda s: s.position_mm)
         sampler = job.atlas.sampler(images=("template",), device="cpu")
         images = stackfit.StackImages.read(sections, um_per_px=50.0)
-        with pytest.raises(Refused) as held:
+        with pytest.raises(RefusedError) as held:
             stackfit.refine_stack(sections, images, sampler, hold={"roll"})
         assert held.value.code is RefusalCode.BAD_ARGUMENT
-        with pytest.raises(Refused) as short:
+        with pytest.raises(RefusedError) as short:
             stackfit.refine_stack(sections, images, sampler, positions_mm=[0.1, 0.2])
         assert short.value.code is RefusalCode.BAD_ARGUMENT
         assert "takes 3 numbers" in str(short.value)
         with pytest.raises(ValueError, match="at least one seed"):
             stackfit.refine_stack(sections, images, sampler, seeds_deg=[])
-        with pytest.raises(Refused) as reordered:
+        with pytest.raises(RefusedError) as reordered:
             stackfit.refine_stack(sections[::-1], images, sampler)
         assert reordered.value.code is RefusalCode.BAD_ARGUMENT
-        with pytest.raises(Refused) as shaped:
+        with pytest.raises(RefusedError) as shaped:
             stackfit.refine_stack(sections, images, sampler, loss=broadcast, refine=QUICK)
         assert shaped.value.code is RefusalCode.BAD_ARGUMENT
         bare = replace(images, tissue=torch.zeros_like(images.tissue), masked=True)
-        with pytest.raises(Refused) as empty:
+        with pytest.raises(RefusedError) as empty:
             stackfit.refine_stack(sections, bare, sampler, refine=QUICK)
         assert empty.value.code is RefusalCode.PRECONDITION
         assert sections[0].id in str(empty.value)
@@ -189,7 +189,7 @@ def test_a_refinement_starts_from_given_maps_and_refuses_sections_with_none() ->
         unplaced = sorted(job.sections, key=lambda s: s.position_mm)
         sampler = job.atlas.sampler(images=("template",), device="cpu")
         images = stackfit.StackImages.read(unplaced, um_per_px=50.0)
-        with pytest.raises(Refused) as bare:
+        with pytest.raises(RefusedError) as bare:
             stackfit.refine_stack(unplaced, images, sampler, refine=QUICK)
         assert bare.value.code is RefusalCode.PRECONDITION
         assert "linear=" in str(bare.value) and unplaced[0].id in str(bare.value)
@@ -209,7 +209,7 @@ def test_a_refinement_starts_from_given_maps_and_refuses_sections_with_none() ->
         from_search = stackfit.refine_stack(unplaced, images, sampler, start=search, refine=still)
         assert np.allclose(kept.linear[0], maps, atol=1e-3)
         assert np.allclose(kept.totals, from_search.totals, atol=1e-4)
-        with pytest.raises(Refused) as shaped:
+        with pytest.raises(RefusedError) as shaped:
             stackfit.refine_stack(unplaced, images, sampler, linear=maps[:2], refine=QUICK)
         assert shaped.value.code is RefusalCode.BAD_ARGUMENT
         assert "takes 3 maps" in str(shaped.value)

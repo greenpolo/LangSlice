@@ -22,7 +22,7 @@ import numpy as np
 from langslice.core.fits import deformation
 from langslice.core.fits.frame import digest
 from langslice.core.jsonable import JsonObject
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.tools.refusal import PUT_BACK, named_section, section_refusal, unknown_sections
 from langslice.tools.stale import stale_refusal
 
@@ -126,10 +126,10 @@ def warp_from_map(
     state = job.state
     record = named_section(state, section)
     if start not in tuple(deformation.FitStart):
-        raise Refused(RefusalCode.BAD_ARGUMENT, message="start is 'linear' or 'current'.")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, message="start is 'linear' or 'current'.")
     if position_mm is not None or angles is not None:
         if start != deformation.FitStart.LINEAR:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 message="a map on a candidate plane is built from the linear placement: "
                 "start is 'linear'.",
@@ -138,18 +138,18 @@ def warp_from_map(
     try:
         grid = deformation.fit_grid(state, workspace, record)
     except (ValueError, OSError) as exc:
-        raise Refused(RefusalCode.PRECONDITION, message=f"{record.id}: {exc}") from exc
+        raise RefusedError(RefusalCode.PRECONDITION, message=f"{record.id}: {exc}") from exc
     previous: deformation.DeformableRecord | None = None
     if start == deformation.FitStart.CURRENT:
         try:
             previous = job.deformations.current(state, record)
         except ValueError as exc:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.IO_ERROR,
                 message=f"{record.id}: {exc} {PUT_BACK}",
             ) from exc
         if previous is None:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 message=f"{record.id} holds no deformation to build on: start is 'linear'.",
             )
@@ -217,19 +217,19 @@ def _checked_map(section_id: str, native_xy: object, size: tuple[int, int]) -> n
     width, height = size
     array = np.asarray(native_xy)
     if not np.issubdtype(array.dtype, np.floating):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message=f"{section_id}: the map is a float array, not {array.dtype}.",
         )
     if array.shape != (height, width, 2):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message=f"{section_id}: the map is (H, W, 2) = "
             f"({height}, {width}, 2) on the fit grid; got {array.shape}.",
             expected_shape=[height, width, 2],
         )
     if not np.isfinite(array).all():
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message=f"{section_id}: the map has values that are not finite.",
         )
@@ -247,7 +247,7 @@ def _stored_weights(section_id: str, weights: object, size: tuple[int, int]) -> 
     width, height = size
     given = np.asarray(weights)
     if given.shape != (height, width) or not np.isfinite(given.astype(np.float64)).all():
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             message=f"{section_id}: weights are a finite (H, W) = "
             f"({height}, {width}) array on the fit grid; got {given.shape}.",
@@ -261,7 +261,7 @@ class WarpApplied:
     """One warp's answer from :func:`apply_warps`: written, or why not."""
 
     id: str
-    refusal: Refused | None = None
+    refusal: RefusedError | None = None
     numbers: JsonObject | None = None
 
 
@@ -313,7 +313,7 @@ def apply_warps(job: Job, warps: Sequence[MappedWarp]) -> WarpsApplied:
             try:
                 folder = store.save(record.id, warp.key, warp.record)
             except (OSError, ValueError) as exc:
-                failed = Refused(RefusalCode.IO_ERROR, message=str(exc))
+                failed = RefusedError(RefusalCode.IO_ERROR, message=str(exc))
                 rows.append(WarpApplied(record.id, refusal=failed))
                 continue
             record.deformation = deformation.reference(

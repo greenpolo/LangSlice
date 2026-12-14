@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import pytest
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 SECTION, OTHER = "s0.png", "s1.png"
@@ -41,7 +41,7 @@ def test_undoing_one_section_leaves_the_others() -> None:
 
 def test_a_section_with_one_registration_has_nothing_to_undo() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        with pytest.raises(Refused) as raised:
+        with pytest.raises(RefusedError) as raised:
             job.section("s2.png").undo()
         assert raised.value.code == RefusalCode.NOT_FOUND
 

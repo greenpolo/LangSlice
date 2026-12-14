@@ -26,7 +26,7 @@ from langslice.core.atlas.regions import (
     ventricle_ids,
 )
 from langslice.core.atlas.sampling import ANNOTATION
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.folder.layout import entries_2_to_3, settings_2_to_3
 from langslice.job.state_file import STATE_FORMAT_VERSION, checkpoint_of, state_8_to_9
 from tests.deformable_synthetic import CTX, STR, VL, VS, SyntheticAtlas
@@ -70,7 +70,7 @@ def test_an_entry_carries_its_descendants_and_its_side() -> None:
         [False, False, True],
         [True, False, False],
     ]
-    with pytest.raises(Refused) as missing:
+    with pytest.raises(RefusedError) as missing:
         RegionSet.of(ATLAS, ["CTX", "CTZ", "12345:left"])
     assert missing.value.code == RefusalCode.NOT_FOUND
     assert "Unknown atlas structures: CTZ, 12345" in str(missing.value)
@@ -131,14 +131,14 @@ def test_a_pictures_halves_follow_the_placement() -> None:
     across = np.nonzero(shown_left.any(axis=0))[0], np.nonzero(shown_right.any(axis=0))[0]
     assert across[0].mean() < across[1].mean() and not (shown_left & shown_right).any()
     assert np.array_equal(restrict(brain, None, None), brain)
-    with pytest.raises(Refused) as unturned:
+    with pytest.raises(RefusedError) as unturned:
         restrict(brain, "shown_left", turned)
     assert unturned.value.code == RefusalCode.PRECONDITION and "shown_top" in str(unturned.value)
     with pytest.raises(ValueError, match="placement"):
         restrict(brain, "shown_left", plane_sides(TILTED))
     with pytest.raises(ValueError, match="picture"):
         TILTED.sample(RegionSet.of(ATLAS, ["CTX:shown_left"]))
-    with pytest.raises(Refused, match="sagittal") as on_sagittal:
+    with pytest.raises(RefusedError, match="sagittal") as on_sagittal:
         sides_for(["CTX:left"], AtlasPlanes.at(ATLAS, "sagittal", 3.0))
     assert on_sagittal.value.code == RefusalCode.PRECONDITION
     assert sides_for(["CTX"], TILTED) is None

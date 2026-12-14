@@ -33,7 +33,7 @@ from langslice.core.geometry.triangulation import (
     visualign_mesh,
 )
 from langslice.core.jsonable import JsonObject, to_jsonable
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.deformation import DeformationRef, LandmarkWarp
 from langslice.core.stack.landmarks import Pair
 from langslice.tools.landmarking.landmarks import landmark_section
@@ -151,7 +151,7 @@ def _require_applicable(job: Job, record: Section) -> tuple[Pair, ...]:
     """The section's pairs, refusing too few of them or any placed against another plane."""
     pairs = geometry.section_pairs(record)
     if len(pairs) < 3:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.PRECONDITION,
             message=f"{record.id} has {len(pairs)} saved pair(s); at least "
             "three corresponding pairs are required"
@@ -160,7 +160,7 @@ def _require_applicable(job: Job, record: Section) -> tuple[Pair, ...]:
         )
     stale_ids = [pair.id for pair in pairs if geometry.stale(job.state, record, pair)]
     if stale_ids:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.STALE_INPUT,
             pairs=stale_ids,
             message=f"Pairs {', '.join(stale_ids)} were placed against an "
@@ -185,7 +185,7 @@ def _mesh(
     try:
         return visualign_mesh(source, target, size=size)
     except DegenerateMesh as exc:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             pairs=sorted({names[i - 4] for group in exc.vertices for i in group if i >= 4}),
             message=_degenerate_words(exc, names),
@@ -275,7 +275,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
             )
             current = None
         if held is not None and current is None:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.IO_ERROR,
                 message="The current deformation cannot be read; undo it first.",
             )
@@ -344,7 +344,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         result.engine["name"] = "landmark_triangulation"
         result.stored_step = step
     except (ValueError, OSError) as exc:
-        raise Refused(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
     key = digest(
         {
             "landmarks": revision,

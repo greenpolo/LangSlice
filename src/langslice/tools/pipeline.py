@@ -88,7 +88,7 @@ from langslice.core.pictures.sizes import AUTO_RESOLUTION, asked_edge, clamp_res
 from langslice.core.refusal import (
     FAILED_STATUSES,
     RefusalCode,
-    Refused,
+    RefusedError,
     ReplyStatus,
 )
 from langslice.job.folder.lock import JobBusy
@@ -211,12 +211,12 @@ class ToolBox:
             except Exception:
                 logger.warning("Tool execution observer failed", exc_info=True)
 
-    def opening_refusal(self) -> Refused | None:
+    def opening_refusal(self) -> RefusedError | None:
         """Return the opening-read gate's refusal.
 
         Returns
         -------
-        Refused or None
+        RefusedError or None
             ``PRECONDITION`` with the unread pages, or None when the gate
             is open.
         """
@@ -224,7 +224,7 @@ class ToolBox:
             return None
         pages = sorted(self.opening_unread)
         calls = ", ".join(f"show_stack(page={page})" for page in pages)
-        return Refused(
+        return RefusedError(
             RefusalCode.PRECONDITION,
             f"Read every opening page before the first write: {calls}"
             " (the pictures of the stack the job statement asks for); "
@@ -284,7 +284,7 @@ def _answer_crashes(call: ToolCall) -> Generator[None]:
         if not call.box.answers_crashes:
             raise
         logger.exception("Tool %s failed", call.name)
-        call.reply = Refused.from_exception(error).payload()
+        call.reply = RefusedError.from_exception(error).payload()
 
 
 @contextlib.contextmanager
@@ -293,7 +293,7 @@ def _answer_busy(call: ToolCall) -> Generator[None]:
     try:
         yield
     except JobBusy as busy:
-        call.reply = Refused(RefusalCode.BUSY, str(busy)).payload()
+        call.reply = RefusedError(RefusalCode.BUSY, str(busy)).payload()
 
 
 @contextlib.contextmanager
@@ -337,7 +337,7 @@ def _log_events(call: ToolCall) -> Generator[None]:
         with captured() as saved:
             yield
     except Exception as error:
-        crash = Refused.from_exception(error).payload()
+        crash = RefusedError.from_exception(error).payload()
         end = {"kind": "tool_end", **fields, "failed": True, "response": crash}
         box.notify(end)
         raise
@@ -416,7 +416,7 @@ def _answer_refusals(call: ToolCall) -> Generator[None]:
     """Answer a refusal raised by a later step or the body with its reply."""
     try:
         yield
-    except Refused as refused:
+    except RefusedError as refused:
         call.reply = refused.payload()
 
 
@@ -465,7 +465,9 @@ def _size_pictures(call: ToolCall) -> Generator[None]:
     try:
         edge, note = clamp_resolution(cast("float | str", asked), call.box.max_view_edge)
     except (TypeError, ValueError):
-        raise Refused(RefusalCode.BAD_ARGUMENT, "resolution is a whole number of pixels.") from None
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT, "resolution is a whole number of pixels."
+        ) from None
     with asked_edge(edge):
         yield
     reply = call.reply

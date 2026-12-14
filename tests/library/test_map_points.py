@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from langslice.core.geometry.frames import Frame
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from tests.deformable_synthetic import SyntheticAtlas
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
@@ -81,7 +81,7 @@ def test_a_proposal_carries_the_points_at_its_own_plane() -> None:
         there_um = section.map_points(fit, src="fit", dst="atlas_um", proposal=elsewhere)
         assert not np.allclose(here_um, there_um)
         warp = section.deformation_from(proposal.map, digest=frame.digest)
-        with pytest.raises(Refused) as refused:
+        with pytest.raises(RefusedError) as refused:
             section.map_points(here_um, src="atlas_um", dst="fit", proposal=warp)
         assert refused.value.code == RefusalCode.PRECONDITION
 
@@ -89,10 +89,10 @@ def test_a_proposal_carries_the_points_at_its_own_plane() -> None:
 def test_an_unknown_frame_or_a_wrong_point_shape_is_refused() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
-        with pytest.raises(Refused) as unknown:
+        with pytest.raises(RefusedError) as unknown:
             section.map_points(np.zeros((1, 2)), src="pixels", dst="fit")
         assert unknown.value.code == RefusalCode.BAD_ARGUMENT
-        with pytest.raises(Refused) as shaped:
+        with pytest.raises(RefusedError) as shaped:
             section.map_points(np.zeros((1, 2)), src="atlas_um", dst="fit")
         assert shaped.value.code == RefusalCode.BAD_ARGUMENT
 

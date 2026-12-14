@@ -29,7 +29,7 @@ from typing import Any, TypeVar
 import numpy as np
 import torch
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines.stackfit import losses
 from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
 from langslice.engines.stackfit.images import StackImages
@@ -567,7 +567,7 @@ def _held_offsets(
     if settings.start_from == "brain":
         return torch.zeros((n, 2), device=device)
     if settings.start_from != "held":
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f'start_from is "brain" or "held", not {settings.start_from!r}',
         )
@@ -694,21 +694,21 @@ def _probe(
     batch: _Pairs, alone: _Pairs, loss: Loss, shear: bool, settings: SearchSettings
 ) -> int | None:
     """The bytes each pair beyond the first of *batch*'s descent adds on the
-    GPU (None off it); ``Refused`` ``BAD_ARGUMENT`` when *loss* does not give
+    GPU (None off it); ``RefusedError`` ``BAD_ARGUMENT`` when *loss* does not give
     each pair a value of its own (*alone* is *batch*'s first pair by
     itself)."""
     m = int(batch.held.shape[0])
     one_step = replace(settings, iterations=1)
     together, many = _peak(batch, loss, shear, one_step)
     if together.shape != (m,):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"the loss gave a value of shape {together.shape} for {m} pairs; it gives one "
             f"value per pair, ({m},){PROBE_HINT}",
         )
     single, one = _peak(alone, loss, shear, one_step)
     if not np.allclose(together[0], single[0], rtol=PROBE.rtol, atol=PROBE.atol):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"the loss of a pair changes with the other pairs of its batch ({single[0]:.6g} "
             f"alone, {together[0]:.6g} among {m}): each pair's value comes from its own "

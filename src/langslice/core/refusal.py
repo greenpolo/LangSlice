@@ -1,11 +1,11 @@
 """The refusal: what LangSlice answers when it cannot do what it was asked.
 
-A refusal is one exception, :class:`Refused`, carrying a
+A refusal is one exception, :class:`RefusedError`, carrying a
 :class:`RefusalCode` (the machine-readable reason, the same string on every
 door), a message saying what was attempted and what to do, and the plain
 facts behind it (the ids, the allowed values). Nothing is written for a
 refused call. The core, the job and the tools raise it; each door turns it
-into its own answer once: the tool reply (:meth:`Refused.payload`), the
+into its own answer once: the tool reply (:meth:`RefusedError.payload`), the
 agent CLI's envelope, the MCP text block, the library's reply. A per-section
 answer carries a refused section as its row, the other sections going on;
 a crash is answered as a refusal with the code ``INTERNAL`` and the
@@ -94,8 +94,14 @@ class RefusalCode(TextEnum):
     INTERNAL = "INTERNAL"
 
 
-class Refused(Exception):
+class RefusedError(Exception):
     """A call refused, with nothing written.
+
+    Its name ends in ``Error`` as Python's own exceptions do: a script that
+    stops on one ends its output with ``langslice.core.refusal.RefusedError:
+    <message>``, a line that whatever watches the script for ``Error`` finds.
+    Under its first name, ``Refused``, an agent's loop waited ten minutes on
+    the log of a script that had stopped at once.
 
     Parameters
     ----------
@@ -141,7 +147,7 @@ class Refused(Exception):
         return text if isinstance(text, str) else ""
 
     @classmethod
-    def from_exception(cls, error: BaseException) -> Refused:
+    def from_exception(cls, error: BaseException) -> RefusedError:
         """Return the refusal an unexpected exception is answered with.
 
         A tool or a background job that crashes is
@@ -156,7 +162,7 @@ class Refused(Exception):
 
         Returns
         -------
-        Refused
+        RefusedError
             ``INTERNAL``, the class name and the exception's text as the
             message.
         """
@@ -184,6 +190,6 @@ class Refused(Exception):
         return {"id": section_id, **reply}
 
 
-def _refused(code: str, status: str, facts: dict[str, object]) -> Refused:
-    """The refusal :meth:`Refused.__reduce__` pickled."""
-    return Refused(code, status=status, **facts)
+def _refused(code: str, status: str, facts: dict[str, object]) -> RefusedError:
+    """The refusal :meth:`RefusedError.__reduce__` pickled."""
+    return RefusedError(code, status=status, **facts)

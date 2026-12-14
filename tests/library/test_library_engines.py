@@ -13,7 +13,7 @@ import pytest
 
 from langslice import engines
 from langslice.core.fits.landmarks import orientation, section_pairs, transform
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.library.proposal import Proposal
 from langslice.library.proposals import Proposals
 from langslice.plugin_api import SectionMask
@@ -158,7 +158,7 @@ def test_spomialign_proposes_transforms_without_writing() -> None:
             assert mean_error_px(proposal.map, truth, inside[proposal.id]) < 1.5
         for miss in made.failed:
             assert miss.refusal.code == RefusalCode.FIT_FAILED
-        with pytest.raises(Refused) as both:
+        with pytest.raises(RefusedError) as both:
             engines.spomialign(job.section(SECTION), fit="both")
         assert both.value.code == RefusalCode.BAD_ARGUMENT and "both" in str(both.value)
 
@@ -367,7 +367,7 @@ def test_emlddmm_free_plane_finds_the_plane_and_the_warp_in_one_write() -> None:
         written = job.write(made, angles=made[0].at_angles)
         assert written.ok and all(row["status"] == "ok" for row in written.rows), written
         assert all(job.section(name).deformation is not None for name in POSITIONS)
-        with pytest.raises(Refused) as refused:
+        with pytest.raises(RefusedError) as refused:
             engines.emlddmm(held, slot_um=50.0, iterations=4, plane="free")
         assert refused.value.code == RefusalCode.BAD_ARGUMENT
 

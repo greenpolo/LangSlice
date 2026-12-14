@@ -1,6 +1,6 @@
 """The refusals every tool shares: unknown, frozen or busy sections, caps.
 
-The refusal itself is the core's (:class:`langslice.core.refusal.Refused`,
+The refusal itself is the core's (:class:`langslice.core.refusal.RefusedError`,
 its codes :class:`langslice.core.refusal.RefusalCode`); these are the ones
 the job's rules decide, raised for a whole call or given as one section's
 row of a per-section answer. A call naming more sections than its tool
@@ -12,7 +12,7 @@ from __future__ import annotations
 from collections.abc import Collection, Iterable
 from typing import TYPE_CHECKING, cast
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.part import Written
 from langslice.core.stack.stack import Stack
 from langslice.core.stack.stack import (
@@ -31,11 +31,11 @@ PUT_BACK = (
 """How to leave a deformation that cannot be read: another registration, or undo."""
 
 
-def unknown_sections(state: Stack, refs: object) -> Refused:
+def unknown_sections(state: Stack, refs: object) -> RefusedError:
     """``NOT_FOUND`` for *refs* that name no section: the refs, the
     valid filenames and the message saying sections are named by filename
     (:func:`langslice.core.stack.stack.unknown_sections`)."""
-    return Refused(RefusalCode.NOT_FOUND, **state_unknown_sections(state, refs))
+    return RefusedError(RefusalCode.NOT_FOUND, **state_unknown_sections(state, refs))
 
 
 def named_section(state: Stack, ref: object) -> Section:
@@ -65,7 +65,7 @@ def named_sections(state: Stack, refs: Iterable[object], *, unique: bool = True)
 
     Raises
     ------
-    Refused
+    RefusedError
         ``NOT_FOUND`` naming every ref that names no section
         (:func:`unknown_sections`).
     """
@@ -83,7 +83,7 @@ def named_sections(state: Stack, refs: Iterable[object], *, unique: bool = True)
 
 
 def check_busy(job: Job, section_ids: Collection[str]) -> None:
-    """Raise :class:`Refused` ``BUSY`` when background work is running on any
+    """Raise :class:`RefusedError` ``BUSY`` when background work is running on any
     of *section_ids* (:meth:`~langslice.job.job.Job.busy_refusal`): the whole
     call refuses, nothing written."""
     found = job.busy_refusal(section_ids)
@@ -91,7 +91,7 @@ def check_busy(job: Job, section_ids: Collection[str]) -> None:
         raise found
 
 
-def section_refusal(job: Job, section_id: str) -> Refused | None:
+def section_refusal(job: Job, section_id: str) -> RefusedError | None:
     """Return one section's busy refusal (:func:`check_busy`).
 
     Parameters
@@ -103,16 +103,16 @@ def section_refusal(job: Job, section_id: str) -> Refused | None:
 
     Returns
     -------
-    Refused or None
+    RefusedError or None
         ``BUSY`` (``work``, ``message``); None when the section may be written.
     """
     refusal = job.busy_refusal([section_id])
     if refusal is None:
         return None
-    return Refused(refusal.code, work=refusal.facts["work"], message=refusal.message)
+    return RefusedError(refusal.code, work=refusal.facts["work"], message=refusal.message)
 
 
-def refused_row(section_id: str, refusal: Refused) -> Written:
+def refused_row(section_id: str, refusal: RefusedError) -> Written:
     """Return a refused section's row in a per-section answer.
 
     Parameters

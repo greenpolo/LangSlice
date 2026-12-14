@@ -13,7 +13,7 @@ import torch
 from PIL import Image
 
 from langslice import engines
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.plugin_api import SectionMask, map_folds
 from langslice.runtime.gpu import gpu_turn, on_gpu
 from tests.deformable_synthetic import STR
@@ -45,7 +45,7 @@ def test_a_region_is_found_by_its_full_name_in_any_case() -> None:
         assert list(by_acronym.ids) == [STR]
         for spelled in ("Striatum", "striatum", "STRIATUM", "sTrIaTuM"):
             assert list(job.atlas.regions(spelled).ids) == [STR], spelled
-        with pytest.raises(Refused) as raised:
+        with pytest.raises(RefusedError) as raised:
             job.atlas.regions("Striatumm")
         assert raised.value.code == RefusalCode.NOT_FOUND
 

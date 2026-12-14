@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from langslice.core.maps.section_maps import placement_problem, section_frame
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.exports.abba import (
     MAX_POINTS,
     WarpLandmarks,
@@ -206,9 +206,9 @@ def _check_stack(workspace: Workspace, state: Stack) -> None:
     try:
         check_atlas(workspace.settings.atlas, "asr", state.plane)
     except ValueError as exc:
-        raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
     if state.mixed_angles:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             "ABBA slices a stack at one pair of cutting angles; set every "
             "section to the same angles first",
@@ -335,7 +335,7 @@ def export_abba(
 
     Raises
     ------
-    Refused
+    RefusedError
         ``BAD_ARGUMENT`` when the sections' cutting angles differ, or for an
         atlas or plane ABBA cannot open; ``PRECONDITION`` when no
         section could be written.
@@ -343,14 +343,14 @@ def export_abba(
     try:
         budget(max_points=landmarks)
     except ValueError as exc:
-        raise Refused(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
     started = time.perf_counter()
     with job.writing():
         state = copy.deepcopy(job.state)
     _check_stack(workspace, state)
     framed, skipped = _frames(workspace, state)
     if not framed:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.PRECONDITION,
             "no section has a placement to write; each skipped section's reason is under "
             "skipped: place the section first",
@@ -369,7 +369,7 @@ def export_abba(
     skipped += warped.skipped
     errors, slices = warped.errors, warped.slices
     if not slices:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.PRECONDITION,
             "no section could be written for ABBA; each skipped section's reason is under "
             "skipped: place the section first",

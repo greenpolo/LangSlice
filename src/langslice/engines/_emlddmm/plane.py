@@ -36,7 +36,7 @@ from langslice.engines._emlddmm.settings import (
 )
 from langslice.engines._emlddmm.stack import Ask, Stack, build_stack
 from langslice.engines._shared.sorting import Sorting
-from langslice.plugin_api import Proposal, RefusalCode, Refused, ToolContext
+from langslice.plugin_api import Proposal, RefusalCode, RefusedError, ToolContext
 
 
 @dataclass(frozen=True)
@@ -77,7 +77,7 @@ def found_plane(ctx: ToolContext, stack: Stack, result: engine.FitResult) -> Fou
 
 def plane_proposals(
     ctx: ToolContext, ask: Ask, iterations: int
-) -> tuple[list[Proposal], list[tuple[str, Refused]]]:
+) -> tuple[list[Proposal], list[tuple[str, RefusedError]]]:
     """The stack's found plane as one position proposal per section, each held
     at it, and each section that could not enter the stack with its refusal."""
     steps = check_iterations(iterations)
@@ -122,7 +122,7 @@ def free_plane_proposals(
     iterations: int,
     sorting: dict[str, Any],
     out_of_plane: bool,
-) -> tuple[list[Proposal], list[tuple[str, Refused]]]:
+) -> tuple[list[Proposal], list[tuple[str, RefusedError]]]:
     """emlddmm's whole slice-matching fit with the plane free: the stack's 3-D
     affine, each section's rigid motion and the 3-D warp together, from the
     sections' written placements. Each section's map is read on its plane at
@@ -199,8 +199,8 @@ def free_plane_proposals(
                 )
             )
         except ValueError as exc:
-            failed.append((placed.id, Refused(RefusalCode.FIT_FAILED, f"{placed.id}: {exc}")))
-        except Refused as refusal:
+            failed.append((placed.id, RefusedError(RefusalCode.FIT_FAILED, f"{placed.id}: {exc}")))
+        except RefusedError as refusal:
             failed.append((placed.id, refusal))
     return made, failed
 

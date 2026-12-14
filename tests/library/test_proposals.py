@@ -15,7 +15,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.library.pictures import NOT_WRITTEN
 from tests.refusals import refused
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
@@ -164,7 +164,7 @@ def test_fits_run_together_keep_their_order_and_each_candidate_is_kept_once() ->
             with lock:
                 running[0] -= 1
             if section.id == SECOND and position == 0.2:
-                raise Refused(RefusalCode.BAD_ARGUMENT, "this one fails")
+                raise RefusedError(RefusalCode.BAD_ARGUMENT, "this one fails")
             return section.placed_at(position)
 
         planes = [(0.1, None), (0.2, None)]

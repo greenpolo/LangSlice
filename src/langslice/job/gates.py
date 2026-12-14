@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from langslice.core.fits import deformation
-from langslice.core.refusal import RefusalCode, Refused, ReplyStatus
+from langslice.core.refusal import RefusalCode, RefusedError, ReplyStatus
 from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack
 from langslice.job.settings.spec import JobSpec
@@ -15,12 +15,12 @@ INTERVAL_BREAK_MIN_RATIO = 1.5
 STRICT_INTERVAL_TOLERANCE = 0.10
 
 
-def _gate(code: RefusalCode, message: str, **facts: object) -> Refused:
+def _gate(code: RefusalCode, message: str, **facts: object) -> RefusedError:
     """Return a submit gate's refusal: status ``refused``, then *message*.
 
     The call is valid; the stack is not ready for it.
     """
-    return Refused(code, message, status=ReplyStatus.REFUSED, **facts)
+    return RefusedError(code, message, status=ReplyStatus.REFUSED, **facts)
 
 
 def _tools_in_brackets(on: ToolsOn, tools: tuple[str, ...]) -> str:
@@ -29,7 +29,7 @@ def _tools_in_brackets(on: ToolsOn, tools: tuple[str, ...]) -> str:
     return f" ({named})" if named else ""
 
 
-def missing_positions(state: Stack) -> Refused | None:
+def missing_positions(state: Stack) -> RefusedError | None:
     """``None`` when every section's position was supplied or written, else
     the refusal naming the sections still at their initial position."""
     missing = [record.id for record in state.in_order() if record.position_source == INITIAL]
@@ -45,7 +45,7 @@ def missing_positions(state: Stack) -> Refused | None:
     )
 
 
-def strict_interval_error(state: Stack, breaks: list[int]) -> Refused | None:
+def strict_interval_error(state: Stack, breaks: list[int]) -> RefusedError | None:
     """Every consecutive spacing within 10% of the interval, no breaks."""
     if breaks:
         return _gate(
@@ -87,7 +87,7 @@ def strict_interval_error(state: Stack, breaks: list[int]) -> Refused | None:
     )
 
 
-def unsupported_breaks(state: Stack, breaks: list[int]) -> Refused | None:
+def unsupported_breaks(state: Stack, breaks: list[int]) -> RefusedError | None:
     """Check reported interval breaks against the spacing that was WRITTEN.
 
     A break at the section of corrected index *i* (``submit`` names it by
@@ -150,7 +150,7 @@ def unsupported_breaks(state: Stack, breaks: list[int]) -> Refused | None:
     )
 
 
-def missing_transforms(state: Stack) -> Refused | None:
+def missing_transforms(state: Stack) -> RefusedError | None:
     """``None`` when every section carries a transform, else the refusal."""
     missing = [record.id for record in state.in_order() if record.transform is None]
     if not missing:
@@ -165,7 +165,7 @@ def missing_transforms(state: Stack) -> Refused | None:
     )
 
 
-def missing_deformations(state: Stack, on: ToolsOn) -> Refused | None:
+def missing_deformations(state: Stack, on: ToolsOn) -> RefusedError | None:
     """``None`` when every section carries a deformation at its current linear
     placement, or else the refusal."""
     missing: list[dict[str, str]] = []
@@ -197,7 +197,7 @@ def submit_errors(
     state: Stack,
     spec: JobSpec,
     breaks: list[int],
-) -> Refused | None:
+) -> RefusedError | None:
     """Every gate that applies to this run, in order. The deformation gate
     applies only when the host requires one (``NonlinearSpec.require_deformation``)."""
     if spec.has("position"):

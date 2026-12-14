@@ -54,7 +54,7 @@ from langslice.engines._emlddmm.stack import Ask, build_stack
 from langslice.engines._shared.sorting import Sorting
 from langslice.plugin_api import (
     RefusalCode,
-    Refused,
+    RefusedError,
     ToolContext,
 )
 
@@ -75,7 +75,9 @@ def stack_call(
     """One stack fit, checked and built: the stack, the engine's request and
     how each section's result lands; its files go in *folder*."""
     if fit not in FITS:
-        raise Refused(RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}")
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}"
+        )
     rigid, warp = fit in ("transform", "both"), fit in ("warp", "both")
     steps = check_iterations(iterations)
     sort = check_sorting(sorting)

@@ -43,7 +43,7 @@ from langslice.core.fits.deformable.record import DeformableRecord
 from langslice.core.fits.flags import SECTION_FLAGS, FitFlag
 from langslice.core.fits.frame import digest, params_after_grid_step
 from langslice.core.jsonable import JsonObject
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections import images
 from langslice.core.stack.affine import affine_fields
 from langslice.core.stack.deformation import DeformationRef
@@ -254,7 +254,7 @@ class RecordStore:
                 try:
                     record = DeformableRecord.load(folder)
                 except ValueError as exc:
-                    raise Refused(
+                    raise RefusedError(
                         RefusalCode.IO_ERROR,
                         f"{section_id}'s deformation cannot be read ({exc}); "
                         "nothing was drawn or fitted from it. Put the section "

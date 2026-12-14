@@ -20,7 +20,7 @@ from langslice.core.atlas.regions import RegionSet, sides_for
 from langslice.core.fits.engine_log import engine_output, failure_message
 from langslice.core.fits.inputs import InputsBlock
 from langslice.core.geometry.affine import IDENTITY_PARAMS
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.damage import exclusions
 from langslice.engines._shared.inputs import inputs_block
 from langslice.engines._shared.regions import region_entries
@@ -85,7 +85,7 @@ def _check_region(prepared: Any, atlas: Any, include: Sequence[str]) -> None:
     ys, xs = np.nonzero(mask)
     span = (int(np.ptp(xs)) + 1, int(np.ptp(ys)) + 1) if xs.size else (0, 0)
     if min(span) < MIN_REGION_SPAN or xs.size < MIN_REGION_SPAN**2:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"Region is too small for an affine fit. Select a larger region; "
             "no fit was run. "
@@ -221,7 +221,7 @@ def affine_fit(
     try:
         resolved = resolve_image(workspace.atlas, str(atlas_image))
     except ValueError as exc:
-        raise Refused(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
     section_image = check_image(job, workspace, [record], section_image)
     include = region_entries(workspace, job.state, list(restrict_to))
     dropped = region_entries(workspace, job.state, list(exclude))
@@ -249,10 +249,10 @@ def affine_fit(
                 section_weights=weights,
                 atlas_excluded=atlas_excluded,
             )
-    except Refused:
+    except RefusedError:
         raise
     except Exception as exc:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.FIT_FAILED,
             message=f"{record.id}: "
             + failure_message(

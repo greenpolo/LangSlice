@@ -25,7 +25,7 @@ from langslice.engines._shared import blocks
 from langslice.plugin_api import (
     Proposal,
     RefusalCode,
-    Refused,
+    RefusedError,
     ToolContext,
     ToolResult,
     flag_words,
@@ -430,7 +430,7 @@ class _StackLanding:
 
 def stack_proposals(
     ctx: ToolContext, call: StackCall
-) -> tuple[list[Proposal], list[tuple[str, Refused]]]:
+) -> tuple[list[Proposal], list[tuple[str, RefusedError]]]:
     """The stack's fit as one proposal per section, not written, and each
     section that gave none with its refusal: what ``langslice.engines.emlddmm``
     returns. A section's slice motion alone (``fit`` ``transform``, on a section
@@ -455,7 +455,7 @@ def stack_proposals(
         elif route in ("transform", "deformation"):
             made.append(landing.proposal(ctx, record, from_current=True))
         else:
-            refusal = Refused(
+            refusal = RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 f"emlddmm proposes nothing for {record.id}: ask for its transform or a warp",
             )

@@ -33,7 +33,7 @@ from langslice.core.jsonable import to_jsonable
 from langslice.core.pictures.drawn import Drawn
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.plugins import ToolResult, ToolSpec
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job import plugins as core
 from langslice.job.job import Job
 from langslice.library.caller import Caller
@@ -71,7 +71,7 @@ def _check_limit(tool: ToolSpec, arguments: Mapping[str, Any]) -> None:
         named = arguments.get("sections")
         count = len(named) if isinstance(named, (list, tuple)) else 0
         if count > cap:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 max_sections=cap,
                 requested=count,
@@ -88,7 +88,7 @@ def reply_of(tool: ToolSpec, result: Any) -> dict[str, Any]:
     ``INTERNAL`` when it is no :class:`ToolResult`."""
     if not isinstance(result, ToolResult):
         kind = type(cast("object", result)).__name__
-        raise Refused(
+        raise RefusedError(
             RefusalCode.INTERNAL,
             tool=tool.name,
             message=f"{tool.name}'s handler returned {kind}, not a ToolResult",
@@ -132,11 +132,11 @@ def body(run: Run, tool: ToolSpec, facts: DescriptionFacts) -> Callable[..., Any
                     result = tool.handler(context, **arguments)
             else:
                 result = tool.handler(context, **arguments)
-        except Refused:
+        except RefusedError:
             raise
         except Exception as exc:
             logger.exception("plugin tool %s failed", tool.name)
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.INTERNAL, tool=tool.name, message=f"{type(exc).__name__}: {exc}"
             ) from exc
         return reply_of(tool, result)

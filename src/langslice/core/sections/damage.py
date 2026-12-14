@@ -37,7 +37,7 @@ from langslice.core.atlas.regions import (
 from langslice.core.fits.deformation import fit_grid
 from langslice.core.pictures.canvas import AUTO_BORDER_COLOR
 from langslice.core.pictures.drawn import Drawn, PictureNote
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.space import Plane
 
 if TYPE_CHECKING:
@@ -97,7 +97,7 @@ def checked_entries(atlas: object, regions: Sequence[str | int], plane: Plane) -
 
     Raises
     ------
-    Refused
+    RefusedError
         ``BAD_ARGUMENT`` (a side that does not exist, an entry naming no
         region), ``NOT_FOUND``, ``PRECONDITION`` (a side on a sagittal
         stack).
@@ -105,12 +105,12 @@ def checked_entries(atlas: object, regions: Sequence[str | int], plane: Plane) -
     try:
         names = normalized_entries(regions)
     except ValueError as exc:
-        raise Refused(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc
     if not names:
         return names
     RegionSet.of(atlas, names)
     if plane == UNSIDED_PLANE and has_sides(names):
-        raise Refused(
+        raise RefusedError(
             RefusalCode.PRECONDITION,
             message="A sagittal section lies within one hemisphere, so a "
             "region cannot be limited to one side.",
@@ -120,7 +120,7 @@ def checked_entries(atlas: object, regions: Sequence[str | int], plane: Plane) -
 
 def side_pair_refusal(
     state: Stack, workspace: Workspace, section: Section, names: Sequence[str]
-) -> Refused | None:
+) -> RefusedError | None:
     """Refuse a side the section's current placement does not have.
 
     ``left`` and ``right`` are the animal's hemispheres and fit every
@@ -142,7 +142,7 @@ def side_pair_refusal(
 
     Returns
     -------
-    Refused or None
+    RefusedError or None
         ``PRECONDITION`` naming the pair to use; None when every side
         fits, or the section has no usable placement (not checked).
     """
@@ -159,7 +159,7 @@ def side_pair_refusal(
         runs = "horizontally"
         if side in SHOWN_TOP_BOTTOM:
             runs = "vertically"
-        return Refused(
+        return RefusedError(
             RefusalCode.PRECONDITION,
             message=(
                 f"On this section the midline runs {runs}, so its halves "
@@ -318,7 +318,7 @@ def damage_picture(
     is *long_edge* on its long side (``display.default_options``'s size
     when None). Captioned with the marked regions and the note.
 
-    :class:`Refused` ``PRECONDITION`` for one without marked regions;
+    :class:`RefusedError` ``PRECONDITION`` for one without marked regions;
     ``NOT_FOUND`` (unknown regions) and the side refusals (a side the
     placement cannot define) pass through.
     """
@@ -338,7 +338,7 @@ def damage_picture(
 
     entries = list(record.damaged_regions)
     if not entries:
-        raise Refused(RefusalCode.PRECONDITION, "The section has no marked regions.")
+        raise RefusedError(RefusalCode.PRECONDITION, "The section has no marked regions.")
     regions = RegionSet.of(ws.atlas, entries)
     base = (
         default_options("overlay")

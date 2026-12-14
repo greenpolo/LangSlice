@@ -7,7 +7,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 pytestmark = pytest.mark.slow
@@ -43,7 +43,7 @@ def test_an_overlay_takes_looks_options_names_regions_and_draws_the_section_unwa
         assert 0 < changed_pixels(only) < changed_pixels(unwarped)
         striatum = section.overlay(resolution=300, space="section", regions=["STR"])
         assert not np.array_equal(np.asarray(only.image), np.asarray(striatum.image))
-        with pytest.raises(Refused) as wrong:
+        with pytest.raises(RefusedError) as wrong:
             section.overlay(colour="red")
         assert wrong.value.code == RefusalCode.BAD_ARGUMENT
         tiles = [plain, faint, named, unwarped] * 5

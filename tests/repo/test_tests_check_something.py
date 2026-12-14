@@ -14,7 +14,7 @@ from pathlib import Path
 
 TESTS = Path(__file__).resolve().parents[1]
 ANY_EXCEPTION = {"Exception", "BaseException"}
-REFUSAL = "Refused"
+REFUSAL = "RefusedError"
 CHECKERS = {"raises", "warns", "approx"}
 
 
@@ -169,7 +169,7 @@ def test_the_check_finds_each_kind_of_empty_test() -> None:
     assert findings(present) == ["sample.py::test_it asserts only that values exist or have a type"]
     anything = parsed("def test_it():\n    with pytest.raises(Exception):\n        run()\n")
     assert findings(anything) == ["sample.py::test_it:2 accepts any exception"]
-    unread = parsed("def test_it():\n    with pytest.raises(Refused):\n        run()\n")
+    unread = parsed("def test_it():\n    with pytest.raises(RefusedError):\n        run()\n")
     assert findings(unread) == ["sample.py::test_it:2 expects a refusal and never reads its code"]
 
 
@@ -182,7 +182,7 @@ def test_the_check_passes_a_test_that_checks() -> None:
     assert findings(helped) == []
     read = parsed(
         "def test_it():\n"
-        "    with pytest.raises(Refused) as refused:\n        run()\n"
+        "    with pytest.raises(RefusedError) as refused:\n        run()\n"
         "    assert refused.value.code == 1\n"
     )
     assert findings(read) == []

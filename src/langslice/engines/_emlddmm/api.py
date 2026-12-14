@@ -8,7 +8,7 @@ from pathlib import Path
 from typing import Any
 
 from langslice.core.plain import plain_numbers
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._shared.candidates import sections_of
 from langslice.library.proposals import Failed, Proposals
 
@@ -67,12 +67,12 @@ def emlddmm(
         extra_images=blocks.extra_tuple(section_image, list(extra_images)),
     )
     if plane not in ("held", "free"):
-        raise Refused(RefusalCode.BAD_ARGUMENT, f"plane is 'held' or 'free'; got {plane!r}")
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, f"plane is 'held' or 'free'; got {plane!r}")
     if plane == "free":
         from langslice.engines._emlddmm.plane import free_plane_proposals
 
         if fit != "both":
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 "plane 'free' fits the plane, each section's motion and the warp together: "
                 "fit is 'both'",

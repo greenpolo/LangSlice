@@ -24,7 +24,7 @@ from PIL import Image
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.jsonable import to_jsonable
 from langslice.core.pictures.drawn import Drawn, PictureNote
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.library.picture import (
     Picture,
     as_picture,
@@ -119,7 +119,7 @@ def overlay_picture(
     options (:data:`LOOK_OPTIONS`, as ``look`` takes them)."""
     unknown = sorted(set(look or {}) - set(LOOK_OPTIONS))
     if unknown:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             f"overlay takes {', '.join(LOOK_OPTIONS)}; not {', '.join(unknown)}",
         )
@@ -154,7 +154,7 @@ def _overlay(
     store = reach.run.job.deformations
     if proposal is not None:
         if proposal.id != record.id:
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT, f"the proposal is {proposal.id}'s, not {record.id}'s"
             )
         state = copy.deepcopy(state)
@@ -316,7 +316,7 @@ class Pictures:
             table = np.asarray(angles, dtype=np.float64)
             table = table[None, :] if table.ndim == 1 else table
             if table.ndim != 2 or table.shape[1] != 2 or not len(table):
-                raise Refused(
+                raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
                     "angles is one (pitch_deg, yaw_deg) pair or a list of them",
                 )
@@ -369,7 +369,7 @@ class Pictures:
         from langslice.core.pictures import sheet as sheets
 
         if not tiles:
-            raise Refused(RefusalCode.BAD_ARGUMENT, "sheets needs at least one picture")
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, "sheets needs at least one picture")
         size = sheets.MAX_TILES if per_sheet is None else max(1, int(per_sheet))
         names = [str(label) for label in labels]
         pages = range(0, len(tiles), size)
@@ -412,11 +412,11 @@ class Pictures:
         zoomed as the pixels it has. A sheet that holds a proposal's picture
         says in its caption that proposals are not written. Nothing is saved
         here: a tool returns the sheet, :meth:`show` saves it at once.
-        ``Refused`` ``BAD_ARGUMENT`` for no tiles."""
+        ``RefusedError`` ``BAD_ARGUMENT`` for no tiles."""
         from langslice.core.pictures import sheet as sheets
 
         if not tiles:
-            raise Refused(RefusalCode.BAD_ARGUMENT, "a sheet tiles at least one picture")
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, "a sheet tiles at least one picture")
         names = [str(label) for label in labels]
         made: list[sheets.Tile] = []
         sections: dict[str, None] = {}
@@ -462,7 +462,7 @@ class Pictures:
         once per part large enough (*min_area_px*): the regions of *regions*
         (a ``RegionSet`` or names), else the atlas's at *depth* (None: the
         overlay's own depth), each label under it read from the picture's
-        atlas layer; *borders* draws where they meet too. ``Refused``
+        atlas layer; *borders* draws where they meet too. ``RefusedError``
         ``PRECONDITION`` for a picture that shows no atlas plane."""
         from langslice.core.pictures.acronyms import ACRONYMS, with_acronyms, with_borders
 
@@ -470,7 +470,9 @@ class Pictures:
         labels = _atlas_layer(held)
         image = held.image.convert("RGB")
         if labels.shape != (image.height, image.width):
-            raise Refused(RefusalCode.PRECONDITION, "the picture's atlas layer does not fit it")
+            raise RefusedError(
+                RefusalCode.PRECONDITION, "the picture's atlas layer does not fit it"
+            )
         atlas = self._run.workspace.atlas
         grouped, names = region_labels(
             atlas,
@@ -503,12 +505,12 @@ class Pictures:
         number; *long_edge* bounds the new picture (None: the job's picture
         size). The box is redrawn from what the picture shows, from the stack
         as it was then; a picture with nothing to redraw from is cropped from
-        its saved image. ``Refused`` as ``zoom`` is."""
+        its saved image. ``RefusedError`` as ``zoom`` is."""
         from langslice.core.pictures.sizes import picture_edge
         from langslice.tools.looking.zoom import zoom_picture
 
         if not box and not region:
-            raise Refused(RefusalCode.BAD_ARGUMENT, "give a box or a region to zoom on")
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, "give a box or a region to zoom on")
         held = picture if isinstance(picture, int) else picture.number
         if held is None and not isinstance(picture, int):
             held = self.show(picture)[0].number
@@ -524,7 +526,7 @@ class Pictures:
         )
         made = reply_pictures(self._run.job, done.entries, done.pictures)
         if not made:
-            raise Refused(RefusalCode.INTERNAL, "the zoom drew no picture")
+            raise RefusedError(RefusalCode.INTERNAL, "the zoom drew no picture")
         return made[0]
 
     def masks(self, section: Any, mask: Any = None, atlas_mask: Any = None) -> Picture:
@@ -539,7 +541,7 @@ class Pictures:
     def saved(self, number: int) -> Picture:
         """The job's saved picture *number* (a number a reply's ``pictures``
         or ``tiled`` lists, or ``status`` names), read from its file.
-        ``Refused`` ``NOT_FOUND`` for a number the job has no picture of."""
+        ``RefusedError`` ``NOT_FOUND`` for a number the job has no picture of."""
         self._records.fresh()
         return saved_picture(self._run.job, number)
 
@@ -637,7 +639,7 @@ def _atlas_layer(held: Picture) -> Any:
     saved_layer = None if held.path is None else held.path.parent / LABELS_FILE
     if saved_layer is not None and saved_layer.is_file():
         return np.asarray(tifffile.imread(saved_layer))
-    raise Refused(
+    raise RefusedError(
         RefusalCode.PRECONDITION,
         "the picture shows no atlas plane to name (a placement picture does)",
     )
@@ -659,7 +661,7 @@ def _picture_sides(atlas: Any, chosen: Any, held: Picture) -> Any:
     panel = None if note is None else note.panel
     frame = None if note is None else note.frame
     if panel is None or frame is None:
-        raise Refused(
+        raise RefusedError(
             RefusalCode.PRECONDITION,
             "a one-sided region needs the picture's frame: label a picture "
             "drawn in this script (section.overlay, a look reply), or name the "
@@ -776,7 +778,7 @@ def section_overlay(
         if not has_sides(chosen.names):
             return None
         if any(is_shown(region.side) for region in chosen.entries):
-            raise Refused(
+            raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 "the section unwarped has no picture halves: name a hemisphere (left or right)",
             )

@@ -10,7 +10,7 @@ import numpy as np
 import pytest
 
 from langslice import Proposals, engines
-from langslice.core.refusal import RefusalCode, Refused
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import stackfit
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
@@ -60,7 +60,7 @@ def test_a_saved_batch_keeps_its_job(tmp_path: Path) -> None:
         assert len(loaded) == 1 and np.allclose(loaded[0].matrix, batch[0].matrix)
         assert loaded[0].id == SECTION and loaded[0].transform == batch[0].transform
         assert not list(tmp_path.glob("*.part"))
-        with pytest.raises(Refused) as elsewhere:
+        with pytest.raises(RefusedError) as elsewhere:
             Proposals.load(path, second)
         assert elsewhere.value.code == RefusalCode.BAD_ARGUMENT
         assert np.isfinite(batch[0].matrix).all() and batch[0].matrix.shape == (2, 3)
