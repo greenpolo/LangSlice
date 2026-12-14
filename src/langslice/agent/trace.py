@@ -43,7 +43,7 @@ Record kinds, in the order a healthy session writes them:
     A driver-injected user turn (the model answered in prose, or the pass
     continues).
 ``spend``
-    An operator spend warning: the usage-window share or the dollar estimate
+    An operator spend warning: the dollar estimate
     passed another step (:mod:`langslice.agent.spend`). Never shown to
     the model.
 ``summary``
@@ -206,13 +206,6 @@ class SessionTrace:
                     "cached_tokens": getattr(usage, "cached_content_token_count", None),
                     "output_tokens": getattr(usage, "candidates_token_count", None),
                 }
-            metadata = getattr(event, "custom_metadata", None) or {}
-            diagnostics = metadata.get("usage_diagnostics")
-            if isinstance(diagnostics, dict) and diagnostics.get("schema_version") == 1:
-                record["usage_diagnostics"] = diagnostics
-                writes = diagnostics.get("totals", {}).get("cache_write_tokens")
-                if "usage" in record and type(writes) is int and writes >= 0:
-                    record["usage"]["cache_write_tokens"] = writes
             self._write(record)
 
     @staticmethod

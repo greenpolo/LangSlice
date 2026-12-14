@@ -29,6 +29,7 @@ from langslice.core.stack.stack import Stack
 from langslice.job.folder.layout import JobLayout, locate_job_folder
 from langslice.job.job import Job
 from langslice.job.settings.spec import JobSpec
+from langslice.providers.table import DEFAULT_REVIEW_MODEL
 from langslice.runtime.files import write_json_atomic
 from langslice.runtime.gpu import gpu_slots
 from langslice.runtime.machine import machine_words
@@ -101,8 +102,6 @@ def build_context(
     next
     to the images, or ``~/.langslice/jobs/<id>/`` for a read-only folder).
     """
-    from langslice.providers.oauth.transport import DEFAULT_REVIEW_MODEL
-
     folder = os.path.abspath(spec.image_folder)
     if job_folder is None:
         job_folder = locate_job_folder(folder, spec.job_dir, emit=emit or logger.info)

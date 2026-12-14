@@ -32,8 +32,8 @@ deformations are written from scripts (`job.write`); the job statement's
 paragraph on scripts is the coding agents' with this tool in place of the
 shell.
 
-For model access, `langslice login` signs in with ChatGPT; API providers use
-`OPENAI_API_KEY` or `GEMINI_API_KEY` / `GOOGLE_API_KEY` (also read from `.env`).
+For model access, API providers use `OPENAI_API_KEY` or `GEMINI_API_KEY` /
+`GOOGLE_API_KEY` (also read from `.env`).
 
 Claude models run in `langslice linear run` through the Anthropic API:
 `--model anthropic-api/<model id>`. The key is `ANTHROPIC_API_KEY` (a key
@@ -53,8 +53,8 @@ these of its own:
 
 | Flag | What it does |
 |---|---|
-| `--model` | The model that drives the run (default `openai-oauth/gpt-6.1-sol`). Without `--model`, the model chosen in the LangSlice window's Settings (`~/.langslice/settings.json`) is used, with its reasoning effort unless `--reasoning` is given; the run prints the model it took from there. |
-| `--reasoning` | Reasoning effort (OAuth default `medium`). |
+| `--model` | The model that drives the run (default `gpt-6.1-sol`, the OpenAI API). Without `--model`, the model chosen in the LangSlice window's Settings (`~/.langslice/settings.json`) is used, with its reasoning effort unless `--reasoning` is given; the run prints the model it took from there. |
+| `--reasoning` | Reasoning effort. |
 | `--no-debrief` | No closing call asking what tools the agent missed. |
 | `--trace-dir` | A second folder for the run's trace (also `langslice mcp`). |
 | `--plugins`, `--plugin-config` | Tools of your own and their options ([tool plugins](plugins.md)). |
@@ -77,10 +77,7 @@ The built-in agent prints token usage per model call. LangSlice sets no limit
 on model turns, tool calls, tokens or time, and nothing stops a run for what it
 has spent. Spend is reported to whoever runs LangSlice, never to the model:
 
-- On the ChatGPT OAuth lane, which reports the account's usage window, a
-  `[spend]` warning is logged each time this run's share of the window (its
-  rise since the run's first reading) passes another 10 percentage points.
-- On the API-key lanes (`anthropic-api`, `openai-api`, `gemini-api`) a running
+- For `anthropic-api`, `openai-api` and `gemini-api` a running
   dollar estimate from per-token list prices (input, cached input, output;
   thinking tokens as output; Claude input that is not a cache read as a cache
   write) is warned at $5, $10, $20, $40 and so on, doubling. A model without a
@@ -112,20 +109,7 @@ uses `LANGSLICE_TRACE_DIR` for additional tool traces. The Claude Code and
 Antigravity plugins copy a registration agent's own transcript into the
 job's `trace/` folder when its session ends ([transcripts](../agents/cli.md#transcripts)).
 
-The `openai-oauth` agent transport automatically retries connection failures,
-timeouts, HTTP 408/409/429 and 5xx errors (including 507), and early
-`response.failed` events reporting server overload, server errors or temporary
-rate limits. HTTP and event failures share a budget of three retries; event
-failures are retried only before any model output arrives. It logs each retry and waits
-2, 4 and 8 seconds with jitter, honoring a longer `Retry-After` up to 60
-seconds. Longer server delays, explicit quota exhaustion, certificate errors
-and other permanent failures stop the run. A 401 can refresh credentials once.
-Stream failures are surfaced without replaying partially delivered tool calls;
-image edits are not covered by these request retries.
-
-`langslice login` stores OAuth credentials in
-`~/.langslice/openai_auth.json`; `LANGSLICE_OPENAI_AUTH` overrides that path.
-LangSlice uses its own login. The LangSlice window's Settings can also save
+The LangSlice window's Settings can save
 API keys, the Claude key among them, in
 `~/.langslice/provider_credentials.json` (`%USERPROFILE%\.langslice\` on
 Windows); a saved Claude key is loaded as `ANTHROPIC_API_KEY`. Explicit

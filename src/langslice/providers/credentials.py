@@ -10,7 +10,6 @@ import json
 import logging
 import os
 import tempfile
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -86,23 +85,6 @@ def _api_status(provider: str, keys: dict[str, str]) -> dict[str, object]:
     }
 
 
-def _oauth_status() -> dict[str, object]:
-    try:
-        from langslice.providers.connections import (
-            openai_oauth_credentials_path,
-        )
-
-        path = openai_oauth_credentials_path()
-        doc = json.loads(path.read_text(encoding="utf-8"))
-        tokens = doc.get("tokens", doc)
-        if isinstance(tokens, dict) and isinstance(tokens.get("access_token"), str):
-            if tokens["access_token"].strip():
-                return {"configured": True, "source": "saved", "validated": False}
-    except (OSError, ValueError, AttributeError):
-        pass
-    return {"configured": False, "source": None, "validated": False}
-
-
 def save_api_key(provider: str, api_key: str) -> dict[str, object]:
     """Atomically save a supported provider key with owner-only file permissions."""
     if provider not in _KEY_ENV:
@@ -156,26 +138,13 @@ def load_credentials() -> None:
 
 def connections() -> dict[str, Any]:
     """Each connection's presence, checked offline (nothing validated, no
-    token refreshed, no provider contacted),
+    provider contacted),
     and the saved-key file's read error: ``{"providers": {name:
-    {"configured", "source", "validated"}}, "credentials_error"}``. No key or
-    token is in it."""
+    {"configured", "source", "validated"}}, "credentials_error"}``. No key is in it."""
     error = None
     try:
         keys = _read_keys()
     except ValueError as exc:
         keys, error = {}, str(exc)
-    providers: dict[str, Any] = {"openai-oauth": _oauth_status()}
-    for provider in _KEY_ENV:
-        providers[provider] = _api_status(provider, keys)
+    providers = {provider: _api_status(provider, keys) for provider in _KEY_ENV}
     return {"providers": providers, "credentials_error": error}
-
-
-def login_oauth(
-    on_url: Callable[[str], None] | None = None, timeout_s: float = 300.0
-) -> dict[str, object]:
-    """Run the existing browser login; hosts receive a URL without receiving tokens."""
-    from langslice.providers.oauth.login import login
-
-    login(timeout_s=timeout_s, on_url=on_url)
-    return _oauth_status()

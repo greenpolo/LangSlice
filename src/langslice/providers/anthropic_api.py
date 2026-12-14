@@ -4,7 +4,7 @@ A thin layer over ADK's own ``AnthropicLlm`` (google.adk.models.anthropic_llm),
 which converts ADK requests to the Messages API. Four things it adds:
 
 - **The key**: ``ANTHROPIC_API_KEY`` when set, else the file
-  ``~/.langslice/anthropic_api_key`` (beside the openai-oauth login files).
+  ``~/.langslice/anthropic_api_key``.
 - **Reasoning effort**: LangSlice sets ``reasoning_effort`` on a resolved model
   (``langslice.agent.session._with_reasoning``); here it becomes Claude's
   ``output_config.effort`` with adaptive thinking, the API's way to set effort.
