@@ -11,7 +11,8 @@ import cv2
 import numpy as np
 
 from langslice.core.fits.inputs import NO_MASK
-from langslice.core.fits.landmarks import orientation, section_pairs, transform
+from langslice.core.fits.landmarks import section_pairs, transform
+from langslice.core.geometry.affine import orientation_fractions
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._shared import blocks
 from langslice.engines._shared.pixels import (
@@ -361,7 +362,11 @@ def landmark_points(
     gw, gh = target.size
     um = target.um_per_px
     fractions = [pair.section_fraction_xy for pair in pairs]
-    grid_px = transform(np.linalg.inv(orientation(record)), fractions) * np.array([gw, gh]) - 0.5
+    grid_px = (
+        transform(orientation_fractions(record.rotation_deg, record.flip), fractions)
+        * np.array([gw, gh])
+        - 0.5
+    )
     on_target = np.stack([grid_px[:, 1] * um, grid_px[:, 0] * um], -1)
     native = np.array([pair.atlas_native_xy for pair in pairs], np.float64)
     if source.applied is None:

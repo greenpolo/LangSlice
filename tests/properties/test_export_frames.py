@@ -666,7 +666,7 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
     section point and the point the deformation takes it to, there are no
     more pairs than asked for, and the spline through them stays near the
     deformation."""
-    from langslice.core.maps.section_maps import native_points
+    from langslice.core.geometry.transforms import AffineTransform
     from langslice.job.exports.abba import world_landmarks
     from langslice.tools.bookkeeping.applied import applied_record
 
@@ -694,8 +694,9 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
         )
         ones = np.ones(len(marks.source_mm))
         on_file = np.column_stack([marks.source_mm, ones]) @ np.linalg.inv(placed.file_to_world).T
-        x, y = native_points(frame, warp, on_file[None, :, 0], on_file[None, :, 1])
-        taken = np.column_stack([x.ravel(), y.ravel(), ones]) @ placed.native_to_world.T
+        to_native = frame.to_native(warp) @ AffineTransform(frame.grid().affine)
+        native = to_native.transform_points(on_file[:, :2])
+        taken = np.column_stack([native, ones]) @ placed.native_to_world.T
     assert 4 <= len(marks.source_mm) <= most
     assert np.allclose(taken[:, :2], marks.target_mm, atol=1e-6)
     moved_mm = np.abs(marks.target_mm - marks.source_mm).max()

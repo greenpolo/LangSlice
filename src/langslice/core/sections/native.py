@@ -38,7 +38,9 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.failures import IMAGE_FAILURES
+from langslice.core.geometry.affine import orientation_fractions
 from langslice.core.geometry.pixel_frames import Rendered
+from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.sections.images import Look
 from langslice.core.sections.reading import IntensityRange, read_pages
 from langslice.core.sections.renders import file_fraction_map
@@ -57,52 +59,6 @@ _ROTATIONS = {
     180: Image.Transpose.ROTATE_180,
     270: Image.Transpose.ROTATE_90,
 }
-
-
-def unoriented_points(
-    x: np.ndarray,
-    y: np.ndarray,
-    size: tuple[int, int],
-    rotation_deg: int,
-    flip: bool,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Points of a render turned by *rotation_deg* (counter-clockwise, PIL's
-    quarter turns) then flipped left-right, of *size* ``(width, height)``,
-    as points of the same render before both (pixel centres at integers)."""
-    width, height = size
-    x = np.asarray(x, dtype=np.float64)
-    y = np.asarray(y, dtype=np.float64)
-    if flip:
-        x = (width - 1) - x
-    turn = int(rotation_deg) % 360
-    if turn == 90:
-        return (height - 1) - y, x
-    if turn == 180:
-        return (width - 1) - x, (height - 1) - y
-    if turn == 270:
-        return y, (width - 1) - x
-    return x, y
-
-
-def unoriented_fractions(
-    fx: np.ndarray,
-    fy: np.ndarray,
-    rotation_deg: int,
-    flip: bool,
-) -> tuple[np.ndarray, np.ndarray]:
-    """:func:`unoriented_points` for fractions of the picture (0..1 edge to edge)."""
-    fx = np.asarray(fx, dtype=np.float64)
-    fy = np.asarray(fy, dtype=np.float64)
-    if flip:
-        fx = 1.0 - fx
-    turn = int(rotation_deg) % 360
-    if turn == 90:
-        return 1.0 - fy, fx
-    if turn == 180:
-        return 1.0 - fx, 1.0 - fy
-    if turn == 270:
-        return fy, 1.0 - fx
-    return fx, fy
 
 
 def unorient(image: Image.Image, rotation_deg: int, flip: bool) -> Image.Image:
@@ -458,9 +414,11 @@ def framed_window(
     source, _factor = ws.working_source(record.id)
     width, height = source.size
     x0, y0, x1, y1 = (float(v) for v in window)
-    corners_x, corners_y = unoriented_fractions(
-        np.array([x0, x1]), np.array([y0, y1]), record.rotation_deg, record.flip
+    to_file = AffineTransform(
+        np.linalg.inv(orientation_fractions(record.rotation_deg, record.flip))
     )
+    corners = to_file.transform_points([[x0, y0], [x1, y1]])
+    corners_x, corners_y = corners[:, 0], corners[:, 1]
     file_w, file_h = _file_size(ws.image_path(record.id))
     native_w = abs(corners_x[1] - corners_x[0]) * file_w
     native_h = abs(corners_y[1] - corners_y[0]) * file_h
@@ -471,7 +429,8 @@ def framed_window(
     fx = x0 + (np.arange(cols, dtype=np.float64) + 0.5) / cols * (x1 - x0)
     fy = y0 + (np.arange(rows, dtype=np.float64) + 0.5) / rows * (y1 - y0)
     grid_x, grid_y = np.meshgrid(fx, fy)
-    ux, uy = unoriented_fractions(grid_x, grid_y, record.rotation_deg, record.flip)
+    on_file = to_file.transform_points(np.stack([grid_x, grid_y], axis=-1))
+    ux, uy = on_file[..., 0], on_file[..., 1]
     found = section_pixels(ws, record, look, ux * width - 0.5, uy * height - 0.5)
     image = Rendered(
         Image.fromarray(found.rgb),
@@ -526,8 +485,6 @@ __all__ = [
     "read_region",
     "section_pixels",
     "unorient",
-    "unoriented_fractions",
-    "unoriented_points",
     "window_planes",
     "working_look",
 ]

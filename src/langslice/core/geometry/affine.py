@@ -65,6 +65,44 @@ def pixel_fraction_map(
     return np.array([[sx, 0.0, x0 + 0.5 * sx], [0.0, sy, y0 + 0.5 * sy], [0.0, 0.0, 1.0]])
 
 
+def orientation_matrix(size: tuple[int, int], rotation_deg: int, flip: bool) -> np.ndarray:
+    """3x3 on ``[x, y, 1]``: pixel centres of an unturned render of *size*
+    (width, height) onto the render as turned and flipped
+    (:func:`langslice.core.sections.renders.render_slice`: ROTATE first, then
+    FLIP).
+    PIL's quarter turns are counter-clockwise."""
+    width, height = float(size[0]), float(size[1])
+    rotation = int(rotation_deg) % 360
+    if rotation == 90:
+        turn = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, width - 1.0], [0.0, 0.0, 1.0]])
+        turned_width = height
+    elif rotation == 180:
+        turn = np.array([[-1.0, 0.0, width - 1.0], [0.0, -1.0, height - 1.0], [0.0, 0.0, 1.0]])
+        turned_width = width
+    elif rotation == 270:
+        turn = np.array([[0.0, -1.0, height - 1.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+        turned_width = height
+    else:
+        turn = np.eye(3)
+        turned_width = width
+    if flip:
+        turn = np.array([[-1.0, 0.0, turned_width - 1.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]) @ turn
+    return turn
+
+
+def turned(size: tuple[int, int], rotation_deg: int) -> tuple[int, int]:
+    """The size a quarter turn of *rotation_deg* gives *size* (either way)."""
+    return (size[1], size[0]) if int(rotation_deg) % 180 == 90 else (size[0], size[1])
+
+
+def orientation_fractions(rotation_deg: int, flip: bool) -> np.ndarray:
+    """3x3 on ``[fx, fy, 1]``: fractions of a section as stored (0 to 1 edge
+    to edge) -> fractions of it turned and flipped, :func:`orientation_matrix`
+    on fractions."""
+    unit = pixel_fraction_map((1, 1))
+    return unit @ orientation_matrix((1, 1), rotation_deg, flip) @ np.linalg.inv(unit)
+
+
 def resize_long_edge(image: Image.Image, long_edge: int) -> Image.Image:
     """Scale *image* so its long edge is exactly *long_edge* px."""
     width, height = image.size

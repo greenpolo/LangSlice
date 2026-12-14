@@ -38,9 +38,8 @@ from PIL import Image
 from langslice.core.atlas.planes import PlaneCut
 from langslice.core.fits.affine import calibrate
 from langslice.core.fits.deformable.record import DeformableRecord
-from langslice.core.geometry.affine import (
-    denormalized_affine,
-)
+from langslice.core.geometry.affine import denormalized_affine, orientation_matrix, turned
+from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.pictures.canvas import (
     PanelFrame,
     PlacementLayers,
@@ -373,7 +372,11 @@ def _file_detail(
                 from langslice.core.fits.deformable.render import warp_source_points
 
                 x, y = warp_source_points(warp_record, size, x, y)
-            ux, uy = native.unoriented_points(x, y, size, record.rotation_deg, record.flip)
+            turn = orientation_matrix(
+                turned(size, record.rotation_deg), record.rotation_deg, record.flip
+            )
+            on_file = AffineTransform(turn).inverse().transform_points(np.stack([x, y], axis=-1))
+            ux, uy = on_file[..., 0], on_file[..., 1]
             width, height = (size[1], size[0]) if int(record.rotation_deg) % 180 else size
             source, _factor = ws.working_source(record.id)
             wx = (ux + 0.5) * source.size[0] / float(width) - 0.5
