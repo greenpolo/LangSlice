@@ -156,10 +156,11 @@ uv run lint-imports
 `pytest` runs the everyday tests, about a minute on six workers (`-n 6`). The
 tests that fit an engine or search on the GPU are marked `slow` and left out;
 `uv run python -m pytest -m slow` runs them (the real-atlas tests of
-`tests/real` among them, which need `allen_mouse_25um` installed). On a pull
-request that touches engine code, CI runs the slow tests outside `tests/real`
-in four shards side by side (`.github/workflows/engine-tests.yml`); the
-real-tissue tests run nightly and by hand, never as a merge gate.
+`tests/real` among them, which need `allen_mouse_25um` installed). A pull
+request is gated by lint and the everyday tests on Linux and Windows, from a
+cached environment (`.github/workflows/tests.yml`). The slow tests, in four
+shards, and the real-tissue tests run nightly and by hand
+(`.github/workflows/engine-tests.yml`), never as a merge gate.
 
 A change that alters pictures or model-facing text is also checked by running
 a real brain and looking.
