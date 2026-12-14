@@ -16,9 +16,13 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 import langslice
 from langslice.engines import fireants
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS, fit_affine
+
+pytestmark = pytest.mark.slow
 
 SECTIONS = list(POSITIONS)
 FIRST = SECTIONS[0]

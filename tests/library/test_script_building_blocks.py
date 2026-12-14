@@ -116,6 +116,7 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
             assert unknown.value.code == RefusalCode.BAD_ARGUMENT
 
 
+@pytest.mark.slow
 def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
@@ -151,6 +152,7 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> No
             frame.native_xy(np.eye(2))
 
 
+@pytest.mark.slow
 def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])

@@ -41,6 +41,7 @@ def test_section_frames_round_trip_and_agree_with_a_rasters_own_matrices() -> No
         )
 
 
+@pytest.mark.slow
 def test_points_go_to_the_atlas_and_back_through_the_registration() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
@@ -62,6 +63,7 @@ def test_points_go_to_the_atlas_and_back_through_the_registration() -> None:
         assert stacked.shape == (1, 3, 3)
 
 
+@pytest.mark.slow
 def test_a_proposal_carries_the_points_at_its_own_plane() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
@@ -95,6 +97,7 @@ def test_an_unknown_frame_or_a_wrong_point_shape_is_refused() -> None:
         assert shaped.value.code == RefusalCode.BAD_ARGUMENT
 
 
+@pytest.mark.slow
 def test_a_deformed_section_maps_through_its_deformation_both_ways() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])

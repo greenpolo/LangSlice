@@ -11,6 +11,7 @@ from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 SECTION, OTHER = "s0.png", "s1.png"
 
 
+@pytest.mark.slow
 def test_writing_a_history_entry_puts_that_registration_back() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
@@ -25,6 +26,7 @@ def test_writing_a_history_entry_puts_that_registration_back() -> None:
         assert job.section(SECTION).affine == first
 
 
+@pytest.mark.slow
 def test_undoing_one_section_leaves_the_others() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION, OTHER])
@@ -44,6 +46,7 @@ def test_a_section_with_one_registration_has_nothing_to_undo() -> None:
         assert raised.value.code == RefusalCode.NOT_FOUND
 
 
+@pytest.mark.slow
 def test_a_refused_write_leaves_the_history_entry_it_came_with_unwritten() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
@@ -59,6 +62,7 @@ def test_a_refused_write_leaves_the_history_entry_it_came_with_unwritten() -> No
         assert len(job.section(SECTION).history) == steps
 
 
+@pytest.mark.slow
 def test_the_held_entry_with_every_position_and_angles_writes_the_positions() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])

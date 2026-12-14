@@ -82,6 +82,7 @@ def test_a_task_runs_in_the_service_and_its_refusal_is_raised_here(
     assert (running_service / f"address-{service.build()}.json").exists()
 
 
+@pytest.mark.slow
 def test_the_engines_answer_the_same_through_the_service(
     running_service: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

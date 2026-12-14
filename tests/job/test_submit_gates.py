@@ -8,6 +8,8 @@ import json
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from langslice.core.refusal import RefusalCode
 from langslice.engines import fireants
 from tests.synthetic_job import POSITIONS, synthetic_job
@@ -66,6 +68,7 @@ def test_submit_names_the_sections_with_no_transform_and_passes_once_all_have_on
         assert submitted(job)
 
 
+@pytest.mark.slow
 def test_submit_names_the_sections_without_a_deformation_when_the_job_requires_one() -> None:
     with synthetic_job(
         tasks=["position", "transform", "nonlinear"], nonlinear={"require_deformation": True}

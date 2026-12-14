@@ -6,6 +6,7 @@ from dataclasses import replace
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from langslice.core.fits.deformable.settings import FitSettings
 from langslice.engines._fireants.engine import _batched, import_fireants, run_engine
@@ -57,6 +58,7 @@ def _fit_with_noise_outside_the_masks(seed: int, options: dict[str, object]) -> 
     return run_engine(changed, prepared.settings, options).field_mm
 
 
+@pytest.mark.slow
 def test_pixels_outside_the_masks_cannot_change_a_fit_with_a_loss_of_fireants_own() -> None:
     options = {"loss_type": "mse"}
     first = _fit_with_noise_outside_the_masks(1, options)

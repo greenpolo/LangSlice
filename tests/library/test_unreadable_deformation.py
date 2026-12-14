@@ -5,8 +5,12 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 import langslice
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+
+pytestmark = pytest.mark.slow
 
 BROKEN = "s0.png"
 KEPT = "s1.png"
