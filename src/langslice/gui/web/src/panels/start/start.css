@@ -88,14 +88,14 @@
 .strip-tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .strip-tile.selected { box-shadow: inset 0 0 0 2px var(--lavender); }
 
-.row-menu, .bar-menu { position: relative; flex: none; }
-.brain-row:has(.pop-list), .tray:has(.pop-list) { z-index: 8; }
-.row-menu .pop-button {
+.row-menu, .action-menu { position: relative; flex: none; }
+.brain-row:has(.popover-list), .tray:has(.popover-list) { z-index: 8; }
+.row-menu .popover-button {
   display: grid; place-items: center; width: 30px; height: 30px; padding: 0; border: 0; border-radius: 8px;
   background: none; color: var(--muted); cursor: pointer; transition: background-color var(--dur-press) ease, color var(--dur-press) ease;
 }
-@media (hover: hover) and (pointer: fine) { .row-menu .pop-button:hover { background: var(--wash); color: var(--name); } }
-.row-menu .pop-button[aria-expanded=true] { background: var(--wash); color: var(--name); }
+@media (hover: hover) and (pointer: fine) { .row-menu .popover-button:hover { background: var(--wash); color: var(--name); } }
+.row-menu .popover-button[aria-expanded=true] { background: var(--wash); color: var(--name); }
 
 .brain-body { padding: 2px 14px 10px 14px; }
 .fit-grid { display: grid; gap: 8px; justify-content: start; padding: 2px; border-radius: 10px; transition: background-color var(--dur-quick) ease; }
@@ -142,18 +142,18 @@
 .action-bar {
   position: absolute; bottom: 22px; display: flex; align-items: center; gap: 2px; padding: 5px 6px 5px 16px; pointer-events: auto;
   border-radius: 999px; white-space: nowrap;
-  background: color-mix(in srgb, var(--panel) 70%, transparent);
+  background: color-mix(in srgb, var(--panel) 86%, transparent);
   backdrop-filter: blur(22px) saturate(1.7); -webkit-backdrop-filter: blur(22px) saturate(1.7);
   border: 1px solid color-mix(in srgb, white 13%, transparent);
   box-shadow: inset 0 1px 0 color-mix(in srgb, white 14%, transparent), inset 0 -1px 0 color-mix(in srgb, black 30%, transparent), 0 14px 40px #000a, 0 2px 8px #0006;
 }
 .selection-count { margin-right: 8px; color: var(--name); font-weight: var(--weight-strong); font-size: var(--size-sm); font-variant-numeric: tabular-nums; }
-.bar-button, .bar-menu .pop-button {
+.action-button, .action-menu .popover-button {
   display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border: 0; border-radius: 999px; background: none;
   color: var(--text); font: inherit; font-size: var(--size-sm); cursor: pointer; transition: background-color var(--dur-press) ease, color var(--dur-press) ease;
 }
-@media (hover: hover) and (pointer: fine) { .bar-button:hover, .bar-menu .pop-button:hover, .bar-close:hover { background: color-mix(in srgb, white 10%, transparent); color: var(--name); } }
-.bar-close { display: grid; place-items: center; width: 30px; height: 30px; margin-left: 4px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { .action-button:hover, .action-menu .popover-button:hover, .action-close:hover { background: color-mix(in srgb, white 10%, transparent); color: var(--name); } }
+.action-close { display: grid; place-items: center; width: 30px; height: 30px; margin-left: 4px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
 
 .marquee {
   position: fixed; z-index: 30; pointer-events: none; border-radius: 4px;

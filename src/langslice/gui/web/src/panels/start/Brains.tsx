@@ -131,7 +131,7 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
     const end = () => { marquee.current = null; setBox(null); };
     const down = (e: globalThis.PointerEvent) => {
       if (e.button !== 0 || !e.isPrimary) return;
-      if ((e.target as HTMLElement).closest('[data-thumb], [data-head], button, input, textarea, select, a, label, dialog, .pop, .action-bar, .brain-details')) return;
+      if ((e.target as HTMLElement).closest('[data-thumb], [data-head], button, input, textarea, select, a, label, dialog, .popover, .action-bar, .brain-details')) return;
       const additive = e.shiftKey || e.metaKey || e.ctrlKey;
       e.preventDefault();
       (document.activeElement as HTMLElement | null)?.blur();
@@ -219,7 +219,7 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
   }
 
   function grabBrain(e: PointerEvent, name: string) {
-    if ((e.target as HTMLElement).closest('input, .pop')) return;
+    if ((e.target as HTMLElement).closest('input, .popover')) return;
     draggedBrain.current = name;
     brainDrag.grab(e, [name]);
   }
@@ -375,11 +375,11 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
             <motion.div className="action-bar" initial={{ opacity: 0, y: 14, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 10, scale: 0.98 }} transition={{ duration: DUR.quick, ease: EASE_OUT }}>
               <span className="selection-count">{selected.length} selected</span>
-              {moveItems.length > 0 && <Menu up label="Move to" className="bar-menu" items={moveItems}>Move to<Icon name="down" size={14} /></Menu>}
-              <button type="button" className="bar-button" onClick={() => dropOn(chosen, { to: 'new' })}>New brain</button>
-              <button type="button" className="bar-button" title="Take these images out of the project. The files stay where they are."
+              {moveItems.length > 0 && <Menu up label="Move to" className="action-menu" items={moveItems}>Move to<Icon name="down" size={14} /></Menu>}
+              <button type="button" className="action-button" onClick={() => dropOn(chosen, { to: 'new' })}>New brain</button>
+              <button type="button" className="action-button" title="Take these images out of the project. The files stay where they are."
                 onClick={() => { run({ op: 'remove', images: chosen }); setSelected([]); }}>Remove</button>
-              <button type="button" className="bar-close" aria-label="Clear selection" onClick={() => setSelected([])}><Icon name="close" size={15} /></button>
+              <button type="button" className="action-close" aria-label="Clear selection" onClick={() => setSelected([])}><Icon name="close" size={15} /></button>
             </motion.div>
           )}
         </AnimatePresence>

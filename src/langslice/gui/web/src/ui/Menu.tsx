@@ -25,14 +25,14 @@ export function Menu({ label, items, children, className = '', up = false }: {
     };
   }, [open]);
   return (
-    <div ref={root} className={'pop ' + className} onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
-      <button type="button" className="pop-button" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open}
+    <div ref={root} className={'popover ' + className} onPointerDown={e => e.stopPropagation()} onClick={e => e.stopPropagation()}>
+      <button type="button" className="popover-button" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open}
         onClick={() => setOpen(o => !o)}>
         {children}
       </button>
       <AnimatePresence>
         {open && (
-          <motion.div role="menu" className={'pop-list' + (up ? ' up' : '')}
+          <motion.div role="menu" className={'popover-list' + (up ? ' up' : '')}
             initial={{ opacity: 0, scale: 0.96, y: up ? 6 : -6 }} animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.98, transition: { duration: 0.12 } }}
             transition={{ duration: DUR.quick, ease: EASE_OUT }}>
