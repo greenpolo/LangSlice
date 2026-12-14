@@ -1,7 +1,11 @@
 /* Settings: one column of parts, a hairline between them. Each choice is a row of one
    list; the chosen row sits on --selected with a lavender edge. */
 
-.settings { max-width: calc(720px + 2 * var(--space-6)); }
+.settings { max-width: calc(760px + 2 * var(--space-6)); }
+.settings .lead { max-width: 66ch; color: var(--muted); }
+.settings .lead code { font-family: var(--mono); font-size: var(--size-sm); color: var(--text); }
+.settings .tag.present { border-color: color-mix(in srgb, var(--green) 60%, var(--line)); }
+.settings .button:disabled { opacity: 0.65; }
 
 .part { display: flex; flex-direction: column; gap: var(--space-3); padding: var(--space-5) 0; border-top: 1px solid var(--line); }
 .part-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--space-1) var(--space-3); }
@@ -23,7 +27,7 @@
 .choice::before { content: ""; position: absolute; left: -1px; top: -1px; bottom: -1px; width: var(--rule); background: var(--lavender); opacity: 0; transition: opacity var(--dur-quick) var(--ease-out); }
 .choice:first-child::before { border-top-left-radius: var(--radius); }
 .choice:last-child::before { border-bottom-left-radius: var(--radius); }
-.choice.chosen { background: var(--selected); }
+.choice.chosen { background: color-mix(in srgb, var(--lavender) 9%, var(--panel)); }
 .choice.chosen::before { opacity: 1; }
 .choice.disabled { cursor: not-allowed; }
 .choice.disabled .choice-name { color: var(--muted); }
@@ -46,7 +50,7 @@
 .conn-action { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-3); padding-left: 28px; }
 .conn > .said { grid-column: 1 / -1; margin-left: 28px; }
 .key { display: flex; gap: var(--space-2); flex: 1; min-width: 0; max-width: 480px; margin: 0; }
-.key .input { padding: 6px 10px; }
+.key .input { padding: 6px 10px; background: var(--ground); }
 
 /* Agent model: the two choices, label beside select. */
 .pairs { display: grid; grid-template-columns: max-content minmax(0, 360px); align-items: center; gap: var(--space-3) var(--space-4); }

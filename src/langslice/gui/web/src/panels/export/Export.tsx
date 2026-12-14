@@ -85,9 +85,12 @@ export function Export() {
     asked.current = true;
     setCopied(false);
     try {
-      setNote(await post(`jobs/${index}/export`, { format: kind }));
+      const result = await post(`jobs/${index}/export`, { format: kind });
+      if (index !== currentJob.current) return;
+      setNote(result);
       poll(index);
     } catch (error) {
+      if (index !== currentJob.current) return;
       setNote({ state: 'failed', format: '', message: (error as Error).message });
     }
   }
@@ -153,7 +156,7 @@ export function Export() {
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
         disabled={running || job === null || count === 0}
-        title="Write this job's registration as a file for another program"
+        title="Export this brain’s registration"
         onClick={() => (open ? close(false) : openMenu(0))}
         onKeyDown={onButtonKey}
       >
@@ -183,17 +186,18 @@ export function Export() {
         <div className={'pop note ' + note.state} role="status">
             {note.state === 'running' && (
               <>
-                <p className="note-title">Writing the {name}…</p>
+                <p className="note-title">Exporting {name}…</p>
                 {format?.slow && <p className="note-message">{format.slow}</p>}
                 <span className="note-progress" aria-hidden="true"><span /></span>
               </>
             )}
             {note.state === 'done' && (
               <>
-                <p className="note-title">{name} written</p>
+                <p className="note-title">Saved {name}</p>
                 <p className="note-path">{breakable(shown(note.path || ''))}</p>
                 <p className="note-message">
-                  {note.message}{note.skipped ? `; ${note.skipped} left out (abba_export.json says why)` : ''}, in {note.seconds} s.
+                  {note.message} · {note.seconds} s
+                  {!!note.skipped && <> · Skipped {note.skipped}. See abba_export.json for details.</>}
                 </p>
                 <div className="note-actions">
                   <button type="button" className="button" onClick={() => {
@@ -212,7 +216,7 @@ export function Export() {
             )}
             {note.state === 'failed' && (
               <>
-                <p className="note-title">The {name} was not written</p>
+                <p className="note-title">Couldn’t export {name}</p>
                 <p className="note-message">{note.message}</p>
                 <div className="note-actions">
                   <button type="button" className="button quiet" onClick={() => setNote(null)}>Close</button>

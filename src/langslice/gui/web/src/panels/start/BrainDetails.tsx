@@ -22,7 +22,7 @@ export function BrainDetails({ name, view, run }: { name: string; view: ProjectV
     <motion.div className="brain-details" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}
       transition={{ duration: DUR.disclose, ease: EASE_OUT }}>
       <div className="brain-details-inner">
-        <p className="help brain-details-lead">Grey values come from the experiment or the image files. Change one here for {name} only.</p>
+        <p className="help brain-details-lead">Settings for {name} only. Leave fields blank to use project settings or image metadata.</p>
         <div className="detail-grid">
           <label className="detail" htmlFor={`${ids}-atlas`}>
             <span className="detail-label">Atlas</span>
@@ -58,22 +58,37 @@ export function NumberFact({ label, unit, value, fallback, onSet, keep = false }
   const id = useId();
   const [text, setText] = useState(value === null ? '' : String(value));
   const [focused, setFocused] = useState(false);
-  useEffect(() => { if (!focused) setText(value === null ? '' : String(value)); }, [value, focused]);
+  const [invalid, setInvalid] = useState(false);
+  const number = text.trim() === '' ? null : Number(text);
+  const valid = number === null || (Number.isFinite(number) && number > 0);
+  useEffect(() => {
+    if (!focused && !invalid) setText(value === null ? '' : String(value));
+  }, [value, focused, invalid]);
   const commit = () => {
     setFocused(false);
-    const v = text.trim() === '' ? null : Number(text);
-    if ((v === null && keep) || (v !== null && !(Number.isFinite(v) && v > 0))) { setText(value === null ? '' : String(value)); return; }
-    if (v !== value) onSet(v);
+    if (!valid) { setInvalid(true); return; }
+    if (number !== value && !(keep && number === null)) onSet(number);
   };
   return (
     <label className="detail" htmlFor={id}>
       <span className="detail-label">{label}</span>
       <span className="unit">
         <input id={id} className="unit-input" inputMode="decimal" value={text} placeholder={fallback}
-          onFocus={() => setFocused(true)} onChange={e => setText(e.target.value)} onBlur={commit}
-          onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
+          aria-invalid={invalid} aria-describedby={invalid ? id + '-problem' : undefined}
+          onFocus={() => setFocused(true)} onBlur={commit}
+          onChange={e => { setInvalid(false); setText(e.target.value); }}
+          onKeyDown={e => {
+            if (e.key === 'Enter') e.currentTarget.blur();
+            if (e.key === 'Escape') {
+              setText(value === null ? '' : String(value));
+              setInvalid(false);
+            }
+          }} />
         <span className="unit-name">{unit}</span>
       </span>
+      {invalid && <span id={id + '-problem'} className="measurement-error" role="alert">
+        Not saved. Enter a number above zero or press Esc to reset.
+      </span>}
     </label>
   );
 }

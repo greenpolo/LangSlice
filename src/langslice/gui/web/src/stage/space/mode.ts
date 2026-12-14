@@ -1,4 +1,4 @@
-// Which way the viewer shows where the sections are, in both views: '2d' (the pictures with
+// Which way the viewer shows where the sections are: '2d' (the pictures with
 // the cutting axis under them) or '3d' (the pictures in a column beside the atlas brain in
 // three dimensions, which takes the cutting axis's place). Kept in `localStorage`.
 import { useSyncExternalStore } from 'react';
