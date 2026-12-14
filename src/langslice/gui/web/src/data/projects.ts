@@ -29,10 +29,12 @@ export type ProjectFile = {
 export type Settings = Pick<ProjectFile, 'name' | 'atlas' | 'plane' | 'thickness_um' | 'interval_um' | 'pixel_size_um' | 'tasks' | 'instructions' | 'exports'>;
 export type Mark = { kind: string; name: string; at: number; images: string[] };
 export type ImageRow = { path: string; section: string; exists: boolean };
+export type DetectedSize = { pixel_size_um: number | null; tagged: number; files: number; sizes: number };
 export type ProjectView = {
   index: number; version: number; folder: string; error: string; marks: Mark[]; now: number;
   project: ProjectFile | null; problems?: string[]; unassigned?: string[];
   sections?: Record<string, ImageRow[]>; handoff?: string;
+  detected?: { all: DetectedSize; brains: Record<string, DetectedSize> };
 };
 export type ProjectRow = {
   index: number; name: string; folder: string; atlas: string; brains: number; images: number;

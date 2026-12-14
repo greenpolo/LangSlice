@@ -1,6 +1,6 @@
 import { motion } from 'motion/react';
 import { useEffect, useId, useState } from 'react';
-import { useProjects, type Brain, type EditOp, type ProjectView } from '../../data/projects';
+import { useProjects, type Brain, type DetectedSize, type EditOp, type ProjectView } from '../../data/projects';
 import { Select } from '../../ui/controls';
 import { DUR, EASE_OUT } from '../../ui/motion';
 import { CellMaps } from './CellMaps';
@@ -39,7 +39,7 @@ export function BrainDetails({ name, view, run }: { name: string; view: ProjectV
           <NumberFact label="Interval" unit="µm" value={brain.interval_um} shared={project.interval_um} onSet={v => set({ interval_um: v })} />
           <NumberFact label="Pixel size" unit="µm" value={typeof brain.pixel_size_um === 'number' ? brain.pixel_size_um : null}
             perFile={brain.pixel_size_um !== null && typeof brain.pixel_size_um === 'object' ? Object.keys(brain.pixel_size_um).length : 0}
-            shared={project.pixel_size_um} onSet={v => set({ pixel_size_um: v })} />
+            shared={project.pixel_size_um} detected={view.detected?.brains[name]} onSet={v => set({ pixel_size_um: v })} />
           <TextFact label="Stain" value={brain.stain} placeholder="DAPI, Nissl, cFos…" onSet={v => set({ stain: v })} />
           <TextFact label="Start from a registration" value={brain.registration} placeholder="QuickNII, VisuAlign or DeepSlice file" mono wide onSet={v => set({ registration: v })} />
         </div>
@@ -49,8 +49,19 @@ export function BrainDetails({ name, view, run }: { name: string; view: ProjectV
   );
 }
 
-export function NumberFact({ label, unit, value, shared, onSet, sharedWord = 'experiment', perFile = 0 }: {
+function emptyWords(perFile: number, shared: number | null, sharedWord: string, detected?: DetectedSize): string {
+  if (perFile > 0) return `Per file (${perFile} ${perFile === 1 ? 'file' : 'files'})`;
+  if (shared !== null) return `${shared} (${sharedWord})`;
+  if (!detected) return '';
+  const { pixel_size_um: size, tagged, files, sizes } = detected;
+  if (size !== null) return tagged === files ? `${size} (auto-detected)` : `${size} (auto-detected in ${tagged} of ${files})`;
+  if (sizes > 1) return `Auto-detected per file (${sizes} sizes)`;
+  return 'Not in the files';
+}
+
+export function NumberFact({ label, unit, value, shared, onSet, sharedWord = 'experiment', perFile = 0, detected }: {
   label: string; unit: string; value: number | null; shared: number | null; onSet: (v: number | null) => void; sharedWord?: string; perFile?: number;
+  detected?: DetectedSize;
 }) {
   const id = useId();
   const [text, setText] = useState(value === null ? '' : String(value));
@@ -67,7 +78,7 @@ export function NumberFact({ label, unit, value, shared, onSet, sharedWord = 'ex
       <span className="detail-label">{label}</span>
       <span className="unit">
         <input id={id} className="unit-input" inputMode="decimal" value={text}
-          placeholder={perFile > 0 ? `Per file (${perFile} ${perFile === 1 ? 'file' : 'files'})` : shared !== null ? `${shared} (${sharedWord})` : 'From the files'}
+          placeholder={emptyWords(perFile, shared, sharedWord, detected)}
           onFocus={() => setFocused(true)} onChange={e => setText(e.target.value)} onBlur={commit}
           onKeyDown={e => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} />
         <span className="unit-name">{unit}</span>

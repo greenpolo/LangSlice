@@ -49,7 +49,7 @@ export function Experiment({ view }: { view: ProjectView }) {
       <div className={'experiment-units' + (['thickness_um', 'interval_um', 'pixel_size_um'].some(fresh) ? ' fresh-field' : '')}>
         <NumberFact label="Section thickness" unit="µm" value={project.thickness_um} shared={null} onSet={v => set({ thickness_um: v })} />
         <NumberFact label="Interval between sections" unit="µm" value={project.interval_um} shared={null} onSet={v => set({ interval_um: v })} />
-        <NumberFact label="Pixel size" unit="µm" value={project.pixel_size_um} shared={null} onSet={v => set({ pixel_size_um: v })} />
+        <NumberFact label="Pixel size" unit="µm" value={project.pixel_size_um} shared={null} detected={view.detected?.all} onSet={v => set({ pixel_size_um: v })} />
       </div>
       <p className="help">The same for every brain. A brain that differs says so under its own Details.</p>
       {said && <p className="said bad">{said}</p>}

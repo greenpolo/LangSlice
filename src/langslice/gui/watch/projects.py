@@ -6,7 +6,9 @@ rereads it when its size or modification time changes and keeps a version that
 moves on every change, so the page asks for the project again only when it
 moved. A change the window did not write itself (the main agent's, through
 ``langslice project ...``) is kept for :data:`MARK_S` as :class:`Mark` rows, so
-the page can show what the agent changed. :class:`ProjectList` is the set of
+the page can show what the agent changed. The view also carries the pixel size
+the image files' own tags give (:class:`DetectedSize`), so a size no one typed
+shows as the run will read it. :class:`ProjectList` is the set of
 projects one window serves: the folders it was given and the projects
 ``~/.langslice/recent_projects.jsonl`` names.
 """
@@ -21,6 +23,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from langslice.core.sections.reading import read_pixel_size_um
 from langslice.gui.watch.jobs import JobList, JobWatcher
 from langslice.job.folder.layout import JOB_FILE
 from langslice.job.folder.recent import read, remember_project
@@ -41,6 +44,50 @@ from langslice.job.project import (
 MARK_S = 8.0
 MAX_RECENT = 40
 WRITE_TRIES = 3
+SIZE_DIGITS = 4
+
+
+@dataclass(frozen=True)
+class DetectedSize:
+    """The pixel size the image files' own tags give
+    (:func:`langslice.core.sections.reading.read_pixel_size_um`), as the run
+    reads it when no one typed one: ``pixel_size_um`` when every tagged file
+    says the same size (to :data:`SIZE_DIGITS` significant digits), else None;
+    ``tagged`` of ``files`` files say one, and ``sizes`` different sizes.
+    """
+
+    pixel_size_um: float | None
+    tagged: int
+    files: int
+    sizes: int
+
+
+class FileSizes:
+    """Each image file's tagged pixel size, read once per version of the file."""
+
+    def __init__(self) -> None:
+        self._held: dict[str, tuple[tuple[int, int], float | None]] = {}
+
+    def of(self, path: str) -> float | None:
+        try:
+            info = os.stat(path)
+        except OSError:
+            return None
+        stamp = (info.st_size, info.st_mtime_ns)
+        held = self._held.get(path)
+        if held is None or held[0] != stamp:
+            size = read_pixel_size_um(path)
+            held = (stamp, None if size is None else float(f"{size:.{SIZE_DIGITS}g}"))
+            self._held[path] = held
+        return held[1]
+
+    def detect(self, paths: list[str]) -> DetectedSize:
+        """What *paths* say together (see :class:`DetectedSize`)."""
+        found = [size for size in map(self.of, paths) if size is not None]
+        sizes = sorted(set(found))
+        return DetectedSize(
+            sizes[0] if len(sizes) == 1 else None, len(found), len(paths), len(sizes)
+        )
 
 
 @dataclass(frozen=True)
@@ -102,6 +149,7 @@ class ProjectWatch:
         self.marks: list[Mark] = []
         self._stamp: tuple[int, int] | None = None
         self._mine: Project | None = None
+        self._file_sizes = FileSizes()
 
     def read(self) -> Project | None:
         """The project as its file now holds it (None when it cannot be read)."""
@@ -200,6 +248,17 @@ class ProjectWatch:
                 for name, brain in project.brains.items()
             },
             "handoff": handoff(self.folder),
+            "detected": {
+                "all": asdict(
+                    self._file_sizes.detect(
+                        [path for brain in project.brains.values() for path in brain.images]
+                    )
+                ),
+                "brains": {
+                    name: asdict(self._file_sizes.detect(list(brain.images)))
+                    for name, brain in project.brains.items()
+                },
+            },
         }
 
     def brain_jobs(self, jobs: JobList) -> dict[str, tuple[int, JobWatcher]]:

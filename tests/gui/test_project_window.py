@@ -89,6 +89,35 @@ def test_only_what_the_agent_wrote_is_marked(tmp_path: Path) -> None:
     assert marks == {("project", "thickness_um"), ("agent", "agent-2")}
 
 
+def _tiff(path: Path, um_per_px: float | None) -> str:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    pixels = np.full((40, 60), 120, dtype=np.uint8)
+    if um_per_px is None:
+        Image.fromarray(pixels).save(path)
+    else:
+        per_cm = 10000.0 / um_per_px
+        Image.fromarray(pixels).save(path, resolution=per_cm, resolution_unit=3)
+    return str(path.resolve())
+
+
+def test_the_view_gives_the_pixel_size_the_files_say(tmp_path: Path) -> None:
+    folder = tmp_path / "Imaging"
+    files = [
+        _tiff(folder / "A_s001.tif", 0.65),
+        _tiff(folder / "A_s002.tif", 0.65),
+        _tiff(folder / "B_s001.tif", 1.3),
+        _tiff(folder / "C_s001.tif", None),
+    ]
+    where = tmp_path / "exp"
+    new_project(where, "exp")
+    write_project(where, add_images(read_project(where), files))
+    detected = ProjectWatch(where).view()["detected"]
+    assert detected["brains"]["A"] == {"pixel_size_um": 0.65, "tagged": 2, "files": 2, "sizes": 1}
+    assert detected["brains"]["B"]["pixel_size_um"] == 1.3
+    assert detected["brains"]["C"] == {"pixel_size_um": None, "tagged": 0, "files": 1, "sizes": 0}
+    assert detected["all"] == {"pixel_size_um": None, "tagged": 3, "files": 4, "sizes": 2}
+
+
 def test_changes_name_new_reordered_and_dropped_brains(tmp_path: Path) -> None:
     files = _images(tmp_path, "A_s001.png", "A_s002.png", "B_s001.png")
     old = add_images(Project(name="p"), files[:2])
