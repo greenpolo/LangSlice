@@ -149,7 +149,7 @@ export function chooseProject(index: number | null) {
   if (index === null) p.delete('project');
   else p.set('project', String(index));
   history.replaceState(null, '', '#' + p.toString());
-  if (index !== null) { pollView(true); pollRun(true); }
+  if (index !== null) { pollView(true); pollRun(); }
 }
 
 async function getJson(url: string) {
@@ -200,17 +200,18 @@ async function pollView(now = false) {
   viewTimer = window.setTimeout(() => pollView(), VIEW_MS);
 }
 
-let runTimer = 0;
-async function pollRun(now = false) {
+let runTimer = 0, runGeneration = 0;
+async function pollRun() {
+  const generation = ++runGeneration;
   window.clearTimeout(runTimer);
   const index = state.index;
   if (index !== null) {
     try {
       const run: RunView = await getJson(`projects/${index}/run`);
-      if (index === state.index && JSON.stringify(run) !== JSON.stringify(state.run)) set({ run });
+      if (generation === runGeneration && index === state.index && JSON.stringify(run) !== JSON.stringify(state.run)) set({ run });
     } catch { /* asked again */ }
   }
-  if (!now || !runTimer) runTimer = window.setTimeout(() => pollRun(), RUN_MS);
+  if (generation === runGeneration) runTimer = window.setTimeout(pollRun, RUN_MS);
 }
 
 let started = false;
@@ -225,8 +226,16 @@ export function startProjects() {
   getJson('projects/choices').then(choices => set({ choices })).catch(() => {});
 }
 
+export type AddImages = { op: 'add'; paths: string[]; brain?: string; group?: 'folder' };
+
+export async function previewImages(index: number, request: AddImages): Promise<Record<string, number>> {
+  const { ok, body } = await postJson(`projects/${index}/edit`, { ...request, preview: true });
+  if (!ok) throw new Error(body.error || 'Could not read the selected images.');
+  return body.counts;
+}
+
 export type EditOp =
-  | { op: 'add'; paths: string[]; brain?: string }
+  | AddImages
   | { op: 'move'; images: string[]; to: string }
   | { op: 'order'; brain: string; images: string[] }
   | { op: 'rename'; brain: string; to: string }

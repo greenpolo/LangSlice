@@ -132,6 +132,17 @@ def test_the_server_makes_edits_and_shows_only_listed_images(tmp_path: Path) -> 
 
         code, opened = post("projects/open", {"folder": str(where)})
         assert code == 200 and opened["index"] == 0
+        series = tmp_path / "Myelin"
+        scans = _images(series, "NM01_s002_10x_M.png", "NM01_s007_10x_M.png")
+        request = {"op": "add", "paths": [str(series), *files], "group": "folder"}
+        before = read_project(where)
+        code, preview = post("projects/0/edit", {**request, "preview": True})
+        assert code == 200 and preview == {"counts": {"Myelin": 2}}
+        assert read_project(where) == before
+        code, _ = post("projects/0/edit", request)
+        assert code == 200 and read_project(where).brains["Myelin"].images == scans
+        code, preview = post("projects/0/edit", {**request, "preview": True})
+        assert code == 200 and preview == {"counts": {}}
         code, edited = post("projects/0/edit", {"op": "rename", "brain": "B", "to": "M17"})
         assert code == 200 and "M17" in edited["project"]["brains"]
         code, refused = post("projects/0/edit", {"op": "rename", "brain": "Q", "to": "R"})

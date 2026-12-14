@@ -18,6 +18,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from langslice.core.atlas.details import descriptions
@@ -119,10 +120,35 @@ def _brain(project: Project, fields: dict[str, Any], key: str = "brain") -> str:
 
 
 def _add(project: Project, fields: dict[str, Any]) -> Project:
+    paths = _texts(fields, "paths")
+    if fields.get("group") == "folder":
+        folders: dict[Path, list[str]] = {}
+        for image in projects.image_files(paths):
+            folders.setdefault(Path(image).parent, []).append(image)
+        names: set[str] = set()
+        for folder, images in folders.items():
+            name = projects.safe_name(folder.name)
+            if name in names:
+                raise EditError(f"Two folders map to {name}. Add them separately and rename one.")
+            names.add(name)
+            project = projects.add_images(project, images, name)
+        return project
     brain = fields.get("brain") or ""
     if not isinstance(brain, str):
         raise EditError("The edit's brain must be a text.")
-    return projects.add_images(project, _texts(fields, "paths"), brain)
+    return projects.add_images(project, paths, brain)
+
+
+def preview_add(project: Project, fields: dict[str, object]) -> dict[str, int]:
+    """Count new images by destination using the same checks as the eventual edit."""
+    proposed = edit({**fields, "op": "add"})(project)
+    counts = {}
+    for name, brain in proposed.brains.items():
+        held = project.brains.get(name)
+        added = len(brain.images) - (len(held.images) if held else 0)
+        if added:
+            counts[name] = added
+    return counts
 
 
 def _move(project: Project, fields: dict[str, Any]) -> Project:

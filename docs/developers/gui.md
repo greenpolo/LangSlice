@@ -67,10 +67,13 @@ here** at the top says so. When your agent changes the project, what it
 changed (a brain and its new images, a setting, an agent) is highlighted for
 a few seconds, and a brain it changed says **Updated by your agent**.
 
-1. **Brains.** **Add images…** opens the file browser: tick image files, or
-   folders of them, and LangSlice groups them into brains by their names
-   (the part before the section number, else the folder). Nothing is
-   copied; the project lists the files where they are. Each brain is a card
+1. **Brains.** Choose **Add images**, then select files or folders. To open
+   a folder by path, paste its path and press Enter or **Go**. **Review groups**
+   shows the new image count for each brain before you save. Use **One brain
+   per folder** for separate specimens, **Group by filename** for names like
+   `A_s001` and `B_s001`, or **Add to one brain** to give the selection a
+   new or existing brain name. LangSlice skips images already in the project
+   and leaves the files in place. Each brain is a card
    of thumbnails in section order. Click to select an image, Shift-click for
    a range, Ctrl-click (Cmd on macOS) to add one; drag the selection to
    reorder it or onto another brain, or onto **Drop images here to start a

@@ -183,9 +183,7 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
         )}
       </motion.div>
       <Sheet open={adding}>
-        <Browser mode="images" title="Add images" action="Add to the project" start={home}
-          onClose={() => setAdding(false)}
-          onPick={paths => { setAdding(false); run({ op: 'add', paths }); }} />
+        <Browser mode="images" title="Add images" start={home} onClose={() => setAdding(false)} />
       </Sheet>
     </div>
   );
