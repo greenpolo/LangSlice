@@ -50,12 +50,10 @@ import faulthandler
 import functools
 import inspect
 import logging
-import math
 import os
 import weakref
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from langslice.handle.replies import Reply, library_reply
@@ -488,41 +486,6 @@ def open_job(
         raise
 
 
-def _transform(name: str, value: Any) -> dict[str, Any]:
-    """A supplied in-plane transform: LangSlice's normalized six numbers
-    ``[a, b, tx, c, d, ty]`` (``langslice.core.geometry.affine``), or a
-    transform
-    dictionary kept as given."""
-    if isinstance(value, Mapping):
-        return dict(value)
-    try:
-        params = [float(item) for item in value]
-    except (TypeError, ValueError) as exc:
-        raise ValueError(
-            f"transforms[{name!r}] must be six numbers [a, b, tx, c, d, ty] "
-            "or a transform dictionary"
-        ) from exc
-    if len(params) != 6 or not all(math.isfinite(item) for item in params):
-        raise ValueError(f"transforms[{name!r}] must be six finite numbers [a, b, tx, c, d, ty]")
-    return {
-        "kind": "interactive",
-        "params": params,
-        "mirrored": params[0] * params[4] - params[1] * params[3] < 0,
-    }
-
-
-def _angles(value: Mapping[str, Any]) -> dict[str, Any]:
-    """Supplied cutting angles in either form (``inputs.angles``), checked
-    (:func:`langslice.job.settings.spec.supplied_angles`) and as plain
-    floats."""
-    from langslice.job.settings.spec import supplied_angles
-
-    stack, sections = supplied_angles(dict(value))
-    if stack is not None:
-        return {"pitch": stack[0], "yaw": stack[1]}
-    return {name: {"pitch": pitch, "yaw": yaw} for name, (pitch, yaw) in sections.items()}
-
-
 def create_job(
     images: str | os.PathLike[str] | JobSpec,
     *,
@@ -560,8 +523,8 @@ def create_job(
     takes any other key of ``JobSpec.inputs``. *tasks* None: every task, except
     ``position`` when *positions* names every section and ``transform`` when
     *transforms* does
-    (:func:`langslice.job.settings.defaults.default_tasks`, the rule of every
-    door).
+    (:func:`langslice.job.settings.spec.default_tasks`, the rule of every
+    door; the spec is made by :meth:`JobSpec.make`).
 
     Or *registration*: a linear registration made elsewhere (a QuickNII or
     VisuAlign JSON/XML, a DeepSlice CSV/JSON/XML, a LangSlice
@@ -577,12 +540,7 @@ def create_job(
     any :class:`JobSpec` fields (``atlas``, ``plane``, ``preprocess``,
     ``position={"interval_um": 40}``...), checked by it.
     """
-    from langslice.job.settings.defaults import default_tasks
-    from langslice.toolbox.jobs import (
-        REGISTRATION_EXCLUDES,
-        create,
-        with_registration,
-    )
+    from langslice.toolbox.jobs import create, with_registration
 
     resume = True if resume is None else resume
     if isinstance(images, JobSpec):
@@ -608,44 +566,25 @@ def create_job(
             )
         spec = images
     else:
-        folder = Path(os.path.abspath(os.path.expanduser(os.fspath(images))))
-        supplied: dict[str, Any] = dict(inputs or {})
-        if positions:
-            supplied["positions"] = {str(name): float(mm) for name, mm in positions.items()}
-        if transforms:
-            supplied["transforms"] = {
-                str(name): _transform(str(name), value) for name, value in transforms.items()
-            }
-        if angles:
-            supplied["angles"] = _angles(angles)
-        if orientation:
-            supplied["orientation"] = {
-                str(name): dict(value) for name, value in orientation.items()
-            }
-        if pixel_size_um is not None:
-            supplied["pixel_size_um"] = (
-                dict(pixel_size_um) if isinstance(pixel_size_um, Mapping) else pixel_size_um
-            )
-        if registration is not None:
-            clashes = sorted(key for key in REGISTRATION_EXCLUDES if supplied.get(key))
-            if clashes:
-                raise ValueError(
-                    f"registration= supplies every section's placement; "
-                    f"it cannot be combined with {clashes}"
-                )
-        spec = JobSpec.from_dict(
-            {
-                **settings,
-                "image_folder": str(folder),
-                "tasks": list(tasks)
-                if tasks is not None
-                else default_tasks(folder, supplied, registration=registration is not None),
-                "inputs": supplied,
-                "job_dir": None
-                if job_dir is None
-                else os.path.abspath(os.path.expanduser(os.fspath(job_dir))),
-                "resume": resume,
-            }
+        named = {
+            "positions": positions,
+            "transforms": transforms,
+            "angles": angles,
+            "orientation": orientation,
+            "pixel_size_um": pixel_size_um,
+        }
+        supplied = {
+            **(inputs or {}),
+            **{key: value for key, value in named.items() if value is not None},
+        }
+        spec = JobSpec.make(
+            images,
+            tasks=tasks,
+            inputs=supplied,
+            registration=registration is not None,
+            job_dir=job_dir,
+            resume=resume,
+            **settings,
         )
     imported: dict[str, Any] | None = None
     if registration is not None:
