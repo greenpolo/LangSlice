@@ -16,7 +16,7 @@ from langslice import engines
 from langslice.core.fits.deformable.record import map_folds
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.library.masks import SectionMask
-from langslice.runtime.gpu import gpu_turn, on_gpu
+from langslice.runtime.slots import gpu_turn, on_gpu
 from tests.deformable_synthetic import STR
 from tests.refusals import refused
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job

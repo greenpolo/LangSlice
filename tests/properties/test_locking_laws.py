@@ -27,8 +27,7 @@ import langslice
 import langslice.job.job as job_module
 from langslice.handle.job import opened_behind
 from langslice.job.folder.lock import FolderLock, JobBusy
-from langslice.runtime import gpu
-from langslice.runtime.gpu import GPU_SLOTS_VARIABLE
+from langslice.runtime import slots
 from tests.synthetic_job import POSITIONS, synthetic_job, written_lines
 
 SECTIONS = list(POSITIONS)
@@ -88,13 +87,15 @@ def finished(thread: threading.Thread) -> bool:
 
 
 @contextmanager
-def gpu_queue_of(slots: int) -> Iterator[None]:
-    """The GPU queue with *slots* slots, on lock files in a folder of its own."""
+def gpu_queue_of(count: int) -> Iterator[None]:
+    """The GPU queue with *count* slots, on lock files in a folder of its own."""
     with (
         tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as root,
-        mock.patch.object(gpu, "GPU_LOCK", Path(root) / "gpu.lock"),
-        mock.patch.object(gpu, "GPU_SLOT_POLL_S", QUICK_POLL_S),
-        mock.patch.dict("os.environ", {GPU_SLOTS_VARIABLE: str(slots)}),
+        mock.patch.object(slots, "SLOT_POLL_S", QUICK_POLL_S),
+        mock.patch.dict(
+            "os.environ",
+            {slots.GPU_SLOTS_VARIABLE: str(count), slots.FOLDER_VARIABLE: root},
+        ),
     ):
         yield
 
@@ -106,7 +107,7 @@ def gpu_queue_of(slots: int) -> Iterator[None]:
     st.data(),
 )
 def test_the_gpu_queue_holds_as_many_fits_as_it_has_slots(
-    slots: int, fails: list[bool], data: st.DataObject
+    count: int, fails: list[bool], data: st.DataObject
 ) -> None:
     """90182750 and 4649f655: whatever order the fits end in, never more
     run on the GPU than the queue has slots, a free slot is taken by a
@@ -119,7 +120,7 @@ def test_the_gpu_queue_holds_as_many_fits_as_it_has_slots(
 
     def fit(who: int) -> None:
         try:
-            with gpu.gpu_turn("cuda:0") as turn:
+            with slots.gpu_turn("cuda:0") as turn:
                 assert turn.waited_s >= 0.0
                 crowd.enter(who)
                 leave[who].wait(WAIT_S)
@@ -129,26 +130,26 @@ def test_the_gpu_queue_holds_as_many_fits_as_it_has_slots(
         except MemoryError:
             raised.append(who)
 
-    with gpu_queue_of(slots):
+    with gpu_queue_of(count):
         threads = started([lambda who=who: fit(who) for who in range(len(fails))])
         waiting = set(range(len(fails)))
         while waiting:
-            assert crowd.settles_at(min(slots, len(waiting)))
-            with gpu.gpu_turn("cpu") as beside:
+            assert crowd.settles_at(min(count, len(waiting)))
+            with slots.gpu_turn("cpu") as beside:
                 assert beside.waited_s == 0.0
             goes = next(who for who in order if who in crowd.inside)
             leave[goes].set()
             assert finished(threads[goes])
             waiting.discard(goes)
-        assert crowd.most == min(slots, len(fails))
+        assert crowd.most == min(count, len(fails))
         assert sorted(raised) == [who for who, failing in enumerate(fails) if failing]
-        together = threading.Barrier(slots)
+        together = threading.Barrier(count)
 
         def fit_beside_the_others() -> None:
-            with gpu.gpu_turn("cuda"):
+            with slots.gpu_turn("cuda"):
                 together.wait(WAIT_S)
 
-        again = started([fit_beside_the_others] * slots)
+        again = started([fit_beside_the_others] * count)
         assert all(finished(thread) for thread in again)
         assert not together.broken
 

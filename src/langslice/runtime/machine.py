@@ -1,14 +1,11 @@
-"""The machine LangSlice runs on, and how many sections to work on at once.
+"""The machine LangSlice runs on: its cores, memory and GPU.
 
 A per-section step that runs a multithreaded filter (ITK's N4, Elastix) keeps a
 fixed thread count per call, because the count changes a multithreaded
 filter's last bits. What scales with the machine is how many sections run at
-once: :func:`section_workers` divides the processor's cores by the threads one
-call takes. :func:`map_sections` runs a step over the sections on that many
-threads, in order; a library that holds Python's lock while it runs
-(SimpleITK, ITK's Python wrapping) runs in worker processes instead
-(:mod:`langslice.runtime.pool`). ``LANGSLICE_CPU_CORES`` sets the core count by
-hand (``1`` runs every section in turn, in this process).
+once: the cores (:func:`cpu_cores`) over the threads one call takes
+(:func:`langslice.runtime.executor.map`). ``LANGSLICE_CPU_CORES`` sets the core
+count by hand (``1`` runs every section in turn, in this process).
 
 What grows with the machine besides (:class:`MachineScale`): the threads that
 open images and run separable filters (:func:`io_threads`), the entries the
@@ -23,26 +20,21 @@ from __future__ import annotations
 
 import atexit
 import contextlib
-import contextvars
 import functools
 import os
 import sys
 import threading
 import time
-from collections.abc import Callable, Generator, Sequence
-from concurrent.futures import ThreadPoolExecutor
+from collections.abc import Generator
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Protocol, TypeVar
+from typing import Protocol
 
 from langslice.runtime.processes import process_alive
 
 CORES_VARIABLE = "LANGSLICE_CPU_CORES"
 SHARERS_FOLDER_VARIABLE = "LANGSLICE_SHARERS_FOLDER"
 GIB = 2**30
-
-_T = TypeVar("_T")
-_R = TypeVar("_R")
 
 
 def cpu_cores() -> int:
@@ -251,57 +243,6 @@ def machine_words() -> str:
     else:
         parts.append(f"one GPU, the {name}, with {gpu_gib:.0f} GB")
     return ", ".join(parts[:-1]) + " and " + parts[-1]
-
-
-def section_workers(tasks: int, threads_each: int) -> int:
-    """Divide the cores among sections.
-
-    Parameters
-    ----------
-    tasks
-        The sections (or other tasks) to work on.
-    threads_each
-        The threads one of them keeps busy.
-
-    Returns
-    -------
-    int
-        How many to work on at once: the cores over *threads_each*, at most
-        *tasks*, at least one.
-    """
-    if tasks <= 1:
-        return 1
-    return max(1, min(tasks, cpu_cores() // max(1, threads_each)))
-
-
-def map_sections(step: Callable[[_T], _R], items: Sequence[_T], threads_each: int) -> list[_R]:
-    """Run *step* on each item, :func:`section_workers` at once, on threads.
-
-    Each step runs in a copy of the caller's context, so what the call holds
-    in context variables (the picture size it asked for) holds for every
-    section. The first exception any step raised is raised once every step
-    has finished (no step is left running behind the caller).
-
-    Parameters
-    ----------
-    step
-        The work on one item.
-    items
-        The items, in order.
-    threads_each
-        The threads one step keeps busy.
-
-    Returns
-    -------
-    list
-        Each item's result, in order.
-    """
-    workers = section_workers(len(items), threads_each)
-    if workers <= 1:
-        return [step(item) for item in items]
-    with ThreadPoolExecutor(workers, thread_name_prefix="section") as pool:
-        futures = [pool.submit(contextvars.copy_context().run, step, item) for item in items]
-    return [future.result() for future in futures]
 
 
 class Threader(Protocol):

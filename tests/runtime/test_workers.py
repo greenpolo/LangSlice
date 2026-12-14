@@ -11,15 +11,15 @@ from pathlib import Path
 
 import pytest
 
+from langslice.runtime.executor import WorkerPool
 from langslice.runtime.files import Records
-from langslice.runtime.pool import WorkerPool
 from langslice.runtime.processes import process_alive
 
 UNGUARDED = """
 print("script ran")
-from langslice.runtime.pool import map_processes, process_pool
-with process_pool(6) as pool:
-    print(pool is not None, map_processes(abs, [-1, -2, -3, -4, -5, -6], pool))
+from langslice.runtime import executor
+print(executor.map(abs, [-1, -2, -3, -4, -5, -6], processes=True))
+print(executor.map(abs, [-7, -8], keep="test"))
 """
 
 
@@ -36,7 +36,7 @@ def test_an_unguarded_script_runs_once_however_many_workers(tmp_path: Path) -> N
         check=True,
     )
     assert done.stdout.count("script ran") == 1
-    assert "True [1, 2, 3, 4, 5, 6]" in done.stdout
+    assert "[1, 2, 3, 4, 5, 6]\n[7, 8]" in done.stdout
 
 
 def test_a_task_error_comes_back_and_a_dead_worker_breaks_the_pool() -> None:

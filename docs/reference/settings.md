@@ -305,3 +305,16 @@ Two keys of `job.json` sit beside the spec rather than in it.
 
 Write your instructions for the agent in `notes`. Give `--viewer codex` when
 a Codex agent works through the command line.
+
+## The machine
+
+Environment variables, read by every LangSlice process; they are not job
+settings.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `LANGSLICE_SLOTS_FOLDER` | `~/.cache/langslice/slots` | The folder of the machine's slots: a lock file per core (`cpu.<n>.lock`) and per GPU slot (`gpu.<n>.lock`), which every LangSlice process takes while it works (`langslice.gpu_turn` takes a GPU slot). |
+| `LANGSLICE_GPU_SLOTS` | the first GPU's memory over 2 GB | How many fits run on the GPU at once. |
+| `LANGSLICE_CPU_CORES` | the cores the process may use | The core count; `1` runs every section in turn, in the calling process. |
+| `LANGSLICE_SERVICE` | `on` | `off` runs the engines' fits in the calling process instead of the machine's engine service. |
+| `LANGSLICE_SERVICE_FOLDER` | `~/.cache/langslice/service` | The engine service's address, start lock and log. |

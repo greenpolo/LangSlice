@@ -33,7 +33,7 @@ Where everything is:
 - the types these give back (``langslice.Section``, ``langslice.Proposal``,
   ``langslice.Layer``, ``langslice.SectionMask`` ...), the helpers a script
   takes from the library (``langslice.gpu_turn``, ``langslice.map_folds``,
-  ``langslice.map_sections`` ...) and the refusal a call raises
+  ``langslice.retried_on_oom`` ...) and the refusal a call raises
   (``langslice.RefusedError``, ``langslice.RefusalCode``).
 - The job folder's ``AGENTS.md``: its files (``state.json`` is the truth,
   the rest is derived) and its coordinates.
@@ -88,12 +88,11 @@ LIBRARY: dict[str, str] = {
     "ToolContext": "langslice.library.context",
     "WriteResult": "langslice.library.writes",
     "flag_words": "langslice.core.fits.deformation",
-    "gpu_turn": "langslice.runtime.gpu",
+    "gpu_turn": "langslice.runtime.slots",
     "map_folds": "langslice.core.fits.deformable.record",
-    "map_sections": "langslice.runtime.machine",
     "pieces_deformation": "langslice.library.masks",
     "region_coverage": "langslice.library.masks",
-    "retried_on_oom": "langslice.runtime.gpu",
+    "retried_on_oom": "langslice.runtime.slots",
 }
 """The names ``langslice.<name>`` loads on first use, each with its module."""
 

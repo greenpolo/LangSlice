@@ -37,7 +37,7 @@ from langslice.library.activity import reported
 from langslice.library.proposal import Proposal
 from langslice.library.sampler import AtlasSample, AtlasSampler
 from langslice.library.section import Section
-from langslice.runtime.gpu import GIB_PER_GPU_FIT, gpu_turn
+from langslice.runtime.slots import GIB_PER_GPU_FIT, gpu_turn
 
 Made = TypeVar("Made")
 
@@ -94,7 +94,7 @@ class SearchSettings:
     *centre_step_px* is the native-pixel step of the
     grid the brain's centre at a plane is measured on. A batch takes as many
     pairs as fit in one GPU fit's share of memory
-    (:data:`~langslice.runtime.gpu.GIB_PER_GPU_FIT`) at *bytes_per_pair_pixel*
+    (:data:`~langslice.runtime.slots.GIB_PER_GPU_FIT`) at *bytes_per_pair_pixel*
     (measured: the default loss peaks near 115 bytes per pixel of a pair),
     at most *max_pairs_per_batch*.
 

@@ -23,8 +23,9 @@ Two calls, each a frozen request and a frozen result:
 Both run on the CPU for the plane search; the 2-D fit runs on the GPU at
 float32 when the settings choose one, else on the CPU at float64.
 
-Each call runs in a worker process of its own (:data:`STALIGN_POOL`, a kept
-:class:`~langslice.runtime.pool.WorkerPool`), one call per worker at a time.
+Each call runs in a worker process of its own (:data:`STALIGN_WORKERS`, kept
+worker processes of :func:`langslice.runtime.executor.run` in the engine
+service, which every caller shares), one call per worker at a time.
 STalign sets torch's process-wide thread count inside every fit; two fits on
 threads of one process changed it under each other and crashed the process
 with an access violation, which took an MCP server down mid-call. In a worker
@@ -36,10 +37,8 @@ no worker can be started the calls run here, one at a time.
 from __future__ import annotations
 
 import importlib
-import threading
 import time
 from collections.abc import Callable, Mapping
-from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal, Protocol, TypeVar, cast, overload
 
@@ -48,20 +47,17 @@ import numpy as np
 from langslice.engines._shared.atlas_average import averaged_image
 from langslice.engines._shared.devices import CPU, on_gpu, resolve_device
 from langslice.engines._shared.sorting import Sorting
-from langslice.runtime import service
-from langslice.runtime.cores import cpu_turn
-from langslice.runtime.gpu import gpu_turn
-from langslice.runtime.pool import drop_process_pool, kept_process_pool
+from langslice.runtime import executor
+from langslice.runtime.slots import gpu_turn
 
 if TYPE_CHECKING:
     import torch
 
 
 PACKAGE = "langslice._vendor.stalign"
-STALIGN_POOL = "stalign"
+STALIGN_WORKERS = "stalign"
 _Q = TypeVar("_Q")
 _R = TypeVar("_R")
-_HERE_ALONE = threading.Lock()
 QUERY_CHUNK = 1 << 20
 BACKWARD = "b"
 
@@ -416,25 +412,16 @@ def run_plane_search(request: PlaneRequest) -> PlaneResult:
 
 
 def _in_worker(task: Callable[[_Q], _R], request: _Q, threads: int) -> _R:
-    """Run *task* on *request* in the kept STalign pool, or here, alone, without one.
+    """Run *task* on *request* in the engine service's kept STalign workers
+    (:func:`_in_kept_workers`), or this process's when the service is off."""
+    return executor.run(_in_kept_workers, task, request, threads, cost=executor.Cost(cpu=0))
 
-    A worker that dies fails this call (``BrokenProcessPool``) and the pool is
-    dropped, so the next call starts a fresh one; the call is not run here
-    instead, where the same crash would take the caller's process down. Sent
-    to the machine's engine service (:mod:`langslice.runtime.service`) when it
-    runs, whose pool then stays started for every caller.
-    """
-    if service.switched_on():
-        return service.run(_in_worker, task, request, threads)
-    pool = kept_process_pool(STALIGN_POOL, threads_each=threads)
-    if pool is None:
-        with _HERE_ALONE, cpu_turn(threads):
-            return task(request)
-    try:
-        return pool.submit(task, request).result()
-    except BrokenProcessPool:
-        drop_process_pool(STALIGN_POOL, pool)
-        raise
+
+def _in_kept_workers(task: Callable[[_Q], _R], request: _Q, threads: int) -> _R:
+    """Run *task* on *request* in this process's kept STalign workers
+    (:data:`STALIGN_WORKERS`), holding *threads* cores; a worker that died
+    raises ``BrokenProcessPool``, and the next call starts them again."""
+    return executor.run(task, request, cost=executor.Cost(cpu=threads), keep=STALIGN_WORKERS)
 
 
 def fit_lddmm(request: LddmmRequest) -> LddmmResult:

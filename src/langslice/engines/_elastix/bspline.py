@@ -25,8 +25,8 @@ from langslice.engines._elastix.engine import (
     with_parameters,
 )
 from langslice.engines._shared.stain import FIT_THREADS, MUTUAL_INFORMATION_BINS, RANDOM_SEED
-from langslice.runtime.cores import cpu_turn
 from langslice.runtime.machine import global_threads
+from langslice.runtime.slots import turn
 
 if TYPE_CHECKING:
     from langslice.engines._shared.pair import FitPair
@@ -87,7 +87,7 @@ def bspline_solver(
         for key, value in held.items():
             pm[key] = value
         parameter_object.AddParameterMap(pm)
-        with cpu_turn(FIT_THREADS), global_threads(itk.MultiThreaderBase, FIT_THREADS):
+        with turn("cpu", FIT_THREADS), global_threads(itk.MultiThreaderBase, FIT_THREADS):
             fixed, moving = image(pair.fixed), image(pair.moving)
             method = itk.ElastixRegistrationMethod.New(fixed, moving)
             method.SetFixedMask(image(pair.fixed_mask.astype(np.uint8), np.uint8))

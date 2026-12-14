@@ -26,7 +26,7 @@ time by importing a module by name.
 | `tools` | Operations on a job; the call pipeline every way in runs a tool through (`pipeline.py`); the shared declarations and the job statement (`descriptions/`) |
 | `job` | Job folder, checkpoint, write journal, inputs, submit gates and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, `registration.json`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, the tool table) |
 | `core` | The science and the stack's shapes: the stack and section state (`stack/`), geometry, atlas access, the section files and images (`sections/`), pictures, a registration's transforms, deformations and landmarks as stored and the arithmetic on them (`fits/`), maps; of a job's settings it reads only the few the workspace carries (`ImageSettings`) |
-| `runtime` | Processes, worker pools, the engine service, the GPU queue, machine facts and file writes; imports nothing of LangSlice's |
+| `runtime` | The machine's slots (`slots`), where a task runs: the engine service, threads or worker processes (`executor`), machine facts, the monitor and file writes; imports nothing of LangSlice's |
 | `providers` | Model access, keys and the user's settings file, beside the layers; receives no task logic |
 
 `runtime`, `core`, `job`, `tools`, `library` and `engines` import no provider or model SDK.

@@ -37,7 +37,7 @@ from langslice.engines._deepslice.proposal import (
 from langslice.engines._shared.weights import weights_folder
 from langslice.library.context import ToolContext
 from langslice.library.proposal import Proposal
-from langslice.runtime import service
+from langslice.runtime import executor
 
 NAMED, MARKED = "named", "marked damage"
 ATLASES = ("allen_mouse_*um", "ccfv3augmented_mouse_25um")
@@ -104,7 +104,7 @@ def _ran(
         weights=weights,
         out_folder=folder / "engine",
     )
-    run = service.run(engine.run_deepslice, request)
+    run = executor.run(engine.run_deepslice, request, cost=executor.Cost(cpu=0))
     engine.save_run(request, run, folder / "out.json")
     rows = proposal_rows(context, run)
     rows.sort(key=_proposed_order)

@@ -46,7 +46,7 @@ from langslice.engines._shared.inputs import estimated_block, inputs_block, reso
 from langslice.engines._shared.regions import region_entries
 from langslice.engines._shared.stain import prepare_fit
 from langslice.library.proposal import digest_now, map_proposal, params_proposal
-from langslice.runtime.gpu import gpu_slots
+from langslice.runtime.slots import gpu_slots
 from langslice.tools.changing.images import check_image
 from langslice.tools.refusal import named_section
 
