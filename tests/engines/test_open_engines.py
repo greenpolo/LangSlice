@@ -14,6 +14,8 @@ from langslice.engines import FitPair
 from tests.deformable_synthetic import STR
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
+pytestmark = pytest.mark.slow
+
 SECTION = "s0.png"
 
 

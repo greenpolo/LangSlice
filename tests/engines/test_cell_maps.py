@@ -207,6 +207,7 @@ def test_make_image_draws_cell_maps_as_a_named_image(images: Path) -> None:
     assert kernel["status"] == "error" and "cell_kernel_um" in kernel["message"], kernel
 
 
+@pytest.mark.slow
 def test_stalign_fits_a_cell_image_as_a_further_channel(images: Path) -> None:
     with open_with_cells(images, tasks=["transform", "nonlinear"]) as job:
         fit_affine(job, ["s1.png"])
@@ -224,6 +225,7 @@ def test_stalign_fits_a_cell_image_as_a_further_channel(images: Path) -> None:
             stalign([job.section("s1.png")], section_image="density", extra_images=["density"])
 
 
+@pytest.mark.slow
 def test_emlddmm_fits_a_cell_image_as_a_further_channel(images: Path) -> None:
     with open_with_cells(images, tasks=["transform", "nonlinear"]) as job:
         fit_affine(job, list(POSITIONS))
@@ -244,6 +246,7 @@ def test_emlddmm_fits_a_cell_image_as_a_further_channel(images: Path) -> None:
             assert fitting_channels(section, channels) == ["nuclei"], name
 
 
+@pytest.mark.slow
 def test_export_traces_a_fit_image_back_to_its_cell_channels(images: Path) -> None:
     with open_with_cells(images, tasks=["transform"]) as job:
         made_from_cells(job)

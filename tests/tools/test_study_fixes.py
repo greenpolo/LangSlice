@@ -81,6 +81,7 @@ def test_tissue_seen_background_and_unobserved_split_the_section() -> None:
         assert (seen.inside | tissue.inside | edge.inside).all()
 
 
+@pytest.mark.slow
 def test_a_script_fits_a_warped_section_from_its_linear_placement() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
@@ -100,6 +101,7 @@ def test_a_script_fits_a_warped_section_from_its_linear_placement() -> None:
         assert job.section(SECTION).affine == linear
 
 
+@pytest.mark.slow
 def test_a_gridded_picture_is_a_new_picture_whose_file_has_the_grid() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
@@ -116,6 +118,7 @@ def test_a_gridded_picture_is_a_new_picture_whose_file_has_the_grid() -> None:
         assert np.abs(on_disk - np.asarray(gridded.image.convert("RGB")).astype(int)).mean() < 8
 
 
+@pytest.mark.slow
 def test_a_point_read_off_a_picture_lands_on_the_section_it_was_drawn_from() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])

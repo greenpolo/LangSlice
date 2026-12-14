@@ -51,6 +51,7 @@ def test_a_stain_made_of_the_classes_is_explained_and_noise_is_not() -> None:
     assert float(stackfit.losses.unexplained(noise, classes, weight).min()) > 0.8
 
 
+@pytest.mark.slow
 def test_candidate_planes_find_the_plane_and_bring_a_moved_section_back() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -127,6 +128,7 @@ def test_region_extents_are_the_first_and_last_planes_that_cut_them() -> None:
         assert tilted.last_mm - tilted.first_mm > striatum.last_mm - striatum.first_mm
 
 
+@pytest.mark.slow
 def test_tissue_pieces_and_what_the_tissue_covers_of_each_region() -> None:
     from langslice.plugin_api import SectionMask
 
@@ -151,6 +153,7 @@ def test_tissue_pieces_and_what_the_tissue_covers_of_each_region() -> None:
         assert sided[1].area_mm2 == pytest.approx(full[1].area_mm2)
 
 
+@pytest.mark.slow
 def test_each_piece_is_carried_by_its_own_map_and_the_ground_between_is_blended() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -186,6 +189,7 @@ def test_each_piece_is_carried_by_its_own_map_and_the_ground_between_is_blended(
             assert refused.value.code == RefusalCode.BAD_ARGUMENT
 
 
+@pytest.mark.slow
 def test_search_depths_keeps_one_stack_size_and_orders_the_sections() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -279,6 +283,7 @@ def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
         assert "tissue is empty" in str(empty.value)
 
 
+@pytest.mark.slow
 def test_search_angles_searches_depths_once_and_fits_the_other_angles_near_that_path() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -307,6 +312,7 @@ def test_search_angles_searches_depths_once_and_fits_the_other_angles_near_that_
             assert np.allclose(fits.pitch_deg, pitch) and np.allclose(fits.yaw_deg, yaw)
 
 
+@pytest.mark.slow
 def test_a_loss_that_does_not_give_one_value_per_pair_is_refused() -> None:
     import pytest
 
@@ -391,6 +397,7 @@ def test_ordered_slack_is_zero_on_the_best_path_and_the_extra_cost_elsewhere() -
         assert np.isclose(slack[i, k], total - best)
 
 
+@pytest.mark.slow
 def test_two_pass_search_refits_near_the_coarse_path_and_extends_the_sizes() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -439,6 +446,7 @@ def test_the_ordered_cost_counts_the_spacing_the_choice_makes() -> None:
     assert stackfit.ordered_cost(cost, positions, [2, 1, 0]) == np.inf
 
 
+@pytest.mark.slow
 def test_a_fit_started_from_earlier_fits_keeps_them_and_a_zero_map_starts_on_the_centre() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -460,6 +468,7 @@ def test_a_fit_started_from_earlier_fits_keeps_them_and_a_zero_map_starts_on_the
         assert np.allclose(again.linear[0, 1], cold.linear[0, 1], atol=1e-3)
 
 
+@pytest.mark.slow
 def test_a_long_fit_tells_its_progress_on_standard_error(capsys: Any) -> None:
     from unittest import mock
 
@@ -488,6 +497,7 @@ def test_a_long_fit_tells_its_progress_on_standard_error(capsys: Any) -> None:
         assert lines[-1].startswith("[stackfit] fit_at_planes: done, 3 batches")
 
 
+@pytest.mark.slow
 def test_one_depth_with_several_pitches_is_one_candidate_per_pitch() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         sections = job.sections
@@ -541,6 +551,7 @@ def test_the_pooled_paths_weigh_a_broad_valley_over_a_sharp_minimum() -> None:
     assert np.isclose(near_zero.free_energy, hard[0].free_energy, atol=1e-3)
 
 
+@pytest.mark.slow
 def test_a_depth_search_reports_its_close_sizes_and_keeps_every_choice() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -569,6 +580,7 @@ def test_a_depth_search_reports_its_close_sizes_and_keeps_every_choice() -> None
         assert all(tie.extra >= 0 for tie in found.ties)
 
 
+@pytest.mark.slow
 def test_a_held_start_keeps_where_the_section_lies_and_a_brain_start_recentres() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))

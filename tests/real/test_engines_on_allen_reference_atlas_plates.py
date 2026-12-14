@@ -21,6 +21,8 @@ from langslice import engines
 from langslice.engines import stackfit
 from tests.allen_plates import allen_job, allen_positions, error_um, plates
 
+pytestmark = pytest.mark.slow
+
 PLATES = plates()
 ALLEN_ANGLES = {"pitch": PLATES[0].pitch_deg, "yaw": PLATES[0].yaw_deg}
 AWAY_MM = 0.4

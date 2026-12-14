@@ -188,7 +188,10 @@ forbidden_modules = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
-addopts = "-ra"
+addopts = "-ra -m 'not slow'"
+markers = [
+    "slow: fits an engine or searches on the GPU; left out of the everyday run (pytest -m slow runs them)",
+]
 pythonpath = ["src", "."]
 
 [tool.ruff]

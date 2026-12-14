@@ -63,6 +63,7 @@ def test_the_callers_tissue_is_read_at_every_resolution() -> None:
         assert max(disagreement(called, sections)) == 0.0
 
 
+@pytest.mark.slow
 def test_region_ids_come_through_a_prepared_fit_exactly() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
@@ -84,6 +85,7 @@ def test_region_ids_come_through_a_prepared_fit_exactly() -> None:
         assert {CTX, STR} <= found <= {0, CTX, STR, TH, HY, VL}
 
 
+@pytest.mark.slow
 def test_the_best_start_and_the_settings_weight_hold_whatever_the_batch() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
@@ -147,6 +149,7 @@ def test_merged_regions_keep_their_members_through_unions_and_classes() -> None:
         assert (joined - both).names == atlas.regions("HY").names
 
 
+@pytest.mark.slow
 def test_an_atlas_mask_is_read_at_the_candidate_plane() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
