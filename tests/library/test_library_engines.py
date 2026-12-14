@@ -242,6 +242,13 @@ def test_emlddmm_proposes_each_sections_cut_of_one_warp_without_writing() -> Non
         for proposal in made:
             assert proposal.map.shape[:2] == truth.shape[:2]
             assert mean_error_px(proposal.map, truth, inside[proposal.id]) < 1.0
+        first = held[0].id
+        masked = engines.emlddmm(
+            held, slot_um=50.0, iterations=4, mask={first: inside[first].astype(np.float32)}
+        )
+        marks = {proposal.id: proposal.meta["inputs"]["mask"] for proposal in masked}
+        assert marks[first] == "script"
+        assert all(mark == "none" for name, mark in marks.items() if name != first)
 
 
 @pytest.mark.slow

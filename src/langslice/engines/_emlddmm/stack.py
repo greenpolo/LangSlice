@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import cv2
 import numpy as np
 
-from langslice.core.fits.inputs import NO_MASK
+from langslice.core.fits.inputs import NO_MASK, SCRIPT_MASK
 from langslice.engines._emlddmm import engine
 from langslice.engines._emlddmm.settings import (
     ANGLE_TOLERANCE_DEG,
@@ -64,6 +64,8 @@ class _Section:
         The fit grid, ``(width, height)``.
     white_slide
         Whether the slide is white.
+    soft
+        The section mask's weights at the stack grid's pixel, or None.
     resolved
         The atlas image that was used.
     inputs
@@ -96,6 +98,7 @@ class _Section:
     applied: np.ndarray | None
     size: tuple[int, int]
     white_slide: bool
+    soft: np.ndarray | None
     resolved: str
     inputs: dict[str, Any]
     down: np.ndarray
@@ -168,6 +171,8 @@ class Ask:
         The further section images fitted with the section image, one channel each.
     need_transform
         Whether every section must have a transform.
+    masks
+        Each masked section's fit-grid weights, by section id.
     """
 
     names: list[str]
@@ -176,6 +181,7 @@ class Ask:
     atlas_image: str
     need_transform: bool
     extra_images: tuple[str, ...] = ()
+    masks: dict[str, np.ndarray] = field(default_factory=dict)
 
 
 def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) -> _Section:
@@ -198,6 +204,8 @@ def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) 
     downs = [area_average(plane, section_um / px_um) for plane in planes]
     down = np.stack([held for held, _scale in downs])
     scale = downs[0][1]
+    given = ask.masks.get(sid)
+    soft = None if given is None else area_average(given, section_um / px_um)[0]
     m = plane.pixel_to_um()
     px_x, px_y = plane.px_um
     rows, columns = plane.grid_shape
@@ -212,6 +220,7 @@ def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) 
         applied=None if frame.applied_map is None else np.asarray(frame.applied_map, np.float32),
         size=(gw, gh),
         white_slide=slide / unit > GEOMETRY.white_slide,
+        soft=soft,
         resolved=resolved,
         inputs=blocks.inputs_block(
             ctx,
@@ -219,7 +228,7 @@ def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) 
             section_image=ask.section_image,
             atlas_image=ask.atlas_image,
             resolved=resolved,
-            mask=NO_MASK,
+            mask=NO_MASK if given is None else SCRIPT_MASK,
             brightness="as it is, 0-1",
         ),
         down=down,
@@ -558,6 +567,8 @@ def _paint(
     if section.damage is not None:
         keep &= ~(sample_pixels(section.damage.astype(np.uint8), p, cv2.INTER_NEAREST) > 0)
     weight[:] = keep
+    if section.soft is not None:
+        weight *= np.clip(sample_pixels(section.soft, at), 0.0, 1.0)
     tissue = sample_pixels(section.tissue_native.astype(np.uint8), p, cv2.INTER_NEAREST) > 0
     return tissue & keep
 

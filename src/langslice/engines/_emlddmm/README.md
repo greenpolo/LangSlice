@@ -35,7 +35,7 @@ nothing: fits from angles either side that end together are the answer.
 
 ## The call
 
-`emlddmm(sections, slot_um, section_image="preprocessed", extra_images=(), atlas_image="nissl",
+`emlddmm(sections, slot_um, section_image="preprocessed", extra_images=(), atlas_image="nissl", mask=None,
 kernel_um=500.0, warp_freedom=10000.0, iterations=100, sorting=None, fit="warp",
 out_of_plane=False, plane="held")`:
 the joint fit of the placed sections at their written transforms, on the stack's current plane
@@ -91,6 +91,6 @@ after); without it the fit takes the same points from 229 to 113 um. The whole 2
 
 ## Limits (the engine's own)
 
-Takes no section mask. Estimates its own three-class sorting,
+Takes a section mask as soft weights (`mask=`, multiplied into `W0`). Estimates its own three-class sorting,
 saved with each deformation. One smooth 3-D warp for the stack, no per-section bends; needs
 dense, evenly spaced sections. Brightness: the channel as it is, 0-1.
