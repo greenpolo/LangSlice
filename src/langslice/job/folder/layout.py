@@ -26,8 +26,8 @@ without an id. Inside::
     layers/              the layers a script leaves on sections (layers.json
                          and the files; langslice.job.layer_store)
     logs/                events.jsonl (opens, every tool call's
-                         tool_start / tool_end on every door), runs/ (the agent
-                         CLI's background runs), calls.jsonl (the agent CLI's calls),
+                         tool_start / tool_end on every door), calls.jsonl (the
+                         agent CLI's calls),
                          calls/ (each call's envelope), launches/ (the exact
                          launch prompts of `langslice job FOLDER launch`)
     trace/               agent transcripts: LangSlice's own agent's trace (also

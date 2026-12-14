@@ -4,14 +4,12 @@ It reads the registry (:data:`langslice.toolbox.catalog.VERBS`) and the
 tools' declarations (:mod:`langslice.tools.descriptions.render`), the same
 ones the agent and MCP tools are built from. ``schema`` gives per tool what a
 model reads of it: the whole declared description, the one-line summary, the
-argument schema and ``long`` (it computes outside the job lock and may take
-minutes);
-one verb's entry as the result, several verbs' (separate arguments or
+and the argument schema; one verb's entry as the result, several verbs' (separate arguments or
 comma-separated) or every verb's under ``verbs``; declared as the folder's job
 settings declare it, or, where the folder holds no job, every argument
 (``hint`` says so). ``schema`` is
 versioned (:data:`SCHEMA_VERSION`). ``schema`` of a job command (``init``,
-``launch``, ``runs``, ``wait``, ``env``, ``python``: :data:`JOB_COMMANDS`)
+``launch``, ``env``, ``python``: :data:`JOB_COMMANDS`)
 gives its summary, usage and flags (:func:`langslice.cli.job.parsers.flag_rows_of`);
 ``langslice job FOLDER NAME --help`` answers as ``schema NAME`` does
 (:func:`describe`). Both return the envelope; :func:`langslice.cli.job.calls.run`
@@ -39,7 +37,7 @@ from langslice.tools.descriptions.render import (
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 CLI_VERBS = frozenset({"status", "machine", "export_maps", "review_comments"})
 
@@ -53,10 +51,6 @@ JOB_COMMANDS: dict[str, str] = {
     "whole prompt. The subagent has the MCP tools and a shell for scripts of its own "
     "(the launch makes the job's Python environment); the prompt is also saved in "
     "logs/launches/. Run it again for each launch: it reflects the job as it stands.",
-    "runs [ID]": "The background runs (newest first), or one run: running, finished "
-    "(with its answer) or lost.",
-    "wait [ID]": "Wait for a background run (the latest without ID): its answer, or "
-    "after 540 s its state `running` (wait again); --timeout SECONDS.",
     "schema [VERB ...]": "This job's verbs as `langslice job FOLDER schema` gives them, its tool "
     "several at once, every verb without one.",
     "env [install PACKAGE ...|remove]": "The job's own Python environment (made when "
@@ -69,8 +63,8 @@ JOB_COMMANDS: dict[str, str] = {
 
 
 def command_names() -> list[str]:
-    """The job commands by name (``init``, ``launch``, ``runs``, ``wait``,
-    ``schema``, ``env``, ``python``)."""
+    """The job commands by name (``init``, ``launch``, ``schema``,
+    ``env``, ``python``)."""
     return [key.split()[0] for key in JOB_COMMANDS]
 
 
@@ -135,7 +129,6 @@ class Declared:
             "description": declared.doc,
             "kind": verb.kind,
             "group": verb.group,
-            "long": verb.long,
             "arguments": arguments_schema(name, self.variant),
         }
 
@@ -228,9 +221,7 @@ def tools_text(folder: str, names: list[str], variant: Any) -> str:
         lines += [
             f"## {name}",
             "",
-            f"{declared.summary} ({verb.kind}, {verb.group}"
-            + (", long" if verb.long else "")
-            + ")",
+            f"{declared.summary} ({verb.kind}, {verb.group})",
             "",
         ]
         if declared.text:

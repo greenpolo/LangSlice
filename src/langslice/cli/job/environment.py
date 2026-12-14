@@ -286,7 +286,7 @@ def script_path(layout: JobLayout, script: str) -> str:
 
 
 def python(folder: str, rest: list[str]) -> int:
-    """``langslice job FOLDER python [--background] SCRIPT [ARGS ...]``: *rest*
+    """``langslice job FOLDER python SCRIPT [ARGS ...]``: *rest*
     (the script and its arguments, verbatim) run by the job's environment's
     python, the
     environment made first when missing (:func:`ensure`). A relative SCRIPT
@@ -296,10 +296,7 @@ def python(folder: str, rest: list[str]) -> int:
     (``env/Scripts/python.exe`` on Windows) gives them: this process becomes that
     python. A call that cannot start the script prints the envelope of its
     refusal (``NOT_FOUND``, ``BAD_ARGUMENT``, ``IO_ERROR``) and returns its exit
-    code. With ``--background`` the script runs detached, as a run of the
-    job (:func:`langslice.cli.job.background.start_script`): the
-    call answers at once with its id, and ``wait`` blocks until it ends,
-    answering its exit code and its log's last lines."""
+    code."""
     from langslice.cli.job.envelope import emit
     from langslice.toolbox.call_log import log_call
     from langslice.toolbox.jobs import NoJob, find
@@ -308,9 +305,6 @@ def python(folder: str, rest: list[str]) -> int:
         layout = JobLayout(find(folder))
     except NoJob as exc:
         return emit(Envelope.failure(RefusalCode.NOT_FOUND, str(exc)))
-    detached = bool(rest) and rest[0] == "--background"
-    if detached:
-        rest = rest[1:]
     if not rest or rest[0].startswith("-"):
         return emit(
             Envelope.failure(
@@ -326,16 +320,6 @@ def python(folder: str, rest: list[str]) -> int:
     rest = [script_path(layout, rest[0]), *rest[1:]]
     log_call(layout.logs_dir, {"verb": "python", "arguments": list(rest)})
     interpreter = python_of(env_dir(layout))
-    if detached:
-        from langslice.cli.job import background
-
-        run_id = background.start_script(layout, interpreter, rest)
-        return emit(
-            Envelope(
-                result={"run": run_id, "log": f"logs/runs/{run_id}.log"},
-                next=[f"langslice job {layout.folder} wait {run_id}"],
-            )
-        )
     sys.stdout.flush()
     sys.stderr.flush()
     if os.name == "nt":
