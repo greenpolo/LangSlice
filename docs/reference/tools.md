@@ -305,7 +305,7 @@ same file again. A recipe image is likewise computed once on the working copy
 and read back from its file. `weights` empty is every raw channel by its
 tissue coverage; an image cannot be its own source, and a raw channel's name
 cannot be made. Naming `sections` remakes the image for them alone under the
-same name. One undo step per call. Through the library
+same name. One write per call. Through the library
 `view` returns every section. Refusals: `BAD_ARGUMENT`, `NOT_FOUND`,
 `IO_ERROR`.
 
@@ -313,7 +313,7 @@ A script adds an image it computed with
 `job.context.writes.add_image(id, name, array, note="")`
 ([library](../developers/library.md#your-own-method)): an `(H, W)` array on
 the section's working grid in the file's orientation, `uint8` or floats from
-0 to 1, recorded with the note as its source, one undo step.
+0 to 1, recorded with the note as its source, one write.
 
 Every fit reply's `inputs.section_image` is `{name, kind, file, digest}` (for
 a raw channel, the section's image file and no digest); a fit's

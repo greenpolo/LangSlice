@@ -5,10 +5,9 @@ One :class:`ToolContext` lives as long as its job handle
 :class:`Caller`: a script (:meth:`Caller.script`). Reads give plain
 data in LangSlice's documented units and frames; writes go through the same
 operations the native tools use (``tools.positions``, ``tools.transforms``,
-``tools.deformable``, ``tools.damage``), so every write is one undo step that
-checkpoints the state and rewrites ``registration.json``, and a proposal whose
-section changed since its digest was taken is refused (``STALE_INPUT``). A
-script writes any property.
+``tools.deformable``, ``tools.damage``), so every write checkpoints the state and
+rewrites ``registration.json``, and a proposal whose section changed since its
+digest was taken is refused (``STALE_INPUT``). A script writes any property.
 
 A context gives the job's things: ``atlas``
 (:class:`~langslice.library.atlas.Atlas`: its planes, regions and volumes),

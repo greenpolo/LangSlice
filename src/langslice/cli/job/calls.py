@@ -628,7 +628,7 @@ def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
             "atlas": opened.spec.atlas,
             "plane": opened.spec.plane,
             "verbs": listed_verbs,
-            "resumed": bool(opened.job.undo.steps or opened.job.undo.redo_steps),
+            "resumed": opened.job.resumed,
             **launches.facts(opened),
         }
         if imported is not None:

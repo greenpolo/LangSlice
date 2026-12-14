@@ -17,7 +17,7 @@ class Caller:
     is what its writes are recorded as (a transform's ``kind``, a
     deformation's ``method`` and engine). A script is in no tool call, so its
     reads sync first and its placement writes drop the deformations they made
-    stale themselves (in the same undo step)."""
+    stale themselves (in the same write)."""
 
     name: str
     label: str

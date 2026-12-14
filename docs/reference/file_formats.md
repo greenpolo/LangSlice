@@ -20,7 +20,6 @@ The files most readers use are the exports (`exports/quicknii.json`,
   job.lock              the write lock, held while a writer saves
   state.json            the checkpoint: the truth
   registration.json     its public rendering
-  history/undo.json     the steps the job's writes made
   sections/<name>/      per section (<name>: the filename's stem): its maps
                         (written by export_maps), landmarks.json (readable
                         corresponding pairs), deformation records (deformable/),
@@ -350,7 +349,7 @@ job folder's lock and never rewritten. A line is the section's row of
 |---|---|
 | `seq` | the line's number in the file, from 1 |
 | `step` | the job's write that appended it (0: the job's opening) |
-| `by` | the tool whose write it was; `script` for a script's own write or an edit of `state.json` from outside (`undo` and `redo` in a job an older LangSlice wrote); `host` for a state LangSlice found rather than made (each section's opening line, and the state before a write when no line held it yet) |
+| `by` | the tool whose write it was; `script` for a script's own write or an edit of `state.json` from outside; `host` for a state LangSlice found rather than made (each section's opening line, and the state before a write when no line held it yet) |
 | `at` | local time, `YYYY-MM-DD HH:MM:SS` |
 | `registration` | the number of the registration the line holds, or null |
 | `digest` | that registration's identity: a digest of the orientation, the transform and the deformation's record key (null while the section holds none) |
@@ -369,21 +368,6 @@ the deformation's last method, else the transform's tool, else `supplied`,
 and `at` is left out), and the pictures its write saved: the `views.jsonl`
 pictures drawn by the tool named in `by` whose `registrations` give the
 section that number. A line cut short is skipped.
-
-## Steps (`history/undo.json`)
-
-The steps the job's writes made, oldest first, rewritten after each write:
-`format_version` (1), `next_step` (the number the job's next write gets),
-`undo` and `redo` (always empty: nothing takes a step back). A step is `step`, `by`, `at` (the write's number, tool
-and time), `sections` (for each section the write changed, the `seq` of the
-line it held before), `stack_before` (the stack's own fields the write
-changed, such as `interval_breaks`, as they were) and `notes_before` (null
-when the write left the notes alone, else `keep`, how many of the notes
-from the first it left as they were, and `then`, the notes that followed
-them before it). A script takes one section back with
-`job.section(name).undo()`, which writes the registration before the one it
-holds from its history lines. Steps are not capped. A file that does not
-read, or a newer LangSlice's, is left as it is.
 
 ## Pictures
 
@@ -438,7 +422,7 @@ CLI) or `library` (a script). `execution_id` pairs a call's two lines.
 `submit` and a stack-wide call), as filenames. `args` are the
 call's arguments as JSON; past 2048 bytes they are that JSON cut to 2048
 bytes, as a string, and the line adds `args_truncated: true`. `step` is the
-undo history's depth after the call, as a picture's `step` in `views.jsonl`.
+number of the latest write after the call, as a picture's `step` in `views.jsonl`.
 `views` are the `view.jpg` paths of the pictures the call saved, relative to
 the job folder (written in the background: a file can appear shortly after the
 line). `failed` is true when the reply's status is `error` or `refused`, or the
@@ -455,7 +439,7 @@ search's own fits) writes none of its own. Writing one never fails the work.
 
 The comments a person left in the LangSlice window's Review, in the job
 folder; the window is the only writer, the `review_comments` tool reads it.
-Not part of the state: no undo step takes a comment back and no tool writes
+Not part of the state: no undo takes a comment back and no tool writes
 one.
 
 ```json

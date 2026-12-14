@@ -40,13 +40,13 @@ for batch calls, the individual section results. Pictures are saved before
 the method returns. `look(resolution=N)` is bounded by source pixels, with
 no model-viewer cap.
 
-Each write checkpoints the job and is one step of the job's `undo.json`.
+Each write checkpoints the job.
 A section's own history is
 `job.section(name).history`: the registrations written to it, oldest first
 (`Registration`: `number`, `by`, `at`, `transform`, `deformation`, `held`,
 `not_here`, `pictures`). `job.write([entry])` puts one back (orientation,
-transform and deformation together), whatever was written since, as one undo
-step that touches no other section; a deformation fitted at another position
+transform and deformation together), whatever was written since, as one write
+that touches no other section; a deformation fitted at another position
 or cutting angles is refused `STALE_INPUT`. `job.section(name).undo()`
 writes the entry before the one held, so undoing one section never reverts
 work that landed on another. `look(..., registrations={id: n})` draws an entry
@@ -140,18 +140,17 @@ for: ask `job.section(name)` again after a write. For a script:
   step `method` and record engine, and the record's provenance `script`
   (`call`, `note`, `meta`, and `argv0`, the path of the running script); each
   write that lands is a `script_write` line in `logs/events.jsonl`;
-- each outermost write is one step; `with job.writing():` makes several
-  one step;
+- each outermost write is one write; `with job.writing():` makes several one.
 - each read first picks up what another writer saved (a running agent, a CLI
   call), so a frame and a proposal's digest are taken from the job as it stands;
-- a placement write drops the deformations it made stale in the same undo step;
+- a placement write drops the deformations it made stale in the same write;
 - a script keeps its files in `scripts/` and `scratch/` and is its own computation.
 
 A proposal carries the digest of the section it was computed from. A
 computation reads `f = job.section(id).frame()` first and makes its proposal
 with `digest=f.digest`; a proposal made without one takes the section as it
 stands when it is made. `job.write(proposals, angles=None)` writes the
-positions, then the transforms, then the deformations as one undo step and
+positions, then the transforms, then the deformations as one write and
 answers a `WriteResult` with one row per proposal, in order: a section whose
 placement, made images, damage or deformation changed since the proposal's
 digest is that row's `STALE_INPUT`, nothing written for it. Each section holds
@@ -644,7 +643,7 @@ job.write(model.proposals(), angles=model.angles)
   keeps a partial or damaged section from stretching over the atlas.
   `proposals()` gives each section's position and its transform held at its
   new plane; `job.write(model.proposals(), angles=model.angles)` writes them
-  as one undo step.
+  as one write.
 - `WarpField(n, grid)` is a smooth warp per section on a coarse grid of
   native-pixel displacements (`native(model.native(fit_xy))`, `smoothness()`);
   `warp_proposals(sections, images.rasters, native)` proposes each section's
@@ -889,7 +888,7 @@ read, `(H, W, 3)`), which are in that frame; never from an oriented `raster()`,
 which is turned and flipped as the section is (a flipped section's oriented
 raster handed back would be a mirror image). It is `uint8`, or floats from 0
 to 1. The image is saved as `sections/<stem>/images/<name>.png` with `note` as
-its source, one undo step; then `job.look(mode="section", sections=[id],
+its source, one write; then `job.look(mode="section", sections=[id],
 images=[name])` draws it and every fit reads it as `section_image=name`. A
 haematoxylin channel, for example:
 

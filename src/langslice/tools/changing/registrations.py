@@ -7,7 +7,7 @@ deformation, numbered per section). :func:`listing` gives a section's list
 state), each row naming its transform, the method and settings of its
 deformation and the pictures the write that left it saved: what
 ``section.history`` reads (:mod:`langslice.library.history`). :func:`restore`
-puts one registration of each section named back, as ONE undo step, the other
+puts one registration of each section named back, as ONE write, the other
 sections untouched: what ``job.write`` does with a history entry. A section is
 refused, as its own row, when it names no
 registration of the section (``NOT_FOUND``), or holds
@@ -71,7 +71,7 @@ class Restored:
 @dataclass(frozen=True)
 class RestoredMany:
     """What :func:`restore` did: one :class:`Restored` per section named, in
-    call order, and the sections written (one undo step)."""
+    call order, and the sections written (one write)."""
 
     rows: list[Restored]
     written: list[str]
@@ -184,7 +184,7 @@ def listing(job: Job, section: str) -> Listed:
     it never was. Writes no state."""
     with job.writing():
         record = _resolve(job, section)
-        held = job.undo.number_registration(record)
+        held = job.journal.number_registration(record)
         pictures = saved_pictures(job, record.id)
         rows = [
             row(
@@ -283,7 +283,7 @@ def _check_entry(job: Job, record: Section, entry: Row) -> None:
 def _restore_one(job: Job, record: Section, number: object) -> Restored:
     """Put registration *number* back on *record* (the caller holds the lock
     and commits); refused as :func:`restore` says."""
-    held = job.undo.number_registration(record)
+    held = job.journal.number_registration(record)
     entry = _listed(job, record, number)
     if entry is None:
         raise _unknown(job, record, number)
@@ -315,7 +315,7 @@ def _record_key(registration: JsonObject | None) -> str | None:
 def restore(job: Job, sections: Any) -> RestoredMany:
     """Put back one registration of each section named (*sections*:
     ``[{"id": filename, "registration": number}]``; orientation, transform
-    and deformation as the section held them), as ONE undo step (see the
+    and deformation as the section held them), as ONE write (see the
     module text). A section that cannot be restored is its own row and the
     others are written; any other failure partway puts back the sections
     already changed and raises (nothing written, in memory or on disk).

@@ -28,7 +28,7 @@ import os
 from collections.abc import Callable, Mapping
 from typing import Any, NamedTuple, cast
 
-from langslice.core.jsonable import JsonObject, JsonValue, to_jsonable
+from langslice.core.jsonable import JsonObject, JsonValue
 from langslice.core.stack.section import FLAT, INPUT, WRITTEN
 from langslice.core.stack.stack import Stack
 from langslice.job.folder.layout import (
@@ -105,22 +105,6 @@ def stack_to_json(state: Stack) -> dict[str, JsonValue]:
                 del row[key]
     data[ANGLES_KEY] = angles
     return data
-
-
-def stack_fields(state: Stack) -> dict[str, JsonValue]:
-    """Return the stack's own fields in their JSON form, without its sections.
-
-    Parameters
-    ----------
-    state
-        The stack read.
-
-    Returns
-    -------
-    dict
-        The stack's fields but ``slices``.
-    """
-    return state.model_dump(mode="json", exclude={"slices"}, fallback=to_jsonable)
 
 
 def stack_from_json(data: JsonObject) -> Stack:

@@ -18,7 +18,7 @@ Where everything is:
   regions by name, its volumes), ``job.sections`` and ``job.section(name)``
   (a section's facts, images, fit grid, atlas plane and points, and the
   proposals it makes: a transform, a deformation or a position of your own,
-  not written), ``job.write`` (proposals written as one undo step) and
+  not written), ``job.write`` (proposals written as one write) and
   ``job.pictures`` (several pictures on one sheet, a picture saved). The
   tools, grouped, each a method with the agent tool's
   name and arguments (``help(job.look)``). The handle's own methods:

@@ -1,4 +1,4 @@
-"""The writes of a script's context (``ctx.writes``): each one undo step through the
+"""The writes of a script's context (``ctx.writes``): each one write through the
 tools' operations.
 
 :class:`Writes` writes proposals (positions, transforms, deformations), the
@@ -38,7 +38,7 @@ class WriteResult:
     written); otherwise ``rows`` has one row per proposal (or section) asked,
     in the order given, ``status`` ``ok`` or ``error`` with the code
     (``STALE_INPUT``, ``NOT_FOUND``, ...), and ``written`` the ids
-    written (one undo step). :attr:`ok` is True only when every row was
+    written (one write). :attr:`ok` is True only when every row was
     written; :meth:`failed` lists the rows that were not."""
 
     accepted: bool = True
@@ -127,7 +127,7 @@ class Writes:
         (never an oriented ``raster()``, whose pixels are turned and flipped as
         the section is: a flipped section's oriented raster handed back here
         would be a mirror image); ``uint8``, or floats from 0 to 1. Saved as
-        ``sections/<stem>/images/<name>.png``, one undo step; every fit and
+        ``sections/<stem>/images/<name>.png``, one write; every fit and
         ``look`` can then read it by name. Returns its entry (``source``,
         ``file``, ``digest``). ``RefusedError`` ``BAD_ARGUMENT`` for a raw channel's
         name, another shape or values."""
@@ -143,9 +143,8 @@ class Writes:
 
     @contextlib.contextmanager
     def writing(self) -> Iterator[Self]:
-        """Hold the job's write lock around several writes: everything
-        written inside is ONE undo step; a script's outermost writes are a step
-        each. A long computation runs first and applies inside: a proposal
+        """Hold the job's write lock around several writes: they share one write
+        number. A long computation runs first and applies inside: a proposal
         whose section changed since its digest is refused."""
         job = self._run.job
         call = self._call
@@ -154,13 +153,11 @@ class Writes:
             call.begin()
         try:
             with job.writing():
-                mark = job.undo.pushed
                 call.depth += 1
                 try:
                     yield self
                 finally:
                     call.depth -= 1
-                    job.undo.merge(mark)
         finally:
             if outer:
                 call.settle()
@@ -199,8 +196,7 @@ class Writes:
         )
 
     def _cleared(self) -> list[str]:
-        """The deformations a placement write made stale, dropped in its undo
-        step."""
+        """The deformations a placement write made stale, dropped in the same write."""
         return self._run.job.clear_stale_deformations()
 
     def write(
@@ -209,7 +205,7 @@ class Writes:
         *,
         angles: Sequence[float] | None = None,
     ) -> WriteResult:
-        """Write *proposals* as one undo step: ``job.write``.
+        """Write *proposals* as one write: ``job.write``.
 
         An entry of ``section.history`` (:class:`Registration`) puts that
         registration back: orientation, transform and deformation together.
@@ -282,7 +278,7 @@ class Writes:
         entries: list[int],
         angles: Sequence[float] | None,
     ) -> WriteResult:
-        """Write history entries and proposals together, one undo step."""
+        """Write history entries and proposals together, one write."""
         from langslice.library.history import written_back
 
         backs = [item for item in asked if isinstance(item, Registration)]

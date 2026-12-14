@@ -20,7 +20,7 @@ a method returns once they are on disk; the pictures themselves are on the
 reply's ``pictures`` attribute (not a key), each a
 :class:`~langslice.library.picture.Picture` (``image``, ``number``, ``path``,
 ``caption``). ``look``'s ``resolution`` takes any size from
-128 px to the source's own pixels. Writes go through the job: one undo step each,
+128 px to the source's own pixels. Writes go through the job: one write each,
 checkpointed, and picked up by an agent working on the same folder
 (``Job.sync``), whose writes this handle picks up before each call.
 
@@ -36,7 +36,7 @@ for it at exit, while threads can still start
 
 A method of the script's own goes into the job through :attr:`JobHandle.context`
 (:class:`ScriptContext`, a :class:`langslice.library.context.ToolContext`), its
-writes recorded as ``script``, each outermost write one undo step, every read
+writes recorded as ``script``, each outermost write under the lock, every read
 synced first.
 
 Nothing here loads the agent framework or a model client.
@@ -89,7 +89,7 @@ def opened_behind(handle: JobHandle) -> Opened:
     """The open job behind a script's *handle* (its ``Job``, its workspace,
     its state), for LangSlice's own doors and tests. A script works through
     the handle: what is behind it is not part of the library, and changing
-    the state there goes around the job's undo steps."""
+    the state there goes around the job's history."""
     return _BEHIND[handle]
 
 
@@ -159,7 +159,7 @@ class JobHandle:
     ``.deformation_from(native_xy)``, ``.placed_at(position_mm)``,
     or an engine's, ``langslice.engines.elastix(section)``);
     ``proposal.picture()`` draws it and :meth:`write`
-    writes proposals as one undo step.
+    writes proposals as one write.
 
     The handle's own methods: :meth:`close`, :meth:`section_maps` (a section's
     atlas coordinates and labels as arrays), :meth:`export_stack`, :meth:`export_abba`,
@@ -256,7 +256,7 @@ class JobHandle:
         self, proposals: Sequence[Proposal], *, angles: Sequence[float] | None = None
     ) -> WriteResult:
         """Write *proposals* (each a section's position, transform or
-        deformation, made by ``job.section(name)``) as one undo step, and with
+        deformation, made by ``job.section(name)``) as one write, and with
         *angles* ``(pitch_deg, yaw_deg)`` the stack's cutting angles. The
         answer (:class:`~langslice.library.writes.WriteResult`) has one row
         per proposal, in order: ``ok``, or why it was not written
@@ -266,7 +266,7 @@ class JobHandle:
         return self.context.writes.write(proposals, angles=angles)
 
     def writing(self) -> AbstractContextManager[Writes]:
-        """``with job.writing():`` makes the writes inside one undo step
+        """``with job.writing():`` holds the lock across the writes inside
         (several :meth:`write` calls, a made image and the fit that reads
         it)."""
         return self.context.writes.writing()

@@ -39,7 +39,7 @@ order.
     After: the registrations the write left, named.
 ``_clear_stale_deformations`` (writes)
     After: the deformations whose linear placement changed, dropped in the
-    same undo step (so ``undo`` restores both) and listed under
+    same write and listed under
     ``deformation_cleared``.
 ``_answer_refusals``
     A refusal raised by a later step or the body becomes the reply, the
@@ -142,7 +142,7 @@ class Verb:
 class ToolBox:
     """The tools of one run over its job, and what only the tools keep.
 
-    The job holds the state, undo and redo, the checkpoint, the submit
+    The job holds the state, the journal, the checkpoint, the submit
     gates; the toolbox
     holds the tools, the submission, the opening-read gate and what every
     call's steps share (the observers, the verbs).
@@ -373,7 +373,7 @@ def _save_pictures(call: ToolCall) -> Generator[None]:
 @contextlib.contextmanager
 def _name_registrations(call: ToolCall) -> Generator[None]:
     """Name the registration each section the write changed now holds."""
-    mark = len(call.box.job.undo.registered)
+    mark = len(call.box.job.journal.registered)
     yield
     call.reply = registrations_named(call.box.job, call.reply, mark)
 
@@ -543,7 +543,7 @@ def registrations_named(job: Job, reply: object, mark: int) -> object:
         The write's reply; a reply with a ``registration`` of its own keeps
         it.
     mark
-        ``len(job.undo.registered)`` before the write.
+        ``len(job.journal.registered)`` before the write.
 
     Returns
     -------
@@ -552,7 +552,7 @@ def registrations_named(job: Job, reply: object, mark: int) -> object:
         registrations this thread's writes left since *mark*, less the ones
         its status rows (``changed``, ``rows``) show.
     """
-    left = job.undo.registered_since(mark)
+    left = job.journal.registered_since(mark)
     if not left or not isinstance(reply, dict):
         return reply
     fields = cast("dict[str, object]", reply)

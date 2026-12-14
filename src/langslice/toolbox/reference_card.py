@@ -41,10 +41,7 @@ def card_text(layout: JobLayout) -> str:
     )
     served = ", ".join(f"`{name}`" for name in enabled() if name in SERVED)
     example = "(`job.status()`)"
-    histories = (
-        "`history/undo.json`: the undo steps; "
-        "`sections/<name>/history.jsonl`: every registration a section held."
-    )
+    histories = "`sections/<name>/history.jsonl`: every registration a section held."
     return f"""# LangSlice job folder
 
 One registration job: the sections in `{images}` placed in a BrainGlobe atlas.
@@ -56,7 +53,7 @@ A registering agent's job is the message that launched it, made by
 ## Files: settings, state and derived outputs
 - `state.json`: THE TRUTH. Order, positions, flips, transforms and the applied
   deformation of every section. Change it through the verbs below; a direct
-  edit by a script is picked up by a running agent as one undo step.
+  edit by a script is picked up by a running agent.
 - `registration.json`: the same registrations in public units (read only,
   rewritten on every change): per section its parameters and `pixel_to_atlas_um`
   (image file pixel [row, col, 1] -> atlas um).

@@ -24,7 +24,7 @@ time by importing a module by name.
 | `engines` | Every registration engine, one package each (Elastix, FireANTs, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, stackfit): the engine call, the fit and the call a script makes |
 | `library` | What a script works with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes and the `ToolContext`; `langslice.LIBRARY` lists the names a script imports |
 | `tools` | Operations on a job; the call pipeline every way in runs a tool through (`pipeline.py`); the shared declarations and the job statement (`descriptions/`) |
-| `job` | Job folder, checkpoint, undo history, inputs, submit gates and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, `registration.json`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, the tool table) |
+| `job` | Job folder, checkpoint, write journal, inputs, submit gates and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, `registration.json`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, the tool table) |
 | `core` | The science and the stack's shapes: the stack and section state (`stack/`), geometry, atlas access, the section files and images (`sections/`), pictures, a registration's transforms, deformations and landmarks as stored and the arithmetic on them (`fits/`), maps; of a job's settings it reads only the few the workspace carries (`ImageSettings`) |
 | `runtime` | Processes, worker pools, the engine service, the GPU queue, machine facts and file writes; imports nothing of LangSlice's |
 | `providers` | Model access, keys and the user's settings file, beside the layers; receives no task logic |
@@ -75,8 +75,7 @@ writes with `job.write` (see [the scripting library](library.md)). Code copied f
 
 `state.json` is the checkpoint; every write appends a line to the history of
 each section it changed (`sections/<name>/history.jsonl`, `job/steps/history.py`),
-records one step in `history/undo.json` (the line each section held
-before it), and rewrites the derived `registration.json` once, as the write's
+and rewrites the derived `registration.json` once, as the write's
 hold of the job folder's lock ends. A written history entry puts a line of a
 section's history back on it; a deformation record no line names
 is deleted. Source images remain immutable. Processes

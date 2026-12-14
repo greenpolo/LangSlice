@@ -43,7 +43,6 @@ method; it is guidance, not enforcement.
   proposals on the state; the user's image files are never modified.
 - The order follows the positions: a position write numbers the stack by
   position, so there is no ordering tool and no order gate.
-- Every write is one undo step.
 - Spend is the operator's: warnings go to the log and the trace, NEVER into a
   message or a tool reply (`spend.py`). No budget stops a run.
 

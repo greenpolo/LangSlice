@@ -3,7 +3,7 @@
 :func:`landmark_triangulation` builds the warp of the section's saved pairs
 (:mod:`langslice.tools.landmarking.landmarks`) and the four fixed corners, as
 VisuAlign
-builds it, and applies it as one undo step: composed onto the section's
+builds it, and applies it as one write: composed onto the section's
 deformation at the first application, replacing the preceding landmark
 application after that. It returns :class:`LandmarksApplied`.
 """
