@@ -102,7 +102,6 @@ LOOK_OPTIONS = (
     "highlight",
     "region_only",
     "layers",
-    "masks",
     "depth",
 )
 
@@ -174,7 +173,7 @@ def _overlay(
             held.deformation = None
         record = held
     edge = int(resolution) if resolution else None
-    tuples = ("images", "atlas_layers", "zoom", "highlight", "layers", "masks")
+    tuples = ("images", "atlas_layers", "zoom", "highlight", "layers")
     given: dict[str, Any] = {
         key: tuple(value) if key in tuples and value is not None else value
         for key, value in look.items()

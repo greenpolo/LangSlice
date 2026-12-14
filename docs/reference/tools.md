@@ -151,7 +151,6 @@ Draws pictures of sections and the atlas. Writes nothing.
 | `atlas_opacity` | 0.5 | How strongly an atlas image shows under the section in `overlay`. |
 | `warp` | `applied` | `applied` draws each section with its deformation, `none` with its linear placement only. |
 | `depth` | 6 | Atlas ontology depth whose region boundaries `borders` draws (0 is the root, as in BrainGlobe). |
-| `masks` | none | Masks an earlier job made, outlined where their weight is 0.5. |
 | `layers` | none | Layers left by scripts, or `["all"]`. |
 | `registrations` | none | `{filename: number}`: draw a section under an earlier registration of its own (`job.section(name).history`), writing nothing. |
 | `resolution` | 0 (job's size) | Long edge in pixels. Offered only when the job's [`image_resolution`](settings.md#pictures) is `auto`. |
@@ -201,10 +200,7 @@ its depth. A picture takes a black core with a white outline when its own
 pixels under the lines are light (mean CIELAB lightness 50 or more), else a
 white core with a black outline; the caption names it (`borders black,
 white-edged`). Faint context lines and thick highlighted regions keep the same
-arrangement. `masks`
-outlines each mask where its weight is 0.5 on `section` and `overlay`
-pictures; the caption says that the ringed patches are what the mask leaves
-out of a fit, and names each mask and its source.
+arrangement.
 
 `sheet=True` (library) also tiles the pictures drawn into sheets
 of up to 16, each at most the viewer's largest picture: each tile is one
@@ -302,7 +298,7 @@ pixels gets a new file (`<name>.2.png`), so undo finds the old one.
 **Details.** For a job whose host sends preprocessing settings,
 `preprocessed` is the host's channel blend. It is made once on the working
 copy and saved as its file; from then on every reader (the fits, the image
-model, `look`, zooms, masks) reads that file, resized to the size it works
+model, `look`, zooms) reads that file, resized to the size it works
 at, so a fit reply's file and digest are exactly what the engine read.
 `make_image("preprocessed")` with every argument at its default writes the
 same file again. A recipe image is likewise computed once on the working copy
@@ -345,8 +341,7 @@ holds:
   (`position_source`: `initial`, the job's start and spacing; `input`, the
   host; `written`, a tool or a script), spacing to the next section, flip and
   quarter turn, transform, damaged regions and note,
-  deformation and how it was made, the number of the registration it holds,
-  and masks;
+  deformation and how it was made and the number of the registration it holds;
 - the cutting angles and the interval breaks;
 - the raw channels and the section images made;
 - what this run asks the agent to change.

@@ -26,8 +26,8 @@ The files most readers use are the exports (`exports/quicknii.json`,
                         corresponding pairs), deformation records (deformable/),
                         every write that changed it, with the registrations it
                         held (history.jsonl),
-                        its made section images (images/<name>.png), its masks
-                        (masks/<name>.npz), its pictures (views/)
+                        its made section images (images/<name>.png), its pictures
+                        (views/)
   views/                pictures of several sections
   views.jsonl           the picture index: number, tool, history step, sections, caption
   views.seq             the picture and call numbers handed out (and `views.seq.lock`)
@@ -306,7 +306,7 @@ and never applied, is deleted after the section's next write. It holds:
 | `warped_labels/s0` | uint32 `(rows, cols)`: the leaf atlas ids under the composed warp |
 | `footprint/s0` | bool `(rows, cols)`: the placed atlas footprint |
 | `left_out/s0` | bool `(rows, cols)`: the section pixels an engine's own sorting left out; absent otherwise |
-| `weights/s0` | float16 `(rows, cols)` in [0, 1]: the engine's own tissue sorting (P(match)) on the fit grid, `make_mask(source="fit")` copies it; absent when the engine estimated none |
+| `weights/s0` | float16 `(rows, cols)` in [0, 1]: the engine's own tissue sorting (P(match)) on the fit grid; absent when the engine estimated none |
 
 The record's fields (forward and inverse, `(rows, cols)` on the fit grid)
 are what `fields` says:
@@ -807,14 +807,5 @@ images its fit read under `fit_images` when they were other than
 opening `preprocessed` file is the automatic path run on the working copy;
 like every made image, each reader reads the file, resized to its own size.
 
-## Masks (`sections/<stem>/masks/<name>.npz`)
-
-One file per mask a section holds (made by an earlier LangSlice; nothing makes one now). Arrays:
-`weights` float16 `(rows, cols)` in [0, 1] on the section's fit grid, `grid`
-`[width, height]`, `made` the ISO time. Files are never deleted. `state.json` holds the entry under the section's
-`masks`, absent while empty: `kind` (`em` or `fit`), `section_image`, `atlas_image`
-(resolved), `params` (the EM starting points used), `inputs` (the digest of the section's
-orientation, which the mask's pixels sit on), `registration` (the digest of the
-registration it was made at), `file` and `left_out` (the fraction of the placed
-footprint under 0.5). A deformation record's `provenance` holds the `inputs` and
+A deformation record's `provenance` holds the `inputs` and
 `estimated` blocks of the fit that made it.

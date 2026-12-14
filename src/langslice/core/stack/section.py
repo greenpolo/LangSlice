@@ -3,7 +3,7 @@
 A section is one image of the stack. Its order and orientation describe
 a view over the discovered file (the file itself is never changed); its
 position, cutting angles and in-plane affine place it on the atlas; a
-deformation, landmark pairs, made images, masks and
+deformation, landmark pairs, made images and
 script layers may refine or annotate that placement.
 """
 
@@ -24,7 +24,7 @@ from pydantic import (
 from langslice.core.jsonable import JsonValue
 from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.deformation import DeformationRef
-from langslice.core.stack.images import ImageRef, LayerRef, MaskRef
+from langslice.core.stack.images import ImageRef, LayerRef
 from langslice.core.stack.landmarks import Landmarks
 from langslice.core.stack.part import Flag, Number, Shape, Whole
 
@@ -122,8 +122,6 @@ class Section(Shape):
         Its landmark pairs; None until the first pair is made.
     layers
         The layers a script left on it.
-    masks
-        Its masks, by name.
     images
         Its made images, by name.
     caveats
@@ -150,7 +148,6 @@ class Section(Shape):
     deformation: DeformationRef | None = None
     landmarks: SectionLandmarks = None
     layers: list[LayerRef] = Field(default_factory=list[LayerRef])
-    masks: dict[str, MaskRef] = Field(default_factory=dict[str, MaskRef])
     images: dict[str, ImageRef] = Field(default_factory=dict[str, ImageRef])
     caveats: list[str] = Field(default_factory=list[str])
     angles: CuttingAngles = Field(default=FLAT, alias="cutting_angles_deg")

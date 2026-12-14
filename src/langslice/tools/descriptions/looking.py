@@ -89,11 +89,6 @@ LOOK = ToolDescription(
             OVERLAY_DEPTH,
             'Atlas ontology depth for "borders" (0=root; larger=finer).',
         ),
-        "masks": Argument(
-            list[str],
-            [],
-            "Mask names outlined at 0.5 on section/overlay.",
-        ),
         "registrations": Argument(
             dict[str, int],
             {},
@@ -256,7 +251,7 @@ MAKE_IMAGE = ToolDescription(
 
 STATUS = ToolDescription(
     summary=(
-        "Return stack state (sections, transforms, deformations, damage, images, masks, "
+        "Return stack state (sections, transforms, deformations, damage, images, "
         "angles, writable tasks). Writes nothing."
     ),
 )

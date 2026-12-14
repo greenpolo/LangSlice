@@ -98,7 +98,6 @@ def stack_call(
         "section_image": ask.section_image,
         **({"extra_images": list(ask.extra_images)} if ask.extra_images else {}),
         "atlas_image": ask.atlas_image,
-        "mask": ask.mask,
         "kernel_um": kernel_um,
         "fit": fit,
         "slot_um": ask.slot_um,

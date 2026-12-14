@@ -3,12 +3,13 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import cv2
 import numpy as np
 
+from langslice.core.fits.inputs import NO_MASK, SCRIPT_MASK
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._emlddmm import engine
 from langslice.engines._emlddmm.settings import (
@@ -164,19 +165,19 @@ class Ask:
         The images asked for.
     extra_images
         The further section images fitted with the section image, one channel each.
-    mask
-        The mask asked for.
     need_transform
         Whether every section must have a transform.
+    masks
+        Each masked section's fit-grid weights, by section id.
     """
 
     names: list[str]
     slot_um: float
     section_image: str
     atlas_image: str
-    mask: str
     need_transform: bool
     extra_images: tuple[str, ...] = ()
+    masks: dict[str, np.ndarray] = field(default_factory=dict)
 
 
 def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) -> _Section:
@@ -187,7 +188,6 @@ def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) 
         ctx, sid, ask.atlas_image, ask.section_image, ask.extra_images
     )
     _plane_image, resolved = blocks.atlas_plane(frame, ask.atlas_image)
-    held = blocks.section_mask(ctx, sid, ask.mask)
     placed = placed_matrix(frame)
     grey = blocks.section_pixels(frame).astype(np.float64).mean(axis=2)
     gh, gw = grey.shape
@@ -200,9 +200,8 @@ def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) 
     downs = [area_average(plane, section_um / px_um) for plane in planes]
     down = np.stack([held for held, _scale in downs])
     scale = downs[0][1]
-    soft = None
-    if held is not None:
-        soft = area_average(np.asarray(held.weights, np.float32), section_um / px_um)[0]
+    given = ask.masks.get(sid)
+    soft = None if given is None else area_average(given, section_um / px_um)[0]
     m = plane.pixel_to_um()
     px_x, px_y = plane.px_um
     rows, columns = plane.grid_shape
@@ -225,7 +224,7 @@ def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) 
             section_image=ask.section_image,
             atlas_image=ask.atlas_image,
             resolved=resolved,
-            mask=held,
+            mask=NO_MASK if given is None else SCRIPT_MASK,
             brightness="as it is, 0-1",
         ),
         down=down,
