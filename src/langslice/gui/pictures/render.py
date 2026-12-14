@@ -74,7 +74,7 @@ from langslice.gui.pictures.space import (
     job_space,
 )
 from langslice.job.folder.layout import JOB_FILE
-from langslice.toolbox.jobs import JobContext, NoJob, context, read_spec
+from langslice.toolbox.jobs import NoJob, open_folder
 
 logger = logging.getLogger(__name__)
 
@@ -171,7 +171,8 @@ class Strip:
 class _Opened:
     """A job read for drawing: its workspace, records and strip axis."""
 
-    workspace: JobContext
+    workspace: Workspace
+    thickness_um: int | None
     store: RecordStore
     axis: Axis
     step_mm: float
@@ -714,9 +715,8 @@ class JobRenderer:
         """
         opened = self._open()
         state = self._state()
-        thickness_um = opened.workspace.spec.position.thickness_um
         with self._drawing:
-            return job_space(opened.workspace, state, thickness_um=thickness_um)
+            return job_space(opened.workspace, state, thickness_um=opened.thickness_um)
 
     def release(self) -> None:
         """Let go of the workspace and pictures until the next drawing."""
@@ -880,17 +880,17 @@ def _open_job(
     stamp: tuple[int, int] | None,
     atlas_loader: Callable[[str], object] | None,
 ) -> _Opened:
-    """Read *folder*'s job for drawing, as the agent CLI reads it.
-
-    The job is not opened, so nothing is written; :class:`RenderError`
-    with the reason when its spec, images or atlas cannot be read.
+    """Read *folder*'s job for drawing, opened read-only as every door opens
+    it (:func:`langslice.toolbox.jobs.open_folder`, nothing written);
+    :class:`RenderError` with the reason when its spec, state, images or atlas
+    cannot be read.
     """
     try:
-        spec = read_spec(folder)
-        workspace = context(spec, folder, atlas_loader=atlas_loader)
+        job = open_folder(folder, persist=False, atlas_loader=atlas_loader).job
     except (NoJob, OSError, ValueError) as exc:
         raise RenderError(str(exc)) from exc
-    layout = workspace.layout
+    spec, layout, workspace = job.spec, job.layout, job.workspace
+    assert workspace is not None
     store = RecordStore(root=layout.sections_dir, folder_of=layout.deformable_dir)
     try:
         min_mm, max_mm = workspace.position_range
@@ -900,7 +900,8 @@ def _open_job(
         raise RenderError(ATLAS_FAILED.format(atlas=spec.atlas, reason=exc)) from exc
     axis = Axis(low, high, round(min_mm, 4), round(max_mm, 4))
     positions = atlas_positions(min_mm, max_mm, step_mm)
-    return _Opened(workspace, store, axis, step_mm, positions, stamp)
+    thickness_um = spec.position.thickness_um
+    return _Opened(workspace, thickness_um, store, axis, step_mm, positions, stamp)
 
 
 def _drawn_safely(draw: Callable[[], Image.Image], key: _Key) -> Image.Image:

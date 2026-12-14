@@ -39,7 +39,8 @@ from langslice.core.pictures.opening import (
 )
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.stack import Stack
-from langslice.job.folder.layout import JOB_DIRNAME, locate_job_folder
+from langslice.core.workspace import Workspace
+from langslice.job.folder.layout import JOB_DIRNAME
 from langslice.job.job import Job
 from langslice.job.settings.spec import JobSpec
 from langslice.mcp.pages import (
@@ -52,15 +53,7 @@ from langslice.mcp.stdio import protocol_input
 from langslice.toolbox.build import build_tools
 from langslice.toolbox.call_log import TRACE_DIR_ENV, HostTrace
 from langslice.toolbox.catalog import VERBS, enabled
-from langslice.toolbox.jobs import (
-    JobContext,
-    NoJob,
-    close_job,
-    context,
-    find,
-    read_spec,
-)
-from langslice.toolbox.reference_card import write_card
+from langslice.toolbox.jobs import NoJob, Opened, create, find, read_spec
 from langslice.toolbox.served import SERVED
 from langslice.tools.descriptions.door_text import (
     BRAIN_NOTES,
@@ -147,9 +140,8 @@ def untitled(schema: object) -> Any:
 class Session:
     """One open job as this door holds it.
 
-    ``job`` is the core :class:`~langslice.job.job.Job` (state, spec,
-    journal, checkpoint, submit gates), the one
-    ``langslice.toolbox.jobs.open_folder`` opens; ``box`` is the tools this door
+    ``opened`` is the job as every door opens it
+    (:mod:`langslice.toolbox.jobs`); ``box`` is the tools this door
     serves over it (:data:`SERVED`), whose gates and delivery bookkeeping it
     shares with the ADK agent's; ``tools`` names every tool the job has, the
     ones a script calls as methods included.
@@ -157,13 +149,20 @@ class Session:
     trace.
     """
 
-    job: Job
-    ctx: JobContext
+    opened: Opened
     box: ToolBox
     trace: HostTrace | None
     tools: list[str] = field(default_factory=list)
     notes: str = ""
     pages: list[list[ContentBlock]] = field(default_factory=list)
+
+    @property
+    def job(self) -> Job:
+        return self.opened.job
+
+    @property
+    def ctx(self) -> Workspace:
+        return self.opened.ctx
 
     @property
     def spec(self) -> JobSpec:
@@ -174,11 +173,10 @@ class Session:
         return self.job.state
 
     def close(self) -> None:
-        """Let the job go: its pictures written (:func:`langslice.toolbox.jobs.close_job`,
-        as every door ends a job). When another job replaces it and when the
-        server stops."""
+        """Let the job go: its pictures written (:meth:`Opened.close`, as every
+        door ends a job). When the server stops."""
         try:
-            close_job(self.job)
+            self.opened.close()
         except Exception:
             logger.warning("Could not finish the job in %s", self.job.folder, exc_info=True)
 
@@ -190,32 +188,19 @@ def brain_name(session: Session) -> str:
     return Path(session.ctx.image_folder).name if folder.name == JOB_DIRNAME else folder.name
 
 
-def open_job(
-    spec: JobSpec,
-    atlas_loader: Callable[[str], Any] | None = None,
-    folder: Path | None = None,
-) -> Session:
-    """Open *spec*'s folder the way the engine does, without a model: its
-    job folder next to the images (``<images>/langslice``), or *folder*, a
-    saved job's (the same place, as its index names it)."""
-    job_folder = folder or locate_job_folder(spec.image_folder, spec.job_dir, emit=logger.info)
-    ctx = context(spec, job_folder, atlas_loader=atlas_loader)
-    job = Job.open(spec, ctx, folder=job_folder, results_path=ctx.results_path)
-    spec = ctx.spec = job.spec
-    write_card(job.layout)
+def open_job(opened: Opened) -> Session:
+    """The session of a job opened for this door (:mod:`langslice.toolbox.jobs`):
+    the tools of :data:`SERVED` over it, its pictures at Claude's size."""
     trace_dir = os.environ.get(TRACE_DIR_ENV)
-    trace = HostTrace(trace_dir, ctx.image_folder) if trace_dir else None
+    trace = HostTrace(trace_dir, opened.ctx.image_folder) if trace_dir else None
     box = build_tools(
-        job.state,
-        ctx,
-        spec,
-        job=job,
+        opened.job,
         max_view_edge=CLAUDE_MAX_VIEW_EDGE,
         door="mcp",
         only=SERVED,
     )
     box.answers_crashes = True
-    return Session(job, ctx, box, trace, tools=enabled())
+    return Session(opened, box, trace, tools=enabled())
 
 
 def mcp_statement(session: Session, *, scripting: str = "") -> str:
@@ -346,10 +331,9 @@ def open_folder(
     try:
         folder = find(path)
     except NoJob:
-        folder = None
-    if folder is None:
-        return open_job(spec_for(path), atlas_loader)
-    session = open_job(read_spec(folder), atlas_loader, folder)
+        return open_job(create(spec_for(path), atlas_loader=atlas_loader, door="mcp"))
+    opened = create(read_spec(folder), folder=folder, atlas_loader=atlas_loader, door="mcp")
+    session = open_job(opened)
     session.notes = read_notes(session.job.layout)
     return session
 

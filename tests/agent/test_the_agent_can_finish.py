@@ -8,11 +8,12 @@ from pathlib import Path
 from typing import Any
 
 import langslice
-from langslice.agent.engine import agent_tools, build_context
+from langslice.agent.engine import agent_tools
 from langslice.core.refusal import RefusalCode
 from langslice.job.job import Job
 from langslice.toolbox.build import build_tools
-from langslice.toolbox.jobs import close_job, read_spec
+from langslice.toolbox.jobs import create, read_spec
+from langslice.toolbox.view_options import view_edge_limit
 from tests.deformable_synthetic import SyntheticAtlas
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
 
@@ -40,10 +41,8 @@ def the_agent_holds(images: Path) -> tuple[Job, dict[str, Any]]:
         atlas_loader=lambda _name: SyntheticAtlas(),
     ) as made:
         folder = Path(made.folder)
-    spec = read_spec(folder)
-    context = build_context(spec, job_folder=folder, atlas_loader=lambda _name: SyntheticAtlas())
-    job = Job.open(spec, context, folder=context.job_folder, results_path=context.results_path)
-    box = build_tools(job.state, context, job.spec, job=job)
+    job = create(read_spec(folder), folder=folder, atlas_loader=lambda _name: SyntheticAtlas()).job
+    box = build_tools(job, max_view_edge=view_edge_limit(""))
     return job, {tool.__name__: tool for tool in agent_tools(box)}
 
 
@@ -52,7 +51,7 @@ def test_the_agent_is_given_a_way_to_write_and_a_way_to_submit(images: Path) -> 
     try:
         assert {"look", "status", "submit", "python"} <= set(tools)
     finally:
-        close_job(job)
+        job.close()
 
 
 def test_the_agent_registers_and_submits_with_only_the_tools_it_is_given(images: Path) -> None:
@@ -73,4 +72,4 @@ def test_the_agent_registers_and_submits_with_only_the_tools_it_is_given(images:
         assert done["status"] == "ok", done
         assert job.state.submitted
     finally:
-        close_job(job)
+        job.close()
