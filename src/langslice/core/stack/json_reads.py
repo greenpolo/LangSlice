@@ -36,14 +36,6 @@ def optional_at(data: JsonObject, key: str, read: Callable[[JsonObject, str], _T
     return read(data, key)
 
 
-def integer_at(data: JsonObject, key: str) -> int:
-    """Return the whole number under *key* (a boolean is not one)."""
-    value = data.get(key)
-    if isinstance(value, bool) or not isinstance(value, int):
-        raise _wrong_type(key, "a whole number", value)
-    return value
-
-
 def as_number(key: str, value: Json) -> float:
     """Return *value*, read under *key*, as a number as stored."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
@@ -69,14 +61,6 @@ def numbers_at(data: JsonObject, key: str) -> tuple[float, ...]:
     return tuple(as_number(key, item) for item in list_at(data, key))
 
 
-def texts_at(data: JsonObject, key: str) -> tuple[str, ...]:
-    """Return the list of texts under *key*."""
-    items = list_at(data, key)
-    if not all(isinstance(item, str) for item in items):
-        raise _wrong_type(key, "a list of texts", data.get(key))
-    return tuple(str(item) for item in items)
-
-
 def as_object(key: str, value: Json) -> JsonObject:
     """Return *value*, read under *key*, as a JSON object."""
     if not isinstance(value, Mapping):
@@ -87,13 +71,3 @@ def as_object(key: str, value: Json) -> JsonObject:
 def object_at(data: JsonObject, key: str) -> JsonObject:
     """Return the JSON object under *key*."""
     return as_object(key, data.get(key))
-
-
-def text_map_at(data: JsonObject, key: str) -> dict[str, str]:
-    """Return the object of texts under *key*."""
-    texts: dict[str, str] = {}
-    for name, value in object_at(data, key).items():
-        if not isinstance(value, str):
-            raise _wrong_type(key, "an object of texts", value)
-        texts[name] = value
-    return texts

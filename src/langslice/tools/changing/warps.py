@@ -277,8 +277,8 @@ class WarpsApplied:
 def apply_warps(job: Job, warps: Sequence[MappedWarp]) -> WarpsApplied:
     """Write each warp as its section's deformation: ONE undo step.
 
-    Under the job's write lock, per warp: a section whose deformation is
-    frozen is its row ``FROZEN``; one whose linear placement is no longer the
+    Under the job's write lock, per warp: a section background work holds is
+    its row ``BUSY``; one whose linear placement is no longer the
     one the warp was built on, or (a warp built on the section's deformation,
     ``parent_key``) that no longer holds that deformation, is ``STALE_INPUT``;
     otherwise the record is saved in the section's folder (``job.deformations``)
@@ -299,9 +299,9 @@ def apply_warps(job: Job, warps: Sequence[MappedWarp]) -> WarpsApplied:
                 unknown = unknown_sections(job.state, [warp.id])
                 rows.append(WarpApplied(warp.id, refusal=unknown))
                 continue
-            frozen = section_refusal(job, record.id, "deformation")
-            if frozen is not None:
-                rows.append(WarpApplied(record.id, refusal=frozen))
+            busy = section_refusal(job, record.id)
+            if busy is not None:
+                rows.append(WarpApplied(record.id, refusal=busy))
                 continue
             held = record.deformation
             if deformation.linear_key(job.state, record) != warp.linear_key or (

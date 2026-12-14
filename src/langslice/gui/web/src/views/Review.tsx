@@ -22,6 +22,7 @@ export function Review({ start, onClose, onShow }: { start: string | null; onClo
   const rows = useRun(s => s.rows);
   const job = useRun(s => s.job);
   const comments = useRun(s => s.comments);
+  const handoff = useRun(s => s.jobs?.find(j => j.index === s.job)?.review ?? null);
   const [index, setIndex] = useState(() => Math.max(0, rows.findIndex(r => r.id === start)));
   const row = rows[Math.min(index, rows.length - 1)];
   const flip = useCallback((d: number) => setIndex(i => (i + d + rows.length) % Math.max(1, rows.length)), [rows.length]);
@@ -47,6 +48,7 @@ export function Review({ start, onClose, onShow }: { start: string | null; onClo
         <span className="review-count">{index + 1} of {rows.length}</span>
         <button className="ghost-button" onClick={() => flip(1)} aria-label="Next section">›</button>
         <span className="review-hint">Drag a box on the picture to comment · ← → to flip</span>
+        {handoff && comments.some(c => !c.revised) && <CopyLine line={handoff} />}
         <button className="ghost-button review-close" onClick={onClose}>Done</button>
       </header>
       <ReviewPicture key={row.id} job={job} id={row.id} renderKey={row.render_key} comments={mine} />
@@ -222,5 +224,26 @@ function ReviewPicture({ job, id, renderKey, comments }: { job: number; id: stri
         )}
       </AnimatePresence>
     </div>
+  );
+}
+
+// Once there are comments on sections the agent has not changed since, the line to paste into the agent
+// app so it reads them; Copy swaps to Copied for a moment.
+function CopyLine({ line }: { line: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const t = window.setTimeout(() => setCopied(false), 1600);
+    return () => window.clearTimeout(t);
+  }, [copied]);
+  return (
+    <button type="button" className="ghost-button review-handoff" title={line}
+      onClick={() => { void navigator.clipboard.writeText(line).then(() => setCopied(true)); }}>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.span key={copied ? 'copied' : 'copy'} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: DUR.quick, ease: EASE_OUT }}>
+          {copied ? 'Copied' : 'Copy the line for your agent'}
+        </motion.span>
+      </AnimatePresence>
+    </button>
   );
 }

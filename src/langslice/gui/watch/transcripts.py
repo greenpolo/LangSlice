@@ -9,7 +9,12 @@ Code writes every session as JSON lines under
 a job's folder and tails it, giving the viewer the records LangSlice's own
 agent trace would hold: one ``session`` record, then a ``model`` record per
 message (``text``) and per reasoning summary (``thought``), from that call
-on.
+on. The agent's own calls (a script it writes or runs, a wait, a picture or
+file it opens) are ``agent_call`` records, with the one-line description the
+agent gave a shell command, and ``agent_call_end`` records when their result
+comes (a background command's when its notice comes): most of an agent's work
+happens there, out of LangSlice's sight. LangSlice's own MCP calls are not
+among them: the job's event log has those.
 
 Read-only, and only on this computer. ``LANGSLICE_CLAUDE_TRANSCRIPTS`` names
 another folder of projects, or ``off``.
@@ -19,6 +24,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -43,6 +49,28 @@ LATE_S = 6 * 3600.0
 MAX_CANDIDATES = 40
 PATTERNS = ("*/*.jsonl", "*/*/subagents/*.jsonl")
 ASSISTANT_LINE = b'"type":"assistant"'
+RESULT_LINE = b'"tool_result"'
+NOTICE_LINE = b"task-notification"
+NOTICE = re.compile(r"<tool-use-id>([^<]+)</tool-use-id>.*?<status>([^<]+)</status>", re.DOTALL)
+OWN_TOOLS = frozenset(
+    {
+        "Bash",
+        "Read",
+        "Write",
+        "Edit",
+        "MultiEdit",
+        "NotebookEdit",
+        "TaskOutput",
+        "BashOutput",
+        "TaskStop",
+        "KillShell",
+        "WebSearch",
+        "WebFetch",
+        "Grep",
+        "Glob",
+    }
+)
+BACKGROUND_STARTED = ("running in background", "Command running in background")
 START_JOB = "start_job"
 AGENT = "Claude Code"
 VERSION_DIGITS = 2
@@ -81,6 +109,25 @@ class Turn:
     summaries: tuple[str, ...]
     messages: tuple[str, ...]
     opened: frozenset[str]
+    calls: tuple[JsonObject, ...] = ()
+
+
+@dataclass(frozen=True)
+class Ended:
+    """Results of the agent's own calls: the user line that carries them, or a
+    background command's notice.
+
+    Parameters
+    ----------
+    at
+        When it was written, as :func:`local_time` writes times.
+    calls
+        Each ended call: ``id``, ``failed``, and ``background`` when the
+        result only says the command now runs in the background.
+    """
+
+    at: str
+    calls: tuple[JsonObject, ...]
 
 
 def projects_root() -> Path | None:
@@ -210,6 +257,75 @@ def _opened(content: object) -> frozenset[str]:
     return frozenset(opened)
 
 
+def _own_calls(content: object) -> tuple[JsonObject, ...]:
+    """The agent's own tool calls in a turn (:data:`OWN_TOOLS`), as
+    ``agent_call`` fields: ``id``, ``tool``, ``words`` (a shell command's
+    description), ``background``, ``path`` (the file a read or write names)
+    and ``command`` (a shell command's start and end: :func:`_ends`)."""
+    calls: list[JsonObject] = []
+    for block in _objects(content):
+        name = str(block.get("name") or "")
+        if block.get("type") != Line.CALL or name not in OWN_TOOLS:
+            continue
+        given = next(iter(_objects([block.get("input")])), empty_object())
+        calls.append(
+            {
+                "id": str(block.get("id") or ""),
+                "tool": name,
+                "words": str(given.get("description") or "").strip(),
+                "background": bool(given.get("run_in_background")),
+                "path": str(given.get("file_path") or given.get("notebook_path") or ""),
+                "command": _ends(str(given.get("command") or "")),
+            }
+        )
+    return tuple(calls)
+
+
+def _ends(command: str, keep: int = 400) -> str:
+    """A shell command's start and end, each *keep* characters at most: what a
+    script it writes and the command that runs it show, without the script."""
+    return command if len(command) <= 2 * keep else command[:keep] + "\n...\n" + command[-keep:]
+
+
+def _results(content: object) -> tuple[JsonObject, ...]:
+    """The results a user line carries: each call's id, whether it failed, and
+    whether it only says the command went to the background."""
+    ended: list[JsonObject] = []
+    for block in _objects(content):
+        if block.get("type") != "tool_result":
+            continue
+        said = block.get("content")
+        text = said if isinstance(said, str) else json.dumps(said)[:2000]
+        ended.append(
+            {
+                "id": str(block.get("tool_use_id") or ""),
+                "failed": bool(block.get("is_error")),
+                "background": any(phrase in text for phrase in BACKGROUND_STARTED),
+            }
+        )
+    return tuple(ended)
+
+
+def _ended(record: JsonObject) -> Ended | None:
+    """The ended calls of a user line or a background notice; None for anything else."""
+    at = local_time(str(record.get("timestamp") or ""))
+    if record.get("type") == "user":
+        message = next(iter(_objects([record.get("message")])), empty_object())
+        calls = _results(message.get("content"))
+        return Ended(at, calls) if calls else None
+    attachment = next(iter(_objects([record.get("attachment")])), empty_object())
+    found = NOTICE.search(str(attachment.get("prompt") or ""))
+    if found is None:
+        return None
+    status = found.group(2).strip()
+    call: JsonObject = {
+        "id": found.group(1).strip(),
+        "failed": status != "completed",
+        "background": False,
+    }
+    return Ended(at, (call,))
+
+
 def _record(line: bytes) -> JsonObject | None:
     """Parse one line as a JSON object; None for anything else."""
     try:
@@ -219,11 +335,16 @@ def _record(line: bytes) -> JsonObject | None:
     return next(iter(_objects([parsed])), None)
 
 
-def _turn(line: bytes) -> Turn | None:
-    """Parse one line; None unless it is an assistant turn."""
-    record = _record(line) if ASSISTANT_LINE in line else None
-    if record is None or record.get("type") != Line.TURN:
+def _turn(line: bytes) -> Turn | Ended | None:
+    """Parse one line: an assistant turn, the results of the agent's own
+    calls, or None for anything else."""
+    if ASSISTANT_LINE not in line and RESULT_LINE not in line and NOTICE_LINE not in line:
         return None
+    record = _record(line)
+    if record is None:
+        return None
+    if record.get("type") != Line.TURN:
+        return _ended(record)
     message = next(iter(_objects([record.get("message")])), empty_object())
     content = message.get("content")
     return Turn(
@@ -232,6 +353,7 @@ def _turn(line: bytes) -> Turn | None:
         summaries=_said(content, Line.SUMMARY),
         messages=_said(content, Line.MESSAGE),
         opened=_opened(content),
+        calls=_own_calls(content),
     )
 
 
@@ -243,8 +365,8 @@ class _Reader:
     offset: int = 0
     partial: bytes = b""
 
-    def read(self) -> list[Turn]:
-        """Read the assistant turns appended since the last read."""
+    def read(self) -> list[Turn | Ended]:
+        """Read the assistant turns and call results appended since the last read."""
         try:
             size = self.path.stat().st_size
             if size <= self.offset:
@@ -357,15 +479,24 @@ class TranscriptWords:
         for path in _candidates(self.root, self._since, until):
             reader = self._readers.setdefault(path, _Reader(path))
             turns = reader.read()
-            opening = [n for n, turn in enumerate(turns) if turn.opened & folders]
+            opening = [
+                n
+                for n, turn in enumerate(turns)
+                if isinstance(turn, Turn) and turn.opened & folders
+            ]
             if opening:
                 self._job, self._readers = reader, {}
                 return self._records(turns[opening[0] :])
         return []
 
-    def _records(self, turns: list[Turn]) -> list[JsonObject]:
+    def _records(self, turns: list[Turn | Ended]) -> list[JsonObject]:
         records: list[JsonObject] = []
         for turn in turns:
+            if isinstance(turn, Ended):
+                records += [
+                    {"kind": "agent_call_end", **call, "at": turn.at} for call in turn.calls
+                ]
+                continue
             if not self._started:
                 self._started = True
                 name = model_name(turn.model) or None
@@ -375,4 +506,5 @@ class TranscriptWords:
                 {"kind": "model", "thought": text, "at": turn.at} for text in turn.summaries
             ]
             records += [{"kind": "model", "text": text, "at": turn.at} for text in turn.messages]
+            records += [{"kind": "agent_call", **call, "at": turn.at} for call in turn.calls]
         return records

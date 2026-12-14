@@ -42,9 +42,7 @@ from langslice.core.workspace import Workspace
 from langslice.job.gates import (
     STRICT_INTERVAL_TOLERANCE,
 )
-from langslice.job.settings import frozen as freeze
 from langslice.job.settings.spec import JobSpec
-from langslice.job.settings.tool_table import positions_on
 from langslice.job.settings.tools_on import ToolsOn
 from langslice.tools.descriptions.description import AGENT_DOOR
 from langslice.tools.descriptions.door_text import (
@@ -84,6 +82,26 @@ Run facts:
 Constraints:
 {constraints}"""
 
+BRAINS_STATEMENT = """\
+You are an expert neuroanatomist registering {count} brains, each a stack of \
+histology sections cut from one brain, to their BrainGlobe atlases: {names}.
+
+{goal}
+
+Your job, for each brain: {job}.{task_notes}
+
+How to work:
+{method}
+
+Run facts of every brain:
+{facts}
+
+Constraints on every brain:
+{constraints}"""
+
+BRAIN_FACTS = """\
+Brain {name}: {count} {plane} sections, to the {atlas} atlas ({species}).{own}"""
+
 GOAL = (
     "The goal is that every visible structure of each section lies on its "
     "region in the atlas: the section's outline on the atlas outline, and "
@@ -92,17 +110,10 @@ GOAL = (
     "exactly that, looking at the atlas borders drawn over each section."
 )
 
-JOB_ANGLES = (
-    "give the sections their cutting angles (one plane for the stack, or one per "
-    "block where the brain was cut in parts)"
-)
-JOB_POSITIONS = "place each section along the slicing axis"
 JOB_POSITIONS_AND_ANGLES = (
     "place each section along the slicing axis and give the sections their cutting "
     "angles (one plane for the stack, or one per block where the brain was cut in parts)"
 )
-JOB_TRANSFORM = "align each section in plane"
-JOB_ORIENTATION = "turn or mirror each section that is {turned}"
 JOB_TRANSFORM_AND_ORIENTATION = (
     "align each section in plane, turning or mirroring any section that is {turned}"
 )
@@ -392,6 +403,72 @@ def build_job_statement(facts: StatementFacts) -> str:
         The statement, the same for every door.
     """
     spec, state, names = facts.spec, facts.state, facts.tool_names
+    shown, constraints = _facts_and_constraints(facts)
+    return STATEMENT.format(
+        count=len(state.slices),
+        plane=state.plane,
+        atlas=state.atlas,
+        species=facts.species,
+        goal=GOAL,
+        job="; ".join(_job(spec)) or JOB_REVIEW,
+        task_notes=_block(task_notes(spec)),
+        method="\n".join(_method(spec, names)),
+        facts="\n".join(shown),
+        constraints="\n".join(constraints),
+    )
+
+
+def brains_statement(brains: Sequence[tuple[str, StatementFacts]]) -> str:
+    """Return the statement of a run over several brains: what to do and how,
+    and the facts and constraints every brain shares, once
+    (:data:`BRAINS_STATEMENT`, from the first brain's settings: a project asks
+    every brain for the same steps), then each brain's own (:data:`BRAIN_FACTS`).
+
+    Parameters
+    ----------
+    brains
+        Each brain's name and the facts of its run, in order.
+
+    Returns
+    -------
+    str
+        The statement.
+    """
+    first = brains[0][1]
+    each = [_facts_and_constraints(facts) for _name, facts in brains]
+    shared_facts = [line for line in each[0][0] if all(line in held for held, _c in each)]
+    shared_rules = [line for line in each[0][1] if all(line in held for _f, held in each)]
+    parts = [
+        BRAINS_STATEMENT.format(
+            count=len(brains),
+            names=", ".join(name for name, _facts in brains),
+            goal=GOAL,
+            job="; ".join(_job(first.spec)) or JOB_REVIEW,
+            task_notes=_block(task_notes(first.spec)),
+            method="\n".join(_method(first.spec, first.tool_names)),
+            facts="\n".join(shared_facts),
+            constraints="\n".join(shared_rules),
+        )
+    ]
+    for (name, facts), (shown, rules) in zip(brains, each, strict=True):
+        own = [line for line in shown if line not in shared_facts]
+        own += [line for line in rules if line not in shared_rules]
+        parts.append(
+            BRAIN_FACTS.format(
+                name=name,
+                count=len(facts.state.slices),
+                plane=facts.state.plane,
+                atlas=facts.state.atlas,
+                species=facts.species,
+                own=_block(own),
+            )
+        )
+    return "\n\n".join(parts)
+
+
+def _facts_and_constraints(facts: StatementFacts) -> tuple[list[str], list[str]]:
+    """The run facts and the constraints of one brain's run."""
+    spec, state, names = facts.spec, facts.state, facts.tool_names
     named_in_facts = ("make_image", "export_maps")
     absent = [name for name in named_in_facts if name not in names]
     shown = [
@@ -417,33 +494,24 @@ def build_job_statement(facts: StatementFacts) -> str:
         *_deformation_constraints(spec),
         NO_LIMITS,
     ]
-    return STATEMENT.format(
-        count=len(state.slices),
-        plane=state.plane,
-        atlas=state.atlas,
-        species=facts.species,
-        goal=GOAL,
-        job="; ".join(_job(spec)) or JOB_REVIEW,
-        task_notes=_block(task_notes(spec)),
-        method="\n".join(_method(spec, names)),
-        facts="\n".join(shown),
-        constraints="\n".join(constraints),
-    )
+    return shown, constraints
 
 
 def _writes_positions(spec: JobSpec) -> bool:
-    """Return whether the positions are the agent's to write."""
-    frozen_everywhere = freeze.everywhere(spec.frozen)
-    return spec.has("position") and "position" not in frozen_everywhere
+    """Return whether placing the sections is asked."""
+    return spec.has("position")
+
+
+def positions_on(spec: JobSpec) -> bool:
+    """Whether positions or cutting angles are asked: the Positioning task, or the
+    stack's cutting angles left to the agent (``transform.angles``)."""
+    return bool(spec.has("position") or (spec.has("transform") and spec.transform.angles))
 
 
 def _job(spec: JobSpec) -> list[str]:
     jobs: list[str] = []
     if _writes_positions(spec):
-        angles_frozen = "angles" in freeze.everywhere(spec.frozen)
-        jobs.append(JOB_POSITIONS if angles_frozen else JOB_POSITIONS_AND_ANGLES)
-    elif spec.has("position"):
-        jobs.append(JOB_ANGLES)
+        jobs.append(JOB_POSITIONS_AND_ANGLES)
     if spec.has("transform"):
         jobs.append(_transform_job(spec))
     if spec.has("nonlinear"):
@@ -454,12 +522,7 @@ def _job(spec: JobSpec) -> list[str]:
     return jobs
 
 
-def _transform_job(spec: JobSpec) -> str:
-    frozen_everywhere = freeze.everywhere(spec.frozen)
-    if "orientation" in frozen_everywhere:
-        return JOB_TRANSFORM
-    if "affine" in frozen_everywhere:
-        return JOB_ORIENTATION.format(turned=MIRRORED_OR_TURNED)
+def _transform_job(_spec: JobSpec) -> str:
     return JOB_TRANSFORM_AND_ORIENTATION.format(turned=MIRRORED_OR_TURNED)
 
 
@@ -474,8 +537,7 @@ def _position_constraints(spec: JobSpec, state: Stack) -> list[str]:
 
 
 def _transform_constraints(spec: JobSpec) -> list[str]:
-    frozen_everywhere = freeze.everywhere(spec.frozen)
-    if not spec.has("transform") or "affine" in frozen_everywhere:
+    if not spec.has("transform"):
         return []
     return [SUBMIT_TRANSFORMS]
 
@@ -493,7 +555,7 @@ def _method(spec: JobSpec, names: Collection[str]) -> list[str]:
         method.append(WRONG_PLANE + (BEFORE_FITTING if fits else ""))
     if _writes_positions(spec):
         method += [READ_BY_EYE, EVEN_SERIES]
-    if spec.has("position") and "angles" not in freeze.everywhere(spec.frozen):
+    if spec.has("position"):
         method.append(ANGLES_BY_EYE)
     if spec.has("transform"):
         method.append(TURNED)

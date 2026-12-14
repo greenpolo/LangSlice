@@ -55,12 +55,12 @@ def test_a_host_registers_a_brain_through_the_mcp_door_to_submit(images: Path) -
         no_new_job, str(images), atlas_loader=lambda _name: SyntheticAtlas(), sessions=sessions
     )
     try:
-        folder = str(sessions["job"].job.folder)
+        folder = str(next(iter(sessions.values())).job.folder)
         opened = called(server, "start_job", {"image_folder": str(images)})
         assert opened and all(isinstance(block, TextContent) for block in opened)
         assert "show_stack" in " ".join(block.text for block in opened)
         called(server, "show_stack", {"page": 1})
-        pages = len(sessions["job"].pages)
+        pages = len(next(iter(sessions.values())).pages)
         for page in range(2, pages + 1):
             called(server, "show_stack", {"page": page})
         looked = called(server, "look", {"mode": "section", "sections": list(POSITIONS)})
@@ -89,6 +89,6 @@ def test_a_host_registers_a_brain_through_the_mcp_door_to_submit(images: Path) -
             called(server, "submit", {"summary": "Registered.", "notes": [], "interval_breaks": []})
         )
         assert submitted["status"] == "ok", submitted
-        assert sessions["job"].state.submitted
+        assert next(iter(sessions.values())).state.submitted
     finally:
-        sessions["job"].close()
+        next(iter(sessions.values())).close()

@@ -343,10 +343,8 @@ def call(
             raise Refusal(
                 Envelope.failure(
                     RefusalCode.TOOL_OFF,
-                    f"This job's settings (tasks {tasks}"
-                    + (f", disabled {spec.disabled}" if spec.disabled else "")
-                    + f") have no {verb}. `langslice job {job_folder} status` lists the job's "
-                    "verbs under `verbs`.",
+                    f"This job (tasks {tasks}) has no {verb}. `langslice job {job_folder} "
+                    "status` lists the job's verbs under `verbs`.",
                     result={"verbs": offered},
                 )
             )

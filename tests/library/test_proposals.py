@@ -85,17 +85,6 @@ def test_a_proposal_whose_section_changed_is_that_rows_refusal() -> None:
         assert result.refusal(SECOND).code == RefusalCode.STALE_INPUT
 
 
-def test_a_frozen_property_is_that_rows_refusal() -> None:
-    with synthetic_job(
-        positions=POSITIONS, tasks=["position", "transform"], frozen={SECOND: ["position"]}
-    ) as job:
-        result = job.write(
-            [job.section(SECOND).placed_at(0.17), job.section(THIRD).placed_at(0.23)]
-        )
-        assert [row.get("error") for row in result.rows] == [RefusalCode.FROZEN, None]
-        assert result.written == [THIRD]
-
-
 def test_a_candidate_plane_is_written_with_its_proposal() -> None:
     with synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
         section = job.section(FIRST)

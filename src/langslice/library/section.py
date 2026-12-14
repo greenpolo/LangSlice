@@ -34,7 +34,6 @@ from langslice.core.pictures.sizes import PICTURE_EDGES
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.stack.section import Section as SectionRecord
-from langslice.job.settings import frozen as freeze
 from langslice.library.caller import Call, Caller
 from langslice.tools.refusal import unknown_sections
 from langslice.tools.stale import section_inputs
@@ -565,8 +564,6 @@ class Section:
     layers
         The names of the layers it shows (:meth:`layer_refs` gives each one's
         file and kind).
-    frozen
-        The properties the job does not let anyone change on it.
 
     The methods read the section as it stands when they are called:
     :attr:`plane` (its atlas plane), :attr:`fit_size` and
@@ -595,7 +592,6 @@ class Section:
     damaged_regions: tuple[str, ...]
     damage_note: str
     layers: tuple[str, ...]
-    frozen: tuple[str, ...]
     _at: Reach = field(repr=False, compare=False)
 
     def __repr__(self) -> str:
@@ -1890,7 +1886,6 @@ def section_of(reach: Reach, record: SectionRecord) -> Section:
         damaged_regions=tuple(record.damaged_regions),
         damage_note=record.damage_note,
         layers=tuple(ref.name for ref in record.layers),
-        frozen=tuple(name for name in freeze.PROPERTIES if name in run.spec.frozen_for(record.id)),
         _at=reach,
     )
 

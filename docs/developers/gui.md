@@ -1,20 +1,25 @@
 # The LangSlice window
 
-The LangSlice window writes the message that starts a registration in your
-agent app, and shows the registration while it runs: the pictures the
-agent looks at, what it is doing, the sections' current placements and the
-steps it can undo. It reads the job folder, so it works the same whether the
-run is LangSlice's own agent, a coding agent (Claude Code, Codex,
-Antigravity) or a script. Closing the window does not stop the run.
+The LangSlice window is where you set up an experiment's registration and
+watch it run. A project holds the experiment's brains, each a list of image
+files wherever they are, what the agents are asked and which agent
+registers which brain; you hand it to your agent app (Claude Code, Codex or
+Antigravity) with one line. While the agents work, the window shows each
+brain's progress, the pictures the agent looks at, what it is doing, the
+sections' current placements and the steps it can undo. It reads the
+project file and the brains' job folders, so it works the same whether the
+run is a coding agent, LangSlice's own agent or a script. Closing the window
+does not stop the run.
 
 ## Opening it
 
 ```bash
-langslice gui                       # the jobs opened recently on this computer
-langslice gui ~/data/brain1         # an image folder (its langslice/ job folder) ...
-langslice gui ~/data/brain1/langslice  # ... or the job folder itself
+langslice gui                          # the Projects page
+langslice gui ~/data/exp12             # a project folder (it holds langslice-project.json), on its Start page
+langslice gui ~/data/brain1            # an image folder (its langslice/ job folder) ...
+langslice gui ~/data/brain1/langslice  # ... or the job folder itself, in the viewer
 langslice linear run ~/data/brain1 --gui   # start a run and open the window on it
-langslice gui ~/data/brain1 --tab prompt   # open on the prompt generator, filled in from the job
+langslice gui ~/data/exp12 --tab viewer    # open on another tab: projects, start, viewer or settings
 ```
 
 LangSlice serves the window from this computer only. It opens as
@@ -30,11 +35,97 @@ until the window has been closed for five seconds.
 
 ## What it shows
 
-The window has three tabs: **Agent viewer**, **Prompt generator** and
-**Settings** (top right). It opens on the agent viewer, or on the prompt
-generator with `--tab prompt`. Opened without a folder and with no connection
-chosen, it opens on Settings. In the job picker and its tooltips a path under
-your home folder is written from `~`.
+The top bar has three tabs, **Projects**, **Start** and **Watch**, and
+**Settings** at its right. Start and Watch show the chosen project, whose
+name stands beside the tabs. The window opens on the first project's Start
+page, else on the first job's viewer, else on the Projects page. In the job
+picker and its tooltips a path under your home folder is written from `~`.
+
+## Projects
+
+The Projects page lists the projects given on the command line and those
+made or opened on this computer (`~/.langslice/recent_projects.jsonl`, one
+line per project made or opened, by the window, `langslice project FOLDER
+new` or your agent; `LANGSLICE_RECENT_PROJECTS` names another file, or
+`off`), the most recently changed first. Each row has the project's name,
+its folder, its brains, images and agents, and its state: **Setting up**
+before any brain's registration began, **Running** while one runs,
+**Finished** once every brain was submitted, else **Waiting**.
+
+**New project** asks for a name and a location, chosen in the window's own
+file browser, and makes the project in a folder of that name there (its
+`langslice-project.json`, with `brains/` and `agents/` beside it).
+**Open…** opens a folder that already holds a project. Clicking a row opens
+the project on its Start page, or on Watch while it is running or once it
+has finished.
+
+## The Start page
+
+The Start page is one scrolling page in five numbered steps. Every change is
+saved to the project file as you make it: **Synced · your agent sees changes
+here** at the top says so. When your agent changes the project, what it
+changed (a brain and its new images, a setting, an agent) is highlighted for
+a few seconds, and a brain it changed says **Updated by your agent**.
+
+1. **Brains.** **Add images…** opens the file browser: tick image files, or
+   folders of them, and LangSlice groups them into brains by their names
+   (the part before the section number, else the folder). Nothing is
+   copied; the project lists the files where they are. Each brain is a card
+   of thumbnails in section order. Click to select an image, Shift-click for
+   a range, Ctrl-click (Cmd on macOS) to add one; drag the selection to
+   reorder it or onto another brain, or onto **Drop images here to start a
+   new brain**. With images selected, **Move to…**, **Split brain here**
+   (the selected image and those after it become a new brain) and **Remove
+   from project** (the files stay where they are) act on them. A brain's
+   name can be clicked to rename it; **Sort by name**, **Reverse** and
+   **Merge into…** act on the whole brain. Under its thumbnails, a free-text
+   box holds notes on that brain (its stain, damage, sections out of order,
+   which hemisphere is marked), given to its agent as written. **Details**
+   holds what differs from the project for that brain: atlas, cutting
+   plane, thickness, interval, pixel size, stain and an existing
+   registration to start from (a pixel size set per file reads "Per file
+   (N files)", and a number typed there replaces it), and its **Cell maps**: **Add cell maps…**
+   picks a folder of cell files (each named like its section) or one table
+   (`.csv`, `.tsv`, `.parquet`), and each channel's row holds its name, what
+   it marks, the table's section column and whether its coordinates are
+   pixels of the section images, micrometres or pixels of another size. They
+   become the brain's job's cell maps
+   ([settings](../reference/settings.md#cell-maps)).
+2. **The experiment.** The atlas (every atlas BrainGlobe describes, grouped
+   into mouse, rat and other, with its description), the cutting plane, and
+   the section thickness, interval and pixel size for every brain (the
+   pixel size is needed only when the image files do not record it).
+3. **What to do.** Place along the atlas, align in the plane, warp to fit
+   (the project's tasks). **Where you'll use the results**: the QUINT tools
+   and VERSO, DMC-BrainMap, ABBA; once a brain is checked, your agent
+   prepares the files each one ticked opens. **Tell the agents** is a free-text box given to
+   every agent as written. **Advanced** lists the engines; unticking one
+   adds `Do not use <engine> in this project.` to that text, and ticking it
+   again takes the line out.
+4. **Agents.** How many agents register the brains side by side, each in
+   its own session. Drag a brain onto the agent that should register it;
+   each agent shows its brains and sections, and its model and effort
+   (**as your session** unless you pick one). Brains on no agent are listed
+   under **Not in this run**, with their section counts; dropping a brain
+   there takes it off its agent. Nothing is shared out automatically.
+5. **Hand it to your agent.** The one line to paste into your agent app,
+   with **Copy**. What would keep the project from a run (a brain without
+   images, a missing file, a name that cannot be a folder name) is listed
+   above it.
+
+## Watch
+
+Watch shows the project's brains as a strip of cards above the agent
+viewer. Each card has the brain's name, its agent, its state, its section
+count and four bars, **Place**, **Align**, **Warp** and **Check**: how many
+of its sections are placed, aligned, warped and looked at. While its agent
+is at work, the card says what it is doing in plain words (**Warping
+sections with FireANTs · 9 of 14**: an engine's or a search's candidates
+done, and a command left in the background says so). A brain on no
+agent says **Not in this run**. Clicking the card of a brain whose
+registration has begun shows it in the viewer; **Following Agent N** at the left follows one agent, moving the
+viewer to the brain it is working on, with what that agent is doing under
+it. Before any brain's registration has begun, Watch says so.
 
 ## The agent viewer
 
@@ -53,7 +144,9 @@ searches, making images; quick calls never show): the call in plain words,
 what it works on, a clock and a hairline bar. When the job has run the same
 tool before and it took at least 4 s, the bar fills towards its usual time
 in this run (the median) and sweeps once the call runs longer; otherwise it
-sweeps from the start. At most two such lines show at once; more running
+sweeps from the start. An engine's or a search's call that counts its
+candidates fills the bar by them instead (`9 of 14`), and a command the
+agent left in the background says so. At most two such lines show at once; more running
 calls are counted under them (`and N more running`). A call still open after
 6 hours belongs to a run that stopped without closing it, and is not shown.
 Up to three sections are shown large with their name and position; more are
@@ -136,7 +229,9 @@ the registration look like, and how did it get here.
   above it; once the section has changed since you wrote one, it is faded
   and says *revised*, and the section's new picture fades in over the old
   one while you watch. The `×` beside a comment removes it. The button counts
-  the comments still open. Then tell your agent to look at the comments: it
+  the comments still open. Then tell your agent to look at the comments:
+  while one is still open, **Copy the line for your agent** in the review's
+  bar copies `Address my review comments in "<job folder>".` to paste. It
   reads them with `langslice job FOLDER review_comments`, which saves a
   picture of each commented section with its boxes, and briefs a
   registration agent on what to fix. Review works in both views.
@@ -159,6 +254,21 @@ names the job's folder, and shows its messages and reasoning summaries from
 that call on. It reads those files and writes nothing;
 `LANGSLICE_CLAUDE_TRANSCRIPTS` names another folder, or `off`. Other apps'
 runs show their tool calls only.
+
+Most of an agent's work happens in its own scripts, so the window reads two
+more sources for what it is doing (`gui/watch/doing.py`). From the
+transcript: each of the agent's own calls (a script it runs or writes, a
+wait, a picture or file it opens), named by the one-line description the
+agent gave a shell command, until its result comes (a background command's
+when its notice comes); a picture it opens in the brain's folder brings that
+picture's sections forward. From the brain's event log: the `work_start`,
+`work_step` and `work_end` lines LangSlice's engines and stack searches write
+from a script or a tool (an engine, its sections, how many candidates are
+done, a search's candidate depths and angles). Both become calls of the
+viewer's with an `activity` (`script`, `writing`, `waiting`, `looking`,
+`reading`, `stopping`, `web`, `shell`, `fit`, `warp`, `search`) and a plain
+title; an engine's progress comes as `progress` items with `done` and
+`total`.
 
 The window is neutral around the pictures, with one accent colour for what
 is happening now; it is light or dark as the slides' glass is (above). The agent's own words are set in a serif face, the
@@ -199,109 +309,6 @@ While a file is written the menu says so; then it gives the file's path,
 **Open folder** and **Copy path**, or why nothing was written. An ABBA
 project needs the Allen mouse atlas, coronal sections and one pair of
 cutting angles for the whole stack.
-
-## The prompt generator
-
-The prompt generator turns what you know about a brain into one message to
-paste into your agent app (Claude Code, Codex or Antigravity, with LangSlice
-installed). Only the folder of section images is needed; anything you leave
-blank, the agent decides or asks you about.
-
-- **Images.** The folder of section images. *How to copy a folder's path*
-  says how on Windows, macOS and Linux; the quotes Windows' "Copy as path"
-  adds are taken off.
-- **Atlas** and **cutting plane.** Every atlas BrainGlobe describes, grouped
-  into mouse, rat and other, starting on `allen_mouse_25um`, with
-  BrainGlobe's own description beneath it; the plane is one of three
-  buttons, and **Let the agent decide** leaves it to the agent.
-- **Sections.** Thickness and interval in micrometres (whole numbers), and the
-  pixel size, needed only when the image files do not record it.
-- **Cell maps (optional).** One group per channel of segmented cells: its
-  name, what it marks (`TH: dopamine neurons`), whether its coordinates are
-  pixels of the section images, micrometres or pixels of another size (with
-  that size), and its folder of files (each matched to the section image whose
-  name it starts with) or its one table for the stack (`.csv`, `.tsv`,
-  `.parquet`, with the column that names each row's section). Written as the
-  job's `--cells` ([settings](../reference/settings.md#cell-maps)).
-- **What to do.** Place along the atlas, align in the plane, warp to fit
-  (the job's tasks; the first two are on to start with).
-- **What you already know.** That the file names sort in cutting order; that
-  the sections were cut straight (the cutting plane stays untilted); that
-  every section is the right way up and unmirrored (no flips or quarter
-  turns); and damaged sections, one per line as `file name: what is wrong`.
-- **Notes for the agent.** Saved with the job; the registration agent reads
-  them.
-- **Where you'll use the results.** QUINT (PyNutil, QuickNII, VisuAlign),
-  VERSO and DMC-BrainMap, none ticked to start with. Each one ticked is
-  named in the message's request, for your agent: once the registration is
-  checked, it prepares the files that program opens and tells you where
-  they are. The command does not change, so the registration agent is never
-  told. ABBA is not listed: a job reaches ABBA only by starting from ABBA.
-  A job prepared in ABBA has no such card.
-- **Advanced** (closed to start with): every tool the registration agent can
-  use, grouped, each with a short description and its own name; all
-  start on. Turning a tool off takes it away from the agent.
-  The tools of a task you did not choose are greyed; so are the tools that
-  something you said in *What you already know* leaves nothing to do. Some
-  tools cannot be turned off.
-
-With `--tab prompt` and a folder, the form starts from that folder's job
-(its `job.json`): its folder, atlas, plane, sizes, tasks, tools turned off,
-what is kept on every section, damage notes, facts and notes.
-
-The form is a column of numbered cards. The message beside it updates as
-you type and is shown whole, and **Copy** puts it on the clipboard. It is a short request and the job's `langslice job FOLDER init`
-command, holding only what you set:
-
-````text
-Please register my brain sections with LangSlice, following its register-brain skill: create the job with the init command below, then launch the registration and check the result. The command leaves out the pixel size (when the image files do not record it): choose it yourself, or ask me when the images do not tell you. When the registration is done, prepare the results for the QUINT tools (PyNutil, QuickNII, VisuAlign) and DMC-BrainMap. The command is quoted for bash; if your shell is another, quote it for yours.
-
-```bash
-langslice job /data/brain1 init \
-  --tasks position,transform,nonlinear \
-  --atlas allen_mouse_25um \
-  --plane coronal \
-  --position-thickness-um 40 \
-  --position-interval-um 120 \
-  --disabled zoom \
-  --frozen '{"*":["orientation"]}' \
-  --damaged '{"s012.tif":"left cortex torn"}' \
-  --facts 'The file names sort in the order the sections were cut.' \
-  --notes 'Injection in the right striatum.'
-```
-````
-
-Each line of the command is one of `init`'s settings (`langslice job FOLDER schema
-init` lists them all): `--tasks` what to do, `--disabled` the tools
-turned off, `--frozen` what stays as it is on every section,
-`--damaged` the damage notes, `--facts` the cutting order and `--notes` your
-notes. A choice of tools the job would refuse (a task
-with none of the tools that do it, a tool without the pictures it needs,
-`look` with no kind of picture) shows in red instead of a message, with what
-to turn back on. The command is written for bash; on Windows the agent
-adjusts its quoting.
-
-## From ABBA
-
-A job prepared in ABBA (its `job.json` names ABBA as its host; see
-[ABBA](../abba.md)) opens on the prompt generator with a **From ABBA** block
-at the top:
-
-- the snapshot folder, the atlas (and ABBA's name for it), the cutting plane
-  and the snapshot pixel size, as fixed text. ABBA set them and the job holds
-  them, so their fields below are greyed and the message leaves them out;
-- **Keep the N sections' existing ABBA registrations (their positions may
-  still move)**, ticked, when ABBA had registered some sections. Ticked, the
-  message adds nothing and the job keeps them as ABBA prepared it; unticked,
-  the command carries `--frozen '{}'`, which lets the agent redo their
-  alignment and warps too. A box ticked under *What you already know* writes
-  `--frozen` with the kept property on every section, and, while the
-  registrations are kept, those sections' own entries beside it;
-- each snapshot file with its ABBA slice name and whether ABBA had registered
-  or warped it, so a damaged section can be named by its file.
-
-Thickness and interval start from ABBA's slice spacing, when it had one;
-check them.
 
 ## Settings
 
@@ -348,13 +355,17 @@ thumbnails, and the 3D view's sections (their thumbnails' corners,
 cross-sections, `GET jobs/<n>/shell`), all in the 3D view's frame, are made by the window itself, with LangSlice's own picture code,
 from the job's settings, images, state and saved deformations, without
 opening the job: nothing is written to the folder. The pictures are kept in
-memory and drawn again only when a section's registration changes. The prompt generator's choices
-(the tools, the tasks, the atlases) come from the installed LangSlice, so a
-tool a newer version renames or removes is never offered, and its message is
-made by LangSlice too (`POST generator/message`, which writes nothing): the
-command is checked against the job settings `init` will build. The viewer and the
-prompt generator only read; the Settings tab's changes, the review comments
-(`review.json` in the job folder) and the Export menu are the only requests
-that write (Export only under the job's `exports/` folder and
-`registration.json`, never the job's state), and the window accepts them
-only from its own page.
+memory and drawn again only when a section's registration changes.
+
+The project pages read the project file whenever it changes and write it
+only through `langslice.job.project`, the same functions `langslice
+project` uses: each edit is applied to the file as it stands and written
+against the revision it was read at, so an edit your agent made a moment
+earlier is kept. An edit that would add a problem to the project is
+refused. The choices (the atlases, the tasks) come from the installed
+LangSlice. Thumbnails are drawn only of image files the project lists. The
+viewer only reads; the project pages' edits, the Settings tab's changes,
+the review comments (`review.json` in the job folder) and the Export menu
+are the only requests that write (Export only under the job's `exports/`
+folder and `registration.json`, never the job's state), and the window
+accepts them only from its own page.

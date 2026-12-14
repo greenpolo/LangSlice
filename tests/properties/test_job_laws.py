@@ -201,7 +201,7 @@ def test_the_rows_follow_the_positions(order: list[str], given_places: list[floa
         assert abs(row["delta_to_next_mm"] - (following["position_mm"] - row["position_mm"])) < 1e-6
 
 
-FREEZABLE = ("position", "angles", "orientation", "affine", "damage")
+PROPERTIES = ("position", "angles", "orientation", "affine", "damage")
 
 
 def attempts(job: Any, section: str) -> dict[str, Callable[[], str]]:
@@ -211,30 +211,24 @@ def attempts(job: Any, section: str) -> dict[str, Callable[[], str]]:
         "angles": lambda: outcome(job.write([], angles=(2.0, 1.0))),
         "orientation": lambda: outcome(turned(job, section, {"flip": True})),
         "affine": lambda: outcome(turned(job, section, {"rotation_deg": 7.0})),
-        "damage": lambda: (
-            str(job.mark_damage(section=section, regions=["root"], note="").get("error") or OK)
-            if "mark_damage" in job.verbs
-            else "FROZEN"
+        "damage": lambda: str(
+            job.mark_damage(section=section, regions=["root"], note="").get("error") or OK
         ),
     }
 
 
 @FEW
-@given(st.lists(st.sampled_from(FREEZABLE), unique=True, max_size=5), section_names)
-def test_a_frozen_property_is_never_written(held: list[str], section: str) -> None:
-    """192dba9d and ee62c43a: every write to a frozen property is refused
-    with FROZEN (or its tool is not offered), and every other write goes
-    through. A script mirrors a section through its transform, so a frozen
-    transform holds its orientation too."""
-    with synthetic_job(
-        positions=POSITIONS, tasks=["position", "transform"], frozen={"*": held}
-    ) as job:
+@given(
+    st.lists(st.sampled_from(["position", "transform", "nonlinear"]), min_size=1, unique=True),
+    section_names,
+)
+def test_every_property_is_written_whatever_the_tasks(tasks: list[str], section: str) -> None:
+    """192dba9d and ee62c43a, and restrictions as instructions: a write the
+    tasks do not ask for is still the agent's to make (the job statement says
+    what to keep and why); every write goes through and changes the job."""
+    with synthetic_job(positions=POSITIONS, tasks=tasks) as job:
         for name, attempt in attempts(job, section).items():
             before = registered(job)
             said = attempt()
-            if name in held or (name == "orientation" and "affine" in held):
-                assert said == "FROZEN", (name, said)
-                assert registered(job) == before
-            else:
-                assert said == OK, (name, said)
-                assert registered(job) != before
+            assert said == OK, (tasks, name, said)
+            assert registered(job) != before

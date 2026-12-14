@@ -22,9 +22,8 @@ class ScriptContext(ToolContext):
     ``script_write`` line each in ``logs/events.jsonl``; each outermost write
     is one undo step (``with job.writing():`` makes several one);
     each read picks up what another writer saved first; ``work_dir`` and
-    ``start_work`` are refused (``TOOL_OFF``). A script may write
-    every property the job does not freeze: the job's ``disabled`` list
-    switches tools off and does not gate a script's writes.
+    ``start_work`` are refused (``TOOL_OFF``). A script may write every
+    property of a section.
     ``pictures.show`` saves a picture of the script's (a proposal's overlay,
     a sheet of candidates) as a numbered picture of the job, tool ``script``;
     nothing of the registration is written by it. Every picture, a reply's

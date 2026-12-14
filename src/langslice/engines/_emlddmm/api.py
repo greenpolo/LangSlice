@@ -47,8 +47,7 @@ def emlddmm(
     the stack's found plane, a deformation held there (``at_position_mm``,
     ``at_angles``) that moves the section when written (the stack's angles go
     in the same ``job.write(..., angles=)``). One fit over the whole stack, in
-    this process; a section left out of the stack or whose answer is frozen
-    is in ``.failed``."""
+    this process; a section left out of the stack is in ``.failed``."""
     from langslice.engines._emlddmm.call import stack_call
     from langslice.engines._emlddmm.landing import stack_proposals
     from langslice.engines._emlddmm.settings import Options

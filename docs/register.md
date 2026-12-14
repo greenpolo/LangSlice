@@ -38,9 +38,10 @@ On Windows, name the folder as Windows writes it, such as
 What your message leaves out, the agent asks in one go: the section
 thickness, the interval between sections, the experiment (species, stain, the
 regions you care about, anything wrong with the brain) and whether to
-register fully (place, align and warp every section) or only part of it. The
-prompt generator in the LangSlice window writes the same answers as a message
-to paste, if you prefer a form.
+register fully (place, align and warp every section) or only part of it. If
+you prefer a form, set the experiment up in the LangSlice window
+(`langslice gui`): make a project, add the images, say what you know, and
+paste the one line it gives you into your agent app.
 
 Give the pixel size when the files don't record it: PNG and JPEG never do.
 Without it, LangSlice sizes each section to the width of the atlas. Name

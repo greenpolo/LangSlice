@@ -14,14 +14,6 @@ CANVAS_EDGE = 1536
 FITS = ("transform", "warp", "both")
 
 
-WRITES = {
-    engine.RIGID: ("affine",),
-    engine.AFFINE: ("affine",),
-    engine.WARP: ("deformation",),
-    engine.AFFINE_WARP: ("affine", "deformation"),
-}
-
-
 ENGINE_VERSION = "SPOmiAlign c7f8b7a"
 
 

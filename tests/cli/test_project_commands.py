@@ -1,0 +1,53 @@
+"""``langslice project``: the main agent edits a project with one command per
+change, each answered with the project as it now stands, and prepares each
+brain's job folder from it."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any
+
+from langslice.cli.job.envelope import Envelope
+from langslice.cli.project import call
+from langslice.job.project import read_project
+from tests.deformable_synthetic import SyntheticAtlas
+from tests.synthetic_job import write_sections
+
+
+def _result(envelope: Envelope) -> dict[str, Any]:
+    data: dict[str, Any] = json.loads(json.dumps(envelope.to_dict(), default=str))
+    assert data["ok"], data
+    return data["result"]
+
+
+def test_the_main_agent_builds_and_prepares_a_project(tmp_path: Path) -> None:
+    scans = tmp_path / "scans"
+    write_sections(scans)
+    folder = str(tmp_path / "Exp12")
+    _result(call(folder, "new", []))
+    made = _result(call(folder, "add", [str(scans), "--brain", "F1"]))
+    assert made["unassigned"] == ["F1"]
+    _result(call(folder, "set", ["--thickness-um", "40", "--instructions", "Keep it calm."]))
+    _result(call(folder, "set", ["--brain", "F1", "--stain", "DAPI"]))
+    shown = _result(call(folder, "assign", ["F1", "--agent", "agent-1", "--model", "opus"]))
+    assert shown["unassigned"] == [] and shown["problems"] == []
+    project = read_project(folder)
+    assert project.thickness_um == 40 and project.instructions == "Keep it calm."
+    assert project.brains["F1"].stain == "DAPI" and project.agents["agent-1"].model == "opus"
+    prepared = _result(call(folder, "prepare", [], atlas_loader=lambda _name: SyntheticAtlas()))
+    assert prepared["brains"]["F1"]["sections"] == 3 and prepared["failed"] == {}
+    assert (Path(folder) / "brains" / "F1" / "state.json").is_file()
+
+
+def test_refusals_say_what_to_do(tmp_path: Path) -> None:
+    folder = str(tmp_path / "Exp")
+    missing = call(folder, "show", []).to_dict()
+    assert not missing["ok"] and "project" in missing["error"]["message"]
+    call(folder, "new", [])
+    unknown = call(folder, "assign", ["F9", "--agent", "agent-1"]).to_dict()
+    assert unknown["error"]["code"] == "NOT_FOUND"
+    per_brain = call(folder, "set", ["--stain", "DAPI"]).to_dict()
+    assert (
+        per_brain["error"]["code"] == "BAD_ARGUMENT" and "--brain" in per_brain["error"]["message"]
+    )

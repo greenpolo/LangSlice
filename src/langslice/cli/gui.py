@@ -1,5 +1,5 @@
-"""``langslice gui``: the LangSlice window, the agent viewer and the prompt
-generator on job folders (:mod:`langslice.gui`)."""
+"""``langslice gui``: the LangSlice window, its projects and the agent viewer
+(:mod:`langslice.gui`)."""
 
 from __future__ import annotations
 
@@ -12,15 +12,15 @@ from langslice.gui.window import TABS
 def add_gui_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParser]) -> None:
     p = subparsers.add_parser(
         "gui",
-        help="Open the LangSlice window: the agent viewer on job folders as their runs write them",
+        help="Open the LangSlice window: projects, their setup, and the agent viewer",
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     p.add_argument(
         "folders",
         nargs="*",
         metavar="FOLDER",
-        help="Job folders (or image folders with a langslice/ job folder) to "
-        "show, besides the recently opened jobs",
+        help="Project folders, or job folders (or image folders with a langslice/ "
+        "job folder), to show besides the recent projects and jobs",
     )
     p.add_argument(
         "--port", type=int, default=0, help="Serve on this local port (0: any free port)"
@@ -33,9 +33,9 @@ def add_gui_parser(subparsers: argparse._SubParsersAction[argparse.ArgumentParse
     p.add_argument(
         "--tab",
         choices=TABS,
-        default="viewer",
-        help="The tab the window opens on; prompt opens the prompt "
-        "generator, filled in from the first FOLDER's job",
+        default=None,
+        help="The tab the window opens on (default: the first project's Start "
+        "page, else the first job's viewer, else the Projects page)",
     )
 
 
@@ -44,12 +44,17 @@ def run_gui(args: argparse.Namespace) -> None:
 
     from langslice.gui import serve
     from langslice.job.folder.layout import JOB_DIRNAME, JOB_FILE
+    from langslice.job.project import project_file
 
     folders = []
+    projects = []
     for given in args.folders:
         folder = Path(given).expanduser().resolve()
+        if project_file(folder).exists():
+            projects.append(folder)
+            continue
         if not (folder / JOB_FILE).exists() and (folder / JOB_DIRNAME / JOB_FILE).exists():
             folder = folder / JOB_DIRNAME
         folders.append(folder)
-    tab = cast("str", args.tab)
-    serve(folders, port=args.port, window=not args.no_window, tab=tab)
+    tab = cast("str | None", args.tab)
+    serve(folders, projects=projects, port=args.port, window=not args.no_window, tab=tab)

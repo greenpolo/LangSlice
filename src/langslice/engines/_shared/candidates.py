@@ -18,6 +18,7 @@ import numpy as np
 
 from langslice.core.plain import plain
 from langslice.core.refusal import RefusalCode, Refused
+from langslice.library.activity import Work
 from langslice.library.proposals import Failed, Proposals
 
 if TYPE_CHECKING:
@@ -166,6 +167,7 @@ def fit_each(
     held = sections_of(sections)
     work = [(section, position, angles) for section in held for position, angles in planes]
     progress = Progress.start(held, len(work), fit)
+    told = Work.start(progress.engine, "fit", held, len(work))
 
     def one(index: int) -> tuple[Proposal | None, Failed | None]:
         section, position, angles = work[index]
@@ -177,7 +179,8 @@ def fit_each(
         except Refused as refusal:
             made, failed = None, Failed(section.id, position, angles, refusal)
             outcome = f"failed ({refusal.code})"
-        progress.step(index, section.id, outcome, time.monotonic() - begun, made, failed)
+        done = progress.step(index, section.id, outcome, time.monotonic() - begun, made, failed)
+        told.step(section, outcome, done)
         return made, failed
 
     if at_once <= 1 or len(work) <= 1:
@@ -189,10 +192,9 @@ def fit_each(
                 for index in range(len(work))
             ]
         results = [future.result() for future in futures]
-    return Proposals(
-        tuple(made for made, _ in results if made is not None),
-        tuple(failed for _, failed in results if failed is not None),
-    )
+    refused = tuple(failed for _, failed in results if failed is not None)
+    told.end(failed=len(refused))
+    return Proposals(tuple(made for made, _ in results if made is not None), refused)
 
 
 @dataclass
@@ -232,8 +234,9 @@ class Progress:
         seconds: float,
         made: Proposal | None,
         failed: Failed | None,
-    ) -> None:
-        """Tell that candidate *index* ended and keep what it made."""
+    ) -> int:
+        """Tell that candidate *index* ended and keep what it made; how many
+        candidates have ended."""
         if self.path is not None:
             Proposals(() if made is None else (made,), () if failed is None else (failed,)).save(
                 self.path / f"{index:05d}.pkl"
@@ -243,6 +246,7 @@ class Progress:
             done = self.done
         if self.path is not None:
             _tell(f"[{self.engine}] {done}/{self.total} {section} {outcome} in {seconds:.1f} s")
+        return done
 
 
 def _tell(line: str) -> None:

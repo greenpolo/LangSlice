@@ -1,143 +1,153 @@
 ---
 name: register-brain
-description: Set up and run a LangSlice registration of one brain (a folder of histology section images to a BrainGlobe atlas): create the job with the user's choices, hand it to a registration subagent, then check and export the results. Use when the user asks to register, align or place brain sections in an atlas.
+description: Set up and run a LangSlice registration of the brains in a LangSlice project (folders of histology section images to a BrainGlobe atlas): read or build the project, launch one registration subagent per agent of the project with its brains, then check and export the results. Use when the user asks to register, align or place brain sections in an atlas, or points to a LangSlice project.
 ---
 
-# Register a brain with LangSlice
+# Register brains with LangSlice
 
-You (the main session) prepare the job, launch a registration subagent, check
-what it produced, and handle import and export with other software. The
-registration itself (positions, transforms, fits) happens in the subagent,
-one brain per subagent, so its whole run is recorded in the job's trace and
-every write is one undo step there; changes the user asks for go through
-another subagent run on the same job.
+You (the main session) read or build the user's project, launch the
+registration subagents, check what they produced, and handle import and export
+with other software. The registration itself (positions, transforms, fits)
+happens in the subagents, so each brain's work is recorded in its own folder and
+every write is one undo step there; changes the user asks for go through another
+subagent run.
 
-## 1. The user's choices
+## 1. The project
 
-The LangSlice window's prompt generator is optional. If the user's message
-holds a `langslice job FOLDER init` command from it, those settings are the
-user's choices: run that command as given (change only its quoting to suit
-your shell, and add any setting it names as left to you), and ask only about
-what its request says it leaves out.
+A project is a folder the user chose for one experiment. Its
+`langslice-project.json` lists the brains (each one's image files, wherever
+they are; nothing is copied), the agents and the brains each one registers,
+and what the agents are asked: the steps (`tasks`: `position` places,
+`transform` aligns, `nonlinear` warps) and the user's own instructions. Each
+brain's registration is kept in `brains/<brain>/`, each agent's scripts and
+files in `agents/<agent>/`. The user edits the project in the LangSlice window
+(`langslice gui`); you edit the same file with `langslice project FOLDER
+COMMAND`, and the window shows your change as you make it. Every command prints
+the project as it now stands, with `problems` (what keeps it from a run) and
+`unassigned` (brains no agent has).
 
-Otherwise ask these four, in one message, leaving out any the user's message
-or the files already answer:
+- The user's message names a project ("Read my LangSlice project at ..."):
+  run `langslice project FOLDER show` and work from it.
+- The user names images or folders of images and no project: ask where the
+  project should go (a folder of theirs; `new` makes it), then `new`, `add`
+  the images or folders (without `--brain` they are grouped into proposed
+  brains by the name before the section number, else by folder) and `rename`
+  the brains to the names the user uses. Tell the user to check the brains in
+  the LangSlice window before anything runs: they can drag images between
+  brains there.
 
-1. **Section thickness**, in um (`--position-thickness-um`).
-2. **Section interval**: the distance from one section to the next, in um,
-   or which sections of the series were imaged, such as every sixth
-   (`--position-interval-um`).
-3. **The experiment**: species and strain, the stain or label, the regions
-   the study cares about, whether the sections carry a hemisphere marking,
-   and anything wrong with the brain (a tear, lost tissue, sections out of
-   order). It goes into `--notes`, and the species
-   picks the atlas.
-4. **Full or partial registration**: the sections placed, aligned in plane
-   and warped (full, the default), or only part of it, such as positions
-   only, or an existing registration kept and only warped (`--tasks`,
-   `--registration FILE`).
+Fill what the project still lacks; ask, in one message, only what the user's
+message, the project and the files do not answer:
 
-`init` also needs the folder of section images, and the pixel size in um
-when the files do not carry it (`--pixel-size-um`); ask for those only when
-they are missing. Everything else has a default; use what the user mentions:
+1. **Section thickness**, in um (`set --thickness-um`).
+2. **Section interval**: the distance from one section to the next, in um, or
+   which sections of the series were imaged, such as every sixth
+   (`set --interval-um`).
+3. **The experiment**: species and strain (the atlas: `set --atlas`), the stain
+   or label (`set --brain NAME --stain`), the regions the study cares about,
+   whether the sections carry a hemisphere marking, and anything wrong with a
+   brain (a tear, lost tissue, sections out of order: `set --brain NAME
+   --notes`), and its cell maps if a segmentation found its cells
+   (`set --brain NAME --cells JSON`, a list of channels like the job's
+   `--cells`). What applies to the whole experiment goes into
+   `set --instructions`, the user's text to the agents.
+4. **Full or partial registration**: all three steps (the default), or only
+   some (`set --tasks`), or an existing registration kept for a brain
+   (`set --brain NAME --registration FILE`: QuickNII or VisuAlign JSON/XML,
+   DeepSlice CSV/JSON/XML, or a LangSlice `registration.json`).
 
-- Tasks: Positioning (order and position along the atlas), Linear (in-plane
-  alignment), Nonlinear (a deformation per section). `init` without `--tasks`
-  runs all three.
-- Atlas (default `allen_mouse_25um`; a rat brain takes a rat atlas) and
-  cutting plane (coronal, sagittal, horizontal).
-- An existing registration to start from (QuickNII or VisuAlign JSON/XML,
-  DeepSlice CSV/JSON/XML, or a LangSlice `registration.json`): `--registration
-  FILE`. With it and no `--tasks`, the placement is kept and only the
-  nonlinear step runs.
-- Cell maps, if the user has segmented cells per section: `--cells` (each
-  channel's name, what it marks, and its tables or label masks; `langslice job
-  FOLDER schema init` gives the form).
+A brain that differs from the rest (another thickness, atlas or cutting plane)
+takes `set --brain NAME` with that setting. The pixel size comes from the files'
+tags; ask for it (`set --pixel-size-um`) only when `prepare` or `launch` says a
+file has none.
 
-`init` takes the job flags `langslice job FOLDER schema init` lists (each with its
-help, default and choices), among them `--notes TEXT` (the user's notes,
-saved in the job). Check that `langslice job`
-runs (`langslice job FOLDER schema init`); if it does not, follow the `setup` skill and
-stop.
+**Agents.** The user gives each agent its brains, in the window or by telling
+you (`assign BRAIN --agent NAME [--model M] [--effort E]`). A brain no agent has
+is left out of the run. When no agent has a brain yet, propose an assignment to
+the user (brains with many sections, or that are hard, are better spread over
+agents) and assign it once they agree.
 
-## 2. Create the job
+Check that `langslice project` runs; if it does not, or LangSlice's MCP tools are
+missing, follow the `setup` skill and stop.
 
-```bash
-langslice job FOLDER init --atlas allen_mouse_25um \
-  --pixel-size-um 4.0
-```
+## 2. Launch the agents
 
-It prints one JSON object (`ok`, `result`, `artifacts` with the job's `card`
-and `state`, `warnings`). Report any warning to the user (for example what a
-`--registration` file did not place). A job already in the folder is
-continued; changed inputs, and other job settings, are refused with `STALE_INPUT`,
-whose message names `--no-resume`: ask the user
-before starting over.
+Run `langslice project FOLDER launch`. It makes or continues each brain's job,
+writes one prompt per agent into `agents/<agent>/logs/launches/`, and prints
+each agent under `result.agents`: its `brains`, `model`, `effort`, `role` and
+`prompt`. A refusal says what to fix (`problems`).
 
-## 3. Launch exactly one registration subagent
+Use `invoke_subagent` once per agent with `TypeName` set to `register` (`role`) and `Workspace` set to `inherit`, that agent's `prompt` at the start of its prompt, unchanged. It has LangSlice's MCP tools, plus run_command, write_to_file, replace_file_content and the web for scripts of its own with the LangSlice Python library (a starting transform it computes, an image it cleans, a method no tool has), and packages installed in its agent's own environment. The model is the user's choice: the agents inherit this session's. Without a chat, an agent runs headless, started in its agent folder: `agy -p "<its prompt>" --agent register --model MODEL --effort LEVEL --output-format stream-json`.
 
-Launch the `register` subagent (`launch` gives `role` `register`). It has LangSlice's MCP tools, plus run_command, write_to_file, replace_file_content and the web for scripts of its own with the LangSlice Python library (a starting transform it computes, an image it cleans, a method no tool has), and packages installed in the job's own environment.
+Launch every agent of `result.agents` at once: one MCP server holds all the
+brains, and each agent names the brain each tool acts on. Pass each agent's
+`prompt` unchanged at the start of its subagent's prompt. After it, on a run
+that follows up the user's requests or review comments, add your own brief of
+what to change (step 3). Run `launch` again for each launch: it reflects the
+brains as they stand. Do not give a subagent any other task, and run one
+subagent per brain at a time.
 
-Use `invoke_subagent` with `TypeName` set to that agent's name and
-`Workspace` set to `inherit`. Make its prompt with `langslice job FOLDER launch` and pass `result.prompt` as the
-prompt, unchanged, at its start. After it, on a run that follows up the user's
-requests, add your own brief of what to change. Notes about the brain itself
-belong in `init --notes` (the prompt holds them). Run `launch` again for each
-launch: it reflects the job as it stands. Do not give the subagent any other
-task. Run one subagent per job at a time. `langslice job` is yours, not the
-subagent's: it sets the job up and checks it (`init`, `launch`, `status`,
-`export_maps`) and runs no registration tool.
+LangSlice's MCP tools are the subagents'. `langslice project` and `langslice
+job` are yours: they set the project up and check it, and run no registration
+tool.
 
-The model is the user's choice: the agents inherit this session's. Without a
-chat, either agent runs headless, started in the job folder:
-`agy -p "<result.prompt of launch>" --agent <result.role> --model MODEL --effort LEVEL --output-format stream-json`.
+When the session ends, the plugin copies its transcript into the `trace/` folder of each brain it opened.
 
-When the session ends, the plugin copies its transcript into
-`FOLDER/trace/`.
+## 3. Check the result yourself
 
-## 4. Check the result yourself
+When a subagent returns, do not trust its summary alone. For each of its brains
+(the folder `brains/<brain>/` in the project):
 
-When the subagent returns, do not trust its summary alone:
-
-- `langslice job FOLDER status`: the job's state, tasks and open items;
-  confirm the job was submitted.
-- `FOLDER/registration.json` (derived from `state.json`, the truth) and the
-  exports under `FOLDER/exports/` (`quicknii.json`, `visualign.json`) hold
+- `langslice job BRAIN_FOLDER status`: the brain's state, tasks and open items;
+  confirm it was submitted.
+- `BRAIN_FOLDER/registration.json` (derived from `state.json`, the truth) and the
+  exports under `BRAIN_FOLDER/exports/` (`quicknii.json`, `visualign.json`) hold
   the numbers, for when a picture raises a question or the user wants detail.
-  Submit writes no per-section maps: `langslice job FOLDER export_maps`
+  Submit writes no per-section maps: `langslice job BRAIN_FOLDER export_maps`
   writes them when they are wanted. `docs/reference/file_formats.md` in the
   LangSlice repository describes every file.
-- Look at the pictures the job saved (`views/`, paths in `artifacts`) with
-  view_file, and tell the user in plain words what looks right and what does not.
-  If a picture and a number disagree, say so.
-- Changes the user asks for go through another subagent run on the same job
-  (step 3), with your brief of what to change after the launch prompt.
+- Look at the pictures the brain saved (`views/`, paths in `artifacts`) with view_file,
+  and tell the user in plain words what looks right and what does not. If a
+  picture and a number disagree, say so.
+- Changes the user asks for go through another subagent run on the brain's
+  agent (step 2), with your brief of what to change after the launch prompt.
+- Comments the user left in the LangSlice window (its Review: a box drawn on
+  a section and a few words on what is wrong there) are kept in each brain
+  folder's `review.json`. When the user asks you to look at them or fix them,
+  run `langslice job BRAIN_FOLDER review_comments`: it lists each comment (its
+  section, words, box and whether it is still `open` or already `revised`)
+  and saves a picture of each commented section with its boxes outlined and
+  numbered (`picture_files`). Look at those pictures and judge what each
+  comment asks for. Then launch that brain's agent as in step 2, with the
+  `launch` prompt first and, after it, your own brief of what to fix, in your
+  own words. When the subagent returns, run `review_comments` again: a comment
+  whose section changed is `revised`.
 
-## 5. Import and export with other software
+## 4. Import and export with other software
 
-Starting from another program's registration is `init --registration FILE`
-(step 1).
+Starting a brain from another program's registration is `set --brain NAME
+--registration FILE` (step 1).
 
-When the user's message names software they will use the results in,
-prepare the results for it once the job is submitted and you have checked
-it (step 4), then tell the user which files to open and where they are. An
-export writes the job as it stands: after a correction, export again. The
-job folder is `langslice/` inside the image folder unless `init --job-dir`
-put it elsewhere.
+When the project's `exports` (`quint`, `dmc-brainmap`, `abba`: what the user
+ticked in the window, or `set --exports`) or the user's message name software
+they will use the results in, prepare the results for it once a brain is
+submitted and you have checked it (step 3), without asking again, then tell
+the user which files to open and where they are. An
+export writes the brain as it stands: after a correction, export again.
 
 - **QUINT tools (PyNutil, QuickNII, VisuAlign) and VERSO.** Run
-  `langslice job FOLDER export_maps`. When the job has cell maps, it also
-  writes `sections/<name>/cells_ccf.csv` (every cell with its atlas
+  `langslice job BRAIN_FOLDER export_maps`. When the brain has cell maps, it
+  also writes `sections/<name>/cells_ccf.csv` (every cell with its atlas
   coordinates and region, and `fitted_on`); tell the user that counts of a
-  channel a fit read (`circular` in the reply) are not independent. In the job folder's `exports/` it
-  writes `visualign.json` (the placement and the warps: give this one to
-  PyNutil, VisuAlign and VERSO), `quicknii.json` (the placement only, for
-  QuickNII) and a PNG copy of each section beside them
+  channel a fit read (`circular` in the reply) are not independent. In the
+  brain folder's `exports/` it writes `visualign.json` (the placement and the
+  warps: give this one to PyNutil, VisuAlign and VERSO), `quicknii.json` (the
+  placement only, for QuickNII) and a PNG copy of each section beside them
   (`<stem>_sNNN.png`). Keep these files together: the JSON files name the
   PNGs. QuickNII and VisuAlign run on Windows and macOS only; PyNutil and
   VERSO run anywhere.
 - **DMC-BrainMap.** The export is in LangSlice's Python library. Save this
-  script as `scripts/export_dmc.py` in the job folder:
+  script as `scripts/export_dmc.py` in the brain folder:
 
   ```python
   import sys
@@ -148,15 +158,14 @@ put it elsewhere.
   ```
 
   and run it with LangSlice's own Python:
-  `langslice job FOLDER python scripts/export_dmc.py FOLDER` (the job's
-  `env/`, made on first use, imports LangSlice). It writes the animal
-  folder `exports/dmc_brainmap/<animal>/` in the job folder, named after
-  the image folder, and prints what it wrote. DMC-BrainMap holds the linear
-  placement only: when `warps_left_out` names sections, tell the user that
-  their warps are left out of this export and that PyNutil on
-  `exports/visualign.json` keeps them.
-- **ABBA.** Write the job as an ABBA project. Save this script as
-  `scripts/export_abba.py` in the job folder:
+  `langslice job BRAIN_FOLDER python scripts/export_dmc.py BRAIN_FOLDER`. It
+  writes the animal folder `exports/dmc_brainmap/<animal>/` in the brain
+  folder and prints what it wrote. DMC-BrainMap holds the linear placement
+  only: when `warps_left_out` names sections, tell the user that their warps
+  are left out of this export and that PyNutil on `exports/visualign.json`
+  keeps them.
+- **ABBA.** Write the brain as an ABBA project. Save this script as
+  `scripts/export_abba.py` in the brain folder:
 
   ```python
   import sys
@@ -166,16 +175,16 @@ put it elsewhere.
   print(langslice.open_job(sys.argv[1]).export_abba())
   ```
 
-  and run it with `langslice job FOLDER python scripts/export_abba.py
-  FOLDER`. It writes `exports/<image folder>.abba`, which ABBA opens with
+  and run it with `langslice job BRAIN_FOLDER python scripts/export_abba.py
+  BRAIN_FOLDER`. It writes `exports/<brain>.abba`, which ABBA opens with
   **File ‣ Load State** on the Allen Brain Adult Mouse Brain CCF 2017 atlas,
   coronal; `exports/abba_export.json` names any section left out and why.
   The user can also choose **Export ‣ ABBA project (.abba)** in the
   LangSlice window. Never import `quicknii.json` into ABBA: ABBA misreads
   its image sizes and cutting angles, and the sections land millimetres off
-  and out of order. To start a job from an ABBA registration, export it from
-  ABBA (QuickNII dataset, or the registration file) and pass it to `init
-  --registration FILE` (step 1).
+  and out of order. To start a brain from an ABBA registration, export it from
+  ABBA (QuickNII dataset, or the registration file) and give it to `set
+  --brain NAME --registration FILE` (step 1).
 
 The LangSlice documentation (https://langslice.readthedocs.io) has a page
 for each: QUINT, VERSO, DMC-BrainMap and ABBA. Point the user to the one

@@ -16,7 +16,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
 
 ```text
 <images>/langslice/
-  job.json              settings (the job spec, with its `disabled` tools, its `frozen` properties and its tool `plugins` when it has any), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`, the agent CLI's `viewer`, the provenance of the plugins it ran with (`plugins`), and for a job prepared in ABBA its `host` block ([ABBA](../abba.md))
+  job.json              settings (the job spec, with its tool `plugins` when it has any), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`, the agent CLI's `viewer`, the provenance of the plugins it ran with (`plugins`), and for a job prepared in ABBA its `host` block ([ABBA](../abba.md))
   job.lock              the write lock, held while a writer saves
   state.json            the checkpoint: the truth
   registration.json     its public rendering
@@ -90,11 +90,60 @@ without a format 1's `image_model` entry. One of format 3 is read as format 4
 with the engines' plugin references renamed to their private packages. One of format 4 is read as format 5: without `enabled` and
 `transform.max_parallel`, and with the tools and engine plugin references
 that no longer exist dropped from `disabled`, `plugins` and `plugin_config`.
-It is at format 5 the next time `job.json` is written.
+One of format 5 is read as format 6: without `disabled`, as every run has every
+tool, and with each entry of `frozen` read as a fact of the job ("Keep the
+cutting angles of every section as the job gave them: the person checked
+them."), as nothing in a run is frozen. It is at format 6 the next time
+`job.json` is written.
 
 A job folder of an older format was made by a pre-release LangSlice and
 cannot be opened: start a new job in another folder. A key `state.json` does
 not declare, or a setting no LangSlice wrote, is refused, naming it.
+
+## Projects (`langslice-project.json`)
+
+A project is one experiment's brains, the agents that register them and what
+they are asked, in a folder the person chose (`langslice.job.project`):
+
+```text
+<project>/
+  langslice-project.json   the project file
+  brains/<brain>/          each brain's job folder (its image folder too)
+  agents/<agent>/          each agent's own folder
+```
+
+The project file is JSON: `format` (1), `revision`, `name`, `atlas`, `plane`,
+`thickness_um`, `interval_um` and `pixel_size_um` (the project's; a brain may
+set its own), `tasks`, `instructions`, `exports`, `brains` and `agents`.
+
+- `revision` counts the writes. The LangSlice window and `langslice project`
+  both write the file, whole and in one step, and a write made from an older
+  revision is refused, so neither undoes the other's change.
+- `brains`: brain name to `images` (absolute paths of its image files, in
+  section order; the files are listed where they are, never copied or
+  linked), optional `atlas`, `plane`, `thickness_um`, `interval_um`,
+  `pixel_size_um`, and `stain`, `registration` (a file to start the brain
+  from), `notes` and `cells`. A section is named by its file name, with its folder's
+  name and `_` in front when two files of one brain share a name. A brain's
+  job settings list those files (`spec.images`, section name to file).
+- A brain's `cells` are its cell maps, one per channel: `channel` (1-26
+  letters, digits, `_` or `-`), `marker` (what it marks), its cells as a
+  `folder` of files (each matched to a section by name) or one `table`
+  (`.csv`, `.tsv`, `.parquet`, each row's section in `section_column`),
+  `units` (`px`, pixels of the section images, or `um`) and `pixel_size_um`
+  (the size of a pixel of the coordinates when it is another). They become
+  the brain's job's `inputs.cells`
+  ([settings](settings.md#cell-maps)).
+- `agents`: agent name to `brains` (the brains it registers, each on at most
+  one agent), `model` and `effort` (empty: the main session's own).
+- `tasks`: the steps asked for, of `position`, `transform`, `nonlinear`.
+  `instructions`: the person's own text to the agents. `exports`: the
+  programs the person will open the results in, of `quint` (the QUINT tools
+  and VERSO), `dmc-brainmap` and `abba`; the main agent prepares their files
+  once a brain is checked.
+
+Brain and agent names are folder names: letters, digits, spaces, `_`, `-` and
+`.`, at most 64 characters, not starting with a dot or a space.
 
 ## Conventions
 
@@ -385,6 +434,9 @@ follow the job through it.
 | `script_write` | a script's `job.context` write landed | `property`, `sections`, `notes`, `argv0`, `call` |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
 | `tool_end` | that call ends | the same, plus `step`, `views`, `failed`, `status` |
+| `work_start` | an engine call or a stack search starts, from a script or a tool (`langslice.library.activity`) | `call`, `engine`, `work` (`fit`, `search`, `refine`), `sections` (this brain's), `total` (candidates), `argv0`; a search also `positions`, `from_mm`, `to_mm`, `angles` |
+| `work_step` | an engine call finishes one candidate | `call`, `engine`, `section`, `outcome`, `done`, `total` |
+| `work_end` | that call ends | `call`, `engine`, `done`, `total`, `failed` |
 
 The tool lines are written for every door: `door` is `agent` (the built-in
 agent and `langslice linear run`), `mcp`, `cli` (the agent
@@ -400,6 +452,11 @@ line). `failed` is true when the reply's status is `error` or `refused`, or the
 tool raised; `status` is the reply's status word (`ok` when it has none,
 `error` when the tool raised). The reply itself and picture bytes are never
 written. A dry run (`--dry-run`) writes no line.
+
+The work lines tell the LangSlice window what a script runs. A call over
+sections of several brains writes its `work_start` and `work_end` into each
+brain's log, with the same `call`; a call inside another reported call (a
+search's own fits) writes none of its own. Writing one never fails the work.
 
 ## Review comments (`review.json`)
 

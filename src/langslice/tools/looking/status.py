@@ -15,8 +15,7 @@ from typing import TYPE_CHECKING, Any
 from langslice.core.sections import images as section_images
 from langslice.core.stack.stack import break_ids
 from langslice.core.stack.status import stack_angles_entry, status_rows
-from langslice.job.settings import frozen as freeze
-from langslice.job.settings.tool_table import TOOLS, positions_on, tools_for
+from langslice.job.settings.tool_table import TOOLS, tools_for
 
 if TYPE_CHECKING:
     from langslice.job.job import Job
@@ -70,18 +69,13 @@ def status_tool(run: Run) -> dict[str, object]:
 
 
 def stack_status(job: Job) -> StackStatus:
-    """The status table (``status``). A section with properties the user froze
-    (``JobSpec.frozen``) carries them as ``frozen: [...]``, one the user gave
-    a damage note (``inputs.damaged``: a note, not damage)
-    ``damage_by_user: true``; the others carry neither. A section holding a
+    """The status table (``status``). A section the user gave a damage note
+    (``inputs.damaged``: a note, not damage) carries ``damage_by_user: true``. A section holding a
     listed registration carries its number, ``registration``
     (:mod:`langslice.job.steps.history`)."""
     state = job.state
     rows = status_rows(state)
-    held = freeze.sections_of(job.spec.frozen, [row["id"] for row in rows])
     for row in rows:
-        if row["id"] in held:
-            row["frozen"] = held[row["id"]]
         if row["id"] in job.host_damaged:
             row["damage_by_user"] = True
         record = state.by_id(row["id"])
@@ -105,23 +99,19 @@ def raw_channels(run: Run) -> list[str] | dict[str, list[str]]:
 
 
 def can_change(run: Run) -> list[str]:
-    """What this run lets the agent change, in words (``status``)."""
+    """What this run asks the agent to change, in words (``status``)."""
     spec = run.spec
 
     def has(name: str) -> bool:
         return TOOLS[name].is_on(spec)
 
-    frozen = spec.frozen_everywhere
     out: list[str] = []
-    if spec.has("position") and "position" not in frozen:
+    if spec.has("position"):
         out.append("positions (the order follows them)")
-    if positions_on(spec) and "angles" not in frozen:
+    if spec.has("position") or (spec.has("transform") and spec.transform.angles):
         out.append("cutting angles")
     if spec.has("transform"):
-        if "orientation" not in frozen:
-            out.append("orientation and mirroring")
-        if "affine" not in frozen:
-            out.append("in-plane transforms")
+        out += ["orientation and mirroring", "in-plane transforms"]
     if has("mark_damage"):
         out.append("damaged regions")
     if spec.has("nonlinear"):

@@ -114,8 +114,6 @@ COMMAND_ONLY: tuple[Flag, ...] = (
     ),
 )
 
-COMMAND_GROUPS: tuple[FlagGroup, ...] = ("launch", "wait")
-
 
 def load_json_arg(value: str | None, flag: str = "JSON argument") -> object | None:
     """A JSON argument, given inline or as a path to a JSON file.
@@ -178,17 +176,6 @@ def all_flags(group: FlagGroup) -> list[Flag]:
         if leaf.cli is not None and leaf.cli.group == group
     ]
     return [*own, *(flag for flag in COMMAND_ONLY if flag.group == group)]
-
-
-def flag_names() -> dict[str, str]:
-    """Each setting's flag by its path (``position.thickness_um``,
-    ``inputs.pixel_size_um``), and each command-only flag by its destination
-    (``notes``), for the window's prompt generator."""
-    spelled = {leaf.path: leaf.flag for leaf in leaves(JobSpec) if leaf.cli is not None}
-    spelled.update(
-        {flag.dest: flag.flag for flag in COMMAND_ONLY if flag.group not in COMMAND_GROUPS}
-    )
-    return spelled
 
 
 def add_flags(

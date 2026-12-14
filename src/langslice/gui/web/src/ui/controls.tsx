@@ -1,4 +1,4 @@
-// The window's form controls, shared by the Prompt generator and Settings: each keeps its
+// The window's form controls, shared by the Start page and Settings: each keeps its
 // native input (the keyboard, screen readers, forms) and draws its own mark beside it.
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useId, useState, type ReactNode } from 'react';

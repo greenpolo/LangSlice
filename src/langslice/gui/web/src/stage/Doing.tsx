@@ -3,9 +3,10 @@
 // making images); quick calls never show. The line names the call in plain words, counts
 // up and carries a hairline bar. When this job has run the same tool before and it took at
 // least SHOW_AFTER_S, the bar fills towards the time it took then (its median) and turns to
-// a slow sweep once the call runs longer; any other call sweeps from the start. A call
-// still open after GIVEN_UP_S belongs to a run that stopped without closing it, and is
-// not shown.
+// a slow sweep once the call runs longer; any other call sweeps from the start. An
+// engine's or a search's call that counts its candidates fills the bar by them instead
+// ("12 of 39"), and a command left in the background says so. A call still open after
+// GIVEN_UP_S belongs to a run that stopped without closing it, and is not shown.
 import { AnimatePresence, motion } from 'motion/react';
 import { useEffect, useState } from 'react';
 import { DUR, EASE_OUT } from '../ui/motion';
@@ -44,15 +45,18 @@ const FADE = {
 };
 
 function Wait({ call, elapsed, usual }: { call: Call; elapsed: number; usual: number | null }) {
-  const over = usual != null && elapsed > usual;
-  const share = usual != null && !over ? Math.min(NEAR_FULL, elapsed / usual) : null;
+  const counted = call.total ? Math.min(1, (call.done ?? 0) / call.total) : null;
+  const over = counted == null && usual != null && elapsed > usual;
+  const share = counted ?? (usual != null && !over ? Math.min(NEAR_FULL, elapsed / usual) : null);
   const detail = detailOf(call);
   return (
     <motion.div className="wait" {...FADE}>
       <p className="wait-line">
         <span className="wait-what">{call.title}</span>
         <span className="wait-detail">{detail}</span>
-        <span className="wait-clock">{clock(elapsed)}{usual != null && <span className="wait-usual">{over ? ` / usually ${clock(usual)}` : ` of about ${clock(usual)}`}</span>}</span>
+        <span className="wait-clock">{call.total
+          ? <>{call.done ?? 0} of {call.total}<span className="wait-usual"> · {clock(elapsed)}</span></>
+          : <>{clock(elapsed)}{usual != null && <span className="wait-usual">{over ? ` / usually ${clock(usual)}` : ` of about ${clock(usual)}`}</span>}</>}</span>
       </p>
       <div className={'wait-bar' + (share == null ? ' sweep' : '')} role="progressbar"
         aria-valuenow={share == null ? undefined : Math.round(share * 100)}>
@@ -66,7 +70,7 @@ function detailOf(call: Call) {
   const detail = callDetail(call);
   const n = call.sections.length;
   const on = !n ? '' : n === 1 ? 'one section' : `${n} sections`;
-  return [detail, on].filter(Boolean).join(', ');
+  return [detail, on, call.background ? 'in the background' : ''].filter(Boolean).join(', ');
 }
 
 function usualSeconds(calls: Call[], name: string): number | null {

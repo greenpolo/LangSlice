@@ -192,14 +192,12 @@ ROW_FIELDS: tuple[str, ...] = (
     "deformation",
     "landmarks",
     "caveats",
-    "frozen",
     "damage_by_user",
     "registration",
 )
 ROW_DEFAULTS: dict[str, Any] = {
     "caveats": [],
     "damaged_regions": [],
-    "frozen": [],
     "damage_by_user": False,
 }
 ROW_KEYS: tuple[str, ...] = ("rows", "changed")

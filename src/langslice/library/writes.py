@@ -3,9 +3,9 @@ tools' operations.
 
 :class:`Writes` writes proposals (positions, transforms, deformations), the
 stack's cutting angles, damage marks, made images and layers through the
-operations the native tools use, refusing a frozen property (``FROZEN``) and
-a proposal whose section changed since its digest (``STALE_INPUT``), and
-returns a :class:`WriteResult`.
+operations the native tools use, refusing a section background work holds
+(``BUSY``) and a proposal whose section changed since its digest
+(``STALE_INPUT``), and returns a :class:`WriteResult`.
 """
 
 from __future__ import annotations
@@ -38,7 +38,7 @@ class WriteResult:
     whole (``error`` is the code, ``message`` the words; nothing was
     written); otherwise ``rows`` has one row per proposal (or section) asked,
     in the order given, ``status`` ``ok`` or ``error`` with the code
-    (``FROZEN``, ``STALE_INPUT``, ``NOT_FOUND``, ...), and ``written`` the ids
+    (``BUSY``, ``STALE_INPUT``, ``NOT_FOUND``, ...), and ``written`` the ids
     written (one undo step). :attr:`ok` is True only when every row was
     written; :meth:`failed` lists the rows that were not."""
 
@@ -274,12 +274,11 @@ class Writes:
         The answer has one row per proposal, in the order given: ``ok``, or
         why that proposal was not written while the others were:
         ``STALE_INPUT`` (the section changed since the proposal's digest: its
-        placement, images, damage marks or deformation), ``FROZEN`` (the job
-        freezes that property, or the transform would turn over a section
-        whose orientation is frozen), ``NOT_FOUND``, ``PRECONDITION``. A
+        placement, images, damage marks or deformation), ``BUSY`` (background
+        work holds the section), ``NOT_FOUND``, ``PRECONDITION``. A
         deformation's row carries the numbers of ``Proposal.summary``. The
-        call is refused whole, nothing written, for angles the job freezes or
-        given with the positions of only some sections. A tool needs
+        call is refused whole, nothing written, for angles given with the
+        positions of only some sections. A tool needs
         ``position``, ``affine``, ``deformation`` and ``angles`` in its
         ``writes`` for the parts it writes."""
         asked = list(proposals)
@@ -302,7 +301,7 @@ class Writes:
         asked = _with_planes(
             asked,
             _tilt(angles),
-            lambda name: section_refusal(job, name, "angles") is not None,
+            lambda name: section_refusal(job, name) is not None,
         )
         entries = [at for at, item in enumerate(asked) if isinstance(item, Registration)]
         if entries:
@@ -376,11 +375,11 @@ class Writes:
         for at in open_rows:
             if proposals[at].position_mm is None:
                 continue
-            frozen = section_refusal(job, proposals[at].id, "position")
-            if frozen is None:
+            refused = section_refusal(job, proposals[at].id)
+            if refused is None:
                 placed.append(at)
             else:
-                rows[at] = frozen.payload(section_id=proposals[at].id)
+                rows[at] = refused.payload(section_id=proposals[at].id)
         return open_rows, placed
 
     def _placement_refusal(
@@ -458,9 +457,9 @@ class Writes:
                     if turned is None or "error" in rows[at]:
                         continue
                     name = proposals[at].id
-                    frozen = section_refusal(job, name, "angles")
-                    if frozen is not None:
-                        rows[at] = frozen.payload(section_id=name)
+                    refused = section_refusal(job, name)
+                    if refused is not None:
+                        rows[at] = refused.payload(section_id=name)
                         continue
                     record = job.state.by_id(name)
                     assert record is not None
@@ -615,13 +614,13 @@ def _warp_of(proposal: Proposal) -> MappedWarp:
 def _with_planes(
     asked: list[Proposal | Registration],
     tilt: tuple[float, float] | None,
-    frozen_angles: Callable[[str], bool],
+    busy: Callable[[str], bool],
 ) -> list[Proposal | Registration]:
     """*asked* with the position of each proposal made at a candidate plane
     written before it, when no other proposal in *asked* places that section
     and its candidate angles do not conflict with *tilt*
-    (:func:`_angles_differ`) nor are frozen (*frozen_angles* of its id) when
-    they are new: such a proposal is refused on its row, its section left
+    (:func:`_angles_differ`) nor held by background work (*busy* of its id)
+    when they are new: such a proposal is refused on its row, its section left
     where it is."""
     placed = {
         item.id for item in asked if isinstance(item, Proposal) and item.position_mm is not None
@@ -634,7 +633,7 @@ def _with_planes(
             and item.position_mm is None
             and item.id not in placed
             and not _angles_differ(item, tilt)
-            and not (_new_angles(item) is not None and tilt is None and frozen_angles(item.id))
+            and not (_new_angles(item) is not None and tilt is None and busy(item.id))
         ):
             out.append(replace(item.section.placed_at(item.at_position_mm), digest=item.digest))
             placed.add(item.id)

@@ -3,7 +3,7 @@
 A :class:`Job` owns the :class:`~langslice.core.stack.stack.Stack` and the
 :class:`~langslice.job.settings.spec.JobSpec`, its job folder
 (:class:`langslice.job.folder.layout.JobLayout`: ``<images>/langslice/``), the
-sections' frozen properties and the host's damage notes, undo/redo (persisted
+host's damage notes, undo/redo (persisted
 in the job folder), the checkpoint and its observers (:meth:`Checkpoints.observe`), the
 submit gates, the stale-deformation rule, the deformation record store, the
 store of the pictures the model was shown
@@ -27,7 +27,7 @@ they name), ``histories`` (the sections' history files),
 ``background`` (:class:`~langslice.job.background.BackgroundWork`), ``views``
 and ``deformations``. The Job itself holds the state, the spec, the lock and the
 write protocol (``writing``, ``reading``, ``sync``, ``snapshot``, ``commit``,
-``amend``, ``acting``), opening and the rules (the frozen and busy refusals, the
+``amend``, ``acting``), opening and the rules (the busy refusal, the
 stale-deformation rule) and the results; ``host_inputs.py`` applies a host's
 inputs to a new stack.
 """
@@ -46,7 +46,7 @@ from langslice.core.fits import deformation
 from langslice.core.jsonable import JsonObject
 from langslice.core.refusal import RefusalCode, Refused
 from langslice.core.sections import images as section_images
-from langslice.core.sections.discovery import discover_slices
+from langslice.core.sections.discovery import section_files
 from langslice.core.space import as_plane
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack, initial_positions
@@ -68,7 +68,6 @@ from langslice.job.host_inputs import (
     inputs_changed,
 )
 from langslice.job.pictures import DiscardedViews, ViewStore
-from langslice.job.settings import frozen as freeze
 from langslice.job.settings.spec import JobSpec
 from langslice.job.state_file import (
     Checkpoint,
@@ -96,12 +95,12 @@ def ingest(spec: JobSpec, workspace: Workspace) -> Stack:
     (``position.interval_um``), clamped to the atlas
     (:func:`~langslice.core.stack.stack.initial_positions`).
     """
-    paths = discover_slices(workspace.image_folder)
-    if not paths:
+    names = list(section_files(workspace.image_folder, workspace.images))
+    if not names:
         raise ValueError(f"No slice images found in {workspace.image_folder}")
 
     pos_lo, pos_hi = workspace.position_range
-    places = initial_positions(len(paths), (pos_lo, pos_hi), spec.start_mm, spec.interval_mm)
+    places = initial_positions(len(names), (pos_lo, pos_hi), spec.start_mm, spec.interval_mm)
     state = Stack(
         image_folder=workspace.image_folder,
         atlas=spec.atlas,
@@ -111,20 +110,20 @@ def ingest(spec: JobSpec, workspace: Workspace) -> Stack:
         spec=spec.to_dict(),
         slices=[
             Section(
-                id=os.path.basename(path),
+                id=name,
                 index_original=index,
                 index_corrected=index,
                 position_mm=round(places[index], 4),
             )
-            for index, path in enumerate(paths)
+            for index, name in enumerate(names)
         ],
     )
     state.notes.append(
-        f"ingest: {len(paths)} sections, atlas {spec.atlas} ({spec.plane}) "
+        f"ingest: {len(names)} sections, atlas {spec.atlas} ({spec.plane}) "
         f"spans {pos_lo:.2f}-{pos_hi:.2f} mm; initial positions "
         f"{places[0]:.2f} to {places[-1]:.2f} mm"
     )
-    workspace.progress(f"[ingest] {len(paths)} sections from {workspace.image_folder}")
+    workspace.progress(f"[ingest] {len(names)} sections from {workspace.image_folder}")
     return state
 
 
@@ -635,31 +634,6 @@ class Job:
             if self.undo.amend(before, self.actor):
                 self.undo.save()
             self.checkpoints.write()
-
-    def frozen_refusal(
-        self,
-        section_ids: Collection[str],
-        *properties: str,
-    ) -> Refused | None:
-        """``FROZEN`` (``ids``, ``properties``, ``message``) when a write
-        to any of *properties* of any of *section_ids* would change what the
-        job froze there (the sections and the properties it names are the
-        frozen ones), else None."""
-        hit: dict[str, list[str]] = {}
-        for section_id in section_ids:
-            held = [name for name in properties if name in self.spec.frozen_for(section_id)]
-            if held:
-                hit[section_id] = held
-        if not hit:
-            return None
-        named = [name for name in freeze.PROPERTIES if any(name in held for held in hit.values())]
-        message = freeze.message(named, list(hit), len(self.state.slices))
-        return Refused(
-            RefusalCode.FROZEN,
-            ids=list(hit),
-            properties=named,
-            message=message,
-        )
 
     def busy_refusal(self, section_ids: Collection[str]) -> Refused | None:
         """:class:`Refused` ``BUSY`` (``ids``, ``work``, ``message``) when background

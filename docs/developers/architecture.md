@@ -24,7 +24,7 @@ time by importing a module by name.
 | `engines` | Every registration engine, one package each (Elastix, FireANTs, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, stackfit): the engine call, the fit and the call a script makes |
 | `library` | What a script and a tool plugin work with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes and the `ToolContext`; `plugin_api.py` lists the names a plugin imports |
 | `tools` | Operations on a job; the call pipeline every way in runs a tool through (`pipeline.py`); the shared declarations and the job statement (`descriptions/`) |
-| `job` | Job folder, checkpoint, undo history, inputs, submit gates and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, `registration.json`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, what is frozen, the tool table, the tools a job has on) and the tool plugins it loads (`plugins.py`) |
+| `job` | Job folder, checkpoint, undo history, inputs, submit gates and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, `registration.json`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, the tool table, the tools a job has) and the tool plugins it loads (`plugins.py`) |
 | `core` | The science and the stack's shapes: the stack and section state (`stack/`), geometry, atlas access, the section files and images (`sections/`), pictures, a registration's transforms, deformations and landmarks as stored and the arithmetic on them (`fits/`), maps; of a job's settings it reads only the few the workspace carries (`ImageSettings`) |
 | `runtime` | Processes, worker pools, the engine service, the GPU queue, machine facts and file writes; imports nothing of LangSlice's |
 | `providers` | Model access, keys and the user's settings file, beside the layers; receives no task logic |
@@ -32,7 +32,7 @@ time by importing a module by name.
 `runtime`, `core`, `job`, `tools`, `library` and `engines` import no provider or model SDK.
 
 A call that cannot be done raises one exception, `Refused` (`core/refusal.py`),
-with a code from the twelve of the `RefusalCode` enum (each with its
+with a code from the eleven of the `RefusalCode` enum (each with its
 meaning), a message that says the specific reason and what to do next, and the
 facts behind it; nothing is written for
 it. The core, the job and the tools raise it, and each interface turns it into
@@ -49,18 +49,19 @@ operations on a `Job`. Every setting is one field of
 name, type, default, checks, description and the commands' metadata. The
 commands' flags are derived from the fields (`job/settings/walk.py`,
 `job/settings/flags.py`), the agent CLI's `schema init` lists those flags,
-the `job.json` reader is the model's validation and the LangSlice window's
-prompt generator spells its flags from the same walk. The job hands the core only the settings it reads, as
+and the `job.json` reader is the model's validation. The job hands the core only the settings it reads, as
 an `ImageSettings` value on the workspace (atlas, plane, preprocessing, the
 host's pixel sizes and channel names, the picture level).
 
-`job/settings/tool_table.py` lists the tools, their options and what each
-needs, and `toolbox/catalog.py` binds them to the operations and decides tool
-availability; each tool's description is data in `tools/descriptions/`
-(one module per tool family), which `render.py` lays out for every door. Tasks remove whole registration tools, a job's `disabled`
-list removes single tools and options, and viewing and image tools remain
-available otherwise. Model-facing text that names a tool or an option is
-built for the job's tools (`ToolsOn`, `job/settings/tools_on.py`). See [tools and options](../reference/tools.md).
+`job/settings/tool_table.py` lists the tools and what each writes, and
+`toolbox/catalog.py` binds them to the operations; each tool's description is
+data in `tools/descriptions/` (one module per tool family), which `render.py`
+lays out for every door. Every run has every tool: the tasks say what is
+asked, and what the person wants left alone reaches the agent as an
+instruction in the job statement, never as a tool taken away or a write
+refused. Model-facing text that names a tool or an option is built for the
+job's tools (`ToolsOn`, `job/settings/tools_on.py`), which leave out only a
+plugin tool the job's atlas or plane does not fit. See [tools and options](../reference/tools.md).
 
 Every engine is one package of `engines/`, all of it there: the engine call,
 the fit and the call a script makes

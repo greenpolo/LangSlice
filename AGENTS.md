@@ -23,13 +23,13 @@ and CI) with no exceptions: a violation is fixed by moving code.
 | Package | Role |
 |---|---|
 | `core/` | the science and the stack's shapes: stack, geometry, atlas, section files and renders, pictures, fits (transforms, deformations and landmarks as stored), maps; `refusal.py` |
-| `job/` | the `Job` and its folder: state, undo, checkpoint, inputs, submit gates; `settings/` (`JobSpec`, the tool table `tool_table.py`, `ToolsOn` in `tools_on.py`) |
+| `job/` | the `Job` and its folder: state, undo, checkpoint, inputs, submit gates; the project file (`project.py`); `settings/` (`JobSpec`, the tool table `tool_table.py`, `ToolsOn` in `tools_on.py`) |
 | `tools/` | the operations, as functions on a job; the call pipeline (`pipeline.py`); the declarations and the job statement (`descriptions/`) |
 | `library/` | what a script and a tool plugin work with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes, `ToolContext`; the public facade is `plugin_api.py` |
 | `engines/` | every registration engine, one package each (Elastix, FireANTs, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, `stackfit`): its fit and `langslice.engines.<name>` for scripts (the landmarks engine also its tools); `_shared/` what they share |
 | `toolbox/` | every tool bound to its operation (`catalog.py`), the run's tools built over its job (`build.py`, `jobs.py`), the plugins' tools (`plugin_tools.py`), the tools MCP serves and the job folder's reference card |
 | `mcp/`, `agent/`, `handle/`, `gui/` | the ways in: the MCP server, LangSlice's own benchmark agent, the script handle (`open_job`, `create_job`) and the LangSlice window |
-| `cli/` | the `langslice` command: `linear run`, `mcp`, `gui`, and the `job` group for coding agents (`cli/job/`) |
+| `cli/` | the `langslice` command: `linear run`, `mcp`, `gui`, the `job` group for coding agents (`cli/job/`) and `project` (`cli/project.py`) |
 | `runtime/` | processes, worker pools, the engine service, the GPU queue, machine facts, file writes; imports nothing of LangSlice's |
 | `providers/` | the built-in agent's model access (OpenAI OAuth, OpenAI API, Anthropic API, Gemini API), its keys and the user's settings file; imports `core` and `runtime` only |
 | `_vendor/` | STalign and emlddmm as published; never edited |
@@ -44,18 +44,26 @@ installation.
   verbs: `langslice linear run`, the agent CLI, the library
   (`langslice.open_job`, `create_job`) and MCP. A door translates; it holds no
   registration logic.
-- The tasks `position`, `transform` and `nonlinear` are switched on in
-  `JobSpec.tasks`; a task that is off builds no tools and takes its answer from
-  `JobSpec.inputs`. A host or benchmark only configures LangSlice with `inputs`
-  (what is known per section), `frozen` (which of a section's `position`,
-  `angles`, `orientation`, `affine`, `deformation`, `damage` the agent may not change;
-  every write refuses with `FROZEN`) and `disabled` (which tools exist). A task
-  that is off freezes its properties everywhere. Nonlinear needs a linear
-  placement first.
+- A project (`job/project.py`, `langslice-project.json` in a folder the
+  person chose) groups an experiment's brains, the agents that register them
+  and what they are asked. Each brain is a job folder in `brains/<brain>/`
+  whose settings list its image files where they are (`JobSpec.images`);
+  each agent works from `agents/<agent>/`. The window and `langslice project`
+  both edit the file, each write checked against the revision it was read at.
+  One MCP server holds every brain its agents opened; each tool takes
+  `brain`. What the person asks reaches the agents as instructions in the
+  launch prompt.
+- The tasks `position`, `transform` and `nonlinear` in `JobSpec.tasks` say
+  what is asked of the agent; a task left out takes its answer from
+  `JobSpec.inputs` (what is known per section). Every run has every tool, and
+  nothing refuses a write for what the person wants kept: restrictions are
+  instructions, sentences of the job statement with their reason (a task
+  left out, `JobSpec.facts`, a project's instructions). Nonlinear needs a
+  linear placement first.
 - A tool is one row of `job/settings/tool_table.py`. Text that names a tool is
   a Python function of the job's `ToolsOn`, so no model-facing sentence names a
-  tool the job disables. There is no text macro language and no `tool:option`
-  switch.
+  plugin tool the job's atlas or plane does not fit. There is no text macro
+  language and no `tool:option` switch.
 - A tool of the user's own (`JobSpec.plugins`, `docs/developers/plugins.md`)
   is written against `langslice.plugin_api`, the API the engines use; it
   reads the job through `ctx.atlas`, `ctx.sections` and `ctx.section(name)`,
@@ -64,7 +72,7 @@ installation.
   only under `plugins/<tool>/`.
 - Every write is one undo step and checkpoints `state.json`. `registration.json`,
   pictures and maps are derived from it and never read back.
-- A refusal is `Refused(code, message, **facts)` with one of the twelve
+- A refusal is `Refused(code, message, **facts)` with one of the eleven
   `RefusalCode`s of `core/refusal.py`; each door converts it once. The message
   says what to do next.
 - Positions are atlas millimetres from the anterior edge of the volume; axis

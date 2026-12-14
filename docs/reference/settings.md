@@ -34,7 +34,7 @@ the agent CLI's `init` and the library.
 
 A job already in the folder is continued with its saved settings. `init` with
 other settings is refused with `STALE_INPUT`, and other supplied
-`inputs` or `frozen` with `STALE_INPUT`; `--no-resume` starts the job over
+`inputs` with `STALE_INPUT`; `--no-resume` starts the job over
 and discards its work.
 
 ## Summary
@@ -45,8 +45,6 @@ and discards its work.
 | [`plane`](#plane) | `coronal` | Cutting plane |
 | [`tasks`](#tasks) | all three, minus what `inputs` settles | What the agent does |
 | [`inputs`](#inputs) | none | What is already known per section |
-| [`frozen`](#frozen) | none | What the agent may not change |
-| [`disabled`](#disabled) | none | Tools switched off |
 | [`plugins`](#plugins), `plugin_config` | none | Tools of your own and their options |
 | [`position.*`](#position-settings) | | Section thickness and interval, spacing rule, guidance, notes |
 | [`transform.*`](#transform-settings) | | Hemisphere cue, cutting angles, notes |
@@ -94,8 +92,11 @@ library `tasks=`.
 | `transform` (Linear) | each section's orientation (flip, quarter turn) and in-plane affine | a script: `section.adjusted`, `section.transform_from`, `langslice.engines.elastix` |
 | `nonlinear` (Nonlinear) | each section's deformation on top of its linear placement | a script (`langslice.engines.fireants` and the other engines), or the tools `set_landmarks` and `landmark_triangulation` |
 
-A task left out brings none of its tools and takes its answer from
-[`inputs`](#inputs); its properties are frozen on every section. Nonlinear
+A task left out takes its answer from [`inputs`](#inputs), and the job
+statement asks the agent to keep that answer, with the reason. Every run has
+every tool: what the person wants left alone reaches the agent as an
+instruction ([`facts`](#facts), a project's instructions), never as a tool
+taken away or a write refused. Nonlinear
 needs a linear placement: with Positioning and Linear off, `inputs` must
 supply positions and transforms, and a nonlinear fit refuses a section
 without a transform (`NO_TRANSFORM_LINEAR_OFF`).
@@ -133,8 +134,8 @@ own flag:
 | `cells` | `--cells JSON` | Cell maps: the cells a segmentation found, `[{channel, ...}, ...]`, one entry per channel (see [cell maps](#cell-maps)). |
 
 Flags marked JSON take inline JSON or the path of a JSON file. Any other key is
-refused. What is supplied is a starting point: the agent may change it unless
-[`frozen`](#frozen) says it may not.
+refused. What is supplied is a starting point: the agent may change it. Say
+what it should keep in [`facts`](#facts), with the reason.
 
 `--registration FILE` (library `registration=`) fills `positions`, `angles`,
 `orientation` and `transforms` from a registration made elsewhere: QuickNII or
@@ -196,83 +197,18 @@ onto the atlas plane's width, and `registration.json` marks it
 `uncalibrated`. Supply positions, angles, orientation or transforms when you
 know them, so the agent starts from them.
 
-### `frozen`
-
-Default none. Flag `--frozen JSON`; library `frozen=`.
-
-`{filename: [properties], "*": [properties]}`: per section, the properties the
-agent may not change. `"*"` is every section; a section's own list and `"*"`
-add up. The properties:
-
-| Property | What it is | Kept when `inputs` supplies none |
-|---|---|---|
-| `position` | where the section sits along the slicing axis | nothing: a frozen position must be supplied in `inputs.positions` |
-| `angles` | its cutting angles (pitch, yaw) | the flat plane |
-| `orientation` | its flip and quarter turn, together | no flip, no turn |
-| `affine` | its continuous in-plane transform | the identity |
-| `deformation` | the deformation on top of its linear placement | none |
-| `damage` | its damage marks (the regions every fit leaves out) | no marks |
-
-Every write that would change a frozen property is refused, by every tool and
-every script, with `FROZEN`. A fit under a frozen `orientation` never mirrors
-the section. The cutting angles are one plane for the stack, so
-`job.write` refuses new angles while any section has `angles` frozen.
-A section with a frozen `deformation` needs no deformation at `submit`.
-`mark_damage` refuses other regions on a section with `damage` frozen (the
-same regions again write nothing). A tool
-that writes only properties frozen on every section is not offered, and a
-task whose properties are all frozen on every section is off.
-
-Common freezes:
-
-- Positions, cutting angles and orientation known; affine and deformation
-  left to the agent: `{"*": ["position", "angles", "orientation"]}` with
-  those three in `inputs` and tasks `transform,nonlinear`.
-- A section already aligned that must not be touched:
-  `{"s_007.tif": ["orientation", "affine"]}`.
-- A section left out of the deformation: `{"s_007.tif": ["deformation"]}`.
-- A hemisection, the half of the atlas it lacks left out of every fit:
-  `inputs.damaged_regions` `{"s_007.tif": ["root:right"]}` with
-  `{"s_007.tif": ["damage"]}`. `right` is the animal's right hemisphere,
-  whichever way the section is turned or mirrored.
-
-A refused section is not written; the other sections of a per-section call
-still are (the library's `job.write` answers a refused proposal in its own
-row). Under a frozen `orientation` a fit keeps the section's
-handedness: the sign of its transform's determinant stays that of the
-transform it replaces (positive without one). A frozen `affine` is never
-rewritten: a transform write refuses a changed value (the same numbers again
-write nothing). A section whose
-`deformation` is free is still deformed on its supplied transform. The job
-statement says what is frozen, grouping sections that share a freeze, and
-each `status` row of a section with something frozen carries `frozen`. A
-`job.json` that holds `inputs.locked`, `inputs.keep_warp` or
-`inputs.nonlinear_skip` reads them as the freezes they stand for
-(`orientation` and `affine`; `deformation`; `deformation`).
-
-Freeze what you have checked and trust. Leave a supplied value unfrozen when
-it is a starting guess the agent should improve.
-
 ### `facts`
 
 Default none. Flag `--facts TEXT` (repeatable); library `facts=[...]`.
 
 Free-form facts about the stack, one line each, passed to the agent
 verbatim. Use them for what no other setting holds: the stain, the strain,
-an injection site, a known problem with the slides.
+an injection site, a known problem with the slides, and what the agent
+should leave as it is and why ("Keep the orientation of every section as
+given: we checked it on the slides."). A job folder written before format 6
+reads its `frozen` properties as facts of this kind.
 
-## Which tools the agent gets
-
-### `disabled`
-
-Default none. Flag `--disabled NAME[,NAME...]`; library `disabled=[...]`.
-
-Tools switched off on top of what the tasks give, by name (`zoom`). The
-valid names, what each removes and the lists that are refused are in
-[Tools](tools.md#switching-tools-off).
-
-Switch a tool off to keep the agent from spending its context on it, or to
-take away a choice that does not apply. `disabled` is not a guard against a script; [`frozen`](#frozen) is.
+## Tools of your own
 
 ### `plugins`
 
@@ -374,6 +310,7 @@ chooses the model.
 | Key | Default | Flag | What it does |
 |---|---|---|---|
 | `image_folder` | (required) | the folder argument | The folder of section images. |
+| `images` | every image in `image_folder` | (a project's brain) | Each section's image file by section name, in section order: a project's brain lists its files where they are. |
 | `job_dir` | `<images>/langslice` | `--job-dir PATH` | Where the job folder goes. A read-only image folder falls back to `~/.langslice/jobs/<id>/`. |
 | `out` | `<job folder>/exports/linear_results.json` | `--out` | Where the built-in agent writes its results JSON. |
 | `resume` | on | `--no-resume` | Continue the job in the folder. Off: start over. |

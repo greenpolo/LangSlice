@@ -17,7 +17,6 @@ from langslice.core.stack.stack import Stack
 from langslice.core.stack.status import status_text
 from langslice.job.folder.layout import JobLayout, read_job_file
 from langslice.job.review import read_comments, revised
-from langslice.job.settings.tool_table import is_off
 
 OPENING_PAGES = (
     "Opening pictures: read every page with show_stack(page=1) through "
@@ -203,6 +202,60 @@ SCRIPTING = "\n".join(
         SCRIPT_FILES,
     )
 )
+BRAINS_ROLE = (
+    "Register the brains of project {project} given to you: {listed}. Open each first with "
+    'start_job(image_folder="<its folder>"): it opens the brain and gives you its tools.'
+)
+OPENING_BRAIN = (
+    'Opening pictures of {name}: read every page with show_stack(brain="{name}", page=1) '
+    'through show_stack(brain="{name}", page={pages}) before any write to it.'
+)
+OPENING_BRAIN_PAGE = (
+    'Opening pictures of {name}: read show_stack(brain="{name}", page=1) before any write to it.'
+)
+BRAINS_SERVED = (
+    'Your MCP tools are {served}; pass brain="<name>" to each. Every other tool named here '
+    "is a method of a brain's job in your scripts (`job.TOOL(...)`, with the same arguments; "
+    "TOOLS.md in each brain's folder describes each)."
+)
+BRAIN_NOTES = "About {name}: {notes}"
+PERSON_INSTRUCTIONS = "The person's instructions:"
+SCRIPT_BRAINS = (
+    "- Each brain is a job of its own: a script opens it with "
+    '`langslice.open_job(r"<its folder>")`, and an engine call fits one brain\'s sections. '
+    "Brains cut and stained by one protocol share their section interval, the range of their "
+    "cutting angles and how their stain looks, so a script that works on one brain runs on "
+    "the next with little change. Read each brain by eye all the same: damage, mounting and "
+    "cutting angles differ from brain to brain, and a placement carried over unchecked "
+    "carries its errors with it. Read a brain's opening pages when you start on it: the "
+    "pictures of brains you have not reached would crowd your context early. Keep what you "
+    "learn about each brain in a note of your own in `{folder}/scratch/`: when your context "
+    "is compacted, files stay and details go. Submit each brain when it is done; the work is "
+    "done when every brain is submitted."
+)
+SCRIPT_AGENT_FILES = (
+    "- Keep your scripts in `{folder}/scripts/` and your other files in `{folder}/scratch/`, "
+    "shared by all your brains; each brain's folder holds its job files (its AGENTS.md "
+    "describes them)."
+)
+BRAINS_SCRIPTING = "\n".join(
+    (
+        SCRIPTS,
+        SCRIPT_PYTHON,
+        SCRIPT_WAIT,
+        SCRIPT_LIBRARY.replace("{folder}", "{brain}"),
+        SCRIPT_BRAINS,
+        SCRIPT_SHARED,
+        SCRIPT_PICTURES,
+        SCRIPT_ENGINES,
+        SCRIPT_PLACE_FIRST,
+        SCRIPT_OPEN,
+        SCRIPT_PIECES.replace("{folder}", "{brain}"),
+        SCRIPT_LEAVE_OUT,
+        SCRIPT_MACHINE,
+        SCRIPT_AGENT_FILES,
+    )
+)
 AGENT_SCRIPT_PYTHON = (
     "- Your `python` tool runs a script of yours against this job, and you "
     "are not limited to LangSlice's tools: use whatever you judge best for "
@@ -329,7 +382,7 @@ def opening_for_mcp(pages: int, served: Collection[str]) -> list[str]:
     return [first.rstrip(), MCP_SERVED.format(served=listed)]
 
 
-def review_lines(layout: JobLayout, state: Stack, switched_off: Collection[str]) -> list[str]:
+def review_lines(layout: JobLayout, state: Stack) -> list[str]:
     """Return the statement's line on the review comments still open.
 
     Parameters
@@ -338,17 +391,12 @@ def review_lines(layout: JobLayout, state: Stack, switched_off: Collection[str])
         The job folder (its ``review.json``).
     state
         The stack as it stands.
-    switched_off
-        The names the job switches off.
 
     Returns
     -------
     list of str
-        A blank line and :data:`REVIEW_OPEN`; none when no comment is open
-        or the job switches ``review_comments`` off.
+        A blank line and :data:`REVIEW_OPEN`; none when no comment is open.
     """
-    if is_off(switched_off, "review_comments"):
-        return []
     still_open = [c for c in read_comments(layout) if not revised(c, state)]
     if not still_open:
         return []

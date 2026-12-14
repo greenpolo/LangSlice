@@ -1,16 +1,16 @@
-// The LangSlice window: the top bar (the lockup, the tabs, the job, Export, Settings) over
-// the tab shown. The agent viewer has two views, Simple and Extended. The Prompt generator and Settings, once opened, stay mounted
-// while hidden, so what was typed in them survives a visit to another tab.
 import { MotionConfig, motion } from 'motion/react';
 import { useEffect, useState, type ReactNode } from 'react';
 import { Export } from './panels/export/Export';
 import { DUR, EASE_IN_OUT } from './ui/motion';
 import { go, useNav, type Tab } from './data/nav';
-import { Prompt } from './panels/prompt/Prompt';
 import { chooseJob, start, useRun } from './data/run';
-import { landOnSettingsIfUnset, Settings } from './panels/settings/Settings';
+import { Settings } from './panels/settings/Settings';
 import { Viewer } from './views/Viewer';
 import { groundOf } from './data/ground';
+import { startProjects, useProjects } from './data/projects';
+import { Projects } from './panels/projects/Projects';
+import { Start } from './panels/start/Start';
+import { BrainStrip, WatchNone } from './views/BrainStrip';
 
 
 export function App() {
@@ -37,7 +37,10 @@ export function App() {
     }
   }, [ground?.key]);
   const shownJob = jobs?.find(j => j.index === job);
-  useEffect(() => { start(); landOnSettingsIfUnset(); }, []);
+  const project = useProjects(s => s.view?.project ?? null);
+  const projectIndex = useProjects(s => s.index);
+  const started = useProjects(s => (s.run ? Object.values(s.run.brains).some(b => b.job !== null) : null));
+  useEffect(() => { start(); startProjects(); }, []);
   useEffect(() => { document.documentElement.classList.toggle('run-done', done); }, [done]);
   useEffect(() => { setVisited(v => (v.has(nav.tab) ? v : new Set([...v, nav.tab]))); }, [nav.tab]);
   return (
@@ -46,21 +49,25 @@ export function App() {
         <header className="bar">
           <img className="lockup" src={theme === 'light' ? 'lockup-light.svg' : 'lockup.svg'} alt="LangSlice" />
           <nav className="tabs" aria-label="Tabs">
-            <TabButton tab="viewer" current={nav.tab}>Agent viewer</TabButton>
-            <TabButton tab="prompt" current={nav.tab}>Prompt generator</TabButton>
+            <TabButton tab="projects" current={nav.tab}>Projects</TabButton>
+            <TabButton tab="start" current={nav.tab}>Start</TabButton>
+            <TabButton tab="viewer" current={nav.tab}>Watch</TabButton>
           </nav>
+          {project && nav.tab !== 'projects' && <span className="bar-project" title={project.name}>{project.name}</span>}
           <div className="bar-end">
-            {jobs && jobs.length > 1 ? (
+            {nav.tab !== 'viewer' ? null : jobs && jobs.length > 1 ? (
               <select className="job" value={job ?? ''} onChange={e => chooseJob(Number(e.target.value))} aria-label="Job">
                 {jobs.map(j => <option key={j.index} value={j.index}>{j.name}</option>)}
               </select>
             ) : shownJob && <span className="job-name" title={shownJob.path}>{shownJob.name}</span>}
-            <Export />
+            {nav.tab === 'viewer' && <Export />}
             <TabButton tab="settings" current={nav.tab}>Settings</TabButton>
           </div>
         </header>
-        {nav.tab === 'viewer' && <Viewer key={theme} />}
-        {visited.has('prompt') && <div className="pane" hidden={nav.tab !== 'prompt'}><Prompt /></div>}
+        {nav.tab === 'projects' && <div className="pane"><Projects /></div>}
+        {nav.tab === 'start' && <div className="pane"><Start /></div>}
+        {nav.tab === 'viewer' && projectIndex !== null && <BrainStrip />}
+        {nav.tab === 'viewer' && (projectIndex !== null && started === false ? <WatchNone /> : <Viewer key={theme} />)}
         {visited.has('settings') && <div className="pane" hidden={nav.tab !== 'settings'}><Settings shown={nav.tab === 'settings'} /></div>}
         <footer className="foot">
           <span>{connected ? 'Connected locally' : 'Waiting for LangSlice…'}</span>
@@ -71,8 +78,6 @@ export function App() {
   );
 }
 
-// A tab of the top bar; the shown one is underlined in the accent, and the line slides
-// from the tab left to the tab chosen.
 function TabButton({ tab, current, children }: { tab: Tab; current: Tab; children: ReactNode }) {
   const on = tab === current;
   return (

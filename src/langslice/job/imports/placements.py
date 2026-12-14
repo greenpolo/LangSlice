@@ -263,13 +263,13 @@ def import_placements(
     read for the orientation in *orientations* (default: none)."""
     from langslice.core.maps.section_maps import render_sizes
     from langslice.core.pictures.layers import atlas_facts
-    from langslice.core.sections.discovery import discover_slices
+    from langslice.core.sections.discovery import section_files
 
     if registered_on not in ("file", "oriented"):
         raise ValueError(f"registered_on is 'file' or 'oriented'; got {registered_on!r}")
     held = source if isinstance(source, RegistrationFile) else read_registration(source)
     if section_ids is None:
-        section_ids = [os.path.basename(path) for path in discover_slices(workspace.image_folder)]
+        section_ids = list(section_files(workspace.image_folder, workspace.images))
     ids = list(section_ids)
     names = [entry.filename for entry in held.entries]
     matched = match_sections(names, ids)

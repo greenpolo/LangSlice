@@ -24,7 +24,7 @@ import time
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from typing import Any, cast
 
 from langslice.core.jsonable import JsonObject, to_jsonable
@@ -32,6 +32,7 @@ from langslice.core.stack.stack import Stack
 from langslice.core.stack.status import stack_angles_entry, status_rows
 from langslice.gui.labels import label as tool_title
 from langslice.gui.pictures.render import render_key
+from langslice.gui.watch.doing import agent_doing, engine_doing
 from langslice.gui.watch.focus import (
     FOLLOWED_READS,
     Focus,
@@ -47,6 +48,7 @@ from langslice.job.folder.layout import (
     LOGS_DIR,
     STATE_FILE,
     TRACE_DIR,
+    VIEWS_DIR,
     VIEWS_INDEX,
     JobLayout,
     held_image_folder,
@@ -61,7 +63,8 @@ MAX_RECENT = 40
 PICTURE = "view.jpg"
 MAX_TEXT = 60_000
 MAX_ARGS = 2048
-_TRACE_KINDS = {"session", "model", "summary", "error", "spend"}
+_TRACE_KINDS = {"session", "model", "summary", "error", "spend", "agent_call", "agent_call_end"}
+AGENT_DOOR = "agent_own"
 
 
 class _Tail:
@@ -391,10 +394,156 @@ class JobWatcher:
             )
         elif kind == "plugins":
             self._append({"kind": "note", "at": at, "text": "Tool plugins loaded"})
+        elif kind in ("work_start", "work_end"):
+            self._add_work(record)
+        elif kind == "work_step":
+            key = str(record.get("call") or "")
+            if key in self.open_tools:
+                self.open_tools[key]["done"] = record.get("done")
+            self._append(
+                {
+                    "kind": "progress",
+                    "key": key,
+                    "section": str(record.get("section") or ""),
+                    "outcome": str(record.get("outcome") or ""),
+                    "done": record.get("done"),
+                    "total": record.get("total"),
+                    "at": at,
+                }
+            )
+
+    def _add_work(self, record: dict[str, Any]) -> None:
+        """An engine or search call's start or end (:mod:`.doing`), as a call of
+        the viewer's: its activity, title, sections, candidate count and the
+        search's candidate depths."""
+        key = str(record.get("call") or "")
+        starting = record.get("kind") == "work_start"
+        engine = str(record.get("engine") or "engine")
+        doing = engine_doing(engine)
+        started = self.open_tools.get(key)
+        item = {
+            "kind": "tool",
+            "phase": "start" if starting else "end",
+            "key": key,
+            "name": engine,
+            "label": engine,
+            "title": doing.title,
+            "activity": doing.activity,
+            "sections": [str(s) for s in record.get("sections") or []]
+            if starting
+            else list((started or {}).get("sections") or []),
+            "failed": bool(record.get("failed")) and record.get("failed") == record.get("total"),
+            "door": "library",
+            "at": record.get("at"),
+            "total": record.get("total"),
+            "done": record.get("done"),
+            "candidates": {
+                name: record[name]
+                for name in ("positions", "from_mm", "to_mm", "angles")
+                if name in record
+            },
+            "script": str(record.get("argv0") or ""),
+            "views": [],
+            "args": {},
+        }
+        if starting:
+            self.open_tools[key] = item
+            if item["sections"]:
+                self._follow(
+                    Focus(tuple(item["sections"]), engine, key, record.get("at")), _when(record)
+                )
+        else:
+            self.open_tools.pop(key, None)
+        self._append(item)
+
+    def _add_agent_call(self, record: dict[str, Any]) -> None:
+        """One of the agent's own calls from its transcript (:mod:`.doing`): a
+        call of the viewer's whose activity and title say what it is; a picture
+        it opens in this brain's folder brings that picture's sections forward."""
+        key = str(record.get("id") or "")
+        doing = agent_doing(
+            str(record.get("tool") or ""),
+            str(record.get("words") or ""),
+            str(record.get("path") or ""),
+            str(record.get("command") or ""),
+        )
+        picture = self._own_picture(str(record.get("path") or ""))
+        sections = self._picture_sections(picture) if picture else []
+        item = {
+            "kind": "tool",
+            "phase": "start",
+            "key": key,
+            "name": doing.activity,
+            "label": doing.activity,
+            "title": doing.title,
+            "activity": doing.activity,
+            "sections": sections,
+            "failed": False,
+            "door": AGENT_DOOR,
+            "background": bool(record.get("background")),
+            "at": record.get("at"),
+            "views": [picture] if picture else [],
+            "args": {},
+        }
+        self.open_tools[key] = item
+        self._append(item)
+        if sections:
+            self._follow(Focus(tuple(sections), "look", key, record.get("at")), _when(record))
+
+    def _end_agent_call(self, record: dict[str, Any]) -> None:
+        """The end of one of the agent's own calls; a result that only says the
+        command went to the background leaves it running until its notice."""
+        key = str(record.get("id") or "")
+        started = self.open_tools.get(key)
+        if started is None or (record.get("background") and started.get("background")):
+            return
+        self.open_tools.pop(key, None)
+        self._append(
+            {
+                **started,
+                "phase": "end",
+                "failed": bool(record.get("failed")),
+                "at": record.get("at"),
+            }
+        )
+
+    def _own_picture(self, path: str) -> str | None:
+        """*path* as a picture folder of this brain (``views/...`` or
+        ``sections/<stem>/views/...``, relative), None when it is not one."""
+        if not path:
+            return None
+        try:
+            relative = Path(path).resolve().relative_to(self.folder.resolve())
+        except (OSError, ValueError):
+            return None
+        parts = relative.parts
+        if VIEWS_DIR not in parts or relative.name != PICTURE:
+            return None
+        return _view_folder(relative.as_posix())
+
+    def _picture_sections(self, picture: str) -> list[str]:
+        """The sections a picture of this brain shows: the one whose folder holds
+        it, else the ones its ``view.json`` names."""
+        parts = PurePosixPath(picture).parts
+        ids = [section.id for section in self.stack.in_order()] if self.stack else []
+        if len(parts) > 2 and parts[0] == "sections":
+            return [sid for sid in ids if Path(sid).stem == parts[1]]
+        try:
+            held = json.loads((self.folder / picture / "view.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        named = held.get("sections") if isinstance(held, dict) else None
+        return [str(name) for name in named] if isinstance(named, list) else []
 
     def _add_trace(self, record: dict[str, Any]) -> None:
         kind = record.get("kind")
         if kind not in _TRACE_KINDS:
+            return
+        if kind == "agent_call":
+            self._add_agent_call(record)
+            return
+        if kind == "agent_call_end":
+            self._end_agent_call(record)
             return
         at = record.get("at")
         if kind == "session":
@@ -619,6 +768,48 @@ class JobWatcher:
         with self._lock:
             return self.stack
 
+    def progress(self) -> dict[str, int]:
+        """How far the registration is, in sections: ``sections`` in all,
+        ``placed`` (a position someone wrote or gave), ``aligned`` (a transform),
+        ``warped`` (a deformation) and ``checked`` (shown in a picture the agent
+        looked at, through ``look`` or by opening it)."""
+        stack = self.current_stack()
+        if stack is None:
+            return {"sections": 0, "placed": 0, "aligned": 0, "warped": 0, "checked": 0}
+        sections = stack.in_order()
+        with self._lock:
+            seen = {
+                section
+                for item in self.items
+                if item["kind"] == "picture" or item.get("activity") == "looking"
+                for section in item.get("sections") or []
+            }
+        return {
+            "sections": len(sections),
+            "placed": sum(s.position_source != "initial" for s in sections),
+            "aligned": sum(s.transform is not None for s in sections),
+            "warped": sum(bool(s.deformation) for s in sections),
+            "checked": sum(s.id in seen for s in sections),
+        }
+
+    def doing(self) -> dict[str, Any] | None:
+        """What the agent is doing now, None between calls: the newest open
+        call's plain ``title``, ``activity``, ``sections``, ``background`` and,
+        for engine and search work, its candidates ``done`` of ``total``."""
+        with self._lock:
+            if not self.open_tools:
+                return None
+            item = list(self.open_tools.values())[-1]
+            return {
+                "title": item.get("title") or item.get("label") or "",
+                "activity": item.get("activity") or "",
+                "sections": list(item.get("sections") or []),
+                "background": bool(item.get("background")),
+                "done": item.get("done"),
+                "total": item.get("total"),
+                "at": item.get("at"),
+            }
+
     def _focus(self) -> Focus:
         """Return the sections the agent works on (call with the lock held).
 
@@ -745,6 +936,14 @@ class JobList:
         self.watchers.append(watcher)
         return watcher
 
+    def add(self, folder: Path) -> tuple[int, JobWatcher]:
+        """List the job in *folder* (a project's brain) when it is not yet; its
+        index and watcher."""
+        path = Path(os.path.abspath(folder))
+        with self.lock:
+            watcher = self._add(path)
+            return self._index[path], watcher
+
     def refresh(self) -> None:
         """Add the jobs the recent-jobs file names that are not listed yet."""
         if self.recent is None:
@@ -799,9 +998,16 @@ class JobList:
                     "changed_at": changed,
                     "status": watcher.status()["word"],
                     "given": watcher.folder in self.given,
+                    "review": review_handoff(watcher.folder),
                 }
             )
         return out
+
+
+def review_handoff(folder: Path) -> str:
+    """The line a person pastes into their agent app once they have left review
+    comments on the job in *folder*."""
+    return f'Address my review comments in "{folder}".'
 
 
 def _zoom_window(view: dict[str, Any]) -> list[float] | None:

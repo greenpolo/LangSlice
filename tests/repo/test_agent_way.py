@@ -22,9 +22,9 @@ def test_every_connector_has_one_registering_agent() -> None:
         assert names == ["register"], agents
     for skill in CONNECTORS.glob("*/skills/register-brain/SKILL.md"):
         text = skill.read_text(encoding="utf-8")
-        launching = text.split("## 3.")[1].split("\n## ")[0]
-        assert "Launch exactly one registration subagent" in launching
-        assert "`register` subagent" in launching or "`langslice:register` subagent" in launching
+        launching = text.split("## 2. Launch the agents")[1].split("\n## ")[0]
+        assert "per agent" in launching
+        assert "`register`" in launching or "`langslice:register`" in launching
         assert "scripting" not in launching
 
 

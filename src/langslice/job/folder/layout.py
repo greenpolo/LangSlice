@@ -91,7 +91,7 @@ SECTION_VIEWS_DIR = "views"
 REGISTRATION_FILE = "registration.json"
 REVIEW_FILE = "review.json"
 
-JOB_FORMAT_VERSION = 5
+JOB_FORMAT_VERSION = 6
 FORMAT_KEY = "format_version"
 
 
@@ -483,7 +483,20 @@ class JobLayout:
         """The folder of plugin tool *tool* (``plugins/<tool>/``; made on use)."""
         return self.plugins_dir / tool
 
+    def _listed(self) -> list[str]:
+        """The section names ``job.json`` lists (a project's brain), empty when it lists none."""
+        try:
+            held = json.loads(self.job_file.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return []
+        spec = held.get("spec") if isinstance(held, dict) else None
+        images = spec.get("images") if isinstance(spec, dict) else None
+        return [str(name) for name in images] if isinstance(images, dict) else []
+
     def _siblings(self) -> list[str]:
+        listed = self._listed()
+        if listed:
+            return listed
         if self.image_folder is None or not self.image_folder.is_dir():
             return []
         from langslice.core.sections.discovery import discover_slices
@@ -719,6 +732,70 @@ def settings_4_to_5(spec: Mapping[str, Any]) -> dict[str, Any]:
     return settings
 
 
+@dataclass(frozen=True)
+class KeptAtSix:
+    """How a format-5 job's ``frozen`` properties read at format 6, as the
+    instructions they stand for: format 6 has no frozen properties and no
+    switched-off tools, and what the person wanted kept reaches the agent as a
+    fact of the job (``JobSpec.facts``)."""
+
+    every: str = "*"
+    words: tuple[tuple[str, str], ...] = (
+        ("position", "position"),
+        ("angles", "cutting angles"),
+        ("orientation", "orientation (flip and quarter turn)"),
+        ("affine", "in-plane transform"),
+        ("deformation", "deformation"),
+        ("damage", "damage marks"),
+    )
+    sentence: str = (
+        "Keep the {properties} of {sections} as the job gave them: the person checked them."
+    )
+
+
+KEPT_AT_6 = KeptAtSix()
+
+
+def kept_facts(frozen: Mapping[str, Any]) -> list[str]:
+    """The facts a format-5 ``frozen`` mapping stands for, one per entry, in
+    :attr:`KeptAtSix.words` order."""
+    named = dict(KEPT_AT_6.words)
+    facts: list[str] = []
+    for key, held in frozen.items():
+        props = [
+            named[name] for name, _w in KEPT_AT_6.words if isinstance(held, list) and name in held
+        ]
+        if not props:
+            continue
+        listed = ", ".join(props[:-1]) + " and " + props[-1] if len(props) > 1 else props[0]
+        who = "every section" if key == KEPT_AT_6.every else str(key)
+        facts.append(KEPT_AT_6.sentence.format(properties=listed, sections=who))
+    return facts
+
+
+def settings_5_to_6(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a format-5 job's settings as format 6: ``disabled`` gone, as every
+    run has every tool, and ``frozen`` gone, read as the facts it stands for
+    (:func:`kept_facts`).
+
+    Parameters
+    ----------
+    spec
+        The settings as written at format 5; not changed.
+
+    Returns
+    -------
+    dict
+    """
+    settings = {key: value for key, value in spec.items() if key not in ("disabled", "frozen")}
+    frozen = spec.get("frozen")
+    if isinstance(frozen, Mapping):
+        held = settings.get("facts")
+        facts = [str(fact) for fact in held] if isinstance(held, list) else []
+        settings["facts"] = [*facts, *kept_facts(frozen)]
+    return settings
+
+
 def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
     """``job.json``, or None when the folder has none.
 
@@ -727,7 +804,9 @@ def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
     image model's profile, a format-2 file's region sides renamed
     (:func:`settings_2_to_3`), a format-3 file's engines renamed
     (:func:`settings_3_to_4`), a format-4 file's removed tools and
-    ``enabled`` dropped (:func:`settings_4_to_5`).
+    ``enabled`` dropped (:func:`settings_4_to_5`), a format-5 file's
+    switched-off tools dropped and its frozen properties read as facts
+    (:func:`settings_5_to_6`).
     Nothing is written. Raises ``ValueError`` for a folder written by a newer
     LangSlice: it is refused, never guessed at.
     """
@@ -755,6 +834,8 @@ def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
         data["spec"] = settings_3_to_4(data["spec"])
     if version < 5 and isinstance(data.get("spec"), Mapping):
         data["spec"] = settings_4_to_5(data["spec"])
+    if version < 6 and isinstance(data.get("spec"), Mapping):
+        data["spec"] = settings_5_to_6(data["spec"])
     data[FORMAT_KEY] = JOB_FORMAT_VERSION
     return data
 
