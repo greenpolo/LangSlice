@@ -6,8 +6,12 @@ the 3-D atlas: :class:`AtlasSampler` reads the atlas at any points with
 gradients (``job.atlas.sampler(...)``), :class:`StackImages` holds the
 sections as tensors with their unobserved edges marked,
 :class:`StackPlacement` is the stack's placement as parameters,
-:class:`WarpField` a smooth warp per section, and :mod:`.losses` the terms a
-loss is built from. :func:`fit_at_planes` fits every section at many
+:class:`WarpField` a smooth warp per section, :class:`VelocityWarp` a warp
+that cannot fold (LDDMM: the flow of smooth velocity fields, per section in
+its plane or one 3-D warp for the stack), :func:`sort_pixels` the sorting of
+a section's pixels into those the atlas explains, background and artifact
+(STalign's and emlddmm's EM step, a weight for any loss), and :mod:`.losses`
+the terms a loss is built from. :func:`fit_at_planes` fits every section at many
 candidate planes at once, :func:`search_depths` and :func:`search_angles`
 find depths (and angles) with it, :func:`ordered_choice` picks one candidate per
 section in cutting order, and :func:`refine_stack` refines the stack's angles,
@@ -49,6 +53,8 @@ from langslice.engines.stackfit.search import (
     search_angles,
     search_depths,
 )
+from langslice.engines.stackfit.sorting import PixelSorting, border_brightness, sort_pixels
+from langslice.engines.stackfit.velocity import VelocityWarp
 from langslice.engines.stackfit.warp import WarpField, warp_proposals
 from langslice.library.sampler import AtlasSample, AtlasSampler
 
@@ -67,12 +73,15 @@ __all__ = [
     "SEARCH",
     "SearchSettings",
     "PairImages",
+    "PixelSorting",
     "PlaneFrame",
     "StackImages",
     "StackPlacement",
     "StackRefinement",
     "Tie",
+    "VelocityWarp",
     "WarpField",
+    "border_brightness",
     "default_loss",
     "fit_at_planes",
     "ordered_choice",
@@ -81,6 +90,7 @@ __all__ = [
     "ordered_slack",
     "search_angles",
     "search_depths",
+    "sort_pixels",
     "losses",
     "plane_to_um",
     "refine_stack",

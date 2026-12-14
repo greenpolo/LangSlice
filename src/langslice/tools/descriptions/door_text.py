@@ -105,8 +105,12 @@ SCRIPT_ENGINES = (
     "depths and in-plane maps refined together from one placement, in "
     "seconds, with how sharply the score decides each angle), "
     "`fit_at_planes` (every section's in-plane fit at many "
-    "candidate planes at once, on the GPU) and the loss `unexplained` (how "
-    "much of a stain the atlas regions leave unexplained). Each one's `help` "
+    "candidate planes at once, on the GPU), the loss `unexplained` (how "
+    "much of a stain the atlas regions leave unexplained), `VelocityWarp` "
+    "(LDDMM's warp, the flow of smooth velocity fields, per section in its "
+    "plane or one 3-D warp for the stack, fitted with any loss) and "
+    "`sort_pixels` (STalign's and emlddmm's sorting of each pixel into "
+    "match, background and artifact, as a weight for any loss). Each one's `help` "
     "gives its arguments, among them the masks for missing tissue that some take."
 )
 SCRIPT_PLACE_FIRST = (

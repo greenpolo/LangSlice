@@ -12,6 +12,9 @@ A script adds them with its own weights and steps with its own optimizer:
   fit of one brightness per atlas class (``sample.classes``) leaves, so any
   stain whose regions differ in brightness scores without a model of how
   the stain looks;
+- :func:`brightness_matched` and :func:`mismatch`: the atlas images in the
+  section's brightness (a closed-form gain and offset, or a polynomial) and
+  the weighted squared difference from the section, LDDMM's matching term;
 - :func:`anchors`: the mean distance in millimetres of points to the regions
   they should lie in (``sampler`` distances), for "this point is in the
   hippocampus" rather than "this point is that point";
@@ -19,8 +22,9 @@ A script adds them with its own weights and steps with its own optimizer:
   against the one it started from.
 
 All take ``(n, 1, H, W)`` images and masks (``StackImages``) except
-:func:`anchors` and :func:`folds`, and :func:`unexplained`'s classes
-``(n, H, W, K)``.
+:func:`anchors` and :func:`folds`, :func:`unexplained`'s classes
+``(n, H, W, K)``, and :func:`brightness_matched` and :func:`mismatch`, whose
+images may hold several channels.
 """
 
 from __future__ import annotations
@@ -195,6 +199,52 @@ def unexplained(
     mean = (values * flat).sum(dim=-1, keepdim=True) / total[:, None]
     spread = ((values - mean).square() * flat).sum(dim=-1).clamp_min(1e-12)
     return residual.square().sum(dim=(-1, -2)) / spread
+
+
+@dataclass(frozen=True)
+class _Matched:
+    """``ridge`` keeps the least-squares system of :func:`brightness_matched`
+    solvable where an atlas image is flat inside the weight."""
+
+    ridge: float = 1e-6
+
+
+MATCHED = _Matched()
+
+
+def brightness_matched(
+    atlas: torch.Tensor, section: torch.Tensor, weight: torch.Tensor, *, order: int = 1
+) -> torch.Tensor:
+    """``(n, C, H, W)``: the *atlas* images ``(n, K, H, W)`` in the
+    brightness of *section* ``(n, C, H, W)``: per section and section
+    channel, the weighted least-squares sum of a constant and the atlas
+    images' powers up to *order* (LDDMM's contrast map; 1 is a gain and an
+    offset). The fit is closed form, so the result follows the placement's
+    gradient; ``mismatch`` compares it with the section."""
+    n = atlas.shape[0]
+    flat = atlas.reshape(n, atlas.shape[1], -1).transpose(1, 2)
+    columns = [torch.ones_like(flat[..., :1])] + [flat**power for power in range(1, order + 1)]
+    design = torch.cat(columns, dim=-1)
+    root = weight.reshape(n, -1, 1).clamp_min(0.0).sqrt()
+    target = section.reshape(n, section.shape[1], -1).transpose(1, 2) * root
+    weighted = design * root
+    gram = weighted.transpose(1, 2) @ weighted
+    scale = gram.diagonal(dim1=-2, dim2=-1).mean(dim=-1).clamp_min(1e-12)[:, None, None]
+    eye = torch.eye(gram.shape[-1], dtype=gram.dtype, device=gram.device)
+    solved = torch.linalg.solve(
+        gram + MATCHED.ridge * scale * eye, weighted.transpose(1, 2) @ target
+    )
+    return (design @ solved).transpose(1, 2).reshape(section.shape)
+
+
+def mismatch(predicted: torch.Tensor, section: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
+    """``(n,)``: the weighted mean squared difference of *predicted* and
+    *section* ``(n, C, H, W)``, summed over the channels (lower is better):
+    LDDMM's matching term, with ``brightness_matched`` as *predicted* and,
+    where pixels are sorted, ``sort_pixels(...).match`` in *weight*."""
+    held = weight.clamp_min(0.0)
+    squared = (predicted - section).square().sum(dim=1, keepdim=True)
+    return (squared * held).sum(dim=(1, 2, 3)) / held.sum(dim=(1, 2, 3)).clamp_min(1e-6)
 
 
 def anchors(distance_mm: torch.Tensor, weight: torch.Tensor | None = None) -> torch.Tensor:
