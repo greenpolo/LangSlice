@@ -62,7 +62,7 @@ def _flat_pair(job: Any) -> None:
 @pytest.mark.slow
 def test_a_solver_sees_each_channel_prepared_as_the_first_pair_and_an_unknown_image_fails() -> None:
     with synthetic_job(positions=POSITIONS) as job:
-        fit_affine(job, [SECTION])
+        fit_affine(job, list(POSITIONS))
         section = job.section(SECTION)
         seen: list[FitPair] = []
 
@@ -82,6 +82,10 @@ def test_a_solver_sees_each_channel_prepared_as_the_first_pair_and_an_unknown_im
             2.0,
             None,
         )
+        together = engines.custom(
+            [job.section(name) for name in POSITIONS], still, detail="coarse", at_once=3
+        )
+        assert len(together) == 3 and not together.failed, together.failed
         unknown = engines.custom(section, still, detail="coarse", channels=[("nope", "nissl")])
         assert not unknown and len(unknown.failed) == 1
         assert unknown.failed[0].refusal.code == RefusalCode.NOT_FOUND
@@ -94,7 +98,7 @@ def test_elastix_and_fireants_fit_a_channel_where_the_first_pair_is_flat() -> No
         _flat_pair(job)
         section = job.section(SECTION)
         native = section.frame().native_xy()
-        flat = {"section_image": "flat", "atlas_image": "flat", "detail": "coarse"}
+        flat: dict[str, Any] = {"section_image": "flat", "atlas_image": "flat", "detail": "coarse"}
         stain = [("preprocessed", "nissl")]
         iterations = {"MaximumNumberOfIterations": 20}
 
@@ -103,7 +107,9 @@ def test_elastix_and_fireants_fit_a_channel_where_the_first_pair_is_flat() -> No
         assert not alone.failed and not paired.failed, (alone.failed, paired.failed)
         assert np.allclose((alone[0].map - native)[BUMP], 0.0, atol=0.05)
         assert (paired[0].map - native)[BUMP] == pytest.approx([1.8, 0.6], abs=0.5)
-        step = paired[0].deformation["steps"][0]["settings"]
+        deformation = paired[0].deformation
+        assert deformation is not None
+        step = deformation["steps"][0]["settings"]
         assert step["channels"] == [
             {"section_image": "preprocessed", "atlas_image": "nissl", "weight": 1.0, "metric": None}
         ]
@@ -123,7 +129,12 @@ def test_the_elastix_affine_fits_a_channel_by_its_own_metric_where_the_first_pai
         section = job.section(SECTION)
         moved = section.fit_to_native.copy()
         moved[:, 2] += [3.0, 0.0]
-        flat = {"section_image": "flat", "atlas_image": "flat", "edges": False, "start": moved}
+        flat: dict[str, Any] = {
+            "section_image": "flat",
+            "atlas_image": "flat",
+            "edges": False,
+            "start": moved,
+        }
         stain = {"section_image": "preprocessed", "atlas_image": "nissl", "weight": 0.5}
 
         def shift(**options: Any) -> np.ndarray:

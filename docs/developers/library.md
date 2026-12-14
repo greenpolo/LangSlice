@@ -62,8 +62,10 @@ A plugin tool that calls
 waits for it and returns what the agent CLI's call returns: `background` (each finished
 work's notice), `work` (id, kind, sections, status), `running`, and the work's pictures on
 `reply.pictures`; leaving the `with` block or calling `close()` waits for
-pending work and picture writes. `submit(...)` checks the job and writes
-the QuickNII and VisuAlign exports, not the per-section maps.
+pending work and picture writes. `submit(summary=..., notes=[...],
+interval_breaks=[...])` takes the submit tool's three arguments, all three
+required (`notes` and `interval_breaks` may be empty lists); it checks the
+job and writes the QuickNII and VisuAlign exports, not the per-section maps.
 `export_maps(full_resolution=False)` writes the maps of placed sections at
 any point, submitted or not; `True` uses the source pixels.
 
@@ -862,8 +864,10 @@ Nothing of an engine is closed:
   of millimetres (the moving image read at `x + u(x)` matches the fixed image
   at `x`); for `kind="affine"` the 3x3 matrix taking a fixed point in the
   grid's millimetres to where the moving image is read (`at` and `start` as
-  `elastix`). The rest of the arguments are `elastix`'s, plus `detail` and
-  `name`. `langslice.engines.bspline_solver(grid_um=, bending=, parameters=)`
+  `elastix`). The rest of the arguments are `elastix`'s, plus `detail`,
+  `name` and `at_once` (that many sections fitted together on threads, for a
+  solver that waits on the GPU through `gpu_turn` and is safe on several
+  threads; 1 by default). `langslice.engines.bspline_solver(grid_um=, bending=, parameters=)`
   is the solver `elastix_warp` uses, to call or to copy.
 - `job.atlas.add_image(name, volume)` or `job.atlas.add_image(name,
   regions={"CTX": 0.8, "fiber tracts": 0.1}, outside=0)` adds an atlas image

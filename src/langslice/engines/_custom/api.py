@@ -197,6 +197,7 @@ def custom(
     marked: bool = True,
     detail: str = "standard",
     channels: Any = None,
+    at_once: int = 1,
 ) -> Proposals:
     """An engine of your own over sections, on LangSlice's inputs and
     outputs, as proposals not written.
@@ -224,7 +225,11 @@ def custom(
     *atlas_mask*, *restrict_to*, *exclude*, *section_image*, *atlas_image*
     (an image added with ``job.atlas.add_image`` too), *edges* and *marked*
     are as for :func:`langslice.engines.elastix`. *name* names the engine in
-    the proposals. A section whose solver raises is in ``.failed``."""
+    the proposals. *at_once* sections run together on threads, so a solver
+    that waits on the GPU (``langslice.plugin_api.gpu_turn``) fits a stack
+    side by side as :func:`langslice.engines.fireants` does; the solver must
+    be safe to call from several threads. A section whose solver raises is in
+    ``.failed``."""
     if kind not in KINDS:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, f"kind is one of {list(KINDS)}; got {kind!r}")
     if not callable(solver):
@@ -252,7 +257,7 @@ def custom(
                 channels=held_channels,
             )
 
-        return fit_each(sections, planes, fit_affine)
+        return fit_each(sections, planes, fit_affine, at_once=int(at_once))
     if at is not None:
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT, "a deformation fits at the section's own plane"
@@ -280,4 +285,4 @@ def custom(
             channels=held_channels,
         )
 
-    return fit_each(sections, [(None, None)], fit_warp)
+    return fit_each(sections, [(None, None)], fit_warp, at_once=int(at_once))
