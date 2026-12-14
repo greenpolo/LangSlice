@@ -29,8 +29,9 @@ def stalign(
 ) -> Proposals:
     """STalign's LDDMM on each section at its written placement, as
     deformation proposals not written (its own EM sorting weights travel
-    with each proposal). *fit* ``warp`` holds the section's transform and
-    bends the atlas on it; ``both`` refits the affine with the warp, as
+    with each proposal; ``sorting={"method": "none"}`` sorts nothing, plain
+    LDDMM, and ``"em"`` estimates the match spread). *fit* ``warp`` holds
+    the section's transform and bends the atlas on it; ``both`` refits the affine with the warp, as
     STalign runs by default, and proposes the whole map as the deformation (a
     section holding a deformation is refused: fit ``warp`` on it). With
     *landmarks* the section's landmark pairs on its current plane pull the

@@ -3,7 +3,7 @@
 :func:`landmark_triangulation` builds the warp of the section's saved pairs
 (:mod:`langslice.tools.landmarking.landmarks`) and the four fixed corners, as
 VisuAlign
-builds it, and applies it as one undo step: composed onto the section's
+builds it, and applies it as one write: composed onto the section's
 deformation at the first application, replacing the preceding landmark
 application after that. It returns :class:`LandmarksApplied`.
 """
@@ -27,6 +27,7 @@ from langslice.core.fits.deformable.fields import MeshStep, mesh_fields, sample_
 from langslice.core.fits.deformable.geometry import WorkingGrid
 from langslice.core.fits.deformable.record import DeformableRecord
 from langslice.core.fits.frame import digest
+from langslice.core.geometry.affine import orientation_fractions
 from langslice.core.geometry.triangulation import (
     DegenerateMesh,
     PiecewiseAffine,
@@ -154,9 +155,8 @@ def _require_applicable(job: Job, record: Section) -> tuple[Pair, ...]:
         raise RefusedError(
             RefusalCode.PRECONDITION,
             message=f"{record.id} has {len(pairs)} saved pair(s); at least "
-            "three corresponding pairs are required"
-            + job.spec.tools_on.say("set_landmarks", " (set_landmarks adds them)")
-            + "; add pairs, then apply again.",
+            "three corresponding pairs are required (set_landmarks adds them); add pairs, "
+            "then apply again.",
         )
     stale_ids = [pair.id for pair in pairs if geometry.stale(job.state, record, pair)]
     if stale_ids:
@@ -165,11 +165,8 @@ def _require_applicable(job: Job, record: Section) -> tuple[Pair, ...]:
             pairs=stale_ids,
             message=f"Pairs {', '.join(stale_ids)} were placed against an "
             f"earlier atlas plane of {record.id}. Draw its current atlas "
-            "plane with look, then re-place their atlas endpoints"
-            + job.spec.tools_on.say(
-                "set_landmarks", " with set_landmarks (the pair id and an atlas endpoint)"
-            )
-            + ", or delete them.",
+            "plane with look, then re-place their atlas endpoints with set_landmarks "
+            "(the pair id and an atlas endpoint), or delete them.",
         )
     return pairs
 
@@ -291,7 +288,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         size = grid.image.size
         source = (
             geometry.transform(
-                np.linalg.inv(geometry.orientation(record)),
+                orientation_fractions(record.rotation_deg, record.flip),
                 [p.section_fraction_xy for p in pairs],
             )
             * np.asarray(size)

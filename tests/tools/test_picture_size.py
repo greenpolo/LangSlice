@@ -53,7 +53,7 @@ def test_every_tool_that_draws_takes_the_one_size_where_the_job_offers_it() -> N
     spec = spec_of_every_task()
     sized = DescriptionFacts.from_spec(spec, auto=True, door="mcp")
     fixed = DescriptionFacts.from_spec(spec, auto=False, door="mcp")
-    drawing = [name for name in enabled(spec, scripting=False) if draws(name, sized)]
+    drawing = [name for name in enabled(scripting=False) if draws(name, sized)]
     assert set(drawing) >= ALWAYS_DRAW
     for name in drawing:
         offered = declaration(name, sized)
@@ -62,7 +62,7 @@ def test_every_tool_that_draws_takes_the_one_size_where_the_job_offers_it() -> N
         assert parameter.default == PICTURE_SIZE.default, name
         assert "long edge" in offered.arguments[PICTURE_SIZE_NAME].lower(), name
         assert PICTURE_SIZE_NAME not in declaration(name, fixed).signature.parameters, name
-    for name in set(enabled(spec, scripting=False)) - set(drawing) - OPENING_STRIP:
+    for name in set(enabled(scripting=False)) - set(drawing) - OPENING_STRIP:
         assert PICTURE_SIZE_NAME not in declaration(name, sized).signature.parameters, name
 
 

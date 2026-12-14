@@ -14,7 +14,7 @@ def check(path: str) -> None:
                     or not (parts[0] == "langslice"
                             or parts[0].endswith(".dist-info"))):
                 raise ValueError(f"Unexpected wheel path: {name}")
-            if any(part.startswith(".env") or part in {"__pycache__", "openai_auth.json"}
+            if any(part.startswith(".env") or part == "__pycache__"
                    for part in parts):
                 raise ValueError(f"Private or generated file in wheel: {name}")
         required = {

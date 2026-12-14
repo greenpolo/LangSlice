@@ -16,7 +16,7 @@ from typing import Any
 
 import numpy as np
 
-from langslice.runtime.gpu import gpu_turn
+from langslice.runtime.slots import gpu_turn
 
 
 @dataclass(frozen=True)

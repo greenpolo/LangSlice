@@ -86,7 +86,7 @@ def render_slice(
     copy's size and resized here. ``{"overlay": [raw names]}`` is several raw
     channels in their colours
     (:func:`langslice.core.sections.channels.composite`); ``{"file": True}``
-    the working copy as read, in colour (a plugin's raw raster). Every look is
+    the working copy as read, in colour (a script's raw raster). Every look is
     drawn at the SAME size, so geometry never depends on the image drawn.
     Display only: the user's file is never touched. The whole image frame is
     always drawn.
@@ -177,10 +177,10 @@ def file_fraction_map(
     """3x3 from the pixel centres of a *size* picture of *record*'s section
     (turned and flipped as the renders are) showing the *box* of the whole
     picture, to fractions of the section's image file."""
-    from langslice.core.fits.landmarks import orientation
-    from langslice.core.geometry.affine import pixel_fraction_map
+    from langslice.core.geometry.affine import orientation_fractions, pixel_fraction_map
 
-    return orientation(record) @ pixel_fraction_map(size, box)
+    to_file = np.linalg.inv(orientation_fractions(record.rotation_deg, record.flip))
+    return to_file @ pixel_fraction_map(size, box)
 
 
 def _gray(plane: Any) -> Image.Image:

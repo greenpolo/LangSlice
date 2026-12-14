@@ -43,8 +43,8 @@ from langslice.engines._spomialign.matching import (
     ranked_matches,
     torch_device,
 )
-from langslice.plugin_api import gpu_turn, retried_on_oom
-from langslice.runtime import service
+from langslice.runtime import executor
+from langslice.runtime.slots import gpu_turn, retried_on_oom
 
 if TYPE_CHECKING:
     import torch
@@ -119,7 +119,7 @@ def fit_pairs(
 
     The whole call, the matcher's loading included, holds the machine's
     GPU queue. The matcher is kept loaded between calls
-    (:func:`langslice.runtime.service.kept`), so the engine service loads it
+    (:func:`langslice.runtime.executor.kept`), so the engine service loads it
     once for every caller.
 
     Parameters
@@ -147,7 +147,7 @@ def fit_pairs(
     with gpu_turn(str(device)) as turn:
         try:
             build = functools.partial(load_matcher, device)
-            kept_matcher = functools.partial(service.kept, ("roma", str(device)), build)
+            kept_matcher = functools.partial(executor.kept, ("roma", str(device)), build)
             model, _ = retried_on_oom(device.type == GPU_DEVICE, kept_matcher)
             answers = [_fit_one(model, device, pair, mode=mode, top_k=top_k) for pair in pairs]
         finally:

@@ -2,7 +2,7 @@
 
 A door (the built-in agent, MCP, the agent CLI, the library) calls a tool
 as a plain function with the tool's declared signature and description
-(:func:`declared_tool`); a plugin's tool is one more such function. Each
+(:func:`declared_tool`). Each
 call becomes a :class:`ToolCall` and runs through :data:`TOOL_STEPS`
 (:func:`run_call`): each step's part before the body in the order below,
 then the tool's body, then each step's part after the body in reverse
@@ -30,10 +30,6 @@ order.
     pictures the call saved and whether it failed. A crash is sent as the
     refusal its exception makes and raised on; an observer's failure never
     changes the call.
-``_announce_work``
-    After: the reply opens with the notices of the background work (a fit)
-    finished since the last reply, each announced once, its
-    pictures after the reply's own.
 ``_save_pictures``
     After: the reply's pictures numbered at once and saved in the job
     folder with their layers in the background, their numbers listed under
@@ -43,7 +39,7 @@ order.
     After: the registrations the write left, named.
 ``_clear_stale_deformations`` (writes)
     After: the deformations whose linear placement changed, dropped in the
-    same undo step (so ``undo`` restores both) and listed under
+    same write and listed under
     ``deformation_cleared``.
 ``_answer_refusals``
     A refusal raised by a later step or the body becomes the reply, the
@@ -78,7 +74,6 @@ import logging
 import uuid
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from langslice.core.pictures.drawn import Drawn, drawn_of
@@ -127,7 +122,6 @@ class Verb:
     kind: Kind
     group: Group
     tool: ToolDef
-    limits: Mapping[str, int] = field(default_factory=dict)
 
     @property
     def long(self) -> bool:
@@ -148,8 +142,8 @@ class Verb:
 class ToolBox:
     """The tools of one run over its job, and what only the tools keep.
 
-    The job holds the state, undo and redo, the checkpoint, the submit
-    gates and the background work; the toolbox
+    The job holds the state, the journal, the checkpoint, the submit
+    gates; the toolbox
     holds the tools, the submission, the opening-read gate and what every
     call's steps share (the observers, the verbs).
     """
@@ -160,7 +154,6 @@ class ToolBox:
     submission: dict[str, Any] = field(default_factory=dict)
     max_view_edge: int = DEFAULT_IMAGE_LIMIT[0]
     opening_unread: set[int] | None = None
-    plugins: list[dict[str, Any]] = field(default_factory=list)
     run: Run | None = None
     verbs: Mapping[str, Verb] = field(default_factory=dict[str, Verb])
     door: str = "agent"
@@ -349,21 +342,6 @@ def _log_events(call: ToolCall) -> Generator[None]:
 
 
 @contextlib.contextmanager
-def _announce_work(call: ToolCall) -> Generator[None]:
-    """Open the reply with the notices of the work finished since the last.
-
-    The work this call started is left out: its notice comes with a later
-    reply, as the call's own reply says, however soon it finishes.
-    """
-    started = call.box.job.background.started()
-    yield
-    reply = call.reply
-    if isinstance(reply, dict):
-        fields = cast("dict[str, Any]", reply)
-        call.reply = with_notices(call.box.job, fields, among=started)
-
-
-@contextlib.contextmanager
 def _save_pictures(call: ToolCall) -> Generator[None]:
     """Save the pictures the reply carries and list their numbers."""
     job = call.box.job
@@ -395,7 +373,7 @@ def _save_pictures(call: ToolCall) -> Generator[None]:
 @contextlib.contextmanager
 def _name_registrations(call: ToolCall) -> Generator[None]:
     """Name the registration each section the write changed now holds."""
-    mark = len(call.box.job.undo.registered)
+    mark = len(call.box.job.journal.registered)
     yield
     call.reply = registrations_named(call.box.job, call.reply, mark)
 
@@ -481,7 +459,6 @@ TOOL_STEPS: tuple[Step, ...] = (
     Step(_answer_busy),
     Step(_hold_job),
     Step(_log_events),
-    Step(_announce_work),
     Step(_save_pictures),
     Step(_name_registrations, writes_only=True),
     Step(_clear_stale_deformations, writes_only=True),
@@ -566,7 +543,7 @@ def registrations_named(job: Job, reply: object, mark: int) -> object:
         The write's reply; a reply with a ``registration`` of its own keeps
         it.
     mark
-        ``len(job.undo.registered)`` before the write.
+        ``len(job.journal.registered)`` before the write.
 
     Returns
     -------
@@ -575,7 +552,7 @@ def registrations_named(job: Job, reply: object, mark: int) -> object:
         registrations this thread's writes left since *mark*, less the ones
         its status rows (``changed``, ``rows``) show.
     """
-    left = job.undo.registered_since(mark)
+    left = job.journal.registered_since(mark)
     if not left or not isinstance(reply, dict):
         return reply
     fields = cast("dict[str, object]", reply)
@@ -592,84 +569,3 @@ def registrations_named(job: Job, reply: object, mark: int) -> object:
     if named:
         fields["registration"] = named
     return fields
-
-
-def with_notices(job: Job, result: dict[str, Any], *, among: int | None = None) -> dict[str, Any]:
-    """*result* opened with the notices of the background work finished
-    since they were last handed out (with *among*, of the first *among*
-    pieces started only), the work's pictures after its own."""
-    finished = job.background.notices(among=among)
-    if not finished:
-        return result
-    media = list(result.get(TOOL_MEDIA_PARTS_KEY) or [])
-    listed = list(result.get("pictures") or [])
-    for work in finished:
-        captions = list(work.captions) + [""] * len(work.pictures)
-        for number, image, text in zip(work.pictures, work.images, captions, strict=False):
-            media.append(image)
-            listed.append(
-                {
-                    "id": number,
-                    "work": work.id,
-                    **({"caption": text} if text else {}),
-                }
-            )
-    notices = [
-        *result.get("background", ()),
-        *(work.notice for work in finished),
-    ]
-    out = {"background": notices, **result}
-    out["background"] = notices
-    if listed:
-        out["pictures"] = listed
-    if media:
-        out[TOOL_MEDIA_PARTS_KEY] = media
-    return out
-
-
-def work_pictures(job: Job, reply: object, *, start: int) -> list[dict[str, object]]:
-    """Return the saved pictures of the background work a reply announces.
-
-    Parameters
-    ----------
-    job
-        The job whose picture store holds them.
-    reply
-        The reply; its ``pictures`` entries with a ``work`` are the work's.
-    start
-        The index of the first, after the call's own pictures.
-
-    Returns
-    -------
-    list of dict
-        One artifact per picture on disk: ``path``, ``kind``, ``index``,
-        ``label``.
-    """
-    out: list[dict[str, object]] = []
-    if not isinstance(reply, dict):
-        return out
-    fields = cast("dict[str, object]", reply)
-    entries = cast("list[object]", fields.get("pictures") or [])
-    for entry in entries:
-        if not isinstance(entry, dict):
-            continue
-        picture = cast("dict[str, object]", entry)
-        work = picture.get("work")
-        if not work:
-            continue
-        number = cast("int", picture["id"])
-        record = job.views.lookup(int(number))
-        if record is None or not record.path:
-            continue
-        path = Path(job.layout.resolve(record.path)) / PICTURE_FILE
-        if path.exists():
-            label = f"{work} ({record.mode or record.tool})"
-            out.append(
-                {
-                    "path": str(path),
-                    "kind": "view",
-                    "index": start + len(out),
-                    "label": label,
-                }
-            )
-    return out

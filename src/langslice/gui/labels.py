@@ -1,7 +1,7 @@
 """Short plain-language names of the tools and the tasks, for people.
 
 The LangSlice window's viewer names a tool call by its tool's label
-(``watch/jobs.py``), and the Start page's "What to do" cards show the tasks'
+(``watch/jobs.py``), and the Setup page's registration cards show the tasks'
 labels and descriptions (``forms/projects.py``). They are never model-facing: only the
 window imports this table (``tests/tools/test_gui_labels.py``). A tool added
 to :data:`langslice.job.settings.tool_table.TOOLS` needs a row here, and the
@@ -12,33 +12,33 @@ renamed or removed tool cannot linger.
 from __future__ import annotations
 
 TOOL_LABELS: dict[str, str] = {
-    "look": "See sections and the atlas",
-    "zoom": "Enlarge part of a picture",
-    "make_image": "Make clearer versions of a section (contrast, channel mixes)",
-    "status": "Read the progress table",
-    "machine": "Check what the computer is busy with",
-    "review_comments": "Read the comments you left in the LangSlice window",
-    "mark_damage": "Mark brain regions a section has lost",
-    "set_landmarks": "Pin matching points on a section and the atlas",
-    "landmark_triangulation": "Warp a section by its pinned points",
+    "look": "Compare sections with the atlas",
+    "zoom": "Zoom in on a section",
+    "make_image": "Adjust contrast or mix image channels",
+    "status": "Check registration progress",
+    "machine": "Check system resources",
+    "review_comments": "Read review comments",
+    "mark_damage": "Mark damaged or missing tissue",
+    "set_landmarks": "Match landmarks to the atlas",
+    "landmark_triangulation": "Warp a section using landmarks",
     "submit": "Finish the run",
-    "export_maps": "Write the per-section coordinate maps",
+    "export_maps": "Export coordinate maps",
 }
 
 TASK_LABELS: dict[str, str] = {
-    "position": "Place along the atlas",
-    "transform": "Align in the plane",
-    "nonlinear": "Warp to fit",
+    "position": "Positioning",
+    "transform": "In-plane alignment",
+    "nonlinear": "Deformable registration",
 }
 
 TASK_ABOUT: dict[str, str] = {
-    "position": "Put the sections in order and find where each one sits in the atlas.",
-    "transform": "Turn, move and scale each section onto its atlas plane.",
-    "nonlinear": "Bend the atlas onto each aligned section, region by region.",
+    "position": "Order the sections and locate each cutting plane in the atlas.",
+    "transform": "Rotate, shift and scale each section to match its atlas plane.",
+    "nonlinear": "Adjust atlas boundaries to follow local differences in tissue shape.",
 }
 
 
 def label(name: str) -> str:
     """The label of a tool name; the name itself for one the table does not
-    have (a plugin's tool)."""
+    have (a tool of another LangSlice)."""
     return TOOL_LABELS.get(name, name)

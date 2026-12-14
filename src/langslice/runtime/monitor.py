@@ -111,9 +111,8 @@ def _number(text: str) -> float | None:
         return None
 
 
-def gpus() -> tuple[list[dict[str, Any]], dict[int, float | None]]:
-    """Each GPU's facts and the GPU memory (GiB, None where the driver does
-    not say, as Windows' WDDM does not) of each process holding one."""
+def _gpu_rows() -> list[dict[str, Any]]:
+    """Each GPU's facts, one ``nvidia-smi`` call."""
     found = []
     for row in _nvidia("gpu", "index,name,utilization.gpu,memory.used,memory.total,power.draw"):
         if len(row) < 6:
@@ -129,6 +128,13 @@ def gpus() -> tuple[list[dict[str, Any]], dict[int, float | None]]:
                 "power_w": _number(row[5]),
             }
         )
+    return found
+
+
+def gpus() -> tuple[list[dict[str, Any]], dict[int, float | None]]:
+    """Each GPU's facts and the GPU memory (GiB, None where the driver does
+    not say, as Windows' WDDM does not) of each process holding one."""
+    found = _gpu_rows()
     holders: dict[int, float | None] = {}
     for row in _nvidia("compute-apps", "pid,used_memory"):
         pid = _number(row[0]) if row else None
@@ -137,6 +143,71 @@ def gpus() -> tuple[list[dict[str, Any]], dict[int, float | None]]:
         mib = _number(row[1]) if len(row) > 1 else None
         holders[int(pid)] = None if mib is None else round(mib / 1024, 2)
     return found, holders
+
+
+@dataclass(frozen=True)
+class BusyGpu:
+    """When a GPU turn warns: the first GPU's memory, every process's, is over
+    *memory_share* taken, or its use over *use_share* (``nvidia-smi``),
+    looked at most once per *check_s* (a turn is often a short fit); a
+    process warns at most once per *every_s*. The warning says which work
+    runs well on the processor (*cpu_steps*): Elastix does; the torch fits
+    do not (a stack fit of 903 pairs at 100 um took 143 s on 24 cores,
+    against seconds on the GPU)."""
+
+    memory_share: float = 0.85
+    use_share: float = 0.9
+    check_s: float = 30.0
+    every_s: float = 300.0
+    cpu_steps: str = (
+        "Elastix runs there already (an affine or B-spline per section in place "
+        "of a GPU warp); the torch fits (the stack searches, FireANTs, STalign, "
+        "emlddmm, SPOmiAlign) run many times slower on the processor, so those "
+        "are worth the wait"
+    )
+
+
+BUSY_GPU = BusyGpu()
+_LAST_NOTE = [-float("inf")]
+_LAST_CHECK = [-float("inf")]
+
+
+def gpu_use() -> tuple[float, float, float | None] | None:
+    """``(taken GiB, total GiB, use share or None)`` of the first GPU, across
+    every process on it; None without ``nvidia-smi`` or a GPU it reads."""
+    rows = _gpu_rows()
+    if not rows:
+        return None
+    first = rows[0]
+    taken, total = first["memory_used_gb"], first["memory_total_gb"]
+    if taken is None or total is None:
+        return None
+    use = first["use_pct"]
+    return float(taken), float(total), None if use is None else float(use) / 100.0
+
+
+def busy_note() -> str:
+    """What a GPU turn warns when the GPU is busy (:class:`BusyGpu`), empty
+    when it is not, or when this process looked or warned lately."""
+    now = time.monotonic()
+    if now - _LAST_NOTE[0] < BUSY_GPU.every_s or now - _LAST_CHECK[0] < BUSY_GPU.check_s:
+        return ""
+    _LAST_CHECK[0] = now
+    found = gpu_use()
+    if found is None:
+        return ""
+    taken, total, use = found
+    full = total > 0 and taken / total > BUSY_GPU.memory_share
+    working = use is not None and use > BUSY_GPU.use_share
+    if not (full or working):
+        return ""
+    _LAST_NOTE[0] = now
+    used = "" if use is None else f", {use:.0%} in use"
+    return (
+        f"the GPU is busy: {taken:.1f} of {total:.1f} GB taken by every process on it{used}. "
+        f"GPU work shares it with the rest while it is this busy. On the processor, "
+        f"{BUSY_GPU.cpu_steps}."
+    )
 
 
 def _job_of(working: str | None) -> str | None:

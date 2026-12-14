@@ -9,19 +9,12 @@ from PIL import Image, ImageDraw
 
 from langslice.core.fits.deformable.record import DeformableRecord
 from langslice.core.fits.deformation import linear_key
+from langslice.core.geometry.affine import orientation_fractions
 from langslice.core.jsonable import JsonObject
-from langslice.core.sections.native import unoriented_fractions
 from langslice.core.stack.deformation import LandmarkWarp
 from langslice.core.stack.landmarks import Pair
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
-
-
-def affine_from_points(points: np.ndarray) -> np.ndarray:
-    """Affine whose images of (0,0), (1,0), (0,1) are *points*."""
-    return np.array(
-        [[*(points[1] - points[0]), 0], [*(points[2] - points[0]), 0], [*points[0], 1]], dtype=float
-    ).T
 
 
 def transform(matrix: Any, points: Any) -> np.ndarray:
@@ -30,13 +23,6 @@ def transform(matrix: Any, points: Any) -> np.ndarray:
         np.concatenate([p, np.ones((*p.shape[:-1], 1))], axis=-1)
         @ np.asarray(matrix, dtype=float).T
     )[..., :2]
-
-
-def orientation(section: Section) -> np.ndarray:
-    """Oriented edge fractions -> acquisition edge fractions."""
-    p = np.array([[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]])
-    x, y = unoriented_fractions(p[:, 0], p[:, 1], section.rotation_deg, section.flip)
-    return affine_from_points(np.stack([x, y], -1))
 
 
 def plane_context(state: Stack, section: Section) -> dict[str, Any]:
@@ -222,7 +208,9 @@ def section_panel(
         "bounds": list(bounds),
         "render_size": list(size),
         "pixel_to_render": np.asarray(pixel_to_render).tolist(),
-        "orientation": orientation(section).tolist(),
+        "orientation": np.linalg.inv(
+            orientation_fractions(section.rotation_deg, section.flip)
+        ).tolist(),
         "warp_key": warp_key,
     }
 

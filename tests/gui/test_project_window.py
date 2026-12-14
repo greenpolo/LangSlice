@@ -14,10 +14,9 @@ from PIL import Image
 from langslice.gui.forms.projects import EditError, choices, edit
 from langslice.gui.server import GuiServer
 from langslice.gui.watch.folders import listing
-from langslice.gui.watch.jobs import JobList
+from langslice.gui.watch.jobs import JobList, JobWatcher
 from langslice.gui.watch.projects import ProjectList, ProjectWatch, changes
 from langslice.job.project import (
-    EXPORT_PROGRAMS,
     Project,
     add_images,
     assign,
@@ -60,6 +59,31 @@ def test_an_edit_applies_to_the_file_as_it_stands(tmp_path: Path) -> None:
     assert held.brains["A"].images == files[:3] and "A2" not in held.brains
     assert held.agents["agent-1"].brains == ["A"]
     assert held.brains["B"].notes == "left scored"
+
+
+def test_moving_images_into_order_is_one_project_edit(tmp_path: Path) -> None:
+    where, files = _project(tmp_path)
+    watch = ProjectWatch(where)
+    request = {"op": "move", "images": files[1:3], "to": "B"}
+    before = read_project(where)
+    with pytest.raises(EditError, match="order"):
+        watch.write(edit({**request, "order": files[1:3]}))
+    assert read_project(where) == before
+    order = [files[1], files[3], files[2]]
+    watch.write(edit({**request, "order": order}))
+    after = read_project(where)
+    assert after.revision == before.revision + 1
+    assert after.brains["A"].images == files[:1]
+    assert after.brains["B"].images == order
+    with pytest.raises(EditError, match="selection"):
+        watch.write(edit({**request, "images": ["gone.png"]}))
+
+
+def test_an_idle_job_has_one_status_message(tmp_path: Path) -> None:
+    job = tmp_path / "job.json"
+    job.write_text("{}")
+    watcher = JobWatcher(tmp_path, clock=lambda: job.stat().st_mtime + 900)
+    assert watcher.status() == {"word": "Idle", "sentence": "No activity for 15 min."}
 
 
 def test_an_edit_that_adds_a_problem_or_names_nothing_is_refused(tmp_path: Path) -> None:
@@ -133,6 +157,17 @@ def test_the_server_makes_edits_and_shows_only_listed_images(tmp_path: Path) -> 
 
         code, opened = post("projects/open", {"folder": str(where)})
         assert code == 200 and opened["index"] == 0
+        series = tmp_path / "Myelin"
+        scans = _images(series, "NM01_s002_10x_M.png", "NM01_s007_10x_M.png")
+        request = {"op": "add", "paths": [str(series), *files], "group": "folder"}
+        before = read_project(where)
+        code, preview = post("projects/0/edit", {**request, "preview": True})
+        assert code == 200 and preview == {"counts": {"Myelin": 2}}
+        assert read_project(where) == before
+        code, _ = post("projects/0/edit", request)
+        assert code == 200 and read_project(where).brains["Myelin"].images == scans
+        code, preview = post("projects/0/edit", {**request, "preview": True})
+        assert code == 200 and preview == {"counts": {}}
         code, edited = post("projects/0/edit", {"op": "rename", "brain": "B", "to": "M17"})
         assert code == 200 and "M17" in edited["project"]["brains"]
         code, refused = post("projects/0/edit", {"op": "rename", "brain": "Q", "to": "R"})
@@ -174,8 +209,30 @@ def test_the_run_says_what_each_agent_is_doing(tmp_path: Path) -> None:
     assert run["agents"]["agent-1"]["current"] == "A" and run["brains"]["B"]["doing"] is None
 
 
-def test_the_page_offers_every_export_program_and_lists_cell_tables(tmp_path: Path) -> None:
-    assert [export["name"] for export in choices()["exports"]] == list(EXPORT_PROGRAMS)
+def test_the_cells_browser_lists_cell_tables(tmp_path: Path) -> None:
     (tmp_path / "TH_cells.csv").write_text("section,x,y\n")
     (tmp_path / "notes.txt").write_text("x")
     assert [entry["name"] for entry in listing(str(tmp_path))["tables"]] == ["TH_cells.csv"]
+
+
+def _calibrated(path: Path, um_per_px: float) -> str:
+    """A TIFF whose resolution tags say *um_per_px* (pixels per centimetre)."""
+    Image.fromarray(np.full((40, 60), 120, dtype=np.uint8)).save(
+        path, resolution=10000.0 / um_per_px, resolution_unit=3
+    )
+    return str(path.resolve())
+
+
+def test_the_view_says_what_pixel_size_each_brain_s_files_record(tmp_path: Path) -> None:
+    imaging = tmp_path / "Imaging"
+    imaging.mkdir()
+    a = [_calibrated(imaging / f"A_s00{n}.tif", 0.65) for n in (1, 2)]
+    b = [_calibrated(imaging / "B_s001.tif", 0.65), _calibrated(imaging / "B_s002.tif", 1.3)]
+    c = _images(imaging, "C_s001.png")
+    where = tmp_path / "exp"
+    new_project(where, "exp")
+    write_project(where, add_images(read_project(where), [*a, *b, *c]))
+    pixels = ProjectWatch(where).view()["pixels"]
+    assert pixels["A"] == {"values": [0.65], "files": 2, "total": 2}
+    assert pixels["B"] == {"values": [0.65, 1.3], "files": 2, "total": 2}
+    assert pixels["C"] == {"values": [], "files": 0, "total": 1}

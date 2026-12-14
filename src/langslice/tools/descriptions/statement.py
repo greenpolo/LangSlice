@@ -21,9 +21,7 @@ of their own; MCP the ``show_stack`` pages to read and the user's notes
 (also the prompt ``langslice job FOLDER launch`` prints).
 
 The ADK agent's system prompt is :data:`SYSTEM_PROMPT`, the same for every
-job. A line that names a tool is built for the tools the job has on
-(:class:`~langslice.job.settings.tools_on.ToolsOn`); the user's own words are
-never changed.
+job. The user's own words are never changed.
 """
 
 from __future__ import annotations
@@ -43,7 +41,6 @@ from langslice.job.gates import (
     STRICT_INTERVAL_TOLERANCE,
 )
 from langslice.job.settings.spec import JobSpec
-from langslice.job.settings.tools_on import ToolsOn
 from langslice.tools.descriptions.description import AGENT_DOOR
 from langslice.tools.descriptions.door_text import (
     status_and_notes,
@@ -144,14 +141,13 @@ NO_LIMITS = (
 )
 
 
-def look(on: ToolsOn) -> str:
-    """The first working principle: looking is the test, for the tools *on* has."""
-    zoom = on.say("zoom", " and zoom on the internal structures")
+def look() -> str:
+    """The first working principle: looking is the test."""
     return (
         "- Looking is the only test of correctness: at the section, at the "
         "atlas, and above all at the atlas borders drawn over the section. "
-        f"Look often{zoom}. Judge every change by its picture, never by a "
-        "fit's numbers: overlap and similarity scores such as Dice, IoU or "
+        "Look often and zoom on the internal structures. Judge every change by its "
+        "picture, never by a fit's numbers: overlap and similarity scores such as Dice, IoU or "
         "image correlation can rate a wrong registration as good (Rohlfing "
         "2012, IEEE Transactions on Medical Imaging 31:153), so experts judge "
         "a registration by its overlay. Judge every distinct internal structure, "
@@ -256,16 +252,15 @@ NARRATE = (
 )
 
 
-def playbook(on: ToolsOn) -> list[str]:
-    """The step-by-step positioning method, for the tools *on* has."""
-    views = on.listed([("look", "section or atlas views"), ("zoom", "`zoom`")])
+def playbook() -> list[str]:
+    """The step-by-step positioning method."""
     return [
         "- Start from the opening stack and identify anatomical progression, "
         "possible interleaved series, missing sections and uncertain "
         "orientations. Form initial position hypotheses from the anatomy.",
         "- Use `look` in mode positioning to compare sections "
         "with candidate atlas positions and their neighbours. "
-        f"Use {views} when you need more detail.",
+        "Use section or atlas views and `zoom` when you need more detail.",
         "- Write supported placements (`section.placed_at` through `job.write`), in groups that "
         "you can assess together. Revisit uncertain sections as their neighbours "
         "become clearer; the nominal interval informs the search but does not "
@@ -501,7 +496,7 @@ def _facts_and_constraints(facts: StatementFacts) -> tuple[list[str], list[str]]
             facts.atlas_channels,
             max_resolution=facts.max_resolution,
             nissl_image=facts.nissl_image,
-            on=ToolsOn(spec.tools_on.off | frozenset(absent)),
+            absent=frozenset(absent),
         ),
         *atlas_facts(state.atlas, facts.atlas_channels),
     ]
@@ -566,7 +561,7 @@ def _deformation_constraints(spec: JobSpec) -> list[str]:
 
 
 def _method(spec: JobSpec, names: Collection[str]) -> list[str]:
-    method = [look(spec.tools_on)]
+    method = [look()]
     fits = spec.has("transform") or spec.has("nonlinear")
     if positions_on(spec):
         method.append(WRONG_PLANE + (BEFORE_FITTING if fits else ""))
@@ -579,7 +574,7 @@ def _method(spec: JobSpec, names: Collection[str]) -> list[str]:
     if positions_on(spec) and fits:
         method.append(PLANE_FIRST)
     if _writes_positions(spec) and spec.position.playbook:
-        method += playbook(spec.tools_on)
+        method += playbook()
     if "mark_damage" in names:
         method.append(DAMAGE)
     if {"set_landmarks", "landmark_triangulation"} <= set(names):

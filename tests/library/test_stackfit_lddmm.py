@@ -1,0 +1,209 @@
+"""``stackfit``'s LDDMM pieces: a velocity field is STalign's flow and kernel,
+it bends without folding, and a fit of it recovers a known bend of a real
+Nissl plate; the mixture weights take a missing piece of the plate out of a
+fit; the intensity match is exact for a gain and an offset. The fits on the
+plates against the atlas are in ``tests/real``."""
+
+from __future__ import annotations
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from PIL import Image
+
+from langslice._vendor.stalign import _lddmm_common, _transforms
+from langslice.engines import stackfit
+from langslice.engines.stackfit.velocity import flow
+from tests.allen_plates import FOLDER
+
+PLATE = "s226.jpg"
+TISSUE_BRIGHTNESS = 0.06
+MISSING = (..., slice(40, 70), slice(50, 80))
+ARTIFACT = (..., slice(80, 95), slice(95, 115))
+
+
+def _pixels(height: int, width: int) -> torch.Tensor:
+    """``(1, H, W, 2)``: each pixel's ``(x, y)``."""
+    y, x = torch.meshgrid(torch.arange(float(height)), torch.arange(float(width)), indexing="ij")
+    return torch.stack([x, y], dim=-1)[None]
+
+
+def _read(image: torch.Tensor, xy: torch.Tensor) -> torch.Tensor:
+    """*image* ``(n, c, H, W)`` read at pixels *xy* ``(n, h, w, 2)``."""
+    size = torch.tensor([image.shape[-1] - 1.0, image.shape[-2] - 1.0])
+    return F.grid_sample(image, xy / size * 2.0 - 1.0, padding_mode="border", align_corners=True)
+
+
+def _plate(height: int, width: int) -> torch.Tensor:
+    """``(1, 1, H, W)``: a real Nissl plate of the Allen Reference Atlas
+    (``tests/data/allen``), its stain as brightness on a dark slide."""
+    grey = Image.open(FOLDER / PLATE).convert("L").resize((width, height), Image.Resampling.BOX)
+    return torch.from_numpy(1.0 - np.asarray(grey, dtype=np.float32) / 255.0)[None, None]
+
+
+def test_a_velocity_field_starts_as_the_identity_and_a_uniform_field_shifts_every_point() -> None:
+    field = stackfit.VelocityField((0.0, 0.0), (100.0, 80.0), kernel_um=20.0, fields=2)
+    points = torch.rand(2, 7, 9, 2) * torch.tensor([100.0, 80.0])
+    assert torch.equal(field.transform_points(points), points)
+    assert field.regularization().tolist() == [0.0, 0.0]
+    with torch.no_grad():
+        field.whitened_velocity[0, :, 0] = 3.0
+    shift = (field.transform_points(points) - points).detach()
+    assert torch.allclose(shift[0, ..., 0], torch.tensor(-3.0), atol=1e-4)
+    assert torch.allclose(shift[0, ..., 1], torch.tensor(0.0), atol=1e-4)
+    assert torch.equal(shift[1], torch.zeros_like(shift[1]))
+    assert np.allclose(field.regularization().detach().numpy(), [9.0, 0.0], atol=1e-4)
+
+
+def test_points_keep_their_units_and_one_field_takes_points_of_any_shape() -> None:
+    field = stackfit.VelocityField((0.0, 0.0), (10.0, 8.0), kernel_um=50.0, unit_um=25.0)
+    with torch.no_grad():
+        field.whitened_velocity[0, :, 1] = 50.0
+    points = torch.rand(3, 4, 5, 2) * torch.tensor([10.0, 8.0])
+    shift = (field.transform_points(points) - points).detach()
+    assert torch.allclose(shift[..., 1], torch.tensor(-2.0), atol=1e-4)
+    assert torch.allclose(shift[..., 0], torch.tensor(0.0), atol=1e-4)
+
+
+def test_the_kernel_is_the_square_root_of_stalign_s() -> None:
+    field = stackfit.VelocityField(
+        (0.0, 0.0), (88.0, 58.0), kernel_um=6.0, spacing_um=2.0, margin_um=0.0
+    )
+    nodes = [np.arange(0.0, 60.0, 2.0), np.arange(0.0, 90.0, 2.0)]
+    _symbol, kernel, _cell = _lddmm_common.kernels(nodes, 6.0, 2.0)
+    assert tuple(field.whitened_velocity.shape[-2:]) == kernel.shape
+    ours = field.root_kernel.double().numpy() ** 2
+    assert np.allclose(ours, kernel[:, : ours.shape[1]], rtol=1e-4, atol=1e-9)
+
+
+def test_the_flow_is_stalign_s_position_field() -> None:
+    torch.manual_seed(0)
+    nodes = [np.arange(0.0, 60.0, 2.0), np.arange(0.0, 90.0, 2.0)]
+    _symbol, kernel, _cell = _lddmm_common.kernels(nodes, 6.0, 2.0)
+    rough = torch.randn(4, 30, 45, 2, dtype=torch.float64) * 40.0
+    spectrum = torch.fft.fftn(rough, dim=(1, 2)) * torch.as_tensor(kernel)[None, ..., None] ** 0.5
+    velocity = torch.fft.ifftn(spectrum, dim=(1, 2)).real
+    theirs = _transforms.v_to_phii(nodes, velocity)
+    start = torch.stack(torch.meshgrid(*[torch.as_tensor(axis) for axis in nodes], indexing="ij"))
+    assert float((theirs - start).abs().max()) > 2.0
+    points = start.flip(0).permute(1, 2, 0).reshape(1, -1, 2)
+    ours = flow(
+        points,
+        velocity.permute(0, 3, 1, 2).flip(1)[None],
+        torch.tensor([0.0, 0.0], dtype=torch.float64),
+        torch.tensor([88.0, 58.0], dtype=torch.float64),
+    )
+    held = ours.reshape(30, 45, 2).permute(2, 0, 1).flip(0)
+    inner = (slice(None), slice(5, -5), slice(5, -5))
+    assert float((held - theirs)[inner].abs().max()) < 0.05
+
+
+def test_a_fit_of_the_velocities_recovers_a_known_bend_of_a_real_plate_without_folding() -> None:
+    height, width = 118, 160
+    moving = _plate(height, width)
+    pixels = _pixels(height, width)
+    x, y = pixels[..., 0], pixels[..., 1]
+    bend = torch.stack(
+        [5.0 * torch.sin(y / height * 3.14159), -4.0 * torch.sin(x / width * 3.14159)], dim=-1
+    )
+    fixed = _read(moving, pixels + bend)
+    weight = torch.ones_like(fixed)
+    field = stackfit.VelocityField((0.0, 0.0), (width - 1.0, height - 1.0), kernel_um=16.0)
+    optimizer = torch.optim.Adam(field.parameters(), lr=1.0)
+    before = float(stackfit.losses.mean_squares(moving, fixed, weight)[0])
+    for _ in range(200):
+        optimizer.zero_grad()
+        resampled = _read(moving, field.transform_points(pixels))
+        loss = (
+            stackfit.losses.mean_squares(resampled, fixed, weight) + 1e-6 * field.regularization()
+        )
+        loss.sum().backward()
+        optimizer.step()
+    found = field.transform_points(pixels).detach()
+    after = float(stackfit.losses.mean_squares(_read(moving, found), fixed, weight)[0])
+    assert after < 0.01 * before
+    tissue = fixed[0, 0] > TISSUE_BRIGHTNESS
+    missed = (found - pixels - bend)[0].norm(dim=-1)
+    assert float(bend[0].norm(dim=-1)[tissue].mean()) > 4.0
+    assert float(missed[tissue].mean()) < 0.2
+    assert float(stackfit.losses.folds(found, pixels)[0]) == 0.0
+
+
+def _smallest_area(xy: torch.Tensor) -> float:
+    """The smallest signed area a pixel of the map *xy* keeps (below 0: a fold)."""
+    across = xy[:, :-1, 1:] - xy[:, :-1, :-1]
+    down = xy[:, 1:, :-1] - xy[:, :-1, :-1]
+    return float((across[..., 0] * down[..., 1] - across[..., 1] * down[..., 0]).min())
+
+
+def test_a_bend_that_folds_in_one_step_does_not_fold_as_a_flow() -> None:
+    torch.manual_seed(1)
+    flowed = stackfit.VelocityField((0.0, 0.0), (63.0, 63.0), kernel_um=8.0, steps=12)
+    at_once = stackfit.VelocityField((0.0, 0.0), (63.0, 63.0), kernel_um=8.0, steps=1)
+    with torch.no_grad():
+        at_once.whitened_velocity.normal_(0.0, 100.0)
+        flowed.whitened_velocity[:] = at_once.whitened_velocity
+    pixels = _pixels(64, 64)
+    found = flowed.transform_points(pixels).detach()
+    assert float((found - pixels).norm(dim=-1).max()) > 16.0
+    assert _smallest_area(found) > 0.1
+    assert _smallest_area(at_once.transform_points(pixels).detach()) < 0.0
+
+
+def test_the_mixture_weights_take_a_missing_piece_of_a_real_plate_out_of_the_metric() -> None:
+    moving = _plate(118, 160)
+    fixed = moving.clone()
+    slide = float(stackfit.border_intensity(fixed, torch.ones_like(fixed))[0, 0])
+    assert 0.0 < slide < TISSUE_BRIGHTNESS
+    fixed[MISSING] = slide
+    observed = torch.ones_like(fixed)
+    weights = stackfit.mixture_weights(moving - fixed, fixed, observed)
+    lost = (moving > TISSUE_BRIGHTNESS)[MISSING]
+    assert int(lost.sum()) > 500
+    assert float(weights.matching[MISSING][lost].mean()) < 0.1
+    assert float(weights.background[MISSING][lost].mean()) > 0.9
+    kept = torch.ones_like(fixed, dtype=torch.bool)
+    kept[MISSING] = False
+    assert float(weights.matching[kept].min()) > 0.9
+    assert float(weights.artifact.max()) == 0.0
+    total = weights.matching + weights.background + weights.artifact
+    assert torch.allclose(total, torch.ones_like(total), atol=1e-5)
+    every_pixel = float(stackfit.losses.mean_squares(moving, fixed, observed)[0])
+    weighted = float(stackfit.losses.mean_squares(moving, fixed, observed * weights.matching)[0])
+    assert weighted < 0.02 * every_pixel
+
+
+def test_an_artifact_intensity_adds_the_third_class() -> None:
+    moving = _plate(118, 160)
+    fixed = moving.clone()
+    fixed[ARTIFACT] = 3.0
+    fixed[MISSING] = 0.0
+    observed = torch.ones_like(fixed)
+    weights = stackfit.mixture_weights(
+        moving - fixed, fixed, observed, background=0.0, artifact=3.0
+    )
+    lost = (moving > TISSUE_BRIGHTNESS)[MISSING]
+    assert float(weights.artifact[ARTIFACT].min()) > 0.95
+    assert float(weights.background[MISSING][lost].mean()) > 0.9
+    kept = torch.ones_like(fixed, dtype=torch.bool)
+    kept[MISSING] = False
+    kept[ARTIFACT] = False
+    assert float(weights.matching[kept].min()) > 0.9
+
+
+def test_the_intensity_match_is_exact_for_a_gain_and_an_offset() -> None:
+    moving = _plate(59, 80).repeat(2, 1, 1, 1)
+    fixed = torch.cat([2.0 * moving[:1] + 0.3, 0.1 - 0.5 * moving[1:]])
+    weight = torch.ones_like(fixed)
+    matched = stackfit.losses.intensity_matched(moving, fixed, weight)
+    assert torch.allclose(matched, fixed, atol=1e-3)
+    assert float(stackfit.losses.mean_squares(matched, fixed, weight).max()) < 1e-6
+    curved = moving.square() + 0.2
+    assert (
+        float(
+            stackfit.losses.mean_squares(
+                stackfit.losses.intensity_matched(moving, curved, weight, order=2), curved, weight
+            ).max()
+        )
+        < 1e-6
+    )

@@ -1,6 +1,6 @@
 """The Settings tab's server side: connections and the agent model.
 
-Read by ``GET settings``; changed by three ``POST`` endpoints the server
+Read by ``GET settings``; changed by two ``POST`` endpoints the server
 checks first (token, ``Host``, same-site ``Origin``, a JSON body):
 
 - ``settings``: ``{connection?, model?, reasoning?}``, saved to the
@@ -9,10 +9,7 @@ checks first (token, ``Host``, same-site ``Origin``, a JSON body):
   body);
 - ``settings/key``: ``{provider, key}``, saved where LangSlice keeps keys
   (:func:`langslice.providers.credentials.save_api_key`,
-  ``~/.langslice/provider_credentials.json``); the key is never sent back;
-- ``settings/signin``: starts the ChatGPT browser sign-in
-  (:func:`langslice.providers.credentials.login_oauth`) in a thread of this
-  process; ``GET settings`` reports its progress.
+  ``~/.langslice/provider_credentials.json``); the key is never sent back.
 
 Every answer is :meth:`Settings.state`: presence words, never a key or a
 token. Only the person at this window sets these; no agent tool calls here.
@@ -20,16 +17,13 @@ token. Only the person at this window sets these; no agent tool calls here.
 
 from __future__ import annotations
 
-import threading
-from collections.abc import Callable
 from typing import Any
 
 from langslice.providers import credentials as setup
 from langslice.providers import user_settings as store
 from langslice.providers.table import KEY_PROVIDERS, PROVIDERS
 
-POSTS = ("settings", "settings/key", "settings/signin")
-SIGNIN_TIMEOUT_S = 300.0
+POSTS = ("settings", "settings/key")
 
 
 class SettingsError(ValueError):
@@ -37,28 +31,20 @@ class SettingsError(ValueError):
 
 
 class Settings:
-    """The Settings tab's state and changes. *login* runs the browser
-    sign-in (``setup.login_oauth``'s signature; a test passes its own)."""
-
-    def __init__(self, *, login: Callable[..., Any] | None = None) -> None:
-        self._login = login or setup.login_oauth
-        self._lock = threading.Lock()
-        self._signin: dict[str, Any] = {"running": False, "url": None, "error": None}
+    """The Settings tab's state and changes."""
 
     def state(self) -> dict[str, Any]:
         """What the tab shows: each connection's presence, the saved choices,
-        the effective run location, the model choices, the sign-in's progress."""
+        the effective run location, the model choices."""
         saved = store.read()
         found = setup.connections()
         rows = []
         for item in PROVIDERS:
-            name, label, kind = item.name, item.label, item.kind
+            name, label = item.name, item.label
             presence = found["providers"].get(name, {})
             configured = bool(presence.get("configured"))
             source = presence.get("source")
-            if kind == "signin":
-                word = "Signed in" if configured else "Not signed in"
-            elif source == "environment":
+            if source == "environment":
                 word = "Key set in the environment"
             else:
                 word = "Key saved" if configured else "No key"
@@ -66,7 +52,6 @@ class Settings:
                 {
                     "id": name,
                     "label": label,
-                    "kind": kind,
                     "present": configured,
                     "state": word,
                     "source": source,
@@ -85,14 +70,11 @@ class Settings:
                 "saved": bool(model),
                 "reasoning": entry.get("reasoning"),
             }
-        with self._lock:
-            signin = dict(self._signin)
         return {
             "connections": rows,
             "connection": chosen,
             "agent": agent,
             "reasoning": list(store.REASONING),
-            "signin": signin,
             "settings_file": str(store.settings_file() or ""),
             "credentials_error": found["credentials_error"],
         }
@@ -119,8 +101,6 @@ class Settings:
                     "Enter a key without spaces, or check that "
                     "~/.langslice/provider_credentials.json is readable."
                 ) from None
-        elif resource == "settings/signin":
-            self._start_signin()
         else:
             raise SettingsError("Unknown settings request.")
         return self.state()
@@ -162,26 +142,3 @@ class Settings:
                     "model": store.model_string(connection, default),
                 }
         store.write(saved)
-
-    def _start_signin(self) -> None:
-        with self._lock:
-            if self._signin["running"]:
-                return
-            self._signin = {"running": True, "url": None, "error": None}
-
-        def on_url(url: str) -> None:
-            with self._lock:
-                self._signin["url"] = url
-
-        def run() -> None:
-            error = None
-            try:
-                self._login(on_url=on_url, timeout_s=SIGNIN_TIMEOUT_S)
-            except TimeoutError:
-                error = "The sign-in timed out. Try again."
-            except (OSError, RuntimeError, ValueError):
-                error = "The sign-in did not finish. Try again."
-            with self._lock:
-                self._signin = {"running": False, "url": None, "error": error}
-
-        threading.Thread(target=run, daemon=True, name="langslice-gui-signin").start()

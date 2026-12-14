@@ -78,20 +78,24 @@ def brush_mask(
     return canvas > 0
 
 
-def _disk(radius_px: float) -> np.ndarray:
-    r = max(1, int(round(radius_px)))
-    return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
+def disk(radius_px: float) -> np.ndarray:
+    """The disk every mask is widened, narrowed or opened by: ``uint8``, one
+    inside, a square of side ``2 * round(radius_px) + 1``."""
+    side = 2 * int(round(radius_px)) + 1
+    return np.asarray(cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (side, side)), dtype=np.uint8)
 
 
 def grown(mask: np.ndarray, radius_px: float) -> np.ndarray:
-    """*mask* (bool or weights in 0..1) widened by *radius_px*; a negative
-    radius shrinks it."""
+    """*mask* (bool or weights in 0..1) widened by a disk of *radius_px*
+    (float32); a negative radius shrinks it, one under half a pixel leaves it
+    as it is."""
     values = np.asarray(mask, dtype=np.float32)
     if abs(radius_px) < 0.5:
         return values
+    shape = disk(max(1.0, abs(radius_px)))
     if radius_px > 0:
-        return np.asarray(cv2.dilate(values, _disk(radius_px)), dtype=np.float32)
-    return np.asarray(cv2.erode(values, _disk(-radius_px)), dtype=np.float32)
+        return np.asarray(cv2.dilate(values, shape), dtype=np.float32)
+    return np.asarray(cv2.erode(values, shape), dtype=np.float32)
 
 
 def hatched(image: Image.Image, mask: np.ndarray, hatch: Hatch = HATCH) -> Image.Image:

@@ -5,7 +5,7 @@ Each section's plane is searched alone, with STalign 2.0's own
 about either in-plane axis and shifts of -300, 0 and 300 um along the slicing
 axis, then the best start refined, no warp), from the section's written
 placement, against the atlas image read at 50 um. The search runs on the CPU in
-STalign's worker processes; sections run side by side (``map_sections``).
+STalign's worker processes; sections run side by side (:func:`langslice.runtime.executor.map`).
 Its files go in a temporary folder deleted after.
 """
 
@@ -18,18 +18,15 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._shared.pixels import placed_matrix
 from langslice.engines._stalign import engine
 from langslice.engines._stalign.landing import run_engine
 from langslice.engines._stalign.prepare import section_frame, section_target
-from langslice.plugin_api import (
-    FitFrame,
-    Proposal,
-    RefusalCode,
-    RefusedError,
-    ToolContext,
-    map_sections,
-)
+from langslice.library.context import ToolContext
+from langslice.library.proposal import Proposal
+from langslice.library.section import FitFrame
+from langslice.runtime import executor
 
 
 @dataclass(frozen=True)
@@ -110,7 +107,9 @@ def plane_proposals(
         raise RefusedError(RefusalCode.BAD_ARGUMENT, "name at least one section")
     with TemporaryDirectory(prefix="langslice-stalign-plane-") as scratch:
         call = _PlaneCall(ctx, machine, Path(scratch), section_image, atlas_image)
-        found = map_sections(partial(_search, call), list(sections), machine.threads)
+        found = executor.map(
+            partial(_search, call), sections, cost=executor.Cost(cpu=machine.threads)
+        )
     made = [item for item in found if isinstance(item, Proposal)]
     failed = [
         (name, item)

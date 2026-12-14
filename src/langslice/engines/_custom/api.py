@@ -143,7 +143,6 @@ def custom_affine_proposal(
         restrict_to=list(restrict_to),
         exclude=list(exclude),
         atlas_image=str(atlas_image),
-        mask=label,
         marked=bool(marked),
         section_image=str(section_image),
         position_mm=position_mm,

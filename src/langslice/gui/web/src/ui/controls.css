@@ -1,10 +1,3 @@
-/* The window's form controls and the pages that hold them (the Start page,
-   Settings). tokens.css's names only. One accent: lavender marks what is chosen, on, or
-   has the focus; edges are 1 px and quiet until hovered; nothing glows or casts a shadow.
-   Motion: a control answers in 140-200 ms on the strong ease-out; a press scales down a
-   little; hover changes colour only, and only where a pointer can hover. */
-
-/* A tab's page: its own scroller, as tall as the window leaves it. */
 .pane { flex: 1; min-height: 0; overflow-y: auto; container-type: size; animation: pane-in var(--dur-quick) var(--ease-out); }
 .pane[hidden] { display: none; }
 @keyframes pane-in { from { opacity: 0; translate: 0 4px; } }
@@ -31,13 +24,16 @@
   margin: 0;
   font: inherit;
   color: var(--name);
-  background: var(--panel);
-  border: 1px solid var(--line);
+  background: var(--wash);
+  border: 1px solid var(--tract);
   border-radius: var(--radius-sm);
   transition: border-color var(--dur-press) ease;
 }
 .input, .select > select { padding: 7px 10px; line-height: 1.4; }
 .input::placeholder, .unit-input::placeholder { color: var(--faint); opacity: 1; }
+/* A select left at the value it inherits reads like a placeholder; its list keeps the usual colour. */
+.select.inherited > select { color: var(--faint); }
+.select.inherited > select option { color: var(--name); }
 .input.path { font-family: var(--mono); font-size: var(--size-sm); color: var(--violet); }
 textarea.input { display: block; resize: vertical; min-height: 4.8em; }
 .input:focus, .select > select:focus, .unit:focus-within { outline: 1px solid var(--lavender); outline-offset: -1px; border-color: var(--lavender); }
@@ -144,7 +140,7 @@ textarea.input { display: block; resize: vertical; min-height: 4.8em; }
 
 /* Buttons. Quiet by default; the one that finishes the page's work is lavender. */
 .button {
-  display: inline-flex;
+  min-height: 36px;  display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: var(--space-2);
@@ -230,23 +226,28 @@ textarea.input { display: block; resize: vertical; min-height: 4.8em; }
 }
 @keyframes fade { from { opacity: 0; } }
 
-.segments { display: inline-flex; padding: 2px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.segments {
+  display: inline-flex; align-self: start; padding: 3px;
+  background: color-mix(in srgb, var(--ground) 74%, var(--wash)); border: 1px solid var(--line); border-radius: 30px;
+}
 .segment {
   position: relative;
   margin: 0;
-  padding: 5px 16px;
+  padding: 6px 15px;
   font: inherit;
   color: var(--muted);
   background: none;
   border: 0;
-  border-radius: 3px;
+  border-radius: 30px;
   cursor: pointer;
   transition: color var(--dur-press) ease, scale var(--dur-press) var(--ease-out);
 }
 .segment:active:not(:disabled) { scale: 0.97; }
 .segment.on { color: var(--name); }
-.segment-ground { position: absolute; inset: 0; border-radius: 3px; background: var(--selected); border: 1px solid var(--tract); }
-.segment-text { position: relative; }
+.segment-ground { position: absolute; inset: 0; border-radius: 30px; background: linear-gradient(170deg, var(--tint), transparent), var(--selected);
+  box-shadow: inset 0 1px 1px #ffffff24, inset 0 0 0 1px color-mix(in srgb, var(--lavender) 16%, transparent), 0 1px 4px #0002;
+}
+.segment-text { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 7px; vertical-align: middle; }
 .segment:disabled { cursor: not-allowed; }
 .segments:has(.segment:disabled) { border-style: dashed; }
 @media (hover: hover) and (pointer: fine) { .segment:hover:not(:disabled):not(.on) { color: var(--text); } }

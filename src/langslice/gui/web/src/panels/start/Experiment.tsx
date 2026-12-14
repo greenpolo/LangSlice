@@ -1,6 +1,6 @@
 import { motion } from 'motion/react';
 import { useEffect, useId, useState } from 'react';
-import { edit, useProjects, type Atlas, type Plane, type ProjectView, type Settings, type Task } from '../../data/projects';
+import { allRecorded, edit, recordedLine, useProjects, type Atlas, type Plane, type ProjectView, type Settings, type Task } from '../../data/projects';
 import { Select, Tick } from '../../ui/controls';
 import { DUR, EASE_IN_OUT } from '../../ui/motion';
 import { NumberFact } from './BrainDetails';
@@ -18,10 +18,8 @@ export function AtlasOptions({ atlases }: { atlases: Atlas[] }) {
   );
 }
 
-function useSet() {
-  const [said, setSaid] = useState('');
-  const set = async (settings: Partial<Settings>) => setSaid(await edit({ op: 'settings', settings }));
-  return { said, set };
+function set(settings: Partial<Settings>) {
+  return edit({ op: 'settings', settings });
 }
 
 export function Experiment({ view }: { view: ProjectView }) {
@@ -29,7 +27,6 @@ export function Experiment({ view }: { view: ProjectView }) {
   const choices = useProjects(s => s.choices);
   const marked = useProjects(s => s.marked);
   const ids = useId();
-  const { said, set } = useSet();
   const about = choices?.atlases.find(a => a.name === project.atlas)?.about ?? '';
   const planes: Plane[] = choices?.planes ?? ['coronal', 'sagittal', 'horizontal'];
   const fresh = (name: string) => (marked[`project\u0000${name}`] ?? 0) > Date.now();
@@ -40,19 +37,18 @@ export function Experiment({ view }: { view: ProjectView }) {
         <Select id={`${ids}-atlas`} value={project.atlas} onChange={e => set({ atlas: e.target.value })}>
           {choices ? <AtlasOptions atlases={choices.atlases} /> : <option value={project.atlas}>{project.atlas}</option>}
         </Select>
-        {about && <p className="help clamp">{about}</p>}
+        {about && <details><summary>About this atlas</summary><p className="help">{about}</p></details>}
       </div>
       <div className={'field' + (fresh('plane') ? ' fresh-field' : '')}>
         <span className="label">Cutting plane</span>
         <Segments value={project.plane} options={planes} onPick={plane => set({ plane })} />
       </div>
       <div className={'experiment-units' + (['thickness_um', 'interval_um', 'pixel_size_um'].some(fresh) ? ' fresh-field' : '')}>
-        <NumberFact label="Section thickness" unit="µm" value={project.thickness_um} shared={null} onSet={v => set({ thickness_um: v })} />
-        <NumberFact label="Interval between sections" unit="µm" value={project.interval_um} shared={null} onSet={v => set({ interval_um: v })} />
-        <NumberFact label="Pixel size" unit="µm" value={project.pixel_size_um} shared={null} onSet={v => set({ pixel_size_um: v })} />
+        <NumberFact label="Section thickness" unit="µm" value={project.thickness_um} fallback="Not set" onSet={v => set({ thickness_um: v })} />
+        <NumberFact label="Interval between sections" unit="µm" value={project.interval_um} fallback="Not set" onSet={v => set({ interval_um: v })} />
+        <NumberFact label="Pixel size" unit="µm" value={project.pixel_size_um} fallback={recordedLine(allRecorded(view.pixels))} onSet={v => set({ pixel_size_um: v })} />
       </div>
-      <p className="help">The same for every brain. A brain that differs says so under its own Details.</p>
-      {said && <p className="said bad">{said}</p>}
+      <p className="help">These settings apply to all brains. Use Details on a brain to override them.</p>
     </div>
   );
 }
@@ -60,9 +56,9 @@ export function Experiment({ view }: { view: ProjectView }) {
 export function Segments<T extends string>({ value, options, onPick }: { value: T; options: T[]; onPick: (v: T) => void }) {
   const id = useId();
   return (
-    <div className="segments" role="radiogroup">
+    <div className="segments" role="group" aria-label="Cutting plane">
       {options.map(o => (
-        <button key={o} type="button" role="radio" aria-checked={o === value} className={'segment' + (o === value ? ' on' : '')} onClick={() => onPick(o)}>
+        <button key={o} type="button" aria-pressed={o === value} className={'segment' + (o === value ? ' on' : '')} onClick={() => onPick(o)}>
           {o === value && <motion.span layoutId={`${id}-ground`} className="segment-ground" transition={{ duration: DUR.indicator, ease: EASE_IN_OUT }} />}
           <span className="segment-text">{o[0].toUpperCase() + o.slice(1)}</span>
         </button>
@@ -75,7 +71,6 @@ export function WhatToDo({ view }: { view: ProjectView }) {
   const project = view.project!;
   const choices = useProjects(s => s.choices);
   const marked = useProjects(s => s.marked);
-  const { said, set } = useSet();
   const tasks = choices?.tasks ?? [];
   const toggle = (task: Task) => {
     const on = project.tasks.includes(task);
@@ -98,27 +93,7 @@ export function WhatToDo({ view }: { view: ProjectView }) {
           );
         })}
       </div>
-      {choices && (
-        <div className={'field' + (fresh('exports') ? ' fresh-field' : '')}>
-          <span className="label">Where you'll use the results</span>
-          <div className="export-ticks">
-            {choices.exports.map(x => {
-              const on = project.exports.includes(x.name);
-              return (
-                <label key={x.name} className="check">
-                  <input type="checkbox" className="native" checked={on}
-                    onChange={() => set({ exports: choices.exports.map(e => e.name).filter(n => (n === x.name ? !on : project.exports.includes(n))) })} />
-                  <Tick />
-                  <span className="check-words"><span className="check-text">{x.label}</span><span className="help">{x.about}</span></span>
-                </label>
-              );
-            })}
-          </div>
-          <p className="help">Once a brain is checked, your agent prepares the files these programs open.</p>
-        </div>
-      )}
       <Instructions view={view} fresh={fresh('instructions')} onSet={instructions => set({ instructions })} />
-      {said && <p className="said bad">{said}</p>}
     </div>
   );
 }
@@ -139,18 +114,17 @@ function Instructions({ view, fresh, onSet }: { view: ProjectView; fresh: boolea
   };
   return (
     <div className={'field' + (fresh ? ' fresh-field' : '')}>
-      <label className="label" htmlFor={id}>Tell the agents</label>
+      <label className="label" htmlFor={id}>Instructions for all agents</label>
       <textarea id={id} className="input notes" rows={4} value={text} spellCheck
-        placeholder={'Anything about this experiment the agents should know, as you would tell a colleague.\nFor example: the left hemisphere is marked with a blade cut; sections 30 to 34 are torn.'}
+        placeholder="e.g. A small notch marks the left hemisphere."
         onFocus={() => setFocused(true)} onChange={e => setText(e.target.value)}
         onBlur={() => { setFocused(false); if (text !== held) onSet(text); }} />
-      <p className="help">Given to every agent as you wrote it. Notes on one brain go under that brain.</p>
       <button type="button" className="disclosure-summary advanced-toggle" aria-expanded={advanced} onClick={() => setAdvanced(a => !a)}>
-        <span className="chevron" aria-hidden="true" />Advanced
+        <span className="chevron" aria-hidden="true" />Registration engines
       </button>
       {advanced && choices && (
         <motion.div className="advanced-body" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} transition={{ duration: DUR.disclose }}>
-          <p className="help">Engines the agents may use. Turning one off adds a line to what the agents are told.</p>
+          <p className="help">Unchecking an engine adds a line to the instructions asking agents to skip it.</p>
           <div className="engine-ticks">
             {choices.engines.map(engine => {
               const on = !engineOff(engine.line);

@@ -3,7 +3,7 @@
 :func:`build_tools` gathers each tool's body over one
 :class:`~langslice.tools.run.Run` (``<tool>_tool``, a function of the tool's
 module beside its operation that takes the run first, :data:`TOOL_BODIES`;
-a plugin's through :mod:`langslice.toolbox.plugin_tools`) and makes each
+and makes each
 one a tool of the pipeline every call goes through
 (:mod:`langslice.tools.pipeline`).
 """
@@ -23,8 +23,7 @@ from langslice.core.stack.stack import Stack
 from langslice.engines._landmarks import tool as landmark_tool
 from langslice.job.job import Job
 from langslice.job.settings.spec import JobSpec
-from langslice.toolbox import plugin_tools as runtime
-from langslice.toolbox.catalog import enabled, verbs_for
+from langslice.toolbox.catalog import VERBS, enabled
 from langslice.toolbox.view_options import view_edge_limit
 from langslice.tools.bookkeeping import exports, submit
 from langslice.tools.changing import (
@@ -79,7 +78,7 @@ def build_tools(
     (:func:`langslice.tools.descriptions.render.declare`); each tool's body is
     in its module (:data:`TOOL_BODIES`).
     The tools sit on *job*; without one, a job is made around *state* in the
-    context's job folder (an empty undo history, nothing written until the
+    context's job folder (nothing written until the
     first write).
     *max_view_edge* is the largest picture the driver model takes (None: the
     run model's lane,
@@ -97,12 +96,6 @@ def build_tools(
     Every call of every tool goes through the pipeline's steps
     (:data:`langslice.tools.pipeline.TOOL_STEPS`); its events go to
     *on_event* and to the job folder's ``logs/events.jsonl``.
-
-    The in-tree engines' tools the run has, and the tools a job's
-    ``plugins`` add, follow the others: declared from
-    their own stubs, their bodies run by
-    :mod:`langslice.toolbox.plugin_tools`, through the same steps; their
-    provenance is recorded in ``job.json`` and kept on the box.
     """
     if job is None:
         job = Job(state, spec, layout=ctx.layout, results_path=ctx.results_path)
@@ -123,7 +116,7 @@ def build_tools(
         job,
         variant,
         max_view_edge=int(max_view_edge or view_edge_limit(ctx)),
-        verbs=verbs_for(spec),
+        verbs=VERBS,
         door=event_door or door,
         observers=tuple(
             observer
@@ -143,13 +136,9 @@ def build_tools(
     bodies: dict[str, Callable[..., Any]] = {
         name: functools.partial(body, run) for name, body in TOOL_BODIES.items()
     }
-    if variant.plugins:
-        bodies.update(runtime.bodies(run, variant))
-        box.plugins = runtime.plugin_records(variant)
-        runtime.record_plugins(job, box.plugins)
     box.tools = [
         declared_tool(name, bodies[name], box)
-        for name in enabled(spec, scripting=scripting)
+        for name in enabled(scripting=scripting)
         if only is None or name in only
     ]
     return box

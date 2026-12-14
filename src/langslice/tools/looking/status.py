@@ -1,10 +1,10 @@
 """The ``status`` tool: the stack as it stands, as data.
 
-Writes nothing and takes no undo step. :func:`stack_status` is the table
+Writes nothing. :func:`stack_status` is the table
 every write's reply quotes rows of; :func:`status_tool` is the tool, which adds
 what the run holds besides the rows: the raw channels, the made section
-images, the background work still running and what this run lets the agent
-change. The pictures are ``look``'s (:mod:`langslice.tools.looking.look`).
+images and what this run lets the agent change. The pictures are ``look``'s
+(:mod:`langslice.tools.looking.look`).
 """
 
 from __future__ import annotations
@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 from langslice.core.sections import images as section_images
 from langslice.core.stack.stack import break_ids
 from langslice.core.stack.status import stack_angles_entry, status_rows
-from langslice.job.settings.tool_table import TOOLS, tools_for
 
 if TYPE_CHECKING:
     from langslice.job.job import Job
@@ -49,21 +48,13 @@ def status_tool(run: Run) -> dict[str, object]:
     -------
     dict
         The status rows, the cutting angles and interval breaks, the raw
-        channels, the section images, the background work running (when
-        any: this process's, and another process's on this job under
-        ``background_running_elsewhere``) and what the run lets the agent
+        channels, the section images and what the run lets the agent
         change.
     """
     job = run.job
     reply: dict[str, object] = {"status": "ok", **run.rows()}
     reply["raw_channels"] = raw_channels(run)
     reply["section_images"] = section_images.summary(job.state, run.workspace.settings)
-    running = [work.summary() for work in job.background.running()]
-    if running:
-        reply["background_running"] = running
-    elsewhere = [work.summary() for work in job.background.elsewhere()]
-    if elsewhere:
-        reply["background_running_elsewhere"] = elsewhere
     reply["can_change"] = can_change(run)
     return reply
 
@@ -101,10 +92,6 @@ def raw_channels(run: Run) -> list[str] | dict[str, list[str]]:
 def can_change(run: Run) -> list[str]:
     """What this run asks the agent to change, in words (``status``)."""
     spec = run.spec
-
-    def has(name: str) -> bool:
-        return TOOLS[name].is_on(spec)
-
     out: list[str] = []
     if spec.has("position"):
         out.append("positions (the order follows them)")
@@ -112,25 +99,10 @@ def can_change(run: Run) -> list[str]:
         out.append("cutting angles")
     if spec.has("transform"):
         out += ["orientation and mirroring", "in-plane transforms"]
-    if has("mark_damage"):
-        out.append("damaged regions")
+    out.append("damaged regions")
     if spec.has("nonlinear"):
-        landmarks = has("set_landmarks") and has("landmark_triangulation")
         out.append(
-            "deformations"
-            + (
-                " (landmark pairs by set_landmarks, applied by landmark_triangulation)"
-                if landmarks
-                else ""
-            )
+            "deformations (landmark pairs by set_landmarks, applied by landmark_triangulation)"
         )
-    if has("make_image"):
-        out.append("the section images the pictures and fits read (make_image)")
-    added = [
-        name
-        for name, tool in tools_for(spec).items()
-        if name not in TOOLS and tool.kind == "write" and tool.is_on(spec)
-    ]
-    if added:
-        out.append(f"whatever the plugin tools change ({', '.join(added)})")
+    out.append("the section images the pictures and fits read (make_image)")
     return out

@@ -5,22 +5,15 @@ One :class:`ToolDef` per agent tool (the verbs of
 whether it writes, its group, whether a call is long, whether only a script
 calls it, and what it writes. Every door is built from this list, and every
 run has every tool: what the person wants left alone reaches the agent as an
-instruction in the job statement. The text a tool appears in is built for the
-job's tools (:class:`langslice.job.settings.tools_on.ToolsOn`).
+instruction in the job statement.
 
 The registration engines are no tools: a script calls them
 (``langslice.engines``) and writes what they propose.
-
-A job that loads tools of the user's own (``JobSpec.plugins``,
-:mod:`langslice.job.plugins`) has them beside these: :func:`tools_for`
-is the per-spec view (:data:`TOOLS` plus those tools).
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any
 
 from langslice.core.tool_kinds import GROUPS as GROUPS
 from langslice.core.tool_kinds import Group, Kind
@@ -49,11 +42,6 @@ class ToolDef:
     scripting: bool = False
     writes: tuple[str, ...] = ()
 
-    def is_on(self, spec: Any) -> bool:
-        """Whether a run of *spec* has this tool: every tool but a plugin's
-        that its atlas or plane does not fit."""
-        return spec.tools_on.has(self.name)
-
 
 TOOLS: dict[str, ToolDef] = {
     tool.name: tool
@@ -81,15 +69,3 @@ TOOLS: dict[str, ToolDef] = {
         ToolDef("export_maps", "read", "Common", scripting=True, long=True),
     )
 }
-
-
-def tools_for(spec: Any = None) -> Mapping[str, ToolDef]:
-    """The tools a job of *spec* can have: :data:`TOOLS`, then the tools of the
-    tools its ``plugins`` add (:mod:`langslice.job.plugins`; loaded when not
-    yet, ``PluginError`` -- a ``ValueError`` -- when one cannot be). Without
-    any, :data:`TOOLS` itself."""
-    if not getattr(spec, "plugins", None):
-        return TOOLS
-    from langslice.job import plugins
-
-    return {**TOOLS, **plugins.tool_defs(spec)}

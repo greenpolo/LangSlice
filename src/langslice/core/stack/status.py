@@ -18,13 +18,6 @@ from langslice.core.stack.stack import Stack
 PER_SECTION = "per section"
 
 
-def mask_rows(state: Stack, section: Section) -> list[dict[str, Any]]:
-    """``[{name, kind, stale}]`` of *section*'s masks."""
-    from langslice.core.sections.masks import mask_rows as rows
-
-    return rows(state, section)
-
-
 _STEP_FACTS = ("method", "start", "note", "trace", "settings", "include", "exclude")
 _STEP_NAMES = {"fit_section": "section_image", "fit_atlas": "atlas_image"}
 
@@ -40,7 +33,7 @@ def step_method(step: JsonObject) -> str:
 
 def step_settings(step: JsonObject) -> dict[str, Any]:
     """The settings a deformation step was made with, by the tools' names: a
-    plugin's or a script's ``settings`` as it gave them, a native fit's own
+    script's ``settings`` as it gave them, a native fit's own
     (``section_image``, ``atlas_image``, ``mask``, ``smoothness_um``, ...,
     and ``restrict_to`` when it fitted by regions)."""
     given = step.get("settings")
@@ -123,7 +116,7 @@ def status_rows(state: Stack) -> list[dict[str, Any]]:
     do not (the stack's angle is reported once, beside them). A section with
     landmark pairs carries ``landmarks``: their ``total``, ``pending`` (not in
     the landmark warp applied now) and ``stale`` (placed against another atlas
-    plane) counts. A section tool plugins left layers on carries ``layers``
+    plane) counts. A section a script left layers on carries ``layers``
     (name, kind, frame and tool of each); other sections do not.
     """
     from langslice.core.fits.landmarks import landmark_counts
@@ -170,7 +163,6 @@ def status_rows(state: Stack) -> list[dict[str, Any]]:
                     if section.layers
                     else {}
                 ),
-                **({"masks": mask_rows(state, section)} if section.masks else {}),
                 "caveats": list(section.caveats),
             }
         )
@@ -238,7 +230,7 @@ def with_uniform_rows(reply: Any) -> Any:
 def _status_rows(value: Any) -> bool:
     """*value* is a list of status rows: dicts with no field outside
     :data:`ROW_FIELDS` (region rows under the same key are not)."""
-    fields = {*ROW_FIELDS, "layers", "masks"}
+    fields = {*ROW_FIELDS, "layers"}
     return isinstance(value, list) and all(
         isinstance(row, dict) and set(row) <= fields for row in value
     )

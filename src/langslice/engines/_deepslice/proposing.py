@@ -23,6 +23,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._deepslice import engine
 from langslice.engines._deepslice.engine import EngineRequest
 from langslice.engines._deepslice.network import ENGINE
@@ -34,13 +35,9 @@ from langslice.engines._deepslice.proposal import (
     voted_angles,
 )
 from langslice.engines._shared.weights import weights_folder
-from langslice.plugin_api import (
-    Proposal,
-    RefusalCode,
-    RefusedError,
-    ToolContext,
-)
-from langslice.runtime import service
+from langslice.library.context import ToolContext
+from langslice.library.proposal import Proposal
+from langslice.runtime import executor
 
 NAMED, MARKED = "named", "marked damage"
 ATLASES = ("allen_mouse_*um", "ccfv3augmented_mouse_25um")
@@ -107,7 +104,7 @@ def _ran(
         weights=weights,
         out_folder=folder / "engine",
     )
-    run = service.run(engine.run_deepslice, request)
+    run = executor.run(engine.run_deepslice, request, cost=executor.Cost(cpu=0))
     engine.save_run(request, run, folder / "out.json")
     rows = proposal_rows(context, run)
     rows.sort(key=_proposed_order)

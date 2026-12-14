@@ -29,9 +29,9 @@ from langslice.core.fits.deformable.settings import (
 )
 from langslice.engines._shared.affine import AffineResult
 from langslice.engines._shared.stain import FIT_THREADS, MUTUAL_INFORMATION_BINS, RANDOM_SEED
-from langslice.runtime.cores import cpu_turn
+from langslice.runtime import executor
 from langslice.runtime.machine import cpu_cores, global_threads
-from langslice.runtime.pool import drop_process_pool, kept_process_pool
+from langslice.runtime.slots import turn
 
 if TYPE_CHECKING:
     from itk import Image, ParameterObject
@@ -209,7 +209,7 @@ ELASTIX_AFFINE_ITERATIONS = 500
 ELASTIX_PROCESSES = True
 
 
-ELASTIX_POOL = "elastix"
+ELASTIX_WORKERS = "elastix"
 
 
 def elastix_in_workers() -> bool:
@@ -262,7 +262,7 @@ def fit_elastix_affine(
     ITK once; without workers (one would do, or :data:`ELASTIX_PROCESSES` is
     off) the fit runs here, and so does a fit whose worker died. Either way
     the fit holds :data:`FIT_THREADS` slots of the machine's CPU queue while
-    it runs (:func:`langslice.runtime.cores.cpu_turn`).
+    it runs (:func:`langslice.runtime.slots.turn`).
 
     Parameters
     ----------
@@ -278,16 +278,19 @@ def fit_elastix_affine(
     AffineResult
         :func:`run_elastix_affine`'s result.
     """
-    pool = None
     if elastix_in_workers():
-        pool = kept_process_pool(ELASTIX_POOL, threads_each=FIT_THREADS)
-    if pool is not None:
         try:
-            return pool.submit(run_elastix_affine, inputs, parameters, transform).result()
+            return executor.run(
+                run_elastix_affine,
+                inputs,
+                parameters,
+                transform,
+                cost=executor.Cost(cpu=FIT_THREADS),
+                keep=ELASTIX_WORKERS,
+            )
         except BrokenProcessPool as exc:
             logger.warning("an Elastix worker failed (%s): fitting here", exc)
-            drop_process_pool(ELASTIX_POOL, pool)
-    with cpu_turn(FIT_THREADS):
+    with turn("cpu", FIT_THREADS):
         return run_elastix_affine(inputs, parameters, transform)
 
 

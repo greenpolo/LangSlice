@@ -90,7 +90,7 @@ class StoredAffine(Part):
     ----------
     kind
         What made it: ``elastix``, ``interactive``, ``host``, ``imported``,
-        a plugin's or a script's label; None for a host's transform that
+        a script's label; None for a host's transform that
         does not say.
     params
         The six normalized numbers ``[a, b, tx, c, d, ty]``.
@@ -103,7 +103,7 @@ class StoredAffine(Part):
         Whether the affine's 2 x 2 part has a negative determinant; None
         when the maker did not say.
     note
-        The maker's note (an interactive or a plugin's transform); None
+        The maker's note (an interactive or a script's transform); None
         when it wrote none.
     in_plane
         An imported placement's six numbers read on its render (rotation,

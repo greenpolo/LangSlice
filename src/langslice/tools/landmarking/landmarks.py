@@ -19,7 +19,7 @@ from langslice.core.pictures.landmarks import pair_picture
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.landmarks import Endpoint, Landmarks, Pair
 from langslice.tools.looking.look import Looked, save_pictures
-from langslice.tools.refusal import check_busy, named_section
+from langslice.tools.refusal import named_section
 from langslice.tools.run import Run, pictured
 
 if TYPE_CHECKING:
@@ -51,11 +51,9 @@ def landmark_section(job: Job, section: str) -> Section:
     Raises
     ------
     RefusedError
-        ``NOT_FOUND``; ``BUSY``, as :func:`langslice.tools.refusal.check_busy`.
+        ``NOT_FOUND``.
     """
-    record = named_section(job.state, section)
-    check_busy(job, [record.id])
-    return record
+    return named_section(job.state, section)
 
 
 def _span(low: float, high: float) -> str:
@@ -120,9 +118,7 @@ def _endpoint(
                 if (newest := job.views.latest(exclude_tool=None))
                 else ""
             )
-            + ". Use the picture number a look"
-            + job.spec.tools_on.say("zoom", " or zoom")
-            + " reply gave.",
+            + ". Use the picture number a look or zoom reply gave.",
         )
     recipe = picture.recipe or {}
     frame = source_frame(recipe)
@@ -159,9 +155,8 @@ def _endpoint(
             picture=seq,
             message=(
                 f"{here}: the point {where} is outside the image content (in a caption/gutter, "
-                f"or off the picture); {_content(seq, panels, frame)}. Choose a point inside it"
-                + job.spec.tools_on.say("zoom", " (on a zoom, the numbers its grid prints)")
-                + "."
+                f"or off the picture); {_content(seq, panels, frame)}. Choose a point inside it "
+                "(on a zoom, the numbers its grid prints)."
             ),
         )
     panel = eligible[0]

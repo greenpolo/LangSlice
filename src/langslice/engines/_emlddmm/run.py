@@ -10,6 +10,7 @@ from typing import Any
 import numpy as np
 
 from langslice.core.failures import ENGINE_FAILURES
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._emlddmm import engine
 from langslice.engines._emlddmm.settings import (
     EXAMPLE,
@@ -21,13 +22,9 @@ from langslice.engines._emlddmm.settings import (
 from langslice.engines._emlddmm.stack import Placed, Stack
 from langslice.engines._shared.pixels import sample_pixels
 from langslice.engines._shared.sorting import Sorting
-from langslice.plugin_api import (
-    RefusalCode,
-    RefusedError,
-    Section,
-    ToolContext,
-)
-from langslice.runtime import service
+from langslice.library.context import ToolContext
+from langslice.library.section import Section
+from langslice.runtime import executor
 
 
 def schedule_of(
@@ -57,12 +54,12 @@ def schedule_of(
 
 
 def run_engine(request: engine.FitRequest, folder: Path) -> engine.FitResult:
-    """Run emlddmm in the machine's engine service (:mod:`langslice.runtime.service`),
+    """Run emlddmm in the machine's engine service (:func:`langslice.runtime.executor.run`),
     or in this process without one; what it printed is kept in *folder*'s
     ``log.txt``."""
     folder.mkdir(parents=True, exist_ok=True)
     try:
-        result = service.run(engine.run, request)
+        result = executor.run(engine.run, request, cost=executor.Cost(cpu=0))
     except ENGINE_FAILURES as exc:
         failure = f"{type(exc).__name__}: {exc}"
         raise RefusedError(RefusalCode.FIT_FAILED, f"emlddmm failed: {failure}") from exc
@@ -147,10 +144,6 @@ def lattice_of(placed: Placed) -> Lattice:
     native = section.registered(pixels)
     uv = section.plane_um(native) + placed.offset_um
     return Lattice((nh, nw), pixels, native, np.stack([uv[..., 1].ravel(), uv[..., 0].ravel()], -1))
-
-
-def summary_flags(summary: dict[str, Any]) -> list[str]:
-    return list(dict.fromkeys(str(flag.get("code")) for flag in summary.get("flags") or []))
 
 
 def share_set_aside(result: engine.FitResult, placed: Placed) -> dict[str, float]:

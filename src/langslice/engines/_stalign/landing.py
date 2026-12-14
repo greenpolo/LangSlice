@@ -12,6 +12,7 @@ from typing import Any
 import numpy as np
 
 from langslice.core.failures import ENGINE_FAILURES
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._shared import blocks
 from langslice.engines._shared.pixels import placed_outline
 from langslice.engines._stalign import engine
@@ -29,12 +30,8 @@ from langslice.engines._stalign.settings import (
     RESOLUTIONS,
     Result,
 )
-from langslice.plugin_api import (
-    Proposal,
-    RefusalCode,
-    RefusedError,
-    ToolContext,
-)
+from langslice.library.context import ToolContext
+from langslice.library.proposal import Proposal
 
 
 def run_engine(call: Callable[[], Result], folder: Path) -> Result:

@@ -73,7 +73,7 @@ place its own fit carries it to (`help(section.pieces_deformation)`).
 
 ```python
 import langslice
-from langslice.plugin_api import AtlasMask, SectionMask
+from langslice import AtlasMask, SectionMask
 
 job = langslice.open_job(r"{folder}")
 section = job.section("s017")
@@ -127,8 +127,8 @@ def library_text(folder: str) -> str:
     lines += _class_lines(
         Proposals, "Proposals (langslice.Proposals; what langslice.engines returns)"
     )
-    lines += _class_lines(SectionMask, "SectionMask (langslice.plugin_api)")
-    lines += _class_lines(AtlasMask, "AtlasMask (langslice.plugin_api)")
+    lines += _class_lines(SectionMask, "SectionMask (langslice.SectionMask)")
+    lines += _class_lines(AtlasMask, "AtlasMask (langslice.AtlasMask)")
     lines += _class_lines(SectionRaster, "SectionRaster (section.raster)")
     lines += _function_lines(engines, engines.__all__, "langslice.engines")
     lines += _function_lines(stackfit, stackfit.__all__, "langslice.engines.stackfit")

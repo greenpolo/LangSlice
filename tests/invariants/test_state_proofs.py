@@ -19,7 +19,7 @@ from hypothesis import strategies as st
 
 import langslice
 from langslice.core.refusal import RefusalCode, RefusedError
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.synthetic_job import POSITIONS, synthetic_job, written_lines
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
@@ -88,11 +88,6 @@ def read(job: Any, name: str) -> Any:
     return json.loads(Path(job.folder, name).read_text(encoding="utf-8"))
 
 
-def undo_steps(job: Any) -> int:
-    path = Path(job.folder, "history", "undo.json")
-    return len(json.loads(path.read_text(encoding="utf-8"))["undo"]) if path.is_file() else 0
-
-
 def held_on_disk(job: Any) -> dict[str, tuple[float, float | None, bool]]:
     rows = {row["id"]: row for row in read(job, "state.json")["slices"]}
     return {
@@ -134,8 +129,8 @@ def test_each_write_and_the_derived_file_follow_the_model_on_every_order(
 ) -> None:
     """Invariants: after every call ``state.json`` holds what the model says
     (each section's position, in-plane turn and damage, and an undo going to
-    the registration written before the current one); an accepted write is
-    one undo step and a refused one, or an undo with nothing before it,
+    the registration written before the current one); a write that changes a
+    section appends one history line to it and a refused one, or an undo with nothing before it,
     changes nothing and is told its code (so does a damage mark that changes
     nothing); and ``registration.json`` is a function of the state: the same
     state always has the same derived file, which states that come back
@@ -145,7 +140,7 @@ def test_each_write_and_the_derived_file_follow_the_model_on_every_order(
         derived_of = {all_states(job): derived(job)}
         assert held_on_disk(job) == model.held()
         for kind, name, which in walk:
-            steps, before = undo_steps(job), all_states(job)
+            lines, before = len(written_lines(job)), all_states(job)
             accepted = True
             if kind == "place":
                 model.position[name] = PLACES[name][which]
@@ -180,10 +175,11 @@ def test_each_write_and_the_derived_file_follow_the_model_on_every_order(
                 assert not refused.ok and refused.error == RefusalCode.BAD_ARGUMENT
                 assert refused.written == []
             assert held_on_disk(job) == model.held(), (kind, name, which)
-            assert undo_steps(job) == steps + accepted, (kind, name, which)
-            if not accepted:
-                assert all_states(job) == before
             now = all_states(job)
+            appended = len(written_lines(job)) - lines
+            assert appended == (accepted and now != before), (kind, name, which)
+            if not accepted:
+                assert now == before
             assert derived_of.setdefault(now, derived(job)) == derived(job), (kind, name, which)
         folder, rows = job.folder, job.status()["rows"]
         with langslice.open_job(folder) as again:

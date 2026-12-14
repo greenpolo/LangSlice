@@ -148,11 +148,10 @@ class Proposal:
         ``off_plane_um``); empty without a deformation or without any."""
         if self.stored.warp is None:
             return {}
-        for maker in ("script", "plugin"):
-            held = self.stored.warp.record.provenance.get(maker)
-            if held is not None:
-                return copy.deepcopy(dict(held.get("meta") or {}))
-        return {}
+        held = self.stored.warp.record.provenance.get("script")
+        if held is None:
+            return {}
+        return copy.deepcopy(dict(held.get("meta") or {}))
 
     @property
     def note(self) -> str:

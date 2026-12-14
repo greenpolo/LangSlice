@@ -62,7 +62,6 @@ class Looked:
     not_shown: list[dict[str, Any]] = field(default_factory=list)
     failed: list[dict[str, Any]] = field(default_factory=list)
     layers: list[dict[str, Any]] = field(default_factory=list)
-    masks: list[dict[str, Any]] = field(default_factory=list)
     sheets: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -162,7 +161,6 @@ def look_tool(
     resolution: int = 0,
     layers: list[str] | None = None,
     depth: int = OVERLAY_DEPTH,
-    masks: list[str] | None = None,
     registrations: dict[str, int] | None = None,
     sheet: bool = False,
     cutting_angles: Mapping[str, Any] | None = None,
@@ -176,14 +174,14 @@ def look_tool(
     mode, sections, images, positions_mm, atlas_layers, atlas_opacity, warp
         The declared arguments as the model sent them
         (``tools/descriptions/looking.py``).
-    resolution, layers, depth, masks, registrations, sheet, cutting_angles
+    resolution, layers, depth, registrations, sheet, cutting_angles
         More of the declared arguments, as sent.
 
     Returns
     -------
     dict
         The reply: ``status``, a ``resolution_note`` when the size was
-        clamped, the ``layers`` and ``masks`` drawn, the pictures with
+        clamped, the ``layers`` drawn, the pictures with
         their numbers (``sheet``: the sheets, the tiled pictures under
         ``tiled``) and the pictures left out.
     """
@@ -198,7 +196,6 @@ def look_tool(
         long_edge=resolution,
         layers=tuple(as_list(layers)),
         depth=depth,
-        masks=tuple(as_list(masks)),
         cutting_angles=asked_angles(run.job.state, cutting_angles),
     )
     edge, note = requested_edge(run, request.long_edge)
@@ -215,8 +212,6 @@ def look_tool(
         reply["resolution_note"] = note
     if looked.layers:
         reply["layers"] = looked.layers
-    if looked.masks:
-        reply["masks"] = looked.masks
     reply = pictured(reply, looked)
 
     if looked.sheets:
@@ -292,16 +287,11 @@ def look_pictures(
     ``Job.picture_cap`` pictures (None: all) are saved and returned; the rest
     are ``not_shown``. Refused: ``BAD_ARGUMENT``, ``NOT_FOUND``.
 
-    ``layers`` names the layers tool plugins and scripts left on the sections
+    ``layers`` names the layers scripts left on the sections
     (``"all"``: every one) to draw on the pictures of mode ``section`` or
-    ``overlay`` (:mod:`langslice.core.pictures.plugin_layers`); the reply's
+    ``overlay`` (:mod:`langslice.core.pictures.section_layers`); the reply's
     ``layers`` says which were drawn. Refused: ``BAD_ARGUMENT`` in another mode,
     ``NOT_FOUND`` for a name no drawn section has.
-
-    ``masks`` names masks of the drawn sections, outlined where their weight
-    is 0.5 on pictures of mode ``section`` or ``overlay`` (as a scalar layer);
-    the reply's ``masks`` says which were drawn. Refused: ``BAD_ARGUMENT`` in
-    another mode, ``NOT_FOUND`` for a name no drawn section holds.
 
     *registrations* (``{filename: number}``, mode ``section`` or ``overlay``)
     draws each section it names under that registration of its own
@@ -322,7 +312,7 @@ def look_pictures(
     positions_mm, images = request.positions_mm, request.images
     atlas_layers, atlas_opacity = request.atlas_layers, request.atlas_opacity
     warp, resolution, depth = request.warp, request.long_edge, request.depth
-    plugin_layers, masks = request.layers, request.masks
+    section_layers = request.layers
     state = job.state
     refs = _strings(sections, "sections")
     ids = [record.id for record in named_sections(state, refs, unique=False)]
@@ -343,12 +333,9 @@ def look_pictures(
     if atlas_opacity is not None and not 0.0 <= float(atlas_opacity) <= 1.0:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, message="atlas_opacity is between 0 and 1.")
     edge = max(int(resolution), MIN_RESOLUTION) if resolution else None
-    named = tuple(str(v) for v in _strings(plugin_layers, "layers"))
+    named = tuple(str(v) for v in _strings(section_layers, "layers"))
     if named:
-        _check_plugin_layers(job, str(mode), ids, named)
-    mask_names = tuple(str(v) for v in _strings(masks, "masks"))
-    if mask_names:
-        _check_masks(job, str(mode), ids, mask_names)
+        _check_layers(job, str(mode), ids, named)
     if isinstance(depth, bool) or not isinstance(depth, int) or depth < 0:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, message="depth is a whole number, 0 or more.")
     request = looks.LookRequest(
@@ -361,7 +348,6 @@ def look_pictures(
         warp=str(warp or "applied"),
         long_edge=edge,
         layers=named,
-        masks=mask_names,
         depth=depth,
         registrations=shown_under,
         cutting_angles=request.cutting_angles,
@@ -421,8 +407,8 @@ def _under_registrations(
     return trial, drawn, tuple(shown)
 
 
-def _check_plugin_layers(job: Job, mode: str, ids: Sequence[str], names: Sequence[str]) -> None:
-    from langslice.core.pictures.plugin_layers import known_names
+def _check_layers(job: Job, mode: str, ids: Sequence[str], names: Sequence[str]) -> None:
+    from langslice.core.pictures.section_layers import known_names
 
     if mode not in ("section", "overlay"):
         raise RefusedError(
@@ -441,29 +427,6 @@ def _check_plugin_layers(job: Job, mode: str, ids: Sequence[str], names: Sequenc
         )
 
 
-def _check_masks(job: Job, mode: str, ids: Sequence[str], names: Sequence[str]) -> None:
-    if mode not in ("section", "overlay"):
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
-            message="masks are outlined on pictures of mode section or overlay.",
-        )
-    state = job.state
-    records = (
-        [r for r in (state.by_id(i) for i in ids) if r is not None] if ids else list(state.slices)
-    )
-    held = sorted({name for record in records for name in record.masks})
-    unknown = [name for name in names if name not in held]
-    if unknown:
-        raise RefusedError(
-            RefusalCode.NOT_FOUND,
-            unknown=unknown,
-            masks=held,
-            message=f"No drawn section has a mask named "
-            f"{', '.join(unknown)}; the masks: "
-            f"{', '.join(held) or 'none'}.",
-        )
-
-
 def _layer_notes(
     shown: Sequence[looks.LookPicture],
     entries: Sequence[dict[str, Any]],
@@ -472,24 +435,6 @@ def _layer_notes(
     out: list[dict[str, Any]] = []
     for picture, entry in zip(shown, entries, strict=False):
         for item in picture.extra.get("layers") or []:
-            out.append(
-                {
-                    "picture": entry["id"],
-                    "section": picture.sections[0] if picture.sections else "",
-                    **item,
-                }
-            )
-    return out
-
-
-def _mask_notes(
-    shown: Sequence[looks.LookPicture],
-    entries: Sequence[dict[str, Any]],
-) -> list[dict[str, Any]]:
-    """The masks each shown picture outlined or could not, with its number."""
-    out: list[dict[str, Any]] = []
-    for picture, entry in zip(shown, entries, strict=False):
-        for item in picture.extra.get("masks") or []:
             out.append(
                 {
                     "picture": entry["id"],
@@ -515,7 +460,6 @@ def _reply(
         entries=entries,
         not_shown=not_shown(rest, mode),
         layers=_layer_notes(shown, entries),
-        masks=_mask_notes(shown, entries),
     )
 
 
@@ -603,7 +547,6 @@ def _sheet_reply(
         pictures=images,
         entries=entries,
         layers=_layer_notes(drawn, entries),
-        masks=_mask_notes(drawn, entries),
         sheets=made,
     )
 
@@ -619,7 +562,6 @@ def show_result(
     zooms: Mapping[str, Sequence[float]] | None = None,
     highlight: Sequence[str] = (),
     resolution: int | None = None,
-    masks: Sequence[str] = (),
     images: Sequence[str] = (),
 ) -> Looked:
     """The picture a change tool shows of what it wrote, drawn as ``look``
@@ -635,8 +577,7 @@ def show_result(
     are shown (None: all); the rest are ``not_shown`` (with the ``look`` call that
     draws them), and a section whose picture fails is ``failed``. *resolution*
     is the long edge of each picture, as ``look``'s (None: the job's level).
-    *masks* names masks of the sections outlined on a ``section`` or ``overlay``
-    picture (a mask an earlier job made); *images* the section image drawn
+    *images* the section image drawn
     (``make_image``'s picture; empty: ``preprocessed``).
     """
     state = job.state
@@ -670,7 +611,6 @@ def show_result(
                 zoom=window,
                 highlight=tuple(str(v) for v in highlight),
                 long_edge=edge,
-                masks=tuple(str(v) for v in masks),
                 images=tuple(str(v) for v in images),
             )
             try:

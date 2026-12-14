@@ -116,10 +116,11 @@ POSITIONS = {cut.name: cut.position_mm for cut in CUTS}
 def atlas_or_skip() -> Any:
     """The real atlas as BrainGlobe holds it on this machine; the test is
     skipped, saying so, where it is not installed."""
-    installed = Path.home() / ".brainglobe"
-    if not any(installed.glob(f"{ATLAS_NAME}_v*")):
-        pytest.skip(f"{ATLAS_NAME} is not installed in {installed}: the real-atlas tests need it")
     from brainglobe_atlasapi import BrainGlobeAtlas
+    from brainglobe_atlasapi.list_atlases import get_downloaded_atlases
+
+    if ATLAS_NAME not in get_downloaded_atlases():
+        pytest.skip(f"{ATLAS_NAME} is not installed on this machine: the real-atlas tests need it")
 
     return BrainGlobeAtlas(ATLAS_NAME, check_latest=False)
 

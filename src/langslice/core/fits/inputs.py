@@ -3,8 +3,8 @@ tool's reply and every deformation record's provenance carry.
 
 ``inputs`` names what the engine read: the section image (``{name, kind, file,
 digest}``, :meth:`langslice.core.sections.images.ImageView.payload`), the atlas
-image as asked and as resolved, the section mask (always an object: the name,
-``"none"`` for no mask, its kind and staleness), the atlas-side damage marks,
+image as asked and as resolved, the section mask (``"none"``, or ``"script"``
+for one the caller passed), the atlas-side damage marks,
 the regions the fit was restricted to and the engine's own brightness scaling
 in words. ``estimated`` names what the engine worked out by itself (its own
 sorting of the section and the fraction it left out), or is null. Both name
@@ -16,24 +16,9 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any
 
+NO_MASK = "none"
+SCRIPT_MASK = "script"
 NATIVE_BRIGHTNESS = "1st-99th percentile inside the atlas outline to 0-1"
-
-
-def mask_block(
-    name: str = "none",
-    kind: str | None = None,
-    stale: bool = False,
-    earlier_registration: bool = False,
-) -> dict[str, Any]:
-    """The mask entry of ``inputs``, one shape whether a mask was used or not: ``name``
-    (``"none"`` when the fit read no section mask), ``kind`` (``em`` / ``fit``, null for
-    none), ``stale`` and ``earlier_registration``."""
-    return {
-        "name": name,
-        "kind": kind,
-        "stale": bool(stale),
-        "earlier_registration": bool(earlier_registration),
-    }
 
 
 def damage_block(regions: list[str] | tuple[str, ...], margin_mm: float) -> dict[str, Any]:
@@ -50,7 +35,7 @@ class InputsBlock:
     section_image: dict[str, Any]
     atlas_image: str
     atlas_image_resolved: str
-    mask: dict[str, Any]
+    mask: str
     damage: dict[str, Any]
     restrict_to: list[str] = field(default_factory=list)
     brightness: str = NATIVE_BRIGHTNESS
@@ -63,7 +48,7 @@ class InputsBlock:
             "atlas_image": self.atlas_image,
             "atlas_image_resolved": self.atlas_image_resolved,
             **({"atlas_image_note": self.atlas_image_note} if self.atlas_image_note else {}),
-            "mask": dict(self.mask),
+            "mask": self.mask,
             "damage": dict(self.damage),
             "restrict_to": list(self.restrict_to),
             "brightness": self.brightness,

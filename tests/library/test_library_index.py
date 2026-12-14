@@ -4,7 +4,7 @@ A coding agent learns the library by calling ``help(langslice)``,
 ``help(job)`` and ``help(job.context)``. These tests hold that every tool of
 a job is a method ``help(job)`` lists with its arguments, and that every
 public name a script reaches (the package, the job handle, the context and
-its parts, :mod:`langslice.plugin_api`) says what it does in a
+its parts, :data:`langslice.LIBRARY`) says what it does in a
 docstring.
 """
 
@@ -15,10 +15,9 @@ import pydoc
 from pathlib import Path
 
 import langslice
-import langslice.plugin_api as plugin_api
 from langslice.handle.job import JobHandle, first_sentence, noun_index
 from langslice.handle.script_context import ScriptContext
-from langslice.job.settings.tool_table import tools_for
+from langslice.job.settings.tool_table import TOOLS
 from langslice.library.atlas import Atlas
 from langslice.library.exchange import Exchange
 from langslice.library.picture import Picture
@@ -26,7 +25,6 @@ from langslice.library.pictures import Pictures
 from langslice.library.proposal import Proposal
 from langslice.library.section import Section
 from langslice.library.writes import Writes
-from langslice.toolbox.catalog import verbs_for
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
 
 SCRIPT_CLASSES = (
@@ -42,7 +40,7 @@ SCRIPT_CLASSES = (
 )
 MIN_DOC_WORDS = 3
 NOUN_NAMES = ("sections", "section", "atlas", "pictures", "write")
-TOOL_NAMES = (*tools_for(), *verbs_for())
+TOOL_NAMES = tuple(TOOLS)
 
 
 def undocumented_members(owner: type) -> list[str]:
@@ -64,13 +62,13 @@ def test_every_public_name_a_script_reaches_has_a_docstring() -> None:
         and len((inspect.getdoc(getattr(langslice, name)) or "").split()) < MIN_DOC_WORDS
     ]
     missing += [
-        f"plugin_api.{name}"
-        for name in plugin_api.__all__
+        f"langslice.{name}"
+        for name in langslice.LIBRARY
         if (
-            inspect.isclass(getattr(plugin_api, name))
-            or inspect.isfunction(getattr(plugin_api, name))
+            inspect.isclass(getattr(langslice, name))
+            or inspect.isfunction(getattr(langslice, name))
         )
-        and len((inspect.getdoc(getattr(plugin_api, name)) or "").split()) < MIN_DOC_WORDS
+        and len((inspect.getdoc(getattr(langslice, name)) or "").split()) < MIN_DOC_WORDS
     ]
     assert not missing, "Give each a docstring that says what it does:\n" + "\n".join(missing)
     assert undocumented_members(
@@ -80,7 +78,7 @@ def test_every_public_name_a_script_reaches_has_a_docstring() -> None:
 
 def test_the_package_help_names_every_way_in() -> None:
     text = inspect.getdoc(langslice) or ""
-    named = ["help(job)", "help(job.context)", "plugin_api", "AGENTS.md", *langslice.__all__]
+    named = ["help(job)", "help(job.context)", "LIBRARY", "AGENTS.md", *langslice.__all__]
     absent = [name for name in named if name != "__version__" and name not in text]
     assert not absent, f"help(langslice) does not name {absent}"
 

@@ -23,7 +23,7 @@ from typing import Any
 from langslice.job.settings.spec import JobSpec
 from langslice.job.settings.walk import Cli, FlagGroup, Kind, Leaf, leaves
 
-APPENDS: tuple[Kind, ...] = ("repeat", "repeat_csv", "pairs")
+APPENDS: tuple[Kind, ...] = ("repeat", "repeat_csv")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -246,9 +246,8 @@ def values_from_args(args: argparse.Namespace) -> dict[str, Any]:
     """The settings the parsed flags give, as :class:`JobSpec` takes them.
 
     A setting whose flag was not parsed, or not given and with no value of its
-    own, is left out, so the spec's default stands. The plugin flags are the
-    plugins' (:func:`langslice.cli.linear.with_tool_plugins`), and
-    ``--pitch``, ``--yaw`` and ``--section-angles`` make ``inputs.angles``.
+    own, is left out, so the spec's default stands. ``--pitch``, ``--yaw`` and
+    ``--section-angles`` make ``inputs.angles``.
 
     Parameters
     ----------
@@ -283,7 +282,7 @@ def values_from_args(args: argparse.Namespace) -> dict[str, Any]:
 
 def _read(flag: Flag, given: Any) -> Any:
     """One flag's value in the form the spec takes, None when there is none."""
-    if given is None or flag.kind == "pairs":
+    if given is None:
         return None
     if flag.kind == "json":
         return load_json_arg(given, flag.flag)

@@ -19,6 +19,6 @@ renders), :mod:`.stack` (the stack state and its JSON), :mod:`.geometry`
 deformations and landmarks as stored, and the arithmetic on them),
 :mod:`.maps` (section maps and their ITK and imported forms), :mod:`.pictures`
 (every picture drawn and its options). Single modules: :mod:`.workspace` (one
-job's sections and atlas), :mod:`.space`, :mod:`.refusal`, :mod:`.plugins`,
+job's sections and atlas), :mod:`.space`, :mod:`.refusal`,
 :mod:`.failures`, :mod:`.jsonable`, :mod:`.plain` and :mod:`.tool_kinds`.
 """

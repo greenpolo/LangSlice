@@ -12,6 +12,10 @@ A script adds them with its own weights and steps with its own optimizer:
   fit of one brightness per atlas class (``sample.classes``) leaves, so any
   stain whose regions differ in brightness scores without a model of how
   the stain looks;
+- :func:`intensity_matched` and :func:`mean_squares`: the moving images in
+  the fixed images' intensities (a closed-form gain and offset, or a
+  polynomial) and the mean-squares metric between them, LDDMM's matching
+  term;
 - :func:`anchors`: the mean distance in millimetres of points to the regions
   they should lie in (``sampler`` distances), for "this point is in the
   hippocampus" rather than "this point is that point";
@@ -19,8 +23,9 @@ A script adds them with its own weights and steps with its own optimizer:
   against the one it started from.
 
 All take ``(n, 1, H, W)`` images and masks (``StackImages``) except
-:func:`anchors` and :func:`folds`, and :func:`unexplained`'s classes
-``(n, H, W, K)``.
+:func:`anchors` and :func:`folds`, :func:`unexplained`'s classes
+``(n, H, W, K)``, and :func:`intensity_matched` and :func:`mean_squares`, whose
+images may hold several channels.
 """
 
 from __future__ import annotations
@@ -197,6 +202,54 @@ def unexplained(
     return residual.square().sum(dim=(-1, -2)) / spread
 
 
+@dataclass(frozen=True)
+class _Matched:
+    """``ridge`` keeps the least-squares system of :func:`intensity_matched`
+    solvable where a moving image is flat inside the weight."""
+
+    ridge: float = 1e-6
+
+
+MATCHED = _Matched()
+
+
+def intensity_matched(
+    moving: torch.Tensor, fixed: torch.Tensor, weight: torch.Tensor, *, order: int = 1
+) -> torch.Tensor:
+    """``(n, C, H, W)``: the *moving* images ``(n, K, H, W)`` (the atlas,
+    resampled onto the sections) in the intensities of *fixed*
+    ``(n, C, H, W)`` (the sections): per section and channel, the weighted
+    least-squares sum of a constant and the moving images' powers up to
+    *order* (LDDMM's contrast map; 1 is a gain and an offset). The fit is
+    closed form, so the result follows the transform's gradient;
+    ``mean_squares`` compares it with the fixed images."""
+    n = moving.shape[0]
+    flat = moving.reshape(n, moving.shape[1], -1).transpose(1, 2)
+    columns = [torch.ones_like(flat[..., :1])] + [flat**power for power in range(1, order + 1)]
+    design = torch.cat(columns, dim=-1)
+    root = weight.reshape(n, -1, 1).clamp_min(0.0).sqrt()
+    target = fixed.reshape(n, fixed.shape[1], -1).transpose(1, 2) * root
+    weighted = design * root
+    gram = weighted.transpose(1, 2) @ weighted
+    scale = gram.diagonal(dim1=-2, dim2=-1).mean(dim=-1).clamp_min(1e-12)[:, None, None]
+    eye = torch.eye(gram.shape[-1], dtype=gram.dtype, device=gram.device)
+    solved = torch.linalg.solve(
+        gram + MATCHED.ridge * scale * eye, weighted.transpose(1, 2) @ target
+    )
+    return (design @ solved).transpose(1, 2).reshape(fixed.shape)
+
+
+def mean_squares(moving: torch.Tensor, fixed: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
+    """``(n,)``: the weighted mean squared difference of *moving* and
+    *fixed* ``(n, C, H, W)``, summed over the channels (lower is better):
+    the mean-squares metric, LDDMM's matching term with
+    ``intensity_matched`` as *moving* and, for the EM variant,
+    ``mixture_weights(...).matching`` in *weight*."""
+    held = weight.clamp_min(0.0)
+    squared = (moving - fixed).square().sum(dim=1, keepdim=True)
+    return (squared * held).sum(dim=(1, 2, 3)) / held.sum(dim=(1, 2, 3)).clamp_min(1e-6)
+
+
 def anchors(distance_mm: torch.Tensor, weight: torch.Tensor | None = None) -> torch.Tensor:
     """``(n,)``: the mean distance of each section's anchor points to the
     region each should lie in. *distance_mm* ``(n, k)`` is
@@ -223,10 +276,15 @@ def folds(
     """``(n,)``: how far the map *xy* ``(n, H, W, 2)`` folds or tears against
     *start* (the linear map it bends): the squared amount the area ratio of
     each pixel falls below *shrink* or rises above *grow*. 0 for a map that
-    neither folds nor tears; a folded pixel (ratio below 0) costs most."""
-    ratio = _determinant(xy) / _determinant(start).detach().clamp_min(1e-6)
+    neither folds nor tears; a folded pixel (ratio below 0) costs most.
+    *start* may be mirrored (a negative area); with *weight* ``(n, 1, H, W)``
+    a pixel counts only where it and its right and lower neighbours are
+    held, so a stack's padding is left out."""
+    linear = _determinant(start).detach()
+    mirrored = torch.where(linear < 0, -torch.ones_like(linear), torch.ones_like(linear))
+    ratio = _determinant(xy) / (mirrored * linear.abs().clamp_min(1e-6))
     cost = F.relu(shrink - ratio).square() + F.relu(ratio - grow).square()
     if weight is None:
         return cost.mean(dim=(-1, -2))
-    held = weight[:, 0, :-1, :-1]
+    held = weight[:, 0, :-1, :-1] * weight[:, 0, :-1, 1:] * weight[:, 0, 1:, :-1]
     return (cost * held).sum(dim=(-1, -2)) / held.sum(dim=(-1, -2)).clamp_min(1.0)

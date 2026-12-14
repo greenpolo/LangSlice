@@ -21,10 +21,10 @@ mouse CCFv3 or a plane other than coronal. A section without a placement,
 or that cannot be carried, is left out with its reason. Nothing in the
 state changes; a job that persists nothing writes nothing.
 
-``MAX_WARP_PROCESSES`` caps the processes placing the deformations'
-landmark pairs side by side, at most one per core and one thread each: most
-of the work is numpy's element-wise kernels, which use one thread, so a
-process per core keeps every core busy.
+The deformations' landmark pairs are placed in worker processes side by
+side, one per core and one thread each: most of the work is numpy's
+element-wise kernels, which use one thread, so a process per core keeps every
+core busy.
 """
 
 from __future__ import annotations
@@ -32,8 +32,6 @@ from __future__ import annotations
 import copy
 import logging
 import time
-from concurrent.futures import Future
-from contextlib import ExitStack
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -59,9 +57,8 @@ from langslice.job.exports.abba_world import (
     check_atlas,
     rotations,
 )
+from langslice.runtime import executor
 from langslice.runtime.files import atomic_file, write_json_atomic
-from langslice.runtime.machine import cpu_cores
-from langslice.runtime.pool import WorkerPool
 from langslice.tools.bookkeeping.applied import applied_record
 
 if TYPE_CHECKING:
@@ -75,7 +72,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 EXPORT_RECORD = "abba_export.json"
-MAX_WARP_PROCESSES = 32
 UM_PER_MM = 1000.0
 OPENING_NOTE = (
     "Open in ABBA 0.25 with File > Load State on the Allen Brain Adult Mouse "
@@ -278,30 +274,42 @@ def _with_warps(prepared: list[_Section], landmarks: int) -> _Warped:
     skipped: list[dict[str, str]] = []
     errors: dict[str, dict[str, float]] = {}
     warped = [(entry, entry.record) for entry in prepared if entry.record is not None]
-    futures: dict[str, Future[WarpLandmarks]] = {}
-    with ExitStack() as stack:
-        if warped:
-            workers = max(1, min(MAX_WARP_PROCESSES, cpu_cores(), len(warped)))
-            pool = stack.enter_context(WorkerPool(workers, threads=1))
-            for entry, record in warped:
-                futures[entry.section.id] = pool.submit(
-                    warp_pairs, entry.frame, record, entry.placement, landmarks
-                )
-        slices: list[AbbaSlice] = []
-        for entry in prepared:
-            future = futures.get(entry.section.id)
-            if future is None:
-                slices.append(entry.item)
-                continue
-            try:
-                step, error = _warp_step(entry.section, future.result())
-            except (OSError, ValueError) as exc:
-                logger.warning("No warp for ABBA: %s", entry.section.id, exc_info=True)
-                skipped.append({"id": entry.section.id, "reason": str(exc)})
-                continue
-            errors[entry.section.id] = error
-            slices.append(replace(entry.item, warp=step))
+    tasks = [(entry.frame, record, entry.placement, landmarks) for entry, record in warped]
+    placed = dict(
+        zip(
+            [entry.section.id for entry, _ in warped],
+            executor.map(_placed_pairs, tasks, processes=True),
+            strict=True,
+        )
+    )
+    slices: list[AbbaSlice] = []
+    for entry in prepared:
+        pairs = placed.get(entry.section.id)
+        if pairs is None:
+            slices.append(entry.item)
+            continue
+        try:
+            if isinstance(pairs, Exception):
+                raise pairs
+            step, error = _warp_step(entry.section, pairs)
+        except (OSError, ValueError) as exc:
+            logger.warning("No warp for ABBA: %s", entry.section.id, exc_info=True)
+            skipped.append({"id": entry.section.id, "reason": str(exc)})
+            continue
+        errors[entry.section.id] = error
+        slices.append(replace(entry.item, warp=step))
     return _Warped(slices, skipped, errors)
+
+
+def _placed_pairs(
+    task: tuple[SectionFrame, DeformableRecord, AbbaPlacement, int],
+) -> WarpLandmarks | OSError | ValueError:
+    """:func:`warp_pairs` of one section in a worker process, or the error that
+    leaves the section without a warp."""
+    try:
+        return warp_pairs(*task)
+    except (OSError, ValueError) as exc:
+        return exc
 
 
 def export_abba(

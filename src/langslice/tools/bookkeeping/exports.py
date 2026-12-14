@@ -15,16 +15,16 @@ doors) writes, from the stack as it stands:
   markers of each applied deformation and of the shear the perpendicular
   anchoring drops) (:func:`langslice.job.exports.quint.job_export`);
 - ``registration.json`` again, so it lists the files just written;
-- ``exports/plugins/<tool>/``: a copy of the layers tool plugins left on the
-  sections, with a manifest each (:func:`langslice.job.plugin_store.export_layers`),
-  only when a section has layers.
+- ``exports/layers/``: a copy of the layers scripts left on the sections,
+  with a manifest (:func:`langslice.job.layer_store.export_layers`), only when
+  a section has layers.
 
 ``submit`` writes the stack's exports (:func:`export_stack`: the QuickNII
-and VisuAlign files, ``registration.json`` and the plugin layers), never the
+and VisuAlign files, ``registration.json`` and the layers), never the
 per-section maps.
 :func:`section_maps` computes one section's maps in memory, writing nothing.
 
-Nothing in the state changes (no undo step). A job that persists nothing
+Nothing in the state changes (no write). A job that persists nothing
 (``Job.persist`` False, a dry run) writes nothing and reports what would be
 written.
 """
@@ -255,7 +255,7 @@ def placed_cells(
     registration, each marked when a fit of that registration read the channel's image
     (:func:`langslice.core.sections.cells.fitting_channels`); and each channel whose file
     could not be read, with why."""
-    from langslice.core.maps.section_maps import atlas_points
+    from langslice.core.geometry.transforms import AffineTransform
     from langslice.core.sections.cells import (
         fitting_channels,
         section_cells,
@@ -276,7 +276,8 @@ def placed_cells(
             continue
         if cells is None:
             continue
-        um, regions = atlas_points(frame, warp, cells.xy_px[:, 0], cells.xy_px[:, 1])
+        to_native = frame.to_native(warp) @ AffineTransform(frame.grid().affine)
+        um, regions = frame.place(to_native.transform_points(cells.xy_px[:, :2]))
         out.append(PlacedCells(cells, um, regions, fitted_on=channel.name in fitted))
     return out, unread
 
@@ -307,11 +308,10 @@ def _write_exports(
     if path is not None:
         files.append((str(path), "registration"))
     if any(record.layers for record in state.slices):
-        from langslice.job.plugin_store import export_layers
+        from langslice.job.layer_store import export_layers
 
         files += [
-            (str(layout.resolve(relative)), "plugin_layer")
-            for relative in export_layers(layout, state)
+            (str(layout.resolve(relative)), "layer") for relative in export_layers(layout, state)
         ]
     return files
 

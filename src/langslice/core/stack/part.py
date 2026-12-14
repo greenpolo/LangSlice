@@ -2,7 +2,7 @@
 
 A shape (:class:`Shape`) is a Pydantic model: its fields are declared once,
 in the order they are written, and the model reads a JSON object into
-itself and writes itself back, so the state file, the undo history, the
+itself and writes itself back, so the state file, the
 registration listings and every picture's record of the stack hold one
 form, and digests of a placement hash it.
 

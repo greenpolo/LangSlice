@@ -34,8 +34,8 @@ from typing import Any
 from langslice.cli.job import environment
 from langslice.handle.reference import write_library
 from langslice.job.folder.layout import JobLayout
-from langslice.runtime.gpu import gpu_slots
 from langslice.runtime.machine import machine_words
+from langslice.runtime.slots import gpu_slots
 from langslice.tools.descriptions.door_text import (
     SCRIPTING,
 )
@@ -188,7 +188,7 @@ def write_tools(folder: Path, box: Any) -> Path | None:
 
     path = Path(folder) / TOOLS_FILE
     try:
-        content = tools_text(str(folder), list(box.names), box.variant, box.job.spec)
+        content = tools_text(str(folder), list(box.names), box.variant)
         with path.open("w", encoding="utf-8", newline="\n") as output:
             output.write(content)
     except Exception:

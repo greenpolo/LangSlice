@@ -10,7 +10,6 @@ import pytest
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
-from langslice.job.settings.tools_on import ToolsOn
 from langslice.tools.changing.positions import position_sections
 
 if TYPE_CHECKING:
@@ -20,7 +19,7 @@ if TYPE_CHECKING:
 
 def _job(ids: list[str]) -> Job:
     stack = Stack.model_construct(slices=[Section.model_construct(id=i) for i in ids])
-    return cast("Job", SimpleNamespace(state=stack, spec=SimpleNamespace(tools_on=ToolsOn())))
+    return cast("Job", SimpleNamespace(state=stack))
 
 
 def test_angles_with_the_positions_of_some_sections_are_refused() -> None:

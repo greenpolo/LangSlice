@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from langslice.core.stack.section import INITIAL
 from langslice.job.settings.defaults import default_tasks
-from langslice.job.settings.flags import add_flags, load_json_arg, values_from_args
+from langslice.job.settings.flags import add_flags, values_from_args
 from langslice.runtime.processes import module_command, start_detached
 
 if TYPE_CHECKING:
@@ -40,7 +40,6 @@ def add_run_parser(
     )
     p.add_argument("image_folder", help="Folder containing the section images")
     add_flags(p, "job")
-    add_flags(p, "plugins")
     add_flags(p, "session")
     add_trace_argument(p)
     add_flags(p, "resume")
@@ -141,32 +140,6 @@ def spec_from_args(args: argparse.Namespace, image_folder: str) -> JobSpec:
     return JobSpec.from_dict(values)
 
 
-def with_tool_plugins(spec: JobSpec, args: argparse.Namespace) -> JobSpec:
-    """*spec* with the tool plugins ``--plugins`` names (and their
-    ``--plugin-config`` options): the plugins are loaded, so a plugin
-    that cannot be loaded, or whose tools clash, is a ``ValueError`` here."""
-    named: list[str] = getattr(args, "plugins", [])
-    refs = [ref.strip() for item in named for ref in item.split(",") if ref.strip()]
-    if not refs:
-        if getattr(args, "plugin_config", []):
-            raise ValueError("--plugin-config needs the --plugins it configures")
-        return spec
-    configs: dict[str, Any] = {}
-    for item in getattr(args, "plugin_config", []):
-        ref, equals, value = item.partition("=")
-        if not equals or ref.strip() not in refs:
-            raise ValueError(
-                f"--plugin-config {item[:40]!r}: expected MODULE:FACTORY=JSON of a --plugins"
-            )
-        loaded = load_json_arg(value, "--plugin-config")
-        if not isinstance(loaded, dict):
-            raise ValueError("--plugin-config options are a JSON object")
-        configs[ref.strip()] = loaded
-    return spec.with_changes(
-        plugins=[*spec.plugins, *refs], plugin_config={**spec.plugin_config, **configs}
-    )
-
-
 def open_gui(spec: Any) -> None:
     """Start ``langslice gui`` on the run's job folder in a process of its own:
     the window needs its process's main thread while the run goes on in this
@@ -214,7 +187,7 @@ def run_linear(args: argparse.Namespace) -> None:
             + " (from the LangSlice window's Settings)"
         )
     try:
-        spec = with_tool_plugins(build_linear_spec(args, args.image_folder), args)
+        spec = build_linear_spec(args, args.image_folder)
     except ValueError as exc:
         raise SystemExit(f"langslice linear run: {exc}") from exc
     if not os.environ.get(TRACE_DIR_ENV):

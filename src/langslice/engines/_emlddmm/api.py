@@ -9,7 +9,7 @@ from typing import Any
 
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines._shared.candidates import sections_of
+from langslice.engines._shared.candidates import mask_for, section_mask, sections_of
 from langslice.library.proposals import Failed, Proposals
 
 
@@ -21,7 +21,7 @@ def emlddmm(
     section_image: str = "preprocessed",
     extra_images: Sequence[str] = (),
     atlas_image: str = "nissl",
-    mask: str = "none",
+    mask: Any = None,
     kernel_um: float = 500.0,
     warp_freedom: float = 10000.0,
     iterations: int = 100,
@@ -46,8 +46,11 @@ def emlddmm(
     fits it too, with ``fit`` ``both``: each proposal is the section's map on
     the stack's found plane, a deformation held there (``at_position_mm``,
     ``at_angles``) that moves the section when written (the stack's angles go
-    in the same ``job.write(..., angles=)``). One fit over the whole stack, in
-    this process; a section left out of the stack is in ``.failed``."""
+    in the same ``job.write(..., angles=)``). *mask* weights each section's
+    pixels in the fit (a ``SectionMask`` or a fit-grid array, bool or 0..1; a
+    dict ``{section id: mask}`` gives each section its own); None weights
+    every pixel alike. One fit over the whole stack, in this process; a
+    section left out of the stack is in ``.failed``."""
     from langslice.engines._emlddmm.call import stack_call
     from langslice.engines._emlddmm.landing import stack_proposals
     from langslice.engines._emlddmm.settings import Options
@@ -57,14 +60,19 @@ def emlddmm(
     held = sections_of(sections)
     ctx = held[0].context()
     names = list(dict.fromkeys(section.id for section in held))
+    weights = {
+        section.id: given
+        for section in held
+        if (given := section_mask(mask_for(mask, section), section)[1]) is not None
+    }
     ask = Ask(
         names,
         float(slot_um),
         section_image,
         atlas_image,
-        mask,
         need_transform=True,
         extra_images=blocks.extra_tuple(section_image, list(extra_images)),
+        masks=weights,
     )
     if plane not in ("held", "free"):
         raise RefusedError(RefusalCode.BAD_ARGUMENT, f"plane is 'held' or 'free'; got {plane!r}")
@@ -138,7 +146,6 @@ def emlddmm_plane(
         float(slot_um),
         section_image,
         atlas_image,
-        "none",
         need_transform=False,
     )
     made, failed = plane_proposals(held[0].context(), ask, iterations)

@@ -10,22 +10,22 @@ project function refuses it, or when it would add a problem
 (:func:`langslice.job.project.problems`) the project did not have.
 
 ``choices`` gives the page the atlases BrainGlobe describes, the planes, the
-steps a run can be asked for, with their people's labels, the programs the
-results can be prepared for (:data:`EXPORTS`) and the engines the Advanced part
-lists.
+steps a run can be asked for, with their people's labels, and the engines the
+Advanced part lists.
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from langslice.core.atlas.details import descriptions
 from langslice.core.space import PLANES
 from langslice.gui import labels
 from langslice.job import project as projects
-from langslice.job.project import BRAIN_FACTS, PROJECT_SETTINGS, ExportProgram, Project
+from langslice.job.project import BRAIN_FACTS, PROJECT_SETTINGS, Project
 from langslice.job.settings.spec import ALL_TASKS, DEFAULT_ATLAS
 
 SPECIES: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -57,26 +57,6 @@ ENGINES: tuple[Engine, ...] = (
 )
 
 
-@dataclass(frozen=True)
-class Export:
-    """A program the person may open the results in (``Project.exports``)."""
-
-    name: ExportProgram
-    label: str
-    about: str
-
-
-EXPORTS: tuple[Export, ...] = (
-    Export(
-        "quint",
-        "QUINT tools and VERSO",
-        "PyNutil, QuickNII and VisuAlign files, and each section's atlas maps",
-    ),
-    Export("dmc-brainmap", "DMC-BrainMap", "an animal folder DMC-BrainMap reads"),
-    Export("abba", "ABBA", "an ABBA project with each section's fit and warp"),
-)
-
-
 class EditError(Exception):
     """An edit the window refuses, with its sentence for the person."""
 
@@ -104,10 +84,6 @@ def choices() -> dict[str, Any]:
         "tasks": [
             {"name": task, "label": labels.TASK_LABELS[task], "about": labels.TASK_ABOUT[task]}
             for task in ALL_TASKS
-        ],
-        "exports": [
-            {"name": export.name, "label": export.label, "about": export.about}
-            for export in EXPORTS
         ],
         "engines": [
             {"name": engine.name, "about": engine.about, "line": engine.line} for engine in ENGINES
@@ -144,14 +120,47 @@ def _brain(project: Project, fields: dict[str, Any], key: str = "brain") -> str:
 
 
 def _add(project: Project, fields: dict[str, Any]) -> Project:
+    paths = _texts(fields, "paths")
+    if fields.get("group") == "folder":
+        folders: dict[Path, list[str]] = {}
+        for image in projects.image_files(paths):
+            folders.setdefault(Path(image).parent, []).append(image)
+        names: set[str] = set()
+        for folder, images in folders.items():
+            name = projects.safe_name(folder.name)
+            if name in names:
+                raise EditError(f"Two folders map to {name}. Add them separately and rename one.")
+            names.add(name)
+            project = projects.add_images(project, images, name)
+        return project
     brain = fields.get("brain") or ""
     if not isinstance(brain, str):
         raise EditError("The edit's brain must be a text.")
-    return projects.add_images(project, _texts(fields, "paths"), brain)
+    return projects.add_images(project, paths, brain)
+
+
+def preview_add(project: Project, fields: dict[str, object]) -> dict[str, int]:
+    """Count new images by destination using the same checks as the eventual edit."""
+    proposed = edit({**fields, "op": "add"})(project)
+    counts = {}
+    for name, brain in proposed.brains.items():
+        held = project.brains.get(name)
+        added = len(brain.images) - (len(held.images) if held else 0)
+        if added:
+            counts[name] = added
+    return counts
 
 
 def _move(project: Project, fields: dict[str, Any]) -> Project:
-    return projects.move_images(project, _texts(fields, "images"), _text(fields, "to"))
+    target = _text(fields, "to")
+    images = _texts(fields, "images")
+    held = {path for brain in project.brains.values() for path in brain.images}
+    if not held.issuperset(images):
+        raise EditError("The selection has changed. Select the images again.")
+    moved = projects.move_images(project, images, target)
+    if "order" in fields:
+        return projects.order_images(moved, target, _texts(fields, "order"))
+    return moved
 
 
 def _order(project: Project, fields: dict[str, Any]) -> Project:

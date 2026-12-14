@@ -41,7 +41,6 @@ from langslice.core.fits.deformable.geometry import (
 )
 from langslice.core.fits.deformable.masks import (
     EM_MATCH_THRESHOLD,
-    dilate,
     footprint_masks,
 )
 from langslice.core.fits.deformable.record import (
@@ -53,6 +52,7 @@ from langslice.core.fits.deformable.settings import (
     EDGE_SIGMA_UM,
     FitSettings,
 )
+from langslice.core.sections.mask_shapes import grown
 
 if TYPE_CHECKING:
     from langslice.engines._shared.channels import Channel
@@ -126,8 +126,8 @@ def prepare_fit(
     *section_image* is the section on the grid *placement* refers to. With
     *previous*, this is the next step of a sequential fit: the atlas starts where *previous*
     left it and the result composes onto it. *section_weights* (float, the
-    section grid's ``(H, W)``: a section mask's EM weights,
-    :func:`langslice.core.sections.masks.section_weights`) are thresholded at
+    section grid's ``(H, W)``: a script's section mask's
+    weights) are thresholded at
     :data:`~langslice.core.fits.deformable.masks.EM_MATCH_THRESHOLD` and ANDed
     into the fixed mask; None compares every pixel
     the footprint covers. *atlas_excluded* (bool, the native atlas plane's
@@ -189,7 +189,7 @@ def prepare_fit(
         in_reach = sample_native(chosen, working_coords) & kept
         if not in_reach.any():
             raise ValueError("None of the chosen structures is present at this placement")
-        neighbourhood = dilate(in_reach, settings.neighbourhood_um / 1000.0 / spacing)
+        neighbourhood = grown(in_reach, settings.neighbourhood_um / 1000.0 / spacing) > 0
         fixed_mask &= neighbourhood
         moving_mask &= neighbourhood
         details["structures"] = sorted(choosing.roots)
@@ -222,7 +222,7 @@ def prepare_fit(
         fixed_edges = edge_image(fixed, fixed_mask, sigma_px)
         source = moving
         if excluded_w.any():
-            source = _fill_from_surroundings(moving, dilate(excluded_w, 1.0))
+            source = _fill_from_surroundings(moving, grown(excluded_w, 1.0) > 0)
         moving_edges = edge_image(source, moving_mask, sigma_px)
         details["edge_channel"] = {"sigma_um": sigma_um, "weight": EDGE_CHANNEL_WEIGHT}
 

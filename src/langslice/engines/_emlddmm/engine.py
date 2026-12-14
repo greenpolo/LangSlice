@@ -34,7 +34,7 @@ import numpy as np
 from langslice.engines._shared.atlas_average import averaged_image
 from langslice.engines._shared.devices import on_gpu, resolve_device
 from langslice.engines._shared.sorting import Sorting
-from langslice.plugin_api import gpu_turn
+from langslice.runtime.slots import gpu_turn
 
 if TYPE_CHECKING:
     import torch

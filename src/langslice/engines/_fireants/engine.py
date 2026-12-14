@@ -52,8 +52,8 @@ from langslice.engines._shared.stain import (
     MUTUAL_INFORMATION_BINS,
     RANDOM_SEED,
 )
-from langslice.runtime import service
-from langslice.runtime.gpu import gpu_turn, on_gpu, retried_on_oom
+from langslice.runtime import executor
+from langslice.runtime.slots import gpu_turn, on_gpu, retried_on_oom
 
 logger = logging.getLogger(__name__)
 
@@ -77,7 +77,14 @@ def run_engine(
         raise ValueError(
             f"No deformable fit with {settings.engine!r}: the deformable engine is SyN (FireANTs)"
         )
-    return service.run(_run_fireants, inputs, settings, settings.metric, dict(options or {}))
+    return executor.run(
+        _run_fireants,
+        inputs,
+        settings,
+        settings.metric,
+        dict(options or {}),
+        cost=executor.Cost(cpu=0),
+    )
 
 
 _TORCH_LOCK = threading.Lock()
@@ -361,7 +368,7 @@ def _batched(
 
 def run_affine(inputs: EngineInputs, metric: Metric) -> AffineResult:
     """Fit one affine with FireANTs' ``AffineRegistration``, in the engine service."""
-    return service.run(_run_affine, inputs, metric)
+    return executor.run(_run_affine, inputs, metric, cost=executor.Cost(cpu=0))
 
 
 @dataclass(frozen=True)

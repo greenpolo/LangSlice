@@ -392,8 +392,6 @@ class JobWatcher:
                     + (f" ({words})" if words else ""),
                 }
             )
-        elif kind == "plugins":
-            self._append({"kind": "note", "at": at, "text": "Tool plugins loaded"})
         elif kind in ("work_start", "work_end"):
             self._add_work(record)
         elif kind == "work_step":
@@ -855,27 +853,27 @@ class JobWatcher:
             word = "Idle"
         else:
             word = "Waiting"
-        if self.open_tools:
+        if word == "Submitted":
+            sentence = "Registration complete."
+        elif word == "Idle":
+            sentence = f"No activity for {_duration(quiet_s)}."
+        elif word == "Failed":
+            sentence = "Registration stopped. Check the activity log for details."
+        elif self.open_tools:
             item = list(self.open_tools.values())[-1]
-            words = _sections_words(item["sections"])
-            sentence = f"{item['label']}" + (f" on {words}" if words else "") + " (running)"
+            sentence = str(item.get("title") or item["label"])
         else:
             last = next((i for i in reversed(self.items) if i["kind"] == "tool"), None) or next(
                 (i for i in reversed(self.items) if i["kind"] == "picture"), None
             )
             if last is None:
                 sentence = (
-                    "No activity yet."
+                    "Waiting for the first operation."
                     if self.folder.is_dir()
-                    else "Waiting for the job folder to appear."
+                    else "Waiting for the job folder."
                 )
             else:
-                words = _sections_words(last.get("sections") or [])
-                sentence = "Last: " + last["label"] + (f" on {words}" if words else "")
-        if word == "Submitted":
-            sentence = "The registration was submitted. " + sentence
-        elif word == "Idle":
-            sentence = f"No activity for {_duration(quiet_s)}. {sentence}"
+                sentence = "Last activity · " + str(last.get("title") or last["label"])
         return {"word": word, "sentence": sentence}
 
     def snapshot(

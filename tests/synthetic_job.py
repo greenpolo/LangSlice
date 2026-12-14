@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 from collections.abc import Iterable, Iterator
 from contextlib import contextmanager
@@ -18,6 +19,23 @@ from tests.deformable_synthetic import SMOOTH_FIELD, SyntheticAtlas, plane_of, r
 SECTION_SHRINK = 0.8
 PIXEL_SIZE_UM = 25.0 / SECTION_SHRINK
 POSITIONS = {"s0.png": 0.1, "s1.png": 0.15, "s2.png": 0.2}
+
+
+def written_lines(job: Any) -> list[tuple[str, dict[str, Any]]]:
+    """The history lines the job's writes appended, as ``(section folder,
+    line)``: the opening lines (write 0) and the ``host`` lines are left out."""
+    lines: list[tuple[str, dict[str, Any]]] = []
+    for path in sorted(Path(job.folder, "sections").glob("*/history.jsonl")):
+        for text in path.read_text(encoding="utf-8").splitlines():
+            line = json.loads(text)
+            if line["step"] > 0 and line["by"] != "host":
+                lines.append((path.parent.name, line))
+    return lines
+
+
+def write_numbers(job: Any) -> set[int]:
+    """The numbers of the writes that left a history line."""
+    return {line["step"] for _, line in written_lines(job)}
 
 
 def write_sections(folder: Path) -> None:

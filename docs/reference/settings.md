@@ -15,7 +15,7 @@ can be given spells it from that name:
   `spec.position.thickness_um`).
 - **Flag**: the option of `langslice job FOLDER init` and of
   `langslice linear run` (`langslice job FOLDER schema init` lists init's with
-  their help). `linear run` also takes `--plugins`, `--plugin-config`,
+  their help). `linear run` also takes
   `--model`, `--reasoning` and `--no-debrief`, which `init` does not. It is the name with `.` and `_` written `-`
   (`--position-thickness-um`); a key of `inputs` drops the `inputs.`
   (`--positions`); a setting that is on unless turned off takes `--no-` and
@@ -45,7 +45,6 @@ and discards its work.
 | [`plane`](#plane) | `coronal` | Cutting plane |
 | [`tasks`](#tasks) | all three, minus what `inputs` settles | What the agent does |
 | [`inputs`](#inputs) | none | What is already known per section |
-| [`plugins`](#plugins), `plugin_config` | none | Tools of your own and their options |
 | [`position.*`](#position-settings) | | Section thickness and interval, spacing rule, guidance, notes |
 | [`transform.*`](#transform-settings) | | Hemisphere cue, cutting angles, notes |
 | [`nonlinear.*`](#nonlinear-settings) | | Required deformation, notes |
@@ -208,26 +207,6 @@ should leave as it is and why ("Keep the orientation of every section as
 given: we checked it on the slides."). A job folder written before format 6
 reads its `frozen` properties as facts of this kind.
 
-## Tools of your own
-
-### `plugins`
-
-Default none. Flags `--plugins MODULE:FACTORY` (repeatable) and
-`--plugin-config MODULE:FACTORY=JSON`, both `langslice linear run` only;
-library `plugins=` and `plugin_config=`.
-
-Tools of your own, added to the agent's toolbox: each `module:factory` is a
-Python module and the function in it that returns the tools. Loading one
-runs its code, so they load only in the library and in
-`langslice linear run`. One that cannot load is refused when the job is
-made. Use it to give the agent a registration method of your own or a
-published one wrapped as a tool.
-
-LangSlice's own engines are not named here: a script calls them as
-`langslice.engines.*`, and a job made when they were named here drops the
-reference when it opens. `plugin_config` maps a reference to the options its
-factory is called with.
-
 ## Task settings
 
 ### `position` settings
@@ -301,7 +280,7 @@ chooses the model.
 
 | Key | Default | Flag | What it does |
 |---|---|---|---|
-| `model` | `openai-oauth/gpt-6.1-sol`, or the model chosen in the LangSlice window's Settings | `--model` | The model that drives the run. Without `--model`, the model saved in `~/.langslice/settings.json` ([format](file_formats.md#settings-langslicesettingsjson)) is used when one is saved (`~` is the home folder: `C:\Users\<name>` on Windows). |
+| `model` | `gpt-6.1-sol`, or the model chosen in the LangSlice window's Settings | `--model` | The model that drives the run. Without `--model`, the model saved in `~/.langslice/settings.json` ([format](file_formats.md#settings-langslicesettingsjson)) is used when one is saved (`~` is the home folder: `C:\Users\<name>` on Windows). |
 | `reasoning` | the provider's, or the effort saved with that model | `--reasoning low|medium|high|xhigh|max` | Reasoning effort, for models that expose one. |
 | `debrief` | on, on every door | `--no-debrief` | After `submit`, one more model call asks what tools the agent missed. |
 
@@ -326,3 +305,16 @@ Two keys of `job.json` sit beside the spec rather than in it.
 
 Write your instructions for the agent in `notes`. Give `--viewer codex` when
 a Codex agent works through the command line.
+
+## The machine
+
+Environment variables, read by every LangSlice process; they are not job
+settings.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `LANGSLICE_SLOTS_FOLDER` | `~/.cache/langslice/slots` | The folder of the machine's slots: a lock file per core (`cpu.<n>.lock`) and per GPU slot (`gpu.<n>.lock`), which every LangSlice process takes while it works (`langslice.gpu_turn` takes a GPU slot). |
+| `LANGSLICE_GPU_SLOTS` | the first GPU's memory over 2 GB | How many fits run on the GPU at once. |
+| `LANGSLICE_CPU_CORES` | the cores the process may use | The core count; `1` runs every section in turn, in the calling process. |
+| `LANGSLICE_SERVICE` | `on` | `off` runs the engines' fits in the calling process instead of the machine's engine service. |
+| `LANGSLICE_SERVICE_FOLDER` | `~/.cache/langslice/service` | The engine service's address, start lock and log. |

@@ -32,6 +32,7 @@ from langslice.core.geometry.frames import Frame
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.mask_shapes import (
     brush_mask,
+    disk,
     grown,
     hatched,
     polygon_mask,
@@ -637,9 +638,7 @@ def _split_pieces(inside: np.ndarray, radius_px: float, least_px: float) -> tupl
     from scipy import ndimage
 
     tissue = inside.astype(bool)
-    size = 2 * max(1, round(radius_px)) + 1
-    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
-    cores = cv2.erode(tissue.astype(np.uint8), disc).astype(bool)
+    cores = cv2.erode(tissue.astype(np.uint8), disk(max(1.0, radius_px))).astype(bool)
     found, cut = cv2.connectedComponents(cores.astype(np.uint8), connectivity=8)
     labels = np.asarray(cut, dtype=np.int64)
     sizes = np.bincount(labels.ravel(), minlength=int(found))
