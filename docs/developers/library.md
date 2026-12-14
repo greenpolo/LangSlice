@@ -719,8 +719,11 @@ job.write(model.proposals(), angles=model.angles)
   section's position and every section's in-plane map together, in one
   gradient descent over the whole stack, from one placement: `start=` a
   `DepthSearch`, an `AngleSearch`, an earlier `StackRefinement`, or None for
-  the job's own placement (`positions_mm=` and `angles=` replace the
-  start's). Every section's gradient pulls on the same two angles, and
+  the job's own placement (`positions_mm=`, `angles=` and `linear=`, the
+  `(n, 2, 3)` in-plane maps a search or an earlier refinement found,
+  replace the start's; a refinement moves each section's map a little and
+  does not find one, so from the job's own placement a section with no
+  in-plane transform is refused unless `linear=` gives its map). Every section's gradient pulls on the same two angles, and
   nothing is held to a grid step. The total is the depth search's: each
   section's loss and priors (rotation, stretch and shear from where it
   started, its log size off the stack's) and the spacing prior. A descent

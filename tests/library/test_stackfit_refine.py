@@ -182,3 +182,34 @@ def test_a_stack_cut_from_the_back_refines_with_falling_positions() -> None:
         found = stackfit.refine_stack(sections, images, sampler, descending=True, refine=QUICK)
         assert np.allclose(found.positions_mm[0], POSITIONS_MM[::-1], atol=0.012)
         assert (np.diff(found.positions_mm[0]) < 0).all()
+
+
+def test_a_refinement_starts_from_given_maps_and_refuses_sections_with_none() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        unplaced = sorted(job.sections, key=lambda s: s.position_mm)
+        sampler = job.atlas.sampler(images=("template",), device="cpu")
+        images = stackfit.StackImages.read(unplaced, um_per_px=50.0)
+        with pytest.raises(Refused) as bare:
+            stackfit.refine_stack(unplaced, images, sampler, refine=QUICK)
+        assert bare.value.code is RefusalCode.PRECONDITION
+        assert "linear=" in str(bare.value) and unplaced[0].id in str(bare.value)
+        search = stackfit.search_depths(
+            unplaced,
+            images,
+            sampler,
+            positions_mm=[0.05, 0.1, 0.15, 0.2, 0.25],
+            settings=replace(stackfit.SEARCH, iterations=30),
+            search=stackfit.DepthSearchSettings(scales=(1.0,), extend=0),
+        )
+        maps = search.kept.linear[np.arange(3), search.choice]
+        still = replace(QUICK, iterations=0, probe_deg=0.0)
+        kept = stackfit.refine_stack(
+            unplaced, images, sampler, positions_mm=search.positions_mm, linear=maps, refine=still
+        )
+        from_search = stackfit.refine_stack(unplaced, images, sampler, start=search, refine=still)
+        assert np.allclose(kept.linear[0], maps, atol=1e-3)
+        assert np.allclose(kept.totals, from_search.totals, atol=1e-4)
+        with pytest.raises(Refused) as shaped:
+            stackfit.refine_stack(unplaced, images, sampler, linear=maps[:2], refine=QUICK)
+        assert shaped.value.code is RefusalCode.BAD_ARGUMENT
+        assert "takes 3 maps" in str(shaped.value)
