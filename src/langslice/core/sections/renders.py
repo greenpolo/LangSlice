@@ -177,10 +177,10 @@ def file_fraction_map(
     """3x3 from the pixel centres of a *size* picture of *record*'s section
     (turned and flipped as the renders are) showing the *box* of the whole
     picture, to fractions of the section's image file."""
-    from langslice.core.fits.landmarks import orientation
-    from langslice.core.geometry.affine import pixel_fraction_map
+    from langslice.core.geometry.affine import orientation_fractions, pixel_fraction_map
 
-    return orientation(record) @ pixel_fraction_map(size, box)
+    to_file = np.linalg.inv(orientation_fractions(record.rotation_deg, record.flip))
+    return to_file @ pixel_fraction_map(size, box)
 
 
 def _gray(plane: Any) -> Image.Image:

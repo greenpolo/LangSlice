@@ -36,7 +36,13 @@ def test_section_frames_round_trip_and_agree_with_a_rasters_own_matrices() -> No
         assert np.allclose(
             section.map_points(file_points, src="file", dst="atlas_um"),
             section.to_atlas_um(file_points, grid="file"),
-            atol=1e-6,
+            atol=1e-9,
+            equal_nan=True,
+        )
+        assert np.allclose(
+            section.to_atlas_um(fit, grid="fit"),
+            section.map_points(fit, src="fit", dst="atlas_um"),
+            atol=1e-9,
             equal_nan=True,
         )
 

@@ -27,6 +27,7 @@ from langslice.core.fits.deformable.fields import MeshStep, mesh_fields, sample_
 from langslice.core.fits.deformable.geometry import WorkingGrid
 from langslice.core.fits.deformable.record import DeformableRecord
 from langslice.core.fits.frame import digest
+from langslice.core.geometry.affine import orientation_fractions
 from langslice.core.geometry.triangulation import (
     DegenerateMesh,
     PiecewiseAffine,
@@ -287,7 +288,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         size = grid.image.size
         source = (
             geometry.transform(
-                np.linalg.inv(geometry.orientation(record)),
+                orientation_fractions(record.rotation_deg, record.flip),
                 [p.section_fraction_xy for p in pairs],
             )
             * np.asarray(size)

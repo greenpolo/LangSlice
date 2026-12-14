@@ -52,12 +52,12 @@ from langslice.core.fits.frame import linear_placement_matrix
 from langslice.core.geometry.affine import (
     decompose_affine,
     normalized_affine,
+    orientation_matrix,
     pixel_center_map,
 )
 from langslice.core.maps.section_maps import (
     SWAP,
     RenderSizes,
-    orientation_matrix,
 )
 from langslice.core.pictures.canvas import canvas_geometry
 from langslice.core.space import Plane, atlas_space_context
