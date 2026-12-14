@@ -20,11 +20,11 @@ time by importing a module by name.
 | `agent` | LangSlice's own ADK agent (`langslice linear run`), the fixed loop benchmarks compare models with |
 | `gui` | The LangSlice window (`langslice gui`) |
 | `handle` | The script handle: `langslice.open_job`, `create_job` and the job's tool methods |
-| `toolbox` | Every tool bound to its operation (`catalog.py`), a run's tools built over its job (`build.py`, `jobs.py`), the plugins' tools (`plugin_tools.py`), the tools MCP serves and the job folder's reference card |
+| `toolbox` | Every tool bound to its operation (`catalog.py`), a run's tools built over its job (`build.py`, `jobs.py`), the tools MCP serves and the job folder's reference card |
 | `engines` | Every registration engine, one package each (Elastix, FireANTs, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, stackfit): the engine call, the fit and the call a script makes |
-| `library` | What a script and a tool plugin work with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes and the `ToolContext`; `plugin_api.py` lists the names a plugin imports |
+| `library` | What a script works with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes and the `ToolContext`; `langslice.LIBRARY` lists the names a script imports |
 | `tools` | Operations on a job; the call pipeline every way in runs a tool through (`pipeline.py`); the shared declarations and the job statement (`descriptions/`) |
-| `job` | Job folder, checkpoint, undo history, inputs, submit gates and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, `registration.json`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, the tool table, the tools a job has) and the tool plugins it loads (`plugins.py`) |
+| `job` | Job folder, checkpoint, undo history, inputs, submit gates and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, `registration.json`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, the tool table) |
 | `core` | The science and the stack's shapes: the stack and section state (`stack/`), geometry, atlas access, the section files and images (`sections/`), pictures, a registration's transforms, deformations and landmarks as stored and the arithmetic on them (`fits/`), maps; of a job's settings it reads only the few the workspace carries (`ImageSettings`) |
 | `runtime` | Processes, worker pools, the engine service, the GPU queue, machine facts and file writes; imports nothing of LangSlice's |
 | `providers` | Model access, keys and the user's settings file, beside the layers; receives no task logic |
@@ -38,7 +38,7 @@ facts behind it; nothing is written for
 it. The core, the job and the tools raise it, and each interface turns it into
 its own answer once: the tool reply `{"status": "error", "error": code, ...}`,
 the agent CLI's envelope with its exit code, the MCP text block, the
-library's reply. A plugin raises the same `RefusedError`. `connectors/` contains code installed in another
+library's reply. `connectors/` contains code installed in another
 program: the Claude Desktop, Claude Code, Antigravity and Codex setups.
 
 ## One job through every interface
@@ -59,9 +59,7 @@ data in `tools/descriptions/` (one module per tool family), which `render.py`
 lays out for every door. Every run has every tool: the tasks say what is
 asked, and what the person wants left alone reaches the agent as an
 instruction in the job statement, never as a tool taken away or a write
-refused. Model-facing text that names a tool or an option is built for the
-job's tools (`ToolsOn`, `job/settings/tools_on.py`), which leave out only a
-plugin tool the job's atlas or plane does not fit. See [tools and options](../reference/tools.md).
+refused. See [tools and options](../reference/tools.md).
 
 Every engine is one package of `engines/`, all of it there: the engine call,
 the fit and the call a script makes
@@ -71,16 +69,9 @@ at once and `engines/_shared/` what the engines share. A deformation as
 LangSlice stores it, and how a field or a map becomes one, stays in
 `core/fits/`. The landmark pair (`set_landmarks`, `landmark_triangulation`) is the one
 engine with tools of the catalog; the others are calls a script makes and
-writes with `job.write`, written against the [plugin API](plugins.md). Code copied from other labs
-(STalign, emlddmm) is `src/langslice/_vendor/`, kept as published. A job can also load tools of the user's own: `JobSpec.plugins` names
-modules whose tools join the toolbox. `core/plugins.py` holds the plugin types and
-`job/plugins.py` loads a plugin by its `module:factory` reference, checks its tools and
-keeps the loaded ones, which `job/settings/tool_table.py` (`tools_for(spec)`)
-and `toolbox/catalog.py` (`verbs_for(spec)`) merge with the native tables for
-that spec; `toolbox/plugin_tools.py` gives each handler a context
-(`library/context.py`) that writes through the same operations, and builds
-their declarations and provenance. The native tables are unchanged, and a job without plugins has
-none of this in any declaration, reply or picture.
+writes with `job.write` (see [the scripting library](library.md)). Code copied from other labs
+(STalign, emlddmm) is `src/langslice/_vendor/`, kept as published. A script's context
+(`library/context.py`) writes through the same operations the tools use.
 
 `state.json` is the checkpoint; every write appends a line to the history of
 each section it changed (`sections/<name>/history.jsonl`, `job/steps/history.py`),

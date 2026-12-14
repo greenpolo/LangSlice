@@ -1,6 +1,6 @@
 """A picture of the job's: the :class:`Picture`.
 
-One type for every picture a script or a plugin tool holds: one a section or
+One type for every picture a script holds: one a section or
 a proposal drew, a sheet, a captioned picture, one a tool's reply carried and
 one saved in the job folder. It keeps what it shows with the image, so
 whoever saves it (a tool's door with its reply, ``job.pictures.show`` at
@@ -49,8 +49,7 @@ class Picture:
         travels with the picture so that whoever saves it saves the same.
 
     A picture a section, a proposal or ``job.pictures`` drew is not saved:
-    a tool returns it in its ``ToolResult`` and it is saved and numbered with
-    the reply; ``job.pictures.show`` saves one at once. The pictures of a
+    ``job.pictures.show`` saves one at once. The pictures of a
     tool's reply (``reply.pictures``) are saved ones.
     """
 

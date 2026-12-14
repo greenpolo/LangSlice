@@ -69,7 +69,7 @@ class MaskRef(Part):
 
 
 class LayerRef(Part):
-    """Hold a layer a tool plugin left on a section.
+    """Hold a layer a script left on a section.
 
     Parameters
     ----------
@@ -84,7 +84,7 @@ class LayerRef(Part):
     file
         The layer file, relative to the job folder.
     tool
-        The plugin tool that made it.
+        Who made it: ``script``.
     call
         The call that made it.
     created

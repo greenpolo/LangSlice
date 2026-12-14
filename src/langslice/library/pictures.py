@@ -1,4 +1,4 @@
-"""The pictures of a plugin context (``ctx.pictures``, ``job.pictures``): what ``look``
+"""The pictures of a script's context (``ctx.pictures``, ``job.pictures``): what ``look``
 draws with a proposal applied, several pictures on one sheet, and pictures
 saved.
 
@@ -79,12 +79,12 @@ def captioned(picture: Picture, text: str, sections: Sequence[object] = ()) -> P
     held = picture.shows
     named = tuple(str(name) for name in sections)
     if held is None:
-        told = PictureNote(sections=named, mode="plugin" if named else None, caption=text)
+        told = PictureNote(sections=named, mode="script" if named else None, caption=text)
     else:
         told = replace(
             held,
             sections=named or held.sections,
-            mode=held.mode or ("plugin" if named or held.sections else None),
+            mode=held.mode or ("script" if named or held.sections else None),
             panel=None if held.panel is None else replace(held.panel, size=image.size),
             caption=f"{text}: {held.caption}" if held.caption else text,
             extra=dict(held.extra),
@@ -566,11 +566,7 @@ class Pictures:
         sections a picture of your own shows. A picture that is saved already
         comes back as it is.
 
-        A script's pictures are saved as the tool ``script``. A tool's are
-        saved under the tool's name; one it also returns in its
-        ``ToolResult`` reaches the model under the number it has here and is
-        not saved a second time, and one it does not return stays a picture
-        of the job the model was not sent."""
+        A script's pictures are saved as the tool ``script``."""
         from langslice.job.pictures import captured
 
         given = [as_picture(item) for item in _several(pictures)]
@@ -582,7 +578,7 @@ class Pictures:
             if caption:
                 picture = captioned(picture, caption, sections)
             elif sections:
-                held = picture.shows or PictureNote(mode="plugin")
+                held = picture.shows or PictureNote(mode="script")
                 named = tuple(str(name) for name in sections)
                 picture = drawn(picture.image, replace(held, sections=named))
             held = picture.shows

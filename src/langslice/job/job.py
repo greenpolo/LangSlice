@@ -7,9 +7,7 @@ host's damage notes, undo/redo (persisted
 in the job folder), the checkpoint and its observers (:meth:`Checkpoints.observe`), the
 submit gates, the stale-deformation rule, the deformation record store, the
 store of the pictures the model was shown
-(:class:`langslice.job.pictures.ViewStore`), the transform-count cap and the
-background work
-(:class:`langslice.job.background.BackgroundWork`). ``ingest``,
+(:class:`langslice.job.pictures.ViewStore`) and the transform-count cap. ``ingest``,
 ``apply_host_inputs`` and ``emit_results`` open and close it. It imports the
 core and the job folder package (``langslice.job``) only: no agent framework,
 no message types, no provider. The doors (the ADK toolbox, the MCP server) sit
@@ -24,10 +22,9 @@ with its own state: ``checkpoints`` (:class:`~langslice.job.checkpoint.Checkpoin
 the state file, the derived files, the observers), ``undo``
 (:class:`~langslice.job.steps.undo.UndoStore`: the steps and the history lines
 they name), ``histories`` (the sections' history files),
-``background`` (:class:`~langslice.job.background.BackgroundWork`), ``views``
-and ``deformations``. The Job itself holds the state, the spec, the lock and the
+``views`` and ``deformations``. The Job itself holds the state, the spec, the lock and the
 write protocol (``writing``, ``reading``, ``sync``, ``snapshot``, ``commit``,
-``amend``, ``acting``), opening and the rules (the busy refusal, the
+``amend``, ``acting``), opening and the rules (the
 stale-deformation rule) and the results; ``host_inputs.py`` applies a host's
 inputs to a new stack.
 """
@@ -38,19 +35,17 @@ import contextlib
 import logging
 import os
 import threading
-from collections.abc import Callable, Collection, Iterator, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from langslice.core.fits import deformation
 from langslice.core.jsonable import JsonObject
-from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections import images as section_images
 from langslice.core.sections.discovery import section_files
 from langslice.core.space import as_plane
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack, initial_positions
-from langslice.job.background import BackgroundWork, in_worker
 from langslice.job.checkpoint import Checkpoints, Stamp, file_stamp, state_from_file
 from langslice.job.folder import recent
 from langslice.job.folder.layout import (
@@ -79,7 +74,6 @@ from langslice.job.state_file import (
 from langslice.job.steps.history import SCRIPT, SectionHistories
 from langslice.job.steps.undo import UndoStore
 from langslice.job.steps.undo_steps import UndoFile, UndoLists
-from langslice.runtime.files import Records
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
@@ -228,14 +222,6 @@ class Job:
         self.views: ViewStore = views if views is not None else ViewStore(layout)
         self.views.step_source = lambda: len(self.undo.steps)
         self.views.registration_source = self._registration_numbers
-        self.background = BackgroundWork(
-            self.lock,
-            self.undo,
-            self.views,
-            acting=self.acting,
-            workspace=lambda: self.workspace,
-            records=Records(self.layout.work_dir) if persist else None,
-        )
         self._deformations: deformation.RecordStore | None = None
         self._acting = threading.local()
         self._peeked: dict[str, Any] | None = None
@@ -504,12 +490,8 @@ class Job:
         sync it checks that each section's inputs are unchanged and refuses
         a section whose inputs moved (``STALE_INPUT``). The section records
         are new objects after a reload: resolve them by id inside the block.
-        A thread running the job's background work gives way to a lock holder
-        that waits for that work (:mod:`langslice.job.background`:
-        ``LockYielded``).
         """
-        abort = self.background.gives_way if in_worker() else None
-        with self.lock.held(abort):
+        with self.lock.held():
             yield self.sync()
 
     @contextlib.contextmanager
@@ -519,7 +501,7 @@ class Job:
         and zooms of one turn run side by side); only a thread that writes
         is kept out. When no other thread holds the job, it is synced first:
         when another process holds the job folder's lock (a long fit
-        applying, a plugin tool that holds it while it computes) the state is
+        applying) the state is
         read as that process last saved it, and the next locked :meth:`sync`
         puts the job's own back first. When another thread of this process
         reads or writes, the state held in memory is already its latest."""
@@ -635,29 +617,6 @@ class Job:
                 self.undo.save()
             self.checkpoints.write()
 
-    def busy_refusal(self, section_ids: Collection[str]) -> RefusedError | None:
-        """:class:`RefusedError` ``BUSY`` (``ids``, ``work``, ``message``) when background
-        work is running on any of *section_ids* (it will write them when it
-        lands, from what they hold now), else None. The landing of that work
-        itself is not refused."""
-        busy = self.background.busy(section_ids)
-        if not busy:
-            return None
-        works = list({work.id: work for work in busy.values()}.values())
-        running = "; ".join(
-            f"{work.kind} is running on {', '.join(work.sections)} (work {work.id}"
-            + (f" in process {work.pid}" if work.pid != os.getpid() else "")
-            + ")"
-            for work in works
-        )
-        return RefusedError(
-            RefusalCode.BUSY,
-            ids=list(busy),
-            work=[work.id for work in works],
-            message=f"{running}. Nothing written: write to it once the work "
-            "lands (its notice comes with a later reply).",
-        )
-
     def clear_stale_deformations(self) -> list[str]:
         """Drop deformations whose linear placement changed; checkpoint; their ids.
 
@@ -679,7 +638,5 @@ class Job:
         return emit_results(self.state, self.results_path, progress)
 
     def close(self) -> None:
-        """Finish the job's background work (:attr:`background`), then its
-        background writes (the pictures); the job stays usable."""
-        self.background.close()
+        """Finish the background writes (the pictures); the job stays usable."""
         self.views.flush()

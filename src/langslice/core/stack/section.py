@@ -4,7 +4,7 @@ A section is one image of the stack. Its order and orientation describe
 a view over the discovered file (the file itself is never changed); its
 position, cutting angles and in-plane affine place it on the atlas; a
 deformation, landmark pairs, made images, masks and
-plugin layers may refine or annotate that placement.
+script layers may refine or annotate that placement.
 """
 
 from __future__ import annotations
@@ -121,7 +121,7 @@ class Section(Shape):
     landmarks
         Its landmark pairs; None until the first pair is made.
     layers
-        The layers tool plugins left on it.
+        The layers a script left on it.
     masks
         Its masks, by name.
     images

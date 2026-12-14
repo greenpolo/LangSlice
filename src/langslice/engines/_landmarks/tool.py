@@ -154,9 +154,8 @@ def _require_applicable(job: Job, record: Section) -> tuple[Pair, ...]:
         raise RefusedError(
             RefusalCode.PRECONDITION,
             message=f"{record.id} has {len(pairs)} saved pair(s); at least "
-            "three corresponding pairs are required"
-            + job.spec.tools_on.say("set_landmarks", " (set_landmarks adds them)")
-            + "; add pairs, then apply again.",
+            "three corresponding pairs are required (set_landmarks adds them); add pairs, "
+            "then apply again.",
         )
     stale_ids = [pair.id for pair in pairs if geometry.stale(job.state, record, pair)]
     if stale_ids:
@@ -165,11 +164,8 @@ def _require_applicable(job: Job, record: Section) -> tuple[Pair, ...]:
             pairs=stale_ids,
             message=f"Pairs {', '.join(stale_ids)} were placed against an "
             f"earlier atlas plane of {record.id}. Draw its current atlas "
-            "plane with look, then re-place their atlas endpoints"
-            + job.spec.tools_on.say(
-                "set_landmarks", " with set_landmarks (the pair id and an atlas endpoint)"
-            )
-            + ", or delete them.",
+            "plane with look, then re-place their atlas endpoints with set_landmarks "
+            "(the pair id and an atlas endpoint), or delete them.",
         )
     return pairs
 

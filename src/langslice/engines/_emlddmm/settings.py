@@ -1,7 +1,4 @@
-"""The numbers emlddmm keeps: constants, options and the steps a call may give.
-
-``OVERLAYS`` is the most overlay pictures one stack fit draws.
-"""
+"""The numbers emlddmm keeps: constants, options and the steps a call may give."""
 
 from __future__ import annotations
 
@@ -11,12 +8,9 @@ from typing import Any, TypeVar
 
 import numpy as np
 
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._shared.devices import resolve_device
 from langslice.engines._shared.sorting import SORTING_KEYS
-from langslice.plugin_api import (
-    RefusalCode,
-    RefusedError,
-)
 
 Array = np.ndarray
 
@@ -40,9 +34,6 @@ LATTICE_PX = 8
 
 
 UM_PER_MM = 1000.0
-
-
-OVERLAYS = 4
 
 
 MIN_ITERATIONS = 4
@@ -139,54 +130,6 @@ class Geometry:
     white_slide: float = 0.5
 
 
-@dataclass(frozen=True)
-class SheetLayout:
-    """Hold the layout of a section's sheet of the images the engine saw.
-
-    Parameters
-    ----------
-    display_max
-        The brightness shown as white for the section as sent.
-    percentiles
-        The atlas image's window, percentiles inside the tissue.
-    enlarge
-        How many times the sheet is enlarged.
-    band
-        The caption band's height, px.
-    gap
-        The white strip between the three tiles, px.
-    font
-        The caption font's size.
-    """
-
-    display_max: float = 1.6
-    percentiles: tuple[float, float] = (1.0, 99.0)
-    enlarge: int = 3
-    band: int = 22
-    gap: int = 4
-    font: int = 11
-
-
-@dataclass(frozen=True)
-class EnergyPlot:
-    """Hold the size of the energy plot, px, and its font.
-
-    Parameters
-    ----------
-    height, width
-        The image's size.
-    pad
-        The margin around the lines.
-    font
-        The label font's size.
-    """
-
-    height: int = 260
-    width: int = 720
-    pad: int = 34
-    font: int = 9
-
-
 EXAMPLE = PublishedExample()
 
 
@@ -212,12 +155,6 @@ MEMORY = Memory()
 
 
 GEOMETRY = Geometry()
-
-
-SHEET = SheetLayout()
-
-
-PLOT = EnergyPlot()
 
 
 PUBLISHED_SORTING: dict[str, Any] = {}

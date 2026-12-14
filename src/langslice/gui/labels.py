@@ -40,5 +40,5 @@ TASK_ABOUT: dict[str, str] = {
 
 def label(name: str) -> str:
     """The label of a tool name; the name itself for one the table does not
-    have (a plugin's tool)."""
+    have (a tool of another LangSlice)."""
     return TOOL_LABELS.get(name, name)

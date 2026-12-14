@@ -14,9 +14,9 @@ import pytest
 from langslice import engines
 from langslice.core.fits.landmarks import orientation, section_pairs, transform
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.library.masks import SectionMask
 from langslice.library.proposal import Proposal
 from langslice.library.proposals import Proposals
-from langslice.plugin_api import SectionMask
 from tests.deformable_synthetic import plane_of
 from tests.library.fit_truth import mean_error_px, tissue_pixels, true_native_map
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job

@@ -1,8 +1,8 @@
-"""Deformations a script or a tool plugin makes, as records and as writes.
+"""Deformations a script makes, as records and as writes.
 
 :func:`fit_record` runs FireANTs once on a section with settings of the
 caller's own and writes nothing (a script's own FireANTs fit).
-A deformation made elsewhere (a plugin's engine, a script's) is a full map:
+A deformation made elsewhere (a script's engine) is a full map:
 :func:`warp_from_map` builds its record (the residual over the section's
 linear placement, a fixed-point inverse, the usual diagnostics) without
 writing it, and :func:`apply_warps` writes each as its section's
@@ -23,7 +23,7 @@ from langslice.core.fits import deformation
 from langslice.core.fits.frame import digest
 from langslice.core.jsonable import JsonObject
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.tools.refusal import PUT_BACK, named_section, section_refusal, unknown_sections
+from langslice.tools.refusal import PUT_BACK, named_section, unknown_sections
 from langslice.tools.stale import stale_refusal
 
 if TYPE_CHECKING:
@@ -277,8 +277,7 @@ class WarpsApplied:
 def apply_warps(job: Job, warps: Sequence[MappedWarp]) -> WarpsApplied:
     """Write each warp as its section's deformation: ONE undo step.
 
-    Under the job's write lock, per warp: a section background work holds is
-    its row ``BUSY``; one whose linear placement is no longer the
+    Under the job's write lock, per warp: one whose linear placement is no longer the
     one the warp was built on, or (a warp built on the section's deformation,
     ``parent_key``) that no longer holds that deformation, is ``STALE_INPUT``;
     otherwise the record is saved in the section's folder (``job.deformations``)
@@ -298,10 +297,6 @@ def apply_warps(job: Job, warps: Sequence[MappedWarp]) -> WarpsApplied:
             if record is None:
                 unknown = unknown_sections(job.state, [warp.id])
                 rows.append(WarpApplied(warp.id, refusal=unknown))
-                continue
-            busy = section_refusal(job, record.id)
-            if busy is not None:
-                rows.append(WarpApplied(record.id, refusal=busy))
                 continue
             held = record.deformation
             if deformation.linear_key(job.state, record) != warp.linear_key or (

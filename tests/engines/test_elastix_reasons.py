@@ -14,7 +14,7 @@ import pytest
 
 from langslice import engines
 from langslice.engines._elastix.engine import stopped_message
-from langslice.plugin_api import AtlasMask, SectionMask
+from langslice.library.masks import AtlasMask, SectionMask
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 ITK_SAID = (

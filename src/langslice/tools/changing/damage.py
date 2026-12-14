@@ -30,7 +30,7 @@ from langslice.core.sections.damage import (
     damage_picture,
     side_pair_refusal,
 )
-from langslice.tools.refusal import check_busy, named_section
+from langslice.tools.refusal import named_section
 from langslice.tools.run import as_list
 
 if TYPE_CHECKING:
@@ -94,7 +94,7 @@ def mark_damage(
     (:func:`langslice.core.sections.damage.damage_picture`); a picture that
     fails is ``render_failed``, the write standing.
 
-    Refused (nothing written): ``NOT_FOUND`` (a section, a region); ``BUSY``;
+    Refused (nothing written): ``NOT_FOUND`` (a section, a region);
     ``BAD_ARGUMENT`` (regions not a list, or a side that does not exist);
     ``PRECONDITION`` (a side on a sagittal stack, or a side the
     section's placement does not have: ``left``/``right`` where its midline runs
@@ -112,7 +112,6 @@ def mark_damage(
     with job.writing():
         state = job.state
         record = named_section(state, section)
-        check_busy(job, [record.id])
         if has_sides(names):
             sides = side_pair_refusal(state, workspace, record, names)
             if sides is not None:

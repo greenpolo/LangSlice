@@ -188,7 +188,7 @@ def write_tools(folder: Path, box: Any) -> Path | None:
 
     path = Path(folder) / TOOLS_FILE
     try:
-        content = tools_text(str(folder), list(box.names), box.variant, box.job.spec)
+        content = tools_text(str(folder), list(box.names), box.variant)
         with path.open("w", encoding="utf-8", newline="\n") as output:
             output.write(content)
     except Exception:

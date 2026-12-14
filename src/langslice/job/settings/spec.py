@@ -40,8 +40,6 @@ from langslice.core.atlas.regions import UNSIDED_PLANE, split_side
 from langslice.core.sections.cells import cell_channels
 from langslice.core.space import Plane, as_plane
 from langslice.core.workspace import ImageSettings
-from langslice.job.settings import tool_table
-from langslice.job.settings.tools_on import ToolsOn
 from langslice.job.settings.walk import Cli, Holds
 
 Task = Literal["position", "transform", "nonlinear"]
@@ -501,32 +499,6 @@ class JobSpec(Strict):
     position: PositionSpec = Field(default_factory=PositionSpec)
     transform: TransformSpec = Field(default_factory=TransformSpec)
     nonlinear: NonlinearSpec = Field(default_factory=NonlinearSpec)
-    plugins: Annotated[
-        list[str],
-        Field(
-            description="Add the tools of a tool plugin to the agent's toolbox "
-            "(repeatable): a Python module and the function in it that returns "
-            "the tools. Importing it runs its code; the job records which plugin "
-            "ran (docs/developers/plugins.md)"
-        ),
-        Cli(
-            group="plugins",
-            kind="repeat_csv",
-            metavar="MODULE:FACTORY",
-        ),
-    ] = Field(default_factory=list)
-    plugin_config: Annotated[
-        dict[str, Any],
-        Field(
-            description="Options for a plugin's factory (repeatable): the plugin's "
-            "reference, '=', then a JSON object or the path of a JSON file"
-        ),
-        Cli(
-            group="plugins",
-            kind="pairs",
-            metavar="MODULE:FACTORY=JSON",
-        ),
-    ] = Field(default_factory=dict)
     model: Annotated[
         str | None,
         Field(description="Model name for the agent session"),
@@ -575,29 +547,9 @@ class JobSpec(Strict):
         cell_channels(held.get("cells"))
         return held
 
-    @field_validator("plugins", mode="after")
-    @classmethod
-    def _plugin_refs(cls, value: list[str]) -> list[str]:
-        if not all(ref.strip() for ref in value):
-            raise ValueError("plugins must be a list of module:factory references")
-        return list(dict.fromkeys(ref.strip() for ref in value))
-
-    @field_validator("plugin_config", mode="after")
-    @classmethod
-    def _plugin_options(cls, value: dict[str, Any]) -> dict[str, Any]:
-        if not all(isinstance(item, dict) for item in value.values()):
-            raise ValueError("plugin_config must map a plugin reference to an options object")
-        return value
-
     @model_validator(mode="after")
     def _settled(self) -> JobSpec:
         supplied_damaged_regions(self.inputs.get("damaged_regions"), self.plane)
-        plugins = self.plugins
-        stray = sorted(set(self.plugin_config) - set(plugins))
-        if stray:
-            raise ValueError(f"plugin_config names {stray}, which are no plugin of this job")
-        if plugins:
-            tool_table.tools_for(self)
         return self
 
     @model_serializer(mode="wrap")
@@ -605,9 +557,8 @@ class JobSpec(Strict):
         data = cast("dict[str, Any]", handler(self))
         if data.get("job_dir") is None:
             data.pop("job_dir", None)
-        for key in ("force_view", "plugins", "plugin_config"):
-            if not data.get(key):
-                data.pop(key, None)
+        if not data.get("force_view"):
+            data.pop("force_view", None)
         return data
 
     def has(self, task: str) -> bool:
@@ -620,17 +571,6 @@ class JobSpec(Strict):
     def active_tasks(self) -> list[str]:
         """The tasks asked (:meth:`has`), in :data:`ALL_TASKS` order."""
         return [task for task in ALL_TASKS if self.has(task)]
-
-    @property
-    def tools_on(self) -> ToolsOn:
-        """The tools this run has, to word texts by: every tool, but a tool of
-        the job's plugins that its atlas or plane does not fit
-        (:func:`langslice.job.plugins.not_offered`)."""
-        if not self.plugins:
-            return ToolsOn()
-        from langslice.job import plugins
-
-        return ToolsOn(frozenset(plugins.not_offered(self)))
 
     def image_settings(self) -> ImageSettings:
         """Return the settings of this job the core reads.
@@ -730,6 +670,6 @@ class JobSpec(Strict):
             raise ValueError("; ".join(said)) from None
 
     def with_changes(self, **updates: Any) -> JobSpec:
-        """A spec like this one with *updates* (``plugins=...``, ``inputs=...``),
+        """A spec like this one with *updates* (``inputs=...``),
         checked as a new spec is."""
         return self.from_dict({**self.to_dict(), **updates})

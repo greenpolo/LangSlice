@@ -77,9 +77,7 @@ Inputs: the section image named by `section_image`, grey, as it is in [0, 1], wi
 `extra_images` image as one more channel (background 1 on a white slide, 0 on a black one) at
 58.88 um, resampled through the section's current registration; the atlas image at 50 um over
 its mean; marked damage (with the native margin) and everything outside the image get weight 0;
-each section weighs as the gap it stands for (`section_weight`). The fit's files
-(`settings.json`, `sections.csv`, `A.json`, `energy.csv`, `images/`, `weights.npz`, `log.txt`)
-go in a temporary folder deleted after the call.
+each section weighs as the gap it stands for (`section_weight`).
 
 ## Checked (2026-10-19)
 

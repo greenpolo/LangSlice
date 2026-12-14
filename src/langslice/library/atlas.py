@@ -1,7 +1,7 @@
 """The job's atlas (``job.atlas``, ``ctx.atlas``): its facts, its planes, its
 regions and its volumes.
 
-:class:`Atlas` is the one place a script or a plugin tool reaches the atlas
+:class:`Atlas` is the one place a script reaches the atlas
 the job registers to: planes through it at any placements
 (:class:`~langslice.core.atlas.planes.AtlasPlanes`), regions by name
 (:class:`~langslice.core.atlas.regions.RegionSet`), a search of its region

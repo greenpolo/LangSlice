@@ -56,8 +56,7 @@ class RefusalCode(TextEnum):
         A named thing does not exist: a section, picture, region, image, mask,
         registration, layer, path, job or run.
     ``BUSY``
-        Something else holds what the call needs: a busy section, a job lock
-        that timed out, background work still running.
+        Something else holds what the call needs: a job lock that timed out.
     ``STALE_INPUT``
         What the call computed from changed underneath it, or a saved thing no
         longer matches the section.
@@ -77,7 +76,7 @@ class RefusalCode(TextEnum):
     ``IO_ERROR``
         Reading or writing a file failed: a render, a record.
     ``INTERNAL``
-        A fault in LangSlice or in a plugin, or an unexpected exception
+        A fault in LangSlice, or an unexpected exception
         answered by the tool pipeline.
     """
 
@@ -106,8 +105,7 @@ class RefusedError(Exception):
     Parameters
     ----------
     code
-        The reason, a :class:`RefusalCode` member (a plugin may give a code
-        of its own).
+        The reason, a :class:`RefusalCode` member.
     message
         What was attempted, what was found and what to do; it stands right
         after the code in the reply. A refusal whose facts come first gives

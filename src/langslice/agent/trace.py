@@ -23,10 +23,6 @@ Record kinds, in the order a healthy session writes them:
 ``session``
     Once, first line: run label, agent name, model name, and the full system
     instruction.
-``plugins``
-    Only for a job that loaded tool plugins, once, after ``session``: per
-    plugin its module, factory, versions, source digests and every tool's
-    declaration as the model saw it (``ToolBox.plugins``).
 ``seed``
     The step's seed message: text parts verbatim, image parts as descriptors
     carrying the label text that preceded them.
@@ -110,7 +106,6 @@ class SessionTrace:
         run_label: str,
         *,
         agent: Any,
-        plugins: list[dict[str, Any]] | None = None,
         mirror_dir: str | Path | None = None,
     ) -> None:
         self._steps = 0
@@ -131,8 +126,6 @@ class SessionTrace:
                 ),
             }
         )
-        if plugins:
-            self._write({"kind": "plugins", "plugins": plugins})
 
     def _write(self, record: dict[str, Any]) -> None:
         record["at"] = datetime.now().isoformat(timespec="seconds")
@@ -264,7 +257,6 @@ def open_trace(
     run_label: str,
     *,
     agent: Any,
-    plugins: list[dict[str, Any]] | None = None,
     mirror_dir: str | Path | None = None,
 ) -> SessionTrace | None:
     """A trace for this session, or ``None`` when tracing is off; written to
@@ -272,4 +264,4 @@ def open_trace(
     trace_dir = env_value(TRACE_DIR_ENV)
     if trace_dir is None:
         return None
-    return SessionTrace(trace_dir, run_label, agent=agent, plugins=plugins, mirror_dir=mirror_dir)
+    return SessionTrace(trace_dir, run_label, agent=agent, mirror_dir=mirror_dir)

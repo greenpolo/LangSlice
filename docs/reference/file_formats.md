@@ -16,7 +16,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
 
 ```text
 <images>/langslice/
-  job.json              settings (the job spec, with its tool `plugins` when it has any), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`, the agent CLI's `viewer`, the provenance of the plugins it ran with (`plugins`), and for a job prepared in ABBA its `host` block ([ABBA](../abba.md))
+  job.json              settings (the job spec), `format_version`, `created_at`, `image_folder` (`..` beside the images, else absolute), the user's `notes`, the agent CLI's `viewer`, and for a job prepared in ABBA its `host` block ([ABBA](../abba.md))
   job.lock              the write lock, held while a writer saves
   state.json            the checkpoint: the truth
   registration.json     its public rendering
@@ -32,13 +32,12 @@ The files most readers use are the exports (`exports/quicknii.json`,
   views.jsonl           the picture index: number, tool, history step, sections, caption
   views.seq             the picture and call numbers handed out (and `views.seq.lock`)
   review.json           the review comments drawn in the LangSlice window
-  exports/              linear_results.json, spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), plugins/<tool>/ (copies of plugin layers), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request)
-  plugins/<tool>/       a tool plugin's own files and the layers it left (layers.json, layers/);
-                        plugins/script/: the layers a script left through job.context
+  exports/              linear_results.json, spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request)
+  layers/               the layers a script left through job.context (layers.json and the files)
   logs/                 the agent CLI's calls (calls.jsonl, one line per call, and
                         calls/<n>_<verb>.json, each call's whole envelope as printed),
                         launches/<n>_<role>.md (the exact launch prompts of `langslice job FOLDER launch`),
-                        runs/<id>.json and <id>.log (background runs), events.jsonl (job events: opens, plugins,
+                        runs/<id>.json and <id>.log (background runs), events.jsonl (job events: opens,
                         every tool call on every door, a script_write line per write
                         a script's job.context landed);
                         engine.log (what the registration engines printed while they fit);
@@ -86,10 +85,9 @@ a stored `"CTX:left"` becomes `"CTX:shown_left"` (and so `shown_right`,
 `Job.open`) writes `state.json` again at format 9 once, and logs a `migrated`
 event; a dry run (`--dry-run`) changes nothing on disk. A `job.json` of
 format 1 or 2 is read as format 3, by the same rules for its settings and
-without a format 1's `image_model` entry. One of format 3 is read as format 4
-with the engines' plugin references renamed to their private packages. One of format 4 is read as format 5: without `enabled` and
-`transform.max_parallel`, and with the tools and engine plugin references
-that no longer exist dropped from `disabled`, `plugins` and `plugin_config`.
+without a format 1's `image_model` entry. One of format 3 or 4 is read as format 5: without `enabled` and
+`transform.max_parallel`, and with the tools that no longer exist dropped from
+`disabled`.
 One of format 5 is read as format 6: without `disabled`, as every run has every
 tool, and with each entry of `frozen` read as a fact of the job ("Keep the
 cutting angles of every section as the job gave them: the person checked
@@ -227,22 +225,18 @@ before steps named their method has none and is read as one of these),
 `start` (`linear` or `current`), settings (`fit_section`, `fit_atlas`, `mask`,
 `smoothness_um`, and for a stain fit `metric`, `edges` and `detail`; a step
 saved before these were recorded lacks them) and regions; a landmark
-application's `method` `landmark_triangulation`; a deformation a tool plugin
-wrote ([tool plugins](../developers/plugins.md)), `{"method": "plugin:<tool>", "start": "linear" |
+application's `method` `landmark_triangulation`; a deformation a script wrote through the library's `job.context`
+([your own method](../developers/library.md#your-own-method)), `{"method": "script", "start": "linear" |
 "current", "note"?, "settings"?}` (`current`: made on top of the deformation
 the section held, whose steps come first and whose record is its record's
 `parent`; `settings`: the call's), whose record has the
-engine name `plugin:<tool>`, the engine's own numbers and version where the
-plugin gave them (`engine.native_parameters`, `engine.version`), the
+engine name `script`, the engine's own numbers and version where the
+script gave them (`engine.native_parameters`, `engine.version`), the
 `inverse_source` `fixed-point inversion of the supplied map`, and in its
-`provenance` `start`, `settings` and the `plugin` (`tool`, `call`, `version`,
-`note`, `meta`). One a script wrote through the library's `job.context`
-([your own method](../developers/library.md#your-own-method)) is the same with `script` for
-`plugin:<tool>` and a provenance `script` (`call`, `note`, `meta`, `argv0`: the
-path of the running script); `langslice.engines.fireants` gives its call's settings and
-FireANTs' own numbers. A transform written by a
-tool plugin has the `kind` `plugin:<tool>`, by a script `script` (and its
-`note`; from `langslice.engines.elastix`, the call's settings under `fit` in `state.json`).
+`provenance` `start`, `settings` and the `script` (`call`, `note`, `meta`,
+`argv0`: the path of the running script); `langslice.engines.fireants` gives
+its call's settings and FireANTs' own numbers. A transform a script wrote has
+the `kind` `script` (and its `note`; from `langslice.engines.elastix`, the call's settings under `fit` in `state.json`).
 A `script_write` line in `logs/events.jsonl` (`property`, `sections`, `notes`,
 `argv0`, `call`) marks each write a script landed.
 
@@ -277,7 +271,7 @@ tens of MB; at full resolution of a whole-slide scan, hundreds.
 ## Deformation records (`sections/<name>/deformable/<key>/`)
 
 Every deformation a section held (each fit, landmark application and
-plugin warp; `<key>` the first 24 hex digits of the record's input digest)
+script's warp; `<key>` the first 24 hex digits of the record's input digest)
 is a folder that stays as long as a line of the section's history names it
 (or names a record whose `parent` chain leads to it), so undo and
 a written history entry can return to it. A folder no line names, a fit saved
@@ -321,7 +315,7 @@ are what `fields` says:
 |---|---|---|
 | `engine_grid` | the engine's step on its working grid, float32 | that step resized bilinearly onto the fit grid (OpenCV `INTER_LINEAR`, pixel centres on pixel centres) and, with a `parent`, composed with the parent's fields (forward: `u(p) = w(p) + u_parent(p + w(p))`; inverse: `v(q) = v_parent(q) + v_w(q + v_parent(q))`, both sampled bilinearly), then rounded to float16 precision |
 | `landmark_mesh` | nothing: the mesh is `engine.native_parameters` (`source_xy`, `target_xy` in fit-grid pixels, the four fixed corners first, and `simplices`) | the mesh's piecewise-affine map and its inverse on the same triangles at every fit-grid pixel, composed with the parent's as above, then rounded to float16 precision |
-| `section_grid` | the fields themselves, float16 on the fit grid | read as stored: a map made elsewhere (a tool plugin's or a script's, whose fields are the whole map even with a `parent`), a restricted fit (`settings.structures`: its tapered step's inverse takes seconds to compute), and a fit whose working grid is the fit grid |
+| `section_grid` | the fields themselves, float16 on the fit grid | read as stored: a map made elsewhere (a script's, whose fields are the whole map even with a `parent`), a restricted fit (`settings.structures`: its tapered step's inverse takes seconds to compute), and a fit whose working grid is the fit grid |
 
 LangSlice reads format 3 only; a record of another format is refused,
 naming its `record.json`.
@@ -430,7 +424,6 @@ follow the job through it.
 |---|---|---|
 | `open` | the job is opened (`Job.open`: created or resumed) | `resumed` |
 | `migrated` | a job folder of state format 5, 6, 7 or 8 was written again at format 9 ([old job folders](#old-job-folders)) | `migrations` (the steps that ran: `state_5_to_6`, `state_6_to_7`, `state_7_to_8`, `state_8_to_9`) |
-| `plugins` | the tool plugins' record in `job.json` changed | `plugins` |
 | `script_write` | a script's `job.context` write landed | `property`, `sections`, `notes`, `argv0`, `call` |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
 | `tool_end` | that call ends | the same, plus `step`, `views`, `failed`, `status` |
@@ -762,20 +755,20 @@ original picture remains unchanged; `extra.transport_source_picture` names
 it. Look pictures retain their native-detail redraw recipe. Other resized
 pictures use `transport_snapshot` and subsequent zooms crop that snapshot.
 
-## Plugin layers
+## Layers
 
-A tool plugin leaves layers on sections ([tool plugins](../developers/plugins.md)), and so does a
-script through `job.context` (as tool `script`). Each tool keeps
-its files under `plugins/<tool>/`; nothing else of the job is written by it.
-`plugins/<tool>/layers.json` is the manifest of every layer the tool ever made:
-`tool`, `next` (the number of the next layer file) and `layers`, each with `id`
-(`<tool>/<number>`), `section`, `name`, `kind`, `frame`, `file` (relative to the
+A script leaves layers on sections through `job.context`
+([layers](../developers/library.md#layers)). The files go under `layers/`;
+nothing else of the job is written by it.
+`layers/layers.json` is the manifest of every layer ever made:
+`tool` (`script`), `next` (the number of the next layer file) and `layers`, each with `id`
+(`script/<number>`), `section`, `name`, `kind`, `frame`, `file` (relative to the
 job folder), `tool`, `call` (the call that made it) and `created`. The layers a
 section shows now are its `layers` in `state.json` (the same fields, without
-`section`; the key is absent while a section has none), so undoing the call that
+`section`; the key is absent while a section has none), so undoing the write that
 made a layer hides it and the files stay.
 
-The files are `plugins/<tool>/layers/<stem>_<NNNN>_<name>.<ext>` (NNNN the layer number, four digits):
+The files are `layers/<stem>_<NNNN>_<name>.<ext>` (NNNN the layer number, four digits):
 
 | Kind | File | Content |
 |---|---|---|
@@ -790,16 +783,8 @@ centres at integers, `(0, 0)` the centre of the first pixel; a raster covers
 the whole file whatever its size, in the file's orientation: not turned or
 flipped); `atlas_um` is `[x, y, z]` in BrainGlobe
 micrometres in the atlas's axis order (the convention above). `export_maps`
-copies the layers the sections show to `exports/plugins/<tool>/` with a
+copies the layers the sections show to `exports/layers/` with a
 `layers.json` listing them (`file` the name inside that folder).
-
-`job.json`'s `plugins` lists, per plugin of the most recent run that built its
-tools: `ref`, `module`, `factory`, `version`, `package_version`, `api_version`,
-`sources` (SHA-256 of each source file that declared its tools) and `tools`:
-`name`, `kind`, `group`, `task`, `writes`, `long`, `limits`, `version`, `meta`
-(when given) and `declaration` (`name`, `description`, `arguments`: the tool as
-the model reads it). `logs/events.jsonl` has a `plugins` line whenever that
-record changes.
 
 ## Section images (`sections/<stem>/images/<name>.png`)
 

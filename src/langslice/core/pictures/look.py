@@ -889,13 +889,12 @@ def _draw_layers(
     *,
     warp_record: DeformableRecord | None = None,
 ) -> list[dict[str, Any]]:
-    """The plugin layers *request* names, drawn on *picture* over its *panels*
-    (:mod:`langslice.core.pictures.plugin_layers`); one note per layer, empty
-    when the
-    request names none."""
+    """The layers *request* names, drawn on *picture* over its *panels*
+    (:mod:`langslice.core.pictures.section_layers`); one note per layer, empty
+    when the request names none."""
     if not request.layers or not panels:
         return []
-    from langslice.core.pictures.plugin_layers import draw_layers
+    from langslice.core.pictures.section_layers import draw_layers
 
     return draw_layers(
         picture, panels, state, record, request.layers, workspace=ws, warp_record=warp_record
@@ -914,18 +913,18 @@ def _draw_masks(
 ) -> list[dict[str, Any]]:
     """The masks *request* names, outlined on *picture* over its *panels* where their
     weight reaches 0.5, drawn as a scalar layer by
-    :mod:`langslice.core.pictures.plugin_layers` (never a fill). One note per
+    :mod:`langslice.core.pictures.section_layers` (never a fill). One note per
     mask:
     ``{"name", "kind", "stale", "drawn"}`` and, for one that is not drawn,
     ``"reason"``. A mask this section does not hold is a note, not a refusal."""
     if not request.masks or not panels:
         return []
-    from langslice.core.pictures.plugin_layers import (
+    from langslice.core.pictures.section_layers import (
+        Layer,
         _colour,
         _draw_scalar,
         _Mapper,
     )
-    from langslice.core.plugins import Layer
     from langslice.core.sections import masks as section_masks
     from langslice.core.sections.native import unorient
 

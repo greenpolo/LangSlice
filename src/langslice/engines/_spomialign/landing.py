@@ -10,6 +10,7 @@ import cv2
 import numpy as np
 
 from langslice.core.failures import ENGINE_FAILURES
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._shared import blocks
 from langslice.engines._shared.pixels import sample_pixels
 from langslice.engines._spomialign import engine, matching
@@ -23,14 +24,9 @@ from langslice.engines._spomialign.settings import (
     Options,
     mode_of,
 )
-from langslice.plugin_api import (
-    FitFrame,
-    Proposal,
-    RefusalCode,
-    RefusedError,
-    Section,
-    ToolContext,
-)
+from langslice.library.context import ToolContext
+from langslice.library.proposal import Proposal
+from langslice.library.section import FitFrame, Section
 from langslice.runtime import service
 
 

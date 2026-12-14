@@ -17,6 +17,7 @@ from typing import Any
 
 import numpy as np
 
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._emlddmm import engine
 from langslice.engines._emlddmm.run import (
     atlas_extent_um,
@@ -36,7 +37,8 @@ from langslice.engines._emlddmm.settings import (
 )
 from langslice.engines._emlddmm.stack import Ask, Stack, build_stack
 from langslice.engines._shared.sorting import Sorting
-from langslice.plugin_api import Proposal, RefusalCode, RefusedError, ToolContext
+from langslice.library.context import ToolContext
+from langslice.library.proposal import Proposal
 
 
 @dataclass(frozen=True)

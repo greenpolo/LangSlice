@@ -13,7 +13,6 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.tools.refusal import check_busy
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import Section
@@ -150,13 +149,6 @@ def checked_request(
                 "those angles (`look` or `atlas.planes`), which writes nothing."
             ),
         )
-    if pairs:
-        named = [
-            record.id for ref, _value in pairs if (record := job.state.resolve(ref)) is not None
-        ]
-        check_busy(job, named)
-    if angles is not None:
-        check_busy(job, [record.id for record in job.state.slices])
 
     return pairs, angles
 
@@ -179,8 +171,7 @@ def position_sections(
     Refused, nothing written: ``BAD_ARGUMENT`` (an entry that is not an id with a
     finite number, angles that are not two finite numbers, nothing asked, angles
     asked together with the positions of only some sections: they would move
-    every section, which a call naming a few does not mean), and ``BUSY``
-    (background work holds a section). Unknown ids are reported (``unknown``),
+    every section, which a call naming a few does not mean). Unknown ids are reported (``unknown``),
     the rest written. The tool door draws the picture of what was written
     (:func:`langslice.tools.looking.look.show_result`).
     """

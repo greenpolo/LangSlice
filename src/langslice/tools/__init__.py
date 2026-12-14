@@ -28,7 +28,7 @@ Modules: :mod:`.catalog` (every tool and the operation it calls),
 :mod:`.arguments` (the shapes of the arguments, and the check that refuses
 strays), :mod:`.pipeline` (the steps every tool call goes through),
 :mod:`.events` (each call's ``tool_start`` and ``tool_end``), :mod:`.refusal`
-(the refusals the job's rules decide: an unknown, frozen or busy section),
+(the refusals the job's rules decide: an unknown section),
 :mod:`.reply` (the reply byte budget of a host that caps one reply),
 :mod:`.run` (what a run's tool bodies share), :mod:`.stale` (what a long
 operation's result depends on, checked before it applies).

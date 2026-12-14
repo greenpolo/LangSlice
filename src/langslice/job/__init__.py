@@ -10,8 +10,7 @@ DMC-BrainMap and ``registration.json``) and logs. Saved jobs are found by id
 through a small index (:mod:`langslice.job.folder.index`). The
 :class:`~langslice.job.job.Job` (:mod:`langslice.job.job`) owns the state,
 undo, the checkpoint (:mod:`langslice.job.state_file`) and the submit gates;
-:mod:`langslice.job.settings` is the job's settings and its tool table, and
-:mod:`langslice.job.plugins` loads the tool plugins a job names.
+:mod:`langslice.job.settings` is the job's settings and its tool table.
 
 Layer: the job imports the core and the runtime only
 (``tests/repo/test_import_layers.py``).

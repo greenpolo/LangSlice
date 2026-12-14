@@ -215,7 +215,7 @@ def open_job(
         only=SERVED,
     )
     box.answers_crashes = True
-    return Session(job, ctx, box, trace, tools=enabled(spec))
+    return Session(job, ctx, box, trace, tools=enabled())
 
 
 def mcp_statement(session: Session, *, scripting: str = "") -> str:

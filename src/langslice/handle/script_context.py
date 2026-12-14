@@ -4,8 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from langslice.core.plugins import SCRIPT_CALLER
-from langslice.library.caller import Caller
+from langslice.library.caller import SCRIPT_CALLER, Caller
 from langslice.library.context import ToolContext
 
 if TYPE_CHECKING:
@@ -13,17 +12,15 @@ if TYPE_CHECKING:
 
 
 class ScriptContext(ToolContext):
-    """A script's ``job.context``: the tool plugin context
-    (``docs/developers/plugins.md``) for a script, one per job handle.
+    """A script's ``job.context``, one per job handle.
 
     Its writes are recorded as ``script`` (a transform's ``kind``, a
     deformation's ``method`` and engine, the record's provenance ``script``:
     ``call``, ``note``, ``meta``, ``argv0``) and logged as one
     ``script_write`` line each in ``logs/events.jsonl``; each outermost write
     is one undo step (``with job.writing():`` makes several one);
-    each read picks up what another writer saved first; ``work_dir`` and
-    ``start_work`` are refused (``TOOL_OFF``). A script may write every
-    property of a section.
+    each read picks up what another writer saved first. A script may write
+    every property of a section.
     ``pictures.show`` saves a picture of the script's (a proposal's overlay,
     a sheet of candidates) as a numbered picture of the job, tool ``script``;
     nothing of the registration is written by it. Every picture, a reply's
@@ -80,7 +77,7 @@ class ScriptContext(ToolContext):
       which is turned as the section is), uint8 or 0-1 floats; then
       ``section_image="<name>"`` in any fit.
     - Marks of your own on the pictures: ``c.writes.add_layer`` (a
-      :class:`langslice.plugin_api.Layer`), drawn by ``job.look(...,
+      :class:`langslice.core.pictures.section_layers.Layer`), drawn by ``job.look(...,
       layers=[name])``.
     """
 

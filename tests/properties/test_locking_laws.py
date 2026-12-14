@@ -26,7 +26,6 @@ from hypothesis import strategies as st
 import langslice
 import langslice.job.job as job_module
 from langslice.handle.job import opened_behind
-from langslice.job.background import DONE, FAILED, Landed
 from langslice.job.folder.lock import FolderLock, JobBusy
 from langslice.runtime import gpu
 from langslice.runtime.gpu import GPU_SLOTS_VARIABLE
@@ -463,62 +462,3 @@ def test_a_result_computed_from_a_changed_section_is_refused_stale(
             assert row["status"] != OK and row["error"] == STALE_INPUT, row
             assert result.written == []
             assert registered(job) == before
-
-
-works = st.lists(st.tuples(section_names, st.booleans()), min_size=1, max_size=5)
-
-
-@FEW
-@given(works, st.booleans())
-def test_background_work_lands_once_and_is_noticed_once(
-    plans: list[tuple[str, bool]], waiter_holds_the_lock: bool
-) -> None:
-    """a6534ba2 and 90182750: while work runs on a section a write to it is
-    refused BUSY and a write to another goes through; every piece of work
-    lands once, under the lock, also when the thread that waits for it
-    holds that lock; it finishes done or failed as its landing did, and its
-    notice is handed out once."""
-    with synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as handle:
-        job = opened_behind(handle).job
-        go = threading.Event()
-        landings: list[int] = []
-
-        def landing(which: int, fails: bool) -> Callable[[], Landed]:
-            def land() -> Landed:
-                go.wait(WAIT_S)
-                with job.writing():
-                    assert job.lock.held_here()
-                    landings.append(which)
-                if fails:
-                    raise RuntimeError("no fit")
-                return Landed(status=DONE, text=f"work {which} landed")
-
-            return land
-
-        work = [
-            job.background.start("fit", [section], landing(which, fails))
-            for which, (section, fails) in enumerate(plans)
-        ]
-        worked_on = {section for section, _fails in plans}
-        for name in SECTIONS:
-            before = registered(handle)
-            reply = handle.mark_damage(section=name, regions=["root"], note="")
-            if name in worked_on:
-                assert reply["status"] != OK and reply["error"] == BUSY, reply
-                assert registered(handle) == before
-            else:
-                assert reply["status"] == OK, reply
-        go.set()
-        with ExitStack() as held:
-            if waiter_holds_the_lock:
-                held.enter_context(job.writing())
-            job.background.wait_all(WAIT_S)
-        assert sorted(landings) == list(range(len(plans)))
-        assert [piece.status for piece in work] == [
-            FAILED if fails else DONE for _section, fails in plans
-        ]
-        assert [piece.id for piece in job.background.notices()] == [piece.id for piece in work]
-        assert job.background.notices() == []
-        for name in SECTIONS:
-            reply = handle.mark_damage(section=name, regions=[], note="")
-            assert reply["status"] == OK, reply

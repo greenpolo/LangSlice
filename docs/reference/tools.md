@@ -37,16 +37,14 @@ marking, the landmark pair and submitting.
 | [`landmark_triangulation`](#landmark_triangulation) | yes | every door |
 
 The Positioning task is `position` in the settings, Linear is `transform` and
-Nonlinear is `nonlinear` ([tasks](settings.md#tasks)). A job's own
-[plugins](settings.md#plugins) add their tools after these.
+Nonlinear is `nonlinear` ([tasks](settings.md#tasks)).
 
 ## Which tools a run has
 
 Every run has every tool above, whatever its tasks. The door decides the
 rest: `export_maps` exists only on the agent CLI and in the library, and
 `look`'s `sheet` argument only in the library, never for a model on MCP or
-the built-in agent. A plugin tool whose `atlases` or `planes` do not fit the
-job is absent from it.
+the built-in agent.
 
 ## Limits per call
 
@@ -90,7 +88,7 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
   answer with a picture takes the same optional `resolution`, the long edge
   in pixels (0, the default, is the job's size): `look`, `zoom`,
   `mark_damage`, `landmark_triangulation`, every tool
-  with a `view` argument, and a tool plugin's tool whose stub has `view`. It
+  with a `view` argument. It
   is held for the call, so every picture the call draws takes it; a size
   outside 128 px to the model's largest image is clamped and the reply says
   so under `resolution_note`. A picture made of two panels (`mark_damage`,
@@ -131,11 +129,8 @@ A call over a limit is refused with `BAD_ARGUMENT` and nothing is done.
 - **Calls side by side.** Calls the agent makes together run side by
   side: reads run together, and a write runs alone under the job folder's
   lock.
-- **Background work and conflicts.** Work running in the background
-  (a plugin's) holds its
-  sections: any write to them is refused `BUSY`, naming the work, until it
-  lands. The long tools (`make_image`, `export_maps`, the engines' fits a
-  script writes, and the background work) compute outside the job's write
+- **Conflicts.** The long tools (`make_image`, `export_maps`, and the engines'
+  fits a script writes) compute outside the job's write
   lock and check their inputs again before they apply: a section whose
   inputs changed meanwhile is `STALE_INPUT`, and the other sections'
   results still apply.
@@ -157,7 +152,7 @@ Draws pictures of sections and the atlas. Writes nothing.
 | `warp` | `applied` | `applied` draws each section with its deformation, `none` with its linear placement only. |
 | `depth` | 6 | Atlas ontology depth whose region boundaries `borders` draws (0 is the root, as in BrainGlobe). |
 | `masks` | none | Masks an earlier job made, outlined where their weight is 0.5. |
-| `layers` | none | Layers left by tool plugins or scripts, or `["all"]`. |
+| `layers` | none | Layers left by scripts, or `["all"]`. |
 | `registrations` | none | `{filename: number}`: draw a section under an earlier registration of its own (`job.section(name).history`), writing nothing. |
 | `resolution` | 0 (job's size) | Long edge in pixels. Offered only when the job's [`image_resolution`](settings.md#pictures) is `auto`. |
 | `sheet` | false | Tile the pictures into sheets of up to 16. Library only. |
@@ -354,7 +349,6 @@ holds:
   and masks;
 - the cutting angles and the interval breaks;
 - the raw channels and the section images made;
-- the background work still running;
 - what this run asks the agent to change.
 
 
@@ -364,11 +358,11 @@ changed) gives the section's `transform`: its `kind`, the knobs (`rotation_deg`,
 `deformation` it holds: `method` (its last step's), `steps` (every step's
 method, first first) and `settings` (what the last step was made with, by the
 tools' names: a native fit's `section_image`, `atlas_image`, `mask`,
-`smoothness_um`, `metric`, `edges`, `detail` and `restrict_to`; a plugin's or
-a script's call settings). A section with landmark pairs carries `landmarks:
+`smoothness_um`, `metric`, `edges`, `detail` and `restrict_to`; a
+script's call settings). A section with landmark pairs carries `landmarks:
 {total, pending, stale, warp}` (`pending` counts moved pairs too; `warp` says
 in words whether the applied warp matches the pairs), and `can_change` names
-the landmark tools when they are on. Replies give a transform's values under
+the landmark tools. Replies give a transform's values under
 `transform` everywhere.
 
 ### `machine`
@@ -446,9 +440,9 @@ missing keeps the surrounding anatomy safe.
 
 ### `submit`
 
-Ends the run. Waits for background work, checks the run's requirements,
+Ends the run. Checks the run's requirements,
 then writes the QuickNII and VisuAlign exports, `registration.json`
-and the tool plugins' layers. It
+and the scripts' layers. It
 writes no per-section maps (see `export_maps`). Refused, with nothing changed,
 while something is missing:
 
@@ -484,7 +478,7 @@ registration was fitted on a channel's cells (with `circular_note`), and
 or whose `cells_ccf.csv` could not be written, with the reason. The reply
 also gives `written`, `skipped` (each with its reason), `files` and
 `seconds`; with every section named skipped it is refused `PRECONDITION`.
-Tool plugins' layers are copied to `exports/plugins/<tool>/`. See
+The layers scripts left are copied to `exports/layers/`. See
 [file formats](file_formats.md#per-section-maps-sectionsname).
 
 

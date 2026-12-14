@@ -392,8 +392,6 @@ class JobWatcher:
                     + (f" ({words})" if words else ""),
                 }
             )
-        elif kind == "plugins":
-            self._append({"kind": "note", "at": at, "text": "Tool plugins loaded"})
         elif kind in ("work_start", "work_end"):
             self._add_work(record)
         elif kind == "work_step":

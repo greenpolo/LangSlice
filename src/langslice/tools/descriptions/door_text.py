@@ -179,7 +179,7 @@ SCRIPT_MACHINE = (
     "on the CPU and take many times longer, and Elastix is the quick one. "
     "The library's fits and searches take their own slot; torch work of "
     "your own takes one when it runs inside "
-    "`with langslice.plugin_api.gpu_turn(device):` (wrap that work, not the "
+    "`with langslice.gpu_turn(device):` (wrap that work, not the "
     "whole script). A slot taken while the GPU is busy warns with its memory "
     "and use and says which work runs well on the processor instead."
 )

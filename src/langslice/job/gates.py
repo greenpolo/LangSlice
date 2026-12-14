@@ -9,7 +9,6 @@ from langslice.core.refusal import RefusalCode, RefusedError, ReplyStatus
 from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack
 from langslice.job.settings.spec import JobSpec
-from langslice.job.settings.tools_on import ToolsOn
 
 INTERVAL_BREAK_MIN_RATIO = 1.5
 STRICT_INTERVAL_TOLERANCE = 0.10
@@ -21,12 +20,6 @@ def _gate(code: RefusalCode, message: str, **facts: object) -> RefusedError:
     The call is valid; the stack is not ready for it.
     """
     return RefusedError(code, message, status=ReplyStatus.REFUSED, **facts)
-
-
-def _tools_in_brackets(on: ToolsOn, tools: tuple[str, ...]) -> str:
-    """The tools of *tools* that are on, as " (a or b)"; empty when none is."""
-    named = on.listed([(name, name) for name in tools], last="or")
-    return f" ({named})" if named else ""
 
 
 def missing_positions(state: Stack) -> RefusedError | None:
@@ -165,7 +158,7 @@ def missing_transforms(state: Stack) -> RefusedError | None:
     )
 
 
-def missing_deformations(state: Stack, on: ToolsOn) -> RefusedError | None:
+def missing_deformations(state: Stack) -> RefusedError | None:
     """``None`` when every section carries a deformation at its current linear
     placement, or else the refusal."""
     missing: list[dict[str, str]] = []
@@ -186,9 +179,8 @@ def missing_deformations(state: Stack, on: ToolsOn) -> RefusedError | None:
         RefusalCode.GATE_REFUSED,
         f"{len(missing)} of {len(state.slices)} section(s) carry no deformation at their "
         "current placement. The user requires a deformation on every section: give every "
-        "section a deformation"
-        + _tools_in_brackets(on, ("landmark_triangulation",))
-        + " (or an engine of `langslice.engines`, then `job.write`).",
+        "section a deformation (landmark_triangulation, or an engine of "
+        "`langslice.engines`, then `job.write`).",
         sections=missing,
     )
 
@@ -213,5 +205,5 @@ def submit_errors(
         if refusal is not None:
             return refusal
     if spec.has("nonlinear") and spec.nonlinear.require_deformation:
-        return missing_deformations(state, spec.tools_on)
+        return missing_deformations(state)
     return None

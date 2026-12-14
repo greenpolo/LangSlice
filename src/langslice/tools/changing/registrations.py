@@ -9,7 +9,7 @@ deformation and the pictures the write that left it saved: what
 ``section.history`` reads (:mod:`langslice.library.history`). :func:`restore`
 puts one registration of each section named back, as ONE undo step, the other
 sections untouched: what ``job.write`` does with a history entry. A section is
-refused, as its own row, when background work holds it (``BUSY``), names no
+refused, as its own row, when it names no
 registration of the section (``NOT_FOUND``), or holds
 a deformation fitted with the section at another position or cutting angles
 (``STALE_INPUT``: its linear placement would not be the one it was fitted
@@ -38,7 +38,7 @@ from langslice.job.steps.history import (
     registration_value,
     set_head,
 )
-from langslice.tools.refusal import check_busy, named_section, named_sections
+from langslice.tools.refusal import named_section, named_sections
 
 if TYPE_CHECKING:
     from langslice.job.job import Job
@@ -298,7 +298,6 @@ def _restore_one(job: Job, record: Section, number: object) -> Restored:
     current = registration_value(job.state, record)
     if _record_key(current) != _record_key(entry.section):
         changes.append("deformation")
-    check_busy(job, [record.id])
     _check_entry(job, record, entry)
     set_head(record, {key: entry.section.get(key) for key in REGISTRATION_KEYS})
     return Restored(id=record.id, registration=restored, replaced=held, written=True)

@@ -9,6 +9,7 @@ from typing import Any
 import cv2
 import numpy as np
 
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._emlddmm import engine
 from langslice.engines._emlddmm.settings import (
     ANGLE_TOLERANCE_DEG,
@@ -27,13 +28,8 @@ from langslice.engines._shared.pixels import (
     sample_pixels,
     slide_level,
 )
-from langslice.plugin_api import (
-    FitFrame,
-    RefusalCode,
-    RefusedError,
-    Section,
-    ToolContext,
-)
+from langslice.library.context import ToolContext
+from langslice.library.section import FitFrame, Section
 
 
 def _unit(v: Array) -> Array:

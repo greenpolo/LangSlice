@@ -11,7 +11,6 @@ from pathlib import Path
 
 import pytest
 
-from langslice.handle.job import opened_behind
 from langslice.runtime.files import Records
 from langslice.runtime.pool import WorkerPool
 from langslice.runtime.processes import process_alive
@@ -78,43 +77,3 @@ def test_a_record_is_read_back_whole_and_a_damaged_one_is_none(tmp_path: Path) -
     assert records.read("r1") == {"id": "r1", "pid": os.getpid(), "state": "running"}
     assert sorted(records.names()) == ["r1", "r2"]
     assert records.all() == [records.read("r1")]
-
-
-def test_background_work_of_another_live_process_is_seen_and_holds_its_sections() -> None:
-    import json
-    import time
-
-    from tests.synthetic_job import synthetic_job
-
-    sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
-    try:
-        with synthetic_job() as handle:
-            job = opened_behind(handle).job
-            records = job.layout.work_dir
-            records.mkdir(parents=True, exist_ok=True)
-            for pid, name in ((sleeper.pid, "w1"), (2**22 + 7, "w2")):
-                (records / f"{pid}-{name}.json").write_text(
-                    json.dumps(
-                        {
-                            "id": name,
-                            "pid": pid,
-                            "kind": "stalign_lddmm",
-                            "sections": ["s1.png"],
-                            "status": "running",
-                            "started": time.time(),
-                            "finished": None,
-                        }
-                    ),
-                    encoding="utf-8",
-                )
-            seen = job.background.elsewhere()
-            assert [(work.id, work.pid) for work in seen] == [("w1", sleeper.pid)]
-            refusal = job.busy_refusal(["s1.png"])
-            assert refusal is not None
-            assert f"in process {sleeper.pid}" in str(refusal.payload())
-            assert job.busy_refusal(["s0.png"]) is None
-            listed = handle.status()["background_running_elsewhere"]
-            assert listed[0]["process"] == sleeper.pid
-    finally:
-        sleeper.kill()
-        sleeper.wait()

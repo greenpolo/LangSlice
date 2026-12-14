@@ -24,10 +24,11 @@ without an id. Inside::
     views.seq            the picture and call numbers handed out (+ views.seq.lock)
     exports/             linear_results.json, spend.json (the agent run's spend),
                          quicknii.json and visualign.json
-    logs/                events.jsonl (opens, plugins, every tool call's
+    layers/              the layers a script leaves on sections (layers.json
+                         and the files; langslice.job.layer_store)
+    logs/                events.jsonl (opens, every tool call's
                          tool_start / tool_end on every door), runs/ (the agent
-                         CLI's background runs), work/ (each process's background
-                         work, so every process sees it), calls.jsonl (the agent CLI's calls),
+                         CLI's background runs), calls.jsonl (the agent CLI's calls),
                          calls/ (each call's envelope), launches/ (the exact
                          launch prompts of `langslice job FOLDER launch`)
     trace/               agent transcripts: LangSlice's own agent's trace (also
@@ -75,14 +76,13 @@ VIEWS_DIR = "views"
 VIEWS_INDEX = "views.jsonl"
 EXPORTS_DIR = "exports"
 LOGS_DIR = "logs"
-WORK_DIR = "work"
 SCRIPTS_DIR = "scripts"
 SCRATCH_DIR = "scratch"
 EVENTS_FILE = "events.jsonl"
 LAUNCHES_DIR = "launches"
 TRACE_DIR = "trace"
 ENV_DIR = "env"
-PLUGINS_DIR = "plugins"
+LAYERS_DIR = "layers"
 RESULTS_FILE = "linear_results.json"
 SPEND_FILE = "spend.json"
 DEFORMABLE_DIR = "deformable"
@@ -444,11 +444,6 @@ class JobLayout:
         return self.folder / LOGS_DIR
 
     @property
-    def work_dir(self) -> Path:
-        """Where each process records its background work (:mod:`langslice.job.background`)."""
-        return self.logs_dir / WORK_DIR
-
-    @property
     def launches_dir(self) -> Path:
         return self.logs_dir / LAUNCHES_DIR
 
@@ -476,12 +471,9 @@ class JobLayout:
         return self.folder / REVIEW_FILE
 
     @property
-    def plugins_dir(self) -> Path:
-        return self.folder / PLUGINS_DIR
-
-    def plugin_dir(self, tool: str) -> Path:
-        """The folder of plugin tool *tool* (``plugins/<tool>/``; made on use)."""
-        return self.plugins_dir / tool
+    def layers_dir(self) -> Path:
+        """The folder of the layers a script leaves (:mod:`langslice.job.layer_store`)."""
+        return self.folder / LAYERS_DIR
 
     def _listed(self) -> list[str]:
         """The section names ``job.json`` lists (a project's brain), empty when it lists none."""
@@ -633,38 +625,6 @@ def settings_2_to_3(spec: Mapping[str, Any]) -> dict[str, Any]:
     return settings
 
 
-ENGINE_REFS_3_TO_4: dict[str, str] = {
-    f"langslice.engines.{name}.plugin:tools": f"langslice.engines._{name}.plugin:tools"
-    for name in ("deepslice", "stalign", "spomialign", "emlddmm")
-}
-
-
-def settings_3_to_4(spec: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-3 job's settings as format 4: the in-tree engines named
-    by their private packages (:data:`ENGINE_REFS_3_TO_4`), as
-    ``langslice.engines`` now holds the engines a script calls.
-
-    Parameters
-    ----------
-    spec
-        The settings as written at format 3; not changed.
-
-    Returns
-    -------
-    dict
-    """
-    settings = dict(spec)
-    plugins = settings.get("plugins")
-    if isinstance(plugins, list):
-        settings["plugins"] = [ENGINE_REFS_3_TO_4.get(str(ref), ref) for ref in plugins]
-    config = settings.get("plugin_config")
-    if isinstance(config, Mapping):
-        settings["plugin_config"] = {
-            ENGINE_REFS_3_TO_4.get(str(ref), ref): value for ref, value in config.items()
-        }
-    return settings
-
-
 TOOLS_GONE_AT_5 = frozenset(
     {
         "grep_atlas",
@@ -692,16 +652,12 @@ TOOLS_GONE_AT_5 = frozenset(
 methods a script already has in the library, the file tools, and the engine
 tools, whose engines a script calls through ``langslice.engines``."""
 
-ENGINE_REFS_GONE_AT_5 = frozenset(ENGINE_REFS_3_TO_4.values())
-"""The in-tree engines' tool plugins, which format 5 no longer has."""
-
 
 def settings_4_to_5(spec: Mapping[str, Any]) -> dict[str, Any]:
     """Return a format-4 job's settings as format 5: ``enabled`` gone, as no
     tool starts off, ``transform.max_parallel`` gone, as no transform call
-    takes sections, and the tools and engine plugins that no longer exist
-    (:data:`TOOLS_GONE_AT_5`, :data:`ENGINE_REFS_GONE_AT_5`) dropped from
-    ``disabled``, ``plugins`` and ``plugin_config``.
+    takes sections, and the tools that no longer exist
+    (:data:`TOOLS_GONE_AT_5`) dropped from ``disabled``.
 
     Parameters
     ----------
@@ -716,14 +672,6 @@ def settings_4_to_5(spec: Mapping[str, Any]) -> dict[str, Any]:
     disabled = settings.get("disabled")
     if isinstance(disabled, list):
         settings["disabled"] = [name for name in disabled if name not in TOOLS_GONE_AT_5]
-    plugins = settings.get("plugins")
-    if isinstance(plugins, list):
-        settings["plugins"] = [ref for ref in plugins if ref not in ENGINE_REFS_GONE_AT_5]
-    config = settings.get("plugin_config")
-    if isinstance(config, Mapping):
-        settings["plugin_config"] = {
-            ref: value for ref, value in config.items() if ref not in ENGINE_REFS_GONE_AT_5
-        }
     transform = settings.get("transform")
     if isinstance(transform, Mapping):
         settings["transform"] = {
@@ -802,8 +750,7 @@ def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
     An older file is returned at the current format: a format-1 file's
     settings without the image model (:func:`settings_1_to_2`) and without the
     image model's profile, a format-2 file's region sides renamed
-    (:func:`settings_2_to_3`), a format-3 file's engines renamed
-    (:func:`settings_3_to_4`), a format-4 file's removed tools and
+    (:func:`settings_2_to_3`), a format-4 file's removed tools and
     ``enabled`` dropped (:func:`settings_4_to_5`), a format-5 file's
     switched-off tools dropped and its frozen properties read as facts
     (:func:`settings_5_to_6`).
@@ -830,8 +777,6 @@ def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
             data["spec"] = settings_1_to_2(data["spec"])
     if version < 3 and isinstance(data.get("spec"), Mapping):
         data["spec"] = settings_2_to_3(data["spec"])
-    if version < 4 and isinstance(data.get("spec"), Mapping):
-        data["spec"] = settings_3_to_4(data["spec"])
     if version < 5 and isinstance(data.get("spec"), Mapping):
         data["spec"] = settings_4_to_5(data["spec"])
     if version < 6 and isinstance(data.get("spec"), Mapping):

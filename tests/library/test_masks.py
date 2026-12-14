@@ -9,7 +9,7 @@ import pytest
 
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import elastix
-from langslice.plugin_api import AtlasMask, SectionMask
+from langslice.library.masks import AtlasMask, SectionMask
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 SECTION = "s0.png"

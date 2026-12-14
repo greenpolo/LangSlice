@@ -1,49 +1,29 @@
 """What the in-tree engines share: the atlas image a call used, the section mask it was
-given, and the ``inputs`` / ``estimated`` blocks every fit reply carries
-(``docs/developers/plugins.md``).
+given, and the ``inputs`` / ``estimated`` blocks every fit reply carries.
 
 The blocks are plain dicts of the shape ``langslice.core.fits.inputs`` gives
 the native fits; this module reaches the job through
-:mod:`langslice.plugin_api`. A reply names what the fit used and nothing about how well it did.
+:class:`~langslice.library.context.ToolContext`. A reply names what the fit used and
+nothing about how well it did.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import cv2
 import numpy as np
 
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.masks import MaskView
-from langslice.plugin_api import FitFrame, RefusalCode, RefusedError, ToolContext
+from langslice.library.context import ToolContext
+from langslice.library.section import FitFrame
 
 NISSL = "nissl"
 BORROWED_NISSL = "ccfv3augmented_nissl"
 SORTING_SAVED = "saved with the deformation"
-
-
-def job_path(context: ToolContext, path: Path) -> str:
-    """Write a path as a reply or a record names it.
-
-    Parameters
-    ----------
-    context
-        The call's context, whose job folder the path is written against.
-    path
-        A file or folder the call made.
-
-    Returns
-    -------
-    str
-        The path relative to the job folder with ``/`` between its parts on
-        every platform, or the whole path when it lies outside the folder.
-    """
-    if path.is_relative_to(context.job_dir):
-        return path.relative_to(context.job_dir).as_posix()
-    return str(path)
 
 
 def frame_for(

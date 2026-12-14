@@ -11,7 +11,6 @@ from typing import Literal
 from langslice.core.atlas.levels import OVERLAY_DEPTH
 from langslice.core.sections import images
 from langslice.core.sections.cells import DENSITY
-from langslice.job.settings.tools_on import ToolsOn
 from langslice.tools.arguments import CuttingAngles
 from langslice.tools.descriptions.description import (
     PICTURE_SIZE,
@@ -26,17 +25,6 @@ LookMode = Literal["section", "atlas", "overlay", "positioning", "planes"]
 Warp = Literal["applied", "none"]
 
 
-def _look_numbers(on: ToolsOn) -> str:
-    users = on.listed(
-        [
-            ("zoom", "zoom"),
-            ("set_landmarks", "set_landmarks"),
-        ]
-    )
-    numbered = f"; pictures are numbered for {users}" if users else ""
-    return f"Captions state positions, angles, scale, and section image{numbered}."
-
-
 LOOK_REGISTRATIONS = (
     "{filename: num} previews earlier registrations on section/overlay without "
     "writing (a script's job.section(name).history lists them); omit sections "
@@ -44,38 +32,12 @@ LOOK_REGISTRATIONS = (
 )
 
 
-def _look_sheet(on: ToolsOn) -> str:
-    zoom = on.say("zoom", "; zoom on a sheet zooms that tile's picture")
-    return f"Tile pictures into sheets of up to 16 (each still saved and numbered{zoom})."
-
-
-def _zoom_body(on: ToolsOn) -> str:
-    landmarks = on.say("set_landmarks", " and set_landmarks endpoints")
-    return (
-        "Re-reads original file (working copy for positioning) at that picture's saved state "
-        "(flagged stale if stack changed). Dashed green grid prints whole-picture px coordinates, "
-        f"valid in further zoom boxes{landmarks}."
-    )
-
-
-def _status_summary(on: ToolsOn) -> str:
-    return (
-        "Return stack state (sections, transforms, deformations, damage, images, masks, "
-        "angles, running work, writable tasks). Writes nothing."
-    )
-
-
-def _review_body(on: ToolsOn) -> str:
-    zoom = on.say("zoom", " for zoom")
-    return (
-        'Comments stay "open" until the section changes ("revised"). Returns overlays with '
-        f"yellow numbered boxes for open comments (plus box_px{zoom})."
-    )
-
-
 LOOK = ToolDescription(
     summary="Draw pictures of sections and/or the atlas. Writes nothing.",
-    body=(_look_numbers,),
+    body=(
+        "Captions state positions, angles, scale, and section image; pictures are numbered for "
+        "zoom and set_landmarks.",
+    ),
     arguments={
         "mode": Argument(
             LookMode,
@@ -140,7 +102,8 @@ LOOK = ToolDescription(
         "sheet": Argument(
             bool,
             False,
-            _look_sheet,
+            "Tile pictures into sheets of up to 16 (each still saved and numbered; zoom on a "
+            "sheet zooms that tile's picture).",
             offered=Offered.UNCAPPED,
         ),
         "cutting_angles": Argument(
@@ -161,7 +124,11 @@ LOOK = ToolDescription(
 
 ZOOM = ToolDescription(
     summary="Zoom into a pixel box or one atlas region of an earlier picture. Writes nothing.",
-    body=(_zoom_body,),
+    body=(
+        "Re-reads original file (working copy for positioning) at that picture's saved state "
+        "(flagged stale if stack changed). Dashed green grid prints whole-picture px coordinates, "
+        "valid in further zoom boxes and set_landmarks endpoints.",
+    ),
     arguments={
         "box": Argument(
             list[float],
@@ -288,7 +255,10 @@ MAKE_IMAGE = ToolDescription(
 
 
 STATUS = ToolDescription(
-    summary=_status_summary,
+    summary=(
+        "Return stack state (sections, transforms, deformations, damage, images, masks, "
+        "angles, writable tasks). Writes nothing."
+    ),
 )
 
 
@@ -305,7 +275,10 @@ MACHINE = ToolDescription(
 
 REVIEW_COMMENTS = ToolDescription(
     summary="Read human review comments left in the LangSlice window. Writes nothing.",
-    body=(_review_body,),
+    body=(
+        'Comments stay "open" until the section changes ("revised"). Returns overlays with '
+        "yellow numbered boxes for open comments (plus box_px for zoom).",
+    ),
 )
 
 DESCRIPTIONS: dict[str, ToolDescription] = {

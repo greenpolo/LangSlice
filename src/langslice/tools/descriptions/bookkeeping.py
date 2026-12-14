@@ -14,10 +14,7 @@ from langslice.tools.descriptions.description import (
 
 SUBMIT = ToolDescription(
     summary="End the run. Call once, last.",
-    body=(
-        "Waits for running background work. Refuses without changing state if required tasks "
-        "are incomplete.",
-    ),
+    body=("Refuses without changing state if required tasks are incomplete.",),
     arguments={
         "summary": Argument(
             str,
@@ -45,7 +42,7 @@ EXPORT_MAPS = ToolDescription(
     body=(
         "Writes sections/<name>/{coords.tif, labels.tif, labels_fiji.tif, labels.csv, "
         "residual.tif, maps.json, cells_ccf.csv} plus exports/{quicknii.json, visualign.json, "
-        "plugins/} and registration.json. Submit writes stack exports only; this writes "
+        "layers/} and registration.json. Submit writes stack exports only; this writes "
         "per-section maps. Refused if all named sections are skipped.",
     ),
     arguments={

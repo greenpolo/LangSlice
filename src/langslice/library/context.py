@@ -1,20 +1,14 @@
-"""The context a plugin tool's handler gets, and a script's ``job.context``:
-what it may read and write.
+"""A script's ``job.context``: what it may read and write.
 
-One :class:`ToolContext` per plugin call (a plugin must not keep it); a
-script's (:class:`langslice.handle.script_context.ScriptContext`) lives
-as long as its job handle. Who is calling is a :class:`Caller`: a plugin tool
-(:meth:`Caller.of_tool`) or a script (:meth:`Caller.script`). Reads give plain
+One :class:`ToolContext` lives as long as its job handle
+(:class:`langslice.handle.script_context.ScriptContext`). Who is calling is a
+:class:`Caller`: a script (:meth:`Caller.script`). Reads give plain
 data in LangSlice's documented units and frames; writes go through the same
 operations the native tools use (``tools.positions``, ``tools.transforms``,
 ``tools.deformable``, ``tools.damage``), so every write is one undo step that
-checkpoints the state and rewrites ``registration.json``, a section background
-work holds is refused (``BUSY``), and a proposal whose section changed since its digest
-was taken is refused (``STALE_INPUT``). A tool declared ``read`` cannot write; a ``write``
-tool writes the section properties named in its
-:attr:`~langslice.core.plugins.ToolSpec.writes` only; a script writes any
-property. A plugin's files go under
-:meth:`ToolContext.work_dir` and nowhere else.
+checkpoints the state and rewrites ``registration.json``, and a proposal whose
+section changed since its digest was taken is refused (``STALE_INPUT``). A
+script writes any property.
 
 A context gives the job's things: ``atlas``
 (:class:`~langslice.library.atlas.Atlas`: its planes, regions and volumes),
@@ -27,25 +21,20 @@ stores it, not written). Its parts hold what is done with them: ``exchange``
 outside LangSlice), ``writes`` (:class:`~langslice.library.writes.Writes`:
 ``writes.write(proposals)``) and ``pictures``
 (:class:`~langslice.library.pictures.Pictures`). The context itself has what
-is about the call: ``tool``, ``spec``, ``job_dir``, ``call``, ``work_dir``,
-``task_on`` and ``start_work``.
+is about the call: ``tool``, ``spec``, ``job_dir`` and ``call``.
 """
 
 from __future__ import annotations
 
 import copy
 import types
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from langslice.core.jsonable import to_jsonable
-from langslice.core.plugins import ToolResult
-from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.library.atlas import Atlas
 from langslice.library.caller import Call, Caller
 from langslice.library.exchange import Exchange
-from langslice.library.picture import handed_over
 from langslice.library.pictures import Pictures
 from langslice.library.section import Grids, Reach, Records, Section, section_of
 from langslice.library.writes import Writes
@@ -54,20 +43,15 @@ if TYPE_CHECKING:
     from langslice.tools.run import Run
 
 
-def _not_for_scripts(what: str) -> RefusedError:
-    return RefusedError(RefusalCode.TOOL_OFF, what)
-
-
 class ToolContext:
-    """What one plugin tool call, or a script, can read and write (see the
-    module text).
+    """What a script can read and write (see the module text).
 
     Parameters
     ----------
     run
         The run the call belongs to: its job, workspace and spec.
     caller
-        Who the context works for, a plugin tool or a script.
+        Who the context works for: a script.
     call
         The call's id, which the layers and records it makes keep.
     """
@@ -117,70 +101,3 @@ class ToolContext:
     def job_dir(self) -> Path:
         """The job folder."""
         return Path(self._run.job.folder)
-
-    def work_dir(self) -> Path:
-        """``<job>/plugins/<tool>/``: the one place this tool writes files
-        (scratch, logs, an engine's inputs and outputs). Made on first use.
-        A script has none (``TOOL_OFF``): it keeps its files in the
-        job folder's ``scripts/`` and ``scratch/``."""
-        if not self._caller.work_dir:
-            raise _not_for_scripts(
-                "a script keeps its files in the job folder's scripts/ and scratch/"
-            )
-        path = self._run.job.layout.plugin_dir(self._caller.name)
-        path.mkdir(parents=True, exist_ok=True)
-        return path
-
-    def task_on(self, task: str) -> bool:
-        """Whether the job's *task* (``position``, ``transform``, ``nonlinear``) is on."""
-        return bool(self._run.spec.has(task))
-
-    def start_work(
-        self,
-        sections: Sequence[object],
-        land: Callable[[ToolContext], ToolResult],
-    ) -> str:
-        """Start *land* as a piece of the job's background work on *sections*
-        and return its id at once (``w3``); the tool returns meanwhile.
-
-        On a work thread ``land(ctx)`` computes and writes through *ctx*, a
-        context of its own for the same tool (``with ctx.writes.writing():`` makes
-        its writes one undo step; make its proposals with the ``digest`` of
-        the frames read at the start, as a long tool does, so a section that
-        changed meanwhile is refused). Its :class:`ToolResult` is the work's
-        notice: ``reply["notice"]`` (one paragraph) its text, the reply its
-        result and the pictures saved and numbered with the job's. A
-        :class:`RefusedError` or :class:`RefusedError` it raises fails the work with
-        its message. The next tool reply carries the notice
-        (``background``); ``status`` lists running work; ``submit`` waits
-        for it. While it runs, a write to any of *sections*, by any tool, is
-        refused ``BUSY``; so is starting it while other work runs
-        there."""
-        from langslice.job.background import DONE, FAILED, Landed
-
-        if not self._caller.background:
-            raise _not_for_scripts(
-                "a script runs its own computation: compute, then write its proposals"
-            )
-        job = self._run.job
-        ids = [self._records.get(section).id for section in sections]
-        busy = job.busy_refusal(ids)
-        if busy is not None:
-            raise busy
-        door, caller = self._run, self._caller
-
-        def landing() -> Landed:
-            context = ToolContext(door, caller, f"{self.call}-bg")
-            try:
-                result = land(context)
-            except RefusedError as refusal:
-                return Landed(status=FAILED, text=str(refusal))
-            reply = dict(result.reply)
-            return Landed(
-                status=DONE,
-                text=str(reply.pop("notice", "") or "done."),
-                pictures=[handed_over(item) for item in result.pictures],
-                result=to_jsonable(reply),
-            )
-
-        return job.background.start(caller.name, ids, landing).id

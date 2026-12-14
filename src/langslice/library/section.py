@@ -54,7 +54,7 @@ GRIDS = ("file", "fit")
 @dataclass(frozen=True)
 class AffineView:
     """A section's in-plane transform: ``kind`` (``interactive``, ``elastix``,
-    ``plugin:<tool>``...), the six normalized numbers ``[a, b, tx, c, d, ty]``
+    ``script``...), the six normalized numbers ``[a, b, tx, c, d, ty]``
     (``docs/reference/file_formats.md``), the knobs they are in (``rotation_deg``,
     ``scale_x``, ``scale_y``, ``shear``, ``translate_x_mm``, ``translate_y_mm``,
     ``pivot``), and whether it mirrors the section: ``kind``, ``params``
@@ -367,14 +367,14 @@ class Records:
 
     Every part of a context that takes a section names it through one
     :class:`Records`; a script's reads first pick up what another writer
-    saved, a plugin call is inside a tool call that did.
+    saved.
 
     Parameters
     ----------
     run
         The run the call belongs to: its job, workspace and spec.
     caller
-        Who the context works for, a plugin tool or a script.
+        Who the context works for: a script.
     """
 
     def __init__(self, run: Run, caller: Caller) -> None:
@@ -386,8 +386,6 @@ class Records:
         the job's lock or as a lock-free read (``Job.reading``): a sync beside
         another process's save could read its new steps without its new
         state and take that state for an edit from outside."""
-        if self._caller.in_tool_call:
-            return
         job = self._run.job
         if job.lock.held_here():
             job.sync()

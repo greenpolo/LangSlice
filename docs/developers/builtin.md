@@ -57,7 +57,6 @@ these of its own:
 | `--reasoning` | Reasoning effort (OAuth default `medium`). |
 | `--no-debrief` | No closing call asking what tools the agent missed. |
 | `--trace-dir` | A second folder for the run's trace (also `langslice mcp`). |
-| `--plugins`, `--plugin-config` | Tools of your own and their options ([tool plugins](plugins.md)). |
 | `--gui` | Opens the [LangSlice window](gui.md) on the job. |
 
 An interrupted job resumes from its checkpoint. Resuming with different

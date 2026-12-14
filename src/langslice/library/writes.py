@@ -1,11 +1,10 @@
-"""The writes of a plugin context (``ctx.writes``): each one undo step through the
+"""The writes of a script's context (``ctx.writes``): each one undo step through the
 tools' operations.
 
 :class:`Writes` writes proposals (positions, transforms, deformations), the
 stack's cutting angles, damage marks, made images and layers through the
-operations the native tools use, refusing a section background work holds
-(``BUSY``) and a proposal whose section changed since its digest
-(``STALE_INPUT``), and returns a :class:`WriteResult`.
+operations the native tools use, refusing a proposal whose section changed
+since its digest (``STALE_INPUT``), and returns a :class:`WriteResult`.
 """
 
 from __future__ import annotations
@@ -19,13 +18,13 @@ from typing import TYPE_CHECKING, Any, Self, cast
 import numpy as np
 
 from langslice.core.jsonable import to_jsonable
-from langslice.core.plugins import Layer
+from langslice.core.pictures.section_layers import Layer
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.part import Written
 from langslice.library.history import Registration
 from langslice.library.proposal import Proposal, is_stale
 from langslice.library.section import LayerRef, Reach, unorient_raster
-from langslice.tools.refusal import refused_row, section_refusal, unknown_sections
+from langslice.tools.refusal import refused_row, unknown_sections
 from langslice.tools.stale import stale_refusal
 
 if TYPE_CHECKING:
@@ -38,7 +37,7 @@ class WriteResult:
     whole (``error`` is the code, ``message`` the words; nothing was
     written); otherwise ``rows`` has one row per proposal (or section) asked,
     in the order given, ``status`` ``ok`` or ``error`` with the code
-    (``BUSY``, ``STALE_INPUT``, ``NOT_FOUND``, ...), and ``written`` the ids
+    (``STALE_INPUT``, ``NOT_FOUND``, ...), and ``written`` the ids
     written (one undo step). :attr:`ok` is True only when every row was
     written; :meth:`failed` lists the rows that were not."""
 
@@ -134,7 +133,6 @@ class Writes:
         name, another shape or values."""
         from langslice.tools.changing import images as ops_images
 
-        self._require()
         record = self._records.get(section)
         with self.writing():
             live = self._run.state.by_id(record.id) or record
@@ -143,29 +141,12 @@ class Writes:
                 self._run.job, self._run.workspace, live, str(name), given, note
             )
 
-    def _require(self, *properties: str) -> None:
-        caller = self._caller
-        if caller.kind != "write":
-            raise RefusedError(
-                RefusalCode.INTERNAL,
-                f"{caller.name} is declared a read tool and writes nothing; declare kind='write'",
-            )
-        outside = [name for name in properties if name not in caller.writes]
-        if outside:
-            raise RefusedError(
-                RefusalCode.INTERNAL,
-                f"{caller.name} writes {outside} but declares writes={list(caller.writes)}",
-            )
-
     @contextlib.contextmanager
     def writing(self) -> Iterator[Self]:
         """Hold the job's write lock around several writes: everything
-        written inside is ONE undo step. A plugin call's writes are one step
-        too, unless another write landed on the job between two of the
-        call's (then they stay separate steps, so undo never takes back
-        someone else's write); a script's outermost writes are a step each.
-        A long tool computes first and applies inside: a proposal whose
-        section changed since its digest is refused."""
+        written inside is ONE undo step; a script's outermost writes are a step
+        each. A long computation runs first and applies inside: a proposal
+        whose section changed since its digest is refused."""
         job = self._run.job
         call = self._call
         outer = call.depth == 0
@@ -174,22 +155,12 @@ class Writes:
         try:
             with job.writing():
                 mark = job.undo.pushed
-                if outer and call.step is not None and self._caller.merge_calls:
-                    start, pushed, top = call.step
-                    if (
-                        job.undo.pushed == pushed
-                        and job.undo.steps
-                        and job.undo.steps[-1].step == top
-                    ):
-                        mark = start
                 call.depth += 1
                 try:
                     yield self
                 finally:
                     call.depth -= 1
                     job.undo.merge(mark)
-                    if outer and job.undo.pushed > mark and job.undo.steps:
-                        call.step = (mark, job.undo.pushed, job.undo.steps[-1].step)
         finally:
             if outer:
                 call.settle()
@@ -202,8 +173,6 @@ class Writes:
     ) -> WriteResult:
         """Run one write; a script's write that landed is a ``script_write``
         event of the job's log."""
-        if not self._caller.is_script:
-            return run()
         outer = self._call.depth == 0
         self._call.begin()
         try:
@@ -230,11 +199,8 @@ class Writes:
         )
 
     def _cleared(self) -> list[str]:
-        """Outside a tool call (a script), the deformations a placement write
-        made stale, dropped in its undo step (inside one the tool door does
-        it after the call)."""
-        if self._caller.in_tool_call:
-            return []
+        """The deformations a placement write made stale, dropped in its undo
+        step."""
         return self._run.job.clear_stale_deformations()
 
     def write(
@@ -274,13 +240,10 @@ class Writes:
         The answer has one row per proposal, in the order given: ``ok``, or
         why that proposal was not written while the others were:
         ``STALE_INPUT`` (the section changed since the proposal's digest: its
-        placement, images, damage marks or deformation), ``BUSY`` (background
-        work holds the section), ``NOT_FOUND``, ``PRECONDITION``. A
-        deformation's row carries the numbers of ``Proposal.summary``. The
+        placement, images, damage marks or deformation), ``NOT_FOUND``,
+        ``PRECONDITION``. A deformation's row carries the numbers of ``Proposal.summary``. The
         call is refused whole, nothing written, for angles given with the
-        positions of only some sections. A tool needs
-        ``position``, ``affine``, ``deformation`` and ``angles`` in its
-        ``writes`` for the parts it writes."""
+        positions of only some sections."""
         asked = list(proposals)
         here = Path(self._run.job.layout.folder).resolve()
         foreign = sorted(
@@ -297,12 +260,7 @@ class Writes:
                 f"proposals of another job's sections ({', '.join(foreign)}): "
                 "write each with its own job's write",
             )
-        job = self._run.job
-        asked = _with_planes(
-            asked,
-            _tilt(angles),
-            lambda name: section_refusal(job, name) is not None,
-        )
+        asked = _with_planes(asked, _tilt(angles))
         entries = [at for at, item in enumerate(asked) if isinstance(item, Registration)]
         if entries:
             return self._logged(
@@ -327,11 +285,9 @@ class Writes:
         """Write history entries and proposals together, one undo step."""
         from langslice.library.history import written_back
 
-        self._require("affine", "deformation")
         backs = [item for item in asked if isinstance(item, Registration)]
         rest = [item for item in asked if isinstance(item, Proposal)]
         with self.writing():
-            self._require(*_properties(rest, _tilt(angles)))
             refusal = self._placement_refusal(
                 rest, _tilt(angles), {item.id for item in backs if not item.held}
             )
@@ -360,7 +316,7 @@ class Writes:
         """The proposals a write takes up, and of those the ones that place
         their section; each one it leaves gets its refusal in *rows*. Call it
         inside the write lock."""
-        job, state = self._run.job, self._run.state
+        state = self._run.state
         open_rows: list[int] = []
         for at, proposal in enumerate(proposals):
             if state.by_id(proposal.id) is None:
@@ -371,15 +327,7 @@ class Writes:
                 rows[at] = _angles_refusal(proposal).payload(section_id=proposal.id)
             else:
                 open_rows.append(at)
-        placed: list[int] = []
-        for at in open_rows:
-            if proposals[at].position_mm is None:
-                continue
-            refused = section_refusal(job, proposals[at].id)
-            if refused is None:
-                placed.append(at)
-            else:
-                rows[at] = refused.payload(section_id=proposals[at].id)
+        placed = [at for at in open_rows if proposals[at].position_mm is not None]
         return open_rows, placed
 
     def _placement_refusal(
@@ -416,7 +364,6 @@ class Writes:
     ) -> WriteResult:
         from langslice.tools.changing import positions, transforms, warps
 
-        self._require(*properties)
         job, workspace = self._run.job, self._run.workspace
         rows: list[dict[str, Any]] = [{"id": p.id} for p in proposals]
         written: list[str] = []
@@ -457,10 +404,6 @@ class Writes:
                     if turned is None or "error" in rows[at]:
                         continue
                     name = proposals[at].id
-                    refused = section_refusal(job, name)
-                    if refused is not None:
-                        rows[at] = refused.payload(section_id=name)
-                        continue
                     record = job.state.by_id(name)
                     assert record is not None
                     record.angles = turned
@@ -510,7 +453,6 @@ class Writes:
     def _mark_damage(self, rows: Sequence[Mapping[str, Any]]) -> WriteResult:
         from langslice.tools.changing import damage
 
-        self._require()
         job, workspace = self._run.job, self._run.workspace
         with self.writing():
             state = self._run.state
@@ -548,11 +490,10 @@ class Writes:
 
     def add_layer(self, section: object, layer: Layer) -> LayerRef:
         """Leave *layer* on the section so ``look`` can draw it (``layers=``)
-        and ``status`` lists it. The layer's file goes under this tool's
-        folder (a script's under ``plugins/script/``); the reference joins
-        the section's state, so undoing the call (a script's: the write)
-        that made it hides it. A layer of the same name on the section
-        replaces the earlier one. Only a ``write`` tool leaves layers."""
+        and ``status`` lists it. The layer's file goes under the job's
+        ``layers/`` folder; the reference joins the section's state, so
+        undoing the write that made it hides it. A layer of the same name on
+        the section replaces the earlier one."""
         outer = self._call.depth == 0
         self._call.begin()
         try:
@@ -560,14 +501,12 @@ class Writes:
         finally:
             if outer:
                 self._call.settle()
-        if self._caller.is_script:
-            self._script_event(property=["layer"], sections=[ref.section], notes={}, layer=ref.name)
+        self._script_event(property=["layer"], sections=[ref.section], notes={}, layer=ref.name)
         return ref
 
     def _add_layer(self, section: object, layer: Layer) -> LayerRef:
-        from langslice.job.plugin_store import register_layer
+        from langslice.job.layer_store import register_layer
 
-        self._require()
         layer.check()
         held = self._records.get(section)
         job = self._run.job
@@ -614,14 +553,12 @@ def _warp_of(proposal: Proposal) -> MappedWarp:
 def _with_planes(
     asked: list[Proposal | Registration],
     tilt: tuple[float, float] | None,
-    busy: Callable[[str], bool],
 ) -> list[Proposal | Registration]:
     """*asked* with the position of each proposal made at a candidate plane
     written before it, when no other proposal in *asked* places that section
     and its candidate angles do not conflict with *tilt*
-    (:func:`_angles_differ`) nor held by background work (*busy* of its id)
-    when they are new: such a proposal is refused on its row, its section left
-    where it is."""
+    (:func:`_angles_differ`): such a proposal is refused on its row, its
+    section left where it is."""
     placed = {
         item.id for item in asked if isinstance(item, Proposal) and item.position_mm is not None
     }
@@ -633,7 +570,6 @@ def _with_planes(
             and item.position_mm is None
             and item.id not in placed
             and not _angles_differ(item, tilt)
-            and not (_new_angles(item) is not None and tilt is None and busy(item.id))
         ):
             out.append(replace(item.section.placed_at(item.at_position_mm), digest=item.digest))
             placed.add(item.id)

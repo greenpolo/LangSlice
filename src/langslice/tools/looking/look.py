@@ -292,9 +292,9 @@ def look_pictures(
     ``Job.picture_cap`` pictures (None: all) are saved and returned; the rest
     are ``not_shown``. Refused: ``BAD_ARGUMENT``, ``NOT_FOUND``.
 
-    ``layers`` names the layers tool plugins and scripts left on the sections
+    ``layers`` names the layers scripts left on the sections
     (``"all"``: every one) to draw on the pictures of mode ``section`` or
-    ``overlay`` (:mod:`langslice.core.pictures.plugin_layers`); the reply's
+    ``overlay`` (:mod:`langslice.core.pictures.section_layers`); the reply's
     ``layers`` says which were drawn. Refused: ``BAD_ARGUMENT`` in another mode,
     ``NOT_FOUND`` for a name no drawn section has.
 
@@ -322,7 +322,7 @@ def look_pictures(
     positions_mm, images = request.positions_mm, request.images
     atlas_layers, atlas_opacity = request.atlas_layers, request.atlas_opacity
     warp, resolution, depth = request.warp, request.long_edge, request.depth
-    plugin_layers, masks = request.layers, request.masks
+    section_layers, masks = request.layers, request.masks
     state = job.state
     refs = _strings(sections, "sections")
     ids = [record.id for record in named_sections(state, refs, unique=False)]
@@ -343,9 +343,9 @@ def look_pictures(
     if atlas_opacity is not None and not 0.0 <= float(atlas_opacity) <= 1.0:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, message="atlas_opacity is between 0 and 1.")
     edge = max(int(resolution), MIN_RESOLUTION) if resolution else None
-    named = tuple(str(v) for v in _strings(plugin_layers, "layers"))
+    named = tuple(str(v) for v in _strings(section_layers, "layers"))
     if named:
-        _check_plugin_layers(job, str(mode), ids, named)
+        _check_layers(job, str(mode), ids, named)
     mask_names = tuple(str(v) for v in _strings(masks, "masks"))
     if mask_names:
         _check_masks(job, str(mode), ids, mask_names)
@@ -421,8 +421,8 @@ def _under_registrations(
     return trial, drawn, tuple(shown)
 
 
-def _check_plugin_layers(job: Job, mode: str, ids: Sequence[str], names: Sequence[str]) -> None:
-    from langslice.core.pictures.plugin_layers import known_names
+def _check_layers(job: Job, mode: str, ids: Sequence[str], names: Sequence[str]) -> None:
+    from langslice.core.pictures.section_layers import known_names
 
     if mode not in ("section", "overlay"):
         raise RefusedError(

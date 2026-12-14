@@ -261,7 +261,7 @@ class Exchange:
         *registered_on* is the image the file's entries were made on:
         ``"file"`` (default) the image file as stored, ``"oriented"`` the
         section as its orientation turns and flips it, which is what a method
-        sees when the plugin hands it ``ctx.section(...).raster``; the six numbers
+        sees when a script hands it ``ctx.section(...).raster``; the six numbers
         are for the oriented render either way."""
         from langslice.job.imports.placements import import_placements
 

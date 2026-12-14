@@ -23,13 +23,15 @@ from typing import Any
 
 import numpy as np
 
+from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._shared.pixels import placed_outline
 from langslice.engines._stalign import engine
 from langslice.engines._stalign.landing import run_engine
 from langslice.engines._stalign.plane import target_to_atlas
 from langslice.engines._stalign.prepare import grid_query, section_frame, section_target
 from langslice.engines._stalign.settings import ENGINE_VERSION
-from langslice.plugin_api import Proposal, RefusalCode, RefusedError, ToolContext
+from langslice.library.context import ToolContext
+from langslice.library.proposal import Proposal
 
 
 @dataclass(frozen=True)

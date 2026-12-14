@@ -15,7 +15,7 @@ can be given spells it from that name:
   `spec.position.thickness_um`).
 - **Flag**: the option of `langslice job FOLDER init` and of
   `langslice linear run` (`langslice job FOLDER schema init` lists init's with
-  their help). `linear run` also takes `--plugins`, `--plugin-config`,
+  their help). `linear run` also takes
   `--model`, `--reasoning` and `--no-debrief`, which `init` does not. It is the name with `.` and `_` written `-`
   (`--position-thickness-um`); a key of `inputs` drops the `inputs.`
   (`--positions`); a setting that is on unless turned off takes `--no-` and
@@ -45,7 +45,6 @@ and discards its work.
 | [`plane`](#plane) | `coronal` | Cutting plane |
 | [`tasks`](#tasks) | all three, minus what `inputs` settles | What the agent does |
 | [`inputs`](#inputs) | none | What is already known per section |
-| [`plugins`](#plugins), `plugin_config` | none | Tools of your own and their options |
 | [`position.*`](#position-settings) | | Section thickness and interval, spacing rule, guidance, notes |
 | [`transform.*`](#transform-settings) | | Hemisphere cue, cutting angles, notes |
 | [`nonlinear.*`](#nonlinear-settings) | | Required deformation, notes |
@@ -207,26 +206,6 @@ an injection site, a known problem with the slides, and what the agent
 should leave as it is and why ("Keep the orientation of every section as
 given: we checked it on the slides."). A job folder written before format 6
 reads its `frozen` properties as facts of this kind.
-
-## Tools of your own
-
-### `plugins`
-
-Default none. Flags `--plugins MODULE:FACTORY` (repeatable) and
-`--plugin-config MODULE:FACTORY=JSON`, both `langslice linear run` only;
-library `plugins=` and `plugin_config=`.
-
-Tools of your own, added to the agent's toolbox: each `module:factory` is a
-Python module and the function in it that returns the tools. Loading one
-runs its code, so they load only in the library and in
-`langslice linear run`. One that cannot load is refused when the job is
-made. Use it to give the agent a registration method of your own or a
-published one wrapped as a tool.
-
-LangSlice's own engines are not named here: a script calls them as
-`langslice.engines.*`, and a job made when they were named here drops the
-reference when it opens. `plugin_config` maps a reference to the options its
-factory is called with.
 
 ## Task settings
 

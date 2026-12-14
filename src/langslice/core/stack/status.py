@@ -40,7 +40,7 @@ def step_method(step: JsonObject) -> str:
 
 def step_settings(step: JsonObject) -> dict[str, Any]:
     """The settings a deformation step was made with, by the tools' names: a
-    plugin's or a script's ``settings`` as it gave them, a native fit's own
+    script's ``settings`` as it gave them, a native fit's own
     (``section_image``, ``atlas_image``, ``mask``, ``smoothness_um``, ...,
     and ``restrict_to`` when it fitted by regions)."""
     given = step.get("settings")
@@ -123,7 +123,7 @@ def status_rows(state: Stack) -> list[dict[str, Any]]:
     do not (the stack's angle is reported once, beside them). A section with
     landmark pairs carries ``landmarks``: their ``total``, ``pending`` (not in
     the landmark warp applied now) and ``stale`` (placed against another atlas
-    plane) counts. A section tool plugins left layers on carries ``layers``
+    plane) counts. A section a script left layers on carries ``layers``
     (name, kind, frame and tool of each); other sections do not.
     """
     from langslice.core.fits.landmarks import landmark_counts

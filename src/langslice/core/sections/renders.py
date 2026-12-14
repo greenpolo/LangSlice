@@ -86,7 +86,7 @@ def render_slice(
     copy's size and resized here. ``{"overlay": [raw names]}`` is several raw
     channels in their colours
     (:func:`langslice.core.sections.channels.composite`); ``{"file": True}``
-    the working copy as read, in colour (a plugin's raw raster). Every look is
+    the working copy as read, in colour (a script's raw raster). Every look is
     drawn at the SAME size, so geometry never depends on the image drawn.
     Display only: the user's file is never touched. The whole image frame is
     always drawn.
