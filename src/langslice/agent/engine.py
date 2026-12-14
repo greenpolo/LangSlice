@@ -4,7 +4,7 @@
 job (:class:`langslice.job.job.Job`), one toolbox over it, one job
 statement, and a session that ends at ``submit``. Every
 write tool checkpoints, so a run that dies mid-way resumes from the checkpoint
-with the state it had (and its undo history) — the agent is re-seeded, not
+with the state it had — the agent is re-seeded, not
 replayed.
 """
 

@@ -10,8 +10,7 @@ without an id. Inside::
     state.json           the state checkpoint (Stack, versioned)
     registration.json    its public rendering (public_files.py)
     review.json          the review comments a person drew in the LangSlice
-                         window (review.py; not state, no undo step)
-    history/undo.json    the undo and redo steps (undo_steps.py)
+                         window (review.py; not state)
     sections/<name>/     per section (<name>: the image filename's stem)
         history.jsonl              every write that changed it (history.py)
         deformable/<key>/          applied deformation records
@@ -68,7 +67,6 @@ JOB_DIRNAME = "langslice"
 JOB_FILE = "job.json"
 STATE_FILE = "state.json"
 HISTORY_DIR = "history"
-UNDO_FILE = "undo.json"
 SECTION_HISTORY_FILE = "history.jsonl"
 SECTIONS_DIR = "sections"
 VIEWS_DIR = "views"
@@ -407,11 +405,6 @@ class JobLayout:
     @property
     def history_dir(self) -> Path:
         return self.folder / HISTORY_DIR
-
-    @property
-    def undo_file(self) -> Path:
-        """The undo and redo steps, ``history/undo.json``."""
-        return self.history_dir / UNDO_FILE
 
     @property
     def sections_dir(self) -> Path:

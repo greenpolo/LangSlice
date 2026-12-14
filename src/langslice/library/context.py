@@ -7,7 +7,7 @@ as long as its job handle. Who is calling is a :class:`Caller`: a plugin tool
 (:meth:`Caller.of_tool`) or a script (:meth:`Caller.script`). Reads give plain
 data in LangSlice's documented units and frames; writes go through the same
 operations the native tools use (``tools.positions``, ``tools.transforms``,
-``tools.deformable``, ``tools.damage``), so every write is one undo step that
+``tools.deformable``, ``tools.damage``), so every write
 checkpoints the state and rewrites ``registration.json``, a section background
 work holds is refused (``BUSY``), and a proposal whose section changed since its digest
 was taken is refused (``STALE_INPUT``). A tool declared ``read`` cannot write; a ``write``
@@ -144,8 +144,8 @@ class ToolContext:
         and return its id at once (``w3``); the tool returns meanwhile.
 
         On a work thread ``land(ctx)`` computes and writes through *ctx*, a
-        context of its own for the same tool (``with ctx.writes.writing():`` makes
-        its writes one undo step; make its proposals with the ``digest`` of
+        context of its own for the same tool (``with ctx.writes.writing():`` holds
+        the lock across its writes; make its proposals with the ``digest`` of
         the frames read at the start, as a long tool does, so a section that
         changed meanwhile is refused). Its :class:`ToolResult` is the work's
         notice: ``reply["notice"]`` (one paragraph) its text, the reply its

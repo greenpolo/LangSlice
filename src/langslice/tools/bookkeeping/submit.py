@@ -58,11 +58,11 @@ def submit(
     interval_breaks: Sequence[Any] = (),
     workspace: Workspace | None = None,
 ) -> Submitted:
-    """Check the job's submit gates, then end the run: ONE undo step.
+    """Check the job's submit gates, then end the run: ONE write.
 
     First every piece of the job's background work is waited for
     (:meth:`langslice.job.background.BackgroundWork.wait_all`: each piece
-    lands as its own undo step).
+    lands as its own write).
     The gates, in order: the job's (:func:`~langslice.job.gates.submit_errors`:
     positions, interval breaks, transforms, and, when the host requires one
     (``NonlinearSpec.require_deformation``), a deformation on every section).

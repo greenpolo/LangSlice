@@ -246,7 +246,7 @@ class _StackLanding:
         )
 
     def _write(self, lctx: ToolContext, records: list[_Record]) -> _Outcome:
-        """Write the transforms, then the deformations, as one undo step."""
+        """Write the transforms, then the deformations, as one write."""
         call = self.call
         routes, digests = call.routes, call.digests
         outcome = _Outcome()

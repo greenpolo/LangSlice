@@ -488,7 +488,7 @@ class JobSpec(Strict):
     job_dir: Annotated[
         str | None,
         Field(
-            description="Put the job folder (checkpoint, undo history, pictures, "
+            description="Put the job folder (checkpoint, section histories, pictures, "
             "results) here instead of <image_folder>/langslice. A folder holding "
             "the job of another image folder is refused"
         ),

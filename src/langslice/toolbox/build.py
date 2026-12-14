@@ -79,7 +79,7 @@ def build_tools(
     (:func:`langslice.tools.descriptions.render.declare`); each tool's body is
     in its module (:data:`TOOL_BODIES`).
     The tools sit on *job*; without one, a job is made around *state* in the
-    context's job folder (an empty undo history, nothing written until the
+    context's job folder (nothing written until the
     first write).
     *max_view_edge* is the largest picture the driver model takes (None: the
     run model's lane,

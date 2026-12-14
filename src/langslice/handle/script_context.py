@@ -20,7 +20,7 @@ class ScriptContext(ToolContext):
     deformation's ``method`` and engine, the record's provenance ``script``:
     ``call``, ``note``, ``meta``, ``argv0``) and logged as one
     ``script_write`` line each in ``logs/events.jsonl``; each outermost write
-    is one undo step (``with job.writing():`` makes several one);
+    holds the lock (``with job.writing():`` holds it across several);
     each read picks up what another writer saved first; ``work_dir`` and
     ``start_work`` are refused (``TOOL_OFF``). A script may write every
     property of a section.
@@ -53,7 +53,7 @@ class ScriptContext(ToolContext):
       xy a float (H, W, 2) array giving each fit-grid pixel's native atlas
       (x, y) under the whole map; a position ``p = s.placed_at(mm)``.
       ``digest=f.digest`` says which frame it was computed from.
-    - ``job.write([p, ...])`` writes proposals as one undo step and answers one
+    - ``job.write([p, ...])`` writes proposals as one write and answers one
       row each: a section changed since its proposal's digest is that row's
       ``STALE_INPUT``, nothing written for it. ``job.write([...],
       angles=(pitch_deg, yaw_deg))`` sets the stack's cutting angles.

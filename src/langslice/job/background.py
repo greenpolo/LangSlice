@@ -4,7 +4,7 @@ A tool that takes minutes starts its work here and returns at once with the
 work's id. The work runs on a thread of the job's :class:`BackgroundWork`
 registry (:attr:`langslice.job.job.Job.background`): it runs its *land*
 callable, which writes its result as its own
-undo step and says what happened. The registry saves the pictures *land*
+write and says what happened. The registry saves the pictures *land*
 drew among the job's pictures (their numbers are the work's ``pictures``)
 and keeps a notice per finished work until it is asked for:
 
@@ -49,7 +49,7 @@ from typing import TYPE_CHECKING, Any
 from langslice.core.pictures.drawn import Drawn
 from langslice.job.folder.lock import FolderLock, LockYielded
 from langslice.job.pictures import ViewStore, view_number
-from langslice.job.steps.undo import UndoStore
+from langslice.job.steps.journal import Journal
 from langslice.runtime.files import Records
 from langslice.runtime.machine import cpu_cores
 from langslice.runtime.processes import process_alive
@@ -154,7 +154,7 @@ class BackgroundWork:
     def __init__(
         self,
         lock: FolderLock,
-        undo: UndoStore,
+        journal: Journal,
         views: ViewStore,
         *,
         acting: Callable[[str], AbstractContextManager[None]],
@@ -163,7 +163,7 @@ class BackgroundWork:
     ) -> None:
         self._records = records
         self._folder_lock = lock
-        self._undo = undo
+        self._journal = journal
         self._views = views
         self._acting = acting
         self._workspace = workspace
@@ -182,7 +182,7 @@ class BackgroundWork:
         """Start one piece of work and return it at once (status ``running``).
 
         On a work thread: run *land*, which writes
-        its result (its own undo step) and says what happened. An exception
+        its result (its own write) and says what happened. An exception
         from *land* finishes the work as ``failed`` with the exception's text.
         """
         with self._lock:
@@ -366,12 +366,12 @@ class BackgroundWork:
             entry.claimed = True
         outer = getattr(_WORKER, "landing", None)
         _WORKER.landing = entry.work.id
-        mark = len(self._undo.registered)
+        mark = len(self._journal.registered)
         try:
             with self._pictures(entry) as drawn, self._acting(entry.work.kind):
                 landed = entry.land()
                 drawn.extend(landed.pictures)
-            entry.work.registrations = self._undo.registered_since(mark)
+            entry.work.registrations = self._journal.registered_since(mark)
         except LockYielded:
             with self._lock:
                 entry.claimed = False

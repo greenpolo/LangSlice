@@ -80,7 +80,7 @@ def mark_damage(
     *,
     options: DisplayOptions | None = None,
 ) -> DamageRegions:
-    """Set *section*'s marked regions to *regions*, with *note*; one undo step.
+    """Set *section*'s marked regions to *regions*, with *note*; one write.
 
     *regions* are atlas region entries (acronyms or ids, ``"<acronym>:left"``
     for one side), checked against the atlas and stored normalized

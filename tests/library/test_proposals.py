@@ -3,13 +3,12 @@ lands it.
 
 A section makes its proposals (a position, a transform, a deformation); each
 carries the digest of the section it was computed from. ``job.write`` writes
-them as one undo step, refuses the ones whose section changed meanwhile and
+them as one write, refuses the ones whose section changed meanwhile and
 answers one row per proposal.
 """
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import numpy as np
@@ -18,7 +17,7 @@ import pytest
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.library.pictures import NOT_WRITTEN
 from tests.refusals import refused
-from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job, write_numbers
 
 FIRST, SECOND, THIRD = POSITIONS
 TURNED = [1.0, 0.02, 0.01, -0.02, 1.0, 0.03]
@@ -26,12 +25,6 @@ TURNED = [1.0, 0.02, 0.01, -0.02, 1.0, 0.03]
 
 def registered(job: object) -> object:
     return job.status()["rows"]
-
-
-def undo_steps(job: object) -> int:
-    """How many undo steps the job folder holds."""
-    path = Path(job.folder, "history", "undo.json")
-    return len(json.loads(path.read_text(encoding="utf-8"))["undo"]) if path.is_file() else 0
 
 
 @pytest.mark.slow
@@ -57,7 +50,7 @@ def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() 
         assert moved.position_mm == 0.23
         assert registered(job) == before
 
-        steps = undo_steps(job)
+        steps = len(write_numbers(job))
         result = job.write([bent, turned, moved])
         assert result.ok and [row["status"] for row in result.rows] == ["ok"] * 3
         assert [row["id"] for row in result.rows] == [FIRST, SECOND, THIRD]
@@ -68,7 +61,7 @@ def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() 
         assert job.section(FIRST).deformation is not None
         held = job.section(SECOND).affine
         assert held is not None and held.kind == "script" and held.params == tuple(TURNED)
-        assert undo_steps(job) == steps + 1
+        assert len(write_numbers(job)) == steps + 1
 
 
 def test_a_proposal_whose_section_changed_is_that_rows_refusal() -> None:
@@ -112,12 +105,12 @@ def test_the_stacks_angles_are_written_for_every_section_or_not_at_all() -> None
         tilted = job.write([], angles=(3.0, -2.0))
         assert tilted.ok and tilted.details["angles"] == [3.0, -2.0]
         assert {section.angles for section in job.sections} == {(3.0, -2.0)}
-        steps = undo_steps(job)
+        steps = len(write_numbers(job))
         with job.writing():
             everywhere = [job.section(name).placed_at(mm + 0.01) for name, mm in POSITIONS.items()]
             assert job.write(everywhere, angles=(0.0, 0.0)).ok
             assert job.write([job.section(FIRST).transform_from(params=TURNED)]).ok
-        assert undo_steps(job) == steps + 1
+        assert len(write_numbers(job)) == steps + 2
 
 
 @pytest.mark.slow

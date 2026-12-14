@@ -6,7 +6,7 @@ file, never edited, or a made image: a recipe over the section's other images
 :func:`make_image_tool`, calls) or an array a script computed
 (:func:`add_image`), saved as ``sections/<stem>/images/<name>.png`` with
 its entry in
-``Section.images``. Every write is one undo step; files are never deleted
+``Section.images``. Every write checkpoints; files are never deleted
 (undo hides the entry). :func:`image_names`, :func:`read` and
 :func:`check_image` are what the fits and the pictures read through.
 """
@@ -262,7 +262,7 @@ def make_section_image(
     delete: bool = False,
 ) -> ImagesMade:
     """Make, replace or delete the made image *name* of the sections (empty:
-    every section). One undo step.
+    every section). One write.
 
     The recipe *given* (:func:`langslice.core.sections.images.validate_recipe`):
     *weights* ``{image name: weight}`` (empty: each raw channel by its tissue
@@ -468,7 +468,7 @@ def add_image(
     """Register *array* as made image *name* of *record*, made by a script (its
     *note* recorded as the source). *array* is ``(H, W)`` on the section's
     working grid, in the file's orientation (as a raw plane is held): ``uint8``,
-    or floats from 0 to 1 (scaled to 0-255). One undo step; the file written as
+    or floats from 0 to 1 (scaled to 0-255). One write; the file written as
     any made image's. Refused: ``BAD_ARGUMENT`` (the name, the shape or values).
     Returns the entry."""
     label = _check_name(workspace, job.state, name)

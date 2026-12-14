@@ -6,7 +6,7 @@ A deformation made elsewhere (a plugin's engine, a script's) is a full map:
 :func:`warp_from_map` builds its record (the residual over the section's
 linear placement, a fixed-point inverse, the usual diagnostics) without
 writing it, and :func:`apply_warps` writes each as its section's
-deformation: one undo step, under the job's write lock, as an applied fit
+deformation: one write, under the job's write lock, as an applied fit
 is written.
 """
 
@@ -275,7 +275,7 @@ class WarpsApplied:
 
 
 def apply_warps(job: Job, warps: Sequence[MappedWarp]) -> WarpsApplied:
-    """Write each warp as its section's deformation: ONE undo step.
+    """Write each warp as its section's deformation: ONE write.
 
     Under the job's write lock, per warp: a section background work holds is
     its row ``BUSY``; one whose linear placement is no longer the

@@ -1,4 +1,4 @@
-"""The writes of a plugin context (``ctx.writes``): each one undo step through the
+"""The writes of a plugin context (``ctx.writes``): each one write through the
 tools' operations.
 
 :class:`Writes` writes proposals (positions, transforms, deformations), the
@@ -39,7 +39,7 @@ class WriteResult:
     written); otherwise ``rows`` has one row per proposal (or section) asked,
     in the order given, ``status`` ``ok`` or ``error`` with the code
     (``BUSY``, ``STALE_INPUT``, ``NOT_FOUND``, ...), and ``written`` the ids
-    written (one undo step). :attr:`ok` is True only when every row was
+    written (one write). :attr:`ok` is True only when every row was
     written; :meth:`failed` lists the rows that were not."""
 
     accepted: bool = True
@@ -128,7 +128,7 @@ class Writes:
         (never an oriented ``raster()``, whose pixels are turned and flipped as
         the section is: a flipped section's oriented raster handed back here
         would be a mirror image); ``uint8``, or floats from 0 to 1. Saved as
-        ``sections/<stem>/images/<name>.png``, one undo step; every fit and
+        ``sections/<stem>/images/<name>.png``, one write; every fit and
         ``look`` can then read it by name. Returns its entry (``source``,
         ``file``, ``digest``). ``RefusedError`` ``BAD_ARGUMENT`` for a raw channel's
         name, another shape or values."""
@@ -159,11 +159,7 @@ class Writes:
 
     @contextlib.contextmanager
     def writing(self) -> Iterator[Self]:
-        """Hold the job's write lock around several writes: everything
-        written inside is ONE undo step. A plugin call's writes are one step
-        too, unless another write landed on the job between two of the
-        call's (then they stay separate steps, so undo never takes back
-        someone else's write); a script's outermost writes are a step each.
+        """Hold the job's write lock around several writes.
         A long tool computes first and applies inside: a proposal whose
         section changed since its digest is refused."""
         job = self._run.job
@@ -173,23 +169,11 @@ class Writes:
             call.begin()
         try:
             with job.writing():
-                mark = job.undo.pushed
-                if outer and call.step is not None and self._caller.merge_calls:
-                    start, pushed, top = call.step
-                    if (
-                        job.undo.pushed == pushed
-                        and job.undo.steps
-                        and job.undo.steps[-1].step == top
-                    ):
-                        mark = start
                 call.depth += 1
                 try:
                     yield self
                 finally:
                     call.depth -= 1
-                    job.undo.merge(mark)
-                    if outer and job.undo.pushed > mark and job.undo.steps:
-                        call.step = (mark, job.undo.pushed, job.undo.steps[-1].step)
         finally:
             if outer:
                 call.settle()
@@ -231,7 +215,7 @@ class Writes:
 
     def _cleared(self) -> list[str]:
         """Outside a tool call (a script), the deformations a placement write
-        made stale, dropped in its undo step (inside one the tool door does
+        made stale, dropped in the same write (inside one the tool door does
         it after the call)."""
         if self._caller.in_tool_call:
             return []
@@ -243,7 +227,7 @@ class Writes:
         *,
         angles: Sequence[float] | None = None,
     ) -> WriteResult:
-        """Write *proposals* as one undo step: ``job.write``.
+        """Write *proposals* as one write: ``job.write``.
 
         An entry of ``section.history`` (:class:`Registration`) puts that
         registration back: orientation, transform and deformation together.
@@ -324,7 +308,7 @@ class Writes:
         entries: list[int],
         angles: Sequence[float] | None,
     ) -> WriteResult:
-        """Write history entries and proposals together, one undo step."""
+        """Write history entries and proposals together, one write."""
         from langslice.library.history import written_back
 
         self._require("affine", "deformation")

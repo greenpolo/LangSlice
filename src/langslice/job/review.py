@@ -3,7 +3,7 @@
 A person flips through a job's sections in the window, draws a box on a
 part that is misaligned and types a short comment. The comments live in
 ``review.json`` in the job folder, beside the state but not in it: they are
-the person's notes on the registration, so no undo step takes them back and
+the person's notes on the registration, so no undo takes them back and
 no write of the agent's changes them. The window is their only writer; the
 ``review_comments`` tool reads them for the agent.
 

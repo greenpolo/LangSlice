@@ -70,7 +70,8 @@ installation.
   makes changes as `Proposal`s (from a section, or `ctx.exchange` for files made
   elsewhere), writes job state only through `ctx.writes`, and writes files
   only under `plugins/<tool>/`.
-- Every write is one undo step and checkpoints `state.json`. `registration.json`,
+- Every write appends a line to the history of each section it changed
+  and checkpoints `state.json`. `registration.json`,
   pictures and maps are derived from it and never read back.
 - A refusal is `RefusedError(code, message, **facts)` with one of the eleven
   `RefusalCode`s of `core/refusal.py`; each door converts it once. The message

@@ -23,9 +23,7 @@ class Caller:
     brings the job up to date before the call and drops the deformations
     its writes made stale after it; a script is in no tool call, so its
     reads sync first and its placement writes drop them themselves (in the
-    same undo step); ``merge_calls``: its outermost writes join one undo
-    step (one tool call) unless another write came between; ``background``:
-    it may start background work."""
+    same write); ``background``: it may start background work."""
 
     name: str
     label: str
@@ -34,7 +32,6 @@ class Caller:
     version: str | None = None
     work_dir: bool = True
     in_tool_call: bool = True
-    merge_calls: bool = True
     background: bool = True
 
     @classmethod
@@ -61,7 +58,6 @@ class Caller:
             writes=PROPERTIES,
             work_dir=False,
             in_tool_call=False,
-            merge_calls=False,
             background=False,
         )
 
@@ -99,9 +95,7 @@ class Call:
     """One call of a context: who it works for, its id and its write bookkeeping.
 
     The parts of a context that record the call's id or write share one
-    :class:`Call`. ``depth`` counts the nested ``writing()`` blocks open and
-    ``step`` is the last undo step the call made (start, pushed count, top
-    step), which its next outermost write may join. A script's call is
+    :class:`Call`. ``depth`` counts the nested ``writing()`` blocks open. A script's call is
     numbered: its id changes to ``script-<pid>-<n>`` when a write or a
     proposal begins and stays until the outermost write ends.
 
@@ -117,7 +111,6 @@ class Call:
         self.caller = caller
         self.id = call_id
         self.depth = 0
-        self.step: tuple[int, int, int] | None = None
         self._count = 0
         self._pending = False
 

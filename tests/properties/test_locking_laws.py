@@ -30,7 +30,7 @@ from langslice.job.background import DONE, FAILED, Landed
 from langslice.job.folder.lock import FolderLock, JobBusy
 from langslice.runtime import gpu
 from langslice.runtime.gpu import GPU_SLOTS_VARIABLE
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.synthetic_job import POSITIONS, synthetic_job, written_lines
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
@@ -260,20 +260,14 @@ def registered(job: Any) -> Any:
     return {"sections": state["slices"], "angles": state["cutting_angles_deg"]}
 
 
-def undo_steps(job: Any) -> list[dict[str, Any]]:
-    """The undo steps the job folder holds, oldest first."""
-    path = Path(job.folder, "history", "undo.json")
-    return json.loads(path.read_text(encoding="utf-8"))["undo"] if path.is_file() else []
-
-
 def saved(job: Any) -> dict[str, bytes]:
-    """The job's state and undo files as they are on disk."""
+    """The job's state, histories and derived file as they are on disk."""
     folder = Path(job.folder)
-    return {
-        name: Path(folder, name).read_bytes()
-        for name in ("state.json", "history/undo.json", "registration.json")
-        if Path(folder, name).is_file()
-    }
+    names = ["state.json", "registration.json"]
+    names += [
+        path.relative_to(folder).as_posix() for path in folder.glob("sections/*/history.jsonl")
+    ]
+    return {name: Path(folder, name).read_bytes() for name in names if Path(folder, name).is_file()}
 
 
 section_names = st.sampled_from(SECTIONS)
@@ -382,18 +376,18 @@ scripts = st.lists(turns, min_size=1, max_size=3, unique=True)
 
 @FEW
 @given(st.lists(scripts, min_size=2, max_size=3), st.lists(st.booleans(), min_size=3, max_size=3))
-def test_writes_made_together_all_land_each_its_own_undo_step(
+def test_writes_made_together_all_land_each_its_own_history_line(
     turned: list[list[float]], own_handle: list[bool]
 ) -> None:
     """da532b58 and c9e86d07: threads that write different sections at once,
     through one handle or several, each land every write: every section ends
-    as its own thread left it, and every write is its own undo step that
-    names its section alone."""
+    as its own thread left it, and every write is its own history line
+    in its section."""
     with ExitStack() as opened:
         job = opened.enter_context(
             synthetic_job(positions=POSITIONS, tasks=["position", "transform"])
         )
-        start = len(undo_steps(job))
+        start = {(folder, line["seq"]) for folder, line in written_lines(job)}
         handles = [
             opened.enter_context(langslice.open_job(job.folder)) if own else job
             for own in own_handle
@@ -412,11 +406,11 @@ def test_writes_made_together_all_land_each_its_own_undo_step(
         rows = {row["id"]: row for row in job.status()["rows"]}
         for which, values in enumerate(turned):
             assert rows[SECTIONS[which]]["transform"]["rotation_deg"] == values[-1]
-        made = undo_steps(job)[start:]
+        made = [item for item in written_lines(job) if (item[0], item[1]["seq"]) not in start]
         assert len(made) == sum(map(len, turned))
+        assert len({line["step"] for _, line in made}) == len(made)
         for which, values in enumerate(turned):
-            assert [step for step in made if list(step["sections"]) == [SECTIONS[which]]]
-            assert sum(list(step["sections"]) == [SECTIONS[which]] for step in made) == len(values)
+            assert sum(folder == Path(SECTIONS[which]).stem for folder, _ in made) == len(values)
 
 
 def inputs(job: Any, section: str) -> dict[str, Any]:

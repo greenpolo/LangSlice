@@ -24,7 +24,7 @@ and VisuAlign files, ``registration.json`` and the plugin layers), never the
 per-section maps.
 :func:`section_maps` computes one section's maps in memory, writing nothing.
 
-Nothing in the state changes (no undo step). A job that persists nothing
+Nothing in the state changes (no write). A job that persists nothing
 (``Job.persist`` False, a dry run) writes nothing and reports what would be
 written.
 """

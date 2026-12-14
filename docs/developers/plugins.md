@@ -137,8 +137,8 @@ engine's files, and registration files made elsewhere), `ctx.writes`
 (`ctx.writes.write(proposals)`, and marks, images and layers) and
 `ctx.pictures`. A script gets the same context as
 `job.context` ([your own method](library.md#your-own-method)): its writes are
-recorded as `script` instead of `plugin:<tool>`, each outermost write is one
-undo step, its reads sync the job first, and `work_dir` and `start_work` are
+recorded as `script` instead of `plugin:<tool>`, each outermost write holds the
+lock, its reads sync the job first, and `work_dir` and `start_work` are
 refused (`TOOL_OFF`).
 
 **The job.** `ctx.spec` (the job's spec as a read-only mapping), `ctx.job_dir`,
@@ -237,7 +237,7 @@ record's provenance.
 
 | Call | Writes | Needs in `writes` |
 |---|---|---|
-| `ctx.writes.write(proposals, angles=None)` | the proposals as one undo step: the positions first (clamped into the atlas range and reported; the stack is renumbered by position), then the transforms, then the deformations (each replaces the section's deformation, or, made with `start="current"`, builds on it; ok rows carry the proposal's `summary`); `angles=(pitch_deg, yaw_deg)` sets the stack's cutting angles, alone or with every section's position | `position`, `affine`, `deformation`, `angles`: those of the parts written |
+| `ctx.writes.write(proposals, angles=None)` | the proposals as one write: the positions first (clamped into the atlas range and reported; the stack is renumbered by position), then the transforms, then the deformations (each replaces the section's deformation, or, made with `start="current"`, builds on it; ok rows carry the proposal's `summary`); `angles=(pitch_deg, yaw_deg)` sets the stack's cutting angles, alone or with every section's position | `position`, `affine`, `deformation`, `angles`: those of the parts written |
 | `ctx.writes.mark_damage(rows)` | rows `{"id", "regions", "note"?}`, as `mark_damage` | any write tool |
 | `ctx.writes.add_layer(id, layer)` | a [layer](#layers) | any write tool |
 | `ctx.writes.add_image(id, name, array, note="")` | a made [section image](../reference/tools.md#make_image): `array` `(H, W)` on the working grid in the file's orientation (computed from `raster(name, oriented=False)` or `raster(raw=True, oriented=False)`), `uint8` or floats from 0 to 1, saved as `sections/<stem>/images/<name>.png` with `note` as its source; returns its entry (`source`, `file`, `digest`); a raw channel's name, another shape or values is `BAD_ARGUMENT` | any write tool |
@@ -265,7 +265,7 @@ that section's row `PRECONDITION`, as a native fit refuses it; a
 map of another shape, not float or not finite is `BAD_ARGUMENT`. Maps are
 converted before the job's write lock is taken.
 
-Everything a write tool's call writes is one undo step: the checkpoint and `registration.json` follow, a property the job froze
+Everything a write tool's call writes is one write: the checkpoint and `registration.json` follow, a property the job froze
 is refused for that section, and a write that changes a section's placement
 clears its deformation as it does for a native tool. `with ctx.writes.writing():`
 holds the job's write lock around several writes.
@@ -339,7 +339,7 @@ that writes a registration's placement and transform together does it as:
 
 ```python
 read = ctx.exchange.read_registration(path, at=planes)        # planes = the final placement per section
-with ctx.writes.writing():                                    # one undo step
+with ctx.writes.writing():                                    # one write
     placed = [ctx.section(r["id"]).placed_at(r["position_mm"]) for r in read["placements"]]
     ctx.writes.write(placed, angles=(p, y))
     turned = [ctx.section(r["id"]).transform_from(params=r["params"]) for r in read["placements"]]
@@ -362,9 +362,8 @@ A section whose placement, made images, damage or deformation changed
 meanwhile comes back as that proposal's row `STALE_INPUT`, nothing written for
 it; the others are written. A tool that writes a transform and then a
 deformation on it makes the second proposal after the first write, so it
-takes the section as the tool's own write left it. A long call's writes are one undo step too, unless
-another write landed on the job between two of them: then they stay separate
-steps, so no step holds a write that was not the call's.
+takes the section as the tool's own write left it. A long call's writes each take the lock; a write that landed on the job between two of them is
+read first.
 
 ### Background work
 
@@ -372,7 +371,7 @@ steps, so no step holds a write that was not the call's.
 background work on `sections` and returns its id (`w3`) at once; the tool
 returns meanwhile (a tool that does is declared `long=True`). On a work
 thread `land(ctx)` gets a context of its own, computes and writes through it
-(`with ctx.writes.writing():` makes its writes one undo step; make its proposals with
+(`with ctx.writes.writing():` makes its writes one write; make its proposals with
 the `digest` of the frames read at the start), and returns a `ToolResult` whose `reply["notice"]` is
 the notice's text, the rest of the reply its result, and whose pictures are
 saved and numbered with the job's. A `RefusedError` it raises fails

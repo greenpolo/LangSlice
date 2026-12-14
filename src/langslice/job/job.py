@@ -3,8 +3,8 @@
 A :class:`Job` owns the :class:`~langslice.core.stack.stack.Stack` and the
 :class:`~langslice.job.settings.spec.JobSpec`, its job folder
 (:class:`langslice.job.folder.layout.JobLayout`: ``<images>/langslice/``), the
-host's damage notes, undo/redo (persisted
-in the job folder), the checkpoint and its observers (:meth:`Checkpoints.observe`), the
+host's damage notes, the journal of writes (history lines in the
+job folder), the checkpoint and its observers (:meth:`Checkpoints.observe`), the
 submit gates, the stale-deformation rule, the deformation record store, the
 store of the pictures the model was shown
 (:class:`langslice.job.pictures.ViewStore`), the transform-count cap and the
@@ -21,9 +21,9 @@ model has received). That is the tool doors'
 
 A :class:`Job` holds its collaborators as named attributes, each a plain class
 with its own state: ``checkpoints`` (:class:`~langslice.job.checkpoint.Checkpoints`:
-the state file, the derived files, the observers), ``undo``
-(:class:`~langslice.job.steps.undo.UndoStore`: the steps and the history lines
-they name), ``histories`` (the sections' history files),
+the state file, the derived files, the observers), ``journal``
+(:class:`~langslice.job.steps.journal.Journal`: the write numbers and the
+history lines), ``histories`` (the sections' history files),
 ``background`` (:class:`~langslice.job.background.BackgroundWork`), ``views``
 and ``deformations``. The Job itself holds the state, the spec, the lock and the
 write protocol (``writing``, ``reading``, ``sync``, ``snapshot``, ``commit``,
@@ -77,8 +77,7 @@ from langslice.job.state_file import (
     write_json_atomic,
 )
 from langslice.job.steps.history import SCRIPT, SectionHistories
-from langslice.job.steps.undo import UndoStore
-from langslice.job.steps.undo_steps import UndoFile, UndoLists
+from langslice.job.steps.journal import Journal
 from langslice.runtime.files import Records
 
 if TYPE_CHECKING:
@@ -157,10 +156,10 @@ class Job:
 
     Build one with :meth:`open` (resume or ingest, then the first
     checkpoint), or around a state already in hand
-    (``Job(state, spec, layout=...)``: no undo steps, nothing read or
-    written until the first operation; the files as they stand on disk at
-    that moment count as already seen, unless *seen* gives the stamps of
-    the state file and ``history/undo.json`` taken before they were read).
+    (``Job(state, spec, layout=...)``: nothing read or written until the
+    first operation; the state file as it stands on disk at that moment
+    counts as already seen, unless *seen* gives its stamp taken before it
+    was read).
 
     Parameters
     ----------
@@ -174,8 +173,8 @@ class Job:
         Where the results JSON goes; None is the job folder's
         ``exports/linear_results.json``.
     seen
-        The stamps of the state file and ``history/undo.json`` taken
-        before they were read; None takes them now.
+        The stamp of the state file taken before it was read; None takes
+        it now.
     lock
         The job folder's write lock; None makes one.
     persist
@@ -184,10 +183,6 @@ class Job:
         The store of the pictures the model was shown; None makes one.
     workspace
         The workspace the job's sections and atlas are read through.
-    undo_file
-        ``history/undo.json`` as the opening read it; None makes one.
-    undo_lists
-        The undo steps that file held; None starts without any.
     """
 
     def __init__(
@@ -197,15 +192,12 @@ class Job:
         *,
         layout: JobLayout,
         results_path: str | None = None,
-        seen: tuple[Stamp, Stamp] | None = None,
+        seen: Stamp = None,
         lock: FolderLock | None = None,
         persist: bool = True,
         views: ViewStore | None = None,
         workspace: Workspace | None = None,
-        undo_file: UndoFile | None = None,
-        undo_lists: UndoLists | None = None,
     ) -> None:
-        state_seen, undo_seen = seen if seen is not None else (None, None)
         self.state = state
         self.spec = spec
         self.layout = layout
@@ -215,22 +207,15 @@ class Job:
         self.host_damaged = frozenset(host_damaged_ids(spec))
         self.picture_cap: int | None = None
         self.histories = SectionHistories(layout)
-        self.checkpoints = Checkpoints(state, layout, self.lock, persist=persist, seen=state_seen)
-        self.undo = UndoStore(
-            state,
-            self.histories,
-            self.lock,
-            undo_file if undo_file is not None else UndoFile(layout),
-            persist=persist,
-            lists=undo_lists,
-            seen=undo_seen,
-        )
+        self.checkpoints = Checkpoints(state, layout, self.lock, persist=persist, seen=seen)
+        self.journal = Journal(state, self.histories, self.lock, persist=persist)
+        self.resumed = False
         self.views: ViewStore = views if views is not None else ViewStore(layout)
-        self.views.step_source = lambda: len(self.undo.steps)
+        self.views.step_source = lambda: self.journal.last_step
         self.views.registration_source = self._registration_numbers
         self.background = BackgroundWork(
             self.lock,
-            self.undo,
+            self.journal,
             self.views,
             acting=self.acting,
             workspace=lambda: self.workspace,
@@ -262,11 +247,9 @@ class Job:
         (``ValueError``). ``job.json`` gets this spec, then the checkpoint
         is resumed (``spec.resume``) or the folder ingested, and the first
         checkpoint written; the open is a line of ``logs/events.jsonl`` and
-        of the recent jobs list (:mod:`langslice.job.folder.recent`). A resumed
-        job
-        keeps its undo steps; a fresh one starts without any (the steps an
-        earlier job here left are emptied) and writes each section's opening
-        history line (:mod:`langslice.job.steps.history`). A job folder or
+        of the recent jobs list (:mod:`langslice.job.folder.recent`). A fresh
+        job writes each section's opening history line
+        (:mod:`langslice.job.steps.history`). A job folder or
         checkpoint
         of another format (a newer LangSlice's, or an older pre-release's) is
         refused (``ValueError``). A resume whose
@@ -297,8 +280,6 @@ class Job:
                 if changed:
                     raise inputs_changed(layout.folder, changed)
             write_job_file(layout, spec=spec.to_dict())
-            undo_file = UndoFile(layout)
-            lists = undo_file.load()
             if state is not None:
                 resumed = True
                 workspace.progress(f"[ingest] resuming from {layout.state_file}")
@@ -310,9 +291,6 @@ class Job:
                 state = ingest(spec, workspace)
                 apply_host_inputs(state, spec)
                 check_damaged_regions(state, spec, workspace)
-                lists.undo, lists.redo = [], []
-            if lists.notice is not None:
-                workspace.progress(f"[job] {lists.notice}")
             section_images.ensure_opening(workspace, layout, state)
             job = cls(
                 state,
@@ -321,13 +299,10 @@ class Job:
                 results_path=results_path,
                 lock=lock,
                 workspace=workspace,
-                undo_file=undo_file,
-                undo_lists=lists,
             )
+            job.resumed = resumed
             if not resumed:
-                job.undo.record_opening()
-                if undo_file.path.exists():
-                    job.undo.save()
+                job.journal.record_opening()
             job.checkpoints.write()
         _log_migrated(layout, read)
         layout.log_event("open", resumed=resumed)
@@ -347,11 +322,11 @@ class Job:
         """Open an existing job folder as it stands, writing nothing.
 
         The state is the folder's checkpoint as saved (``FileNotFoundError``
-        without one; a newer one is refused, ``ValueError``), with its undo
-        steps; ``job.json`` and the state file are not rewritten, so a job
-        loaded beside a running agent changes nothing until its first write
-        (the CLI and the library open a job per call this way). A folder
-        holding another image folder's job is refused (``ValueError``).
+        without one; a newer one is refused, ``ValueError``); ``job.json`` and
+        the state file are not rewritten, so a job loaded beside a running agent
+        changes nothing until its first write (the CLI and the library open a
+        job per call this way). A folder holding
+        another image folder's job is refused (``ValueError``).
         *persist* False: the job writes nothing at all (:attr:`persist`).
         """
         images = Path(os.path.abspath(workspace.image_folder))
@@ -359,11 +334,7 @@ class Job:
         check_owner(layout)
         if workspace.job_folder is None:
             workspace.job_folder = str(layout.folder)
-        undo_file = UndoFile(layout)
-        seen = (
-            file_stamp(str(layout.state_file)),
-            file_stamp(str(undo_file.path)),
-        )
+        seen = file_stamp(str(layout.state_file))
         read = read_checkpoint(str(layout.state_file))
         if read is None:
             raise FileNotFoundError(f"No job state in {layout.folder}")
@@ -378,9 +349,7 @@ class Job:
             persist=persist,
             views=None if persist else DiscardedViews(layout),
             workspace=workspace,
-            undo_file=undo_file,
         )
-        job.undo.load()
         if section_images.ensure_opening(workspace, layout, job.state) or read.upgraded:
             if persist and os.access(layout.folder, os.W_OK):
                 job._write_upgrade_if_writable()
@@ -413,13 +382,11 @@ class Job:
             read = read_checkpoint(self.checkpoints.path)
             if read is not None:
                 self.state.replace_with(state_from_file(read.fields, self.checkpoints.path))
-            self.undo.load()
             made = section_images.ensure_opening(workspace, self.layout, self.state)
             if read is None or read.upgraded or made:
                 self.checkpoints.write()
             else:
                 self.checkpoints.stamp = file_stamp(self.checkpoints.path)
-                self.undo.mark_seen()
         _log_migrated(self.layout, read)
 
     @property
@@ -559,19 +526,16 @@ class Job:
         read or wrote it.
 
         Returns the state as this job held it before a reload, or ``None``
-        when nothing was reloaded. An edit from outside (``undo.json``
-        unchanged) becomes one undo step by ``script``; when ``undo.json``
-        changed too, another job wrote both and its steps are read back
-        instead. A file that does not parse (a script mid-write) is left
+        when nothing was reloaded. A file that does not parse (a script mid-write) is left
         alone and read at the next call; the job's own next write replaces it.
         """
         if self._peeked is not None:
             self.state.replace_with(stack_from_json(self._peeked))
             self._peeked, self._peek_stamp = None, None
         state_stamp = file_stamp(self.checkpoints.path)
-        history_changed = self.undo.reload_if_changed()
         if state_stamp == self.checkpoints.stamp:
             return None
+        self.journal.forget()
         try:
             read = read_checkpoint(self.checkpoints.path)
         except (OSError, ValueError):
@@ -589,10 +553,6 @@ class Job:
         if loaded == held:
             return None
         self.state.replace_with(stack_from_json(loaded))
-        if not history_changed:
-            with self.lock.held():
-                self.undo.push(self.undo.record(held, SCRIPT))
-                self.undo.save()
         logger.info("Reloaded %s: it changed on disk", self.checkpoints.path)
         self.checkpoints.notify()
         return held
@@ -604,9 +564,8 @@ class Job:
     def commit(self, before: dict[str, Any]) -> None:
         """Record one write, then checkpoint.
 
-        A history line for each section the write changed, one undo step,
-        the redo side cleared. Call it inside :meth:`writing`, with *before*
-        taken there.
+        A history line for each section the write changed. Call it inside
+        :meth:`writing`, with *before* taken there.
 
         Parameters
         ----------
@@ -614,16 +573,14 @@ class Job:
             The state before the write, as :meth:`snapshot` gives it.
         """
         with self.lock.held():
-            self.undo.push(self.undo.record(before, self.actor))
-            self.undo.save()
+            self.journal.record(before, self.actor)
             self.checkpoints.write()
 
     def amend(self, before: JsonObject) -> None:
         """Record a change that belongs to the last write, then checkpoint.
 
         The deformations a write made stale are cleared after it: their
-        history lines are appended and their sections joined to the
-        write's undo step. Call it inside :meth:`writing`.
+        history lines are appended under the write's number. Call it inside :meth:`writing`.
 
         Parameters
         ----------
@@ -631,8 +588,7 @@ class Job:
             The state before the change, as :meth:`snapshot` gives it.
         """
         with self.lock.held():
-            if self.undo.amend(before, self.actor):
-                self.undo.save()
+            self.journal.amend(before, self.actor)
             self.checkpoints.write()
 
     def busy_refusal(self, section_ids: Collection[str]) -> RefusedError | None:
@@ -663,8 +619,7 @@ class Job:
 
         A deformation is fitted on top of one linear placement; a write that
         moves the position, orientation, cutting angles or transform makes it
-        stale. Called after every write, it lands in that write's undo step
-        (the step holds the state from before the write).
+        stale. Called after every write, its history lines carry that write's number.
         """
         with self.writing():
             before = self.snapshot()

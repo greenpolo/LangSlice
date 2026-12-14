@@ -148,7 +148,7 @@ class Session:
     """One open job as this door holds it.
 
     ``job`` is the core :class:`~langslice.job.job.Job` (state, spec,
-    undo/redo, checkpoint, submit gates), the one
+    journal, checkpoint, submit gates), the one
     ``langslice.toolbox.jobs.open_folder`` opens; ``box`` is the tools this door
     serves over it (:data:`SERVED`), whose gates and delivery bookkeeping it
     shares with the ADK agent's; ``tools`` names every tool the job has, the

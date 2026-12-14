@@ -65,7 +65,7 @@ SCRIPT_LIBRARY = (
     "candidate plane with `proposal.at`); `job.pictures.sheet` tiles "
     "several pictures (a section against candidate planes) into one and "
     "`job.pictures.show` saves it for you to open. "
-    "`job.write([proposal, ...])` writes proposals as one undo step and "
+    "`job.write([proposal, ...])` writes proposals as one write and "
     "refuses one whose section changed since it was computed. `job.context` "
     "holds the rest (`help(job.context)`: a section image you computed, an "
     "outside engine's files). What you compute counts once it is written into "
@@ -73,7 +73,7 @@ SCRIPT_LIBRARY = (
 )
 SCRIPT_SHARED = (
     "- The tools and your scripts work on the one job: each sees what the "
-    "other wrote, and every write of either is one undo step."
+    "other wrote, and every write of either is kept in the section's history."
 )
 SCRIPT_PICTURES = (
     "- A script's pictures are files (a method's `reply.pictures` gives each "
@@ -269,7 +269,7 @@ AGENT_SCRIPT_PYTHON = (
 )
 AGENT_SCRIPT_SHARED = (
     "- The tools and your scripts work on the one job: each sees what the "
-    "other wrote, and every write of either is one undo step. Positions, "
+    "other wrote, and every write of either is kept in the section's history. Positions, "
     "cutting angles, transforms and deformations are written from a script "
     "(`job.write`)."
 )
