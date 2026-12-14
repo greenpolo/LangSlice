@@ -41,7 +41,6 @@ from langslice.core.fits.deformable.geometry import (
 from langslice.core.fits.deformable.inversion import invert_px
 from langslice.core.fits.deformable.masks import (
     MASK_MARGIN_MM,
-    dilate,
 )
 from langslice.core.fits.deformable.ome_warp import at_storage_precision
 from langslice.core.fits.deformable.record import (
@@ -53,6 +52,7 @@ from langslice.core.fits.deformable.settings import (
     DETAIL,
     FitSettings,
 )
+from langslice.core.sections.mask_shapes import grown
 from langslice.core.space import atlas_space_context
 
 
@@ -250,7 +250,7 @@ def placed_atlas(
         atlas_to_working, previous_offset(grid, previous), (grid.size[1], grid.size[0])
     )
     current = sample_native(native, working_coords)
-    footprint = dilate(current != 0, MASK_MARGIN_MM * scale / float(np.mean(grid.spacing_mm)))
+    footprint = grown(current != 0, MASK_MARGIN_MM * scale / float(np.mean(grid.spacing_mm))) > 0
     return grid, native, working_coords, current, footprint
 
 

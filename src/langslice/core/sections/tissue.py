@@ -42,6 +42,8 @@ from SimpleITK import (
     SmoothingRecursiveGaussian,
 )
 
+from langslice.core.sections.mask_shapes import disk
+
 if TYPE_CHECKING:
     import numpy.typing as npt
 
@@ -708,26 +710,6 @@ def scan_edge(
     around[0] = False
     ground = (around[marks] | frame).astype(np.uint8)
     return np.asarray(cv2.dilate(ground, disk(band)), dtype=np.uint8) > 0
-
-
-def disk(radius: int) -> npt.NDArray[np.uint8]:
-    """Make a disk-shaped structuring element.
-
-    Parameters
-    ----------
-    radius
-        The disk's radius in pixels.
-
-    Returns
-    -------
-    np.ndarray
-        One inside the disk, a square of side ``2 * radius + 1``.
-    """
-    side = 2 * radius + 1
-    return np.asarray(
-        cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (side, side)),
-        dtype=np.uint8,
-    )
 
 
 def fill_holes(mask: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:

@@ -947,9 +947,9 @@ class Section:
         from langslice.core.fits import deformation
         from langslice.core.fits.deformable.masks import (
             EXCLUSION_MARGIN_MM,
-            dilate,
         )
         from langslice.core.sections.damage import exclusions
+        from langslice.core.sections.mask_shapes import grown
 
         record = self._record()
         grid = self._at.grids.of(record)
@@ -995,7 +995,7 @@ class Section:
             lost = RegionSet.of(workspace.atlas, marked)
             excluded = lost.mask(labels, lost.sides_on(plane, placement.atlas_to_section))
             spacing_mm = float(np.mean(plane.px_um)) / 1000.0
-            zone = dilate(excluded, margin_mm / spacing_mm)
+            zone = grown(excluded, margin_mm / spacing_mm) > 0
         wanted = "preprocessed" if stain and image is None else image
         known = self.image_names
 

@@ -23,22 +23,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-import cv2
 import numpy as np
+
+from langslice.core.sections.mask_shapes import grown
 
 MASK_MARGIN_MM = 0.2
 EXCLUSION_MARGIN_MM = 0.1
-
-
-def _disk(radius_px: float) -> np.ndarray:
-    r = max(1, int(round(radius_px)))
-    return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1, 2 * r + 1))
-
-
-def dilate(mask: np.ndarray, radius_px: float) -> np.ndarray:
-    if radius_px <= 0:
-        return mask.astype(bool)
-    return cv2.dilate(mask.astype(np.uint8), _disk(radius_px)) > 0
 
 
 @dataclass(frozen=True)
@@ -57,8 +47,8 @@ def footprint_masks(
     """The footprint masks of a fit whose placed atlas labels are *placed* and
     whose excluded pixels are *excluded* (both on the working grid), the
     margins times the brain *scale*."""
-    footprint = dilate(placed != 0, MASK_MARGIN_MM * scale / spacing_mm)
-    damage_zone = dilate(excluded, EXCLUSION_MARGIN_MM * scale / spacing_mm)
+    footprint = grown(placed != 0, MASK_MARGIN_MM * scale / spacing_mm) > 0
+    damage_zone = grown(excluded, EXCLUSION_MARGIN_MM * scale / spacing_mm) > 0
     return Masks(fixed=footprint, moving=footprint & ~damage_zone, damage_zone=damage_zone)
 
 
