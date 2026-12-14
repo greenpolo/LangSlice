@@ -115,136 +115,59 @@ Changes made by an agent are highlighted briefly.
 
 ## Run
 
-Run shows the project's brains as a strip of cards above the agent
-viewer. Each card has the brain's name, its agent, its state, its section
-count and four bars, **Place**, **Align**, **Warp** and **Check**: how many
-of its sections are placed, aligned, warped and looked at. While its agent
-is at work, the card says what it is doing in plain words (**Warping
-sections with FireANTs · 9 of 14**: an engine's or a search's candidates
-done, and a command left in the background says so). A brain on no
-agent says **Not in this run**. Clicking the card of a brain whose
-registration has begun shows it in the viewer; **Following Agent N** at the left follows one agent, moving the
-viewer to the brain it is working on, with what that agent is doing under
-it. Before any brain's registration has begun, Run links back to setup.
+Until the first job appears, **Run** links to the setup step you need.
+Once a job exists, the cards across the top show each brain's agent,
+status and progress. **Check** counts sections the agent has viewed.
+Hover over a bar for the count. During a fit or search, the count beside
+the operation refers to its own candidates.
+
+**Follow active agent** switches brains as the agents work. Choose an
+agent by name to follow just that agent. Click a brain's card to stay
+on it until you change this setting. While you're inspecting a section,
+a picture or a review, automatic switching pauses.
 
 ## The agent viewer
 
-The agent viewer has two views, chosen by **Simple | Extended** at the
-viewer's own top right corner, under the top bar (or `v`); the window remembers the choice.
+The current operation and the **Activity log** share the left column.
+The operation shows elapsed time and, when available, a count. For
+uncounted operations the progress bar uses earlier durations of the same
+operation in this job as an estimate, or sweeps if there's no estimate.
+The latest message appears above the log when available.
 
-**Simple**, the view it starts in, shows three things: the agent at work,
-the sections it is working on, and where they sit from front to back. The
-agent has a margin of its own, a column left of the pictures: at its head
-the LangSlice mark, the model's name and its state (Working while a tool
-call runs, Thinking between calls, Done); under them the agent's latest
-words in a room of fixed height, a summary of its reasoning in italic, a
-message upright, coming in one word after another. Under the words, a quiet line for each
-tool call the agent has been waiting on for more than 4 s (fits, plane
-searches, making images; quick calls never show): the call in plain words,
-what it works on, a clock and a hairline bar. When the job has run the same
-tool before and it took at least 4 s, the bar fills towards its usual time
-in this run (the median) and sweeps once the call runs longer; otherwise it
-sweeps from the start. An engine's or a search's call that counts its
-candidates fills the bar by them instead (`9 of 14`), and a command the
-agent left in the background says so. At most two such lines show at once; more running
-calls are counted under them (`and N more running`). A call still open after
-6 hours belongs to a run that stopped without closing it, and is not shown.
-Up to three sections are shown large with their name and position; more are
-dealt out as a grid of small pictures, and the finished run shows every
-section. A picture shows the section as its file holds it (no background is
-taken away or toned), clear where the slide was not scanned, with the atlas
-borders as a layer over it, drawn from the core's layers. The window takes
-the slides' own glass for its ground (the median of the middle section's
-edge) and turns light or dark to match it, as ABBA has a brightfield and a
-darkfield mode. A new focus is shown once
-its pictures are ready (at most 4 s); a section still shown glides to its
-new place, a new one fades in and a section's new drawing crossfades over
-the old one. Under the pictures is the cutting axis: a millimetre ruler
-over the placed sections' span, and under it every placed section's
-thumbnail in the order of its position, joined to its mark on the ruler; a
-thumbnail glides when the agent moves its section. Pointing at one names its
-section; clicking shows it. The wheel zooms, dragging pans and a
-double-click shows the whole span. With **3D** on (the **2D | 3D** switch beside
-**Simple | Extended**), the atlas brain in three dimensions takes the
-cutting axis's place, as in Extended (below).
+The log lists messages, reasoning summaries, tool calls and pictures.
+Expand a call to see its name and inputs. Repeated calls can share one
+entry. Click a section name or choose from a call's section list to see
+it. Open a picture to see its caption. Scroll back through earlier entries
+without losing the current task. **Latest activity** resumes scrolling.
 
-**Extended** answers three questions: what is the agent doing, what does
-the registration look like, and how did it get here.
+**Agent focus** shows up to four sections per page. The agent's calls and
+references to sections determine which ones appear. **All sections**
+lets you page through the whole brain. The progress bars count the
+sections that have reached each requested registration step. An *initial*
+position comes from the job's starting spacing and doesn't count as placed.
 
-- **Job.** The job picker in the top bar lists the folders given on the
-  command line and the jobs opened recently on this computer
-  (`~/.langslice/recent_jobs.jsonl`; `LANGSLICE_RECENT_JOBS` names another
-  file, or `off`), newest first. The window shows the most recently changed
-  job until you pick one; the address then names it (`#job=<n>`).
-- **What the agent is doing now.** The same margin as Simple, with the
-  whole log (below) in the place of the latest words and the line of any
-  slow call at its foot; over the pictures the progress meters: how many
-  sections are placed in the atlas, aligned to it and warped to fit. A step
-  the job did not ask for has no meter. A coding agent keeps its own words
-  in its app, so for such a run the margin shows what the agent is doing in
-  their place.
-- **Pictures.** The sections the agent's latest call worked on (a change,
-  `look` or `zoom`; before the first, every section), four to a page (the
-  arrows). Each shows its section under its current registration with the
-  atlas borders, drawn by the window from the job folder and drawn again
-  whenever that section's registration changes, with its name, position,
-  how it was aligned, whether it is warped and whether it is damaged.
-  **Follow the agent** (on to start with; `f`) keeps the pictures on the
-  agent's latest call. Looks and zooms the agent asks for in one turn run
-  side by side (a look or zoom that starts while the previous one runs, or
-  within a second of its end, joins them) and are shown together: their sections stay on the stage side
-  by side, and each zoom stays pushed in until the last of them has pushed
-  in too, then they let go together. Clicking a section on the cutting axis, a picture or
-  a name in the journal shows it and stops following.
-- **3D.** **2D | 3D** at the top right (in both views, remembered) swaps
-  the cutting axis for the atlas brain in three dimensions: the sections in
-  focus in a narrow column on the left, and filling the rest the atlas's own brain surface (its
-  BrainGlobe root mesh, as brainrender draws it) with every placed section
-  where its current linear placement puts it, as a slab carrying its
-  picture, as thick as the job's sections (10 µm when the job does not say,
-  marked *assumed*). A section the agent has not placed yet is not drawn.
-  Before its in-plane alignment a section is its picture as the job keeps
-  it, at its true pixel size, centred on the atlas at its position, so
-  shrinkage, turns and offsets show as they are; it moves only when its
-  registration changes, and the sections one call changes come in one after
-  another. Each section is cut to its tissue by the server (the
-  same cut as the 2D pictures', sent as the picture's alpha channel): the slide's flat ground and
-  any smooth glare or grey smear touching it are left out, dim tissue is
-  kept, and dirt on the slide apart from the tissue is dropped. The sections
-  the agent is looking at lift a little, brighten a little and carry the
-  accent colour along their edge (they are shown in 2D on the left), and the
-  others grey a little; farther sections are a little darker;
-  sections are never see-through. Between closely stacked sections the
-  inside of the brain shows in the sections' own tissue colour. The brain
-  keeps a thin outline so it reads around the sections. Drag to turn the brain, scroll to zoom; pointing at a section
-  names it, clicking shows it. With reduced motion the sections move at
-  once.
-- **Where the sections sit in the brain.** The cutting axis, as in Simple,
-  with the atlas template's pictures at regular steps above the ruler.
-- **Review.** The button at the top right (or `r`) shows one section at a
-  time, every section in order; the arrow keys flip through them and `Esc`
-  ends the review. Drag a box around a part that looks wrong and type a few
-  words under it; `Enter` keeps the comment in the job (`review.json`),
-  `Esc` drops it. Each section shows its comments, a box with the words
-  above it; once the section has changed since you wrote one, it is faded
-  and says *revised*, and the section's new picture fades in over the old
-  one while you watch. The `×` beside a comment removes it. The button counts
-  the comments still open. Then tell your agent to look at the comments:
-  while one is still open, **Copy the line for your agent** in the review's
-  bar copies `Address my review comments in "<job folder>".` to paste. It
-  reads them with `langslice job FOLDER review_comments`, which saves a
-  picture of each commented section with its boxes, and briefs a
-  registration agent on what to fix. Review works in both views.
-- **The run so far.** The journal, in the margin: a timeline of the agent's
-  own words, its messages and reasoning summaries, each at its minute of the
-  run. The job statement asks every agent to write, before each step, one
-  plain sentence saying what it is about to do and why. Between them, one
-  quiet line per tool call, named in plain words, with its section or how
-  many it worked on; open a line for the inputs; the tool's own name is
-  beside its plain words. Calls of one tool in a row share one line (`×n`)
-  that opens to show each. A line's pictures open large with their caption,
-  the words the agent read with them. The journal follows its end until you
-  scroll away from it.
+- **2D** shows atlas outlines over the sections and an atlas strip above
+  the cutting axis. A grid caption omits the shared filename prefix.
+  Hover for the full name. Click a picture or a section on the cutting
+  axis to inspect it. **Resume** or `f` returns to the agent's focus.
+- **3D** shows the atlas surface with the focused sections alongside it.
+  The window remembers your choice of 2D or 3D. The surface comes from
+  the atlas's BrainGlobe root mesh. It shows each placed section at its
+  current linear placement and section thickness (10 µm if unknown,
+  marked *assumed*). Sections with initial positions don't appear
+  inside the brain. Before alignment, each section is centred at its
+  pixel size. The server uses the same tissue mask as in 2D. Sections
+  are opaque, with focused sections highlighted. Drag to rotate, scroll
+  to zoom and click a section to inspect it.
+- **Review** or `r` opens the first section on the current page. Use
+  the arrow keys to change sections. Drag a box on the image and type
+  a comment. `Enter` saves it in `review.json`. `Esc` cancels the draft
+  or closes review. The badge counts open comments. After the section
+  changes, earlier comments fade and are marked *revised*. Use × to
+  remove a comment. **Copy review prompt** copies
+  `Address my review comments in "<job folder>".` for your agent.
+  The agent can use `langslice job FOLDER review_comments` to see the
+  annotated images.
 
 The agent's words come from LangSlice's own agent trace when the job folder
 holds one. For a run by Claude Code they come from Claude Code's transcript

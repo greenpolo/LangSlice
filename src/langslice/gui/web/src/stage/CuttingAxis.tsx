@@ -1,6 +1,6 @@
 // The cutting axis, under the pictures: the order the agent has put the sections in,
 // front to back. A millimetre ruler over the part of the axis the placed sections span
-// (with a little margin), its two ends named; in Extended, the atlas's own pictures along
+// (with a little margin), its two ends named; the atlas's own pictures along
 // the top. Under the ruler every placed section's thumbnail stands in one row, in the
 // order of its position, each joined to its key on the ruler by a thin line; when they
 // do not fit one row at full size they alternate between two half-offset rows, so
@@ -18,7 +18,7 @@ import { short, useRun, type Axis, type Row, type Strip } from '../data/run';
 import { justSwitched, STAGE_IN, STAGE_SHOWN } from './space/mode';
 
 const PAD = 72;               // side margins, px: the ends' names sit in them
-const ATLAS_H = 40;           // the atlas row's pictures (Extended)
+const ATLAS_H = 40;           // the atlas row's pictures
 const TOP = 32;               // room for the angle readout, then the millimetre labels above the ruler
 const RULER_H = 22;           // the ruler band
 const FAN = 20;               // the lines from the ruler down to the row

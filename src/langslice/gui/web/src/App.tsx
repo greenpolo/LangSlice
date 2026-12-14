@@ -46,6 +46,7 @@ export function App() {
   const standalone = nav.tab === 'viewer' && !projectMode;
   const started = run && Object.values(run.brains).some(b => b.job !== null);
   const showViewer = standalone || (nav.tab === 'viewer' && run && Object.values(run.brains).some(b => b.job !== null && b.job === job));
+  const [inspecting, setInspecting] = useState(false);
   const [returnTab, setReturnTab] = useState<Tab>('projects');
   const switchSettings = () => {
     if (nav.tab === 'settings') go({ tab: returnTab });
@@ -102,9 +103,9 @@ export function App() {
         </header>
         {nav.tab === 'projects' && <div className="pane"><Projects /></div>}
         {nav.tab === 'start' && <div className="pane"><Start key={projectIndex} /></div>}
-        {nav.tab === 'viewer' && projectIndex !== null && <BrainStrip />}
+        {nav.tab === 'viewer' && projectIndex !== null && <BrainStrip key={`project-${projectIndex}`} inspecting={inspecting} />}
         {nav.tab === 'viewer' && projectMode && started === false && <WatchNone />}
-        {showViewer && <Viewer key={job} />}
+        {showViewer && <Viewer key={`job-${job}`} onInspect={setInspecting} />}
         {visited.has('settings') && <div className="pane" hidden={nav.tab !== 'settings'}><Settings shown={nav.tab === 'settings'} /></div>}
 
       </div>

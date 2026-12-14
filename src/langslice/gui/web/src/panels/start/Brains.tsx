@@ -1,3 +1,4 @@
+import { commonPrefix } from '../../ui/names';
 import { AnimatePresence, motion } from 'motion/react';
 import { memo, useEffect, useMemo, useRef, useState, type PointerEvent, type MouseEvent } from 'react';
 import { edit, fileName, isMarked, naturalCompare, stem, thumbUrl, useProjects, type EditOp, type ImageRow, type ProjectView } from '../../data/projects';
@@ -257,18 +258,6 @@ function BrainCard({ name, images, rows, view, onSelectAll, others, selected, ma
       <BrainNotes name={name} notes={notes} run={run} />
     </motion.section>
   );
-}
-
-function commonPrefix(labels: string[]) {
-  if (labels.length < 2) return '';
-  const first = labels[0];
-  let prefix = '';
-  for (const match of first.matchAll(/[_ .-]/g)) {
-    const candidate = first.slice(0, match.index + 1);
-    if (!labels.every(label => label.startsWith(candidate) && label.length > candidate.length)) break;
-    prefix = candidate;
-  }
-  return prefix;
 }
 
 const Thumb = memo(function Thumb({ path, label, index, n, row, selected, fresh, before, after, onPick, onDragStart }: {

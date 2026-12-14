@@ -18,7 +18,7 @@ type Rect = { left: number; top: number; width: number; height: number };
 const MAX_ZOOM = 24;
 const REDRAW_MS = 1100;
 
-export function Review({ start, onClose, onShow }: { start: string | null; onClose: () => void; onShow?: (id: string) => void }) {
+export function Review({ start, onClose }: { start: string | null; onClose: () => void; }) {
   const rows = useRun(s => s.rows);
   const job = useRun(s => s.job);
   const comments = useRun(s => s.comments);
@@ -28,7 +28,7 @@ export function Review({ start, onClose, onShow }: { start: string | null; onClo
   const flip = useCallback((d: number) => setIndex(i => (i + d + rows.length) % Math.max(1, rows.length)), [rows.length]);
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.closest('input, textarea')) return;
+      if ((e.target as HTMLElement)?.closest('input, textarea, select') || document.querySelector('.lightbox, dialog[open]')) return;
       if (e.key === 'ArrowLeft') { flip(-1); e.preventDefault(); }
       else if (e.key === 'ArrowRight') { flip(1); e.preventDefault(); }
       else if (e.key === 'Escape') onClose();
@@ -36,18 +36,17 @@ export function Review({ start, onClose, onShow }: { start: string | null; onClo
     window.addEventListener('keydown', key);
     return () => window.removeEventListener('keydown', key);
   }, [flip, onClose]);
-  useEffect(() => { if (row) onShow?.(row.id); }, [row?.id]);
   if (!row || job === null) return null;
   const mine = comments.filter(c => c.section === row.id);
   return (
     <section className="review" aria-label="Review">
       <header className="review-bar">
         <button className="ghost-button" onClick={() => flip(-1)} aria-label="Previous section">‹</button>
-        <span className="review-name">{short(row.id)}</span>
-        {typeof row.position_mm === 'number' && <span className="review-where">{row.position_mm.toFixed(2)} mm</span>}
+        <span className="review-name" title={row.id}>{short(row.id)}</span>
+        {typeof row.position_mm === 'number' && <span className="review-where">{row.position_source === 'initial' && 'Initial · '}{row.position_mm.toFixed(2)} mm</span>}
         <span className="review-count">{index + 1} of {rows.length}</span>
         <button className="ghost-button" onClick={() => flip(1)} aria-label="Next section">›</button>
-        <span className="review-hint">Drag a box on the picture to comment · ← → to flip</span>
+        <span className="review-hint">Drag to add a comment · ← → change section</span>
         {handoff && comments.some(c => !c.revised) && <CopyLine line={handoff} />}
         <button className="ghost-button review-close" onClick={onClose}>Done</button>
       </header>
@@ -213,13 +212,13 @@ function ReviewPicture({ job, id, renderKey, comments }: { job: number; id: stri
               autoFocus
               className="composer-input"
               maxLength={500}
-              placeholder="What is off here?"
-              aria-label="Your comment on the box"
+              placeholder="What should change?"
+              aria-label="Review comment"
               value={text}
               onChange={e => setText(e.target.value)}
               onKeyDown={e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); cancel(); } }}
             />
-            <span className="composer-note">{problem || 'Enter to keep · Esc to cancel'}</span>
+            <span className="composer-note">{problem || 'Enter to save · Esc to cancel'}</span>
           </motion.form>
         )}
       </AnimatePresence>
@@ -241,7 +240,7 @@ function CopyLine({ line }: { line: string }) {
       onClick={() => { void navigator.clipboard.writeText(line).then(() => setCopied(true)); }}>
       <AnimatePresence mode="wait" initial={false}>
         <motion.span key={copied ? 'copied' : 'copy'} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: DUR.quick, ease: EASE_OUT }}>
-          {copied ? 'Copied' : 'Copy the line for your agent'}
+          {copied ? 'Copied' : 'Copy review prompt'}
         </motion.span>
       </AnimatePresence>
     </button>
