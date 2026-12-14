@@ -14,6 +14,7 @@ from langslice.engines import stackfit
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 QUICK = replace(stackfit.REFINE, iterations=60, probe_iterations=20)
+POSITIONS_MM = list(POSITIONS.values())
 
 
 def test_a_refinement_brings_shifted_sections_back_and_writes() -> None:
@@ -33,7 +34,7 @@ def test_a_refinement_brings_shifted_sections_back_and_writes() -> None:
             refine=replace(QUICK, iterations=120),
         )
         assert found.positions_mm.shape == (1, 3) and found.linear.shape == (1, 3, 2, 3)
-        assert float(np.abs(found.positions_mm[0] - truth).mean()) < 0.03
+        assert np.abs(found.positions_mm[0] - truth).max() < 0.012
         assert found.totals[0] <= found.start_totals[0]
         written = job.write(found.proposals(), angles=found.angles)
         assert written.ok
@@ -52,6 +53,8 @@ def test_seeds_run_side_by_side_and_the_least_total_is_kept() -> None:
         assert found.seeds_deg.shape == (3, 2) and found.angles_deg.shape == (3, 2)
         assert found.best == int(np.argmin(found.totals))
         assert np.all(found.totals <= found.start_totals + 1e-6)
+        assert np.abs(found.angles_deg).max() < 1.0
+        assert np.abs(found.seeds_deg - np.array(seeds)).max() == 0.0
         assert len(found.proposals(seed=2)) == 2 * len(sections)
         assert found.angle_rise.shape == (2, 2) and np.isfinite(found.angle_rise).all()
 
@@ -74,7 +77,7 @@ def test_what_is_held_does_not_move() -> None:
         )
         assert np.allclose(found.angles_deg[:, 0], 2.0)
         assert np.allclose(found.positions_mm, start[None], atol=1e-6)
-        assert not np.allclose(found.angles_deg[:, 1], [-1.0, 3.0])
+        assert np.abs(found.angles_deg[:, 1]).max() < 0.5
         assert np.isnan(found.angle_rise[0]).all() and np.isfinite(found.angle_rise[1]).all()
         fixed = stackfit.refine_stack(
             sections,
@@ -102,10 +105,13 @@ def test_a_refinement_starts_from_a_depth_search() -> None:
             settings=replace(stackfit.SEARCH, iterations=30),
             search=stackfit.DepthSearchSettings(scales=(1.0,), extend=0),
         )
-        found = stackfit.refine_stack(sections, images, sampler, start=search, refine=QUICK)
-        assert np.allclose(
-            found.positions_mm[0], search.positions_mm, atol=QUICK.iterations * QUICK.rate_depth_mm
+        untouched = stackfit.refine_stack(
+            sections, images, sampler, start=search, refine=replace(QUICK, iterations=0)
         )
+        assert np.allclose(untouched.positions_mm[0], search.positions_mm, atol=1e-6)
+        found = stackfit.refine_stack(sections, images, sampler, start=search, refine=QUICK)
+        assert np.allclose(search.positions_mm, POSITIONS_MM, atol=1e-4)
+        assert np.allclose(found.positions_mm[0], search.positions_mm, atol=0.012)
         again = stackfit.refine_stack(sections, images, sampler, start=found, refine=QUICK)
         assert again.totals[0] <= found.totals[0] + 1e-3
 
@@ -122,6 +128,12 @@ def test_bad_inputs_are_refused() -> None:
         with pytest.raises(Refused) as held:
             stackfit.refine_stack(sections, images, sampler, hold={"roll"})
         assert held.value.code is RefusalCode.BAD_ARGUMENT
+        with pytest.raises(Refused) as short:
+            stackfit.refine_stack(sections, images, sampler, positions_mm=[0.1, 0.2])
+        assert short.value.code is RefusalCode.BAD_ARGUMENT
+        assert "takes 3 numbers" in str(short.value)
+        with pytest.raises(ValueError, match="at least one seed"):
+            stackfit.refine_stack(sections, images, sampler, seeds_deg=[])
         with pytest.raises(Refused) as reordered:
             stackfit.refine_stack(sections[::-1], images, sampler)
         assert reordered.value.code is RefusalCode.BAD_ARGUMENT
@@ -146,11 +158,25 @@ def test_the_cutting_order_holds_and_spacing_alone_can_move() -> None:
         )
         steps = np.diff(found.positions_mm[0])
         assert (steps >= QUICK.least_step_share * 0.05 - 1e-6).all()
+        assert np.allclose(steps, 0.05, atol=0.003)
         spaced = stackfit.refine_stack(
             sections,
             images,
             sampler,
+            positions_mm=[0.1, 0.13, 0.16],
             hold=stackfit.HOLDABLE - {"spacing"},
             refine=QUICK,
         )
-        assert np.isfinite(spaced.spacing_mm).all()
+        assert np.allclose(spaced.positions_mm[0], [0.1, 0.13, 0.16])
+        assert np.allclose(spaced.spacing_mm, 0.03, atol=1e-4)
+
+
+def test_a_stack_cut_from_the_back_refines_with_falling_positions() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        sections = sorted(job.sections, key=lambda s: s.position_mm, reverse=True)
+        sampler = job.atlas.sampler(images=("template",), device="cpu")
+        images = stackfit.StackImages.read(sections, um_per_px=50.0)
+        found = stackfit.refine_stack(sections, images, sampler, descending=True, refine=QUICK)
+        assert np.allclose(found.positions_mm[0], POSITIONS_MM[::-1], atol=0.012)
+        assert (np.diff(found.positions_mm[0]) < 0).all()

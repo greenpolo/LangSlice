@@ -1,10 +1,15 @@
 """A tiny synthetic atlas and sections deformed by a KNOWN residual field.
 
-The atlas is six identical coronal planes (50 um voxels) of nested ellipses
-with a structure tree, colors and a textured template. A section is made by
-pushing the linearly placed atlas through a chosen field ``u`` in the
-documented convention: section pixel p shows the placed-atlas point
-``p + u(p)`` (u in millimetres), rendered as a brightfield stain.
+The atlas is six coronal planes (50 um voxels) of nested ellipses with a
+structure tree, colors and a textured template. The planes differ: from the
+anterior plane back the striatum and the lateral ventricle grow, the thalamus
+shrinks and the hypothalamus rises, so a section says which plane it was cut
+at and a wrong depth fits worse than the right one. Plane ``REFERENCE_PLANE``
+is the plane the single-section tests cut. Every structure's full name differs
+from its acronym. A section is made by pushing the linearly placed atlas
+through a chosen field ``u`` in the documented convention: section pixel p
+shows the placed-atlas point ``p + u(p)`` (u in millimetres), rendered as a
+brightfield stain.
 """
 
 from __future__ import annotations
@@ -23,6 +28,46 @@ CTX, STR, TH, HY, VS, VL = 2, 3, 4, 5, 73, 81
 SECTION_MM_PER_PX = 0.025
 ATLAS_TO_SECTION = np.array([[2.0, 0.0, 10.0], [0.0, 2.0, 8.0], [0.0, 0.0, 1.0]])
 SECTION_SIZE = (340, 260)
+PLANES = 6
+REFERENCE_PLANE = 2
+VOXEL_MM = 0.05
+NAMES = {
+    1: ("root", "root"),
+    CTX: ("CTX", "Cerebral cortex"),
+    STR: ("STR", "Striatum"),
+    TH: ("TH", "Thalamus"),
+    HY: ("HY", "Hypothalamus"),
+    VS: ("VS", "ventricular systems"),
+    VL: ("VL", "lateral ventricle"),
+}
+
+
+def plane_labels(index: int) -> np.ndarray:
+    """The labels of coronal plane *index*, which no other plane repeats."""
+    plane = np.zeros((120, 160), dtype=np.int32)
+    cv2.ellipse(plane, (80, 62), (70, 52), 0, 0, 360, CTX, -1)
+    cv2.ellipse(plane, (52, 58), (16 + 3 * index, 12 + 2 * index), 0, 0, 360, STR, -1)
+    cv2.ellipse(plane, (108, 62), (24 - 2 * index, 22 - 2 * index), 0, 0, 360, TH, -1)
+    cv2.ellipse(plane, (80, 100 - index), (24, 9), 0, 0, 360, HY, -1)
+    cv2.ellipse(plane, (54, 38), (7 + index, 4), 0, 0, 360, VL, -1)
+    return plane
+
+
+def plane_template(labels: np.ndarray) -> np.ndarray:
+    """The grey template of one plane's *labels*."""
+    gray = {0: 0.0, CTX: 110.0, STR: 190.0, TH: 55.0, HY: 160.0, VL: 8.0}
+    template = np.zeros(labels.shape, dtype=np.float32)
+    for uid, value in gray.items():
+        template[labels == uid] = value
+    yy, xx = np.indices(labels.shape)
+    texture = 18.0 * np.sin(xx / 4.0) * np.cos(yy / 5.0)
+    template = np.where(labels > 0, np.clip(template + texture * (labels != VL), 0, 255), 0)
+    return cv2.GaussianBlur(template.astype(np.float32), (0, 0), 0.7)
+
+
+def plane_of(position_mm: float) -> int:
+    """The index of the plane cut at *position_mm* from the anterior edge."""
+    return round(position_mm / VOXEL_MM)
 
 
 class SyntheticAtlas:
@@ -32,22 +77,9 @@ class SyntheticAtlas:
     metadata = {"species": "mouse"}
 
     def __init__(self) -> None:
-        plane = np.zeros((120, 160), dtype=np.int32)
-        cv2.ellipse(plane, (80, 62), (70, 52), 0, 0, 360, CTX, -1)
-        cv2.ellipse(plane, (52, 58), (22, 16), 0, 0, 360, STR, -1)
-        cv2.ellipse(plane, (108, 62), (20, 18), 0, 0, 360, TH, -1)
-        cv2.ellipse(plane, (80, 98), (24, 9), 0, 0, 360, HY, -1)
-        cv2.ellipse(plane, (54, 38), (9, 4), 0, 0, 360, VL, -1)
-        gray = {0: 0.0, CTX: 110.0, STR: 190.0, TH: 55.0, HY: 160.0, VL: 8.0}
-        template = np.zeros(plane.shape, dtype=np.float32)
-        for uid, value in gray.items():
-            template[plane == uid] = value
-        yy, xx = np.indices(plane.shape)
-        texture = 18.0 * np.sin(xx / 4.0) * np.cos(yy / 5.0)
-        template = np.where(plane > 0, np.clip(template + texture * (plane != VL), 0, 255), 0)
-        template = cv2.GaussianBlur(template.astype(np.float32), (0, 0), 0.7)
-        self.annotation = np.repeat(plane[None], 6, axis=0)
-        self.template = np.repeat(template[None], 6, axis=0).astype(np.float32)
+        planes = [plane_labels(index) for index in range(PLANES)]
+        self.annotation = np.stack(planes)
+        self.template = np.stack([plane_template(plane) for plane in planes])
         self.reference = self.template
         colors = {
             1: (200, 200, 200),
@@ -67,12 +99,11 @@ class SyntheticAtlas:
             VS: [1, VS],
             VL: [1, VS, VL],
         }
-        acronyms = {1: "root", CTX: "CTX", STR: "STR", TH: "TH", HY: "HY", VS: "VS", VL: "VL"}
         self.structures = {
             uid: {
                 "id": uid,
-                "acronym": acronyms[uid],
-                "name": acronyms[uid],
+                "acronym": NAMES[uid][0],
+                "name": NAMES[uid][1],
                 "structure_id_path": paths[uid],
                 "rgb_triplet": list(colors[uid]),
             }
@@ -83,7 +114,7 @@ class SyntheticAtlas:
 def placement() -> Placement:
     return Placement(
         atlas_name=SyntheticAtlas.atlas_name,
-        cut=PlaneCut("coronal", 0.1),
+        cut=PlaneCut("coronal", REFERENCE_PLANE * VOXEL_MM),
         atlas_to_section=ATLAS_TO_SECTION,
         section_mm_per_px=SECTION_MM_PER_PX,
     )
@@ -114,8 +145,10 @@ def render_section(
     *,
     remove: np.ndarray | None = None,
     seed: int = 0,
+    plane: int = REFERENCE_PLANE,
 ) -> tuple[Image.Image, np.ndarray]:
-    """(brightfield RGB section, its true leaf labels) under *field_mm*.
+    """(brightfield RGB section, its true leaf labels) of atlas plane *plane*
+    under *field_mm*.
 
     *remove* blanks section pixels to slide background (missing tissue).
     """
@@ -126,8 +159,8 @@ def render_section(
     inverse = np.linalg.inv(ATLAS_TO_SECTION)
     nx = (inverse[0, 0] * qx + inverse[0, 1] * qy + inverse[0, 2]).astype(np.float32)
     ny = (inverse[1, 0] * qx + inverse[1, 1] * qy + inverse[1, 2]).astype(np.float32)
-    template = atlas.template[0]
-    labels_native = atlas.annotation[0].astype(np.float32)
+    template = atlas.template[plane]
+    labels_native = atlas.annotation[plane].astype(np.float32)
     values = cv2.remap(template, nx, ny, cv2.INTER_LINEAR, borderValue=0)
     labels = cv2.remap(labels_native, nx, ny, cv2.INTER_NEAREST, borderValue=0).astype(np.int32)
     brightness = 236.0 - 0.85 * values

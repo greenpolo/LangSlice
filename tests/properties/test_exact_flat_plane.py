@@ -15,7 +15,7 @@ from typing import Any
 
 import numpy as np
 import pytest
-from hypothesis import HealthCheck, given, settings
+from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
 from langslice.core.atlas.load import (
@@ -118,8 +118,11 @@ def test_a_flat_planes_pictures_are_the_limit_of_a_tilted_planes(
     """The template, the annotation and the silhouette of a plane at angles
     (0, 0) are those of the plane tilted by a vanishing angle: the labels
     equal, the template within one grey level (the stretch to 8 bits
-    truncates)."""
+    truncates). Halfway between two voxel planes the labels have no limit (a
+    vanishing tilt reads the nearer plane on each side of the turning axis),
+    so no position is drawn there."""
     position = position_at(plane, fraction)
+    assume(abs(position / resolution_mm(plane) % 1.0 - 0.5) > HAIR_VOXELS)
     tilt = sign * VANISHING_ANGLE_DEG
     flat = template_picture(AtlasPlanes.at(ATLAS, plane, position))
     tilted = template_picture(AtlasPlanes.at(ATLAS, plane, position, tilt))
@@ -172,13 +175,15 @@ def test_a_position_a_hair_off_a_voxel_plane_reads_like_the_voxel_plane(
     assert np.allclose(off_plane, exact, atol=1e-3 * span, rtol=0)
 
 
-@given(planes, st.integers(min_value=0, max_value=200), st.floats(min_value=0.05, max_value=0.45))
+@given(planes, st.integers(min_value=0, max_value=200), st.floats(min_value=0.05, max_value=0.95))
 def test_a_flat_plane_between_voxel_planes_lies_between_them(
     plane: Plane, step: int, part: float
 ) -> None:
     """Between two voxel planes the flat plane's image is the two planes'
     mixed by the distance to each (linear sampling), and its labels are the
-    nearer plane's: a position is drawn where it is, not on a voxel plane."""
+    nearer plane's, whichever side of halfway it lies: a position is drawn
+    where it is, not on a voxel plane."""
+    assume(abs(part - 0.5) > HAIR_VOXELS)
     volume = np.asarray(ATLAS.template)
     count = volume.shape[plane_axes(ATLAS, plane)[0]]
     index = step % (count - 1)
@@ -190,7 +195,7 @@ def test_a_flat_plane_between_voxel_planes_lies_between_them(
     assert np.allclose(sampled, mixed, atol=1e-3 * float(mixed.max() + 1.0), rtol=0)
     assert np.array_equal(
         AtlasPlanes.at(ATLAS, plane, position).sample(ANNOTATION),
-        voxel_plane(np.asarray(ATLAS.annotation), ATLAS, index, plane),
+        voxel_plane(np.asarray(ATLAS.annotation), ATLAS, index + (part > 0.5), plane),
     )
 
 

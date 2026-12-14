@@ -8,7 +8,7 @@ each one as a ``.npy`` file the first time it is built and opens it
 memory-mapped afterwards: nothing is read until a plane touches it, and
 processes reading the same file share the operating system's copy.
 
-Where: ``LANGSLICE_ATLAS_CACHE`` (a folder, or ``off``), else
+Where: ``LANGSLICE_ATLAS_CACHE`` (a folder, or ``off``; ``on`` is the default), else
 ``~/.langslice/atlas-cache``; one folder per atlas name, BrainGlobe version
 and :data:`FORMAT`, so a new atlas version or a change in what is stored is
 never matched against an old file; the first write of a version
@@ -37,6 +37,7 @@ logger = logging.getLogger(__name__)
 
 ENV = "LANGSLICE_ATLAS_CACHE"
 _OFF = {"", "0", "off", "none", "false", "no"}
+_ON = {"1", "on", "true", "yes"}
 
 FORMAT = 1
 
@@ -46,7 +47,7 @@ MAX_VOXELS = 500_000_000
 def cache_root() -> Path | None:
     """The cache folder, or None when the disk cache is off."""
     value = os.environ.get(ENV)
-    if value is None:
+    if value is None or value.strip().lower() in _ON:
         return Path.home() / ".langslice" / "atlas-cache"
     if value.strip().lower() in _OFF:
         return None

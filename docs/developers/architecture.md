@@ -133,7 +133,7 @@ compiled LangSlice, torch and BrainGlobe from source again. The first
 (once per build, marked under `~/.cache/langslice/`); Python reads that
 bytecode without writing any. `LANGSLICE_COMPILE=off` skips it.
 
-`LANGSLICE_ATLAS_CACHE` names another folder, or `off` turns the cache off.
+`LANGSLICE_ATLAS_CACHE` names another folder, `off` turns the cache off, and `on` is the default folder.
 Atlases of more than 500 million voxels, such as `allen_mouse_10um`, are not
 cached. A cache folder that cannot be written, or a damaged file, is never an
 error: the volume is computed in memory, and a damaged file is rewritten. A

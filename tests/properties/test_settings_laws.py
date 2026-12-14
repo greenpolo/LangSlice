@@ -49,6 +49,9 @@ def test_a_job_is_settled_alike_however_it_is_made(tasks: list[str], facts: list
             "facts": facts,
         }
         assert JobSpec.model_validate(given_settings) == spec
+        assert JobSpec.model_validate({**given_settings, "tasks": tasks[::-1]}).active_tasks == (
+            spec.active_tasks
+        )
         saved = spec.model_dump()
         assert JobSpec.model_validate(saved) == spec
         assert JobSpec.model_validate(saved).model_dump() == saved
@@ -80,3 +83,8 @@ def test_no_tool_text_names_a_tool_the_door_lacks(tasks: list[str], door: str) -
         text = declaration(name, facts).doc
         named = [other for other in lacking if re.search(rf"\b{other}\b", text)]
         assert not named, (name, named)
+
+
+def test_the_full_set_of_tasks_is_a_job_and_settles_to_itself() -> None:
+    """8aea83fd: every task asked at once is a job whose tasks are all on."""
+    assert made(list(TASKS), []).active_tasks == list(TASKS)

@@ -46,6 +46,7 @@ OK = "ok"
 FEW = settings(max_examples=8, deadline=None, suppress_health_check=list(HealthCheck))
 SOME = settings(max_examples=40, deadline=None)
 QUICKNII_TARGET_UM = 25.0
+ONE_PIXEL_LEVER_UM = 8.0
 FRONT_EXTENSION_PLANES = 14
 QUICKNII_ORIGIN_ENDS = "lpi"
 QUICKNII_AXES = ("lr", "ap", "si")
@@ -493,6 +494,38 @@ def test_the_exported_anchorings_name_the_atlas_points_of_the_maps(
                 assert np.allclose(named, there, atol=1e-3 if unsheared else 0.03)
 
 
+def turned_about(axis: int, degrees: float) -> np.ndarray:
+    """The right-handed turn about atlas axis 1 or 2, written out."""
+    cos, sin = math.cos(math.radians(degrees)), math.sin(math.radians(degrees))
+    if axis == 2:
+        return np.array([[cos, -sin, 0.0], [sin, cos, 0.0], [0.0, 0.0, 1.0]])
+    return np.array([[cos, 0.0, sin], [0.0, 1.0, 0.0], [-sin, 0.0, cos]])
+
+
+@FEW
+@given(stack_places, cuts)
+def test_a_placed_section_has_the_axes_of_the_plane_cut_at_its_angles(
+    places: list[float], cut: tuple[float, float]
+) -> None:
+    """007acb82 and fec77a33: with no turn and no flip, a pixel down a row of
+    a section is one pixel size along the plane's down axis and a pixel
+    along a column one along its across axis, both turned by the pitch about
+    the across axis and then by the yaw about the down axis, and the middle
+    of the section is where its position says, to the tilt's lever."""
+    turn = turned_about(1, cut[1]) @ turned_about(2, cut[0])
+    with placed_job(tasks=["position", "transform"]) as job:
+        place(job, places, cut, [{}, {}, {}])
+        written = registration(job)
+        for name, position_mm in zip(SECTIONS, places, strict=True):
+            held = np.asarray(written[name]["pixel_to_atlas_um"])
+            pixel_um = written[name]["image"]["pixel_size_um"]
+            wanted = pixel_um * turn[:, 1:]
+            assert np.allclose(held[:, :2], wanted, atol=1e-3)
+            width, height = written[name]["image"]["size"]
+            middle = held @ [(height - 1) / 2.0, (width - 1) / 2.0, 1.0]
+            assert abs(middle[0] - position_mm * 1000.0) < ONE_PIXEL_LEVER_UM
+
+
 def abba_slices(project: str) -> tuple[tuple[float, float], list[tuple[float, np.ndarray]]]:
     """An ABBA project file's slicing rotations and, per slice in its order,
     the slice's location and its affine step (3x4)."""
@@ -505,6 +538,47 @@ def abba_slices(project: str) -> tuple[tuple[float, float], list[tuple[float, np
         affine = np.asarray(step["affinetransform3d"], dtype=float).reshape(3, 4)
         slices.append((float(actions["MoveSliceAction"]["location"]), affine))
     return (state["rotationX"], state["rotationY"]), slices
+
+
+ABBA_ATLAS_POINTS_UM = np.array(
+    [[5000.0, 4000.0, 5690.0], [1000.0, 2000.0, 3000.0], [0.0, 0.0, 0.0], [8000.0, 7000.0, 11000.0]]
+)
+ABBA_WORLD_UNTILTED_MM = np.array(
+    [[0.0, 0.0, 5.985], [-2.69, -2.0, 1.985], [-5.69, -4.0, 0.985], [5.31, 3.0, 8.985]]
+)
+
+
+def test_an_abba_world_point_is_the_atlas_point_less_the_centre_and_the_offset() -> None:
+    """aa23623c: untilted, ABBA's world is the atlas's (ML, DV, AP) in
+    millimetres less the centre (5.69, 4.0), with 0.985 added along the slicing
+    axis; the first point is the atlas centre, which has x and y zero."""
+    world = atlas_um_to_world(0.0, 0.0)
+    placed = ABBA_ATLAS_POINTS_UM @ world[:, :3].T + world[:, 3]
+    assert np.allclose(placed, ABBA_WORLD_UNTILTED_MM, atol=1e-9)
+
+
+@given(st.floats(min_value=-0.15, max_value=0.15), st.floats(min_value=-0.15, max_value=0.15))
+def test_an_abba_world_point_tilts_with_the_slicing_rotations(
+    rotation_x: float, rotation_y: float
+) -> None:
+    """aa23623c: tilted by ABBA's slicing rotations, the world z of an atlas
+    point is its AP sheared by the tangents of the two rotations and its x and
+    y are rescaled by their cosines, about the centre."""
+    tan_x, tan_y = math.tan(rotation_x), math.tan(rotation_y)
+    cos_x, cos_y = math.cos(rotation_x), math.cos(rotation_y)
+    world = atlas_um_to_world(rotation_x, rotation_y)
+    placed = ABBA_ATLAS_POINTS_UM @ world[:, :3].T + world[:, 3]
+    ml, dv, ap = (ABBA_ATLAS_POINTS_UM[:, axis] / 1000.0 for axis in (2, 1, 0))
+    ml, dv = ml - 5.69, dv - 4.0
+    assert np.allclose(placed[:, 0], ml / cos_y - tan_x * tan_y * dv, atol=1e-9)
+    assert np.allclose(placed[:, 1], dv / cos_x, atol=1e-9)
+    assert np.allclose(placed[:, 2], tan_y * ml - tan_x / cos_y * dv + ap + 0.985, atol=1e-9)
+
+
+def test_the_cutting_angles_are_abbas_slicing_rotations_turned_the_other_way() -> None:
+    """aa23623c: a pitch of 5 degrees and a yaw of 3 are ABBA's rotations of
+    minus 0.0872665 and minus 0.0523599 radians."""
+    assert np.allclose(rotations(5.0, 3.0), [-0.08726646259971647, -0.05235987755982989])
 
 
 @FEW
@@ -596,6 +670,7 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
     from langslice.job.exports.abba import world_landmarks
     from langslice.tools.bookkeeping.applied import applied_record
 
+    assume(abs(push_px) >= 0.5)
     section = SECTIONS[1]
     with placed_job(orientation=oriented([{}, turn, {}])) as job:
         place(job, [4.0, 6.0, 8.0], cut, [{}, turn, {}])
@@ -625,6 +700,7 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
     assert np.allclose(taken[:, :2], marks.target_mm, atol=1e-6)
     moved_mm = np.abs(marks.target_mm - marks.source_mm).max()
     assert moved_mm <= abs(push_px) * ALLEN.resolution[0] / 1000.0 + 0.01
+    assert moved_mm >= 0.2 * abs(push_px) * ALLEN.resolution[0] / 1000.0
     assert marks.accuracy.atlas.median_mm <= 0.01
 
 

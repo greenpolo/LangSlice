@@ -179,6 +179,13 @@ def background_message(job: Job) -> list[Any] | None:
     return items
 
 
+def agent_tools(box: ToolBox) -> list[Any]:
+    """The tools the model is given: the job's tools (``look``, ``status``,
+    the landmark tools, ``submit``...) and the ``python`` tool, the only way
+    it writes positions and transforms, packaged for the agent framework."""
+    return packaged_tools([*box.tools, python_tool(box.job.layout)])
+
+
 async def run_session(
     state: Stack,
     ctx: EngineContext,
@@ -200,7 +207,7 @@ async def run_session(
         model=ctx.model,
         name="linear_stack",
         instruction=SYSTEM_PROMPT,
-        tools=packaged_tools([*box.tools, python_tool(layout)]),
+        tools=agent_tools(box),
         reasoning=spec.reasoning,
     )
     sink: list[str] = []

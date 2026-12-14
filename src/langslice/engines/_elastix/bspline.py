@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Callable, Mapping, Sequence
+from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -94,9 +95,11 @@ def bspline_solver(
             method.SetLogToConsole(False)
             method.UpdateLargestPossibleRegion()
             transform = method.GetTransformParameterObject()
-            field = np.asarray(
-                itk.transformix_deformation_field(moving, transform), dtype=np.float32
-            )
+            with TemporaryDirectory(prefix="langslice-transformix-") as scratch:
+                field = np.asarray(
+                    itk.transformix_deformation_field(moving, transform, output_directory=scratch),
+                    dtype=np.float32,
+                )
         spacing = np.asarray(pair.spacing_mm, dtype=np.float32)
         inverse = invert_px(field / spacing, -field / spacing) * spacing
         return EngineResult(

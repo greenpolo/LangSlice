@@ -83,9 +83,10 @@ class Picture:
     def gridded(self, step: int = 100) -> Picture:
         """The picture with a light grid every *step* of its pixels, each line
         labelled with its pixel coordinate: read a point's ``[x, y]`` off it,
-        then :meth:`to_section` carries it onto the section. The same picture
-        otherwise (its number and file are this one's, so its coordinates
-        are too)."""
+        then :meth:`to_section` of the saved gridded picture carries it onto
+        the section. A new picture, not saved yet (``job.pictures.show``
+        saves it under a number of its own, whose file has the grid); its
+        pixels are this one's, so its coordinates are too."""
         from PIL import ImageDraw
 
         size = max(10, int(step))
@@ -98,7 +99,8 @@ class Picture:
         for y in range(0, height, size):
             draw.line([(0, y), (width, y)], fill=(0, 200, 255, 90), width=1)
             draw.text((2, y + 2), str(y), fill=(0, 200, 255, 255))
-        return replace(self, image=image)
+        note = None if self.shows is None else replace(self.shows, saved_as=None)
+        return Picture(image=image, caption=self.caption, shows=note)
 
     def to_section(self, xy: Any, section: Any, *, grid: str = "fit") -> np.ndarray:
         """Pixels *xy* (``(N, 2)`` ``[x, y]``) of this saved picture as pixels

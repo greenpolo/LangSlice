@@ -21,3 +21,6 @@ def test_a_spec_is_settled_alike_by_init_and_validate() -> None:
     assert made.facts == ["Stained for NeuN."]
     assert made.plugins == []
     assert isinstance(made.tools_on, plugin_api.ToolsOn)
+    assert not made.tools_on.has("zoom")
+    assert not validated.tools_on.has("zoom")
+    assert made.tools_on.has("look")

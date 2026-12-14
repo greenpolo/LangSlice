@@ -176,8 +176,8 @@ class WorkerPool(Executor):
                     ok, value = connection.recv()
             except (OSError, EOFError):
                 broken = BrokenProcessPool("a LangSlice worker process died")
-                task.future.set_exception(broken)
                 self._broken.set()
+                task.future.set_exception(broken)
                 self._drain(broken)
                 return
             if ok:

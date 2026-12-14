@@ -4,17 +4,13 @@ One :class:`Verb` per agent tool (:func:`langslice.toolbox.build.build_tools`
 builds these names; the module refuses to load when its operations and the
 tool table name different tools): the
 operation the tool body calls, whether it writes, and the task group a host
-shows it under. What of a tool a spec can switch (its task, its options, what
-it needs, whether it can be disabled) is the job's tool table,
+shows it under. What else is known of a tool (its group, whether its calls
+are long, what it writes) is the job's tool table,
 :data:`langslice.job.settings.tool_table.TOOLS`, which this one binds to the
 operations.
-``Common`` tools are on in every run whatever the tasks (``mark_damage``
-unless the job disables it); the others come with their task: Positioning
-(``position``, or the stack's cutting angles left to the agent,
-``transform.angles``), Linear (``transform``) or Nonlinear (``nonlinear``),
-the user-facing task names. A task that is off removes its tools, and a
-job's ``disabled`` list (:attr:`langslice.job.settings.spec.JobSpec.disabled`)
-removes single tools on top.
+Every run has every tool whatever its tasks: what the person wants left
+alone reaches the agent as an instruction in the job statement. A plugin's
+tool whose atlases or planes do not fit the job is the one left out.
 
 Every door is generated from this list: the agent tools and the MCP tools
 (``build_tools`` builds the verbs :func:`enabled` names for the run, in this

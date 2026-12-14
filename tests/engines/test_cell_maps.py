@@ -13,7 +13,7 @@ import pytest
 from PIL import Image
 
 import langslice
-from langslice.core.refusal import Refused
+from langslice.core.refusal import RefusalCode
 from langslice.core.sections.cells import (
     cell_channels,
     density_plane,
@@ -24,6 +24,7 @@ from langslice.core.sections.cells import (
 )
 from langslice.engines import emlddmm, stalign
 from langslice.handle.job import opened_behind
+from tests.refusals import refused
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS, fit_affine
 
 CELLS_PER_SECTION = 60
@@ -219,7 +220,7 @@ def test_stalign_fits_a_cell_image_as_a_further_channel(images: Path) -> None:
         assert fitting_channels(
             section, opened_behind(job).job.workspace.settings.cell_channels
         ) == ["nuclei"]
-        with pytest.raises(Refused):
+        with refused(RefusalCode.BAD_ARGUMENT):
             stalign([job.section("s1.png")], section_image="density", extra_images=["density"])
 
 

@@ -214,8 +214,9 @@ class FitFrame:
     """A section and the atlas plane it is placed on, on the grid LangSlice's
     fits work on.
 
-    ``image`` is the section as its orientation sets it, at its current plane,
-    with no in-plane transform (RGB, ``uint8``). ``atlas`` holds the plane at
+    ``id`` is the section's file name. ``image`` is the section as its
+    orientation sets it, at its current plane, with no in-plane transform
+    (RGB, ``uint8``). ``atlas`` holds the plane at
     the section's position and cutting angles on the native atlas grid:
     ``annotation`` (region ids) and the atlas's images asked for (``template``
     and any additional reference the BrainGlobe atlas ships, by its name).
@@ -1349,16 +1350,20 @@ class Section:
         return history(self._at.run.job, self.id)
 
     def undo(self) -> WriteResult:
-        """Put back the registration the section held before its current one,
-        as one write that touches no other section; refused ``NOT_FOUND``
-        when it has none before."""
+        """Put back the registration listed before the one the section holds
+        in its :attr:`history`, as one write that touches no other section;
+        refused ``NOT_FOUND`` when it holds the first. The history lists each
+        distinct registration once, in the order first written, so a section
+        written back to an earlier registration steps from that one;
+        ``job.write([section.history[n]])`` puts any entry back."""
         from langslice.library.history import previous
 
         entry = previous(self.history)
         if entry is None:
             raise Refused(
                 RefusalCode.NOT_FOUND,
-                f"{self.id} holds its first registration: there is none before it",
+                f"{self.id} holds the first registration of its history: none is listed "
+                "before it; job.write([section.history[n]]) puts any entry back",
             )
         return self.context().writes.write([entry])
 
