@@ -44,7 +44,7 @@ from langslice.job.gates import (
 from langslice.job.settings.spec import JobSpec
 from langslice.verbs.descriptions.run_facts import (
     Channels,
-    atlas_facts,
+    borrowed_nissl_facts,
     channel_facts,
     run_facts,
     section_channels,
@@ -134,116 +134,60 @@ NO_LIMITS = (
 def look() -> str:
     """The first working principle: looking is the test."""
     return (
-        "- Looking is the only test of correctness: at the section, at the "
-        "atlas, and above all at the atlas borders drawn over the section. "
-        "Look often and zoom on the internal structures. Judge every change by its "
-        "picture, never by a fit's numbers: overlap and similarity scores such as Dice, IoU or "
-        "image correlation can rate a wrong registration as good (Rohlfing "
-        "2012, IEEE Transactions on Medical Imaging 31:153), so experts judge "
-        "a registration by its overlay. Judge every distinct internal structure, "
-        "at a size where its border shows, not only the outline or the one "
-        "structure you know best: in one run a wrong cutting angle hid behind "
-        "the structure that fitted."
+        "- Looking is the only test: judge every change by the atlas borders over the section, "
+        "zoomed until each internal structure's border shows, never by a fit's numbers, which "
+        "can rate a wrong registration as good."
     )
 
 
 WRONG_PLANE = (
-    "- If the section shows a distinct structure that the atlas at its place "
-    "does not (or vice versa), the section's position or cutting angle is wrong."
+    "- A distinct structure that the section shows and the atlas at its place does not (or the "
+    "reverse) means its position or cutting angle is wrong."
 )
 BEFORE_FITTING = (
-    " Fix that before fitting further: a fit refines a placement that is "
-    "already close and cannot repair a wrong plane."
+    " Fix that before fitting: a fit cannot repair a wrong plane, and changing the plane later "
+    "clears the section's deformation."
 )
 READ_BY_EYE = (
-    "- Read the depths by eye: you know which structure belongs at which "
-    "depth, and a search's score does not. A score compares whole pictures, "
-    "so tissue a section lost, a stain unlike the atlas image, or a section "
-    "turned or cut at an angle pulls it: in past runs its best depths sat "
-    "half a millimetre or more from the anatomy on several brains. "
-    "Structures that appear, disappear or change shape within a few sections "
-    "(a commissure crossing the midline, a ventricle opening, the first "
-    "section of a nucleus) pin a key section's depth in seconds, drawn "
-    "against the atlas at a handful of candidate depths. Set key sections "
-    "along the whole stack, the middle as well as the ends, and place the "
-    "rest between them by section number. In one run a line through five "
-    "key sections left the middle of a stack 0.6 mm off and the summary "
-    "called that middle good: more key sections, and each section's overlay "
-    "held against the line, would have shown it."
-)
-EVEN_SERIES = (
-    "- An evenly cut series falls near one line of depth against section "
-    "number: a step about twice its neighbours' has marked a missing section, "
-    "and the ends and the hardest-to-read sections are where lines went "
-    "wrong. A section whose anatomy disagrees with the line is a key section "
-    "of its own."
+    "- Read depths by eye: lost tissue, an unlike stain or a tilt pulls a search's score, and "
+    "you know which structure belongs at which depth. Structures that appear, vanish or change "
+    "shape within a few sections pin key sections; set them along the whole stack, the middle "
+    "as well as the ends, and place the rest by section number: an evenly cut series falls "
+    "near one line, a step about twice its neighbours' marks a missing section, and a section "
+    "whose anatomy disagrees with the line is a key section of its own."
 )
 ANGLES_BY_EYE = (
-    "- The cutting angles show in the anatomy too. A tilted section meets "
-    "different depths in different parts, so the depth one part of a section "
-    "matches against the depth a far part matches gives the tilt: top "
-    "against bottom or front against back for pitch, left against right for "
-    "yaw. Decide between angles by their pictures: a search's scores have "
-    "barely differed across several degrees. With one hemisphere in view, "
-    "yaw trades against depth and is poorly set."
+    "- Read the cutting angles from the anatomy too: a tilted section meets different depths "
+    "in different parts (top against bottom for pitch, left against right for yaw), and a "
+    "search's scores barely differ across several degrees, so choose angles by their "
+    "pictures. With one hemisphere in view, yaw trades against depth."
 )
 TURNED = (
-    "- A turned or mirrored section looks more like its neighbours than like "
-    "the atlas: set beside a neighbour that is already right, its orientation "
-    "shows. In one run, registering each section to its neighbours fixed the "
-    "orientations a search over every orientation had half wrong. A mirrored "
-    "section fits at the stack's yaw with the sign reversed."
-)
-PLANE_FIRST = (
-    "- Care spent on positions and cutting angles first pays off: changing "
-    "either later clears the section's deformation and leaves its in-plane "
-    "transform fitted to the old plane."
+    "- A turned or mirrored section looks more like its neighbours than like the atlas: set "
+    "it beside a neighbour already right. A mirrored section fits at the stack's yaw with the "
+    "sign reversed."
 )
 DAMAGE = (
-    "- A section that lost tissue (a hemisphere gone, cortex torn away, the "
-    "olfactory bulbs cut off) still has the whole atlas drawn on it; in a "
-    "fit that compares the two, the missing part pulls an affine to shrink "
-    "the atlas onto what is left, and pulls the surviving tissue into the "
-    "gap. `mark_damage` records the lost regions on the section: the "
-    "`stalign`, `emlddmm`, `emlddmm_plane` and `spomialign` leave them out, "
-    "`deepslice` leaves the section out of its vote, `stalign_plane` and "
-    "`stalign_3d` ignore them, and a `register` fit (Elastix, FireANTs) "
-    "leaves them out only when given `moving_mask=~AtlasMask.from_regions("
-    "job.atlas.regions(section.damaged_regions))`. In past tests of the "
-    "Elastix affine, which then left marked regions out by itself, a large "
-    "loss marked before the first fit kept the affine honest, "
-    "while marking it afterwards did not undo an affine already pulled; a "
-    "coarse mark (a whole region on one side) did as well as the lost "
-    "subregions; small losses (a frayed edge, a nick) moved no fit; and "
-    "marking a region that is mostly there made the fit worse, since its "
-    "tissue left the comparison. A piece that moved but is intact, a tear or "
-    "a hole is not a loss: marking it throws away tissue that can still be "
-    "placed."
+    "- A section that lost a large part (a hemisphere, torn-away cortex) still has the whole "
+    "atlas drawn on it, and the missing part pulls fits and searches: `mark_damage` the lost "
+    "regions before the first fit, since marking later does not undo a pulled fit. A moved "
+    "but intact piece, a tear or a hole is not a loss: marking it throws away tissue that can "
+    "still be placed."
 )
 LANDMARKS = (
-    "- A whole-section fit can leave a local error: one structure beside its "
-    "outline, or tissue shifted a little off its place. "
-    "`set_landmarks` pairs points on the section with their places on the "
-    "atlas, with anchors (pairs whose two ends are one point) on the tissue "
-    "around that should stay; `landmark_triangulation` then moves the tissue "
-    "inside the anchors and leaves the rest, one section at a time. In past "
-    "runs whole-section warps, B-splines included, left drooping flaps of "
-    "tissue where they were; ten to twenty pairs with anchors moved them "
-    "without folds."
+    "- A warp can leave one structure beside its outline. `set_landmarks` with anchors (pairs "
+    "whose two ends are one point) on the tissue around it, then `landmark_triangulation`, "
+    "moves that tissue and leaves the rest."
 )
 CHECK_EVERY_OVERLAY = (
-    "- Before you submit a brain, look at every section's overlay at a size "
-    "where its internal borders show, and say in your summary which sections "
-    "still sit off their regions, and where. The person reads the summary "
-    "to decide which sections to trust: a stack called good where it is off "
-    "sends them to the wrong sections."
+    "- Before you submit a brain, look at every section's overlay and say in your summary "
+    "which sections still sit off their regions, and where: the person reads it to decide "
+    "which sections to check."
 )
 NARRATE = (
-    "- Before each step, write one short plain sentence on what you are about "
-    "to do, to which sections and why, without tool names or arguments; for "
-    "example: \"I'm moving the hindbrain sections 0.2 mm back because their "
-    'fourth ventricle matches the atlas further back." A scientist who does '
-    "not know the tools follows the run by these sentences."
+    "- Before each step, write one plain sentence on what you are about to do, to which "
+    "sections and why, without tool names: a scientist who does not know the tools follows "
+    "the run by these sentences."
 )
 
 
@@ -422,7 +366,7 @@ def _facts_and_constraints(facts: StatementFacts) -> tuple[list[str], list[str]]
             nissl_image=facts.nissl_image,
             absent=frozenset(absent),
         ),
-        *atlas_facts(state.atlas, facts.atlas_channels),
+        *borrowed_nissl_facts(facts.atlas_channels),
     ]
     constraints = [
         *_position_constraints(spec, state),
@@ -490,13 +434,11 @@ def _method(spec: JobSpec, names: Collection[str]) -> list[str]:
     if positions_on(spec):
         method.append(WRONG_PLANE + (BEFORE_FITTING if fits else ""))
     if _writes_positions(spec):
-        method += [READ_BY_EYE, EVEN_SERIES]
+        method.append(READ_BY_EYE)
     if spec.has("position"):
         method.append(ANGLES_BY_EYE)
     if spec.has("transform"):
         method.append(TURNED)
-    if positions_on(spec) and fits:
-        method.append(PLANE_FIRST)
     if _writes_positions(spec) and spec.position.playbook:
         method += playbook()
     if "mark_damage" in names:

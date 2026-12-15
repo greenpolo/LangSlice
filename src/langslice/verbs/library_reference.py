@@ -61,7 +61,9 @@ PIECE_EXAMPLE = """## Worked example: a piece of tissue fitted on its own
 A cerebellum cut free of the rest of a section, fitted to the atlas
 cerebellum alone and joined back to the body's warp. The section, the split
 width and the regions are this example's: `job.atlas.tree` gives this atlas's
-acronyms. Look at the picture before writing it with `job.write([joined])`.
+acronyms. Look at the picture before writing it with `job.write([joined])`:
+the blended ground between pieces can fold, so compare its overlay with one
+whole-section warp's.
 A piece is cut off where the section's written transform does not reach the
 place its own fit carries it to (`help(section.pieces_deformation)`).
 
