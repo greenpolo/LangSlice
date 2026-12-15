@@ -21,23 +21,35 @@ def stalign(
     atlas_image: str = "nissl",
     kernel_um: float = 500.0,
     displacement_um: float = 94.0,
-    sorting: dict[str, Any] | None = None,
+    sorting: str = "classic",
+    artifact: bool = False,
+    match_sd: float | None = None,
+    background_sd: float | None = None,
+    artifact_sd: float | None = None,
+    background_mean: float | None = None,
+    artifact_mean: float | None = None,
     iterations: int = 2000,
     fit: str = "warp",
     landmarks: bool = False,
     landmark_sd_um: float = 20.0,
 ) -> Proposals:
     """STalign's LDDMM on each section at its written placement, as
-    deformation proposals not written (its own EM sorting weights travel
-    with each proposal; ``sorting={"method": "none"}`` sorts nothing, plain
-    LDDMM, and ``"em"`` estimates the match spread). *fit* ``warp`` holds
-    the section's transform and bends the atlas on it; ``both`` refits the affine with the warp, as
+    deformation proposals not written (its own sorting weights travel with
+    each proposal). *sorting* ``classic`` is STalign's own, ``em`` estimates
+    the match spread (*artifact* adds the artifact class), ``none`` sorts
+    nothing, plain LDDMM; *match_sd*, *background_sd* and *artifact_sd* are
+    the classes' spreads (``sigmaM``, ``sigmaB``, ``sigmaA``; None is
+    STalign's 1, 2 and 5), *background_mean* and *artifact_mean* fix a
+    class's brightness (None estimates it). *fit* ``warp`` holds
+    the section's transform and bends the atlas on it (LangSlice's
+    ``LDDMMRegistration``, STalign's energy and steps); ``both`` refits the affine with the warp, as
     STalign runs by default, and proposes the whole map as the deformation (a
     section holding a deformation is refused: fit ``warp`` on it). With
     *landmarks* the section's landmark pairs on its current plane pull the
     fit (STalign's point term, *landmark_sd_um* its ``sigmaP``); a section
     without pairs is refused. One section after another, in this process; a
     section that cannot be fitted is in ``.failed``."""
+    from langslice.engines._shared.sorting import Sorting
     from langslice.engines._stalign.landing import proposals
     from langslice.engines._stalign.settings import Options
 
@@ -52,7 +64,9 @@ def stalign(
         kernel_um=kernel_um,
         fit=fit,
         displacement_um=displacement_um,
-        sorting=dict(sorting or {}),
+        sorting=sorting,
+        artifact=bool(artifact),
+        spreads=Sorting(match_sd, background_sd, artifact_sd, background_mean, artifact_mean),
         iterations=iterations,
         landmarks=bool(landmarks),
         landmark_sd_um=float(landmark_sd_um),

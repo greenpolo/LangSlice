@@ -10,7 +10,6 @@ import numpy as np
 
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._shared.devices import resolve_device
-from langslice.engines._shared.sorting import SORTING_KEYS
 
 Array = np.ndarray
 
@@ -157,9 +156,6 @@ MEMORY = Memory()
 GEOMETRY = Geometry()
 
 
-PUBLISHED_SORTING: dict[str, Any] = {}
-
-
 @dataclass(frozen=True)
 class Options:
     """Hold how the engine runs on this machine.
@@ -223,21 +219,3 @@ def check_iterations(iterations: Any) -> list[int]:
             "scale, 4 or more (the finer scales take half and a quarter)",
         )
     return scale_iterations(iterations)
-
-
-def check_sorting(sorting: dict[str, Any]) -> dict[str, float]:
-    held = [key for key in sorting if key in ("method", "artifact")]
-    if held:
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
-            f"emlddmm's sorting is its own EM with an artifact class: "
-            f"it takes no {' or '.join(held)}; its keys are "
-            f"{', '.join(SORTING_KEYS)}",
-        )
-    unknown = [key for key in sorting if key not in SORTING_KEYS]
-    if unknown:
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
-            f"unknown sorting keys {unknown}; the keys are {', '.join(SORTING_KEYS)}",
-        )
-    return {key: float(value) for key, value in sorting.items()}

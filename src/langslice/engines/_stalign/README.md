@@ -51,9 +51,14 @@ one after another; a section whose surface leaves the atlas is in `.failed`.
 ## The call
 
 `stalign(sections, section_image="preprocessed", extra_images=(), atlas_image="nissl",
-kernel_um=500.0, displacement_um=94.0, sorting=None, iterations=2000, fit="warp",
-landmarks=False, landmark_sd_um=20.0)`: STalign's 2-D `LDDMM` per section at its written
-placement, one section after another. It runs on the GPU at float32
+kernel_um=500.0, displacement_um=94.0, sorting="classic", artifact=False, match_sd=None,
+background_sd=None, artifact_sd=None, background_mean=None, artifact_mean=None,
+iterations=2000, fit="warp", landmarks=False, landmark_sd_um=20.0)`: STalign's 2-D `LDDMM`
+per section at its written placement, one section after another. With `fit="warp"` and no
+landmarks it is LangSlice's `LDDMMRegistration` (`engines/_lddmm`: STalign's energy, its
+sigmaR and step, on `stackfit.VelocityField`) with STalign's sorting as its mixture
+(`sorting.py`, rounds of `stackfit.mixture_weights`), in this process; `fit="both"` and
+landmarks run the vendored STalign in its worker. It runs on the GPU at float32
 when there is one, else on the CPU at float64 (`Options`: `device` `auto`, `threads` 4, STalign's
 `num_threads`). `kernel_um` is STalign's `a`, the width of the kernel that smooths the velocity,
 not a Gaussian sigma on the displacement. With `fit="both"` the affine is refitted with the
@@ -67,11 +72,11 @@ section that holds a deformation (a landmark warp, an earlier fit) the atlas is 
 through it, so the landmark move is kept (the 2026-10-18 test: kept on all six
 displaced-tissue sections, while STalign's own landmark term failed on one). The fit draws no
 figures (`draw=False`) and reads its energy per iteration from the `Esave` entry of STalign's
-result, which the vendored `_result` adds. Each proposal carries STalign's own EM sorting
+result, which the vendored `_result` adds (`fit="both"` and landmarks). Each proposal carries STalign's own sorting
 weights; a section that cannot be fitted is in the answer's `.failed`.
 
-Inputs: the section image named by `section_image`, grey, scaled slide 0 / tissue 1 at 10 um,
-with each `extra_images` image as one more channel, the atlas image at 50 um with the published
+Inputs: the section image named by `section_image` (`section.image`), grey, scaled slide 0 / tissue 1 at 10 um,
+with each `extra_images` image as one more channel, the atlas image (`atlas.reslice` at the section's plane) at 50 um with the published
 two-channel recipe, marked damage (with the native margin) painted as atlas background. Sorting
 defaults are STalign's own (`classic`, sigmaM 1, sigmaB 2, sigmaA 5); on the sections tried so
 far they set nothing aside.

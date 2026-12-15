@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, TypeVar
+from typing import TypeVar
 
 import numpy as np
 
@@ -66,9 +66,6 @@ class Pictures:
 
 
 RESOLUTIONS = Resolutions()
-
-
-PUBLISHED_SORTING: dict[str, Any] = {}
 
 
 @dataclass(frozen=True)
