@@ -73,6 +73,10 @@ class RegistrationInputs:
     keep_values: tuple[bool, ...] = ()
 
 
+Preprocess = Callable[[RegistrationInputs], RegistrationInputs]
+"""A preprocessing step: :class:`RegistrationInputs` in, the same kind out."""
+
+
 class RegistrationMethod(Protocol):
     """Anything with ``register``: LangSlice's Elastix and FireANTs methods,
     or an object of the caller's own."""

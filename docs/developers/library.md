@@ -878,15 +878,25 @@ transform maps fixed points to moving points (ITK's convention):
 3. Preprocessing: none runs unless you name it. A step is a callable of a
    `RegistrationInputs` (`fixed`, `moving`, `initial_transform`, `fixed_mask`,
    `moving_mask`, `labels`: the atlas ids on the moving grid) that returns
-   one. `StainPreparation(spacing_um=20, margin_um=200,
-   damage_margin_um=100, edges=True, edge_sigma_um=30)` is LangSlice's stain
-   preparation: both images on one working grid, the section stretched to 0
-   to 1 between the 1st and 99th percentile of the placed atlas footprint, the
-   atlas image scaled inside the atlas, the footprint widened by `margin_um`
-   as both masks (a given section mask narrows the fixed one; a given atlas
-   mask's left-out pixels are blanked and kept out of the moving one with
-   `damage_margin_um` around them), and with `edges` a gradient channel on
-   each side. `.scaled(brain_scale)` sizes its distances to another brain.
+   one. LangSlice's steps, each usable alone and in any order:
+   `RescaleMovingIntensity()` scales each atlas channel to 0 to 1 by a high
+   percentile inside the atlas brain and the moving mask;
+   `MaskMovingImage()` sets the atlas pixels the moving mask leaves out to 0;
+   `Regrid(spacing_um=20)` puts both images, the labels and the masks on one
+   working grid (the atlas read through the affine initial transform);
+   `FootprintMasks(margin_um=200, damage_margin_um=100)` makes the masks from
+   the atlas footprint on that one grid (widened by `margin_um`; a given
+   section mask narrows the fixed one; a given atlas mask's left-out pixels,
+   widened by `damage_margin_um`, stay out of the moving one);
+   `WindowFixedIntensity(percentiles=(1, 99))` stretches each section channel
+   to 0 to 1 between those percentiles inside the fixed mask;
+   `EdgeChannel(sigma_um=30, weight=1)` adds a gradient-magnitude channel
+   after the first on both sides, at its own weight and the first channel's
+   metric. `StainPreparation(spacing_um=20, margin_um=200,
+   damage_margin_um=100, edges=True, edge_sigma_um=30, edge_weight=1)` is
+   LangSlice's stain preparation, those six in that order
+   (`StainPreparation().steps`); `.scaled(brain_scale)` sizes its distances
+   to another brain.
 4. `method.register(fixed, moving, initial_transform=None, fixed_mask=None,
    moving_mask=None, metric=None, regularizer=None, weights=None)` returns a
    `RegistrationResult` (`transform`, `method`, `version`, `runtime_s`,
@@ -944,7 +954,7 @@ of the section's (a raw channel, `preprocessed`, or one made with
 `c.writes.add_image`), the atlas image one of the atlas's (`job.atlas.add_image`
 adds one); each pair is one more channel of both images, at its weight and
 metric (FireANTs a loss term, Elastix a metric with its image pair).
-`StainPreparation` places and stretches them as the first pair, unless the
+The intensity steps rescale them as the first pair, unless the
 dict says `"normalize": False`: then the section image's 0 to 255 is read as 0
 to 1 and the atlas image keeps the values it was painted with, as a mask or a
 painted map needs. A section without one of the images is in `failed`,
@@ -958,6 +968,12 @@ and `taper=SectionMask.from_regions(section, regions).grow(300).taper(300)`
 (`mask.taper(um)`: 1 in the mask, a raised cosine to 0 across `um` beyond).
 With `preprocess=(StainPreparation(),)` a
 call fits on the inputs LangSlice's fits read before they were opened.
+`weights=` (and a `metric=` sequence) hold one entry for the first pair and
+one per channel, in order; a channel a step adds carries its own
+(`EdgeChannel`'s `weight`, the first pair's metric), so `weights=[2.0]`
+with `StainPreparation()` weighs the first pair 2 and the edges 1. A
+candidate whose inputs cannot be made is in `failed` with `BAD_ARGUMENT`;
+one whose step, method or proposal fails, with `FIT_FAILED`.
 
 `job.section(id).image_names` lists the section images a fit can read, and
 `job.section(id).frame(image="preprocessed")` gives one of them on the fit grid

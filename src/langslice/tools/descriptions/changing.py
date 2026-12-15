@@ -15,7 +15,10 @@ from langslice.tools.descriptions.description import (
 
 MARK_DAMAGE = ToolDescription(
     text=(
-        "Mark atlas regions missing or folded over other tissue so fits exclude them."
+        "Mark atlas regions missing or folded over other tissue. The STalign, emlddmm and "
+        "SPOmiAlign fits leave marked regions out and DeepSlice leaves the section out of its "
+        "vote; a register fit leaves them out only when given moving_mask="
+        "~AtlasMask.from_regions(job.atlas.regions(section.damaged_regions))."
         "\n\n"
         "Marks move with registration and take effect on the next fit (leaving current transform "
         "and deformation unchanged). Mark only large missing or folded regions (never fitted); "

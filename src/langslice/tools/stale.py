@@ -31,7 +31,7 @@ def section_inputs(
     """A digest of what a fit of *record* reads: its linear placement
     (position, plane, cutting angles, flip, rotation, transform), its made
     images (``{name: digest}``: remaking one makes the section stale), its
-    damage (the marked regions, which every fit leaves out), and with
+    damage (the marked regions, which the native fits leave out), and with
     *deformation* its applied deformation
     (a fit on top of it)."""
     held: dict[str, Any] = {

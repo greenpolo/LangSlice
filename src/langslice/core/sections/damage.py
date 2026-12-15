@@ -1,12 +1,14 @@
-"""Damage by atlas region: what every fit leaves out, and the picture of a mark.
+"""Damage by atlas region: what the native fits leave out, and the picture of a mark.
 
 A section's damage is the atlas regions whose tissue it is missing, or has
 folded over other anatomy (``Section.damaged_regions``):
 acronyms or ids, each optionally one side (``"<acronym>:left"``,
 :mod:`langslice.core.atlas.regions`, the section's displayed left and right).
-Named by atlas region, a mark moves with the registration. Every fit
-takes its regions through :func:`exclusions`, so the
-marked regions are left out without the caller repeating them.
+Named by atlas region, a mark moves with the registration. The STalign,
+emlddmm and SPOmiAlign fits read it (a section frame's damage zone, from
+:func:`exclusions`) and leave its regions out without the caller repeating
+them; ``langslice.register``
+reads no mark (its ``moving_mask`` says what it leaves out).
 
 :func:`damage_picture` shows a mark: the marked regions hatched on the
 section under its current registration (stored transform and applied

@@ -66,7 +66,10 @@ refused. See [tools and options](../reference/tools.md).
 
 Registration is five public stages: the fixed image (`section.image`), the
 moving image (`job.atlas.reslice`), the caller's preprocessing (none by
-default; `StainPreparation` is LangSlice's), `method.register(...)` (a
+default; LangSlice's steps `Regrid`, `RescaleMovingIntensity`,
+`MaskMovingImage`, `FootprintMasks`, `WindowFixedIntensity` and
+`EdgeChannel` are in `engines/_shared/stain.py`, and `StainPreparation`
+is those six in order), `method.register(...)` (a
 `RegistrationResult`, `core/geometry/registration.py`) and
 `section.proposal_from(result, plane)`; `engines/registration.py`
 (`langslice.register`) only orders them. Elastix and FireANTs are methods

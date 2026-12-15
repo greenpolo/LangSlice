@@ -1,4 +1,4 @@
-"""Damage marks: the atlas regions a section is missing, which every fit leaves out.
+"""Damage marks: the atlas regions a section is missing, which the native fits leave out.
 
 A section is damaged exactly when it has marked regions
 (``Section.damaged_regions``). :func:`mark_damage` sets a section's regions
