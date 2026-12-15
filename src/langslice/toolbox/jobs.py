@@ -205,9 +205,7 @@ def open_folder(
     folder = find(path)
     spec = read_spec(folder)
     ctx = context(spec, folder, atlas_loader=atlas_loader, emit=emit)
-    job = Job.load(
-        spec, ctx, folder=folder, results_path=_results_path(spec, folder), persist=persist
-    )
+    job = Job.load(spec, ctx, folder=folder, persist=persist)
     if persist:
         write_card(job.layout)
     return _opened(job, door)
@@ -229,13 +227,9 @@ def create(
     if folder is None:
         folder = locate_job_folder(spec.image_folder, spec.job_dir, emit=emit or logger.info)
     ctx = context(spec, folder, atlas_loader=atlas_loader, emit=emit)
-    job = Job.open(spec, ctx, folder=folder, results_path=_results_path(spec, folder))
+    job = Job.open(spec, ctx, folder=folder)
     write_card(job.layout)
     return _opened(job, door)
-
-
-def _results_path(spec: JobSpec, folder: str | os.PathLike[str]) -> str:
-    return spec.out or str(JobLayout(Path(folder)).results_file)
 
 
 def with_registration(

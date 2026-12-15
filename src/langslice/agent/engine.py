@@ -192,4 +192,4 @@ async def run(
     if not state.submitted:
         state.notes.append(f"session: no submission within {turns} turns")
 
-    return job.emit_results(progress)
+    return state

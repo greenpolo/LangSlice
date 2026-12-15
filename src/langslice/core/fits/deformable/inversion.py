@@ -11,26 +11,18 @@ FireANTs' field (:mod:`langslice.engines._fireants.engine`).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import Any
 
 import numpy as np
 
 from langslice.runtime.slots import gpu_turn
 
-
-@dataclass(frozen=True)
-class InverseSolver:
-    """The fixed point's settings: at most *max_iterations* damped steps of
-    *relaxation* each, stopped once the largest change of the inverse over one
-    step is below *tolerance_px* grid pixels."""
-
-    max_iterations: int = 200
-    relaxation: float = 0.5
-    tolerance_px: float = 1e-4
-
-
-INVERSE = InverseSolver()
+INVERSE_MAX_ITERATIONS = 200
+INVERSE_RELAXATION = 0.5
+INVERSE_TOLERANCE_PX = 1e-4
+"""The fixed point's settings: at most :data:`INVERSE_MAX_ITERATIONS` damped
+steps of :data:`INVERSE_RELAXATION` each, stopped once the largest change of
+the inverse over one step is below :data:`INVERSE_TOLERANCE_PX` grid pixels."""
 
 
 def invert_normalized(displacement: Any, guess: Any, size: tuple[int, int]) -> Any:
@@ -46,17 +38,17 @@ def invert_normalized(displacement: Any, guess: Any, size: tuple[int, int]) -> A
         dtype=displacement.dtype,
         device=displacement.device,
     )
-    tolerance = INVERSE.tolerance_px
+    tolerance = INVERSE_TOLERANCE_PX
     u = displacement.permute(0, 3, 1, 2)
     eye = torch.eye(2, 3, dtype=u.dtype, device=u.device)[None]
     base = F.affine_grid(eye, list(u.shape), align_corners=True)
     v = guess.clone()
     with torch.no_grad():
-        for _ in range(INVERSE.max_iterations):
+        for _ in range(INVERSE_MAX_ITERATIONS):
             sampled = F.grid_sample(
                 u, base + v, mode="bilinear", padding_mode="border", align_corners=True
             ).permute(0, 2, 3, 1)
-            step = INVERSE.relaxation * (-sampled - v)
+            step = INVERSE_RELAXATION * (-sampled - v)
             v = v + step
             if float((step.abs() * to_px).max()) < tolerance:
                 break

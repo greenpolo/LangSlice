@@ -3,7 +3,6 @@ import os
 import sys
 import time
 from collections.abc import Callable, Iterator, Sequence
-from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 from typing import Protocol, cast
@@ -175,28 +174,22 @@ def _n_slices_for_plane(atlas: _AtlasLike, plane: Plane) -> int:
     return context.shape[axis]
 
 
-@dataclass(frozen=True)
-class VoxelPlaneRule:
-    """When a plane is read straight off the voxel grid.
+VOXEL_PLANE_TOLERANCE = 1e-6
+"""When a plane is read straight off the voxel grid, in voxels.
 
-    The plane a position names is ``position_mm / resolution`` along the
-    normal axis, continuous, whatever the cutting angles
-    (:func:`plane_normal_index`). A plane with both angles exactly zero whose
-    index is within ``tolerance_voxels`` of a whole number lies on a voxel
-    plane, and its pixels are that voxel plane's, read with
-    :func:`numpy.take`; every other plane is sampled
-    (:mod:`langslice.core.atlas.planes`: an image interpolated, the
-    annotation by nearest label). The tolerance only absorbs floating point
-    (``0.15 / 0.05`` is not exactly 3): a millionth of a voxel moves an
-    interpolated image by about a millionth of the difference between two
-    neighbouring voxel planes, below what a float32 holds, so the exact read
-    and the sampled one meet without a step.
-    """
-
-    tolerance_voxels: float = 1e-6
-
-
-VOXEL_PLANE_RULE = VoxelPlaneRule()
+The plane a position names is ``position_mm / resolution`` along the
+normal axis, continuous, whatever the cutting angles
+(:func:`plane_normal_index`). A plane with both angles exactly zero whose
+index is within this tolerance of a whole number lies on a voxel
+plane, and its pixels are that voxel plane's, read with
+:func:`numpy.take`; every other plane is sampled
+(:mod:`langslice.core.atlas.planes`: an image interpolated, the
+annotation by nearest label). The tolerance only absorbs floating point
+(``0.15 / 0.05`` is not exactly 3): a millionth of a voxel moves an
+interpolated image by about a millionth of the difference between two
+neighbouring voxel planes, below what a float32 holds, so the exact read
+and the sampled one meet without a step.
+"""
 
 
 def plane_normal_index(
@@ -236,13 +229,13 @@ def voxel_plane_index(
     yaw_deg: float = 0.0,
 ) -> int | None:
     """The voxel plane the plane at *position_mm* lies on, or None when it
-    lies on none and is sampled (:class:`VoxelPlaneRule`, the one place that
+    lies on none and is sampled (:data:`VOXEL_PLANE_TOLERANCE`, the one place that
     decides). ``ValueError`` as :func:`plane_normal_index`."""
     index = plane_normal_index(atlas, position_mm, plane, pitch_deg, yaw_deg)
     if pitch_deg or yaw_deg:
         return None
     nearest = int(round(index))
-    return nearest if abs(index - nearest) <= VOXEL_PLANE_RULE.tolerance_voxels else None
+    return nearest if abs(index - nearest) <= VOXEL_PLANE_TOLERANCE else None
 
 
 def voxel_plane(volume: np.ndarray, atlas: _AtlasLike, index: int, plane: Plane) -> np.ndarray:

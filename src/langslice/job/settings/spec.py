@@ -480,11 +480,6 @@ class JobSpec(Strict):
         Field(description="What the host already knows per section (the keys of Inputs)"),
         Holds(Inputs),
     ] = Field(default_factory=dict)
-    out: Annotated[
-        str | None,
-        Field(description="Results JSON path. Default: <job folder>/exports/linear_results.json"),
-        Cli(),
-    ] = None
     job_dir: Annotated[
         str | None,
         Field(

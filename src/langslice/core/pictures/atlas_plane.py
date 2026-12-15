@@ -7,7 +7,7 @@ the agent looks at, the sections a fit is measured against and the sections a
 preview overlays are the
 same pixels. A plane with angles 0/0 at a position on a voxel plane is that
 voxel plane; any other is resampled
-(:class:`langslice.core.atlas.load.VoxelPlaneRule`). *angles* is the ``(pitch, yaw)`` to
+(:data:`langslice.core.atlas.load.VOXEL_PLANE_TOLERANCE`). *angles* is the ``(pitch, yaw)`` to
 draw at: a section's own (``Section.angles``) for a picture of that section,
 ``Stack.view_angles`` for one without a section; None reads
 ``Stack.stack_angles``, which refuses a stack whose sections differ
@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from dataclasses import dataclass, replace
+from dataclasses import replace
 
 import numpy as np
 from PIL import Image
@@ -53,24 +53,17 @@ def _normalize_to_uint8(arr: np.ndarray) -> np.ndarray:
     return np.clip((arr_float / max_val) * 255.0, 0, 255).astype(np.uint8)
 
 
-@dataclass(frozen=True)
-class EmptyPlaneRule:
-    """When a resliced template plane is drawn black.
+EMPTY_PLANE_PEAK_FRACTION = 1e-5
+"""When a resliced template plane is drawn black.
 
-    The picture is stretched to the plane's own brightest value, so a plane
-    that holds nothing must not be stretched: the spline leaves rounding
-    noise there, and a plane a millionth of a voxel off an empty voxel plane
-    picks up a millionth of its neighbour. Either would show at full
-    brightness. A plane whose linear reslice stays at or below
-    ``peak_fraction`` of the template's brightest voxel is empty: that is
-    far below one grey level of the brightest plane, and far above both
-    kinds of leftover.
-    """
-
-    peak_fraction: float = 1e-5
-
-
-EMPTY_PLANE_RULE = EmptyPlaneRule()
+The picture is stretched to the plane's own brightest value, so a plane
+that holds nothing must not be stretched: the spline leaves rounding
+noise there, and a plane a millionth of a voxel off an empty voxel plane
+picks up a millionth of its neighbour. Either would show at full
+brightness. A plane whose linear reslice stays at or below this fraction of
+the template's brightest voxel is empty: that is far below one grey level of
+the brightest plane, and far above both kinds of leftover.
+"""
 
 
 def template_picture(planes: AtlasPlanes) -> Image.Image:
@@ -78,13 +71,13 @@ def template_picture(planes: AtlasPlanes) -> Image.Image:
     own brightest value.
 
     A plane on a voxel plane is read off the grid; any other is resliced with
-    a cubic spline (:class:`langslice.core.atlas.load.VoxelPlaneRule`) and is
-    black where it holds nothing (:class:`EmptyPlaneRule`), as the empty
+    a cubic spline (:data:`langslice.core.atlas.load.VOXEL_PLANE_TOLERANCE`) and is
+    black where it holds nothing (:data:`EMPTY_PLANE_PEAK_FRACTION`), as the empty
     voxel planes around it are.
     """
     values = planes.sample("template", order=3)
     touched = float(planes.sample("template", order=1).max(initial=0.0))
-    if touched <= EMPTY_PLANE_RULE.peak_fraction * image_peak(planes.atlas, "template"):
+    if touched <= EMPTY_PLANE_PEAK_FRACTION * image_peak(planes.atlas, "template"):
         values = np.zeros_like(values)
     return Image.fromarray(_normalize_to_uint8(values), mode="L")
 

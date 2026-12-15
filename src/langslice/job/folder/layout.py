@@ -21,7 +21,7 @@ without an id. Inside::
     views/<seq>_<tool>_<mode>/     pictures of several sections (stack level)
     views.jsonl          append-only index of every saved picture
     views.seq            the picture and call numbers handed out (+ views.seq.lock)
-    exports/             linear_results.json, spend.json (the agent run's spend),
+    exports/             spend.json (the agent run's spend),
                          quicknii.json and visualign.json
     layers/              the layers a script leaves on sections (layers.json
                          and the files; langslice.job.layer_store)
@@ -79,7 +79,6 @@ LAUNCHES_DIR = "launches"
 TRACE_DIR = "trace"
 ENV_DIR = "env"
 LAYERS_DIR = "layers"
-RESULTS_FILE = "linear_results.json"
 SPEND_FILE = "spend.json"
 DEFORMABLE_DIR = "deformable"
 IMAGES_DIR = "images"
@@ -437,10 +436,6 @@ class JobLayout:
     @property
     def launches_dir(self) -> Path:
         return self.logs_dir / LAUNCHES_DIR
-
-    @property
-    def results_file(self) -> Path:
-        return self.exports_dir / RESULTS_FILE
 
     @property
     def spend_file(self) -> Path:

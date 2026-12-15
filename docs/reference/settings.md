@@ -54,7 +54,7 @@ and discards its work.
 | [`facts`](#facts) | none | Free-text facts for the agent |
 | [`image_resolution`, `preprocess`, `force_view`](#pictures) | `auto`, `auto`, off | The pictures the agent is shown, and the image the fits read |
 | [`model`, `reasoning`, `debrief`](#built-in-agent) | | The built-in agent only |
-| [`image_folder`, `job_dir`, `out`, `resume`](#folders) | | Where things are |
+| [`image_folder`, `job_dir`, `resume`](#folders) | | Where things are |
 | [`notes`, `viewer`](#notes-and-viewer) | none, `claude` | Saved in `job.json` beside the spec |
 
 ## Atlas and plane
@@ -294,7 +294,6 @@ chooses the model.
 | `image_folder` | (required) | the folder argument | The folder of section images. |
 | `images` | every image in `image_folder` | (a project's brain) | Each section's image file by section name, in section order: a project's brain lists its files where they are. |
 | `job_dir` | `<images>/langslice` | `--job-dir PATH` | Where the job folder goes. A read-only image folder falls back to `~/.langslice/jobs/<id>/`. |
-| `out` | `<job folder>/exports/linear_results.json` | `--out` | Where the built-in agent writes its results JSON. |
 | `resume` | on | `--no-resume` | Continue the job in the folder. Off: start over. |
 
 ## Notes and viewer
