@@ -17,6 +17,11 @@ pytestmark = pytest.mark.slow
 
 QUICK = replace(stackfit.REFINE, iterations=60, probe_iterations=20)
 POSITIONS_MM = list(POSITIONS.values())
+DEPTH_TOLERANCE_MM = 0.025
+"""How near a refined depth must come to the plane a section was cut at: half
+a voxel. The sections carry ``SMOOTH_FIELD``, and on the real anatomy of the
+slab the best linear fit of a bent section lies 13 to 19 um behind its plane
+(3 um with no field)."""
 
 
 def test_a_refinement_brings_shifted_sections_back_and_writes() -> None:
@@ -32,11 +37,11 @@ def test_a_refinement_brings_shifted_sections_back_and_writes() -> None:
             images,
             sampler,
             positions_mm=shifted,
-            spacing_mm=0.05,
+            spacing_mm=0.4,
             refine=replace(QUICK, iterations=120),
         )
         assert found.positions_mm.shape == (1, 3) and found.linear.shape == (1, 3, 2, 3)
-        assert np.abs(found.positions_mm[0] - truth).max() < 0.012
+        assert np.abs(found.positions_mm[0] - truth).max() < DEPTH_TOLERANCE_MM
         assert found.totals[0] <= found.start_totals[0]
         written = job.write(found.proposals(), angles=found.angles)
         assert written.ok
@@ -103,7 +108,7 @@ def test_a_refinement_starts_from_a_depth_search() -> None:
             sections,
             images,
             sampler,
-            positions_mm=[0.05, 0.1, 0.15, 0.2, 0.25],
+            positions_mm=[0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6],
             settings=replace(stackfit.SEARCH, iterations=30),
             search=stackfit.DepthSearchSettings(scales=(1.0,), extend=0),
         )
@@ -113,7 +118,7 @@ def test_a_refinement_starts_from_a_depth_search() -> None:
         assert np.allclose(untouched.positions_mm[0], search.positions_mm, atol=1e-6)
         found = stackfit.refine_stack(sections, images, sampler, start=search, refine=QUICK)
         assert np.allclose(search.positions_mm, POSITIONS_MM, atol=1e-4)
-        assert np.allclose(found.positions_mm[0], search.positions_mm, atol=0.012)
+        assert np.allclose(found.positions_mm[0], search.positions_mm, atol=DEPTH_TOLERANCE_MM)
         again = stackfit.refine_stack(sections, images, sampler, start=found, refine=QUICK)
         assert again.totals[0] <= found.totals[0] + 1e-3
 
@@ -180,7 +185,7 @@ def test_a_stack_cut_from_the_back_refines_with_falling_positions() -> None:
         sampler = job.atlas.sampler(images=("template",), device="cpu")
         images = stackfit.StackImages.read(sections, um_per_px=50.0)
         found = stackfit.refine_stack(sections, images, sampler, descending=True, refine=QUICK)
-        assert np.allclose(found.positions_mm[0], POSITIONS_MM[::-1], atol=0.012)
+        assert np.allclose(found.positions_mm[0], POSITIONS_MM[::-1], atol=DEPTH_TOLERANCE_MM)
         assert (np.diff(found.positions_mm[0]) < 0).all()
 
 
@@ -197,7 +202,7 @@ def test_a_refinement_starts_from_given_maps_and_refuses_sections_with_none() ->
             unplaced,
             images,
             sampler,
-            positions_mm=[0.05, 0.1, 0.15, 0.2, 0.25],
+            positions_mm=[0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6],
             settings=replace(stackfit.SEARCH, iterations=30),
             search=stackfit.DepthSearchSettings(scales=(1.0,), extend=0),
         )

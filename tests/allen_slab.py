@@ -2,8 +2,8 @@
 cut from it under a KNOWN residual field.
 
 ``tests/data/allen/atlas_50um_slab.npz`` is 40 coronal planes (50 um voxels,
-2 mm from the anterior edge of the striatum's back half to the front of the
-thalamus) of the Allen CCFv3 template and annotation with BrainGlobe's
+5.0 to 7.0 mm from the front of the volume: the back of the striatum and the
+front of the thalamus) of the Allen CCFv3 template and annotation with BrainGlobe's
 structure table (``atlas.json`` holds Allen's terms, the citation and how it
 was made). The tests open it as the atlas of their jobs, with no download:
 the planes differ along the slab (the striatum shrinks, the thalamus grows),

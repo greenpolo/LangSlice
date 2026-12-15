@@ -163,9 +163,10 @@ def test_tissue_pieces_and_what_the_tissue_covers_of_each_region() -> None:
         assert [c.covered for c in bare] == [0.0, 0.0]
         assert full[0].area_mm2 > full[1].area_mm2 > 0.0
         assert [c.area_mm2 for c in bare] == [c.area_mm2 for c in full]
-        sided = section.coverage(job.atlas.regions(["STR:left", "STR:right"]), tissue=whole)
-        assert sided[0].area_mm2 == 0.0 and np.isnan(sided[0].covered)
-        assert sided[1].area_mm2 == pytest.approx(full[1].area_mm2)
+        sided = section.coverage(job.atlas.regions(["STR:left", "STR:right", "CB"]), tissue=whole)
+        assert sided[0].area_mm2 > 0.0 and sided[1].area_mm2 > 0.0
+        assert sided[0].area_mm2 + sided[1].area_mm2 == pytest.approx(full[1].area_mm2)
+        assert sided[2].area_mm2 == 0.0 and np.isnan(sided[2].covered)
 
 
 @pytest.mark.slow
@@ -215,7 +216,7 @@ def test_search_depths_keeps_one_stack_size_and_orders_the_sections() -> None:
             sections,
             images,
             sampler,
-            positions_mm=[0.0, 0.05, 0.1, 0.15, 0.2, 0.25],
+            positions_mm=[0.2, 0.4, 0.6, 0.8, 1.0, 1.2, 1.4, 1.6, 1.8],
             settings=replace(SEARCH, iterations=40),
             search=stackfit.DepthSearchSettings(scales=(0.9, 1.0, 1.1)),
         )
@@ -306,9 +307,9 @@ def test_search_angles_searches_depths_once_and_fits_the_other_angles_near_that_
         sections = sorted(job.sections, key=lambda s: s.position_mm)
         sampler = job.atlas.sampler(images=("template",), device="cpu")
         images = stackfit.StackImages.read(sections, um_per_px=50.0)
-        search = stackfit.DepthSearchSettings(scales=(0.9, 1.1), angle_window_mm=0.1)
+        search = stackfit.DepthSearchSettings(scales=(0.9, 1.1), angle_window_mm=0.3)
         options = {
-            "positions_mm": [0.1, 0.15, 0.2, 0.25],
+            "positions_mm": [0.6, 0.8, 1.0, 1.2, 1.4],
             "settings": replace(SEARCH, iterations=20),
             "search": search,
         }
@@ -464,23 +465,39 @@ def test_the_ordered_cost_counts_the_spacing_the_choice_makes() -> None:
 
 @pytest.mark.slow
 def test_a_fit_started_from_earlier_fits_keeps_them_and_a_zero_map_starts_on_the_centre() -> None:
+    """A warm start keeps each earlier map's turn, stretch and the tissue point
+    it holds still, sized to the prior as every pair is: the start is the
+    earlier map scaled about one point of the section, the same point at both
+    candidates."""
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = job.sections
         sampler = job.atlas.sampler(device="cpu", images=("template",))
         images = stackfit.StackImages.read(sections, um_per_px=50.0)
-        options = {"positions_mm": [0.15, 0.2], "settings": replace(SEARCH, iterations=30)}
+        options = {"positions_mm": [0.6, 1.0], "settings": replace(SEARCH, iterations=30)}
         first = stackfit.fit_at_planes(sections, images, sampler, **options)
         held = first.linear.copy()
         held[0, 1] = 0.0
         still = replace(SEARCH, iterations=0)
         again = stackfit.fit_at_planes(
-            sections, images, sampler, positions_mm=[0.15, 0.2], settings=still, start=held
+            sections, images, sampler, positions_mm=[0.6, 1.0], settings=still, start=held
         )
         cold = stackfit.fit_at_planes(
-            sections, images, sampler, positions_mm=[0.15, 0.2], settings=still
+            sections, images, sampler, positions_mm=[0.6, 1.0], settings=still
         )
-        assert np.allclose(again.linear[1:], first.linear[1:], rtol=0.02, atol=0.5)
+        for k, section in enumerate(sections[1:], start=1):
+            prior = section.fit_um_per_px / float(np.sqrt(np.prod(section.plane.px_um)))
+            resized = prior / np.sqrt(np.abs(np.linalg.det(first.linear[k, :, :, :2])))
+            for kept, started, ratio in zip(first.linear[k], again.linear[k], resized, strict=True):
+                assert np.allclose(started[:, :2], ratio * kept[:, :2], rtol=1e-4)
+            most = int(np.argmax(np.abs(1.0 - resized)))
+            kept, started = first.linear[k, most], again.linear[k, most]
+            centre = np.append(
+                np.linalg.solve((1.0 - resized[most]) * kept[:, :2], started[:, 2] - kept[:, 2]),
+                1.0,
+            )
+            for kept, started in zip(first.linear[k], again.linear[k], strict=True):
+                assert np.allclose(started @ centre, kept @ centre, atol=0.5)
         assert np.allclose(again.linear[0, 1], cold.linear[0, 1], atol=1e-3)
 
 
