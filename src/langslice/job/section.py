@@ -480,7 +480,7 @@ class Section:
         ``host`` (given when the job was made), ``file`` (the image file's own
         tags) or empty (none).
     position_mm
-        Atlas millimetres along the slicing axis from the anterior edge.
+        Atlas millimetres along the slicing axis.
     angles
         The section's cutting angles ``(pitch_deg, yaw_deg)``.
     flip, rotation_deg
@@ -1293,8 +1293,8 @@ class Section:
 
     @plain_numbers
     def placed_at(self, position_mm: float, *, digest: str | None = None) -> Proposal:
-        """The section at *position_mm* (atlas millimetres from the anterior
-        edge), as a proposal: ``job.write`` moves it there (clamped into the
+        """The section at *position_mm* (atlas millimetres along the slicing
+        axis), as a proposal: ``job.write`` moves it there (clamped into the
         atlas range and reported) and puts the stack in the order of the
         positions. *digest* is the section as an answer computed earlier read
         it (default: as it stands now)."""
@@ -1572,7 +1572,8 @@ class Section:
         the section's as the registration read it (now by default). *taper* (a
         ``SectionMask`` of the section or fit-grid weights, ``SectionMask.taper``) weighs
         the deformation the method added over its initial transform: 1 keeps it, 0 keeps
-        the initial transform (``BAD_ARGUMENT`` for an affine result).
+        the transform before it (an affine ``LDDMMRegistration(refit_affine=True)`` refitted
+        stays; ``BAD_ARGUMENT`` for an affine result).
         """
         from langslice.core.geometry.registration import collapsed
         from langslice.job.proposal import map_proposal, matrix_proposal

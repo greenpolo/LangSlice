@@ -87,7 +87,7 @@ class Section(Shape):
     damaged_regions
         The atlas regions whose tissue this section is missing, or has folded
         over other anatomy: acronyms or ids, each optionally one side
-        (``"CTX:left"``). Every fit leaves them out.
+        (``"CTX:left"``).
     damage_note
         What is wrong with the tissue, in words: the host's note first, then
         the agent's. A note alone does not make the section damaged.

@@ -1017,7 +1017,7 @@ painted map needs. A section without one of the images is in `failed`,
 `NOT_FOUND`. `initial_transform="current"`
 starts from the held deformation. `taper=` (a `SectionMask` or fit-grid
 weights) weighs a deformation the method added over its initial transform,
-1 keeping it and 0 the initial transform: a fit of some regions'
+1 keeping it and 0 the transform before it (a refitted affine stays): a fit of some regions'
 neighbourhood only is `fixed_mask=SectionMask.from_regions(section,
 regions).grow(300)`, `moving_mask=AtlasMask.from_regions(regions).grow(300)`
 and `taper=SectionMask.from_regions(section, regions).grow(300).taper(300)`
@@ -1059,7 +1059,8 @@ which is turned and flipped as the section is (a flipped section's oriented
 raster handed back would be a mirror image). It is `uint8`, or floats from 0
 to 1. The image is saved as `sections/<stem>/images/<name>.png` with `note` as
 its source, one write; then `job.look(mode="section", sections=[id],
-images=[name])` draws it and every fit reads it as `section_image=name`. A
+images=[name])` draws it and every fit reads it by name (`fixed=name` in `register`, `section_image=name` in
+the other engines). A
 haematoxylin channel, for example:
 
 ```python
@@ -1078,8 +1079,7 @@ Layer.scalar(...) | Layer.picture(...))` (`from langslice import Layer`;
 [layers](#layers)) leaves the script's detections (cells,
 edges, matched points) on a section; its file goes under `layers/`,
 `status` lists it and `job.look(mode="overlay", sections=[id],
-layers=[name])` draws it, as outlines and marks, never fills. Undoing the
-write hides it.
+layers=[name])` draws it, as outlines and marks, never fills.
 
 ### Already in reach
 
@@ -1099,7 +1099,7 @@ darkfield tissue segmentation, every setting open: `job.section(id).tissue_mask(
 grid="fit" | "working" | raster, soft=False, threshold=0.5, **settings)` (The
 tissue cut above). Fit-grid
 dimensions and scale without building a full frame: `section.fit_size`,
-`section.fit_um_per_px`. The damage masks every native fit leaves out:
+`section.fit_um_per_px`. The damage masks the native fits read:
 `job.section(id).frame().excluded`, `.damage_zone`. A registration made
 elsewhere: `c.exchange.read_registration(path)`. The atlas: `job.atlas`.
 
@@ -1195,7 +1195,7 @@ and returns `{"placements", "refused": {id: reason}, "missing": [id],
 
 | Key | Meaning |
 |---|---|
-| `id`, `position_mm`, `pitch_deg`, `yaw_deg` | The section's plane in the job's terms (atlas millimetres from the anterior edge; the job's own cutting-angle convention). On an augmented-atlas job the file is read on the Allen grid and the position includes the 0.350 mm offset |
+| `id`, `position_mm`, `pitch_deg`, `yaw_deg` | The section's plane in the job's terms (atlas millimetres along the slicing axis; the job's own cutting-angle convention). On an augmented-atlas job the file is read on the Allen grid and the position includes the 0.350 mm offset |
 | `rotation_deg`, `flip` | The section's **current** quarter turn and flip: each section is read in the orientation the agent set, never one chosen by the reader |
 | `params` | The six normalized numbers `[a, b, tx, c, d, ty]` of the section's in-plane transform **for that oriented render**, at that plane: what `section.transform_from(params=...)` takes. None (with `params_note`) when the job has no pixel size for the section |
 | `in_plane` | The six numbers as rotation, scales and shear on the render |

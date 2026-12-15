@@ -15,15 +15,16 @@ from langslice.verbs.descriptions.description import (
 
 MARK_DAMAGE = ToolDescription(
     text=(
-        "Mark atlas regions missing or folded over other tissue. The STalign, emlddmm and "
-        "SPOmiAlign fits leave marked regions out and DeepSlice leaves the section out of its "
-        "vote; a register fit leaves them out only when given moving_mask="
+        "Mark atlas regions missing or folded over other tissue. stalign, emlddmm, "
+        "emlddmm_plane and spomialign leave marked regions out and deepslice leaves the section "
+        "out of its vote; stalign_plane and stalign_3d ignore marks, and register leaves them out "
+        "only when given moving_mask="
         "~AtlasMask.from_regions(job.atlas.regions(section.damaged_regions))."
         "\n\n"
         "Marks move with registration and take effect on the next fit (leaving current transform "
         "and deformation unchanged). Mark only large missing or folded regions (never fitted); "
         "not small tears, holes, low contrast, or intact shifted tissue (use landmarks for "
-        "displaced pieces). One undoable write."
+        "displaced pieces). One write."
     ),
     arguments={
         "section": Argument(

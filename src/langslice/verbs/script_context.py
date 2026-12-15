@@ -74,7 +74,7 @@ class ScriptContext(ToolContext):
       oriented=False).array[..., 0]`` or ``job.section("<file>").raster(
       raw=True, oriented=False).array`` (never from an oriented ``raster()``,
       which is turned as the section is), uint8 or 0-1 floats; then
-      ``section_image="<name>"`` in any fit.
+      ``fixed="<name>"`` in ``register`` or ``section_image="<name>"`` in the other engines.
     - Marks of your own on the pictures: ``c.writes.add_layer`` (a
       :class:`langslice.core.pictures.section_layers.Layer`), drawn by ``job.look(...,
       layers=[name])``.

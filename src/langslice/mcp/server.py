@@ -66,7 +66,7 @@ SERVER_NAME = "langslice"
 START_JOB = (
     "Open a brain named in the message that launched you (its folder) and get its "
     "tools; call it once for each of your brains. Read every show_stack page of a "
-    "brain before writing to it; no argument repeats the reply."
+    "brain before writing to it."
 )
 
 BRAIN = (

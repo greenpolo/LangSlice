@@ -26,7 +26,9 @@ def _signature(thing: Callable[..., Any], name: str) -> str:
 
 def _members(cls: type) -> Iterable[tuple[str, Any]]:
     for name, member in inspect.getmembers(cls):
-        if name.startswith("_"):
+        if name.startswith("_") or not getattr(member, "__module__", "langslice").startswith(
+            "langslice"
+        ):
             continue
         yield name, member
 
@@ -49,7 +51,7 @@ def _function_lines(module: Any, names: Iterable[str], title: str) -> list[str]:
             lines.append(f"- `{name}` (class): {_first_paragraph(member)}")
         elif callable(member):
             lines.append(f"- `{_signature(member, name)}`: {_first_paragraph(member)}")
-        else:
+        elif not isinstance(member, frozenset):
             lines.append(f"- `{name}`: {_first_paragraph(member)}")
     return [*lines, ""]
 
