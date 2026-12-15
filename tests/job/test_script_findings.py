@@ -26,7 +26,7 @@ from langslice.core.stack.part import Shape
 from langslice.job.picture import Picture
 from langslice.job.proposal import Proposal
 from langslice.job.section import AffineView, FitFrame, LayerRef, Section
-from langslice.verbs.descriptions.door_text import opening_for_mcp
+from langslice.verbs.descriptions.door_text import opening_line
 from tests.registration_calls import elastix
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, slab_job
 
@@ -128,8 +128,8 @@ def test_a_field_named_only_inside_another_word_is_not_documented() -> None:
 
 
 def test_one_opening_page_is_not_a_range() -> None:
-    assert "through" not in " ".join(opening_for_mcp(1, ()))
-    assert "page=3" in " ".join(opening_for_mcp(3, ()))
+    assert "through" not in opening_line("F38", 1)
+    assert "page=3" in opening_line("F38", 3)
 
 
 def identity_map(frame: object) -> np.ndarray:
@@ -217,7 +217,7 @@ def test_planes_draws_one_section_beside_the_atlas_at_each_position(images: Path
 
 def test_the_registering_agent_is_told_it_may_use_any_method() -> None:
     from langslice.mcp.server import INSTRUCTIONS
-    from langslice.verbs.descriptions.door_text import SCRIPTING
+    from langslice.verbs.descriptions.door_text import scripting
 
     connectors = Path(__file__).resolve().parents[2] / "connectors"
     agents = [
@@ -225,7 +225,7 @@ def test_the_registering_agent_is_told_it_may_use_any_method() -> None:
         connectors / "antigravity" / "agents" / "register.md",
         connectors / "codex" / "agents" / "register.toml",
     ]
-    assert "not limited to LangSlice's tools" in SCRIPTING
+    assert all("not limited to LangSlice's tools" in scripting(several=n) for n in (False, True))
     assert re.search(r"\bonly\b", INSTRUCTIONS) is None
     assert all("any software you judge best" in path.read_text(encoding="utf-8") for path in agents)
 

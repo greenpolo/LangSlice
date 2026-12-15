@@ -7,7 +7,7 @@ from pathlib import Path
 
 import langslice
 from langslice.job.folder.layout import JobLayout
-from langslice.verbs.catalog import VERBS, enabled
+from langslice.job.settings.tool_table import TOOLS, enabled
 from langslice.verbs.descriptions.render import summary
 from langslice.verbs.served import SERVED
 
@@ -22,7 +22,7 @@ def card_text(layout: JobLayout) -> str:
     run = set(enabled(scripting=True))
     verbs = "\n".join(
         f"- `{name}` ({verb.kind}, {verb.group}): {summary(name)}"
-        for name, verb in VERBS.items()
+        for name, verb in TOOLS.items()
         if name in run
     )
     served = ", ".join(f"`{name}`" for name in enabled() if name in SERVED)

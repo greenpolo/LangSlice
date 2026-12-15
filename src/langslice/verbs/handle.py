@@ -129,10 +129,10 @@ class JobHandle:
         return self._opened.listed_verbs()
 
     def __getattr__(self, name: str) -> Any:
-        from langslice.verbs.catalog import VERBS
+        from langslice.job.settings.tool_table import TOOLS
 
         opened = self.__dict__.get("_opened")
-        if opened is not None and name in VERBS:
+        if opened is not None and name in TOOLS:
             spec = opened.spec
             raise AttributeError(f"This job (tasks {spec.tasks}) has no {name!r}; see .verbs")
         raise AttributeError(name)
@@ -372,10 +372,10 @@ def noun_index() -> str:
 
 def job_handle(opened: Opened, imported: dict[str, Any] | None = None) -> JobHandle:
     """A :class:`JobHandle` of a class made for this job, its tools methods listed in its help."""
-    from langslice.verbs.catalog import VERBS
+    from langslice.job.settings.tool_table import TOOLS
 
     tools = {tool.__name__: _method(opened, tool) for tool in opened.tools().tools}
-    groups = {name: verb.group for name, verb in VERBS.items()}
+    groups = {name: verb.group for name, verb in TOOLS.items()}
     own_names = sorted(name for name in tools if name in vars(JobHandle))
     if own_names:
         raise ValueError(

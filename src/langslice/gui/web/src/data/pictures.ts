@@ -52,23 +52,7 @@ export function picture(url: string, rank = 1): Promise<HTMLImageElement | null>
   });
 }
 
-// Pictures wanted later (the finished run's grid): fetched one at a time, only while
-// nothing else is wanted, so they never hold up the pictures being watched.
-let later: string[] = [];
-export function warm(urls: string[]) {
-  later = urls.filter(u => !ready.has(u));
-  pump();
-}
-
 function pump() {
-  if (!queue.length && running === 0 && later.length) {
-    const url = later.shift()!;
-    if (!ready.has(url) && !flying.has(url)) {
-      const item: Waiting = { url, rank: 1000, tries: 0, done: [] };
-      flying.set(url, item);
-      queue.push(item);
-    }
-  }
   while (running < MAX && queue.length) {
     queue.sort((a, b) => a.rank - b.rank);
     const item = queue.shift()!;

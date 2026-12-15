@@ -195,58 +195,29 @@ def agent_prompt(folder: Path, project: Project, agent: str, *, atlas_loader: An
     """The prompt that launches agent *agent* of the project in *folder* on its brains.
 
     Its Python environment, scripts and scratch are the agent's own folder (``agents/<agent>/``)."""
-    from langslice.cli.job import environment
+    from langslice.cli.job.launch import launch_prompt
     from langslice.job.folder.layout import JobLayout
-    from langslice.mcp.server import Session, brains_mcp_statement, open_folder
-    from langslice.runtime.machine import machine_words
-    from langslice.runtime.slots import gpu_slots
-    from langslice.verbs.descriptions.door_text import BRAINS_ROLE, BRAINS_SCRIPTING
-    from langslice.verbs.library_reference import write_library
-
-    def no_job(path: str) -> Any:
-        raise ValueError(f"No LangSlice job in {path}: run `langslice project {folder} prepare`")
 
     brains = project.agents[agent].brains
-    own = JobLayout(projects.agent_folder(folder, agent))
-    for part in (own.folder / "scripts", own.folder / "scratch"):
-        part.mkdir(parents=True, exist_ok=True)
-    environment.ensure(own)
-    write_library(own.folder)
-    places = {name: projects.brain_folder(folder, name) for name in brains}
-    for place in places.values():
-        write_library(place)
-    first = places[brains[0]]
-    scripting = BRAINS_SCRIPTING.format(
-        folder=own.folder,
-        brain=first,
-        python=environment.python_of(environment.env_dir(own)),
-        install=environment.install_command(own),
-        machine=machine_words(),
-        slots=gpu_slots(),
-    )
-    named: list[tuple[str, Session]] = []
-    try:
-        for name, place in places.items():
-            named.append((name, open_folder(str(place), no_job, atlas_loader)))
-        notes = {
-            name: " ".join(
-                part
-                for part in (
-                    f"Stain: {project.brains[name].stain}." if project.brains[name].stain else "",
-                    project.brains[name].notes,
-                )
-                if part
+    notes = {
+        name: " ".join(
+            part
+            for part in (
+                f"Stain: {project.brains[name].stain}." if project.brains[name].stain else "",
+                project.brains[name].notes,
             )
-            for name in brains
-        }
-        statement = brains_mcp_statement(
-            named, scripting=scripting, notes=notes, instructions=project.instructions
+            if part
         )
-    finally:
-        for _name, session in named:
-            session.close()
-    listed = ", ".join(f"{name} ({place})" for name, place in places.items())
-    return BRAINS_ROLE.format(project=project.name, listed=listed) + "\n\n" + statement
+        for name in brains
+    }
+    return launch_prompt(
+        [projects.brain_folder(folder, name) for name in brains],
+        JobLayout(projects.agent_folder(folder, agent)),
+        project=project.name,
+        notes=notes,
+        instructions=project.instructions,
+        atlas_loader=atlas_loader,
+    )
 
 
 def launch(folder: Path, project: Project, agent: str, *, atlas_loader: Any = None) -> Envelope:

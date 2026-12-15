@@ -14,7 +14,7 @@ import langslice
 from langslice import engines
 from langslice.job.masks import AtlasMask, SectionMask
 from langslice.job.section import Section
-from langslice.verbs.descriptions.door_text import SCRIPTING
+from langslice.verbs.descriptions.door_text import scripting
 from langslice.verbs.library_reference import PIECE_EXAMPLE, library_text
 
 
@@ -90,7 +90,10 @@ def test_every_call_of_the_piece_example_fits_the_library_it_calls() -> None:
 
 
 def test_the_launch_paragraph_names_the_pieces_route_and_leaves_no_blank() -> None:
-    paragraph = SCRIPTING.format(folder="F", python="py", install="pip", machine="a GPU", slots=2)
-    assert "pieces_deformation" in paragraph and hasattr(Section, "pieces_deformation")
-    assert "F/LIBRARY.md` ends with these steps" in paragraph
-    assert not re.search(r"\{[a-z_]+\}", paragraph)
+    for several in (False, True):
+        paragraph = scripting(several=several).format(
+            folder="F", brain="B", python="py", install="pip", machine="a GPU", slots=2
+        )
+        assert "pieces_deformation" in paragraph and hasattr(Section, "pieces_deformation")
+        assert "B/LIBRARY.md` ends with these steps" in paragraph
+        assert not re.search(r"\{[a-z_]+\}", paragraph)

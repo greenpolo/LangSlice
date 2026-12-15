@@ -1,6 +1,5 @@
 """The MCP door serves the tools an agent looks with; the rest are methods of
-the job in a script, and the job statement says which is which. One server
-holds several brains, and a tool names the one it acts on."""
+the job in a script. One server holds several brains, and a tool names the one it acts on."""
 
 from __future__ import annotations
 
@@ -11,7 +10,7 @@ from pathlib import Path
 import anyio
 
 from langslice.job.settings.spec import JobSpec
-from langslice.mcp.server import Session, build_server, mcp_statement
+from langslice.mcp.server import Session, build_server
 from langslice.verbs.served import SERVED
 from tests.allen_slab import AllenSlab
 from tests.slab_job import PIXEL_SIZE_UM
@@ -22,7 +21,7 @@ def no_new_job(folder: str) -> JobSpec:
     raise AssertionError(f"a job was asked for {folder}")
 
 
-def test_mcp_lists_only_the_looking_tools_and_the_statement_names_them(images: Path) -> None:
+def test_mcp_lists_only_the_looking_tools(images: Path) -> None:
     import langslice
 
     with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM, preprocess="none"):
@@ -38,9 +37,6 @@ def test_mcp_lists_only_the_looking_tools_and_the_statement_names_them(images: P
         assert set(session.box.names) == set(SERVED)
         assert set(SERVED) < set(session.tools)
         assert "mark_damage" in session.tools
-        statement = mcp_statement(session)
-        assert "Your MCP tools are start_job, show_stack, look, zoom" in statement
-        assert "`job.TOOL(...)`" in statement
     finally:
         for held in sessions.values():
             held.close()

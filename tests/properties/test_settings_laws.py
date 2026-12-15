@@ -14,8 +14,7 @@ from hypothesis import given, settings
 from hypothesis import strategies as st
 
 from langslice.job.settings.spec import JobSpec
-from langslice.job.settings.tool_table import TOOLS
-from langslice.verbs.catalog import VERBS, enabled
+from langslice.job.settings.tool_table import TOOLS, enabled
 from langslice.verbs.descriptions.description import DescriptionFacts
 from langslice.verbs.descriptions.render import declaration
 
@@ -60,7 +59,7 @@ def test_every_run_has_every_tool() -> None:
     restrictions are instructions: whatever the tasks, a door builds every
     tool and the texts are worded for every tool."""
     built = set(enabled(scripting=True))
-    assert built == set(TOOLS) == set(VERBS)
+    assert built == set(TOOLS)
 
 
 @MANY
@@ -72,7 +71,7 @@ def test_no_tool_text_names_a_tool_the_door_lacks(tasks: list[str], door: str) -
     spec = made(tasks, [])
     facts = DescriptionFacts.from_spec(spec, auto=True, door=door)
     built = enabled(scripting=door == "cli")
-    lacking = [name for name in VERBS if name not in built and "_" in name]
+    lacking = [name for name in TOOLS if name not in built and "_" in name]
     for name in built:
         text = declaration(name, facts).doc
         named = [other for other in lacking if re.search(rf"\b{other}\b", text)]

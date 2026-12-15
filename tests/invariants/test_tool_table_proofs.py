@@ -17,9 +17,8 @@ from pathlib import Path
 from langslice.core.refusal import RefusalCode
 from langslice.gui import labels
 from langslice.job.settings.spec import JobSpec
-from langslice.job.settings.tool_table import TOOLS
+from langslice.job.settings.tool_table import TOOLS, enabled
 from langslice.verbs.build import TOOL_BODIES
-from langslice.verbs.catalog import VERBS, enabled
 from langslice.verbs.descriptions.description import DescriptionFacts
 from langslice.verbs.descriptions.render import declaration
 
@@ -52,7 +51,7 @@ def test_every_run_has_every_tool() -> None:
     """Invariant: restrictions are instructions, so every run builds every
     tool; the scripting ones are the only ones a model door leaves out."""
     built = set(enabled(scripting=True))
-    assert built == set(TOOLS) == set(VERBS)
+    assert built == set(TOOLS)
     for name in set(enabled()) ^ built:
         assert TOOLS[name].scripting
 
@@ -65,7 +64,7 @@ def test_no_tool_text_names_a_tool_its_door_lacks() -> None:
         for door in ("mcp", "cli"):
             facts = DescriptionFacts.from_spec(spec, auto=True, door=door)
             built = enabled(scripting=door == "cli")
-            lacking = [name for name in VERBS if name not in built and "_" in name]
+            lacking = [name for name in TOOLS if name not in built and "_" in name]
             for name in built:
                 text = declaration(name, facts).doc
                 named = [other for other in lacking if re.search(rf"\b{other}\b", text)]
@@ -76,7 +75,6 @@ def test_every_tool_is_declared_everywhere_once() -> None:
     """Invariant: the table is the one list of tools: each has its label,
     its declaration and its operation, and nothing else has one."""
     assert set(labels.TOOL_LABELS) == set(TOOLS)
-    assert set(VERBS) == set(TOOLS)
     for name in TOOLS:
         assert declaration(name).doc.strip(), name
     assert set(TOOL_BODIES) == set(TOOLS)

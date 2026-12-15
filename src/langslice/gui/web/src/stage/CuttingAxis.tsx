@@ -110,7 +110,7 @@ export function CuttingAxis({ job, rows, axis, strip, focus, shown, done, onPick
   const acts = useActs();
   const stageAct = useStageAct();
   const searching = [...acts.values()].find(a => a.family === 'place' && a.running) ?? (stageAct?.family === 'place' && stageAct.running ? stageAct : null);
-  const asked = stageAct && (stageAct.family === 'look' || stageAct.family === 'lookup') && Array.isArray(stageAct.args.positions_mm)
+  const asked = stageAct && stageAct.family === 'look' && Array.isArray(stageAct.args.positions_mm)
     ? (stageAct.args.positions_mm as unknown[]).map(Number).filter(Number.isFinite) : [];
   // What the agent's words point at on the axis: the places they name, the cutting angles
   // they give, the sections they name.
