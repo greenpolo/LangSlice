@@ -52,6 +52,7 @@ from langslice.core.geometry.registration import (
     FixedGrid,
     Metric,
     RegistrationResult,
+    after_initial,
     on_fixed_grid,
     per_channel,
 )
@@ -264,7 +265,12 @@ def _channel_loss(
     channel, and its masked local correlation sums each window over masked pixels
     too, so a blanked excluded region still pulled the tissue around it; here,
     as in ITK's neighbourhood correlation, a window counts only the pixels
-    inside the mask. A callable metric is called as ``metric(p, t, mask)``;
+    inside the mask. Mutual information reads each image of a channel scaled
+    to 0..1 by its own minimum and maximum over the compared pixels, as ITK's
+    Mattes metric bins each image over its own range: FireANTs' own divides
+    both images by their joint maximum, so a section of 0..255 beside an
+    atlas image of 0..25666 fell into one bin of 32 and the metric was blind
+    to alignment. A callable metric is called as ``metric(p, t, mask)``;
     *regularizer* adds ``regularizer(displacement)`` of each warp in the
     module's ``warps`` (set once the registration exists)."""
     from fireants.losses.cc import separable_filtering
@@ -276,6 +282,15 @@ def _channel_loss(
     def box(x: Any) -> Any:
         ones = torch.ones(kernel_px, dtype=x.dtype, device=x.device)
         return separable_filtering(x, [ones, ones])
+
+    def own_range(x: Any, mask: Any) -> Any:
+        """*x* scaled so its compared pixels span 0..1 (the range is held
+        fixed for the step, so no gradient runs through it)."""
+        inside = x.detach()[mask >= 0.5]
+        if inside.numel() == 0:
+            return x
+        low, high = inside.min(), inside.max()
+        return (x - low) / (high - low).clamp(min=1e-12)
 
     def correlation(p: Any, t: Any, mask: Any) -> Any:
         n = box(mask)
@@ -305,7 +320,8 @@ def _channel_loss(
                     value = ((p - t) ** 2 * mask).sum() / area
                 else:
                     value = information(
-                        torch.cat([p, mask], 1), torch.cat([t, torch.ones_like(mask)], 1)
+                        torch.cat([own_range(p, mask), mask], 1),
+                        torch.cat([own_range(t, mask), torch.ones_like(mask)], 1),
                     )
                 loss = loss + (weight / total_weight) * value
             if regularizer is not None:
@@ -419,7 +435,7 @@ class FireantsAffineRegistration:
         local = any(callable(one) for one in metrics)
         matrix, parameters, runtime_s, version = _called(_run_affine, local, self, grid, metrics)
         return RegistrationResult(
-            transform=grid.result(AffineTransform(matrix)),
+            transform=after_initial(initial_transform, AffineTransform(matrix)),
             method=type(self).__name__,
             version=version,
             runtime_s=runtime_s,
@@ -544,7 +560,7 @@ class _WarpRegistration:
         )
         step = DisplacementField(grid.field_image(forward), grid.field_image(inverse))
         return RegistrationResult(
-            transform=grid.result(step),
+            transform=after_initial(initial_transform, step),
             method=type(self).__name__,
             version=version,
             runtime_s=runtime_s,

@@ -101,7 +101,10 @@ class FixedGrid:
     through ``initial`` at every fixed pixel; ``fixed_mask`` and
     ``moving_mask`` are ``(H, W)`` bool or None (every pixel compared);
     ``weights`` has one weight per channel; ``spacing`` and ``origin`` are the
-    grid's physical ``(x, y)`` step and the point of pixel ``(0, 0)``.
+    grid's physical ``(x, y)`` step and the point of pixel ``(0, 0)``. It
+    holds arrays and numbers only, so it travels to a worker process or the
+    engine service whatever the caller's initial transform is; the caller
+    keeps that transform (:func:`after_initial`).
     """
 
     fixed: np.ndarray
@@ -111,7 +114,6 @@ class FixedGrid:
     weights: tuple[float, ...]
     spacing: tuple[float, float]
     origin: tuple[float, float]
-    initial: Transform
 
     @property
     def channels(self) -> int:
@@ -122,10 +124,13 @@ class FixedGrid:
         """A displacement ``(H, W, 2)`` on this grid as an :class:`Image`."""
         return Image.from_spacing(np.asarray(displacement), self.spacing, self.origin)
 
-    def result(self, step: Transform) -> Transform:
-        """The whole transform of a *step* fitted on this grid: the initial
-        transform after it."""
-        return self.initial @ step
+
+def after_initial(initial_transform: Transform | None, step: Transform) -> Transform:
+    """The whole transform of a *step* fitted on the fixed grid from the
+    identity (:func:`on_fixed_grid`): *initial_transform* (None: the
+    identity) after it."""
+    initial = AffineTransform.identity(2) if initial_transform is None else initial_transform
+    return initial @ step
 
 
 def channels(image: Image) -> np.ndarray:
@@ -289,7 +294,6 @@ def on_fixed_grid(
         weights=held,
         spacing=(float(linear[0, 0]), float(linear[1, 1])),
         origin=(float(fixed.affine[0, 2]), float(fixed.affine[1, 2])),
-        initial=initial,
     )
 
 
