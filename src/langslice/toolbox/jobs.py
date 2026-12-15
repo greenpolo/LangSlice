@@ -128,7 +128,7 @@ class Opened:
     """One open job, as every door holds it: the job and its tools."""
 
     job: Job
-    door: str = "agent"
+    door: str = "library"
     viewer: str | None = None
     _box: ToolBox | None = field(default=None, repr=False)
 
@@ -158,8 +158,8 @@ class Opened:
         toolbox per open job), with the gates off, the pictures sized by
         the caller (``view.resolution`` up to :attr:`max_view_edge`) and
         the scripting verbs (``export_maps``) added. Its
-        calls are logged in ``logs/events.jsonl`` as door ``cli``, or
-        ``library`` for a script (door ``agent``)."""
+        calls are logged in ``logs/events.jsonl`` under the job's door
+        (``cli``, ``mcp`` or ``library``, a script's)."""
         if self._box is None:
             from langslice.core.pictures.sizes import AUTO_RESOLUTION
             from langslice.toolbox.build import build_tools
@@ -170,7 +170,6 @@ class Opened:
                 level=AUTO_RESOLUTION,
                 scripting=True,
                 door=self.door,
-                event_door="library" if self.door == "agent" else self.door,
             )
         return self._box
 
@@ -193,7 +192,7 @@ def open_folder(
     atlas_loader: Callable[[str], Any] | None = None,
     emit: Callable[[str], None] | None = None,
     persist: bool = True,
-    door: str = "agent",
+    door: str = "library",
 ) -> Opened:
     """Open the job *path* names (:func:`find`) as it stands on disk.
 
@@ -217,7 +216,7 @@ def create(
     folder: str | os.PathLike[str] | None = None,
     atlas_loader: Callable[[str], Any] | None = None,
     emit: Callable[[str], None] | None = None,
-    door: str = "agent",
+    door: str = "library",
 ) -> Opened:
     """A job for *spec*'s image folder, as every door makes one
     (``Job.open``: the job folder *folder*, else beside the images or

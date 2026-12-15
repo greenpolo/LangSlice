@@ -21,6 +21,7 @@ from langslice.core.jsonable import to_jsonable
 from langslice.core.pictures.section_layers import Layer
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.part import Written
+from langslice.library.caller import SCRIPT_CALLER
 from langslice.library.history import Registration
 from langslice.library.proposal import Proposal, is_stale
 from langslice.library.section import LayerRef, Reach, unorient_raster
@@ -114,7 +115,6 @@ class Writes:
         self._reach = reach
         self._run = reach.run
         self._call = reach.call
-        self._caller = reach.call.caller
         self._records = reach.records
 
     def add_image(self, section: object, name: str, array: Any, note: str = "") -> dict[str, Any]:
@@ -487,8 +487,8 @@ class Writes:
     def add_layer(self, section: object, layer: Layer) -> LayerRef:
         """Leave *layer* on the section so ``look`` can draw it (``layers=``)
         and ``status`` lists it. The layer's file goes under the job's
-        ``layers/`` folder; the reference joins the section's state, so
-        undoing the write that made it hides it. A layer of the same name on
+        ``layers/`` folder; the reference joins the section's state, and putting
+        an earlier registration back leaves it. A layer of the same name on
         the section replaces the earlier one."""
         outer = self._call.depth == 0
         self._call.begin()
@@ -517,7 +517,7 @@ class Writes:
             assert record is not None
             before = job.snapshot()
             ref = register_layer(
-                job.layout, record, self._caller.name, self._call.id, layer, persist=job.persist
+                job.layout, record, SCRIPT_CALLER, self._call.id, layer, persist=job.persist
             )
             job.commit(before)
         return LayerRef(

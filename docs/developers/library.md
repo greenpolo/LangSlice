@@ -1092,7 +1092,7 @@ and `facts`, the format's own. The formats:
   warp: 1089 for about 2.5 um from the deformation, 100 for about 45 um.
   `facts`: `warped`, `landmarks` and `warp_error_um`. The warps are converted
   in LangSlice's worker processes, which never run the calling script
-  again. `"abba_linear"`: the same, linear only.
+  again. `"abba_linear"`: the same, linear only, with no option.
 - `"quicknii"`, `"visualign"`: both QUINT files and the PNG copies they
   name, in `exports/`.
 - `"dmc_brainmap"`: a DMC-BrainMap animal folder,
@@ -1170,7 +1170,7 @@ that writes a registration's placement and transform together does it as:
 
 ```python
 read = c.exchange.read_registration(path, at=planes)        # planes = the final placement per section
-with c.writes.writing():                                    # one undo step
+with c.writes.writing():                                    # one write number
     placed = [c.section(r["id"]).placed_at(r["position_mm"]) for r in read["placements"]]
     c.writes.write(placed, angles=(p, y))
     turned = [c.section(r["id"]).transform_from(params=r["params"]) for r in read["placements"]]
@@ -1240,6 +1240,6 @@ says, per picture and layer, whether it was drawn (and why not). A zoom of such 
 picture draws the same layers again. `status` lists each section's layers
 (`name`, `kind`, `frame`, `tool`: `script`).
 
-A layer is part of the checkpoint: undoing the call that made it hides it,
-redoing shows it. Its files stay under `layers/`. `export_maps` copies
+A layer is part of the checkpoint; putting an earlier registration back does
+not change it. Its files stay under `layers/`. `export_maps` copies
 the layers the sections show to `exports/layers/` with a manifest.

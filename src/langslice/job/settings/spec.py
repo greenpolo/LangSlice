@@ -702,7 +702,7 @@ class JobSpec(Strict):
                     "A registration file supplies every section's position, cutting angles, "
                     f"orientation and transform; it cannot be combined with {clashes}"
                 )
-        return cls.from_dict(
+        made = cls.from_dict(
             {
                 **settings,
                 "image_folder": folder,
@@ -713,6 +713,12 @@ class JobSpec(Strict):
                 **({} if job_dir is None else {"job_dir": _absolute(job_dir)}),
             }
         )
+        if registration and made.transform.angles:
+            raise ValueError(
+                "A registration file supplies every section's cutting angles; it cannot be "
+                "combined with transform.angles (--transform-angles)"
+            )
+        return made
 
 
 REGISTRATION_SUPPLIES = ("positions", "transforms", "angles", "orientation")

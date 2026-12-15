@@ -9,7 +9,8 @@ You (the main session) read or build the user's project, launch the
 registration subagents, check what they produced, and handle import and export
 with other software. The registration itself (positions, transforms, fits)
 happens in the subagents, so each brain's work is recorded in its own folder and
-every write is one undo step there; changes the user asks for go through another
+every write lands in its sections' histories, which put an earlier registration
+back; changes the user asks for go through another
 subagent run.
 
 ## 1. The project

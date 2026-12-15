@@ -42,7 +42,7 @@ from langslice.core.pictures.sizes import PICTURE_EDGES
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.section import Section as SectionRecord
-from langslice.library.caller import Call, Caller
+from langslice.library.caller import Call
 from langslice.tools.refusal import unknown_sections
 from langslice.tools.stale import section_inputs
 
@@ -371,7 +371,7 @@ class FitFrame:
 
 
 class Records:
-    """Finds the job's sections by filename for one caller.
+    """Finds the job's sections by filename.
 
     Every part of a context that takes a section names it through one
     :class:`Records`; a script's reads first pick up what another writer
@@ -381,13 +381,10 @@ class Records:
     ----------
     run
         The run the call belongs to: its job, workspace and spec.
-    caller
-        Who the context works for: a script.
     """
 
-    def __init__(self, run: Run, caller: Caller) -> None:
+    def __init__(self, run: Run) -> None:
         self._run = run
-        self._caller = caller
 
     def fresh(self) -> None:
         """A script's read first picks up what another writer saved, under
@@ -1229,7 +1226,7 @@ class Section:
         it: what an engine called from a script works in."""
         from langslice.library.context import ToolContext
 
-        return ToolContext(self._at.run, self._at.call.caller, self._at.call.id)
+        return ToolContext(self._at.run, self._at.call.id)
 
     def plane_of(self, proposal: Proposal | None = None) -> AtlasPlanes:
         """The atlas plane the section lies on: its own, or *proposal*'s

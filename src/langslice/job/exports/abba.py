@@ -1498,7 +1498,7 @@ class Abba:
     ----------
     warps
         Whether applied deformations are written as warp steps (False: the
-        linear placements only).
+        linear placements only; :class:`AbbaLinear` is that, with no option).
     landmarks
         The most landmark pairs per warp, 16 to :data:`MAX_POINTS` (1089,
         the default: about 2.5 um from the deformation at the median);
@@ -1586,3 +1586,19 @@ class Abba:
             seconds=time.perf_counter() - started,
             facts=facts,
         )
+
+
+@dataclass(frozen=True)
+class AbbaLinear:
+    """The ABBA project file with each section's affine only: no warp is
+    written, and it takes no option."""
+
+    name: str
+    label: str
+    about: str
+    menu: bool = True
+    slow: str = ""
+
+    def write(self, placed: Placed, out: Path) -> Written:
+        """Write the project file as :meth:`Abba.write` does, without warps."""
+        return Abba(self.name, self.label, self.about, warps=False).write(placed, out)

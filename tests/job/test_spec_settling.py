@@ -18,3 +18,13 @@ def test_a_spec_is_settled_alike_by_init_and_validate() -> None:
         )
     assert made == validated
     assert made.facts == ["Stained for NeuN."]
+
+
+def test_a_registration_file_is_not_combined_with_what_it_supplies() -> None:
+    import pytest
+
+    with pytest.raises(ValueError, match="cannot be combined with transform.angles"):
+        JobSpec.make(".", registration=True, transform={"angles": True})
+    with pytest.raises(ValueError, match="cannot be combined with"):
+        JobSpec.make(".", registration=True, inputs={"positions": {"a.png": 1.0}})
+    assert JobSpec.make(".", registration=True).tasks == ["nonlinear"]

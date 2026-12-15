@@ -67,8 +67,8 @@ A registering agent's job is the message that launched it, made by
   - `residual.tif`: float32 (2, rows, cols) (drow, dcol) px of an applied deformation;
     `maps.json`: the grid, its pixel_to_atlas_um, the parameters they came from.
 - `views/`, `views.jsonl` (pictures, their index); `exports/` (results, `quicknii.json`,
-  `visualign.json`); `logs/` (events, CLI calls, each reply in `calls/`,
-  each MCP tool's full answer in `replies/`).
+  `visualign.json`); `logs/` (events, CLI calls, each CLI reply and each MCP tool's full
+  answer in `replies/`).
 Maps and pictures are derived, never read back: editing one changes no registration.
 
 ## Pictures and coordinates

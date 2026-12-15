@@ -295,7 +295,8 @@ class JobHandle:
         The formats (:data:`langslice.job.exports.formats.EXPORTERS`) and
         their options:
 
-        - ``abba``, ``abba_linear``: ``exports/<image folder>.abba``, which ABBA
+        - ``abba``, ``abba_linear`` (no warps, no option):
+          ``exports/<image folder>.abba``, which ABBA
           0.25 opens with File > Load State on its Allen CCFv3 atlas, each
           placed section's in-plane placement as an affine registration and
           (``abba``) an applied deformation as a BigWarp landmark registration.

@@ -27,8 +27,9 @@ without an id. Inside::
                          and the files; langslice.job.layer_store)
     logs/                events.jsonl (the job's one record: opens, every tool
                          call's tool_start / tool_end on every door, every
-                         agent CLI call, the built-in agent's turns), calls/
-                         (each CLI call's envelope), launches/ (the exact
+                         agent CLI call, the built-in agent's turns), replies/
+                         (each CLI call's envelope and each MCP tool's full
+                         answer), launches/ (the exact
                          launch prompts of `langslice job FOLDER launch`)
     trace/               a coding agent's session copied in by its harness
                          plugin (langslice.cli.transcripts)
@@ -89,7 +90,7 @@ SECTION_VIEWS_DIR = "views"
 REGISTRATION_FILE = "registration.json"
 REVIEW_FILE = "review.json"
 
-JOB_FORMAT_VERSION = 6
+JOB_FORMAT_VERSION = 7
 FORMAT_KEY = "format_version"
 
 
@@ -739,6 +740,25 @@ def settings_5_to_6(spec: Mapping[str, Any]) -> dict[str, Any]:
     return settings
 
 
+PLUGIN_KEYS = ("plugins", "plugin_config")
+
+
+def settings_6_to_7(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a format-6 job's settings as format 7: ``plugins`` and
+    ``plugin_config`` gone, as no job has tool plugins.
+
+    Parameters
+    ----------
+    spec
+        The settings as written at format 6; not changed.
+
+    Returns
+    -------
+    dict
+    """
+    return {key: value for key, value in spec.items() if key not in PLUGIN_KEYS}
+
+
 def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
     """``job.json``, or None when the folder has none.
 
@@ -748,7 +768,8 @@ def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
     (:func:`settings_2_to_3`), a format-4 file's removed tools and
     ``enabled`` dropped (:func:`settings_4_to_5`), a format-5 file's
     switched-off tools dropped and its frozen properties read as facts
-    (:func:`settings_5_to_6`).
+    (:func:`settings_5_to_6`), a format-6 file's plugin settings dropped
+    (:func:`settings_6_to_7`).
     Nothing is written. Raises ``ValueError`` for a folder written by a newer
     LangSlice: it is refused, never guessed at.
     """
@@ -776,6 +797,8 @@ def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
         data["spec"] = settings_4_to_5(data["spec"])
     if version < 6 and isinstance(data.get("spec"), Mapping):
         data["spec"] = settings_5_to_6(data["spec"])
+    if version < 7 and isinstance(data.get("spec"), Mapping):
+        data["spec"] = settings_6_to_7(data["spec"])
     data[FORMAT_KEY] = JOB_FORMAT_VERSION
     return data
 
