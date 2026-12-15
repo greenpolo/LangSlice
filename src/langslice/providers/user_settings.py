@@ -1,23 +1,5 @@
-"""The user's settings file: the chosen connection, its agent model and where
-registration runs (``~/.langslice/settings.json``).
-
-Only a person sets it, in the LangSlice window's Settings tab
-(``gui/forms/settings.py``); no agent tool reads or writes it. Keys are
-not in it: they stay where :mod:`langslice.providers.credentials` keeps
-them. ``LANGSLICE_SETTINGS`` (:data:`SETTINGS_ENV`) names another file, or
-``off`` (also ``0``, ``false``, ``no``, ``none``, empty) for none; the test
-suite sets it off. The format (``version`` 1)::
-
-    {"version": 1,
-     "connection": "openai-api" | "anthropic-api" | "gemini-api" | null,
-     "agent": {"<connection>": {"model": "<--model string>", "reasoning": "<effort>" | null}}}
-
-``agent`` keeps a choice per connection, so switching back finds it again.
-``langslice linear run`` started without ``--model`` runs on the chosen
-connection's saved model, with its saved effort unless ``--reasoning`` is given
-(:func:`agent_choice`); with no file, or no model saved for the chosen
-connection, nothing changes.
-"""
+"""The user's settings file: the chosen connection, its agent model and where registration runs
+(``~/.langslice/settings.json``)."""
 
 from __future__ import annotations
 
@@ -55,8 +37,8 @@ def empty() -> dict[str, Any]:
 
 
 def read() -> dict[str, Any]:
-    """The settings, cleaned: an unknown connection or effort, or a file that
-    cannot be read, reads as unset (with a warning), never as an error."""
+    """The settings, cleaned: an unknown connection or effort, or an unreadable file, reads as
+    unset."""
     out = empty()
     path = settings_file()
     if path is None or not path.exists():
@@ -84,9 +66,8 @@ def read() -> dict[str, Any]:
 
 
 def write(settings: dict[str, Any]) -> dict[str, Any]:
-    """Save *settings* (cleaned as :func:`read` cleans them) whole, by a
-    temporary file and a rename; returns what was saved. ``ValueError`` when
-    settings are off."""
+    """Save *settings* (cleaned as :func:`read` does) whole, by a temporary file and a rename;
+    returns them."""
     path = settings_file()
     if path is None:
         raise ValueError(f"Settings are off ({SETTINGS_ENV}).")
@@ -107,8 +88,8 @@ def write(settings: dict[str, Any]) -> dict[str, Any]:
 
 
 def model_string(connection: str, name: str) -> str:
-    """*name* (a model id, or a ``--model`` string already) as
-    ``langslice linear run --model`` takes it for *connection*."""
+    """*name* (a model id or a ``--model`` string) as ``linear run --model`` takes it for
+    *connection*."""
     return provider(connection).model_string(name)
 
 
@@ -118,9 +99,8 @@ def model_name(connection: str, model: str) -> str:
 
 
 def agent_models() -> dict[str, dict[str, Any]]:
-    """Per connection, the agent models to offer (bare ids) and LangSlice's
-    default (None where LangSlice names none), both from the provider table
-    (:mod:`langslice.providers.table`)."""
+    """Per connection, the agent models to offer (bare ids) and LangSlice's default (None for
+    none)."""
     return {
         item.name: {"models": list(item.agent_models), "default": item.agent_default}
         for item in PROVIDERS
@@ -128,9 +108,8 @@ def agent_models() -> dict[str, dict[str, Any]]:
 
 
 def agent_choice(settings: dict[str, Any] | None = None) -> tuple[str, str | None] | None:
-    """``(model, reasoning)`` for ``langslice linear run`` from the chosen
-    connection's saved agent entry, or None (no file, no connection chosen,
-    or no model saved for it)."""
+    """``(model, reasoning)`` for ``langslice linear run`` from the chosen connection's saved entry,
+    or None."""
     settings = read() if settings is None else settings
     connection = settings.get("connection")
     if connection not in CONNECTIONS:

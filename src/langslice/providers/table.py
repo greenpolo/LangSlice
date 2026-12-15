@@ -1,16 +1,4 @@
-"""The provider table: what each provider is, in one place.
-
-A provider is an ACCESS METHOD, a vendor plus how you authenticate, never a
-product name. :data:`PROVIDERS` holds one :class:`Provider` per access method
-with everything any reader needs: its label in the window, the
-environment variables and key file that make it connected, the prefix of its
-``--model`` strings, the agent models it offers with their default,
-and the list price of each model. Every other place (the window's Settings,
-the saved-settings reader, the key setup, the model resolver, the usage meter)
-reads this table and keeps no list of its own.
-
-A new provider is one entry here and its transport in this package.
-"""
+"""The provider table: what each provider is, in one place."""
 
 from __future__ import annotations
 
@@ -21,9 +9,8 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Rate:
-    """USD per million tokens. ``cache_write`` is what an input token that is
-    not a cache read costs when the provider bills it as a cache write
-    (None: it is plain input)."""
+    """USD per million tokens. ``cache_write`` is what an input token that is not a cache read costs
+    when the provider bills it as a cache write (None: it is plain input)."""
 
     input: float
     cached: float
@@ -33,10 +20,8 @@ class Rate:
 
 @dataclass(frozen=True)
 class ModelPrice:
-    """The list price of one model: its rates by the date they start
-    (``since``, oldest first; the first row applies before any date), and
-    optionally another rate for a request whose prompt passes ``long_over``
-    tokens."""
+    """The list price of one model: its rates by the date they start (``since``, oldest first; the
+    first row applies before any date), and optionally another rate past ``long_over`` tokens."""
 
     rates: tuple[tuple[date, Rate], ...]
     long_over: int | None = None
@@ -57,28 +42,13 @@ class ModelPrice:
 class Provider:
     """One access method and everything the program says about it.
 
-    Attributes
-    ----------
-    name
-        The canonical name (``openai-api``, ``anthropic-api``,
-        ``gemini-api``).
-    label
-        What the window's Settings calls it.
-    key_env
-        The environment variables that hold its API key, the first being
-        the one saved keys are loaded into.
-    key_file
-        A file under ``~/.langslice`` that also holds its key, or None.
-    model_prefix
-        What its ``--model`` strings start with (``""``: none).
-    thoughts_separate
-        Whether its usage reports thinking tokens apart from the answer's, so
-        they are billed as output on top of it.
-    agent_models, agent_default
-        The agent models offered (bare ids) and the default, None for none.
-    prices
-        The list price of each priced model (bare id); empty when the provider
-        is not billed per token here.
+    ``name`` is the canonical name; ``label`` what the window's Settings calls it; ``key_env`` the
+    environment variables that hold its API key, the first being the one saved keys are loaded
+    into; ``key_file`` a file under ``~/.langslice`` that also holds it; ``model_prefix`` what its
+    ``--model`` strings start with; ``thoughts_separate`` whether its usage reports thinking
+    tokens apart from the answer's, so they are billed as output on top of it; ``agent_models``
+    and ``agent_default`` the agent models offered (bare ids) and the default; ``prices`` the list
+    price of each priced model, empty when it is not billed per token here.
     """
 
     name: str
@@ -96,8 +66,7 @@ class Provider:
         return None if self.key_file is None else Path.home() / ".langslice" / self.key_file
 
     def model_string(self, name: str) -> str:
-        """*name* (a model id, or a ``--model`` string already) as
-        ``langslice linear run --model`` takes it."""
+        """*name* (a model id or a ``--model`` string) as ``linear run --model`` takes it."""
         name = name.strip()
         prefix = self.model_prefix
         return name if not prefix or name.startswith(prefix) else prefix + name
