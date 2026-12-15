@@ -1,17 +1,14 @@
 """A section on its physical canvas at a placement: every placement picture.
 
 The core of ``look``'s ``overlay`` pictures (and so of every change tool's
-picture of what it wrote) and of ``mark_damage``'s.
-:func:`canvas_layers` is the one builder of a section at a placement on its
-millimetre-true canvas (:func:`langslice.core.pictures.canvas.physical_layers`),
-drawn from the render the options ask for at the call's picture size: the
+picture of what it wrote) and of ``mark_damage``'s. :func:`canvas_layers` is
+the one builder of a section at a placement on its millimetre-true canvas,
+returning the
 :class:`~langslice.core.pictures.canvas.PlacementLayers` and the
-:class:`CanvasFrame` they were drawn in (kept so the job folder can be given
-the picture's layers without deriving the geometry again).
-:func:`compose_canvas` finishes them into a
-:class:`~langslice.core.pictures.picture.Picture`; :func:`placement_layers`
-and :func:`placement_pictures` draw one section under its complete current
-registration (:func:`stored_placement`, :func:`current_warp`).
+:class:`CanvasFrame` they were drawn in; :func:`compose_canvas` finishes them
+into a :class:`~langslice.core.pictures.picture.Picture`; and
+:func:`placement_layers` and :func:`placement_pictures` draw one section under
+its complete current registration.
 """
 
 from __future__ import annotations
@@ -72,16 +69,14 @@ WARPED_PLACEMENT_MODES = ("overlay", "section")
 class CanvasFrame:
     """Everything one physical picture's canvas is drawn from.
 
-    The canvas itself is :func:`langslice.core.pictures.canvas.canvas_geometry`
-    of (``section.size``, ``um_per_px``, the atlas and ``cut``, the plane it is
-    cut at); the section sits on it under ``params`` (the
-    knobs about ``pivot`` / ``pivot_in_section``, or a ready 2x3 on
-    ``section``'s frame), then ``warp`` (an applied deformation record)
-    resamples it; ``deformation`` is the folder (relative to the job folder)
-    of the section's applied record when ``warp`` is drawn; ``zoom`` crops
-    the canvas and ``long_edge`` sizes the panel.
-    Holding these, the section as placed, the atlas labels, the border mask and
-    the pixel-to-atlas map can all be drawn in the same frame as the picture.
+    The canvas is :func:`langslice.core.pictures.canvas.canvas_geometry` of
+    (``section.size``, ``um_per_px``, the atlas and ``cut``, the plane it is
+    cut at); the section sits on it under ``params`` (the knobs about
+    ``pivot`` / ``pivot_in_section``, or a ready 2x3 on ``section``'s frame),
+    then ``warp`` (an applied deformation record) resamples it;
+    ``deformation`` is the folder (relative to the job folder) of the applied
+    record when ``warp`` is drawn; ``zoom`` crops the canvas and ``long_edge``
+    sizes the panel.
     """
 
     section_id: str
@@ -121,8 +116,8 @@ def _shown_render(
     span: float,
 ) -> tuple[Image.Image, float, tuple[float, float]]:
     """The render a picture of *record* at *edge* is drawn from when its
-    window spans *span* of the canvas (:func:`shown_section`): large enough
-    that the window comes out at *edge*, never past the working copy."""
+    window spans *span* of the canvas: large enough that the window comes out
+    at *edge*, never past the working copy."""
     render_edge = int(math.ceil(edge / span))
     if render_edge > PREVIEW_LONG_EDGE:
         render_edge = min(render_edge, max(ws.working_source(record.id)[0].size))
@@ -157,17 +152,15 @@ def canvas_layers(
     """The physical canvas layers of one section at one placement, and the
     frame they were drawn in.
 
-    *section* is the working frame a transform is computed on; the
-    picture is drawn from the render the options ask for (a section
-    image, or raw channels together), large enough that the picture, zoom
-    included, comes out at *long_edge* (None: ``options.long_edge``)
-    unless the section's working copy has fewer pixels, with a matrix and
-    the pivot carried onto it. The one builder of every placement
-    picture. *warp_record* (a `DeformableRecord` on this placement)
+    *section* is the working frame a transform is computed on; the picture is
+    drawn from the render the options ask for, large enough that the picture,
+    zoom included, comes out at *long_edge* (None: ``options.long_edge``)
+    unless the working copy has fewer pixels, with the matrix and pivot
+    carried onto it. *warp_record* (a `DeformableRecord` on this placement)
     resamples the section into its placed-atlas frame first, so the picture
-    shows the full registration: linear placement plus deformation. A zoom's
-    window is given against the unzoomed picture's content size, which comes
-    from the canvas geometry and *long_edge* without drawing it.
+    shows linear placement plus deformation. A zoom's window is given against
+    the unzoomed picture's content size, which comes from the canvas geometry
+    and *long_edge* without drawing it.
     """
     edge = int(long_edge or options.long_edge)
     window: list[float] = []
@@ -261,8 +254,8 @@ def canvas_layers(
 
 def compose_canvas(layers: PlacementLayers, frame: CanvasFrame, **facts: Any) -> Picture:
     """The captioned picture of *layers* (:func:`compose_view`), with the
-    frame and panel the job's saved layers are computed from; *facts* what a
-    reply tells of it."""
+    frame and panel the job's saved layers are computed from; *facts* is what
+    a reply tells of it."""
     view = compose_view(layers)
     return Picture(
         view.image,
@@ -324,12 +317,11 @@ def _file_detail(
     warp_record: DeformableRecord | None,
 ) -> SectionDetail:
     """A zoom's section pixels from the image file
-    (:mod:`langslice.core.sections.native`):
-    points of the *size* render the canvas is drawn from (turned and flipped;
-    with *warp_record*, its warped picture), carried back through the warp
-    and the turn to the working copy and read from the file at its own
-    resolution, in *look*. None (the render's own pixels) when the file cannot
-    be read."""
+    (:mod:`langslice.core.sections.native`): points of the *size* render the
+    canvas is drawn from (with *warp_record*, its warped picture), carried
+    back through the warp and the turn to the working copy and read from the
+    file at its own resolution, in *look*. None (the render's own pixels)
+    when the file cannot be read."""
     from langslice.core.sections import native
 
     def detail(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray, float] | None:
@@ -362,10 +354,9 @@ def _file_detail(
 
 def transform_words(section: Section, kind: str, *, warp: bool = False, index: bool = False) -> str:
     """The placement a picture of *section* is drawn under, for its caption:
-    the transform's kind and, for a stored one, its knobs
-    (:func:`langslice.core.pictures.canvas.knob_words`; in parentheses for the
-    index
-    caption, *index*); then ``+ deformation`` when *warp* is drawn."""
+    the transform's kind and, for a stored one, its knobs (in parentheses for
+    the index caption, *index*); then ``+ deformation`` when *warp* is
+    drawn."""
     words = f"{kind} transform"
     transform = section.transform
     knobs = {}
@@ -433,17 +424,15 @@ def placement_layers(
     label_note: str = "",
 ) -> tuple[PlacementLayers, CanvasFrame, dict[str, Any]]:
     """One section-position pair's layers, their frame and the pair's facts
-    (calibration, the transform drawn, whether a deformation was drawn): the physical canvas in the
-    options' mode (:data:`langslice.core.pictures.canvas.VIEW_MODES`; for
-    ``overlay`` the section alone, the atlas borders' coverage, the frame and
-    the scale bar's place), the section under its complete current
-    registration — the stored in-plane transform
-    (identity when it has none) and, at the position it was fitted at, the
-    applied deformation from *store* (unless the options' ``deformation`` is
-    ``none``). *working* caches each section's working frame for the call.
-    *label_note* follows the section's name in the burned label (``look``'s
-    ``, registration 3 (not held)``). :func:`placement_pictures` composes
-    these layers into the picture the agent is shown.
+    (calibration, the transform drawn, whether a deformation was drawn): the
+    physical canvas in the options' mode (``overlay`` gives the section alone,
+    the atlas borders' coverage, the frame and the scale bar's place), with
+    the section under its complete current registration: the stored in-plane
+    transform (identity when it has none) and, at the position it was fitted
+    at, the applied deformation from *store* (unless the options'
+    ``deformation`` is ``none``). *working* caches each section's working
+    frame for the call. *label_note* follows the section's name in the burned
+    label (``look``'s ``, registration 3 (not held)``).
     """
     if record.id not in working:
         section = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)

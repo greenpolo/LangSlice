@@ -1,27 +1,25 @@
 """Zoom: a box of an earlier picture, drawn again at more detail.
 
-:func:`redraw` takes the picture's recipe (the picture index keeps it,
+:func:`redraw` takes the picture's recipe (kept by the picture index,
 :mod:`langslice.job.pictures`) and a box ``[x0, y0, x1, y1]`` in that picture's
 pixels (top-left origin; the caption band lies below the content, so a pixel of
 the content is the picture's own). It re-runs the recipe's renderer on that box
 at the picture's own long edge (:mod:`langslice.core.pictures.look`): a
-section, alone or under the atlas, read again from its image file at the file's
-own resolution (:mod:`langslice.core.sections.native`), a positioning picture's
-sections from their working copies, the atlas past its voxels by at most
+section from its image file at the file's own resolution
+(:mod:`langslice.core.sections.native`), a positioning picture's sections from
+their working copies, the atlas past its voxels by at most
 :data:`langslice.core.pictures.positioning.ATLAS_UPSAMPLE`. A zoom's recipe
-holds its window as fractions of the unzoomed picture, so a zoom of a zoom (a
-box in the zoomed picture's pixels) maps back onto the first picture and is
-redrawn from the source again, never enlarged from the zoom.
+holds its window as fractions of the unzoomed picture, so a zoom of a zoom maps
+back onto the first picture and is redrawn from the source, never enlarged from
+the zoom. Every zoom carries a coordinate grid labelled in the whole picture's
+pixels (:mod:`langslice.core.pictures.grid`).
 
-Every zoom carries a coordinate grid labelled in the whole picture's pixels
-(:mod:`langslice.core.pictures.grid`).
-
-When the stack has changed since the picture was drawn, it is redrawn as it
-was (the recipe's snapshot) and flagged ``stale``. A picture without a
-recipe (the opening strips), or whose sections are no longer in the stack,
-is cropped from its saved image and enlarged, ``redrawn`` False; its recipe
-is a ``crop`` recipe (the box on the source picture), so a crop of a crop
-maps back the same way, given the source picture again.
+When the stack has changed since the picture was drawn, it is redrawn as it was
+(the recipe's snapshot) and flagged ``stale``. A picture without a recipe (the
+opening strips), or whose sections are no longer in the stack, is cropped from
+its saved image and enlarged, ``redrawn`` False; its recipe is a ``crop``
+recipe (the box on the source picture), so a crop of a crop maps back the same
+way, given the source picture again.
 """
 
 from __future__ import annotations
@@ -142,21 +140,19 @@ def redraw(
     """*box* of the picture *recipe* describes, drawn again.
 
     *size* is the long edge the caller chose for the new picture (None: as
-    large as the picture the box was read on).
-
-    With a ``look`` recipe and the stack *state*,
-    the box is redrawn from the source (*store*: an overlay's applied
-    deformations); *long_edge* is a positioning zoom's long edge (None: the
-    picture's own). Otherwise *picture* (the saved picture: image, bytes or
+    large as the picture the box was read on). With a ``look`` recipe and the
+    stack *state*, the box is redrawn from the source (*store*: an overlay's
+    applied deformations); *long_edge* is a positioning zoom's long edge (None:
+    the picture's own). Otherwise *picture* (the saved picture: image, bytes or
     path; for a ``crop`` recipe, the picture it was cropped from) is cropped
     and enlarged towards *long_edge* (None: the run's picture size,
     :func:`langslice.core.pictures.sizes.picture_edge`). The zoom carries its
     recipe and caption.
 
     *region* replaces *box* for an overlay: one atlas region, its entire
-    bounds with a small margin and only its border. It uses the saved
-    placement even when the source picture is already cropped. Other
-    modes, a missing region, or both selections together are refused.
+    bounds with a small margin and only its border, using the saved placement
+    even when the source picture is already cropped. Other modes, a missing
+    region, or both selections together are refused.
     """
     renderer = (recipe or {}).get("renderer")
     if not isinstance(region, str):

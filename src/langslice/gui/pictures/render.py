@@ -1,18 +1,16 @@
 """Pictures of a job's current registration, drawn for the window's viewer.
 
 :class:`JobRenderer` draws one watched job's pictures with the core's
-renderers, from the job folder as the watcher reads it, without opening the
-job for writing (``open_folder(persist=False)``), the applied deformations
-from the sections' folders (``RecordStore``) and the stack from the watcher.
-Nothing is written to the job folder. A section's overlay is served in parts
-(:mod:`.parts`, WebP with alpha), its thumbnail as a JPEG (``encode_jpeg``)
-and its 3D cut-out as a WebP with alpha (:func:`encode_cutout`); the atlas
-thumbnails of the positioning strip as JPEGs. The encoded pictures are kept in
-a bounded LRU per job, keyed by kind, section or position, edge and
-:func:`render_key` (a thumbnail or cut-out by :func:`thumb_key`).
-:class:`RenderPool` runs every job's drawing on one pool of two threads; a job
-draws one picture at a time (a workspace's caches are not made for concurrent
-writers), and concurrent requests for one picture share one drawing.
+renderers, from the job folder as the watcher reads it, opened read-only
+(``open_folder(persist=False)``); nothing is written to the job folder. A
+section's overlay is served in parts (:mod:`.parts`, WebP with alpha), its
+thumbnail as a JPEG and its 3D cut-out as a WebP with alpha
+(:func:`encode_cutout`). The encoded pictures are kept in a bounded LRU per job,
+keyed by kind, section or position, edge and :func:`render_key` (a thumbnail or
+cut-out by :func:`thumb_key`). :class:`RenderPool` runs every job's drawing on
+one pool of two threads; a job draws one picture at a time (a workspace's
+caches are not made for concurrent writers), and concurrent requests for one
+picture share one drawing.
 """
 
 from __future__ import annotations
@@ -203,8 +201,8 @@ def encode_cutout(picture: Image.Image) -> bytes:
 
 
 def atlas_positions(min_mm: float, max_mm: float, step_mm: float) -> tuple[float, ...]:
-    """Every multiple of *step_mm* strictly inside the axis's range (its ends
-    cut through the edge of the volume, where there is no brain)."""
+    """Every multiple of *step_mm* strictly inside the axis's range (the ends
+    cut through the volume's edge, where there is no brain)."""
     first = math.floor(min_mm / step_mm + 1e-6) + 1
     last = math.ceil(max_mm / step_mm - 1e-6) - 1
     return tuple(round(k * step_mm, 4) for k in range(first, last + 1))
@@ -457,10 +455,9 @@ class JobRenderer:
         """Return the picture *key* from the cache, else drawn.
 
         One drawing per key, however many requests wait for it. A picture
-        whose section has changed by the time its turn comes is not drawn
-        (*current* says so): the request is answered busy, and asked again it
-        draws the section as it is then. A fast run's queue so holds only
-        the pictures still worth drawing.
+        whose section changed by its turn is not drawn (*current* says so):
+        the request is answered busy and asked again, and draws the section as
+        it is then.
         """
         with self._lock:
             ready = self._pictures.get(key)
@@ -554,9 +551,8 @@ def _open_job(
     atlas_loader: Callable[[str], object] | None,
 ) -> _Opened:
     """Read *folder*'s job for drawing, opened read-only as every door opens
-    it (:func:`langslice.toolbox.jobs.open_folder`, nothing written);
-    :class:`RenderError` with the reason when its spec, state, images or atlas
-    cannot be read.
+    it (:func:`langslice.toolbox.jobs.open_folder`); :class:`RenderError` with
+    the reason when its spec, state, images or atlas cannot be read.
     """
     try:
         job = open_folder(folder, persist=False, atlas_loader=atlas_loader).job
@@ -597,7 +593,7 @@ def _is_current(
     """Tell whether a section's picture keyed *digest* is still current.
 
     *stack* reads the job's stack now; *keyed* digests what the picture
-    depends on (:func:`render_key`, :func:`thumb_key`).
+    depends on.
     """
     state = stack()
     try:

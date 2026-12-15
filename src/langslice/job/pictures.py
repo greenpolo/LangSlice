@@ -4,8 +4,8 @@ Per picture, one folder ``<seq>_<tool>[_<mode>]`` (``seq`` zero-padded, one
 number per picture across the job's life):
 
 - ``view.jpg`` — the exact JPEG bytes the model received (the doors' one
-  encoding, :func:`langslice.core.pictures.jpeg.encode_jpeg`, applied to the
-  same picture; a door that sends its own bytes, the opening, hands them over);
+  encoding, :func:`langslice.core.pictures.jpeg.encode_jpeg`; a door that sends
+  its own bytes, the opening, hands them over);
 - for a placement picture (a section on its physical canvas), lossless layers
   on the same pixel grid (:mod:`langslice.core.pictures.layers`):
   ``labels.tif`` (atlas ids, uint32, deflate-compressed) and ``borders.png``
@@ -13,33 +13,29 @@ number per picture across the job's life):
 - ``view.json`` — the tool, call, arguments, sections and mode, the picture's
   size and, for a placement picture, its frame: plane, µm/px, placement,
   ``pixel_to_atlas_um`` (BrainGlobe µm, atlas axis order) and the applied
-  deformation's folder (relative to the job folder).
+  deformation's folder (relative to the job folder);
   :func:`langslice.core.pictures.layers.coordinate_map` turns it into a
-  per-pixel atlas coordinate map on demand. It also holds the picture's
-  ``caption``, its ``step`` (the history depth when it was saved) and its
-  ``recipe`` (``{"renderer": name, "args": {...}}``, enough to redraw it; None
-  when the caller gave none).
+  per-pixel atlas coordinate map. It also holds the ``caption``, the ``step``
+  (the history depth when saved) and the ``recipe``
+  (``{"renderer": name, "args": {...}}``, enough to redraw it; None when the
+  caller gave none).
 
-A picture of one section goes under ``sections/<name>/views/``, one of
-several (or none: an atlas section) under ``views/``. ``views.jsonl`` at the
-top of the job folder lists every saved picture, one line each, appended in
-order, with the same ``caption``, ``step`` and ``recipe`` (each left out of
-a line while None).
+A picture of one section goes under ``sections/<name>/views/``, one of several
+(or none: an atlas section) under ``views/``. ``views.jsonl`` at the top of the
+job folder lists every saved picture, one line each, appended in order, with
+the same ``caption``, ``step`` and ``recipe`` (left out while None).
 
-Every picture can be looked up by its ``seq``: :meth:`ViewStore.lookup` and
-:meth:`ViewStore.latest` read the index (:class:`PictureRecord`);
-:class:`DiscardedViews` (a dry run) keeps the same index in memory, with the
-newest pictures themselves, for the life of the process. Every picture is a
-:class:`~langslice.core.pictures.picture.Picture`, which says what it shows.
+:meth:`ViewStore.lookup` and :meth:`ViewStore.latest` find a picture by its
+``seq`` (:class:`PictureRecord`); :class:`DiscardedViews` (a dry run) keeps the
+same index in memory, with the newest pictures themselves.
 
 Saving never touches what the doors send and never slows a tool: the tool
 thread only numbers the pictures and queues them; one background thread per
 store encodes and writes, in order, and ends when the queue is empty.
 :meth:`ViewStore.flush` waits for it (the job calls it at submit, results and
-close; the library after every verb; :func:`flush_all` runs at interpreter
-exit, through :func:`at_exit`, while the writer can still start the threads
-its encoders use). A failed write is logged and skipped; it never reaches a
-tool.
+close; the library after every verb; :func:`flush_all` runs at interpreter exit
+through :func:`at_exit`, while the writer can still start the threads its
+encoders use). A failed write is logged and skipped; it never reaches a tool.
 """
 
 from __future__ import annotations
@@ -169,8 +165,7 @@ def artifacts(saved: Iterable[Saved], tool: str) -> tuple[list[dict[str, Any]], 
     "index"}`` (``index`` its place among the call's pictures, the number a
     reply's ``image_indexes`` give), the ``view`` with a ``label`` (the
     sections and mode it shows, else *tool*); a warning per picture whose
-    JPEG is missing. What the doors that answer with file paths (the agent
-    CLI, the library) report."""
+    JPEG is missing. What the doors that answer with file paths report."""
     listed: list[dict[str, Any]] = []
     warnings: list[str] = []
     for picture in saved:
@@ -213,12 +208,11 @@ def at_exit(function: Callable[[], None]) -> None:
     """Run *function* when the interpreter exits, while threads still run.
 
     ``atexit`` is too late for work that starts threads: by then
-    ``concurrent.futures`` takes no new work ("cannot schedule new futures
-    after interpreter shutdown"), and the picture writer's TIFF encoder
-    uses a thread pool. Python's threading exit hooks run
-    before that one, last registered first; ``concurrent.futures.thread`` is
-    imported above so that its hook is registered before any of ours. Falls
-    back to ``atexit`` where the hook does not exist."""
+    ``concurrent.futures`` takes no new work, and the picture writer's TIFF
+    encoder uses a thread pool. Python's threading exit hooks run before that
+    one, last registered first; ``concurrent.futures.thread`` is imported above
+    so that its hook is registered before any of ours. Falls back to ``atexit``
+    where the hook does not exist."""
     register = getattr(threading, "_register_atexit", None)
     if register is None:
         atexit.register(function)
@@ -336,12 +330,11 @@ class ViewStore:
     def _numbering(self) -> Iterator[tuple[int, int]]:
         """The next picture and call numbers, reserved across processes.
 
-        Numbers handed out are recorded in ``views.seq`` (the next picture
-        and the last call) under its own file lock, before any picture is
-        written, so two stores on one folder (two processes) that queue
-        pictures before either writes never share a number. The block
-        records the numbers it used (``self._seq`` / ``self._call``) on
-        exit. Without a usable folder: the index alone, as before."""
+        Recorded in ``views.seq`` (the next picture and the last call) under
+        its own file lock before any picture is written, so two stores on one
+        folder that queue pictures before either writes never share a number.
+        The block records the numbers it used (``self._seq`` / ``self._call``)
+        on exit. Without a usable folder: the index alone."""
         from filelock import FileLock, Timeout
 
         from langslice.runtime.files import write_json_atomic
@@ -380,11 +373,10 @@ class ViewStore:
     ) -> list[str]:
         """Queue one call's pictures (in the order the model received them),
         each encoded as the doors encode it unless it holds the bytes a door
-        sent. *atlas* draws placement pictures' layers. Returns the pictures'
-        names at once; the files follow in the background. *step* is the
+        sent. Returns the pictures' names at once; the files follow in the
+        background. *atlas* draws placement pictures' layers; *step* is the
         history depth (default: ``step_source()``); *tiles*: the pictures are a
-        sheet's tiles, shown in it rather than on their own (their JPEGs are
-        artifacts of kind ``tile``)."""
+        sheet's tiles (their JPEGs are artifacts of kind ``tile``)."""
         if not pictures:
             return []
         step = self._step(step)
@@ -494,13 +486,11 @@ class ViewStore:
     ) -> Iterator[Shown]:
         """Save the pictures a door shows from this block, with their layers.
 
-        The one hook every door uses (the agent tools and the MCP door through
-        the tool pipeline; the CLI and scripts the
-        same way): run the operation inside the block, then hand the pictures
-        it shows to :meth:`Shown.show`. What each picture shows
-        (:class:`~langslice.core.pictures.picture.Picture`) decides its folder, its
-        mode and, for a placement picture, its layers (the atlas from
-        *atlas_of*, asked only then). A block that raises saves nothing;
+        The one hook every door uses: run the operation inside the block, then
+        hand the pictures it shows to :meth:`Shown.show`. What each picture
+        shows (:class:`~langslice.core.pictures.picture.Picture`) decides its
+        folder, its mode and, for a placement picture, its layers (the atlas
+        from *atlas_of*, asked only then). A block that raises saves nothing;
         saving never raises into the door.
         """
         call = Shown()
@@ -622,9 +612,8 @@ class ViewStore:
 class DiscardedViews(ViewStore):
     """A store that saves nothing to disk: a job that writes nothing
     (``Job.persist`` False: the CLI's dry run). It reads the pictures the job
-    folder already holds (so a dry run resolves the picture numbers a real call
-    would) and indexes the ones drawn in this process in memory, numbered after
-    them, so :meth:`lookup` and :meth:`latest` work within the process; the
+    folder already holds (so picture numbers resolve as in a real call) and
+    indexes the ones drawn in this process in memory, numbered after them; the
     newest :data:`KEPT_PICTURES` of those keep the picture itself
     (``PictureRecord.image``)."""
 

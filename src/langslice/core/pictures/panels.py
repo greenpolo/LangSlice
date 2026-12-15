@@ -82,14 +82,11 @@ def atlas_image_picture(
 ) -> Image.Image | None:
     """The atlas images *kinds* on the native plane grid; None for the template alone.
 
-    At *angles* (:func:`langslice.core.stack.stack.plane_angles`: a section's
-    own, or the stack's when None).
-
-    ``template`` alone is left to the renderers' own reference path (the pixels
-    every earlier picture showed). Any other atlas image is stretched inside
-    the atlas anatomy. Two images are added in their two colours
-    (:func:`langslice.core.sections.channels.channel_colors`); no image is a
-    black plane (the lines alone).
+    At *angles* (a section's own, or the stack's when None). ``template`` alone
+    is left to the renderers' own reference path. Any other atlas image is
+    stretched inside the atlas anatomy; two images are added in their two
+    colours (:func:`langslice.core.sections.channels.channel_colors`); no
+    image is a black plane (the lines alone).
     """
     images = tuple(kind for kind in kinds if kind != BORDERS)
     if images == (TEMPLATE,):
@@ -137,9 +134,8 @@ def framed_section(
     with the map from its pixels to the section's image file.
 
     *long_edge* None is the call's picture size (``options.long_edge``);
-    *look* overrides the options'. A zoom renders the section
-    larger (never past its working copy) and crops the requested fraction,
-    so it magnifies.
+    *look* overrides the options'. A zoom renders the section larger (never
+    past its working copy) and crops the requested fraction, so it magnifies.
     """
     long_edge = long_edge or options.long_edge
     drawn: Look = options.look(state, record) if look == "options" else cast(Look, look)
@@ -176,14 +172,10 @@ def framed_atlas(
     the lines drawn.
 
     At *angles*: a section's own for a picture beside that section, the
-    stack's view angles for a picture without a section; None, the stack's
-    one angle.
-
-    At most *long_edge* (None: ``options.long_edge``) and never upsampled past
-    the plane's own voxels, unless *um_per_px*: then drawn at exactly that many
-    micrometres per pixel, lines included, for a picture that puts the atlas
-    beside a section drawn at the same scale
-    (:mod:`langslice.core.pictures.scale`).
+    stack's view angles for one without; None, the stack's one angle. At most
+    *long_edge* (None: ``options.long_edge``) and never upsampled past the
+    plane's own voxels, unless *um_per_px*: then drawn at exactly that scale,
+    lines included, to sit beside a section drawn at the same scale.
     """
     from langslice.core.atlas.borders import atlas_um_per_px
     from langslice.core.pictures.atlas_plane import (
@@ -300,8 +292,7 @@ def atlas_caption(
 ) -> str:
     """The label burned into an atlas picture drawn at *angles* (the stack's
     when None); *median*: drawn at the median of differing sections' angles,
-    which the label says
-    (:func:`langslice.core.pictures.captions.view_angles_label`)."""
+    which the label says."""
     from langslice.core.pictures.captions import view_angles_label
 
     shown = view_angles_label(plane_angles(state, angles), median=median)

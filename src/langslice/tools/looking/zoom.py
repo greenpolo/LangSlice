@@ -49,20 +49,11 @@ def zoom_tool(
 ) -> dict[str, object]:
     """Draw a box of an earlier picture again; return the ``zoom`` reply.
 
-    Parameters
-    ----------
-    run
-        The run the tool is called in.
-    box, picture, region, resolution
-        The declared arguments as the model sent them
-        (``tools/descriptions/looking.py``).
-
-    Returns
-    -------
-    dict
-        The reply: the picture the box was read on, whether it was redrawn,
-        the sheet and the box on its tile for a box given on a sheet,
-        ``stale`` when the stack changed since, and the new picture.
+    The arguments are the declared ones as the model sent them
+    (``tools/descriptions/looking.py``). The reply holds the picture the box
+    was read on, whether it was redrawn, the sheet and the box on its tile for
+    a box given on a sheet, ``stale`` when the stack changed since, and the new
+    picture.
     """
     try:
         number = int(picture or 0) or None
@@ -178,18 +169,17 @@ def zoom_picture(
 
     *region* replaces *box* with one atlas region on an overlay: its whole
     bounds with a small margin and only that region's border. Other modes
-    are ``BAD_ARGUMENT``, absent anatomy ``NOT_FOUND``.
-    *picture* defaults to the newest picture that is not itself a zoom. The
-    box is redrawn from the picture's recipe, from the stack as it was then
-    (``stale`` when it has changed since). A box on a zoom is read in the
-    numbers its grid prints (the whole picture's pixels), so it maps back onto
-    the picture it came from unchanged. A picture
-    that cannot be redrawn (no recipe, or its sections are gone) is cropped
-    from its saved image and enlarged (``redrawn`` False); a crop's recipe
-    names its ``source`` picture, so a crop of a crop is cut from the
-    original. Refused: ``NOT_FOUND``, ``BAD_ARGUMENT``,
-    ``PRECONDITION`` (nothing to redraw
-    from and no saved image) and the other look refusals.
+    are ``BAD_ARGUMENT``, absent anatomy ``NOT_FOUND``. *picture* defaults to
+    the newest picture that is not itself a zoom. The box is redrawn from the
+    picture's recipe, from the stack as it was then (``stale`` when it has
+    changed since). A box on a zoom is read in the numbers its grid prints
+    (the whole picture's pixels), so it maps back onto the picture it came
+    from unchanged. A picture that cannot be redrawn (no recipe, or its
+    sections are gone) is cropped from its saved image and enlarged
+    (``redrawn`` False); a crop's recipe names its ``source`` picture, so a
+    crop of a crop is cut from the original. Refused: ``NOT_FOUND``,
+    ``BAD_ARGUMENT``, ``PRECONDITION`` (nothing to redraw from and no saved
+    image) and the other look refusals.
     """
     target = _target(job, picture)
     if (target.recipe or {}).get("renderer") == sheets.RENDERER:

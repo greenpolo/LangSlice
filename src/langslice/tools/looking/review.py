@@ -1,11 +1,10 @@
 """The ``review_comments`` tool: what a person marked in the LangSlice window.
 
-A person flipping through the sections in the window can draw a box on a
-part that looks wrong and type a short comment (:mod:`langslice.job.review`,
-``review.json``). :func:`review_pictures` reads them and draws, for each
-section with an open comment, the section's overlay as the person saw it
-with each box outlined and numbered; :func:`review_comments_tool` is the
-tool. Writes no state and writes no history line.
+A person flipping through the sections can draw a box on a part that looks
+wrong and type a short comment (:mod:`langslice.job.review`, ``review.json``).
+:func:`review_pictures` draws, for each section with an open comment, the
+overlay as the person saw it with each box outlined and numbered;
+:func:`review_comments_tool` is the tool. Writes no state and no history line.
 """
 
 from __future__ import annotations
@@ -71,24 +70,12 @@ class _Picture:
 def review_pictures(job: Job, workspace: Workspace, *, long_edge: int | None = None) -> Reviewed:
     """Read the job's review comments and draw the open ones.
 
-    Parameters
-    ----------
-    job
-        The job whose ``review.json`` is read.
-    workspace
-        The job's workspace, which the pictures are drawn from.
-    long_edge
-        The pictures' long edge (None: the run's size).
-
-    Returns
-    -------
-    Reviewed
-        Each comment with its state (:data:`OPEN`: the section is as it was
-        when the person commented; :data:`REVISED`: it has changed since),
-        and per section with open comments the overlay (``look`` mode
-        ``overlay``) with its
-        boxes outlined, numbered by comment, saved like a ``look`` picture.
-        At most ``Job.picture_cap`` pictures; the rest ``not_shown``.
+    *long_edge* is the pictures' long edge (None: the run's size). Returns each
+    comment with its state (:data:`OPEN`: the section is as it was when the
+    person commented; :data:`REVISED`: it has changed since) and, per section
+    with open comments, the ``look`` overlay with its boxes outlined, numbered
+    by comment, saved like a ``look`` picture. At most ``Job.picture_cap``
+    pictures; the rest ``not_shown``.
     """
     state = job.state
     comments = read_comments(job.layout)
@@ -109,16 +96,8 @@ def review_pictures(job: Job, workspace: Workspace, *, long_edge: int | None = N
 def review_comments_tool(run: Run) -> dict[str, Json | list[Image.Image]]:
     """Run the ``review_comments`` tool.
 
-    Parameters
-    ----------
-    run
-        The run the tool is called in.
-
-    Returns
-    -------
-    dict
-        ``status``, ``open`` (how many comments are open), ``comments``
-        (each :class:`ReviewRow`'s fields) and the pictures.
+    The reply holds ``status``, ``open`` (how many comments are open),
+    ``comments`` (each :class:`ReviewRow`'s fields) and the pictures.
     """
     reviewed = review_pictures(run.job, run.workspace)
     count = sum(1 for row in reviewed.rows if row.state == OPEN)
