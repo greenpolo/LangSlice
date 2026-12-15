@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import json
 import math
+import os
+from collections.abc import Mapping, Sequence
 from typing import Annotated, Any, Literal, cast, get_args
 
 from pydantic import (
@@ -673,3 +675,146 @@ class JobSpec(Strict):
         """A spec like this one with *updates* (``inputs=...``),
         checked as a new spec is."""
         return self.from_dict({**self.to_dict(), **updates})
+
+    @classmethod
+    def make(
+        cls,
+        image_folder: str | os.PathLike[str],
+        *,
+        tasks: Sequence[str] | None = None,
+        inputs: Mapping[str, Any] | None = None,
+        registration: bool = False,
+        job_dir: str | os.PathLike[str] | None = None,
+        **settings: Any,
+    ) -> JobSpec:
+        """The spec of a new job, the one way every door makes it (the
+        commands' job flags, ``create_job``, ``langslice job FOLDER init``).
+
+        *image_folder* and *job_dir* are made absolute. *inputs* are read
+        once (:func:`supplied_inputs`). *registration* says a linear
+        registration file made elsewhere will be imported
+        (``langslice.toolbox.jobs.with_registration``): it supplies every
+        section's placement, so inputs that do too are refused. *tasks* None
+        takes :func:`default_tasks`. *settings* are any other fields, checked
+        as :meth:`from_dict` checks them (``ValueError``).
+        """
+        folder = _absolute(image_folder)
+        supplied = supplied_inputs(inputs or {})
+        if registration:
+            clashes = [key for key in REGISTRATION_SUPPLIES if supplied.get(key)]
+            if clashes:
+                raise ValueError(
+                    "A registration file supplies every section's position, cutting angles, "
+                    f"orientation and transform; it cannot be combined with {clashes}"
+                )
+        return cls.from_dict(
+            {
+                **settings,
+                "image_folder": folder,
+                "tasks": list(tasks)
+                if tasks is not None
+                else default_tasks(folder, supplied, registration=registration),
+                "inputs": supplied,
+                **({} if job_dir is None else {"job_dir": _absolute(job_dir)}),
+            }
+        )
+
+
+REGISTRATION_SUPPLIES = ("positions", "transforms", "angles", "orientation")
+"""The inputs a registration file supplies for every section."""
+
+
+def _absolute(path: str | os.PathLike[str]) -> str:
+    return os.path.abspath(os.path.expanduser(os.fspath(path)))
+
+
+def supplied_inputs(inputs: Mapping[str, Any]) -> dict[str, Any]:
+    """*inputs* (``JobSpec.inputs``) as a job keeps them: positions as
+    millimetres, a transform given as six numbers ``[a, b, tx, c, d, ty]``
+    (LangSlice's normalized in-plane affine on the oriented section,
+    ``langslice.core.geometry.affine``) as a transform dictionary (one given
+    as a dictionary kept as it is), the cutting angles in either form as plain
+    degrees (:func:`supplied_angles`), each orientation as a dictionary; the
+    other keys as given. ``ValueError`` saying which entry is wrong."""
+    held = dict(inputs)
+    if held.get("positions"):
+        held["positions"] = {
+            str(name): _millimetres(name, mm) for name, mm in dict(held["positions"]).items()
+        }
+    if held.get("transforms"):
+        held["transforms"] = {
+            str(name): _transform(str(name), value)
+            for name, value in dict(held["transforms"]).items()
+        }
+    if held.get("angles"):
+        stack, sections = supplied_angles(dict(held["angles"]))
+        held["angles"] = (
+            {"pitch": stack[0], "yaw": stack[1]}
+            if stack is not None
+            else {name: {"pitch": pitch, "yaw": yaw} for name, (pitch, yaw) in sections.items()}
+        )
+    if held.get("orientation"):
+        held["orientation"] = {
+            str(name): dict(value) for name, value in dict(held["orientation"]).items()
+        }
+    if isinstance(held.get("pixel_size_um"), Mapping):
+        held["pixel_size_um"] = dict(held["pixel_size_um"])
+    return held
+
+
+def _millimetres(name: object, value: Any) -> float:
+    try:
+        return float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"positions[{name!r}] must be atlas millimetres, a number") from exc
+
+
+def _transform(name: str, value: Any) -> dict[str, Any]:
+    """One supplied transform as a transform dictionary (see :func:`supplied_inputs`)."""
+    if isinstance(value, Mapping):
+        return dict(value)
+    try:
+        params = [float(item) for item in value]
+    except (TypeError, ValueError) as exc:
+        raise ValueError(
+            f"transforms[{name!r}] must be six numbers [a, b, tx, c, d, ty] "
+            "or a transform dictionary"
+        ) from exc
+    if len(params) != 6 or not all(math.isfinite(item) for item in params):
+        raise ValueError(f"transforms[{name!r}] must be six finite numbers [a, b, tx, c, d, ty]")
+    return {
+        "kind": "interactive",
+        "params": params,
+        "mirrored": params[0] * params[4] - params[1] * params[3] < 0,
+    }
+
+
+def default_tasks(
+    image_folder: str | os.PathLike[str],
+    inputs: Mapping[str, object],
+    *,
+    registration: bool = False,
+) -> list[str]:
+    """The tasks of a job whose ``tasks`` are not given, the same on every door.
+
+    Every task is on unless the job's supplied answers already settle it:
+    ``position`` is off when ``inputs.positions`` names every section of
+    *image_folder*, ``transform`` when ``inputs.transforms`` does, and both
+    when a linear registration made elsewhere is given (*registration*: it
+    supplies every section's position and transform), leaving ``nonlinear``,
+    which nothing a host supplies settles.
+    """
+    if registration:
+        return ["nonlinear"]
+    names: set[str] = set()
+    if os.path.isdir(image_folder):
+        from langslice.core.sections.discovery import discover_slices
+
+        names = {os.path.basename(path) for path in discover_slices(os.fspath(image_folder))}
+
+    def supplied(key: str) -> bool:
+        held = inputs.get(key)
+        return bool(names) and isinstance(held, Mapping) and names <= set(held)
+
+    settled = {"position": supplied("positions"), "transform": supplied("transforms")}
+    return [task for task in ALL_TASKS if not settled.get(task, False)]

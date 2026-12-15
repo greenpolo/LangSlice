@@ -252,9 +252,6 @@ def create(
     return Opened(job, ctx, door=door, viewer=job_viewer(job.layout) if door == "cli" else None)
 
 
-REGISTRATION_EXCLUDES = ("positions", "transforms", "angles", "orientation")
-
-
 def with_registration(
     spec: JobSpec,
     registration: str | os.PathLike[str],
@@ -269,19 +266,13 @@ def with_registration(
     what did
     not match, refusals, ``warnings``, each also said through *emit*).
 
-    ``ValueError`` when *spec* already supplies positions, transforms,
-    angles or an orientation (the registration supplies them), when its
-    entries cannot be matched one to one, or when no section could be
-    placed.
+    The file's inputs replace those *spec* holds (:meth:`JobSpec.make`
+    with ``registration`` refuses a spec that supplies them too).
+    ``ValueError`` when its entries cannot be matched one to one, or when
+    no section could be placed.
     """
     from langslice.job.imports.placements import registration_inputs
 
-    clashes = [key for key in REGISTRATION_EXCLUDES if spec.inputs.get(key)]
-    if clashes:
-        raise ValueError(
-            f"A registration file supplies the {', '.join(clashes)}; give "
-            "either the file or those inputs, not both"
-        )
     path = Path(os.path.abspath(os.path.expanduser(os.fspath(registration))))
     if not path.is_file():
         raise ValueError(f"No registration file at {path}")

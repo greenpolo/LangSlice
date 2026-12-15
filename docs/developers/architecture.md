@@ -43,8 +43,11 @@ program: the Claude Desktop, Claude Code, Antigravity and Codex setups.
 
 ## One job through every interface
 
-An interface creates a `JobSpec` or opens saved settings, then calls
-operations on a `Job`. Every setting is one field of
+An interface makes a new job's `JobSpec` with `JobSpec.make` (the commands'
+job flags, `create_job`, `init` and a project's brains alike: absolute
+folders, the supplied inputs read once, the default tasks, a registration
+file's clashes refused) or opens saved settings, then calls operations on a
+`Job`. Every setting is one field of
 `JobSpec` (`job/settings/spec.py`, a frozen Pydantic model): its
 name, type, default, checks, description and the commands' metadata. The
 commands' flags are derived from the fields (`job/settings/walk.py`,

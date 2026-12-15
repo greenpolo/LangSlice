@@ -32,13 +32,13 @@ as JSON. `langslice job FOLDER schema init` lists the initialization flags.
 | `machine` | What the computer is busy with: GPU, processors, memory, disks and the processes using them, each with its job, now and per minute of the last 15 |
 | `review-comments` | The comments left in the LangSlice window, with their pictures saved as files |
 | `export-maps [--sections NAME ...] [--full-resolution]` | Write the job's maps (and `cells_ccf.csv` when the job has cell maps), the QuickNII and VisuAlign files and their PNGs, from its present state |
-| `runs [ID]`, `wait [ID]` | A long call's or a script's background run |
-| `env`, `python [--background] SCRIPT` | The job's own Python environment |
+| `env`, `python SCRIPT` | The job's own Python environment |
 | `schema [TOOL ...]` | Every tool's description and arguments, or a command's flags |
 
 `status`, `machine`, `review-comments` and `export-maps` (snake case works too:
 `export_maps`) each take `--dry-run` (`export-maps` lists the files it would
-write and writes none), `--background` and `--verbose`.
+write and writes none) and `--verbose`. Every command runs in the foreground
+until it answers.
 
 ## Projects: `langslice project`
 
@@ -117,41 +117,14 @@ every channel with its atlas micrometres and region, and `fitted_on`, whether a
 fit of the section's current registration read an image made from that
 channel. The reply's `circular` names the sections and channels where that is
 so (counting those cells is circular), and `cells_skipped` the sections and
-channels with no cells written. It is a long call:
+channels with no cells written. It can take minutes:
 
 ```bash
 langslice job sections/ export_maps
-langslice job sections/ export_maps --background
-langslice job sections/ runs
-langslice job sections/ wait
 ```
 
-Called without `--background` it starts a background run and waits for it, at
-most 30 seconds: it answers with the run's answer (its `result` carries `run`),
-or, while the run still runs, with `ok` true, `result` the run's `id`,
-`state` `running`, `waited_s` and a message, and `next` the command that
-waits again. The run goes on whatever happens to the command, so a harness
-that ends a command it has left running (Codex does, about ten seconds after
-the agent's own code stops waiting on it, however long the command had run)
-ends only the waiting; `runs` lists the run and `wait` collects it. Ctrl-C on
-the call ends the run too. `--background` answers at once with the run id.
-`runs ID` and `wait ID` address a particular run. `wait` answers within 540
-seconds (nine minutes, under a shell's ten-minute command limit) the same
-way: the run's answer, or its state `running` (`ok`, exit 0) and the command
-that waits again; a run whose process ended without an answer is `INTERNAL`
-(exit 4). `--timeout SECONDS` sets how long it waits.
-
-`python --background SCRIPT [ARGS ...]` starts a script of the agent's as a
-run of its own: it answers at once with the run id and the log
-(`logs/runs/<id>.log`, the script's output), and `wait` answers when the
-script ends with its `exit` code and `log_tail`, its log's last 40 lines (also
-while it still runs), so an agent blocks on one command instead of polling
-the log.
-A detached run needs a shell that lets a process outlive the command that
-started it; a sandbox that ends them when the command returns (Claude Code's)
-loses every run (`INTERNAL`). `LANGSLICE_DETACH=0` runs the call in the
-calling process, as one call, and `1` detaches it; unset, it is detached
-except under Claude Code (`CLAUDECODE` set).
+A harness that ends commands left running past its timeout ends the call;
+run it in the harness's own background mode where it has one.
 
 ## Replies
 
@@ -168,10 +141,10 @@ flag's message ends with the command's usage).
 
 | Exit code | Meaning |
 |---|---|
-| 0 | Successful call, or a long run still running when the call or `wait` answered |
+| 0 | Successful call |
 | 2 | Invalid command, arguments, section or job path |
 | 3 | Job refusal or write-lock timeout |
-| 4 | Internal error or background run that ended without an answer |
+| 4 | Internal error |
 
 A coding agent that writes its own method (an affine, a displacement field, an
 outside engine's answer) puts its result into the job as a proposal through the library's

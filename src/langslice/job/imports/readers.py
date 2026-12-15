@@ -39,7 +39,7 @@ first rule that finds anything wins, per entry:
    (a registration made on PNG copies of TIFF scans);
 3. ``export copy`` — the entry's stem, without a final ``_sNNN``, equals the
    section file's stem, ignoring case (the PNG copies a LangSlice export
-   names, :mod:`langslice.job.exports.quint_images`);
+   names, :mod:`langslice.job.exports.quint`);
 4. ``section number`` — both names carry exactly one QuickNII/DeepSlice
    section number ``_sNNN`` (``_s`` then digits) and the numbers are equal.
 

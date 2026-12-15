@@ -226,8 +226,8 @@ another program, under the job's `exports/` folder:
   section with its registration.
 
 The menu lists the formats of LangSlice's export registry
-(`tools/bookkeeping/export_formats.py`, `GET exports`), so a format added
-there appears in the menu.
+(`job/exports/formats.py`, those with `menu` set, `GET exports`), so a
+format added there appears in the menu.
 
 While a file is written the menu says so; then it gives the file's path,
 **Open folder** and **Copy path**, or why nothing was written. An ABBA

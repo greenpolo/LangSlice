@@ -25,6 +25,19 @@ input:
 
 Writers never raise into a write of the state: a failure is logged (and the
 section's entry says why it has no matrix).
+
+Two exporters write them on demand (:mod:`langslice.job.exports.exporter`):
+:class:`Maps` (the ``export_maps`` verb's per-section maps) and
+:class:`Registration` (``registration.json`` again, so it lists the files
+just written, and ``exports/layers/``: a copy of the layers scripts left on
+the sections, with a manifest, :func:`langslice.job.layer_store.export_layers`,
+only when a section has layers). :func:`section_maps` computes one section's
+maps in memory, writing nothing.
+
+The maps are computed OUTSIDE the job lock, from the copy of the stack the
+export read, and each section's are written under it only when that
+section and the stack's plane are as they were read; a changed section is
+skipped as ``STALE_INPUT``.
 """
 
 from __future__ import annotations
@@ -35,6 +48,7 @@ import hashlib
 import json
 import logging
 import subprocess
+import time
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,7 +58,10 @@ import numpy as np
 
 import langslice
 from langslice.core.jsonable import to_jsonable
-from langslice.job.exports.quint_images import QUICKNII_FILE, VISUALIGN_FILE
+from langslice.core.maps.section_maps import placement_problem, section_frame
+from langslice.core.refusal import RefusalCode
+from langslice.job.exports.exporter import Placed, Written, applied_deformation
+from langslice.job.exports.quint import QUICKNII_FILE, VISUALIGN_FILE
 from langslice.job.folder.layout import (
     IMAGES_ARE_PARENT,
     REGISTRATION_FILE,
@@ -54,9 +71,9 @@ from langslice.job.folder.layout import (
 from langslice.runtime.files import atomic_file, write_json_atomic
 
 if TYPE_CHECKING:
+    from langslice.core.fits.deformable.record import DeformableRecord
     from langslice.core.maps.section_maps import SectionFrame, SectionMaps
     from langslice.core.sections.cells import SectionCells
-    from langslice.core.stack.deformation import DeformationRef
     from langslice.core.stack.section import Section
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
@@ -148,16 +165,6 @@ def source() -> dict[str, Any]:
 def digest(value: Any) -> str:
     """SHA-256 of a JSON value (sorted keys)."""
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()
-
-
-def applied_deformation(state: Stack, section: Section) -> DeformationRef | None:
-    """The section's deformation as it stands on its current placement, or None."""
-    from langslice.core.fits.deformation import linear_key
-
-    held = section.deformation
-    if held is None or held.linear_key != linear_key(state, section):
-        return None
-    return held
 
 
 def parameters(
@@ -641,4 +648,223 @@ def write_landmarks(layout: JobLayout, state: Stack) -> None:
                 **(section.landmarks.to_json() if section.landmarks is not None else {}),
                 "pairs": pairs,
             },
+        )
+
+
+def placed_cells(
+    workspace: Workspace,
+    state: Stack,
+    record: Section,
+    frame: SectionFrame,
+    warp: DeformableRecord | None,
+) -> tuple[list[PlacedCells], list[dict[str, str]]]:
+    """Every cell channel's cells of the section, placed in the atlas through its current
+    registration, each marked when a fit of that registration read the channel's image
+    (:func:`langslice.core.sections.cells.fitting_channels`); and each channel whose file
+    could not be read, with why."""
+    from langslice.core.geometry.transforms import AffineTransform
+    from langslice.core.sections.cells import fitting_channels, section_cells, section_ids_of
+
+    channels = workspace.settings.cell_channels
+    fitted = set(fitting_channels(record, channels))
+    ids = section_ids_of(state)
+    out: list[PlacedCells] = []
+    unread: list[dict[str, str]] = []
+    for channel in channels:
+        try:
+            cells = section_cells(workspace, channel, record.id, ids)
+        except (OSError, ValueError, KeyError) as exc:
+            unread.append({"id": record.id, "channel": channel.name, "reason": str(exc)})
+            continue
+        if cells is None:
+            continue
+        to_native = frame.to_native(warp) @ AffineTransform(frame.grid().affine)
+        um, regions = frame.place(to_native.transform_points(cells.xy_px[:, :2]))
+        out.append(PlacedCells(cells, um, regions, fitted_on=channel.name in fitted))
+    return out, unread
+
+
+def section_maps(placed: Placed, record: Section, *, full_resolution: bool = False) -> SectionMaps:
+    """One section's maps as :class:`Maps` writes them, in memory and written
+    nowhere (:class:`langslice.core.maps.section_maps.SectionMaps`); ``ValueError``
+    saying why for a section without a placement, or whose applied record or
+    image file cannot be read."""
+    from langslice.core.maps import section_maps as maps
+
+    problem = placement_problem(placed.state, record)
+    if problem is not None:
+        raise ValueError(f"{record.id}: {problem}")
+    frame = section_frame(placed.state, placed.workspace, record)
+    warp, _stored = placed.warp(record)
+    return maps.section_maps(placed.workspace, frame, warp, full_resolution=full_resolution)
+
+
+def _as_read(placed: Placed, state: Stack, record: Section) -> bool:
+    """Whether *record* in *state* (the job's now) is as the export read it."""
+    from langslice.core.fits.deformation import linear_key
+
+    before = placed.state.by_id(record.id)
+    return before is not None and (
+        linear_key(state, record),
+        record.model_dump(mode="json"),
+    ) == (linear_key(placed.state, before), before.model_dump(mode="json"))
+
+
+@dataclass(frozen=True)
+class Maps:
+    """Each placed section's maps, ``sections/<name>/`` (see the module text).
+
+    Attributes
+    ----------
+    sections
+        The ids of the sections written (every section when empty).
+    full_resolution
+        Whether the maps are on the image file's own pixels (else on the
+        section's working copy, what every picture is drawn from).
+    """
+
+    name: str = "maps"
+    label: str = "Section maps"
+    about: str = "Each section's atlas coordinates, region labels and residual as TIFF files."
+    menu: bool = False
+    slow: str = ""
+    sections: tuple[str, ...] = ()
+    full_resolution: bool = False
+
+    def write(self, placed: Placed, out: Path) -> Written:
+        """Write the maps into the job's section folders (*out* is not
+        used: the maps are the job's own). A section without a placement
+        (no position or transform), or whose files cannot be read, is
+        skipped with its reason."""
+        from langslice.core.pictures.layers import atlas_facts
+
+        started = time.perf_counter()
+        job, workspace, state = placed.job, placed.workspace, placed.state
+        layout = job.layout
+        atlas = workspace.atlas
+        facts = atlas_facts(atlas)
+        chosen = set(self.sections)
+        files: list[tuple[str, str]] = []
+        done: list[str] = []
+        skipped: list[dict[str, str]] = []
+        circular: list[dict[str, Any]] = []
+        cells_skipped: list[dict[str, str]] = []
+        for record in state.in_order():
+            if chosen and record.id not in chosen:
+                continue
+            problem = placement_problem(state, record)
+            if problem is not None:
+                skipped.append({"id": record.id, "reason": problem})
+                continue
+            try:
+                frame = section_frame(state, workspace, record)
+                warp, stored = placed.warp(record)
+            except (OSError, ValueError) as exc:
+                skipped.append({"id": record.id, "reason": str(exc)})
+                continue
+            if not placed.persist:
+                folder = layout.section_dir(record.id)
+                names = dict(SECTION_FILES)
+                if warp is None:
+                    names.pop("residual")
+                if not workspace.settings.cell_channels:
+                    names.pop("cells")
+                files += [(str(folder / name), kind) for kind, name in names.items()]
+                done.append(record.id)
+                continue
+            try:
+                maps = section_maps(placed, record, full_resolution=self.full_resolution)
+            except (OSError, ValueError) as exc:
+                logger.warning("Could not compute the maps of %s", record.id, exc_info=True)
+                skipped.append({"id": record.id, "reason": str(exc)})
+                continue
+            cells, unread = placed_cells(workspace, state, record, frame, warp)
+            cells_skipped += unread
+            with job.writing():
+                current = job.state.by_id(record.id)
+                if current is None or not _as_read(placed, job.state, current):
+                    skipped.append(
+                        {
+                            "id": record.id,
+                            "reason": f"{RefusalCode.STALE_INPUT}: the section "
+                            "changed while its maps were computed; export it again",
+                        }
+                    )
+                    continue
+                entry = section_entry(job.state, workspace, layout, current, facts)
+                try:
+                    cells_written = write_cells(layout, record.id, cells, atlas)
+                except OSError as exc:
+                    logger.warning("Could not write the cells of %s", record.id, exc_info=True)
+                    cells_written = []
+                    cells_skipped.append({"id": record.id, "reason": str(exc)})
+                try:
+                    written = cells_written + write_section_maps(
+                        layout,
+                        maps,
+                        atlas,
+                        parameters_digest=entry["parameters_digest"],
+                        deformation_record=stored,
+                    )
+                except (OSError, ValueError) as exc:
+                    logger.warning("Could not write the maps of %s", record.id, exc_info=True)
+                    skipped.append({"id": record.id, "reason": str(exc)})
+                    continue
+            fitted = [held.cells.channel.name for held in cells if held.fitted_on]
+            if fitted:
+                circular.append({"id": record.id, "channels": fitted})
+            files += [(str(path), kind) for path, kind in written]
+            done.append(record.id)
+        return Written(
+            message=f"{len(done)} sections",
+            files=files,
+            sections=done,
+            skipped=skipped,
+            written=placed.persist,
+            seconds=time.perf_counter() - started,
+            facts={
+                "full_resolution": bool(self.full_resolution),
+                "circular": circular,
+                "cells_skipped": cells_skipped,
+            },
+        )
+
+
+@dataclass(frozen=True)
+class Registration:
+    """``registration.json`` and the layers' copy (see the module text)."""
+
+    name: str = "registration"
+    label: str = "registration.json"
+    about: str = "Every section's registration in public units, and the layers' copy."
+    menu: bool = False
+    slow: str = ""
+
+    def write(self, placed: Placed, out: Path) -> Written:
+        """Write them under the job lock, from the stack as it then stands
+        (``registration.json`` is the job's own: *out* holds the layers)."""
+        started = time.perf_counter()
+        job = placed.job
+        layout = job.layout
+        target = layout.folder / REGISTRATION_FILE
+        if not placed.persist:
+            return Written(path=str(target), files=[(str(target), "registration")], written=False)
+        files: list[tuple[str, str]] = []
+        with job.writing():
+            state = job.state
+            path = write_registration(layout, state, placed.workspace)
+            if path is not None:
+                files.append((str(path), "registration"))
+            if any(record.layers for record in state.slices):
+                from langslice.job.layer_store import export_layers
+
+                files += [
+                    (str(layout.resolve(relative)), "layer")
+                    for relative in export_layers(layout, state)
+                ]
+        return Written(
+            path=str(target),
+            files=files,
+            sections=[record.id for record in state.in_order()],
+            seconds=time.perf_counter() - started,
         )

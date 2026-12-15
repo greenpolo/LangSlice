@@ -30,7 +30,10 @@ Every setting is defined once, as a field of `JobSpec`
 description. The flags, their help, `langslice job FOLDER schema init`, the
 library's keywords and the LangSlice window's form are all read from those
 fields, so a setting has the same default on every door: the commands, MCP,
-the agent CLI's `init` and the library.
+the agent CLI's `init` and the library. Every door makes a new job's spec
+with `JobSpec.make`, which also picks the default tasks and reads the
+supplied inputs (a transform as six numbers or a dictionary, the cutting
+angles in either form).
 
 A job already in the folder is continued with its saved settings. `init` with
 other settings is refused with `STALE_INPUT`, and other supplied

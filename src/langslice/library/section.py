@@ -1139,13 +1139,13 @@ class Section:
         """The section's frame and its transform from the fit grid to the
         native plane, its applied deformation included; ``IO_ERROR`` when
         that deformation cannot be read."""
-        from langslice.tools.bookkeeping.applied import applied_record
+        from langslice.job.exports.exporter import applied_warp
         from langslice.tools.refusal import PUT_BACK
 
         frame = self._frame()
         run = self._at.run
         try:
-            warp = applied_record(run.job, run.state, self._record())
+            warp = applied_warp(run.job, run.state, self._record())[0]
         except ValueError as exc:
             raise RefusedError(RefusalCode.IO_ERROR, f"{self.id}: {exc} {PUT_BACK}") from exc
         return frame, frame.to_native(warp)

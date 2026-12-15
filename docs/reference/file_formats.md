@@ -36,7 +36,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
   logs/                 the agent CLI's calls (calls.jsonl, one line per call, and
                         calls/<n>_<verb>.json, each call's whole envelope as printed),
                         launches/<n>_<role>.md (the exact launch prompts of `langslice job FOLDER launch`),
-                        runs/<id>.json and <id>.log (background runs), events.jsonl (job events: opens,
+                        events.jsonl (job events: opens,
                         every tool call on every door, a script_write line per write
                         a script's job.context landed);
                         engine.log (what the registration engines printed while they fit);
@@ -568,10 +568,10 @@ the image file's pixels.
 ### `<image folder>.abba` and `abba_export.json`
 
 Written only on request, by the window's **Export ‣ ABBA project** (or
-**ABBA project, linear only**, without warps) or the library's `job.export_abba(warps=, landmarks=)` (`tools/bookkeeping/abba_export.py`): an ABBA 0.25
+**ABBA project, linear only**, without warps) or the library's `job.export("abba", landmarks=)` (`job/exports/abba.py`): an ABBA 0.25
 state file, which ABBA's File ‣ Load State opens on its Allen Brain Adult
 Mouse Brain CCF 2017 (v3p1) atlas, started coronal (x RL, y SI, z AP). It is
-a zip of the three files ABBA's own save writes (`job/exports/abba_project.py`):
+a zip of the three files ABBA's own save writes:
 
 | File | Holds |
 |---|---|
@@ -581,7 +581,7 @@ a zip of the three files ABBA's own save writes (`job/exports/abba_project.py`):
 
 The frame. ABBA's world is `A(rx, ry) (atlas_mm - (5.69, 4.0, 0)) + (0, 0,
 0.985)`, `atlas_mm` the atlas point in (ML, DV, AP) millimetres (BrainGlobe
-`asr` reversed) and `A` ABBA's reslicing (`job/exports/abba_world.py`); every
+`asr` reversed) and `A` ABBA's reslicing; every
 section, cut at the stack's angles, lies in one world plane, its location. A
 file pixel `(x, y)` is first ABBA's centred source point `((x - (W - 1)/2)
 v, (y - (H - 1)/2) v)`, then the affine registration takes it to world `x,
@@ -603,7 +603,7 @@ than coronal is refused (`BAD_ARGUMENT`).
 ### `dmc_brainmap/<animal>/`
 
 Written only on request, by the window's **Export ‣ DMC-BrainMap (folder)**
-or the library's `job.export_dmc_brainmap(channel="dapi",
+or the library's `job.export("dmc_brainmap", channel="dapi",
 section_image="preprocessed")`; neither `submit` nor `export_maps` writes it. A
 DMC-BrainMap animal folder (written against napari-dmc-brainmap 0.2.0b2),
 `<animal>` the image folder's name, which DMC-BrainMap reads as the animal id:
