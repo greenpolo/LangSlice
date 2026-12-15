@@ -104,7 +104,7 @@ def run_export(folder: Path, kind: str, landmarks: int) -> Written:
         The file, what it holds, and the sections left out.
     """
     with langslice.open_job(folder) as handle:
-        if kind.startswith("abba"):
+        if kind == "abba":
             return handle.export(kind, landmarks=landmarks)
         return handle.export(kind)
 

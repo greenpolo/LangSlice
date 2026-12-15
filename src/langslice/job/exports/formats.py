@@ -13,7 +13,7 @@ import dataclasses
 from typing import Any
 
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.job.exports.abba import Abba
+from langslice.job.exports.abba import Abba, AbbaLinear
 from langslice.job.exports.dmc_brainmap import DmcBrainmap
 from langslice.job.exports.exporter import Exporter
 from langslice.job.exports.public_files import Maps, Registration
@@ -26,11 +26,10 @@ EXPORTERS: tuple[Exporter, ...] = (
         "Open in ABBA with File > Load State: each section with its affine and its warp.",
         slow="Each warp becomes landmark pairs; this can take a few minutes.",
     ),
-    Abba(
+    AbbaLinear(
         "abba_linear",
         "ABBA project, linear only (.abba)",
         "Open in ABBA with File > Load State: each section with its affine, no warp.",
-        warps=False,
     ),
     Quint("quicknii", "QuickNII (.json)", "The linear placement of each section, with its image."),
     Quint("visualign", "VisuAlign (.json)", "The placement and each warp as VisuAlign markers."),

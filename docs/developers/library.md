@@ -1069,7 +1069,7 @@ and `facts`, the format's own. The formats:
   warp: 1089 for about 2.5 um from the deformation, 100 for about 45 um.
   `facts`: `warped`, `landmarks` and `warp_error_um`. The warps are converted
   in LangSlice's worker processes, which never run the calling script
-  again. `"abba_linear"`: the same, linear only.
+  again. `"abba_linear"`: the same, linear only, with no option.
 - `"quicknii"`, `"visualign"`: both QUINT files and the PNG copies they
   name, in `exports/`.
 - `"dmc_brainmap"`: a DMC-BrainMap animal folder,
