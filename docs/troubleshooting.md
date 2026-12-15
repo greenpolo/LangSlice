@@ -23,10 +23,25 @@ LangSlice is downloading the atlas: about 2 GB for the Allen mouse atlas at
 25 µm, with the Nissl image it borrows for that atlas. It does this once per
 atlas.
 
-## A second registration took over the first one's job
+## The LangSlice window does not open
 
-LangSlice's tools hold one job per conversation. Start a new conversation for
-each brain.
+`langslice gui` opens a window of its own (on Windows through WebView2, which
+Windows 11 includes). When it cannot, it opens a browser window, then a
+browser tab, and as a last resort prints an address to open in a browser.
+`langslice gui --no-window` only prints the address. The command keeps running
+until the window has been closed for five seconds.
+
+## The window shows tool calls but not the agent's words
+
+The window reads the agent's messages from Claude Code's record of the
+conversation. For Codex and Antigravity it shows the agent's tool calls and
+the engines its scripts run, without its words.
+
+## An agent did not register a brain
+
+A brain on no agent (**Unassigned** in the Agents step) and images in
+**Unsorted** are left out of the run. Give the brain to an agent and send the
+project prompt again.
 
 ## “… is locked by another writer”
 

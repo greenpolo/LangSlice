@@ -48,7 +48,7 @@ export function Experiment({ view }: { view: ProjectView }) {
         <NumberFact label="Interval between sections" unit="µm" value={project.interval_um} fallback="Not set" onSet={v => set({ interval_um: v })} />
         <NumberFact label="Pixel size" unit="µm" value={project.pixel_size_um} fallback={recordedLine(allRecorded(view.pixels))} onSet={v => set({ pixel_size_um: v })} />
       </div>
-      <p className="help">These settings apply to all brains. Use Details on a brain to override them.</p>
+      <p className="help">These apply to every brain. To change one brain, choose Brain settings in its ⋯ menu.</p>
     </div>
   );
 }

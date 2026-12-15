@@ -24,7 +24,7 @@ export type ProjectFile = {
   format: number; revision: number; name: string; atlas: string; plane: Plane;
   thickness_um: number | null; interval_um: number | null; pixel_size_um: number | null;
   tasks: Task[]; instructions: string; exports: ExportProgram[];
-  brains: Record<string, Brain>; agents: Record<string, Agent>;
+  brains: Record<string, Brain>; agents: Record<string, Agent>; unsorted: string[];
 };
 export type Settings = Pick<ProjectFile, 'name' | 'atlas' | 'plane' | 'thickness_um' | 'interval_um' | 'pixel_size_um' | 'tasks' | 'instructions'>;
 export type Mark = { kind: string; name: string; at: number; images: string[] };
@@ -32,7 +32,7 @@ export type ImageRow = { path: string; section: string; exists: boolean };
 export type ProjectView = {
   index: number; version: number; folder: string; error: string; marks: Mark[]; now: number;
   project: ProjectFile | null; problems?: string[]; unassigned?: string[];
-  sections?: Record<string, ImageRow[]>; handoff?: string; pixels?: Record<string, Recorded>;
+  sections?: Record<string, ImageRow[]>; unsorted?: ImageRow[]; handoff?: string; pixels?: Record<string, Recorded>;
 };
 export type Recorded = { values: number[]; files: number; total: number };
 
@@ -228,7 +228,7 @@ export function startProjects() {
   getJson('projects/choices').then(choices => set({ choices })).catch(() => {});
 }
 
-export type AddImages = { op: 'add'; paths: string[]; brain?: string; group?: 'folder' };
+export type AddImages = { op: 'add'; paths: string[]; brain?: string; group?: 'folder' | 'unsorted' };
 
 export async function previewImages(index: number, request: AddImages): Promise<Record<string, number>> {
   const { ok, body } = await postJson(`projects/${index}/edit`, { ...request, preview: true });
@@ -239,6 +239,7 @@ export async function previewImages(index: number, request: AddImages): Promise<
 export type EditOp =
   | AddImages
   | { op: 'move'; images: string[]; to: string; order?: string[] }
+  | { op: 'unsort'; images: string[] }
   | { op: 'order'; brain: string; images: string[] }
   | { op: 'rename'; brain: string; to: string }
   | { op: 'merge'; brains: string[]; into: string }

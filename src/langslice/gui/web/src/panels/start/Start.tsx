@@ -30,9 +30,11 @@ export function Start() {
   const project = view.project;
   const brains = Object.values(project.brains);
   const total = brains.reduce((n, b) => n + b.images.length, 0);
+  const unsorted = project.unsorted?.length ?? 0;
   const assigned = brains.length - (view.unassigned?.length ?? 0);
   const descriptions = {
-    images: total ? `${count(brains.length, 'brain')} · ${count(total, 'image')}` : 'Add section images',
+    images: unsorted ? [brains.length && count(brains.length, 'brain'), `${unsorted} unsorted`].filter(Boolean).join(' · ')
+      : total ? `${count(brains.length, 'brain')} · ${count(total, 'image')}` : 'Add section images',
     registration: project.atlas,
     agents: `${assigned} of ${brains.length} assigned`,
     launch: assigned ? count(assigned, 'brain') + ' in run' : 'No brains assigned',
@@ -138,6 +140,7 @@ export function Handoff({ view }: { view: ProjectView }) {
           <div><strong>Steps</strong><span>{choices?.tasks.filter(t => project.tasks.includes(t.name)).map(t => t.label).join(', ') || 'None selected'}</span></div>
           {active.map(([name, a]) => <div key={name}><strong>{agentLabel(name)}</strong><span>{a.brains.join(', ')}</span></div>)}
           {!!view.unassigned?.length && <div><strong>Excluded</strong><span>{view.unassigned.join(', ')}</span></div>}
+          {!!project.unsorted?.length && <div><strong>Unsorted</strong><span>{count(project.unsorted.length, 'image')} in no brain, left out</span></div>}
         </div>
       </>}
       {problems.map(p => <p key={p} className="said bad">{p}</p>)}

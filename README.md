@@ -84,19 +84,30 @@ codex plugin add langslice@langslice
 **3. Finish in the app.** In a new conversation, send **Set up LangSlice.**,
 allow the changes it asks for, then quit the app and open it again.
 
-## Register a brain
+## Register brains
 
-Put one brain's section images in a folder, start a new conversation in your
-app, and say what to register and what you know:
+Run `langslice gui` to open the LangSlice window. Make a project for the
+experiment, add the section images, sort them into brains, say what you know
+(atlas, section thickness and interval, anything wrong with a brain) and give
+the brains to agents. **Copy prompt** gives one line to send in Claude Code,
+Codex or Antigravity, and the agents start. The window shows what they do,
+and its **Review** lets you box what is wrong on a section and hand the
+comments to the agent.
+
+<p align="center">
+  <img alt="The LangSlice window's Run page: four brains across the top, an agent warping five sections with FireANTs on the left above its activity log, and the sections it works on with their atlas outlines" src="docs/img/window/run.webp" width="780">
+</p>
+
+You can also skip the window and tell your agent what to register:
 
 ```text
-Register the brain in /data/brains/M04. Coronal sections, Allen mouse atlas. The images are 0.65 µm per pixel. The sections are 40 µm thick and every sixth one was kept.
+Register the brains in /data/exp12. Coronal sections, Allen mouse atlas. The sections are 40 µm thick and every sixth one was kept.
 ```
 
 Then check every section's overlay: the agent can be wrong.
-[Register a brain](https://langslice.readthedocs.io/en/latest/register.html)
-covers what to prepare, how to check and correct a result, and the files you
-get.
+[Register brains](https://langslice.readthedocs.io/en/latest/register.html)
+walks through the window step by step, with what to prepare, how to check and
+correct a result, and the files you get.
 
 ## More
 

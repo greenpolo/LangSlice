@@ -2,8 +2,8 @@
 
 The registration agent looks through these tools and does the rest of the
 work (placing, aligning and warping sections) in Python scripts on
-LangSlice's library; your agent calls them, not you. Ask your agent to leave
-any tool out of a job, except `look`, `status` and `submit`. Every argument
+LangSlice's library; your agent calls them, not you. Every run has every
+tool: to keep the agent from one, say so in the instructions. Every argument
 is in the
 [full reference](https://github.com/greenpolo/LangSlice/blob/main/docs/reference/tools.md).
 

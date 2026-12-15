@@ -4,9 +4,7 @@ import { Select } from '../../ui/controls';
 
 type Grouping = 'folder' | 'name' | 'single';
 
-export function GroupImages({ paths, back, close }: {
-  paths: string[]; back: () => void; close: () => void;
-}) {
+export function GroupImages({ paths, close }: { paths: string[]; close: () => void }) {
   const view = useProjects(s => s.view)!;
   const brains = view.project!.brains;
   const [group, setGroup] = useState<Grouping>('folder');
@@ -42,7 +40,7 @@ export function GroupImages({ paths, back, close }: {
 
   return <>
     <header className="sheet-head">
-      <h2 className="sheet-title">Group images into brains</h2>
+      <h2 className="sheet-title">Make brains</h2>
       <div className="group-options">
         <Select autoFocus aria-label="Group images" value={group} disabled={busy}
           onChange={e => setGroup(e.target.value as Grouping)}>
@@ -56,15 +54,14 @@ export function GroupImages({ paths, back, close }: {
           <datalist id="brain-names">{Object.keys(brains).map(b => <option value={b} key={b} />)}</datalist>
         </>}
       </div>
-      <p className="help">{group === 'name'
-        ? 'Names like A_s001 and A_s002 go into brain A. Check the groups below.'
-        : 'Images stay in place. LangSlice skips files already in the project.'}</p>
+      <p className="help">{group === 'name' ? 'Names like A_s001 and A_s002 go into brain A.'
+        : group === 'folder' ? 'Each folder becomes a brain.' : 'Every unsorted image goes into this brain.'}</p>
     </header>
     <div className="group-preview" aria-live="polite">
       {error ? <p role="alert" className="said bad">{error}</p> : unnamed ?
         <p>Enter a name or choose a brain from the list.</p> : !checked ?
         <p>Checking images…</p> : !total ?
-        <p>No new images found. Check that the folders contain images you haven’t added yet.</p> :
+        <p>No unsorted images left.</p> :
         groups.map(([brain, count]) => <div className="group-row" key={brain}>
           <strong>{brain}</strong>
           <span>{Object.hasOwn(brains, brain) ? 'Existing brain' : 'New brain'}</span>
@@ -73,9 +70,9 @@ export function GroupImages({ paths, back, close }: {
     </div>
     <footer className="sheet-foot">
       <span className="sheet-summary">{total > 0 && `${total} image${total === 1 ? '' : 's'} in ${groups.length} brain${groups.length === 1 ? '' : 's'}`}</span>
-      <button type="button" className="button quiet" disabled={busy} onClick={back}>Back</button>
+      <button type="button" className="button quiet" disabled={busy} onClick={close}>Cancel</button>
       <button type="button" className="button primary" disabled={!total || busy || !!error} onClick={add}>
-        {busy ? 'Adding…' : 'Add images'}
+        {busy ? 'Saving…' : group === 'single' ? 'Add to brain' : 'Make brains'}
       </button>
     </footer>
   </>;

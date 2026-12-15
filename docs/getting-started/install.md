@@ -206,6 +206,12 @@ In a new conversation, send:
 Call LangSlice's start_job tool with no arguments and tell me what it says.
 ```
 
-LangSlice answers that no job is named yet and asks for an image folder. If
-the app has no LangSlice tools instead, see
+LangSlice answers that it needs a brain's folder. If the app has no
+LangSlice tools instead, see
 [Troubleshooting](../troubleshooting.md#the-app-cannot-start-langslice).
+
+### 4. Open the window
+
+In a new terminal (on Windows, Command Prompt or PowerShell), run
+`langslice gui`. The LangSlice window opens on its Projects page;
+[Register brains](../register.md) goes on from there.

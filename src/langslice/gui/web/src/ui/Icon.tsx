@@ -15,12 +15,13 @@ const paths = {
   pulse: 'M2 12h5l3-9 4 18 3-9h5',
   close: 'M6 6l12 12M6 18 18 6',
   grip: 'M9 5v.5m6-.5v.5M9 12v.5m6-.5v.5M9 19v.5m6-.5v.5',
+  more: 'M5.5 12h.5m5.75 0h.5m5.75 0h.5',
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
 };
 
 export function Icon({ name, size = 17 }: { name: keyof typeof paths; size?: number }) {
   return <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor"
-    strokeWidth={name === 'grip' ? 3 : 1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    strokeWidth={name === 'grip' || name === 'more' ? 3 : 1.7} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
     <path d={paths[name]} />
   </svg>;
 }
