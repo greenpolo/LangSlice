@@ -22,6 +22,9 @@ them over sections and candidate planes. A method is any object with
   velocity field (a 2-D moving image, or a 3-D atlas volume fitted to a
   section as STalign's 3-D-to-slice fit), its result a
   ``stackfit.VelocityTransform``.
+- :class:`StackLDDMMRegistration`: emlddmm's slice-matching fit of a 3-D
+  atlas volume to a stack of sections (one 3-D affine, a rigid motion per
+  slice, one 3-D velocity field), on the same pieces.
 
 :func:`planes_near` makes candidate planes about each section's own
 (``register(..., at=planes_near)``) and :func:`matched_fraction` scores
@@ -42,11 +45,10 @@ What the engines share is ``_shared``: candidate planes and masks
 (``candidates``), the regions a fit is restricted to (``regions``) and the
 blocks of the deformation engines. Every engine runs in LangSlice's own
 process or its engine service (:mod:`langslice.runtime.executor`), each
-library imported when a call runs; STalign's method runs on LangSlice's
-own LDDMM (:class:`LDDMMRegistration`), emlddmm (Apache-2.0) is vendored as
-published in :mod:`langslice._vendor`,
-DeepSlice 1.2.8's inference is ported beside its adapter with its MIT
-``LICENSE``.
+library imported when a call runs; STalign's and emlddmm's methods run on
+LangSlice's own LDDMM (:class:`LDDMMRegistration`,
+:class:`StackLDDMMRegistration`), DeepSlice 1.2.8's inference is ported
+beside its adapter with its MIT ``LICENSE``.
 """
 
 from __future__ import annotations
@@ -65,6 +67,7 @@ from langslice.engines._fireants.engine import (
     FireantsSyNRegistration,
 )
 from langslice.engines._lddmm.engine import LDDMMRegistration
+from langslice.engines._lddmm.stack import StackLDDMMRegistration
 from langslice.engines._shared.stain import (
     EdgeChannel,
     FootprintMasks,
@@ -92,6 +95,7 @@ __all__ = [
     "RegistrationInputs",
     "RegistrationResult",
     "SlicePlane",
+    "StackLDDMMRegistration",
     "EdgeChannel",
     "FootprintMasks",
     "MaskMovingImage",

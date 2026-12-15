@@ -5,14 +5,12 @@ affine for the stack, a rigid motion per section) is run with the stack's
 plane free (``lock_slice_axis`` off) and no warp, from the sections' written
 placements. The 3-D affine it ends at is read as the stack's cutting angles
 and each section's position on them; the sections' rigid in-plane motions are
-not proposed. Its files go in a temporary folder deleted after.
+not proposed.
 """
 
 from __future__ import annotations
 
-import tempfile
 from dataclasses import dataclass
-from pathlib import Path
 
 import numpy as np
 
@@ -102,8 +100,7 @@ def plane_proposals(
         read_warp=False,
         points=tuple(np.zeros((0, 2)) for _ in stack.sections),
     )
-    with tempfile.TemporaryDirectory(prefix="langslice-emlddmm-plane-") as folder:
-        result = run_engine(request, Path(folder))
+    result = run_engine(request)
     plane = found_plane(ctx, stack, result)
     angles = (plane.pitch_deg, plane.yaw_deg)
     made = [
@@ -153,8 +150,7 @@ def free_plane_proposals(
         points=tuple(lattice.points for lattice in lattices),
         out_of_plane=out_of_plane,
     )
-    with tempfile.TemporaryDirectory(prefix="langslice-emlddmm-free-") as folder:
-        result = run_engine(request, Path(folder))
+    result = run_engine(request)
     plane = found_plane(ctx, stack, result)
     angles = (plane.pitch_deg, plane.yaw_deg)
     settings = {

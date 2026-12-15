@@ -103,6 +103,7 @@ LIBRARY: dict[str, str] = {
     "SectionMask": "langslice.library.masks",
     "SectionRaster": "langslice.library.section",
     "SlicePlane": "langslice.core.atlas.planes",
+    "StackLDDMMRegistration": "langslice.engines",
     "StainPreparation": "langslice.engines",
     "ToolContext": "langslice.library.context",
     "WindowFixedIntensity": "langslice.engines",

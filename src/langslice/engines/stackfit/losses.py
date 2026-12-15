@@ -30,7 +30,7 @@ images may hold several channels.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Any, cast
 
@@ -219,7 +219,7 @@ def intensity_matched(
     weight: torch.Tensor,
     *,
     order: int = 1,
-    ridge: float | None = None,
+    ridge: float | Callable[[torch.Tensor], torch.Tensor] | None = None,
     hold_map: bool = False,
 ) -> torch.Tensor:
     """``(n, C, H, W)``: the *moving* images ``(n, K, H, W)`` (the atlas,
@@ -229,9 +229,11 @@ def intensity_matched(
     *order* (LDDMM's contrast map; 1 is a gain and an offset). The fit is
     closed form, so the result follows the transform's gradient;
     ``mean_squares`` compares it with the fixed images. *ridge* is added to
-    the least-squares system as it is (STalign's 0.1); None adds a
-    millionth of its mean diagonal. *hold_map* takes no gradient through the
-    map's coefficients (STalign's), only through the moving images."""
+    the least-squares system as it is (STalign's 0.1), or a callable of the
+    systems ``(n, k, k)`` gives each its own (``(n, 1, 1)``, or ``(n, k, k)``
+    whose diagonal is added); None adds a millionth of its mean diagonal.
+    *hold_map* takes no gradient through the map's coefficients (STalign's),
+    only through the moving images."""
     n = moving.shape[0]
     flat = moving.reshape(n, moving.shape[1], -1).transpose(1, 2)
     columns = [torch.ones_like(flat[..., :1])] + [flat**power for power in range(1, order + 1)]
@@ -243,6 +245,8 @@ def intensity_matched(
     if ridge is None:
         added = MATCHED.ridge * gram.diagonal(dim1=-2, dim2=-1).mean(dim=-1).clamp_min(1e-12)
         added = added[:, None, None]
+    elif callable(ridge):
+        added = ridge(gram)
     else:
         added = gram.new_tensor(float(ridge))
     eye = torch.eye(gram.shape[-1], dtype=gram.dtype, device=gram.device)

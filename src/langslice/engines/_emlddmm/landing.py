@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -52,8 +51,6 @@ class StackCall:
         Whether the in-plane transform and the warp are fitted.
     view
         Whether pictures are sent.
-    folder
-        The call's folder in the job.
     note
         The words the registration's record carries.
     """
@@ -70,7 +67,6 @@ class StackCall:
     rigid: bool
     warp: bool
     view: bool
-    folder: Path
     note: str
 
     @property
@@ -201,7 +197,7 @@ def stack_proposals(
     slice motion folded in, is its deformation on top of what it held. Run in
     this process."""
     landing = _StackLanding(call)
-    result = run_engine(call.request, call.folder)
+    result = run_engine(call.request)
     made: list[Proposal] = []
     failed = list(call.stack.refused)
     for record in landing.records(result):
