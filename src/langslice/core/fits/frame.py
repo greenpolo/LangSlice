@@ -1,10 +1,11 @@
-"""The geometry a deformable fit starts from.
+"""The stored six numbers as a linear placement, and back.
 
-The core half of the bridge between a written linear placement and the
-nonlinear work on top of it:
-:func:`prepare_linear_registration` renders the section and maps the native
-atlas plane onto it (every deformable fit's grid starts here). It changes
-nothing in the stack.
+:func:`linear_placement_matrix` places the native atlas plane on the render
+the six numbers are normalized against (the one geometry path from a stored
+placement to the atlas: the fit grid,
+:func:`langslice.core.fits.deformation.fit_grid`, and the job folder's maps
+start here); :func:`params_after_grid_step` stores a placement found on a
+grid as six numbers again. Nothing here changes the stack.
 """
 
 from __future__ import annotations
@@ -12,54 +13,13 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Sequence
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import numpy as np
-from PIL import Image
 
-from langslice.core.geometry.affine import (
-    denormalized_affine,
-    normalized_affine,
-    pixel_center_map,
-)
+from langslice.core.geometry.affine import denormalized_affine, normalized_affine
 from langslice.core.pictures.canvas import CanvasGeometry, canvas_geometry
-from langslice.core.sections.images import PREPROCESSED, entry_of, is_opening
-from langslice.core.sections.renders import (
-    PREVIEW_LONG_EDGE,
-    canvas_um_per_px,
-    render_cache_key,
-    render_slice,
-)
 from langslice.core.space import Plane
-from langslice.core.workspace import Workspace
-
-if TYPE_CHECKING:
-    from langslice.core.stack.stack import Stack
-
-
-@dataclass(frozen=True)
-class LinearRegistrationInput:
-    """Native sampled atlas pixels mapped onto the returned section image.
-
-    Pass ``atlas_to_slice`` as nonlinear's ``initial_atlas_to_slice``. The image
-    already includes the section's orientation and display preprocessing; use
-    native atlas image axes and no additional atlas mirror for this handoff.
-    ``working_size`` is the working frame the six numbers are normalized
-    against and ``working_to_image`` (3x3 on ``[x, y, 1]``) its pixel centres
-    on the image's; None when the image is that frame.
-    """
-
-    image: Image.Image
-    atlas_to_slice: np.ndarray
-    atlas_name: str
-    position_mm: float
-    plane: Plane
-    pitch_deg: float
-    yaw_deg: float
-    metadata: dict[str, Any]
-    working_size: tuple[int, int] | None = None
-    working_to_image: np.ndarray | None = None
 
 
 def linear_placement_matrix(
@@ -72,17 +32,19 @@ def linear_placement_matrix(
     yaw_deg: float,
     params: Any,
 ) -> tuple[np.ndarray, CanvasGeometry]:
-    """``(atlas_to_slice, geometry)``: the linear placement as one matrix.
+    """``(plane_to_render, geometry)``: the linear placement on a render.
 
-    *atlas_to_slice* (3x3) maps native atlas-plane pixel centres ``[x, y, 1]``
-    (the plane :class:`langslice.core.atlas.planes.AtlasPlanes` samples at
-    *position_mm*, *plane* and the cutting angles) onto pixel centres of the
-    oriented section render of *image_size* that the six stored numbers
-    *params* are normalized against, at *um_per_px* (the render's). The one
-    geometry path from a stored placement to the atlas: the image-correction
-    handoff, the deformable fit grid and the job folder's maps and
-    ``registration.json`` (:mod:`langslice.core.maps.section_maps`) all go
-    through it. ``ValueError`` for a singular or non-finite placement.
+    *plane_to_render* (3x3) maps native atlas-plane pixel centres ``[x, y,
+    1]`` (the plane :class:`langslice.core.atlas.planes.AtlasPlanes` samples
+    at *position_mm*, *plane* and the cutting angles) onto pixel centres of
+    the oriented section render of *image_size* that the six stored numbers
+    *params* are normalized against, at *um_per_px* (the render's): the
+    inverse of a placement's ``pixels_to_plane`` there
+    (:meth:`langslice.core.geometry.placement.Placement.from_plane_to_pixels`). The one
+    geometry path from a stored placement to the atlas: the deformable fit
+    grid and the job folder's maps and ``registration.json``
+    (:mod:`langslice.core.maps.section_maps`) both go through it.
+    ``ValueError`` for a singular or non-finite placement.
     """
     matrix = np.vstack([denormalized_affine(params, image_size), [0.0, 0.0, 1.0]])
     try:
@@ -92,10 +54,10 @@ def linear_placement_matrix(
     if not np.isfinite(inverse).all():
         raise ValueError("The written affine cannot be inverted to finite coordinates")
     geometry = canvas_geometry(image_size, um_per_px, atlas, position_mm, plane, pitch_deg, yaw_deg)
-    atlas_to_slice = inverse @ geometry.atlas_to_section_frame()
-    if not np.isfinite(atlas_to_slice).all():
+    plane_to_render = inverse @ geometry.plane_to_section_frame()
+    if not np.isfinite(plane_to_render).all():
         raise ValueError("Atlas placement produced non-finite coordinates")
-    return atlas_to_slice, geometry
+    return plane_to_render, geometry
 
 
 def params_after_grid_step(
@@ -106,11 +68,11 @@ def params_after_grid_step(
 ) -> list[float]:
     """Store a placement found on a resized render as six numbers.
 
-    A fit on a render that :func:`prepare_linear_registration` made at
-    another size answers with *step*; the numbers are normalized against
-    the working frame, as stored transforms are, through the pixel-centre
-    map the render was placed by, so the new placement is drawn exactly
-    where the fit found it at every size.
+    A fit on a fit grid (:func:`langslice.core.fits.deformation.fit_grid`)
+    made at another size than the working frame answers with *step*; the
+    numbers are normalized against the working frame, as stored transforms
+    are, through the pixel-centre map the render was placed by, so the new
+    placement is drawn exactly where the fit found it at every size.
 
     Parameters
     ----------
@@ -124,8 +86,8 @@ def params_after_grid_step(
         render's, the metadata's ``working_to_image``.
     step : numpy.ndarray
         3x3 on the render's ``[x, y, 1]``: a render pixel to where it met
-        the atlas under the start, so the new ``atlas_to_slice`` is
-        ``inv(step) @`` the start's.
+        the atlas under the start, so the new placement on the render is
+        the start's ``@ step``.
 
     Returns
     -------
@@ -137,138 +99,6 @@ def params_after_grid_step(
     start = np.vstack([denormalized_affine(list(start_params), size), [0.0, 0.0, 1.0]])
     on_working = np.linalg.inv(to_image) @ np.asarray(step, np.float64)
     return normalized_affine((start @ on_working @ to_image)[:2], size)
-
-
-def prepare_linear_registration(
-    state: Stack,
-    ctx: Workspace,
-    section_id: str,
-    *,
-    long_edge: int = 2048,
-    params: Sequence[float] | None = None,
-) -> LinearRegistrationInput:
-    """Prepare a supplied affine placement, preserving shear and physical scale.
-
-    Requires an invertible
-    affine (a ``ValueError`` saying why). When the transform
-    carries an ``orientation`` snapshot or a ``stale`` flag, it is checked
-    before the fit is used. The scale is the one every placement picture and
-    ``registration.json`` draw the section at
-    (:func:`langslice.core.fits.affine.calibrate` on its working frame, carried
-    to *long_edge*), so the six numbers place the atlas here exactly where the
-    pictures show it, also for a section without a pixel size whose position
-    moved after its transform was written.
-
-    *params* stand in for the six numbers of the section's written transform,
-    for a fit that starts from a placement it has not written:
-    an Elastix fit on a section with no transform yet
-    starts from the identity.
-
-    The image is the section's ``preprocessed`` image
-    (:mod:`langslice.core.sections.images`); the
-    frame, size, scale and placement never depend on it.
-    """
-    if isinstance(long_edge, bool) or not isinstance(long_edge, int) or long_edge <= 0:
-        raise ValueError("long_edge must be a positive integer")
-    section = state.by_id(section_id)
-    if section is None:
-        raise ValueError(f"Unknown section: {section_id}")
-    orientation = None
-    if params is None:
-        transform = section.transform
-        if transform is None:
-            raise ValueError(ctx.settings.missing_transform)
-        if transform.stale:
-            raise ValueError(
-                "The written affine is marked stale; write the section's transform again"
-            )
-        orientation = transform.orientation
-        params = transform.params
-    if orientation is not None:
-        expected = {"flip": section.flip, "rotation_deg": section.rotation_deg}
-        if any(key in orientation and orientation[key] != value for key, value in expected.items()):
-            raise ValueError(
-                "The written affine has a different section orientation; "
-                "write the section's transform again"
-            )
-    if state.atlas != ctx.settings.atlas or state.plane != ctx.settings.plane:
-        raise ValueError("State and rendering context disagree about the atlas or plane")
-    if state.plane not in ("coronal", "sagittal", "horizontal"):
-        raise ValueError("Unsupported section plane")
-    if not np.isfinite([section.pitch_deg, section.yaw_deg]).all():
-        raise ValueError("Cutting angles must be finite")
-    six = np.asarray(params, dtype=np.float64)
-    if six.shape != (6,) or not np.isfinite(six).all():
-        raise ValueError("The written affine must contain six finite parameters")
-
-    image = render_slice(ctx, section, long_edge=long_edge)
-    held = entry_of(section, PREPROCESSED)
-    remade = None
-    if held is not None and not is_opening(held):
-        remade = {"name": PREPROCESSED, "digest": held.digest}
-    with Image.open(ctx.image_path(section.id)) as source_image:
-        original_size = list(source_image.size)
-
-    working = (
-        image
-        if long_edge == PREVIEW_LONG_EDGE
-        else render_slice(ctx, section, long_edge=PREVIEW_LONG_EDGE)
-    )
-    um_work, source = canvas_um_per_px(ctx, section, long_edge=PREVIEW_LONG_EDGE)
-    if um_work is None:
-        from langslice.core.fits.affine import calibrate
-
-        um_work, source = calibrate(state, ctx, section, working)
-    if not np.isfinite(um_work) or um_work <= 0:
-        raise ValueError("Section calibration must be finite and positive")
-    preview_key = render_cache_key(ctx, section, long_edge=PREVIEW_LONG_EDGE)
-    target_key = render_cache_key(ctx, section, long_edge=long_edge)
-    um_per_px = um_work * ctx.render_scale[target_key] / ctx.render_scale[preview_key]
-
-    plane = state.plane
-    atlas_to_working, geometry = linear_placement_matrix(
-        working.size,
-        um_work,
-        ctx.atlas,
-        float(section.position_mm),
-        plane,
-        section.pitch_deg,
-        section.yaw_deg,
-        six,
-    )
-    working_to_image = pixel_center_map(working.size, image.size)
-    atlas_to_slice = working_to_image @ atlas_to_working
-    return LinearRegistrationInput(
-        image=image.copy(),
-        atlas_to_slice=atlas_to_slice,
-        atlas_name=state.atlas,
-        position_mm=float(section.position_mm),
-        plane=plane,
-        pitch_deg=section.pitch_deg,
-        yaw_deg=section.yaw_deg,
-        metadata={
-            "source": "linear_state",
-            "section_id": section.id,
-            "orientation": {"rotation_deg": section.rotation_deg, "flip": section.flip},
-            "orientation_snapshot_checked": orientation is not None,
-            "preprocess": ctx.settings.preprocess,
-            **({"section_image": remade} if remade is not None else {}),
-            "image_size": list(image.size),
-            "image_frame": "oriented rendered section; not acquisition image pixels",
-            "source_image_size": original_size,
-            "section_um_per_px": float(um_per_px),
-            "calibration_source": source,
-            "linear_params": six.tolist(),
-            "atlas_to_slice": atlas_to_slice.tolist(),
-            "working_size": list(working.size),
-            "working_to_image": working_to_image.tolist(),
-            "atlas_grid_size": list(geometry.annotation.shape[::-1]),
-            "image_axes": "native",
-            "atlas_mirror_lr": False,
-        },
-        working_size=(int(working.size[0]), int(working.size[1])),
-        working_to_image=working_to_image,
-    )
 
 
 def digest(value: object) -> str:

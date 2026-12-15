@@ -19,7 +19,7 @@ from langslice.engines import (
     WindowFixedIntensity,
 )
 from tests.deformable_synthetic import (
-    ATLAS_TO_SECTION,
+    PIXELS_TO_PLANE,
     SECTION_MM_PER_PX,
     SMOOTH_FIELD,
     SyntheticAtlas,
@@ -39,7 +39,7 @@ def _raw(moving_mask: bool = False) -> RegistrationInputs:
     step = SECTION_MM_PER_PX
     initial = (
         AffineTransform(on_um)
-        @ AffineTransform(np.linalg.inv(ATLAS_TO_SECTION))
+        @ AffineTransform(PIXELS_TO_PLANE)
         @ AffineTransform(np.diag([1.0 / step, 1.0 / step, 1.0]))
     )
     labels = np.asarray(planes.sample("annotation"))

@@ -64,36 +64,12 @@ class ImportedPlacement:
     markers_raw: list[list[float]]
     problems: list[str]
 
-    @property
-    def position_mm(self) -> float:
-        return self.placement.position_mm
-
-    @property
-    def pitch_deg(self) -> float:
-        return self.placement.pitch_deg
-
-    @property
-    def yaw_deg(self) -> float:
-        return self.placement.yaw_deg
-
-    @property
-    def flip(self) -> bool:
-        return self.placement.flip
-
-    @property
-    def rotation_deg(self) -> int:
-        return self.placement.rotation_deg
-
-    @property
-    def params(self) -> tuple[float, ...]:
-        return self.placement.params
-
     def transform(self) -> dict[str, Any]:
         """The stored-transform dictionary this placement is supplied as
         (``kind`` :data:`IMPORTED_KIND`, the six numbers, the knobs every
         stored transform carries (``physical``), their reading on the render
         (``in_plane``), the calibration they are relative to)."""
-        parts = dict(self.placement.in_plane)
+        parts = self.placement.in_plane()
         mirrored = bool(parts.pop("mirrored", False))
         parts.pop("translate_x_frac", None)
         parts.pop("translate_y_frac", None)
@@ -465,20 +441,24 @@ def registration_inputs(
         )
 
     placements = result.placements
-    pitches = [p.pitch_deg for p in placements]
-    yaws = [p.yaw_deg for p in placements]
+    pitches = [p.placement.plane.pitch_deg for p in placements]
+    yaws = [p.placement.plane.yaw_deg for p in placements]
     if (
         max(pitches) - min(pitches) <= ANGLE_EPSILON_DEG
         and max(yaws) - min(yaws) <= ANGLE_EPSILON_DEG
     ):
         angles: dict[str, Any] = {"pitch": float(np.median(pitches)), "yaw": float(np.median(yaws))}
     else:
-        angles = {p.section_id: {"pitch": p.pitch_deg, "yaw": p.yaw_deg} for p in placements}
+        angles = {
+            p.section_id: {"pitch": p.placement.plane.pitch_deg, "yaw": p.placement.plane.yaw_deg}
+            for p in placements
+        }
     inputs: dict[str, Any] = {
-        "positions": {p.section_id: p.position_mm for p in placements},
+        "positions": {p.section_id: p.placement.plane.position_mm for p in placements},
         "angles": angles,
         "orientation": {
-            p.section_id: {"flip": p.flip, "rotation_deg": p.rotation_deg} for p in placements
+            p.section_id: {"flip": p.placement.flip, "rotation_deg": p.placement.rotation_deg}
+            for p in placements
         },
         "transforms": {p.section_id: p.transform() for p in placements},
     }
@@ -521,11 +501,11 @@ def registration_inputs(
                 "id": p.section_id,
                 "entry": p.source_filename,
                 "match": p.match,
-                "position_mm": p.position_mm,
-                "pitch_deg": p.pitch_deg,
-                "yaw_deg": p.yaw_deg,
-                "rotation_deg": p.rotation_deg,
-                "flip": p.flip,
+                "position_mm": p.placement.plane.position_mm,
+                "pitch_deg": p.placement.plane.pitch_deg,
+                "yaw_deg": p.placement.plane.yaw_deg,
+                "rotation_deg": p.placement.rotation_deg,
+                "flip": p.placement.flip,
             }
             for p in placements
         ],

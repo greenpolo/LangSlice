@@ -20,6 +20,7 @@ from langslice.core.atlas.borders import (
 )
 from langslice.core.fits.deformable.fields import remap_field
 from langslice.core.fits.deformable.record import DeformableRecord
+from langslice.core.geometry.placement import Placement
 
 
 def composed_native_grid(
@@ -38,7 +39,7 @@ def composed_native_grid(
     dx, dy = remap_field(record.field_mm, map_x, map_y)
     px = map_x + dx * scale
     py = map_y + dy * scale
-    inverse = np.linalg.inv(record.placement.atlas_to_section)
+    inverse = record.placement.pixels_to_plane(record.mm_per_px)
     nx = (inverse[0, 0] * px + inverse[0, 1] * py + inverse[0, 2]).astype(np.float32)
     ny = (inverse[1, 0] * px + inverse[1, 1] * py + inverse[1, 2]).astype(np.float32)
     return nx, ny
@@ -52,7 +53,8 @@ def resampled_record(
     """The same deformation on a resized (and optionally cropped) section grid.
 
     For drawing at picture size: the field is in millimetres, so it is only
-    resampled; the placement is carried onto the new pixel centres and the
+    resampled; the placement is carried onto the new pixel centres (its
+    section millimetres measured from the new grid's pixel 0) and the
     footprint mask resized. *box* (x0, y0, x1, y1 on the resized grid) crops.
     Only what drawing reads is carried: no inverse, labels or parent.
     """
@@ -75,17 +77,20 @@ def resampled_record(
     footprint = (
         cv2.resize(record.footprint.astype(np.uint8), size, interpolation=cv2.INTER_NEAREST) > 0
     )
-    matrix = pixel_center_map((width, height), size) @ record.placement.atlas_to_section
+    to_plane = record.placement.pixels_to_plane(record.mm_per_px) @ np.linalg.inv(
+        pixel_center_map((width, height), size)
+    )
     mm = record.mm_per_px * width / float(size[0])
     if box is not None:
         x0, y0, x1, y1 = box
         field, footprint = field[y0:y1, x0:x1], footprint[y0:y1, x0:x1]
-        matrix = np.array([[1.0, 0.0, -x0], [0.0, 1.0, -y0], [0.0, 0.0, 1.0]]) @ matrix
+        to_plane = to_plane @ np.array([[1.0, 0.0, x0], [0.0, 1.0, y0], [0.0, 0.0, 1.0]])
         size = (x1 - x0, y1 - y0)
-    placement = replace(record.placement, atlas_to_section=matrix, section_mm_per_px=mm)
+    held = record.placement
     return replace(
         record,
-        placement=placement,
+        placement=Placement.on_pixels(held.slicing_plane, held.plane, to_plane, mm),
+        mm_per_px=mm,
         section_size=size,
         field_mm=field,
         inverse_field_mm=None,

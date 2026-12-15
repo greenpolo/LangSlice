@@ -115,7 +115,7 @@ class Atlas:
         torch ``xy`` differentiably; ``planes.masks(regions)`` and
         ``planes.mask(regions)`` boolean region masks with sides applied;
         ``planes.areas_mm2(regions, device="cpu")`` each region's area per
-        plane; ``planes.placements()`` each plane's cut;
+        plane; ``planes.slice_planes()`` each plane's position and angles;
         ``planes.pixel_to_um()`` the native pixels in atlas micrometres;
         ``planes.left_hemisphere()`` the animal's left.
 

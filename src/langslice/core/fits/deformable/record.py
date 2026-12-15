@@ -7,7 +7,7 @@ point ``p_mm = (x, y) * mm_per_px`` corresponds to the point
 plane is drawn on the section's own pixel grid). The full map to the native
 atlas plane composes the linear placement after it::
 
-    native_xy = inverse(atlas_to_section) @ (pixel + field_mm / mm_per_px)
+    native_xy = placement.pixels_to_plane(mm_per_px) @ (pixel + field_mm / mm_per_px)
 
 (residual first, then undo the placement;
 ``core.maps.section_maps.warp_transform`` composes it the same way, and
@@ -49,6 +49,7 @@ from typing import Any
 
 import numpy as np
 
+from langslice.core.atlas.planes import SlicePlane
 from langslice.core.fits.deformable import ome_warp
 from langslice.core.fits.deformable.fields import (
     EngineStep,
@@ -56,14 +57,16 @@ from langslice.core.fits.deformable.fields import (
     StoredStep,
     rebuilt_fields,
 )
-from langslice.core.fits.deformable.geometry import Placement, WorkingGrid
+from langslice.core.fits.deformable.geometry import WorkingGrid
 from langslice.core.fits.deformable.ome_warp import (
     WARP_STORE,
     at_storage_precision,
 )
 from langslice.core.fits.deformable.settings import FitSettings
 from langslice.core.fits.flags import FitFlag
+from langslice.core.geometry.placement import Placement
 from langslice.core.jsonable import JsonObject, to_jsonable
+from langslice.core.space import as_plane
 from langslice.core.stack.json_reads import (
     list_at,
     number_at,
@@ -305,11 +308,39 @@ def diagnose(
     }
 
 
+def placement_json(placement: Placement, mm_per_px: float) -> dict[str, Any]:
+    """A record's placement as ``record.json`` holds it: the plane, and the map
+    from native plane pixels to the record's pixels (``atlas_to_section``) at
+    ``section_mm_per_px``."""
+    return {
+        "position_mm": float(placement.plane.position_mm),
+        "plane": placement.slicing_plane,
+        "pitch_deg": float(placement.plane.pitch_deg),
+        "yaw_deg": float(placement.plane.yaw_deg),
+        "atlas_to_section": placement.plane_to_pixels(mm_per_px).tolist(),
+        "section_mm_per_px": float(mm_per_px),
+    }
+
+
+def placement_from_json(value: JsonObject) -> tuple[Placement, float]:
+    """``(placement, mm_per_px)`` of a ``record.json`` placement
+    (:func:`placement_json`; its other keys are not read)."""
+    mm_per_px = number_at(value, "section_mm_per_px")
+    plane = SlicePlane(
+        number_at(value, "position_mm"), number_at(value, "pitch_deg"), number_at(value, "yaw_deg")
+    )
+    to_pixels = np.asarray(value["atlas_to_section"], dtype=np.float64)
+    slicing = as_plane(text_at(value, "plane"))
+    return Placement.from_plane_to_pixels(slicing, plane, to_pixels, mm_per_px), mm_per_px
+
+
 @dataclass
 class DeformableRecord:
-    """One section's linear placement plus its fitted residual deformation."""
+    """One section's linear placement plus its fitted residual deformation,
+    on the section grid of ``section_size`` pixels at ``mm_per_px``."""
 
     placement: Placement
+    mm_per_px: float
     section_size: tuple[int, int]
     settings: FitSettings | None
     field_mm: np.ndarray
@@ -329,10 +360,6 @@ class DeformableRecord:
     saved_as: str | None = field(default=None, repr=False, compare=False)
     stored_step: StoredStep | None = field(default=None, repr=False, compare=False)
 
-    @property
-    def mm_per_px(self) -> float:
-        return self.placement.section_mm_per_px
-
     def round_to_storage(self) -> None:
         """Round the fields to the precision they are saved at
         (:func:`~.ome_warp.at_storage_precision`), so this record equals the
@@ -348,13 +375,13 @@ class DeformableRecord:
             "version": RECORD_VERSION,
             "step": self.step,
             "parent": None if self.parent is None else self.parent.saved_as,
-            "placement": self.placement.to_dict(),
+            "placement": placement_json(self.placement, self.mm_per_px),
             "section_size": list(self.section_size),
             "settings": None if self.settings is None else self.settings.to_dict(),
             "field_convention": (
                 "field_mm[y, x] = [dx, dy] mm: section pixel (x, y) at (x, y)*mm_per_px "
                 "corresponds to placed-atlas point (x, y)*mm_per_px + field; native = "
-                "inv(atlas_to_section) @ (pixel + field/mm_per_px); stored in "
+                "inv(placement.atlas_to_section) @ (pixel + field/mm_per_px); stored in "
                 f"{WARP_STORE} as `fields` says"
             ),
             "fields": self.fields_kind,
@@ -429,8 +456,10 @@ class DeformableRecord:
             arrays = ome_warp.read(root)
             field_mm, inverse_mm, stored_step = _read_fields(meta, arrays, parent)
             _check_rebuilt(root, meta, field_mm, inverse_mm)
+            placement, mm_per_px = placement_from_json(object_at(meta, "placement"))
             return cls(
-                placement=Placement.from_dict(meta["placement"]),
+                placement=placement,
+                mm_per_px=mm_per_px,
                 section_size=(int(meta["section_size"][0]), int(meta["section_size"][1])),
                 settings=None
                 if meta["settings"] is None

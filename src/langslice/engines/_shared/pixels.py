@@ -52,11 +52,10 @@ def placed_matrix(frame: FitFrame) -> np.ndarray:
     Returns
     -------
     numpy.ndarray
-        ``placed_atlas_to_section``, or the frame's own map while the
-        section has no transform (3 x 3).
+        The inverse of ``frame.fit_to_native()``: the current placement, or
+        the unplaced one while the section has no transform (3 x 3).
     """
-    placed = frame.placed_atlas_to_section
-    return np.asarray(frame.atlas_to_section if placed is None else placed, np.float64)
+    return np.linalg.inv(frame.fit_to_native())
 
 
 def border_pixels(image: np.ndarray) -> np.ndarray:

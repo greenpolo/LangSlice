@@ -57,9 +57,10 @@ class CanvasGeometry:
     atlas_offset: tuple[float, float]
     annotation: np.ndarray
 
-    def atlas_to_section_frame(self) -> np.ndarray:
+    def plane_to_section_frame(self) -> np.ndarray:
         """3x3 from native atlas-plane pixels to the section's own frame (the
-        canvas less the section's offset)."""
+        canvas less the section's offset): the unplaced section, the other
+        way round."""
         sx, sy = self.section_offset
         ax, ay = self.atlas_offset
         return np.array(

@@ -25,9 +25,9 @@ from langslice.core.atlas.load import (
     voxel_plane,
     voxel_plane_index,
 )
-from langslice.core.atlas.planes import AtlasPlanes, PlaneCut, plane_axes
+from langslice.core.atlas.planes import AtlasPlanes, SlicePlane, plane_axes
 from langslice.core.atlas.sampling import ANNOTATION
-from langslice.core.fits.deformable.geometry import Placement
+from langslice.core.geometry.placement import Placement
 from langslice.core.pictures.atlas_plane import atlas_section, brain_mask, template_picture
 from langslice.core.space import PLANES, Plane
 from langslice.handle.job import opened_behind
@@ -73,12 +73,7 @@ def grey(picture: Any) -> np.ndarray:
 
 def placement_at(position_mm: float, plane: Plane) -> Placement:
     """A flat placement of the atlas plane at *position_mm* on itself."""
-    return Placement(
-        atlas_name=ATLAS.atlas_name,
-        cut=PlaneCut(plane, position_mm),
-        atlas_to_section=np.eye(3),
-        section_mm_per_px=0.05,
-    )
+    return Placement.on_pixels(plane, SlicePlane(position_mm), np.eye(3), 0.05)
 
 
 @given(planes, fractions, signs, signs)
