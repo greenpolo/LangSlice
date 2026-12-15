@@ -13,7 +13,7 @@ import numpy.typing as npt
 from scipy import ndimage
 
 from langslice.core.failures import ENGINE_FAILURES
-from langslice.engines.devices import AUTO, resolve_device
+from langslice.engines.devices import AUTO, torch_device
 from langslice.engines.spomialign_fit.matching import (
     GPU_DEVICE,
     H,
@@ -79,7 +79,7 @@ def fit_pairs(
     """
     import torch
 
-    device = torch.device(resolve_device(device_name))
+    device = torch_device(device_name)
 
     with gpu_turn(str(device)):
         try:

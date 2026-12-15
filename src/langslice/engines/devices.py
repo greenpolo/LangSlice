@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from typing import Any
 
 from langslice.runtime.slots import on_gpu
 
@@ -16,6 +17,7 @@ __all__ = [
     "gpu_name",
     "on_gpu",
     "resolve_device",
+    "torch_device",
 ]
 
 AUTO = "auto"
@@ -33,18 +35,24 @@ def cuda_available() -> bool:
 
 
 def resolve_device(option: str) -> str:
-    """Resolve a device option (``auto``, ``cpu``, ``cuda``, ``cuda:1`` or ``mps``) to the device a
-    run takes; ``RuntimeError`` for one torch does not see.
+    """Resolve a device option (``auto``, ``cpu``, ``cuda`` or ``cuda:1``) to the device a run
+    takes.
 
     ``cuda`` is ``cuda:0``, and so is ``auto`` when torch sees a GPU, else ``cpu``.
     """
-    import torch
-
     if option == AUTO:
         option = GPU if cuda_available() else CPU
     if option == GPU:
-        option = FIRST_GPU
-    device = torch.device(option)
+        return FIRST_GPU
+    return option
+
+
+def torch_device(option: str) -> Any:
+    """The ``torch.device`` of a device option (:func:`resolve_device`, or ``mps``) for a run in
+    this process; ``RuntimeError`` for one torch here does not see."""
+    import torch
+
+    device = torch.device(resolve_device(option))
     available = True
     if device.type == GPU:
         available = torch.cuda.is_available() and (device.index or 0) < torch.cuda.device_count()
@@ -52,7 +60,7 @@ def resolve_device(option: str) -> str:
         available = torch.backends.mps.is_available()
     if not available:
         raise RuntimeError(f"Requested device {option!r} is not available")
-    return option
+    return device
 
 
 def gpu_name(device: str) -> str | None:
