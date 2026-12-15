@@ -541,12 +541,12 @@ def settings_5_to_6(spec: Mapping[str, Any]) -> dict[str, Any]:
     return settings
 
 
-PLUGIN_KEYS = ("plugins", "plugin_config")
+REMOVED_SETTINGS = ("plugins", "plugin_config", "out", "agent_mode")
 
 
 def settings_6_to_7(spec: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-6 job's settings as format 7: ``plugins`` and ``plugin_config`` gone."""
-    return {key: value for key, value in spec.items() if key not in PLUGIN_KEYS}
+    """Return a format-6 job's settings as format 7, without settings LangSlice no longer has."""
+    return {key: value for key, value in spec.items() if key not in REMOVED_SETTINGS}
 
 
 def read_job_file(layout: JobLayout) -> dict[str, Any] | None:

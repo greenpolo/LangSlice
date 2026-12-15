@@ -164,14 +164,14 @@ def as_written_with_masks_and_plugins(folder: Path) -> None:
     state_file = folder / "state.json"
     state = read(state_file)
     state["format_version"] = 9
-    state["spec"] = {**state["spec"], "plugins": ["a.b:tools"], "plugin_config": {}}
+    state["spec"] = {**state["spec"], "plugins": ["a.b:tools"], "plugin_config": {}, "out": None}
     for row in state["slices"]:
         row["masks"] = {"tissue": {"path": "masks/tissue.png"}}
     state_file.write_text(json.dumps(state), encoding="utf-8")
     job_file = folder / "job.json"
     record = read(job_file)
     record["format_version"] = 6
-    record["spec"] = {**record["spec"], "plugins": ["a.b:tools"], "plugin_config": {}}
+    record["spec"] = {**record["spec"], "plugins": ["a.b:tools"], "plugin_config": {}, "out": None}
     job_file.write_text(json.dumps(record), encoding="utf-8")
     for history in folder.glob("sections/*/history.jsonl"):
         lines = [json.loads(line) for line in history.read_text(encoding="utf-8").splitlines()]
@@ -191,7 +191,7 @@ def test_a_job_with_named_masks_and_plugins_opens_without_them(images: Path) -> 
     after = read(folder / "state.json")
     assert after["format_version"] == STATE_FORMAT_VERSION
     assert all("masks" not in row for row in after["slices"])
-    assert "plugins" not in after["spec"]
+    assert "plugins" not in after["spec"] and "out" not in after["spec"]
     assert [row["id"] for row in after["slices"]] == [row["id"] for row in before["slices"]]
     held = read_job_file(JobLayout(folder))
     assert held is not None
