@@ -1,6 +1,6 @@
 """Where every section sits is the same as it was before the placement types were merged.
 
-``tests/data/placement_guard.json`` holds, for every section of two jobs (the
+``tests/data/placement_guard.json.gz`` (gzipped JSON) holds, for every section of two jobs (the
 synthetic job and the six Allen plates, flipped, turned, cut at angles,
 moved in plane with shear and one deformed), the matrices that said where a
 section sits and the points and exports that follow from them, as the code
@@ -13,6 +13,7 @@ as ``<root>``). Regenerating the file is not a fix for a failure here.
 
 from __future__ import annotations
 
+import gzip
 import io
 import json
 import zipfile
@@ -31,7 +32,7 @@ from langslice.handle.job import opened_behind
 from tests.allen_plates import allen_job, allen_positions, plates
 from tests.synthetic_job import POSITIONS, synthetic_job
 
-GOLDEN = Path(__file__).resolve().parents[1] / "data" / "placement_guard.json"
+GOLDEN = Path(__file__).resolve().parents[1] / "data" / "placement_guard.json.gz"
 TOLERANCE = 1e-9
 OTHER_LONG_EDGE = 1000
 SYNTHETIC_ORIENTATION = {
@@ -271,7 +272,7 @@ def comparable(value: Any) -> Any:
 
 
 def golden() -> dict[str, Any]:
-    return json.loads(GOLDEN.read_text(encoding="utf-8"))
+    return json.loads(gzip.decompress(GOLDEN.read_bytes()))
 
 
 def test_the_synthetic_job_sits_where_it_sat() -> None:
