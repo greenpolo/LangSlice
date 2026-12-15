@@ -15,9 +15,10 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.atlas.planes import HEMISPHERES, LEFT, AtlasPlanes
+from langslice.core.atlas.planes import HEMISPHERES, LEFT, AtlasPlanes, SlicePlane
 from langslice.core.atlas.regions import RegionSet, split_side
 from langslice.core.atlas.sampling import ANNOTATION
+from langslice.core.geometry.image import Image, homogeneous
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.space import Plane
 from langslice.library.section import Records
@@ -243,6 +244,39 @@ class Atlas:
         if um is None:
             return atlas_volume(atlas, kind)
         return averaged_volume(atlas, kind, block_factors(atlas, float(um)))
+
+    def reslice(self, plane: SlicePlane, image: Any = "nissl") -> Image:
+        """The atlas cut at *plane* (a :class:`~langslice.core.atlas.planes.SlicePlane`,
+        or a ``Section``'s own, ``section.slice_plane``), as an
+        :class:`~langslice.core.geometry.image.Image` on the plane's native
+        pixels placed in atlas micrometres: the moving image of a
+        registration. *image* is one of :attr:`images` (``nissl`` resolves to
+        the template where the atlas has none; one added with
+        :meth:`add_image` too), ``annotation`` (region ids, gathered exactly),
+        or a volume of your own on the atlas grid (:meth:`volume`'s shape), read
+        bilinearly, or by nearest voxel when it holds integers."""
+        from langslice.core.atlas.images import resolve_image
+
+        atlas = self._run.workspace.atlas
+        if not isinstance(plane, SlicePlane):
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, "plane is a SlicePlane")
+        try:
+            planes = plane.on(atlas, self._run.state.plane)
+            if isinstance(image, str):
+                kind = image if image == ANNOTATION else resolve_image(atlas, image)
+                values = planes.sample(kind, order=0 if kind == ANNOTATION else 1)
+            else:
+                volume = np.asarray(image)
+                if volume.shape != self.shape:
+                    raise ValueError(f"a volume is the atlas's shape {self.shape}")
+                whole = np.issubdtype(volume.dtype, np.integer) or volume.dtype == np.bool_
+                values = planes.sample(volume, order=0 if whole else 1)
+        except (TypeError, ValueError) as exc:
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
+        to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)
+        return Image(
+            np.asarray(values).reshape(planes.grid_shape), homogeneous(to_um[:, :2], to_um[:, 2])
+        )
 
     @property
     def tree(self) -> Any:

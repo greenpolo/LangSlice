@@ -53,7 +53,8 @@ class Proposal:
 
     A section makes its proposals: ``section.placed_at(position_mm)``,
     ``section.transform_from(matrix)``, ``section.deformation_from(native_xy)``
-    and the engines of :mod:`langslice.engines` (``langslice.engines.elastix(section)``).
+    ``section.proposal_from(result)`` and the engines of :mod:`langslice.engines`
+    (``langslice.register(section, method)``).
 
     Attributes
     ----------
@@ -319,6 +320,7 @@ def matrix_proposal(
     digest: str | None = None,
     position_mm: float | None = None,
     angles: Sequence[float] | None = None,
+    fit: Mapping[str, Any] | None = None,
 ) -> Proposal:
     """The 2x3 map *matrix* (fit-grid pixels to native atlas pixels) as the
     transform LangSlice stores: a refinement of the section's current
@@ -326,7 +328,8 @@ def matrix_proposal(
     *angles*, the map holds at that candidate plane: it is read there (the
     native grid's calibration changes with the cutting angles) and the
     proposal is held there (:meth:`Proposal.at`). ``RefusedError`` ``BAD_ARGUMENT``
-    for a map that is not six finite numbers or is degenerate."""
+    for a map that is not six finite numbers or is degenerate. *fit* is
+    the record a registration keeps of how it ran."""
     grid = (
         reach.grids.of(record)
         if position_mm is None and angles is None
@@ -351,7 +354,7 @@ def matrix_proposal(
         raise RefusedError(RefusalCode.BAD_ARGUMENT, "the map is degenerate or not finite")
     step = np.asarray(grid.placement.atlas_to_section, dtype=np.float64) @ m
     params = cast("Grid", grid).params_after(IDENTITY_PARAMS, step)
-    made = params_proposal(reach, record, params, note=note, images=images, digest=digest)
+    made = params_proposal(reach, record, params, note=note, images=images, digest=digest, fit=fit)
     if position_mm is None and angles is None:
         return made
     return made.at(position_mm=position_mm, angles=angles)

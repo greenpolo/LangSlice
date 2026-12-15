@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import PIL.Image
 
-from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.geometry.frames import ATLAS_FRAMES, Frame
@@ -42,6 +42,7 @@ from langslice.tools.refusal import unknown_sections
 from langslice.tools.stale import section_inputs
 
 if TYPE_CHECKING:
+    from langslice.core.geometry.registration import RegistrationResult
     from langslice.core.maps.section_maps import SectionFrame
     from langslice.core.stack.affine import StoredAffine
     from langslice.library.context import ToolContext
@@ -1532,6 +1533,156 @@ class Section:
         )
         return self.transform_from(params=normalized_affine(moved[:2], size), note=note)
 
+    @property
+    def slice_plane(self) -> SlicePlane:
+        """The atlas plane the section is placed on now, as a
+        :class:`~langslice.core.atlas.planes.SlicePlane`."""
+        record = self._record()
+        return SlicePlane(float(record.position_mm), float(record.pitch_deg), float(record.yaw_deg))
+
+    @property
+    def mm_per_px(self) -> float:
+        """Millimetres of one fit-grid pixel: the step of :meth:`image`."""
+        return float(self._at.grids.of(self._record()).placement.section_mm_per_px)
+
+    def image(self, name: str = "preprocessed") -> Image:
+        """The section image *name* (:attr:`image_names`) on its fit grid,
+        grey levels 0..255 as float32, as an
+        :class:`~langslice.core.geometry.image.Image` in the section's
+        millimetres (pixel ``(0, 0)``'s centre at the origin, :attr:`mm_per_px`
+        apart): the fixed image of a registration. ``NOT_FOUND`` for a name
+        the section lacks."""
+        from langslice.core.fits import deformation
+
+        record = self._record()
+        grid = self._at.grids.of(record)
+        try:
+            picture, _identity = deformation.section_image(
+                self._at.run.workspace, self._at.run.state, grid, str(name)
+            )
+        except ValueError as exc:
+            raise RefusedError(RefusalCode.NOT_FOUND, str(exc)) from exc
+        gray = np.asarray(picture.convert("L"), dtype=np.float32)
+        step = self.mm_per_px
+        return Image.from_spacing(gray, (step, step))
+
+    def transform(
+        self,
+        plane: SlicePlane | None = None,
+        *,
+        start: Any = None,
+        deformation: bool = False,
+    ) -> Transform:
+        """The section's placement as a transform from its millimetres
+        (:meth:`image`'s points) to atlas micrometres: the initial transform
+        of a registration. At *plane* (a
+        :class:`~langslice.core.atlas.planes.SlicePlane`; the section's own by
+        default) with its written in-plane transform (the identity before it
+        has one), or *start*: a transform proposal of the section or a 2x3 /
+        3x3 map from fit-grid pixels to native atlas pixels. *deformation*
+        adds the deformation the section holds (its own plane only).
+        ``PRECONDITION`` when the section cannot be placed there."""
+        from langslice.core.geometry.affine import IDENTITY_PARAMS
+        from langslice.library.proposal import Proposal, placement_matrix
+
+        record = self._record()
+        here = self.slice_plane if plane is None else plane
+        own = here == self.slice_plane
+        to_fit = AffineTransform(np.diag([1.0 / self.mm_per_px, 1.0 / self.mm_per_px, 1.0]))
+        to_um = AffineTransform(_plane_affine(self._planes(here)))
+        if deformation:
+            if not own or start is not None:
+                raise RefusedError(
+                    RefusalCode.BAD_ARGUMENT,
+                    "a deformation holds at the section's own plane and placement",
+                )
+            _frame, to_native = self._placed()
+            return to_um @ to_native @ to_fit
+        if start is None:
+            held = record.transform
+            params = list(IDENTITY_PARAMS) if held is None else [float(v) for v in held.params]
+        else:
+            proposal = start if isinstance(start, Proposal) else self.transform_from(start)
+            if proposal.id != self.id or proposal.stored.transform is None:
+                raise RefusedError(
+                    RefusalCode.BAD_ARGUMENT, f"start is a transform proposal of {self.id}"
+                )
+            params = [float(v) for v in proposal.stored.transform.params]
+        matrix = placement_matrix(
+            self._at,
+            record,
+            params,
+            position_mm=None if own else here.position_mm,
+            angles=None if own else here.angles,
+        )
+        return to_um @ AffineTransform(np.vstack([matrix, [0.0, 0.0, 1.0]])) @ to_fit
+
+    def _planes(self, plane: SlicePlane) -> AtlasPlanes:
+        return plane.on(self._at.run.workspace.atlas, self._at.run.state.plane)
+
+    def proposal_from(
+        self,
+        result: RegistrationResult,
+        plane: SlicePlane | None = None,
+        *,
+        note: str = "",
+        record: Mapping[str, Any] | None = None,
+        digest: str | None = None,
+    ) -> Proposal:
+        """A registration's *result* (its transform from the section's
+        millimetres to atlas micrometres at *plane*, the section's own by
+        default) as a proposal for the section, not written: an affine as the
+        in-plane transform, anything else as the deformation over the
+        section's fit grid. Its record keeps the method, its version, runtime
+        and parameters, and *record* (what the caller wants kept of how it
+        ran). *digest* is the section's as the registration read it (now
+        by default)."""
+        from langslice.core.geometry.registration import collapsed
+        from langslice.library.proposal import map_proposal, matrix_proposal
+
+        held = self._record()
+        here = self.slice_plane if plane is None else plane
+        own = here == self.slice_plane
+        planes = self._planes(here)
+        native = Image.grid(planes.grid_shape, _plane_affine(planes))
+        kept = {
+            "engine": result.method,
+            "version": result.version,
+            "runtime_s": round(float(result.runtime_s), 2),
+            **dict(record or {}),
+        }
+        text = note or f"{result.method}"
+        step = self.mm_per_px
+        affine = collapsed(result.transform)
+        if affine is not None:
+            to_index = AffineTransform(native.affine).inverse().matrix
+            fit_matrix = to_index @ affine.matrix @ np.diag([step, step, 1.0])
+            return matrix_proposal(
+                self._at,
+                held,
+                fit_matrix,
+                note=text,
+                digest=digest,
+                position_mm=None if own else here.position_mm,
+                angles=None if own else here.angles,
+                fit={**kept, "parameters": dict(result.parameters)},
+            )
+        width, height = self.fit_size
+        fit = Image.grid((height, width), np.diag([step, step, 1.0]))
+        points = result.transform.transform_points(fit.index_to_physical(fit.index_grid()))
+        return map_proposal(
+            self._at,
+            held,
+            native.physical_to_index(points),
+            note=text,
+            meta=kept,
+            engine_settings=dict(result.parameters),
+            engine_version=result.version,
+            digest=digest,
+            position_mm=None if own else here.position_mm,
+            angles=None if own else here.angles,
+        )
+
     def transform_from(
         self,
         matrix: Any = None,
@@ -1870,6 +2021,13 @@ def section_of(reach: Reach, record: SectionRecord) -> Section:
         layers=tuple(ref.name for ref in record.layers),
         _at=reach,
     )
+
+
+def _plane_affine(planes: AtlasPlanes) -> np.ndarray:
+    """``(4, 3)``: one plane's native pixel ``[x, y, 1]`` to its point in atlas
+    micrometres."""
+    to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)
+    return homogeneous(to_um[:, :2], to_um[:, 2])
 
 
 def _bilinear_extended(values: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:

@@ -55,10 +55,7 @@ DETAIL: dict[str, DetailLevel] = {
     "fine": DetailLevel(working_um=10.0, iterations=(100, 70, 50, 25, 10)),
 }
 
-CORRELATION_RADIUS_UM = 80.0
 ELASTIX_STAIN_METRIC: Metric = "mutual_information"
-EDGE_SIGMA_UM = 30.0
-EDGE_CHANNEL_WEIGHT = 1.0
 
 DEFAULT_NEIGHBOURHOOD_UM = 300.0
 
@@ -139,11 +136,6 @@ class FitSettings:
         for name in ("exclude", "structures"):
             data[name] = tuple(data.get(name, ()))
         return cls(**cast(dict[str, Any], data))
-
-
-def neighbourhood_um_for(scale: float) -> float:
-    """The default neighbourhood of a restricted fit at brain *scale*."""
-    return DEFAULT_NEIGHBOURHOOD_UM * scale
 
 
 def metric_for(

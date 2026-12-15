@@ -152,7 +152,7 @@ def missing_transforms(state: Stack) -> RefusedError | None:
         RefusalCode.GATE_REFUSED,
         f"{len(missing)} of {len(state.slices)} section(s) carry no "
         "transform; every section needs one, damaged ones included: give every section a "
-        "transform (`langslice.engines.elastix`, `section.adjusted` or `section.transform_from`, "
+        "transform (`langslice.register`, `section.adjusted` or `section.transform_from`, "
         "then `job.write`).",
         missing_ids=missing,
     )

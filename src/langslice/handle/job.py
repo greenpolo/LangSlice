@@ -157,7 +157,7 @@ class JobHandle:
     pictures on one sheet, a picture saved). A result of your own is a
     proposal a section makes (``job.section(name).transform_from(matrix)``,
     ``.deformation_from(native_xy)``, ``.placed_at(position_mm)``,
-    or an engine's, ``langslice.engines.elastix(section)``);
+    or a registration's, ``langslice.register(section, method)``);
     ``proposal.picture()`` draws it and :meth:`write`
     writes proposals as one write.
 

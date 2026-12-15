@@ -21,12 +21,6 @@ SCRIPT_MASK = "script"
 NATIVE_BRIGHTNESS = "1st-99th percentile inside the atlas outline to 0-1"
 
 
-def damage_block(regions: list[str] | tuple[str, ...], margin_mm: float) -> dict[str, Any]:
-    """The damage entry of ``inputs``: the atlas-side regions left out of the
-    fit and the margin around them, always applied, never on the section side."""
-    return {"regions": list(regions), "margin_mm": float(margin_mm), "side": "atlas"}
-
-
 @dataclass(frozen=True)
 class InputsBlock:
     """What one fit read, for one section."""

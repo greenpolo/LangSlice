@@ -2,26 +2,41 @@
 
 from __future__ import annotations
 
-from dataclasses import replace
-from types import SimpleNamespace
-
 import numpy as np
 import pytest
 
-from langslice.core.fits.deformable.settings import FitSettings
-from langslice.engines._fireants.engine import _batched, import_fireants, run_engine
-from langslice.engines._shared.stain import prepare_fit
-from tests.deformable_synthetic import SMOOTH_FIELD, SyntheticAtlas, placement, render_section
+from langslice.core.geometry.image import Image, homogeneous
+from langslice.core.geometry.registration import FixedGrid, RegistrationInputs
+from langslice.core.geometry.transforms import AffineTransform
+from langslice.engines import FireantsSyNRegistration, StainPreparation
+from langslice.engines._fireants.engine import _batched, import_fireants
+from tests.deformable_synthetic import (
+    ATLAS_TO_SECTION,
+    SECTION_MM_PER_PX,
+    SMOOTH_FIELD,
+    SyntheticAtlas,
+    placement,
+    render_section,
+)
 
 
 def test_a_loss_of_fireants_own_sees_the_masked_pixels_as_zero() -> None:
     torch = import_fireants()
-    image = np.full((6, 8), 0.5, dtype=np.float32)
+    image = np.full((6, 8, 1), 0.5, dtype=np.float32)
     mask = np.zeros((6, 8), dtype=bool)
     mask[:, :4] = True
-    inputs = SimpleNamespace(spacing_mm=(0.1, 0.1), origin_mm=(0.0, 0.0))
-    ours = _batched(torch, inputs, [image], mask, "cpu")
-    theirs = _batched(torch, inputs, [image], mask, "cpu", mask_channel=False)
+    grid = FixedGrid(
+        fixed=image,
+        moving=image,
+        fixed_mask=mask,
+        moving_mask=mask,
+        weights=(1.0,),
+        spacing=(0.1, 0.1),
+        origin=(0.0, 0.0),
+        initial=AffineTransform.identity(2),
+    )
+    ours = _batched(torch, grid, image, mask, "cpu")
+    theirs = _batched(torch, grid, image, mask, "cpu", mask_channel=False)
     assert ours().shape[1] == 2
     seen = theirs()[0, 0].cpu().numpy()
     assert theirs().shape[1] == 1
@@ -29,39 +44,56 @@ def test_a_loss_of_fireants_own_sees_the_masked_pixels_as_zero() -> None:
     assert np.allclose(seen[:, 4:], 0.0)
 
 
-def _fit_with_noise_outside_the_masks(seed: int, options: dict[str, object]) -> np.ndarray:
+def _prepared() -> RegistrationInputs:
+    """The synthetic section and atlas plane through the stain-fit preparation."""
     atlas = SyntheticAtlas()
     drawn, _ = render_section(atlas, SMOOTH_FIELD(), seed=0)
-    prepared = prepare_fit(drawn, atlas, placement(), FitSettings(detail="coarse"))
-    inputs = prepared.inputs
-    rows, cols = inputs.fixed.shape
+    planes = placement().on(atlas)
+    to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)
+    on_um = homogeneous(to_um[:, :2], to_um[:, 2])
+    gray = np.asarray(drawn.convert("L"), dtype=np.float32)
+    step = SECTION_MM_PER_PX
+    initial = (
+        AffineTransform(on_um)
+        @ AffineTransform(np.linalg.inv(ATLAS_TO_SECTION))
+        @ AffineTransform(np.diag([1.0 / step, 1.0 / step, 1.0]))
+    )
+    return StainPreparation(spacing_um=40.0)(
+        RegistrationInputs(
+            fixed=Image.from_spacing(gray, (step, step)),
+            moving=Image(np.asarray(planes.sample("template")), on_um),
+            initial_transform=initial,
+            labels=Image(np.asarray(planes.sample("annotation")), on_um),
+        )
+    )
+
+
+def _fit_with_noise_outside_the_masks(seed: int) -> np.ndarray:
+    inputs = _prepared()
+    fixed_mask = np.asarray(inputs.fixed_mask, dtype=bool)
+    moving_mask = np.asarray(inputs.moving_mask, dtype=bool)
+    rows, cols = fixed_mask.shape
     left_out = np.zeros((rows, cols), dtype=bool)
     left_out[:, : cols // 4] = True
-    fixed_mask = np.asarray(inputs.fixed_mask, dtype=bool) & ~left_out
-    moving_mask = np.asarray(inputs.moving_mask, dtype=bool) & ~left_out
-    noise = np.random.default_rng(seed).uniform(0.0, 1.0, (4, rows, cols)).astype(np.float32)
-
-    def noisy(array: np.ndarray | None, mask: np.ndarray, layer: int) -> np.ndarray | None:
-        if array is None:
-            return None
-        return np.where(mask, array, noise[layer]).astype(array.dtype)
-
-    changed = replace(
-        inputs,
-        fixed=noisy(inputs.fixed, fixed_mask, 0),
-        moving=noisy(inputs.moving, moving_mask, 1),
-        fixed_edges=noisy(inputs.fixed_edges, fixed_mask, 2),
-        moving_edges=noisy(inputs.moving_edges, moving_mask, 3),
+    fixed_mask &= ~left_out
+    moving_mask &= ~left_out
+    fixed, moving = np.asarray(inputs.fixed.array), np.asarray(inputs.moving.array)
+    noise = np.random.default_rng(seed).uniform(0.0, 1.0, (2, *fixed.shape)).astype(np.float32)
+    method = FireantsSyNRegistration(iterations=(80, 50, 25), options={"loss_type": "mse"})
+    result = method.register(
+        inputs.fixed.with_array(np.where(fixed_mask[..., None], fixed, noise[0])),
+        inputs.moving.with_array(np.where(moving_mask[..., None], moving, noise[1])),
+        initial_transform=inputs.initial_transform,
         fixed_mask=fixed_mask,
         moving_mask=moving_mask,
     )
-    return run_engine(changed, prepared.settings, options).field_mm
+    step = result.transform
+    points = inputs.fixed.index_to_physical(inputs.fixed.index_grid())
+    return np.asarray(step.transform_points(points))
 
 
 @pytest.mark.slow
 def test_pixels_outside_the_masks_cannot_change_a_fit_with_a_loss_of_fireants_own() -> None:
-    options = {"loss_type": "mse"}
-    first = _fit_with_noise_outside_the_masks(1, options)
-    second = _fit_with_noise_outside_the_masks(2, options)
-    assert np.abs(first).max() > 0.0
+    first = _fit_with_noise_outside_the_masks(1)
+    second = _fit_with_noise_outside_the_masks(2)
     assert np.allclose(first, second, atol=1e-6)

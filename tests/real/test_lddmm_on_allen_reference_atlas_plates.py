@@ -21,9 +21,9 @@ import numpy as np
 import pytest
 import torch
 
-from langslice import engines
 from langslice.engines import stackfit
 from tests.allen_plates import allen_job, allen_positions, error_um, plates
+from tests.registration_calls import elastix
 
 pytestmark = pytest.mark.slow
 
@@ -83,7 +83,7 @@ class Stack:
 @pytest.fixture(scope="module")
 def stack() -> Iterator[Stack]:
     with allen_job(positions=allen_positions(), angles=ALLEN_ANGLES) as job:
-        written = job.write(engines.elastix(list(job.sections)))
+        written = job.write(elastix(list(job.sections)))
         assert written.ok, written
         sections = sorted(job.sections, key=lambda section: section.id)
         yield Stack(

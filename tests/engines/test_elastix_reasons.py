@@ -12,9 +12,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from langslice import engines
 from langslice.engines._elastix.engine import stopped_message
 from langslice.library.masks import AtlasMask, SectionMask
+from tests.registration_calls import elastix
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 ITK_SAID = (
@@ -41,7 +41,7 @@ def test_too_few_points_inside_the_atlas_mask_is_said_with_its_parameter() -> No
     assert said.splitlines() == [said]
     assert "1003 of 4096" in said
     assert "RequiredRatioOfValidSamples (0.25)" in said
-    assert "parameters=" in said and "start=" in said
+    assert "parameters=" in said and "initial_transform=" in said
     assert "0000022039D1D0A0" not in said and "Internal elastix error" not in said
     assert len(said) < 230
 
@@ -76,15 +76,15 @@ def test_masks_that_do_not_meet_refuse_the_fit_with_elastixs_reason() -> None:
         native = np.asarray(section.plane.sample("annotation"))
         right = np.zeros(native.shape, bool)
         right[:, 3 * native.shape[1] // 4 :] = True
-        fitted = engines.elastix(
+        fitted = elastix(
             section,
-            mask=SectionMask.from_array(section, left),
-            atlas_mask=AtlasMask.from_array(section, right),
+            fixed_mask=SectionMask.from_array(section, left),
+            moving_mask=AtlasMask.from_array(section, right),
             edges=False,
         )
         assert not fitted and len(fitted.failed) == 1
         reason = str(fitted.failed[0].refusal)
         assert "Elastix stopped" in reason and "RequiredRatioOfValidSamples" in reason
         assert "Internal elastix error" not in reason
-        whole = engines.elastix(section, edges=False)
+        whole = elastix(section, edges=False)
         assert len(whole) == 1 and not whole.failed

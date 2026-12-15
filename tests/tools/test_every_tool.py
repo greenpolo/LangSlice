@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 import langslice
-from langslice.engines import fireants
+from tests.registration_calls import fireants
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS, fit_affine
 
 pytestmark = pytest.mark.slow
@@ -209,7 +209,7 @@ def test_every_tool_runs_on_the_synthetic_brain(images: Path) -> None:
         assert all(job.section(name).affine is not None for name in SECTIONS)
         fit_affine(job, [FIRST], section_image="inv")
         fit_affine(job, [FIRST], restrict_to=["root"])
-        warped = job.write(fireants([job.section(name) for name in SECTIONS], detail="coarse"))
+        warped = job.write(fireants([job.section(name) for name in SECTIONS]))
         assert warped.ok, warped
         assert all(job.section(name).deformation is not None for name in SECTIONS)
         picture = job.look(mode="overlay", sections=[FIRST])["pictures"][0]["id"]

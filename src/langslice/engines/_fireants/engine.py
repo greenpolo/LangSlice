@@ -1,13 +1,23 @@
-"""FireANTs SyN or Greedy behind a plain call: arrays in, displacement fields out.
+"""FireANTs as registration methods: its affine, SyN and Greedy.
 
-The engine sees a fixed image (the section), a moving image (the placed
-atlas, already on the section's working grid), a fixed and a moving mask, and
-the physical spacing and origin of that grid. :func:`run_engine` (on the GPU
-when there is one, in the engine service) returns a displacement field in
-millimetres on the working grid that points from a section point to the
-matching point of the placed atlas image (the convention of
-brainglobe-registration and of ANTs' resampling fields:
-``atlas_point = section_point + field(section_point)``), and its inverse.
+:class:`FireantsAffineRegistration`, :class:`FireantsSyNRegistration` and
+:class:`FireantsGreedyRegistration` register a moving image to a fixed one
+(:mod:`langslice.core.geometry.registration`), each on FireANTs' class of the
+same name: the moving image is read onto the fixed grid through the initial
+transform, FireANTs fits from the identity there (on the GPU when there is
+one, in the engine service), and the result is the initial transform after
+FireANTs'. Images are in millimetres (a section's are). A deformation's
+field points from a fixed point to the matching point of the moving image
+(``moving_point = fixed_point + field(fixed_point)``), its inverse with it.
+
+Every channel is one term of ANTs' multivariate metric, weighed by its
+weight, all under one mask (:func:`_channel_loss`). A metric is a name
+(``mutual_information``, ``local_correlation``, ``mean_squares``) or a
+callable ``metric(warped_moving, fixed, mask)`` of torch tensors
+``(1, 1, H, W)`` that returns a loss; a SyN or Greedy regularizer is a
+callable ``regularizer(displacement)`` of the warp ``(1, H, W, 2)`` (grid
+units) that returns a loss added each step. A method given a callable runs
+in this process.
 
 Determinism: identical inputs give identical results. FireANTs runs with
 torch's deterministic algorithms (:func:`_deterministic`); on the CPU torch
@@ -29,62 +39,37 @@ import threading
 import time
 import types
 import warnings
-from collections.abc import Generator, Iterator
-from dataclasses import dataclass
+from collections.abc import Callable, Generator, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
 
-from langslice.core.fits.deformable.building import (
-    EngineInputs,
-    EngineResult,
-)
 from langslice.core.fits.deformable.inversion import invert_normalized
-from langslice.core.fits.deformable.settings import (
-    DETAIL,
-    TOTAL_SIGMA_FRACTION,
-    FitSettings,
+from langslice.core.fits.deformable.settings import TOTAL_SIGMA_FRACTION
+from langslice.core.geometry.image import Image
+from langslice.core.geometry.registration import (
+    FixedGrid,
     Metric,
+    RegistrationResult,
+    on_fixed_grid,
+    per_channel,
 )
-from langslice.engines._shared.affine import AffineResult
+from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
 from langslice.engines._shared.stain import (
     FIT_THREADS,
     MUTUAL_INFORMATION_BINS,
     RANDOM_SEED,
 )
 from langslice.runtime import executor
-from langslice.runtime.slots import gpu_turn, on_gpu, retried_on_oom
+from langslice.runtime.slots import gpu_slots, gpu_turn, on_gpu, retried_on_oom
 
 logger = logging.getLogger(__name__)
 
-FIREANTS_LEARNING_RATE = 0.8
+METRICS = ("mutual_information", "local_correlation", "mean_squares")
 MASKED_LOSS = "masked_custom"
-FIREANTS_SHRINK = 2
 FIREANTS_VERSION = importlib.metadata.version("fireants")
 _CUBLAS_ENV = ("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
-
-
-def run_engine(
-    inputs: EngineInputs, settings: FitSettings, options: dict[str, Any] | None = None
-) -> EngineResult:
-    """Fit one deformation with FireANTs' SyN, *options* set over the
-    registration's arguments. A ``loss_type`` of FireANTs' own in *options*
-    compares the images with the masks' excluded pixels set to zero on both
-    sides, since only LangSlice's loss reads the mask as a channel. Raises
-    when FireANTs is not installed or fails, and for any other engine
-    (Elastix fits affines only)."""
-    if settings.engine != "fireants":
-        raise ValueError(
-            f"No deformable fit with {settings.engine!r}: the deformable engine is SyN (FireANTs)"
-        )
-    return executor.run(
-        _run_fireants,
-        inputs,
-        settings,
-        settings.metric,
-        dict(options or {}),
-        cost=executor.Cost(cpu=0),
-    )
 
 
 _TORCH_LOCK = threading.Lock()
@@ -228,61 +213,6 @@ def _own_stream(device: str) -> Generator[None, None, None]:
     stream.synchronize()
 
 
-def _channel_loss(
-    torch: Any,
-    terms: list[tuple[str, float]],
-    kernel_px: int,
-) -> Any:
-    """ANTs' multivariate metric on FireANTs' images: one metric per channel
-    (``terms``: metric name and weight, in channel order), weights normalized,
-    every term measured under one mask, the last channel of both images
-    (fixed x warped moving). FireANTs' own losses apply one metric to every
-    channel, and its masked local correlation sums each window over masked pixels
-    too, so a blanked excluded region still pulled the tissue around it; here,
-    as in ITK's neighbourhood correlation, a window counts only the pixels
-    inside the mask."""
-    from fireants.losses.cc import separable_filtering
-    from fireants.losses.mi import GlobalMutualInformationLoss
-
-    information = GlobalMutualInformationLoss(num_bins=MUTUAL_INFORMATION_BINS, masked=True)
-    total_weight = float(sum(weight for _metric, weight in terms))
-
-    def box(x: Any) -> Any:
-        ones = torch.ones(kernel_px, dtype=x.dtype, device=x.device)
-        return separable_filtering(x, [ones, ones])
-
-    def correlation(p: Any, t: Any, mask: Any) -> Any:
-        n = box(mask)
-        valid = n > 0.5 * kernel_px
-        n = n.clamp(min=1.0)
-        sp, st = box(mask * p), box(mask * t)
-        cross = box(mask * p * t) - sp * st / n
-        var_p = (box(mask * p * p) - sp * sp / n).clamp(min=1e-5)
-        var_t = (box(mask * t * t) - st * st / n).clamp(min=1e-5)
-        ncc = (cross * cross + 1e-5) / (var_p * var_t + 1e-5)
-        return -(ncc.clamp(max=1.0) * mask * valid).sum() / ((mask * valid).sum() + 1e-8)
-
-    class ChannelLoss(torch.nn.Module):
-        def forward(self, pred: Any, target: Any) -> Any:
-            mask = (pred[:, -1:] * target[:, -1:]).detach()
-            area = mask.sum() + 1e-8
-            loss = pred.new_zeros(())
-            for k, (metric, weight) in enumerate(terms):
-                p, t = pred[:, k : k + 1], target[:, k : k + 1]
-                if metric == "local_correlation":
-                    value = correlation(p, t, mask)
-                elif metric == "mean_squares":
-                    value = ((p - t) ** 2 * mask).sum() / area
-                else:
-                    value = information(
-                        torch.cat([p, mask], 1), torch.cat([t, torch.ones_like(mask)], 1)
-                    )
-                loss = loss + (weight / total_weight) * value
-            return loss
-
-    return ChannelLoss()
-
-
 def _global_step_sgd() -> type:
     from fireants.registration.optimizers.sgd import WarpSGD
 
@@ -321,97 +251,206 @@ def _invert(displacement: Any) -> Any:
     return invert_normalized(displacement, -displacement, (width, height))
 
 
-def _channels(
-    inputs: EngineInputs, metric: str
-) -> tuple[bool, list[tuple[str, float]], list[np.ndarray], list[np.ndarray]]:
-    """Whether the edge channel is in, the loss terms and both images' channels."""
-    edges = inputs.fixed_edges is not None and inputs.moving_edges is not None
-    terms: list[tuple[str, float]] = [(metric, 1.0)]
-    fixed_channels = [inputs.fixed]
-    moving_channels = [inputs.moving]
-    if inputs.fixed_edges is not None and inputs.moving_edges is not None:
-        terms.append((metric, float(inputs.edge_weight)))
-        fixed_channels.append(inputs.fixed_edges)
-        moving_channels.append(inputs.moving_edges)
-    return edges, terms, fixed_channels, moving_channels
+def _channel_loss(
+    torch: Any,
+    terms: Sequence[tuple[Metric, float]],
+    kernel_px: int,
+    regularizer: Callable[[Any], Any] | None = None,
+) -> Any:
+    """ANTs' multivariate metric on FireANTs' images: one metric per channel
+    (``terms``: metric and weight, in channel order), weights normalized,
+    every term measured under one mask, the last channel of both images
+    (fixed x warped moving). FireANTs' own losses apply one metric to every
+    channel, and its masked local correlation sums each window over masked pixels
+    too, so a blanked excluded region still pulled the tissue around it; here,
+    as in ITK's neighbourhood correlation, a window counts only the pixels
+    inside the mask. A callable metric is called as ``metric(p, t, mask)``;
+    *regularizer* adds ``regularizer(displacement)`` of each warp in the
+    module's ``warps`` (set once the registration exists)."""
+    from fireants.losses.cc import separable_filtering
+    from fireants.losses.mi import GlobalMutualInformationLoss
+
+    information = GlobalMutualInformationLoss(num_bins=MUTUAL_INFORMATION_BINS, masked=True)
+    total_weight = float(sum(weight for _metric, weight in terms))
+
+    def box(x: Any) -> Any:
+        ones = torch.ones(kernel_px, dtype=x.dtype, device=x.device)
+        return separable_filtering(x, [ones, ones])
+
+    def correlation(p: Any, t: Any, mask: Any) -> Any:
+        n = box(mask)
+        valid = n > 0.5 * kernel_px
+        n = n.clamp(min=1.0)
+        sp, st = box(mask * p), box(mask * t)
+        cross = box(mask * p * t) - sp * st / n
+        var_p = (box(mask * p * p) - sp * sp / n).clamp(min=1e-5)
+        var_t = (box(mask * t * t) - st * st / n).clamp(min=1e-5)
+        ncc = (cross * cross + 1e-5) / (var_p * var_t + 1e-5)
+        return -(ncc.clamp(max=1.0) * mask * valid).sum() / ((mask * valid).sum() + 1e-8)
+
+    class ChannelLoss(torch.nn.Module):
+        warps: tuple[Any, ...] = ()
+
+        def forward(self, pred: Any, target: Any) -> Any:
+            mask = (pred[:, -1:] * target[:, -1:]).detach()
+            area = mask.sum() + 1e-8
+            loss = pred.new_zeros(())
+            for k, (metric, weight) in enumerate(terms):
+                p, t = pred[:, k : k + 1], target[:, k : k + 1]
+                if callable(metric):
+                    value = metric(p, t, mask)
+                elif metric == "local_correlation":
+                    value = correlation(p, t, mask)
+                elif metric == "mean_squares":
+                    value = ((p - t) ** 2 * mask).sum() / area
+                else:
+                    value = information(
+                        torch.cat([p, mask], 1), torch.cat([t, torch.ones_like(mask)], 1)
+                    )
+                loss = loss + (weight / total_weight) * value
+            if regularizer is not None:
+                for warp in self.warps:
+                    loss = loss + regularizer(warp.get_warp())
+            return loss
+
+    return ChannelLoss()
+
+
+def _metrics(metric: Metric | Sequence[Metric] | None, count: int) -> tuple[Metric, ...]:
+    """One metric per channel (mutual information by default), each a name of
+    :data:`METRICS` or a callable."""
+    held = per_channel(metric, count, "mutual_information")
+    for one in held:
+        if not callable(one) and one not in METRICS:
+            raise ValueError(f"a FireANTs metric is one of {list(METRICS)} or a callable")
+    return held
 
 
 def _batched(
     torch: Any,
-    inputs: EngineInputs,
-    channels: list[np.ndarray],
-    mask: np.ndarray,
+    grid: FixedGrid,
+    images: np.ndarray,
+    mask: np.ndarray | None,
     device: str,
     *,
     mask_channel: bool = True,
 ) -> Any:
-    """The channels and the mask (the last channel) as FireANTs' images on
-    the working grid; without *mask_channel* (a loss of FireANTs' own, which
-    compares every channel), the channels zero where the mask excludes."""
+    """The channels and the mask (the last channel, every pixel without one)
+    as FireANTs' images on the grid; without *mask_channel* (a loss of
+    FireANTs' own, which compares every channel), the channels zero where
+    the mask excludes."""
     import SimpleITK as sitk
-    from fireants.io.image import BatchedImages, Image
+    from fireants.io.image import BatchedImages
+    from fireants.io.image import Image as FireantsImage
 
-    kept = mask.astype(np.float32)
-    layers = [*channels, kept] if mask_channel else [channel * kept for channel in channels]
-    stack = np.stack(layers, axis=-1).astype(np.float64)
-    itk = sitk.GetImageFromArray(stack, isVector=True)
-    itk.SetSpacing([float(v) for v in inputs.spacing_mm])
-    itk.SetOrigin([float(v) for v in inputs.origin_mm])
-    return BatchedImages([Image(itk, device=device, dtype=torch.float32)])
+    kept = np.ones(images.shape[:2], np.float32) if mask is None else mask.astype(np.float32)
+    layers = [images[..., k] for k in range(images.shape[-1])]
+    stack = np.stack([*layers, kept] if mask_channel else [layer * kept for layer in layers], -1)
+    itk = sitk.GetImageFromArray(stack.astype(np.float64), isVector=True)
+    itk.SetSpacing([float(v) for v in grid.spacing])
+    itk.SetOrigin([float(v) for v in grid.origin])
+    return BatchedImages([FireantsImage(itk, device=device, dtype=torch.float32)])
 
 
-def run_affine(inputs: EngineInputs, metric: Metric) -> AffineResult:
-    """Fit one affine with FireANTs' ``AffineRegistration``, in the engine service."""
-    return executor.run(_run_affine, inputs, metric, cost=executor.Cost(cpu=0))
+def _kernel_px(radius_um: float, grid: FixedGrid) -> int:
+    """The local correlation's window: twice the radius in grid pixels, plus one."""
+    radius = max(1, round(radius_um / 1000.0 / float(np.mean(grid.spacing))))
+    return 2 * radius + 1
+
+
+def _called(run: Callable[..., Any], local: bool, *args: Any) -> Any:
+    """*run* in the engine service, or here when a callable of the caller's
+    rides along (it does not travel to another process)."""
+    if local:
+        return run(*args)
+    return executor.run(run, *args, cost=executor.Cost(cpu=0))
+
+
+def _parallel_fits() -> int:
+    """How many fits a call runs together: as many as the GPU has slots (the
+    engine service queues them fairly with other callers' fits), one at a
+    time without a GPU."""
+    return gpu_slots() if fit_device() == "cuda" else 1
 
 
 @dataclass(frozen=True)
-class AffineSchedule:
-    """FireANTs' affine as its own examples run it: Adam at FireANTs' default
-    step, rotation and scaling about the image centre, each scale's steps.
-
-    Parameters
-    ----------
-    scales
-        The downsampling of each level, coarse to fine.
-    iterations
-        The steps at each level.
-    learning_rate
-        Adam's step (``AffineRegistration``'s default).
-    """
+class FireantsAffineRegistration:
+    """FireANTs' ``AffineRegistration`` as its own examples run it: Adam at
+    *learning_rate*, rotation and scaling about the image centre,
+    *iterations* steps at each of *scales* (downsampling, coarse to fine);
+    *correlation_radius_um* is a local correlation's window radius. Takes
+    no regularizer."""
 
     scales: tuple[int, ...] = (4, 2, 1)
     iterations: tuple[int, ...] = (200, 100, 50)
     learning_rate: float = 3e-2
+    correlation_radius_um: float = 80.0
+
+    @property
+    def parallel_fits(self) -> int:
+        """How many sections a call fits together (:func:`_parallel_fits`)."""
+        return _parallel_fits()
+
+    def register(
+        self,
+        fixed: Image,
+        moving: Image,
+        *,
+        initial_transform: Transform | None = None,
+        fixed_mask: Image | np.ndarray | None = None,
+        moving_mask: Image | np.ndarray | None = None,
+        metric: Metric | Sequence[Metric] | None = None,
+        regularizer: Any = None,
+        weights: Sequence[float] | None = None,
+    ) -> RegistrationResult:
+        """Register *moving* to *fixed*
+        (:class:`~langslice.core.geometry.registration.RegistrationMethod`)."""
+        if regularizer is not None:
+            raise ValueError("FireANTs' affine takes no regularizer")
+        grid = on_fixed_grid(
+            fixed,
+            moving,
+            initial_transform=initial_transform,
+            fixed_mask=fixed_mask,
+            moving_mask=moving_mask,
+            weights=weights,
+        )
+        metrics = _metrics(metric, grid.channels)
+        local = any(callable(one) for one in metrics)
+        matrix, parameters, runtime_s, version = _called(_run_affine, local, self, grid, metrics)
+        return RegistrationResult(
+            transform=grid.result(AffineTransform(matrix)),
+            method=type(self).__name__,
+            version=version,
+            runtime_s=runtime_s,
+            parameters=parameters,
+        )
 
 
-AFFINE = AffineSchedule()
-
-
-def _run_affine(inputs: EngineInputs, metric: Metric) -> AffineResult:
+def _run_affine(
+    method: FireantsAffineRegistration, grid: FixedGrid, metrics: tuple[Metric, ...]
+) -> tuple[np.ndarray, dict[str, Any], float, str]:
     torch = import_fireants()
     from fireants.registration.affine import AffineRegistration
 
-    if metric not in ("local_correlation", "mutual_information", "mean_squares"):
-        raise ValueError(f"FireANTs has no {metric!r} metric here")
     start = time.perf_counter()
     device = fit_device()
-    radius = max(1, int(inputs.correlation_radius_px))
-    edges, terms, fixed_channels, moving_channels = _channels(inputs, metric)
+    terms = list(zip(metrics, grid.weights, strict=True))
+    kernel = _kernel_px(method.correlation_radius_um, grid)
 
     def fit_once() -> np.ndarray:
         with gpu_turn(device), _deterministic(device), _own_stream(device):
-            fixed = _batched(torch, inputs, fixed_channels, inputs.fixed_mask, device)
-            moving = _batched(torch, inputs, moving_channels, inputs.moving_mask, device)
+            fixed = _batched(torch, grid, grid.fixed, grid.fixed_mask, device)
+            moving = _batched(torch, grid, grid.moving, grid.moving_mask, device)
             registration: Any = AffineRegistration(
-                scales=list(AFFINE.scales),
-                iterations=list(AFFINE.iterations),
+                scales=list(method.scales),
+                iterations=list(method.iterations),
                 fixed_images=fixed,
                 moving_images=moving,
                 loss_type=MASKED_LOSS,
-                custom_loss=_channel_loss(torch, terms, 2 * radius + 1),
+                custom_loss=_channel_loss(torch, terms, kernel),
                 optimizer="Adam",
-                optimizer_lr=AFFINE.learning_rate,
+                optimizer_lr=method.learning_rate,
                 progress_bar=False,
                 dtype=torch.float32,
             )
@@ -426,59 +465,135 @@ def _run_affine(inputs: EngineInputs, metric: Metric) -> AffineResult:
     matrix, _retries = retried_on_oom(device == "cuda", fit_once)
     if not np.isfinite(matrix).all() or abs(np.linalg.det(matrix[:2, :2])) < 1e-6:
         raise RuntimeError("FireANTs returned a non-finite or singular affine")
-    return AffineResult(
-        matrix_mm=matrix,
-        native_parameters={
-            "AffineRegistration": {
-                "metric": metric,
-                "loss_terms": [list(t) for t in terms],
-                "scales": list(AFFINE.scales),
-                "iterations": list(AFFINE.iterations),
-                "optimizer": "Adam",
-                "optimizer_lr": AFFINE.learning_rate,
-                "around_center": True,
-                "edge_channel": edges,
-                "device": device,
-                "random_seed": RANDOM_SEED,
-                "deterministic": True,
-            }
-        },
-        runtime_s=time.perf_counter() - start,
-        engine_version=f"fireants {FIREANTS_VERSION} (torch {torch.__version__}, {device})",
-    )
+    parameters = {
+        "AffineRegistration": {
+            "loss_terms": [[_named(one), weight] for one, weight in terms],
+            "scales": list(method.scales),
+            "iterations": list(method.iterations),
+            "optimizer": "Adam",
+            "optimizer_lr": method.learning_rate,
+            "around_center": True,
+            "cc_kernel_px": kernel,
+            "device": device,
+            "random_seed": RANDOM_SEED,
+            "deterministic": True,
+        }
+    }
+    version = f"fireants {FIREANTS_VERSION} (torch {torch.__version__}, {device})"
+    return matrix, parameters, time.perf_counter() - start, version
 
 
-def _run_fireants(
-    inputs: EngineInputs,
-    settings: FitSettings,
-    metric: Metric,
-    overrides: dict[str, Any] | None = None,
-) -> EngineResult:
+def _named(metric: Metric) -> str:
+    """A metric as a record keeps it: its name, or the callable's name."""
+    return metric if isinstance(metric, str) else str(getattr(metric, "__name__", repr(metric)))
+
+
+@dataclass(frozen=True)
+class _WarpRegistration:
+    """FireANTs' SyN or Greedy as LangSlice runs it: SGD with ANTs' step rule
+    at *learning_rate*, *iterations* steps at each level of *scales*
+    (downsampling, coarse to fine; halving per level by default), each update
+    smoothed by *smoothness_um* and the whole warp by a quarter of it,
+    *correlation_radius_um* a local correlation's window radius. *options*
+    sets any argument of FireANTs' registration over these (``{"iterations":
+    [400, 200, 100], "scales": [4, 2, 1], "smooth_grad_sigma": 1.0}``; sigmas
+    in grid pixels)."""
+
+    smoothness_um: float = 80.0
+    iterations: tuple[int, ...] = (100, 70, 50, 25)
+    scales: tuple[int, ...] | None = None
+    learning_rate: float = 0.8
+    correlation_radius_um: float = 80.0
+    options: Mapping[str, Any] | None = field(default=None, hash=False)
+
+    greedy = False
+
+    @property
+    def parallel_fits(self) -> int:
+        """How many sections a call fits together (:func:`_parallel_fits`)."""
+        return _parallel_fits()
+
+    def register(
+        self,
+        fixed: Image,
+        moving: Image,
+        *,
+        initial_transform: Transform | None = None,
+        fixed_mask: Image | np.ndarray | None = None,
+        moving_mask: Image | np.ndarray | None = None,
+        metric: Metric | Sequence[Metric] | None = None,
+        regularizer: Callable[[Any], Any] | None = None,
+        weights: Sequence[float] | None = None,
+    ) -> RegistrationResult:
+        """Register *moving* to *fixed*
+        (:class:`~langslice.core.geometry.registration.RegistrationMethod`)."""
+        if regularizer is not None and not callable(regularizer):
+            raise ValueError("a FireANTs regularizer is a callable of the warp")
+        grid = on_fixed_grid(
+            fixed,
+            moving,
+            initial_transform=initial_transform,
+            fixed_mask=fixed_mask,
+            moving_mask=moving_mask,
+            weights=weights,
+        )
+        metrics = _metrics(metric, grid.channels)
+        local = regularizer is not None or any(callable(one) for one in metrics)
+        forward, inverse, parameters, runtime_s, version = _called(
+            _run_warp, local, self, grid, metrics, regularizer
+        )
+        step = DisplacementField(grid.field_image(forward), grid.field_image(inverse))
+        return RegistrationResult(
+            transform=grid.result(step),
+            method=type(self).__name__,
+            version=version,
+            runtime_s=runtime_s,
+            parameters=parameters,
+        )
+
+
+@dataclass(frozen=True)
+class FireantsSyNRegistration(_WarpRegistration):
+    """FireANTs' ``SyNRegistration``: a symmetric diffeomorphic deformation
+    (:class:`_WarpRegistration` says what each setting is)."""
+
+
+@dataclass(frozen=True)
+class FireantsGreedyRegistration(_WarpRegistration):
+    """FireANTs' ``GreedyRegistration``: one forward deformation, its inverse
+    computed (:class:`_WarpRegistration` says what each setting is)."""
+
+    greedy = True
+
+
+def _run_warp(
+    method: _WarpRegistration,
+    grid: FixedGrid,
+    metrics: tuple[Metric, ...],
+    regularizer: Callable[[Any], Any] | None,
+) -> tuple[np.ndarray, np.ndarray, dict[str, Any], float, str]:
     torch = import_fireants()
     from fireants.registration.greedy import GreedyRegistration
     from fireants.registration.syn import SyNRegistration
     from fireants.utils.util import compose_warp
 
-    if metric not in ("local_correlation", "mutual_information", "mean_squares"):
-        raise ValueError(f"FireANTs has no {metric!r} metric here")
     start = time.perf_counter()
     device = fit_device()
-    level = DETAIL[settings.detail]
-    greedy = settings.method == "greedy"
-    voxel_mm = float(np.mean(inputs.spacing_mm))
-    learning_rate = FIREANTS_LEARNING_RATE
-    scale = float(inputs.brain_scale)
-    update_sigma_mm = settings.smoothness_um / 1000.0 * scale
+    greedy = method.greedy
+    voxel_mm = float(np.mean(grid.spacing))
+    update_sigma_mm = method.smoothness_um / 1000.0
     total_sigma_mm = update_sigma_mm * TOTAL_SIGMA_FRACTION
     grad_sigma = update_sigma_mm / voxel_mm
     warp_sigma = total_sigma_mm / voxel_mm
-    radius = max(1, int(inputs.correlation_radius_px))
-    edges, terms, fixed_channels, moving_channels = _channels(inputs, metric)
-    own_loss = (overrides or {}).get("loss_type", MASKED_LOSS) == MASKED_LOSS
-
-    levels = len(level.iterations)
-    scales = [FIREANTS_SHRINK**k for k in range(levels - 1, -1, -1)]
-    height, width = inputs.fixed.shape
+    kernel = _kernel_px(method.correlation_radius_um, grid)
+    terms = list(zip(metrics, grid.weights, strict=True))
+    overrides = dict(method.options or {})
+    own_loss = overrides.get("loss_type", MASKED_LOSS) == MASKED_LOSS
+    levels = len(method.iterations)
+    scales = (
+        [2**k for k in range(levels - 1, -1, -1)] if method.scales is None else list(method.scales)
+    )
+    height, width = grid.fixed.shape[:2]
     waited: list[float] = []
 
     def fit_once() -> tuple[np.ndarray, np.ndarray]:
@@ -489,30 +604,32 @@ def _run_fireants(
         ):
             waited.append(turn.waited_s)
             fixed = _batched(
-                torch, inputs, fixed_channels, inputs.fixed_mask, device, mask_channel=own_loss
+                torch, grid, grid.fixed, grid.fixed_mask, device, mask_channel=own_loss
             )
             moving = _batched(
-                torch, inputs, moving_channels, inputs.moving_mask, device, mask_channel=own_loss
+                torch, grid, grid.moving, grid.moving_mask, device, mask_channel=own_loss
             )
             kind: Any = GreedyRegistration if greedy else SyNRegistration
+            loss = _channel_loss(torch, terms, kernel, regularizer)
             arguments: dict[str, Any] = {
                 "scales": scales,
-                "iterations": list(level.iterations),
+                "iterations": list(method.iterations),
                 "loss_type": MASKED_LOSS,
-                "custom_loss": _channel_loss(torch, terms, 2 * radius + 1),
+                "custom_loss": loss,
                 "optimizer": "SGD",
-                "optimizer_lr": learning_rate,
+                "optimizer_lr": method.learning_rate,
                 "optimizer_params": _sgd_options(),
                 "smooth_grad_sigma": grad_sigma,
                 "smooth_warp_sigma": warp_sigma,
                 "progress_bar": False,
                 "dtype": torch.float32,
-                **(overrides or {}),
+                **overrides,
             }
             registration: Any = kind(fixed_images=fixed, moving_images=moving, **arguments)
             halves = (
                 (registration.warp,) if greedy else (registration.fwd_warp, registration.rev_warp)
             )
+            loss.warps = halves
             if arguments["optimizer"] == "SGD":
                 for half in halves:
                     half.optimizer.__class__ = _global_step_sgd()
@@ -527,10 +644,7 @@ def _run_fireants(
                     forward = compose_warp(forward_warp, _invert(reverse_warp))
                     inverse = compose_warp(reverse_warp, _invert(forward_warp))
             to_mm = np.array(
-                [
-                    (width - 1) / 2.0 * inputs.spacing_mm[0],
-                    (height - 1) / 2.0 * inputs.spacing_mm[1],
-                ],
+                [(width - 1) / 2.0 * grid.spacing[0], (height - 1) / 2.0 * grid.spacing[1]],
                 dtype=np.float64,
             )
             forward_mm = forward[0].detach().cpu().double().numpy() * to_mm
@@ -541,38 +655,33 @@ def _run_fireants(
             return forward_mm, inverse_mm
 
     (forward_mm, inverse_mm), retries = retried_on_oom(device == "cuda", fit_once)
-    waited_s = sum(waited)
     options: dict[str, Any] = {
-        "metric": metric,
-        "loss_terms": [list(t) for t in terms],
+        "loss_terms": [[_named(one), weight] for one, weight in terms],
         "scales": scales,
-        "iterations": list(level.iterations),
+        "iterations": list(method.iterations),
         "optimizer": "SGD, ANTs' step rule",
-        "optimizer_lr": learning_rate,
+        "optimizer_lr": method.learning_rate,
         "smooth_grad_sigma_px": grad_sigma,
         "smooth_warp_sigma_px": warp_sigma,
         "update_sigma_mm": update_sigma_mm,
         "total_sigma_mm": total_sigma_mm,
-        "brain_scale": scale,
-        "edge_channel": edges,
-        "edge_weight": float(inputs.edge_weight) if edges else 0.0,
+        "cc_kernel_px": kernel,
+        "regularizer": None if regularizer is None else _named(regularizer),
         "device": device,
         "random_seed": RANDOM_SEED,
         "deterministic": True,
-        "overrides": {key: repr(value) for key, value in (overrides or {}).items()},
+        "overrides": {key: repr(value) for key, value in overrides.items()},
+        "gpu_wait_s": round(sum(waited), 1),
+        "oom_retries": retries,
     }
-    if metric == "local_correlation":
-        options["cc_kernel_px"] = 2 * radius + 1
-        options["correlation_radius_mm"] = radius * voxel_mm
     if device == "cpu":
         options["threads"] = FIT_THREADS
-    return EngineResult(
-        field_mm=np.ascontiguousarray(forward_mm, dtype=np.float32),
-        inverse_field_mm=np.ascontiguousarray(inverse_mm, dtype=np.float32),
-        inverse_source="engine",
-        native_parameters={"GreedyRegistration" if greedy else "SyNRegistration": options},
-        runtime_s=time.perf_counter() - start,
-        engine_version=f"fireants {FIREANTS_VERSION} (torch {torch.__version__}, {device})",
-        gpu_wait_s=waited_s,
-        oom_retries=retries,
+    parameters = {"GreedyRegistration" if greedy else "SyNRegistration": options}
+    version = f"fireants {FIREANTS_VERSION} (torch {torch.__version__}, {device})"
+    return (
+        np.ascontiguousarray(forward_mm, dtype=np.float32),
+        np.ascontiguousarray(inverse_mm, dtype=np.float32),
+        parameters,
+        time.perf_counter() - start,
+        version,
     )
