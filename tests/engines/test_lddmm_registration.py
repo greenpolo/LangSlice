@@ -2,7 +2,8 @@
 its regularizer's weight and its steps are STalign's recorded on the same
 images (``tests/vendored.py``), with every pixel weighed alike and with
 STalign's two sortings, with the affine refitted and with landmark pairs,
-on synthetic blobs and on a real Nissl plate; its
+on synthetic blobs and on a real Nissl plate, and its 3-D-to-slice fit
+of a volume; STalign's plane search grid is ``planes_near``'s; its
 transform is a ``VelocityTransform`` whose inverse undoes it."""
 
 from __future__ import annotations
@@ -11,11 +12,13 @@ import numpy as np
 import pytest
 import torch
 
+from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.transforms import AffineTransform, CompositeTransform
 from langslice.engines._lddmm.engine import LDDMMRegistration
 from langslice.engines._stalign.settings import SWAP
 from langslice.engines._stalign.sorting import StalignSorting
+from langslice.engines.registration import explained_variance, planes_near
 from langslice.engines.stackfit import VelocityField
 from langslice.engines.stackfit.velocity import VelocityTransform
 from tests.vendored import recorded
@@ -129,3 +132,62 @@ def test_a_velocity_field_hands_on_its_transform() -> None:
     ours = field.transform().transform_points(points)
     theirs = field.transform_points(torch.from_numpy(points)).detach().numpy()
     assert np.allclose(ours, theirs, atol=1e-12)
+
+
+def test_a_volume_fitted_to_a_slice_is_stalign_s_3d_to_slice_fit() -> None:
+    """The 3-D affine (with STalign's step control) and the 3-D warp of a
+    synthetic volume fitted to a tilted slice of it, from a flat plane."""
+    case = recorded("stalign_3d_to_slice")
+    volume = recorded("stalign_volume")
+    atlas = volume["atlas"].astype(np.float64) / np.mean(np.abs(volume["atlas"]))
+    step = float(volume["atlas_step_um"])
+    swapped = np.zeros((4, 4))
+    swapped[0, 2] = swapped[1, 1] = swapped[2, 0] = step
+    swapped[3, 3] = 1.0
+    moving = Image(np.stack([atlas, (atlas - atlas.mean()) ** 2], -1), swapped)
+    rows, cols = case["rows_um"], case["cols_um"]
+    fixed = _image(case["target"], rows, cols)
+    plane = np.linalg.inv(case["start"])
+    spread = float(case["matching_sd"])
+    sorter = StalignSorting(
+        "classic",
+        case["target"],
+        spreads=(spread, spread, spread),
+        background_mean=0.0,
+        artifact_mean=3.0,
+    )
+    method = LDDMMRegistration(
+        kernel_um=float(case["kernel_um"]),
+        displacement_um=float(case["displacement_um"]),
+        iterations=int(case["iterations"]),
+        matching_sd=spread,
+        expand=1.25,
+        mixture=sorter,
+        starting_weight=sorter.starting_weight,
+        refit_affine=True,
+        affine_step_control=True,
+        device="cpu",
+    )
+    result = method.register(fixed, moving, initial_transform=AffineTransform(plane[:, [2, 1, 3]]))
+    grid_rows, grid_cols = np.meshgrid(rows, cols, indexing="ij")
+    ours = result.transform.transform_points(np.stack([grid_cols, grid_rows], -1).reshape(-1, 2))
+    theirs = case["map_um"].reshape(-1, 3)
+    lifted = np.stack([np.zeros(grid_rows.size), grid_rows.ravel(), grid_cols.ravel()], 1)
+    flat = lifted @ plane[:3, :3].T + plane[:3, 3]
+    record = result.parameters["LDDMMRegistration"]
+    assert record["regularizer_sd"] == pytest.approx(float(case["sigma_r"]), rel=1e-6)
+    assert record["learning_rate"] == pytest.approx(float(case["step_v"]), rel=1e-9)
+    assert float(np.abs(theirs - flat).max()) > 5.0
+    assert float(np.abs(ours - theirs).max()) < 1e-3
+    assert float(np.abs(sorter.matching - case["matching_weights"]).max()) < 1e-3
+
+
+def test_candidate_planes_are_stalign_s_grid_about_a_plane() -> None:
+    planes = planes_near(SlicePlane(5.0, 1.0, -2.0))
+    assert len(planes) == 27
+    assert sorted({round(plane.position_mm, 9) for plane in planes}) == [4.7, 5.0, 5.3]
+    assert {plane.pitch_deg for plane in planes} == {-5.0, 1.0, 7.0}
+    assert {plane.yaw_deg for plane in planes} == {-8.0, -2.0, 4.0}
+    assert explained_variance(np.arange(6.0)[:, None], 3.0 * np.arange(6.0)[:, None] + 1.0) == (
+        pytest.approx(1.0)
+    )

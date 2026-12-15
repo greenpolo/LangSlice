@@ -17,8 +17,8 @@ it runs, so a script that calls ``turn`` itself shares the same slots.
 
 **Worker processes.** A library that holds Python's lock while it works
 (SimpleITK, ITK's Python wrapping) runs several items at once only in
-processes of its own, and a library that crashes its process (STalign
-changing torch's thread count under another fit) is kept out of the caller's.
+processes of its own, and a library that may crash its process is kept
+out of the caller's.
 :mod:`multiprocessing`'s ``spawn`` starts each worker by running the parent's
 main module again, so a script that calls LangSlice without an
 ``if __name__ == "__main__":`` guard ran itself once per worker. Here each

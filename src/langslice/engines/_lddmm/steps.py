@@ -66,6 +66,36 @@ class _Steps:
 STEPS = _Steps()
 
 
+@dataclass(frozen=True)
+class _VolumeSteps:
+    """STalign's fixed steps for a 3-D moving image (no step is chosen from
+    the images in 3-D): ``velocity_step`` (lowered to what the regularizer
+    alone keeps stable), ``linear_step`` and ``translation_step`` on the
+    affine, and ``prior_constant``, ``C_3`` of the prior variance
+    ``sigmaR^2 / (C_3 pi a^3)``. The affine step control (each affine
+    parameter's step times a multiplier, halved, at least ``step_floor``,
+    when its gradient turns, grown by ``step_growth``, at most 1, while it
+    keeps its sign) is STalign's sign rule for its 3-D fit."""
+
+    velocity_step: float = 1e3
+    linear_step: float = 1e-6
+    translation_step: float = 1e1
+    prior_constant: float = 64.0
+    step_shrink: float = 0.5
+    step_growth: float = 1.05
+    step_floor: float = 1e-3
+
+
+VOLUME = _VolumeSteps()
+
+
+def volume_steps(regularizer_sd: float, cell: float) -> float:
+    """The velocity's step for a 3-D moving image: :attr:`_VolumeSteps.velocity_step`,
+    at most ``sigmaR^2 / DV`` (*cell* the velocity grid's cell volume ``DV``)."""
+    limit = STEPS.step_limit * regularizer_sd**2 / cell
+    return min(VOLUME.velocity_step, limit)
+
+
 def _background_level(values: np.ndarray) -> float:
     """The most common intensity of one channel (a histogram's mode)."""
     low, high = float(values.min()), float(values.max())
@@ -97,14 +127,17 @@ def regularizer_sd(
     pixel_um: float,
     matching_sd: float,
     tissue_intensity: float,
+    dimension: int = 2,
 ) -> float:
     """``sigmaR`` for an expected displacement of *displacement_um*:
-    ``d sqrt(12 pi) a sqrt(nt) (dx / 30) sigmaM / s_J`` with *pixel_um* the
+    ``d sqrt(C pi) a^(n/2) sqrt(nt) (dx / 30) sigmaM / s_J`` for a velocity of
+    *dimension* ``n`` axes (``C`` 12 in 2-D, 64 in 3-D), with *pixel_um* the
     fixed image's pixel in the moving image's micrometres (``dx``)."""
+    constant = STEPS.prior_constant if dimension == 2 else VOLUME.prior_constant
     return (
         float(displacement_um)
-        * math.sqrt(STEPS.prior_constant * math.pi)
-        * kernel_um
+        * math.sqrt(constant * math.pi)
+        * kernel_um ** (dimension / 2.0)
         * math.sqrt(time_steps)
         * (pixel_um / STEPS.pixel_size_um)
         * matching_sd

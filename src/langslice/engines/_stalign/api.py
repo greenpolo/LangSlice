@@ -83,33 +83,25 @@ def stalign_plane(
     section_image: str = "preprocessed",
     atlas_image: str = "nissl",
 ) -> Proposals:
-    """STalign's own plane search for each section (``LDDMM_3D_to_slice``'s
-    pre-fit: a grid of starts, tilts of -6, 0 and 6 degrees about either
-    in-plane axis and shifts of -300, 0 and 300 um along the slicing axis,
-    from the section's written placement, the best one refined, no warp), as
-    position proposals not written. Each holds at the plane found
+    """STalign's plane search for each section, on LangSlice's stages: the
+    section registered in plane (Elastix's affine from its written placement)
+    at each of STalign's 27 candidate planes about its own (tilts of -6, 0
+    and 6 degrees in pitch and yaw, shifts of -300, 0 and 300 um;
+    ``planes_near``), each scored by the share of the section image's
+    variance the atlas image explains under it (``matched_fraction``), the
+    best searched again on a grid three times finer about it; as position
+    proposals not written. Each holds at the plane found
     (``proposal.at_position_mm`` and its own ``proposal.at_angles``;
     ``proposal.picture()`` draws the section there): writing it moves the
-    section to that position and those angles (each section its own;
-    ``job.write(..., angles=)`` gives every section one pair instead, and
-    ``section.placed_at(proposal.at_position_mm)`` writes the position
-    alone). A plane at the edge of the grid may
-    lie beyond it: search again from there. Sections run side by side on the
-    CPU; a section the search failed on is in ``.failed``."""
+    section to that position and those angles with its in-plane transform
+    (``section.placed_at(proposal.at_position_mm)`` writes the position
+    alone). A plane at the edge of the grid may lie beyond it: search again
+    from there. The same search with another method or score is
+    ``register(sections, method, at=planes_near).best_per_section(score)``.
+    A section the search failed on is in ``.failed``."""
     from langslice.engines._stalign.plane import plane_proposals
-    from langslice.engines._stalign.settings import Options
 
-    held = sections_of(sections)
-    made, failed = plane_proposals(
-        held[0].context(),
-        Options().machine,
-        [section.id for section in held],
-        section_image,
-        atlas_image,
-    )
-    return Proposals(
-        tuple(made), tuple(Failed(name, None, None, refusal) for name, refusal in failed)
-    )
+    return plane_proposals(sections_of(sections), section_image, atlas_image)
 
 
 @plain_numbers
@@ -122,9 +114,11 @@ def stalign_3d(
     displacement_um: float = 94.0,
     iterations: int = 2000,
 ) -> Proposals:
-    """STalign's ``LDDMM_3D_to_slice`` as published, on each section alone
-    from its written placement: its pre-fit of the plane, then the 3-D affine
-    and the 3-D warp together. A section stays on one plane cut at the stack's
+    """STalign's ``LDDMM_3D_to_slice`` on LangSlice's ``LDDMMRegistration``,
+    on each section alone from its written placement: the 3-D affine and the
+    3-D warp of the atlas together (STalign's plane pre-fit is
+    ``stalign_plane``: run it and write its plane first where the plane is
+    unknown). A section stays on one plane cut at the stack's
     angles, so each proposal is the fitted map read on the plane at the
     stack's angles through the tissue's fitted centre: a deformation held
     there (``at_position_mm``, ``at_angles``) that moves the section to that

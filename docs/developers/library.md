@@ -543,19 +543,28 @@ fit="warp", landmarks=False, landmark_sd_um=20, ...)` proposes STalign's LDDMM
 deformation of each section at its written placement, one section after
 another, its sorting weights travelling with each proposal (`sorting`
 `classic`, `em` or `none`; the spreads and brightnesses of its classes, None
-for STalign's own). `fit="warp"` without landmarks is
-`LDDMMRegistration` with STalign's sorting as its `mixture`. `fit="both"` refits the affine with the warp
+for STalign's own). Every fit is `LDDMMRegistration` with STalign's sorting
+as its `mixture`. `fit="both"` refits the affine with the warp
 (STalign's default) and proposes the whole map as the deformation; a section
 that holds a deformation is refused it. `landmarks=True` adds STalign's point
 term over the section's landmark pairs on its current plane (`sigmaP`
 `landmark_sd_um`); a section without pairs is refused.
-`langslice.engines.stalign_plane(sections)` runs STalign's own plane search
-(`LDDMM_3D_to_slice`'s pre-fit over a grid of tilts and shifts, no warp) from
-each section's written placement and proposes its position, held at the plane
-found (`at_position_mm`, `at_angles`).
+`langslice.engines.stalign_plane(sections)` runs STalign's plane search on
+the registration stages: the section registered in plane (Elastix's affine)
+at STalign's 27 candidate planes about its written placement
+(`langslice.engines.planes_near`: tilts of -6, 0 and 6 degrees, shifts of
+-300, 0 and 300 um), each scored by `langslice.engines.matched_fraction` (the
+share of the section image's variance the atlas image explains under it), the
+best searched again on a finer grid; it proposes the in-plane transform held
+at the plane found (`at_position_mm`, `at_angles`). Any method and score make
+the same search: `register(sections, method,
+at=planes_near).best_per_section(score)` (`at` takes a callable of the
+section).
 `langslice.engines.stalign_3d(sections, kernel_um=500, displacement_um=94,
-iterations=2000, ...)` runs STalign's `LDDMM_3D_to_slice` whole (its plane
-pre-fit, then the 3-D affine and warp) from each section's written placement.
+iterations=2000, ...)` runs STalign's `LDDMM_3D_to_slice` (the 3-D affine
+and warp, on `LDDMMRegistration` with the atlas volume as its moving image)
+from each section's written placement; search the plane first with
+`stalign_plane`.
 The fit carries the section to a curved surface in the atlas; the proposal
 keeps the plane through it at the stack's cutting angles (its position, held
 there) and the section's in-plane map on that plane as the deformation, and

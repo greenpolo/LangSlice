@@ -1,16 +1,18 @@
 """STalign's 3-D-to-slice fit as a script calls it: what ``langslice.engines.stalign_3d`` returns.
 
-Each section is fitted alone with STalign 2.0's ``LDDMM_3D_to_slice`` as
-published: from the section's written placement, its pre-fit of the plane,
-then the 3-D affine and the 3-D warp together, against the atlas image read at
-50 um. The warp may carry the section off any one plane; LangSlice keeps a
-section on one plane cut at the stack's cutting angles, so the fitted map is
-read back on the plane at the stack's angles through the tissue's fitted
-centre: that plane's position, and each fit-grid pixel's point projected onto
-it along its normal (the in-plane deformation). How far the tissue lies off
-that plane, and the angles of the plane that fits the tissue best, travel with
-each proposal. Sections run one after another, on the GPU when there is one.
-Its files go in a temporary folder deleted after.
+Each section is fitted alone as STalign 2.0's ``LDDMM_3D_to_slice`` fits it
+(Clifton et al. 2023), with LangSlice's
+:class:`~langslice.engines._lddmm.engine.LDDMMRegistration`: from the
+section's written placement, the 3-D affine and the 3-D warp together,
+against the atlas image read at 50 um (the plane search is
+``stalign_plane``, a call of its own). The warp may carry the section off
+any one plane; LangSlice keeps a section on one plane cut at the stack's
+cutting angles, so the fitted map is read back on the plane at the stack's
+angles through the tissue's fitted centre: that plane's position, and each
+fit-grid pixel's point projected onto it along its normal (the in-plane
+deformation). How far the tissue lies off that plane, and the angles of the
+plane that fits the tissue best, travel with each proposal. Sections run
+one after another, on the GPU when there is one.
 """
 
 from __future__ import annotations
@@ -23,15 +25,112 @@ from typing import Any
 
 import numpy as np
 
+from langslice.core.geometry.image import Image
+from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines._shared.pixels import placed_outline
+from langslice.engines._lddmm.engine import LDDMMRegistration
+from langslice.engines._shared.atlas_average import averaged_image
+from langslice.engines._shared.pixels import placed_matrix, placed_outline
 from langslice.engines._stalign import engine
 from langslice.engines._stalign.landing import run_engine
-from langslice.engines._stalign.plane import target_to_atlas
-from langslice.engines._stalign.prepare import grid_query, section_frame, section_target
+from langslice.engines._stalign.prepare import (
+    _Target,
+    grid_query,
+    section_frame,
+    section_target,
+)
 from langslice.engines._stalign.settings import ENGINE_VERSION
+from langslice.engines._stalign.sorting import StalignSorting
 from langslice.library.context import ToolContext
 from langslice.library.proposal import Proposal
+from langslice.library.section import FitFrame
+
+
+@dataclass(frozen=True)
+class SliceSettings:
+    """STalign's settings of its 3-D-to-slice fit as ``stalign_3d`` runs it:
+    the three pixel classes' spreads (``sigmaM``, ``sigmaB``, ``sigmaA``),
+    the artifact and background brightnesses (``muA``, ``muB``), the time
+    steps and how far the velocity grid reaches past the atlas (``expand``)."""
+
+    spread: float = 2.0
+    artifact_mean: float = 3.0
+    background_mean: float = 0.0
+    time_steps: int = 4
+    expand: float = 1.25
+
+
+SLICE = SliceSettings()
+
+
+def target_to_atlas(frame: FitFrame, um: float) -> np.ndarray:
+    """4 x 4: target (z, row um, col um) -> atlas um, through the section's
+    linear placement and its plane (z along the unit normal)."""
+    to_um = frame.plane.pixel_to_um()
+    from_grid = np.linalg.inv(placed_matrix(frame))
+    m = to_um @ from_grid
+    d_row, d_col = m[:, 1] / um, m[:, 0] / um
+    n = np.cross(d_col, d_row)
+    n /= np.linalg.norm(n)
+    basis = np.eye(4)
+    basis[:3, 0], basis[:3, 1], basis[:3, 2], basis[:3, 3] = n, d_row, d_col, m[:, 2]
+    return basis
+
+
+def volume_image(atlas: str, image: str) -> Image:
+    """The atlas image at 50 um as STalign's 3-D fit reads it: over its mean
+    absolute value, then its squared deviation as a second channel, on the
+    atlas's micrometres."""
+    averaged = averaged_image(atlas, image)
+    values = averaged.image / np.mean(np.abs(averaged.image))
+    stacked = np.stack([values, (values - values.mean()) ** 2], -1)
+    affine = np.zeros((4, 4))
+    for axis in range(3):
+        held = averaged.axes[axis]
+        affine[axis, 2 - axis] = held[1] - held[0]
+        affine[axis, 3] = held[0]
+    affine[3, 3] = 1.0
+    return Image(stacked, affine)
+
+
+def fitted_points(
+    call: _SliceCall, target: _Target, start: np.ndarray, atlas: Image
+) -> tuple[np.ndarray, dict[str, Any], str]:
+    """Every fit-grid pixel's atlas point (atlas um) under the 3-D-to-slice
+    fit from *start* (target (z, row um, col um) to atlas um), the fit's
+    record and its device."""
+    rows, cols = target.rows_um, target.cols_um
+    fixed = Image(
+        np.ascontiguousarray(np.moveaxis(target.image, 0, -1)),
+        np.array(
+            [[cols[1] - cols[0], 0.0, cols[0]], [0.0, rows[1] - rows[0], rows[0]], [0, 0, 1.0]]
+        ),
+    )
+    embedding = AffineTransform(start[:, [2, 1, 3]])
+    sorting = StalignSorting(
+        "classic",
+        target.image,
+        spreads=(SLICE.spread, SLICE.spread, SLICE.spread),
+        background_mean=SLICE.background_mean,
+        artifact_mean=SLICE.artifact_mean,
+    )
+    method = LDDMMRegistration(
+        kernel_um=call.kernel_um,
+        displacement_um=call.displacement_um,
+        time_steps=SLICE.time_steps,
+        iterations=call.iterations,
+        matching_sd=SLICE.spread,
+        expand=SLICE.expand,
+        mixture=sorting,
+        starting_weight=sorting.starting_weight,
+        refit_affine=True,
+        affine_step_control=True,
+        device=call.machine.device,
+    )
+    result = method.register(fixed, atlas, initial_transform=embedding)
+    query = grid_query(target.size, target.um_per_px)
+    record = dict(result.parameters["LDDMMRegistration"])
+    return result.transform.transform_points(query[:, ::-1]), record, str(record["device"])
 
 
 @dataclass(frozen=True)
@@ -85,24 +184,17 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
         target = section_target(frame, ctx.section(sid), call.section_image, ())
         gw, gh = target.size
         um = target.um_per_px
-        request = engine.SliceRequest(
-            plane=engine.PlaneRequest(
-                atlas=ctx.atlas.name,
-                atlas_image=resolved,
-                target=target.image,
-                target_rows_um=target.rows_um,
-                target_cols_um=target.cols_um,
-                start=np.linalg.inv(target_to_atlas(frame, um)),
-                settings=engine.PlaneSettings(),
-                machine=call.machine,
+        found, record, device = run_engine(
+            partial(
+                fitted_points,
+                call,
+                target,
+                target_to_atlas(frame, um),
+                volume_image(ctx.atlas.name, resolved),
             ),
-            kernel_um=call.kernel_um,
-            displacement_um=call.displacement_um,
-            iterations=call.iterations,
-            query_um=grid_query(target.size, um),
+            call.folder / sid,
         )
-        result = run_engine(partial(engine.run_slice_fit, request), call.folder / sid)
-        points = result.source_um.reshape(gh, gw, 3)
+        points = found.reshape(gh, gw, 3)
         tissue = placed_outline(frame, (gw, gh))
         inside = points[tissue] if tissue.any() else points.reshape(-1, 3)
         centre = inside.mean(axis=0)
@@ -134,10 +226,17 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
                     "max": round(float(off_inside.max()), 1),
                 },
                 "own_angles": _own_angles(ctx, inside, centre),
-                "prefit": {"ran": bool(result.prefit.get("ran"))},
             },
             settings=call.settings,
-            engine_settings={**result.chosen, "device": result.device},
+            engine_settings={
+                "sigmaR": record["regularizer_sd"],
+                "epV": record["learning_rate"],
+                "epL": record["affine_learning_rate"][0],
+                "epT": record["affine_learning_rate"][1],
+                "niter": record["iterations"],
+                "method": "LDDMMRegistration",
+                "device": device,
+            },
             engine_version=ENGINE_VERSION,
         )
     except RefusedError as refusal:
