@@ -39,8 +39,7 @@ logger = logging.getLogger(__name__)
 
 
 def image_block(image: Image.Image | bytes) -> ImageContent:
-    """One core picture (or its JPEG bytes) as an MCP image block (the doors'
-    JPEG encoding)."""
+    """One core picture (or its JPEG bytes) as an MCP image block (the doors' JPEG encoding)."""
     data = image if isinstance(image, bytes) else encode_jpeg(image)
     return ImageContent(
         type="image",
@@ -62,20 +61,13 @@ def result_blocks(
 ) -> list[ContentBlock]:
     """A toolbox result as MCP content: its lean JSON, then its media in order.
 
-    The JSON is the result as an agent reads it
-    (:func:`langslice.verbs.lean.lean_reply`); with a *job* and a *tool*
-    its sections go by their short names and the full result is saved in the
-    job's ``logs/replies``, for scripts and people; the reply does not point
-    the agent there, so a fit's numbers do not stand in for its picture.
-
-    The tools return pictures (PIL images or
-    :class:`~langslice.core.pictures.picture.Picture`, captions burned in) and
-    lines of text under ``TOOL_MEDIA_PARTS_KEY``; each picture becomes an image block
-    in the doors' JPEG encoding (:func:`image_block`), each non-empty text a
-    text block. ``images_attached`` counts both. The whole reply stays within
-    the host's reply budget (:func:`langslice.verbs.reply.fit_reply`): past it
-    every picture is shrunk together and a last text says so and how to get
-    full-size ones.
+    With a *job* and a *tool* the sections go by their short names and the full result is saved in
+    the job's ``logs/replies``, not pointed to from the reply, so a fit's numbers do not stand in
+    for its picture. Pictures (PIL images or :class:`~langslice.core.pictures.picture.Picture`)
+    and texts under ``TOOL_MEDIA_PARTS_KEY`` become image blocks (the doors' JPEG encoding) and
+    text blocks; ``images_attached`` counts both. The reply stays within the host's budget
+    (:func:`langslice.verbs.reply.fit_reply`): past it every picture is shrunk together and a last
+    text says how to get full-size ones.
     """
     media: list[Any] = []
     if isinstance(result, dict):
@@ -159,12 +151,8 @@ PAGE_BYTES = REPLY_BYTES
 
 
 def opening_pages(session: Session) -> list[list[ContentBlock]]:
-    """The opening strips (:mod:`langslice.core.pictures.opening`) at Claude's
-    image
-    size, each strip composed within a page's byte budget (fewer sections per
-    strip, never a shrunk strip: :func:`langslice.verbs.reply.strip_bytes`),
-    paged under :data:`PAGE_BYTES` (:func:`langslice.verbs.reply.paged`);
-    a strip and its text stay together."""
+    """The opening strips at Claude's image size, paged under :data:`PAGE_BYTES`; a strip and its
+    text stay together."""
     items = opening_items(
         session.state,
         session.ctx,
@@ -176,8 +164,7 @@ def opening_pages(session: Session) -> list[list[ContentBlock]]:
 
 
 def save_page(session: Session, page: int, blocks: list[ContentBlock]) -> list[str]:
-    """Save the page's pictures in the job folder, as the bytes the host got;
-    return their paths (written in the background)."""
+    """Save the page's pictures in the job folder, as the bytes the host got; return their paths."""
     from langslice.job.views import PICTURE_FILE, captured
 
     pictures = [base64.b64decode(block.data) for block in blocks if isinstance(block, ImageContent)]

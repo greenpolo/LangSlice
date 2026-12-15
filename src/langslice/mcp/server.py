@@ -1,13 +1,6 @@
 """LangSlice tools for MCP hosts, with job folders and paged pictures.
 
-The host owns its conversation; LangSlice owns validated settings, tool gates
-and checkpoints. No model is called here.
-
-One server holds every brain its agents opened (``start_job`` on each brain's
-folder), so several registration agents of one session, or one agent with
-several brains, share it. Every tool takes ``brain``, the brain it acts on,
-needed once more than one brain is open.
-"""
+The host owns its conversation; LangSlice owns validated settings, tool gates and checkpoints."""
 
 from __future__ import annotations
 
@@ -108,15 +101,9 @@ def untitled(schema: object) -> Any:
 
 @dataclass
 class Session:
-    """One open job as this door holds it.
-
-    ``opened`` is the job as every door opens it
-    (:mod:`langslice.verbs.jobs`); ``box`` is the tools this door
-    serves over it (:data:`SERVED`), whose gates and delivery bookkeeping it
-    shares with the ADK agent's; ``tools`` names every tool the job has, the
-    ones a script calls as methods included.
-    The rest is the door's own: the user's notes and the opening pages.
-    """
+    """One open job as this door holds it: ``opened`` the job as every door opens it, ``box`` the
+    tools this door serves over it (:data:`SERVED`), ``tools`` every tool the job has (script
+    methods included), and the door's own user notes and opening pages."""
 
     opened: Opened
     box: ToolBox
@@ -141,8 +128,7 @@ class Session:
         return self.job.state
 
     def close(self) -> None:
-        """Let the job go: its pictures written (:meth:`Opened.close`, as every
-        door ends a job). When the server stops."""
+        """Let the job go: its pictures written, as every door ends a job."""
         try:
             self.opened.close()
         except Exception:
@@ -150,15 +136,13 @@ class Session:
 
 
 def brain_name(session: Session) -> str:
-    """The name a session's brain goes by: its folder's name, or its images'
-    folder's for a job folder beside its images (``<images>/langslice``)."""
+    """The name a session's brain goes by: its folder's name, or its images' folder's."""
     folder = Path(session.job.folder)
     return Path(session.ctx.image_folder).name if folder.name == JOB_DIRNAME else folder.name
 
 
 def open_job(opened: Opened) -> Session:
-    """The session of a job opened for this door (:mod:`langslice.verbs.jobs`):
-    the tools of :data:`SERVED` over it, its pictures at Claude's size."""
+    """The session of a job opened for this door: the tools of :data:`SERVED` over it."""
     box = build_tools(
         opened.job,
         max_view_edge=CLAUDE_MAX_VIEW_EDGE,
@@ -170,8 +154,7 @@ def open_job(opened: Opened) -> Session:
 
 
 def statement_facts(session: Session) -> StatementFacts:
-    """The facts of a brain's job statement as this door states them: every
-    tool the job has, the pictures at the door's size."""
+    """The facts of a brain's job statement as this door states them."""
     return StatementFacts.from_run(
         session.spec,
         session.state,
@@ -182,12 +165,10 @@ def statement_facts(session: Session) -> StatementFacts:
 
 
 def mcp_statement(session: Session, *, scripting: str = "") -> str:
-    """The job statement as the MCP door words it: the toolbox's tool names, its
-    picture limit, the ``show_stack`` pages (drawn now when not yet), the
-    user's notes. ``langslice job FOLDER launch``
-    (:mod:`langslice.cli.job.launch`) embeds it in the message
-    that launches the registration agent; *scripting* is the paragraph on
-    scripts it adds after the opening's (``door_text.SCRIPTING``, filled)."""
+    """The job statement as the MCP door words it, with the ``show_stack`` pages and the notes.
+
+    ``langslice job FOLDER launch`` embeds it in the launch message; *scripting* is the paragraph on
+    scripts."""
     if not session.pages:
         session.pages = opening_pages(session)
     facts = statement_facts(session)
@@ -211,11 +192,8 @@ def brains_mcp_statement(
     notes: dict[str, str],
     instructions: str,
 ) -> str:
-    """The statement for an agent given several brains, as the MCP door words it:
-    what to do and how once, each brain's facts and constraints
-    (:func:`~langslice.verbs.descriptions.statement.brains_statement`), each
-    brain's opening pages and notes, the MCP tools, the paragraph on scripts
-    (*scripting*, filled) and the person's *instructions*."""
+    """The statement for an agent given several brains: what to do once, each brain's facts, pages
+    and notes, the MCP tools, the *scripting* paragraph and the person's *instructions*."""
     lines = [brains_statement([(name, statement_facts(held)) for name, held in named]), ""]
     for name, session in named:
         if not session.pages:
@@ -237,9 +215,7 @@ def brains_mcp_statement(
 
 
 def arm_opening(session: Session) -> int:
-    """Require the opening pages to be read before any write (the toolbox's
-    opening-read gate, :meth:`langslice.verbs.pipeline.ToolBox.require_opening`);
-    the number of pages."""
+    """Require the opening pages to be read before any write; the number of pages."""
     if not session.pages:
         session.pages = opening_pages(session)
     session.box.require_opening(len(session.pages))
@@ -247,15 +223,12 @@ def arm_opening(session: Session) -> int:
 
 
 def served_names(session: Session) -> list[str]:
-    """The tools of :data:`SERVED` the session's job has, in its toolbox's order
-    (the toolbox holds those alone)."""
+    """The tools of :data:`SERVED` the session's job has, in its toolbox's order."""
     return list(session.box.names)
 
 
 def opened_reply(session: Session, name: str, others: int) -> list[ContentBlock]:
-    """``start_job``'s reply for a brain a launching message named: the brain
-    opened under *name*, its sections, and the pages of its opening; arms the
-    opening-read gate. *others*: how many other brains the server holds."""
+    """``start_job``'s reply for a brain a launching message named; arms the opening-read gate."""
     pages = arm_opening(session)
     shown = "page 1" if pages == 1 else f"pages 1 to {pages}"
     naming = f'brain="{name}", ' if others else ""
@@ -282,11 +255,10 @@ def open_folder(
     spec_for: Callable[[str], JobSpec],
     atlas_loader: Callable[[str], Any] | None,
 ) -> Session:
-    """The job of the folder the host names: an image folder or its job
-    folder. A job made there (``langslice job FOLDER init``, any door)
-    opens as it stands, with its saved settings and notes, resuming its
-    checkpoint; a folder without one gets its job from this server's job
-    flags (*spec_for*)."""
+    """The job of the folder the host names: an image folder or its job folder.
+
+    A job made there opens as it stands; a folder without one gets its job from the job flags
+    (*spec_for*)."""
     try:
         folder = find(path)
     except NoJob:
@@ -326,14 +298,8 @@ class Brains:
         return name
 
     def pick(self, brain: str) -> Session:
-        """The open brain *brain* names, or the only one open.
-
-        Raises
-        ------
-        RefusedError
-            ``BAD_ARGUMENT`` when none is open, when several are and *brain*
-            names none, or when it names one that is not open.
-        """
+        """The open brain *brain* names, or the only one open; ``BAD_ARGUMENT`` when it is ambiguous
+        or not open."""
         if not self.held:
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT, "Open a brain first: start_job(image_folder=...)."
@@ -360,14 +326,12 @@ def refusal_blocks(refusal: RefusedError) -> list[ContentBlock]:
 
 
 class ToolFailed(Exception):
-    """A call the door could not run; the host reads the message as the
-    error result."""
+    """A call the door could not run; the host reads the message as the error result."""
 
 
 @dataclass(frozen=True)
 class Listed:
-    """One tool as this door lists it, and the model its arguments are
-    checked against (the schema the host was given)."""
+    """One tool as this door lists it, and the model its arguments are checked against."""
 
     tool: Tool
     arguments: type[BaseModel]
@@ -381,10 +345,7 @@ def listed(
     *,
     read_only: bool | None,
 ) -> Listed:
-    """Declare tool *name* with *parameters* (``{argument: (type, default)}``,
-    ``...`` for a required one): its input schema is pydantic's for them, the
-    titles taken out (:func:`untitled`); an argument outside them is the
-    toolbox's to refuse."""
+    """Declare tool *name* with *parameters* (``{argument: (type, default)}``, ``...`` required)."""
     fields: dict[str, Any] = dict(parameters)
     model = create_model(
         f"{name}Arguments",
@@ -403,9 +364,7 @@ def listed(
 
 
 def union_facts(variants: list[DescriptionFacts]) -> DescriptionFacts:
-    """The facts a listing declares for brains of these *variants*: an
-    argument any brain offers is offered (``resolution`` when any brain lets the
-    caller size its pictures, ``view`` unless every brain forces one)."""
+    """The facts a listing declares for brains of these *variants*: an argument any brain offers."""
     first = variants[0]
     return replace(
         first,
@@ -417,9 +376,7 @@ def union_facts(variants: list[DescriptionFacts]) -> DescriptionFacts:
 def log_door_call(
     session: Session, name: str, arguments: Mapping[str, Any], *, failed: bool, status: str
 ) -> None:
-    """Write the ``tool_start`` and ``tool_end`` lines of a call the door itself
-    answers (``start_job``, ``show_stack``) or refuses before a brain's tool
-    runs, in the brain's ``logs/events.jsonl`` as a toolbox call's are."""
+    """Write the ``tool_start``/``tool_end`` lines of a call the door itself answers or refuses."""
     log = EventLog(session.job, "mcp")
     fields: dict[str, Any] = {
         "name": name,
@@ -431,9 +388,7 @@ def log_door_call(
 
 
 def served_listing(name: str, facts: DescriptionFacts) -> Listed:
-    """The toolbox tool *name* as this door lists it: its declaration for a
-    run of *facts* (:func:`~langslice.verbs.descriptions.render.declaration`)
-    and ``brain``."""
+    """The toolbox tool *name* as this door lists it, declared for a run of *facts*."""
     declared = declaration(name, facts)
     parameters: dict[str, tuple[object, object]] = {
         key: (
@@ -456,13 +411,10 @@ def checked(
 ) -> tuple[dict[str, Any], bool]:
     """*arguments* as the listed schema takes them, and whether they fit it.
 
-    A JSON text where an object, list or number belongs is read as JSON; with
-    the toolbox *tool*, a number where a section's filename belongs becomes
-    its text (:func:`~langslice.verbs.arguments.normalize_arguments`). Then the
-    tool's argument model checks and converts them, every argument given
-    (defaults filled). When some argument is not the tool's, they are given
-    back as they are, unchecked, for the toolbox to refuse with every one it
-    does not know. ``ToolFailed`` when an argument does not fit the schema.
+    A JSON text where an object, list or number belongs is read as JSON; with the toolbox *tool*,
+    a number where a section's filename belongs becomes its text. When some argument is not the
+    tool's they are given back unchecked, for the toolbox to refuse. ``ToolFailed`` when an
+    argument does not fit.
     """
     given = dict(arguments)
     for key, value in arguments.items():
@@ -485,17 +437,10 @@ def checked(
 
 
 class Door:
-    """The MCP door: a low-level MCP :class:`~mcp.server.lowlevel.server.Server`
-    whose tools are the toolbox's over every brain it holds (:class:`Brains`),
-    plus its own ``start_job`` and ``show_stack``.
+    """The MCP door: a low-level MCP server whose tools are the toolbox's over every brain it holds.
 
-    The tools are listed from the toolbox's declarations with ``brain`` added
-    (:func:`served_listing`); a call is checked against the schema it was
-    listed with and handed to the brain's toolbox, whose pipeline refuses an
-    argument the tool does not take. Each call runs in a worker thread of its
-    own, so a long fit does not stall the protocol and the calls the agents
-    make together run together, each brain's job held as each call needs it
-    (the tool pipeline's ``_hold_job``).
+    It adds its own ``start_job`` and ``show_stack``. A call is checked against the schema it was
+    listed with and handed to the brain's toolbox. Each call runs in a worker thread of its own.
     """
 
     def __init__(
@@ -522,8 +467,7 @@ class Door:
         return [entry.tool for entry in self.listing.values()]
 
     async def call_tool(self, name: str, arguments: dict[str, Any]) -> list[ContentBlock]:
-        """Run the listed tool *name*; ``ToolFailed`` for a tool not listed or
-        a call that does not fit its schema."""
+        """Run the listed tool *name*; ``ToolFailed`` for a tool not listed or a misfit call."""
         entry = self.listing.get(name)
         if entry is None:
             raise ToolFailed(f"Unknown tool: {name}")
@@ -560,21 +504,17 @@ class Door:
         return result_blocks(result, job=session.job, tool=name)
 
     def declared_for(self, name: str, session: Session) -> Listed:
-        """The tool *name* as the brain of *session* declares it: what a call to
-        that brain is checked against, while the host is listed the union of
-        the brains' arguments (:func:`union_facts`)."""
+        """The tool *name* as the brain of *session* declares it; calls are checked against it."""
         key = (name, session.box.variant)
         if key not in self.own:
             self.own[key] = served_listing(name, session.box.variant)
         return self.own[key]
 
     def install(self, session: Session) -> tuple[str, bool]:
-        """Hold *session* and list the tools of :data:`SERVED` its toolbox has
-        that no brain listed yet, and the door's own ``show_stack``; its name,
-        and whether the list grew or changed. A brain that offers an argument
-        the listed tools lack widens them to the union of the brains'
-        arguments (:func:`union_facts`). Every other tool is a method of the
-        brain in a script."""
+        """Hold *session* and list the tools of :data:`SERVED` its toolbox has that none listed yet.
+
+        Returns its name, and whether the list grew; another brain's extra arguments widen the
+        listing."""
         name = self.brains.add(session)
         before = union_facts(self.variants) if self.variants else None
         self.variants.append(session.box.variant)
@@ -640,8 +580,7 @@ class Door:
         return await to_thread.run_sync(opened_reply, session, name, len(self.brains.held) - 1)
 
     async def tell_tools_changed(self) -> None:
-        """Tell the host the tool list grew; a call made outside a host's
-        request (a test, a script) has no host to tell."""
+        """Tell the host the tool list grew; a call outside a host's request has no host to tell."""
         try:
             context = self.server.request_context
         except LookupError:
@@ -656,17 +595,7 @@ def build_server(
     atlas_loader: Callable[[str], Any] | None = None,
     sessions: dict[str, Session] | None = None,
 ) -> Door:
-    """The door. *spec_for* turns a folder into this server's job spec,
-    for a folder without a job (:func:`open_folder`).
-
-    With *folder*, that brain opens now and its tools are listed from the
-    start (for hosts that list tools only once, at startup: Claude Code in
-    print mode ignores a later tool-list change); otherwise ``start_job``
-    names a brain's folder and the tools appear then. Every brain opened
-    stays open: each tool takes ``brain`` (:class:`Brains`). *atlas_loader*
-    is for tests and offline hosts. *sessions* holds the open brains by name
-    (the caller closes them when the server stops: :func:`serve`).
-    """
+    """The door."""
     door = Door(spec_for, atlas_loader=atlas_loader, sessions=sessions)
     if folder is not None:
         door.install(
@@ -678,13 +607,10 @@ def build_server(
 def serve(spec_for: Callable[[str], JobSpec], folder: str | None = None) -> None:
     """Run the server over stdio until the host disconnects.
 
-    Scientific libraries print through Python and native stdout alike, so
-    the protocol gets a private duplicate of stdout and everything else that
-    writes there lands on stderr — the host's log. It reads a private
-    duplicate of stdin too (:func:`langslice.mcp.stdio.protocol_input`):
-    on Windows a module loaded while the protocol waits on the process's
-    own stdin never finishes loading.
-    """
+    The protocol gets private duplicates of stdout and stdin
+    (:func:`langslice.mcp.stdio.protocol_input`): what libraries print lands on stderr, and on
+    Windows a module loaded while the protocol waits on the process's own stdin never finishes
+    loading."""
     logging.basicConfig(level=logging.INFO, stream=sys.stderr)
     sys.stdout.flush()
     wire = os.fdopen(os.dup(sys.stdout.fileno()), "wb", buffering=0)
@@ -700,10 +626,7 @@ def serve(spec_for: Callable[[str], JobSpec], folder: str | None = None) -> None
 
 
 def initialization_options(server: Server[Any, Any]) -> InitializationOptions:
-    """What the server tells the host when it connects: its capabilities with
-    ``tools.listChanged``, so a host takes the tool list again when
-    ``start_job`` installs a job's tools (``send_tool_list_changed``); a host
-    ignores the notice from a server that does not advertise it."""
+    """What the server tells the host when it connects, with ``tools.listChanged`` advertised."""
     return server.create_initialization_options(NotificationOptions(tools_changed=True))
 
 
