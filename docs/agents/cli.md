@@ -87,11 +87,14 @@ It is one line naming the job folder and `start_job`, then the job statement
 worded for MCP, with a paragraph on scripts after the opening's: the interpreter of
 the job's own Python environment (`launch` makes `env/` when it is missing),
 the command that installs a package into it, how a script opens the job
-(`langslice.open_job`: every tool as a method; for a method of its own, the
-proposals `job.section(name)` makes and `job.write` writes), that the tools and the scripts see each other's writes, and where
-the machine (cores, memory and the GPU, and that GPU code of its own runs
-inside `langslice.gpu_turn` to share the GPU queue) and where
-its files go (`scripts/`, `scratch/`). Run `launch` again for each launch: it
+(`langslice.open_job`: every tool as a method), that the job folder's
+`LIBRARY.md` documents every class and function a script uses (the engines,
+searches, masks and pieces are named there, not in the prompt), the
+proposals `job.section(name)` makes and `job.write` writes, that the tools and
+the scripts see each other's writes, that pictures are files, that a long
+script runs in the shell's background mode, the machine (cores, memory and the
+GPU, and that GPU code of its own runs inside `langslice.gpu_turn` to share
+the GPU queue) and where its files go (`scripts/`, `scratch/`). Run `launch` again for each launch: it
 reflects the job as it stands. The `register` subagent's system prompt is
 the built-in agent's fixed text with its scripts added, the same for every job.
 

@@ -89,11 +89,12 @@ def test_every_call_of_the_piece_example_fits_the_library_it_calls() -> None:
     assert not misfits, f"the piece example calls {misfits} with arguments they do not take"
 
 
-def test_the_launch_paragraph_names_the_pieces_route_and_leaves_no_blank() -> None:
+def test_the_launch_paragraph_sends_pieces_to_the_library_and_leaves_no_blank() -> None:
+    assert "pieces_deformation" in library_text("B") and hasattr(Section, "pieces_deformation")
     for several in (False, True):
         paragraph = scripting(several=several).format(
             folder="F", brain="B", python="py", install="pip", machine="a GPU", slots=2
         )
-        assert "pieces_deformation" in paragraph and hasattr(Section, "pieces_deformation")
-        assert "B/LIBRARY.md` ends with these steps" in paragraph
+        assert "`B/LIBRARY.md` documents every class and function" in paragraph
+        assert "pieces" in paragraph and "when you need it" in paragraph
         assert not re.search(r"\{[a-z_]+\}", paragraph)
