@@ -17,7 +17,7 @@ from typing import Any
 import langslice
 from langslice.job.folder.layout import JOB_FORMAT_VERSION, JobLayout, read_job_file
 from langslice.job.state_file import STATE_FORMAT_VERSION
-from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
+from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
 
 TRACED = "s1.png"
 TRACE = {
@@ -34,7 +34,7 @@ PROFILE = {"provider": "openai-oauth", "model": None, "profile": "openai-oauth",
 
 
 def make_job(images: Path) -> Path:
-    """Position the synthetic sections and move one by hand, then close the job."""
+    """Position the slab job's sections and move one by hand, then close the job."""
     with langslice.create_job(
         images,
         pixel_size_um=PIXEL_SIZE_UM,

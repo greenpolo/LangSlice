@@ -11,8 +11,8 @@ from typing import Any
 from langslice.cli.job.envelope import Envelope
 from langslice.cli.project import call
 from langslice.job.project import read_project
-from tests.deformable_synthetic import SyntheticAtlas
-from tests.synthetic_job import write_sections
+from tests.allen_slab import AllenSlab
+from tests.slab_job import write_sections
 
 
 def _result(envelope: Envelope) -> dict[str, Any]:
@@ -35,7 +35,7 @@ def test_the_main_agent_builds_and_prepares_a_project(tmp_path: Path) -> None:
     project = read_project(folder)
     assert project.thickness_um == 40 and project.instructions == "Keep it calm."
     assert project.brains["F1"].stain == "DAPI" and project.agents["agent-1"].model == "opus"
-    prepared = _result(call(folder, "prepare", [], atlas_loader=lambda _name: SyntheticAtlas()))
+    prepared = _result(call(folder, "prepare", [], atlas_loader=lambda _name: AllenSlab()))
     assert prepared["brains"]["F1"]["sections"] == 3 and prepared["failed"] == {}
     assert (Path(folder) / "brains" / "F1" / "state.json").is_file()
 

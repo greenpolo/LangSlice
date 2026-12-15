@@ -12,10 +12,10 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.deformable_record import map_folds
 from langslice.job.masks import SectionMask
 from langslice.runtime.slots import gpu_turn, on_gpu
-from tests.deformable_synthetic import STR
+from tests.allen_slab import STR
 from tests.refusals import refused
 from tests.registration_calls import elastix
-from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 SECTION = "s0.png"
 
@@ -24,31 +24,31 @@ def test_numpy_numbers_and_torch_devices_are_taken() -> None:
     assert on_gpu(torch.device("cpu")) is False
     with gpu_turn(torch.device("cpu")) as turn:
         assert turn.waited_s == 0.0
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         raster = job.section(SECTION).raster(long_edge=np.int64(64))
         assert max(raster.array.shape[:2]) == 64
 
 
 def test_a_unique_start_of_a_filename_names_its_section() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         assert job.section("s1").id == "s1.png"
         with refused(RefusalCode.NOT_FOUND):
             job.section("s")
 
 
 def test_a_region_is_found_by_its_full_name_in_any_case() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         by_acronym = job.atlas.regions("STR")
-        assert list(by_acronym.ids) == [STR]
+        assert by_acronym.roots == frozenset({STR})
         for spelled in ("Striatum", "striatum", "STRIATUM", "sTrIaTuM"):
-            assert list(job.atlas.regions(spelled).ids) == [STR], spelled
+            assert job.atlas.regions(spelled).roots == frozenset({STR}), spelled
         with pytest.raises(RefusedError) as raised:
             job.atlas.regions("Striatumm")
         assert raised.value.code == RefusalCode.NOT_FOUND
 
 
 def test_sheets_page_any_number_of_pictures() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         tiles = [np.full((20, 20), i * 8, np.uint8) for i in range(30)]
         pages = job.pictures.sheets(tiles, per_sheet=12)
         assert len(pages) == 3
@@ -65,7 +65,7 @@ def test_a_map_that_turns_over_is_counted() -> None:
 
 
 def test_tissue_seen_background_and_unobserved_split_the_section() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         edge = SectionMask.unobserved(section, edge_um=100.0)
         seen = SectionMask.seen_background(section, edge_um=100.0)
@@ -80,7 +80,7 @@ def test_tissue_seen_background_and_unobserved_split_the_section() -> None:
 
 @pytest.mark.slow
 def test_a_script_fits_a_warped_section_from_its_linear_placement() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         linear = job.section(SECTION).affine
         steps = len(job.section(SECTION).history)
@@ -100,7 +100,7 @@ def test_a_script_fits_a_warped_section_from_its_linear_placement() -> None:
 
 @pytest.mark.slow
 def test_a_gridded_picture_is_a_new_picture_whose_file_has_the_grid() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         saved = job.pictures.show(job.section(SECTION).overlay())[0]
         gridded = saved.gridded(50)
@@ -117,7 +117,7 @@ def test_a_gridded_picture_is_a_new_picture_whose_file_has_the_grid() -> None:
 
 @pytest.mark.slow
 def test_a_point_read_off_a_picture_lands_on_the_section_it_was_drawn_from() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         saved = job.pictures.show(section.overlay())[0]

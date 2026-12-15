@@ -28,7 +28,7 @@ from langslice.job.proposal import Proposal
 from langslice.job.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
 from langslice.verbs.descriptions.door_text import opening_for_mcp
 from tests.registration_calls import elastix
-from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS, synthetic_job
+from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, slab_job
 
 SOURCE = Path(__file__).resolve().parents[2] / "src" / "langslice"
 RETURNED_TO_SCRIPTS = (Section, AffineView, LayerRef, SectionRaster, FitFrame)
@@ -264,7 +264,7 @@ def test_the_tool_texts_say_what_the_agent_had_to_guess() -> None:
 
 
 def test_a_section_with_one_registration_cannot_be_undone() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         with pytest.raises(RefusedError) as refused:
             job.section("s0.png").undo()
     assert refused.value.code == RefusalCode.NOT_FOUND
@@ -272,14 +272,14 @@ def test_a_section_with_one_registration_cannot_be_undone() -> None:
 
 
 def test_a_position_past_the_atlas_is_clamped_and_the_reply_says_from_where() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         past = job.write([job.section("s0.png").placed_at(5.0)])
         before = job.write([job.section("s1.png").placed_at(-1.0)])
         held = {section.id: section.position_mm for section in job.sections}
     assert past.rows == [
-        {"id": "s0.png", "status": "ok", "position_mm": 0.25, "clamped_from_mm": 5.0}
+        {"id": "s0.png", "status": "ok", "position_mm": 1.95, "clamped_from_mm": 5.0}
     ]
     assert before.rows == [
         {"id": "s1.png", "status": "ok", "position_mm": 0.0, "clamped_from_mm": -1.0}
     ]
-    assert held == {"s1.png": 0.0, "s2.png": 0.2, "s0.png": 0.25}
+    assert held == pytest.approx({"s1.png": 0.0, "s2.png": 1.4, "s0.png": 1.95})

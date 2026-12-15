@@ -23,7 +23,7 @@ import langslice
 from langslice.core.refusal import RefusedError
 from langslice.verbs import handle as handle_job
 from langslice.verbs.library_reference import library_text
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.slab_job import POSITIONS, slab_job
 
 
 def test_what_the_engines_return_is_imported_from_the_engines() -> None:
@@ -58,9 +58,9 @@ def test_opening_a_job_has_a_native_crash_say_where_the_script_was(
     monkeypatch.setattr(faulthandler, "is_enabled", lambda: False)
     monkeypatch.setattr(faulthandler, "enable", lambda: calls.append("enable"))
     handle_job.tell_crashes.cache_clear()
-    with synthetic_job(positions=POSITIONS):
+    with slab_job(positions=POSITIONS):
         assert calls == ["enable"]
-    with synthetic_job(positions=POSITIONS):
+    with slab_job(positions=POSITIONS):
         assert calls == ["enable"]
 
     def no_standard_error() -> None:
@@ -106,7 +106,7 @@ def test_a_script_stopped_by_a_refusal_ends_with_a_line_that_says_error(tmp_path
 
 
 def test_a_tools_method_takes_a_section_where_it_takes_a_filename() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         section = job.section("s1.png")
         marked = job.mark_damage(section, ["root"], note="lost")
         assert marked["status"] == "ok", marked

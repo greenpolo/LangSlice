@@ -1,6 +1,6 @@
 """The laws of a job folder that past fixes restored, on generated call orders.
 
-Each test opens the small synthetic brain and names the fix whose bug it
+Each test opens the job on the Allen slab and names the fix whose bug it
 would have caught.
 """
 
@@ -20,7 +20,7 @@ from hypothesis import strategies as st
 import langslice
 from langslice.job import review
 from langslice.job.folder.layout import JobLayout
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.slab_job import POSITIONS, slab_job
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
@@ -83,7 +83,7 @@ def test_an_identity_deformation_moves_no_point(turn: dict[str, Any]) -> None:
     """fec77a33: a warp written in the fit frame that moves nothing leaves
     the section's map to the atlas where the linear placement put it."""
     section = SECTIONS[0]
-    with synthetic_job(positions=POSITIONS, tasks=["transform", "nonlinear"]) as job:
+    with slab_job(positions=POSITIONS, tasks=["transform", "nonlinear"]) as job:
         moved = turned(job, section, turn)
         assert outcome(moved) == OK, moved
         before = np.asarray(job.section_maps(section).coords, dtype=float)
@@ -110,7 +110,7 @@ def test_a_transform_written_twice_is_written_once(
     absolute, so the same write again changes nothing and a flip called off
     is no flip."""
     section = SECTIONS[1]
-    with synthetic_job(positions=POSITIONS, tasks=["transform"]) as job:
+    with slab_job(positions=POSITIONS, tasks=["transform"]) as job:
         untouched = registered(job)
         turned(job, section, first)
         once = registered(job)
@@ -156,7 +156,7 @@ def test_a_review_comments_number_is_never_handed_out_twice(adds: list[bool]) ->
 def test_a_note_in_any_script_survives_the_job_folder(text: str) -> None:
     """18aae0d1: every job file is UTF-8 whatever the computer's own code page."""
     section = SECTIONS[0]
-    with synthetic_job(positions=POSITIONS, tasks=["transform"]) as job:
+    with slab_job(positions=POSITIONS, tasks=["transform"]) as job:
         noted = job.mark_damage(section=section, regions=["root"], note=text)
         assert noted["status"] == OK, noted
         folder = job.folder
@@ -173,7 +173,7 @@ def test_a_note_in_any_script_survives_the_job_folder(text: str) -> None:
 def test_a_second_handle_sees_what_the_first_wrote(moves: list[tuple[str, float]]) -> None:
     """1971c052 and da532b58: calls through different doors pick up each
     other's saved changes, write by write."""
-    with synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as first:
+    with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as first:
         with langslice.open_job(first.folder) as second:
             for turn, (section, place) in enumerate(moves):
                 writer, reader = (first, second) if turn % 2 == 0 else (second, first)
@@ -188,7 +188,7 @@ def test_a_second_handle_sees_what_the_first_wrote(moves: list[tuple[str, float]
 def test_the_rows_follow_the_positions(order: list[str], given_places: list[float]) -> None:
     """3fc83e49 and b27ab491: the stack's order is its positions' order, and
     each gap to the next section is the difference of the two positions."""
-    with synthetic_job(tasks=["position", "transform"]) as job:
+    with slab_job(tasks=["position", "transform"]) as job:
         moves = list(zip(order, given_places, strict=True))
         wrote = placed(job, moves)
         assert outcome(wrote) == OK, wrote
@@ -225,7 +225,7 @@ def test_every_property_is_written_whatever_the_tasks(tasks: list[str], section:
     """192dba9d and ee62c43a, and restrictions as instructions: a write the
     tasks do not ask for is still the agent's to make (the job statement says
     what to keep and why); every write goes through and changes the job."""
-    with synthetic_job(positions=POSITIONS, tasks=tasks) as job:
+    with slab_job(positions=POSITIONS, tasks=tasks) as job:
         for name, attempt in attempts(job, section).items():
             before = registered(job)
             said = attempt()

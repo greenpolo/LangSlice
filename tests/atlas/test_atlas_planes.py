@@ -24,7 +24,7 @@ from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.geometry.placement import Placement
 from langslice.core.space import PLANES, Plane, atlas_space_context
 from langslice.core.stack.deformable_record import placement_from_json, placement_json
-from tests.deformable_synthetic import SyntheticAtlas
+from tests.allen_slab import AllenSlab
 
 SHAPE = (14, 10, 12)
 RESOLUTION_UM = (40.0, 50.0, 25.0)
@@ -209,7 +209,7 @@ def test_areas_count_a_regions_pixels_on_each_plane() -> None:
 
 def test_torch_reads_what_the_cpu_reads_and_carries_gradients() -> None:
     torch = pytest.importorskip("torch")
-    held = SyntheticAtlas()
+    held = AllenSlab()
     planes = AtlasPlanes.at(held, "coronal", [0.1, 0.16], [0.0, 5.0], 2.0)
     xy = scattered(planes, 200)
     devices = ["cpu", *(["cuda"] if torch.cuda.is_available() else [])]
@@ -265,7 +265,7 @@ def test_plane_masks_apply_sides_and_chunked_areas_match_cpu(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     torch = pytest.importorskip("torch")
-    held = SyntheticAtlas()
+    held = AllenSlab()
     planes = AtlasPlanes.at(held, "coronal", [0.1, 0.14, 0.18], [0.0, 4.0, -3.0], 2.0)
     names = ["CTX:left", "STR:right", "CTX"]
     resolved = RegionSet.of(held, names)

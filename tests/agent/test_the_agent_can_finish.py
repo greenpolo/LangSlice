@@ -14,16 +14,17 @@ from langslice.job.job import Job
 from langslice.verbs.build import build_tools
 from langslice.verbs.jobs import create, read_spec
 from langslice.verbs.view_options import view_edge_limit
-from tests.deformable_synthetic import SyntheticAtlas
-from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
+from tests.allen_slab import AllenSlab
+from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
 
 WRITES_THE_REGISTRATION = """
 import sys
 sys.path.insert(0, {repo!r})
 import langslice
-from tests.synthetic_job import POSITIONS, synthetic_atlas
+from tests.allen_slab import allen_slab
+from tests.slab_job import POSITIONS
 
-with langslice.open_job({folder!r}, atlas_loader=synthetic_atlas) as job:
+with langslice.open_job({folder!r}, atlas_loader=allen_slab) as job:
     placed = job.write([job.section(name).placed_at(mm) for name, mm in POSITIONS.items()])
     assert placed.ok, placed
     turned = job.write([job.section(name).adjusted(rotate_deg=1.0) for name in POSITIONS])
@@ -38,10 +39,10 @@ def the_agent_holds(images: Path) -> tuple[Job, dict[str, Any]]:
         pixel_size_um=PIXEL_SIZE_UM,
         preprocess="none",
         tasks=["position", "transform"],
-        atlas_loader=lambda _name: SyntheticAtlas(),
+        atlas_loader=lambda _name: AllenSlab(),
     ) as made:
         folder = Path(made.folder)
-    job = create(read_spec(folder), folder=folder, atlas_loader=lambda _name: SyntheticAtlas()).job
+    job = create(read_spec(folder), folder=folder, atlas_loader=lambda _name: AllenSlab()).job
     box = build_tools(job, max_view_edge=view_edge_limit(""))
     return job, {tool.__name__: tool for tool in agent_tools(box)}
 

@@ -6,14 +6,14 @@ from __future__ import annotations
 import pytest
 
 from langslice.core.refusal import RefusalCode, RefusedError
-from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 SECTION, OTHER = "s0.png", "s1.png"
 
 
 @pytest.mark.slow
 def test_writing_a_history_entry_puts_that_registration_back() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         first = job.section(SECTION).affine
         moved = job.section(SECTION).adjusted(shift_mm=(0.2, 0.0))
@@ -28,7 +28,7 @@ def test_writing_a_history_entry_puts_that_registration_back() -> None:
 
 @pytest.mark.slow
 def test_undoing_one_section_leaves_the_others() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION, OTHER])
         before = job.section(SECTION).affine
         assert job.write([job.section(SECTION).adjusted(shift_mm=(0.2, 0.0))]).ok
@@ -40,7 +40,7 @@ def test_undoing_one_section_leaves_the_others() -> None:
 
 
 def test_a_section_with_one_registration_has_nothing_to_undo() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         with pytest.raises(RefusedError) as raised:
             job.section("s2.png").undo()
         assert raised.value.code == RefusalCode.NOT_FOUND
@@ -48,7 +48,7 @@ def test_a_section_with_one_registration_has_nothing_to_undo() -> None:
 
 @pytest.mark.slow
 def test_a_refused_write_leaves_the_history_entry_it_came_with_unwritten() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         assert job.write([job.section(SECTION).adjusted(shift_mm=(0.2, 0.0))]).ok
         held = job.section(SECTION).affine
@@ -64,7 +64,7 @@ def test_a_refused_write_leaves_the_history_entry_it_came_with_unwritten() -> No
 
 @pytest.mark.slow
 def test_the_held_entry_with_every_position_and_angles_writes_the_positions() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         held = next(e for e in job.section(SECTION).history if e.held)
         placed = [s.placed_at(s.position_mm + 0.05) for s in job.sections]

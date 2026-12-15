@@ -13,7 +13,7 @@ from langslice import Proposals
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import stackfit
 from tests.registration_calls import elastix
-from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 pytestmark = pytest.mark.slow
 
@@ -21,7 +21,7 @@ SECTION = "s0.png"
 
 
 def test_a_candidate_writes_its_plane_its_section_alone_taking_its_angles() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         candidate = elastix(section, at=[0.12])[0]
@@ -38,7 +38,7 @@ def test_a_candidate_writes_its_plane_its_section_alone_taking_its_angles() -> N
 
 
 def test_a_search_answer_is_stale_after_a_write_during_the_search() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = job.sections
         sampler = job.atlas.sampler(device="cpu", images=("template",))
@@ -53,7 +53,7 @@ def test_a_search_answer_is_stale_after_a_write_during_the_search() -> None:
 
 
 def test_a_saved_batch_keeps_its_job(tmp_path: Path) -> None:
-    with synthetic_job(positions=POSITIONS) as first, synthetic_job(positions=POSITIONS) as second:
+    with slab_job(positions=POSITIONS) as first, slab_job(positions=POSITIONS) as second:
         fit_affine(first, [SECTION])
         batch = elastix(first.section(SECTION))
         path = batch.save(tmp_path / "batch.pkl")

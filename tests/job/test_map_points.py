@@ -8,8 +8,8 @@ import pytest
 
 from langslice.core.geometry.frames import Frame
 from langslice.core.refusal import RefusalCode, RefusedError
-from tests.deformable_synthetic import SyntheticAtlas
-from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+from tests.allen_slab import AllenSlab
+from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 SECTION = "s0.png"
 SECTION_FRAMES = ("file", "working", "oriented", "fit")
@@ -20,7 +20,7 @@ def _fit_points(width: int, height: int) -> np.ndarray:
 
 
 def test_section_frames_round_trip_and_agree_with_a_rasters_own_matrices() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         width, height = section.fit_size
         fit = _fit_points(width, height)
@@ -49,7 +49,7 @@ def test_section_frames_round_trip_and_agree_with_a_rasters_own_matrices() -> No
 
 @pytest.mark.slow
 def test_points_go_to_the_atlas_and_back_through_the_registration() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         width, height = section.fit_size
@@ -71,7 +71,7 @@ def test_points_go_to_the_atlas_and_back_through_the_registration() -> None:
 
 @pytest.mark.slow
 def test_a_proposal_carries_the_points_at_its_own_plane() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         frame = section.frame()
@@ -93,7 +93,7 @@ def test_a_proposal_carries_the_points_at_its_own_plane() -> None:
 
 
 def test_an_unknown_frame_or_a_wrong_point_shape_is_refused() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         with pytest.raises(RefusedError) as unknown:
             section.map_points(np.zeros((1, 2)), src="pixels", dst="fit")
@@ -105,7 +105,7 @@ def test_an_unknown_frame_or_a_wrong_point_shape_is_refused() -> None:
 
 @pytest.mark.slow
 def test_a_deformed_section_maps_through_its_deformation_both_ways() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         frame = section.frame()
@@ -117,7 +117,7 @@ def test_a_deformed_section_maps_through_its_deformation_both_ways() -> None:
         assert job.write([section.deformation_from(bent, digest=frame.digest)]).ok
         section = job.section(SECTION)
         um = section.map_points(fit, src="fit", dst="atlas_um")
-        voxel_um = SyntheticAtlas.resolution[2]
+        voxel_um = AllenSlab.resolution[2]
         columns = np.array([width / 3, width / 2]) / (width - 1)
         pushed_um = 1.5 * np.sin(np.pi * columns) * voxel_um
         assert np.allclose(um[:, 2] - plain_um[:, 2], pushed_um, atol=8.0)
@@ -130,7 +130,7 @@ def test_flipped_and_turned_sections_carry_points_between_their_frames_by_hand()
         "s0.png": {"flip": True, "rotation_deg": 0},
         "s1.png": {"flip": False, "rotation_deg": 90},
     }
-    with synthetic_job(positions=POSITIONS, orientation=orientation) as job:
+    with slab_job(positions=POSITIONS, orientation=orientation) as job:
         fit = np.array([[0.0, 0.0], [10.0, 0.0], [0.0, 20.0]])
         flipped = job.section("s0.png")
         width, height = flipped.fit_size

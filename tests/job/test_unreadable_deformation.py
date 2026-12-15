@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 import langslice
-from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 pytestmark = pytest.mark.slow
 
@@ -17,7 +17,7 @@ KEPT = "s1.png"
 
 
 def test_an_unreadable_deformation_skips_its_section_and_exports_the_rest() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [BROKEN, KEPT])
         section = job.section(BROKEN)
         frame = section.frame()

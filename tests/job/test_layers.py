@@ -8,13 +8,13 @@ from pathlib import Path
 import numpy as np
 
 from langslice import Layer
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.slab_job import POSITIONS, slab_job
 
 SECTION = next(iter(POSITIONS))
 
 
 def test_a_layer_a_script_leaves_is_kept_drawn_listed_and_exported() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         points = Layer.points(np.array([[10.0, 12.0], [30.0, 40.0]]), name="cells")
         ref = job.context.writes.add_layer(SECTION, points)
         assert ref.file.startswith("layers/") and ref.name == "cells"

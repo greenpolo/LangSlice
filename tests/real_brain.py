@@ -6,7 +6,7 @@ bent by a known smooth field, and saved at ``PIXEL_SIZE_UM`` with noise. A
 fit is scored against where each pixel really came from, worked out here
 from how the section was drawn, with no LangSlice code in the answer.
 
-The convention is the synthetic sections' (``tests/deformable_synthetic``):
+The convention is the slab job's sections' (``tests/allen_slab``):
 section pixel ``p`` shows the placed-atlas point ``p + u(p)``, ``u`` in
 millimetres, and the placed atlas is the atlas plane carried by
 ``plane_to_section_px``.
@@ -32,6 +32,8 @@ import cv2
 import numpy as np
 import pytest
 from PIL import Image
+
+from tests.allen_slab import bump_field
 
 ATLAS_NAME = "allen_mouse_25um"
 ATLAS_UM = 25.0
@@ -76,14 +78,7 @@ class Cut:
 
     def field_mm(self) -> np.ndarray:
         """``(H, W, 2)``: the bend ``u`` on the section's pixels, millimetres."""
-        width, height = SECTION_SIZE
-        yy, xx = np.indices((height, width), dtype=np.float64)
-        field = np.zeros((height, width, 2))
-        for cx, cy, sigma, dx, dy in self.bumps:
-            weight = np.exp(-((xx - cx) ** 2 + (yy - cy) ** 2) / (2 * sigma**2))
-            field[..., 0] += dx * weight
-            field[..., 1] += dy * weight
-        return field
+        return bump_field(list(self.bumps), SECTION_SIZE)
 
     def atlas_px_under(self, section_xy: np.ndarray) -> np.ndarray:
         """The atlas-plane pixel ``[x, y]`` each section pixel of

@@ -29,9 +29,9 @@ from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.folder.layout import entries_2_to_3, settings_2_to_3
 from langslice.job.state_file import STATE_FORMAT_VERSION, checkpoint_of, state_8_to_9
-from tests.deformable_synthetic import CTX, STR, VL, VS, SyntheticAtlas
+from tests.allen_slab import CTX, STR, VL, VS, AllenSlab, ids_of
 
-ATLAS = SyntheticAtlas()
+ATLAS = AllenSlab()
 TILTED = AtlasPlanes.at(ATLAS, "coronal", 0.12, 4.0, 12.0)
 MIRROR = np.array([[-2.0, 0.0, 400.0], [0.0, 2.0, 8.0], [0.0, 0.0, 1.0]])
 UPRIGHT = np.array([[2.0, 0.0, 10.0], [0.0, 2.0, 8.0], [0.0, 0.0, 1.0]])
@@ -45,10 +45,11 @@ def test_an_entry_carries_its_descendants_and_its_side() -> None:
     assert isinstance(regions.entries[0].ids, np.ndarray)
     assert regions.entries[0].ids.dtype == np.int64 and regions.entries[0].ids.ndim == 1
     assert regions.entries[0].ids.tolist() == sorted(ventricle_ids(ATLAS))
-    assert regions.entries[1].ids.tolist() == [CTX] and regions.entries[1].root == CTX
+    cortex, striatum, ventricles = (set(ids_of(name).tolist()) for name in ("CTX", "STR", "VS"))
+    assert regions.entries[1].ids.tolist() == sorted(cortex) and regions.entries[1].root == CTX
     assert isinstance(regions.ids, np.ndarray) and regions.ids.dtype == np.int64
-    assert regions.ids.tolist() == sorted({VS, VL, CTX, STR})
-    assert regions.whole_ids == frozenset({VS, VL, STR})
+    assert regions.ids.tolist() == sorted(ventricles | cortex | striatum)
+    assert regions.whole_ids == frozenset(ventricles | striatum)
     assert regions.roots == frozenset({VS, CTX, STR})
     assert len(regions) == 3 and "ctx:Right" in repr(regions)
     assert list(regions) == list(regions.entries)
@@ -58,7 +59,7 @@ def test_an_entry_carries_its_descendants_and_its_side() -> None:
     with pytest.raises(KeyError):
         _ = regions["missing"]
     single = RegionSet.of(ATLAS, "CTX")
-    assert len(single) == 1 and single.ids.tolist() == [CTX]
+    assert len(single) == 1 and single.ids.tolist() == sorted(cortex)
     empty = RegionSet.of(ATLAS, [])
     assert len(empty) == 0 and empty.ids.size == 0 and empty.ids.dtype == np.int64
     assert empty.membership(np.array([0, CTX])).shape == (2, 0)
@@ -111,8 +112,9 @@ def test_left_and_right_are_the_animals_hemispheres_on_a_tilted_plane() -> None:
     assert np.isclose(areas[0] + areas[1], areas[2]) and areas[0] > 0
     merged = RegionSet.of(ATLAS, ["CTX:left", "STR:left"]).merged("forebrain")
     assert merged.names == ("forebrain:left",)
-    assert merged.entries[0].ids.tolist() == sorted([CTX, STR])
-    assert merged.ids.tolist() == sorted([CTX, STR])
+    forebrain = sorted({*ids_of("CTX").tolist(), *ids_of("STR").tolist()})
+    assert merged.entries[0].ids.tolist() == forebrain
+    assert merged.ids.tolist() == forebrain
     with pytest.raises(ValueError, match="same side"):
         regions.merged()
 

@@ -17,7 +17,7 @@ import pytest
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.pictures import NOT_WRITTEN
 from tests.refusals import refused
-from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job, write_numbers
+from tests.slab_job import POSITIONS, fit_affine, slab_job, write_numbers
 
 FIRST, SECOND, THIRD = POSITIONS
 TURNED = [1.0, 0.02, 0.01, -0.02, 1.0, 0.03]
@@ -29,7 +29,7 @@ def registered(job: object) -> object:
 
 @pytest.mark.slow
 def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [FIRST])
         before = registered(job)
         frame = job.section(FIRST).frame()
@@ -65,7 +65,7 @@ def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() 
 
 
 def test_a_proposal_whose_section_changed_is_that_rows_refusal() -> None:
-    with synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
+    with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
         early = job.section(SECOND).placed_at(0.17)
         other = job.section(THIRD).placed_at(0.23)
         moved = job.write([job.section(SECOND).placed_at(0.16)])
@@ -79,7 +79,7 @@ def test_a_proposal_whose_section_changed_is_that_rows_refusal() -> None:
 
 
 def test_a_candidate_plane_is_written_with_its_proposal() -> None:
-    with synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
+    with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
         section = job.section(FIRST)
         here = section.transform_from(params=TURNED)
         there = here.at(position_mm=0.17, angles=(4.0, 0.0))
@@ -97,7 +97,7 @@ def test_a_candidate_plane_is_written_with_its_proposal() -> None:
 
 
 def test_the_stacks_angles_are_written_for_every_section_or_not_at_all() -> None:
-    with synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
+    with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
         before = registered(job)
         partial = job.write([job.section(SECOND).placed_at(0.17)], angles=(3.0, -2.0))
         assert not partial.ok and partial.error == RefusalCode.BAD_ARGUMENT
@@ -115,7 +115,7 @@ def test_the_stacks_angles_are_written_for_every_section_or_not_at_all() -> None
 
 @pytest.mark.slow
 def test_a_proposal_of_ones_own_refuses_what_it_cannot_hold() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         section = job.section(FIRST)
         with refused(RefusalCode.BAD_ARGUMENT, match="matrix"):
             section.transform_from()
@@ -127,7 +127,7 @@ def test_a_proposal_of_ones_own_refuses_what_it_cannot_hold() -> None:
 
 @pytest.mark.slow
 def test_a_proposal_gives_back_the_facts_recorded_with_its_deformation() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [FIRST])
         section = job.section(FIRST)
         flat = section.frame().native_xy()
@@ -144,7 +144,7 @@ def test_fits_run_together_keep_their_order_and_each_candidate_is_kept_once() ->
     from langslice.engines.candidates import fit_each
     from langslice.job.proposals import Proposals
 
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         sections = job.sections
         running, most = [0], [0]
         lock = threading.Lock()

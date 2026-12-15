@@ -13,8 +13,8 @@ import anyio
 from langslice.job.settings.spec import JobSpec
 from langslice.mcp.server import Session, build_server, mcp_statement
 from langslice.verbs.served import SERVED
-from tests.deformable_synthetic import SyntheticAtlas
-from tests.synthetic_job import PIXEL_SIZE_UM
+from tests.allen_slab import AllenSlab
+from tests.slab_job import PIXEL_SIZE_UM
 
 
 def no_new_job(folder: str) -> JobSpec:
@@ -29,7 +29,7 @@ def test_mcp_lists_only_the_looking_tools_and_the_statement_names_them(images: P
         pass
     sessions: dict[str, Session] = {}
     build = build_server(
-        no_new_job, str(images), atlas_loader=lambda _name: SyntheticAtlas(), sessions=sessions
+        no_new_job, str(images), atlas_loader=lambda _name: AllenSlab(), sessions=sessions
     )
     try:
         listed = {tool.name for tool in anyio.run(build.list_tools)}
@@ -60,7 +60,7 @@ def test_one_server_holds_two_brains_and_each_call_names_one(images: Path) -> No
         with langslice.create_job(folder, pixel_size_um=PIXEL_SIZE_UM, preprocess="none"):
             pass
     sessions: dict[str, Session] = {}
-    build = build_server(no_new_job, atlas_loader=lambda _name: SyntheticAtlas(), sessions=sessions)
+    build = build_server(no_new_job, atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
     try:
         first_reply = anyio.run(build.call_tool, "start_job", {"image_folder": str(images)})
         assert f"Brain {images.name} opened" in _text(first_reply)
@@ -90,7 +90,7 @@ def test_a_call_is_checked_against_its_schema_and_a_stray_argument_refused_by_th
         pass
     sessions: dict[str, Session] = {}
     build = build_server(
-        no_new_job, str(images), atlas_loader=lambda _name: SyntheticAtlas(), sessions=sessions
+        no_new_job, str(images), atlas_loader=lambda _name: AllenSlab(), sessions=sessions
     )
     try:
         with pytest.raises(ToolFailed, match="Error executing tool look: 1 validation error"):
@@ -122,7 +122,7 @@ def test_brains_with_other_picture_sizes_share_one_tool_list_and_the_door_logs_i
         ):
             pass
     sessions: dict[str, Session] = {}
-    build = build_server(no_new_job, atlas_loader=lambda _name: SyntheticAtlas(), sessions=sessions)
+    build = build_server(no_new_job, atlas_loader=lambda _name: AllenSlab(), sessions=sessions)
     try:
         anyio.run(build.call_tool, "start_job", {"image_folder": str(images)})
         before = {tool.name: tool for tool in anyio.run(build.list_tools)}

@@ -9,14 +9,14 @@ import pytest
 import torch
 
 from langslice.engines import stackfit
-from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 
 @pytest.mark.parametrize(
     ("position", "pitch", "yaw"), [(0.1, 0.0, 0.0), (0.15, 4.0, -3.0), (0.2, -7.5, 2.5)]
 )
 def test_the_torch_plane_is_the_jobs_plane(position: float, pitch: float, yaw: float) -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         planes = job.atlas.planes(position, pitch_deg=pitch, yaw_deg=yaw)
         frame = stackfit.PlaneFrame.of(planes.atlas, planes.plane)
         made = stackfit.plane_to_um(
@@ -30,7 +30,7 @@ def test_the_torch_plane_is_the_jobs_plane(position: float, pitch: float, yaw: f
 
 @pytest.mark.slow
 def test_the_placement_starts_where_the_job_holds_the_sections() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = job.sections
         model = stackfit.StackPlacement(sections)
@@ -44,7 +44,7 @@ def test_the_placement_starts_where_the_job_holds_the_sections() -> None:
 
 @pytest.mark.slow
 def test_gradients_reach_every_part_of_the_placement() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sampler = job.atlas.sampler(device="cpu", images=("template",))
         model = stackfit.StackPlacement(job.sections)
@@ -58,7 +58,7 @@ def test_gradients_reach_every_part_of_the_placement() -> None:
 
 
 def test_the_sampler_reads_what_the_plane_samples() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         sampler = job.atlas.sampler(device="cpu", regions=["STR"])
         plane = job.atlas.planes(0.15)
         y, x = np.mgrid[20:100:7, 20:140:9]
@@ -74,7 +74,7 @@ def test_the_sampler_reads_what_the_plane_samples() -> None:
 
 @pytest.mark.slow
 def test_a_written_fit_puts_the_sections_where_the_model_has_them() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         model = stackfit.StackPlacement(job.sections)
         with torch.no_grad():
@@ -94,7 +94,7 @@ def test_a_written_fit_puts_the_sections_where_the_model_has_them() -> None:
 
 @pytest.mark.slow
 def test_a_fit_from_the_pieces_brings_a_moved_section_back() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = job.sections
         sampler = job.atlas.sampler(device="cpu", images=("template",))
@@ -140,7 +140,7 @@ def test_folds_cost_nothing_for_a_smooth_map_and_most_where_it_folds() -> None:
 
 @pytest.mark.slow
 def test_a_warp_field_starts_flat_and_its_proposal_is_the_map_it_bends() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = job.sections
         images = stackfit.StackImages.read(sections, um_per_px=50.0)

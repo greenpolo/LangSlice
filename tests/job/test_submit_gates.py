@@ -12,7 +12,7 @@ import pytest
 
 from langslice.core.refusal import RefusalCode
 from tests.registration_calls import fireants
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.slab_job import POSITIONS, slab_job
 
 SECTIONS = list(POSITIONS)
 FIRST, SECOND, THIRD = SECTIONS
@@ -36,7 +36,7 @@ def submitted(job: Any) -> bool:
 
 
 def test_submit_names_the_sections_whose_positions_were_never_written() -> None:
-    with synthetic_job(tasks=["position", "transform"]) as job:
+    with slab_job(tasks=["position", "transform"]) as job:
         refused = submit(job)
         assert refused["status"] == "refused"
         assert refused["error"] == RefusalCode.GATE_REFUSED
@@ -51,7 +51,7 @@ def test_submit_names_the_sections_whose_positions_were_never_written() -> None:
 
 
 def test_submit_names_the_sections_with_no_transform_and_passes_once_all_have_one() -> None:
-    with synthetic_job(tasks=["position", "transform"]) as job:
+    with slab_job(tasks=["position", "transform"]) as job:
         place(job, SECTIONS)
         refused = submit(job)
         assert refused["error"] == RefusalCode.GATE_REFUSED
@@ -70,7 +70,7 @@ def test_submit_names_the_sections_with_no_transform_and_passes_once_all_have_on
 
 @pytest.mark.slow
 def test_submit_names_the_sections_without_a_deformation_when_the_job_requires_one() -> None:
-    with synthetic_job(
+    with slab_job(
         tasks=["position", "transform", "nonlinear"], nonlinear={"require_deformation": True}
     ) as job:
         place(job, SECTIONS)
@@ -92,7 +92,7 @@ def test_submit_names_the_sections_without_a_deformation_when_the_job_requires_o
 
 
 def test_submit_asks_for_no_deformation_when_the_job_does_not_require_one() -> None:
-    with synthetic_job(tasks=["position", "transform", "nonlinear"]) as job:
+    with slab_job(tasks=["position", "transform", "nonlinear"]) as job:
         place(job, SECTIONS)
         give_transforms(job, SECTIONS)
         done = submit(job)

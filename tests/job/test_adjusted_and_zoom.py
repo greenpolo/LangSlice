@@ -10,7 +10,7 @@ import pytest
 from PIL import Image
 
 from langslice.core.refusal import RefusalCode, RefusedError
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.slab_job import POSITIONS, slab_job
 
 SECTION = "s0.png"
 BOX = (10, 10, 120, 120)
@@ -56,7 +56,7 @@ def correlation(first: np.ndarray, second: np.ndarray) -> float:
 
 
 def test_knobs_from_the_identity_are_the_documented_transform_and_what_is_written() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         size, um_per_px = section.fit_size, section.fit_um_per_px
         knobs = {"shift_mm": (0.3, -0.2), "rotate_deg": 4.0, "scale": (1.05, 1.0)}
@@ -78,7 +78,7 @@ def test_knobs_from_the_identity_are_the_documented_transform_and_what_is_writte
 
 
 def test_scalar_and_pair_scales_and_a_shear_are_the_documented_transform() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         size, um_per_px = section.fit_size, section.fit_um_per_px
         scalar = section.adjusted(scale=1.1, start="identity")
@@ -93,7 +93,7 @@ def test_scalar_and_pair_scales_and_a_shear_are_the_documented_transform() -> No
 
 
 def test_adjustments_chain_after_a_turn_on_a_proposal_and_on_the_written_transform() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         size, um_per_px = section.fit_size, section.fit_um_per_px
         turned = section.adjusted(rotate_deg=10.0)
@@ -114,7 +114,7 @@ def test_adjustments_chain_after_a_turn_on_a_proposal_and_on_the_written_transfo
 
 
 def test_an_adjustment_with_a_bad_start_or_bad_numbers_is_refused() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         with pytest.raises(RefusedError) as unknown_start:
             section.adjusted(start="somewhere")
@@ -135,7 +135,7 @@ def test_an_adjustment_with_a_bad_start_or_bad_numbers_is_refused() -> None:
 
 
 def test_a_zoom_draws_the_box_again_and_is_saved_and_numbered() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         picture = job.section(SECTION).overlay()
         zoomed = job.pictures.zoom(picture, box=list(BOX))
         assert zoomed.number is not None and zoomed.path is not None and zoomed.path.is_file()
@@ -157,7 +157,7 @@ def test_a_zoom_draws_the_box_again_and_is_saved_and_numbered() -> None:
 
 
 def test_a_zoom_on_a_region_and_with_a_long_edge_is_drawn_to_size() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         picture = job.section(SECTION).overlay()
         whole = job.pictures.zoom(picture, region="CTX")
         small = job.pictures.zoom(picture, region="CTX", long_edge=300)

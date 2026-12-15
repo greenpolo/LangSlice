@@ -25,7 +25,7 @@ from langslice.job.settings.tool_table import TOOLS
 from langslice.job.writes import Writes
 from langslice.verbs.handle import JobHandle, first_sentence, noun_index
 from langslice.verbs.script_context import ScriptContext
-from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
+from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
 
 SCRIPT_CLASSES = (
     JobHandle,

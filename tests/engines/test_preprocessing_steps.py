@@ -18,19 +18,19 @@ from langslice.engines import (
     StainPreparation,
     WindowFixedIntensity,
 )
-from tests.deformable_synthetic import (
+from tests.allen_slab import (
     PIXELS_TO_PLANE,
     SECTION_MM_PER_PX,
     SMOOTH_FIELD,
-    SyntheticAtlas,
+    AllenSlab,
     placement,
     render_section,
 )
 
 
 def _raw(moving_mask: bool = False) -> RegistrationInputs:
-    """The synthetic section (0..255) and atlas plane as they are."""
-    atlas = SyntheticAtlas()
+    """The slab section (0..255) and atlas plane as they are."""
+    atlas = AllenSlab()
     drawn, _ = render_section(atlas, SMOOTH_FIELD(), seed=0)
     planes = placement().on(atlas)
     to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)

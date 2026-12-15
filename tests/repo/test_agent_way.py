@@ -41,11 +41,11 @@ def test_the_machine_is_named_with_its_cores_memory_and_its_gpu_or_its_lack(
 
 def test_launch_gives_the_one_agent_its_prompt() -> None:
     from langslice.cli.job.calls import launch
-    from tests.deformable_synthetic import SyntheticAtlas
-    from tests.synthetic_job import synthetic_job
+    from tests.allen_slab import AllenSlab
+    from tests.slab_job import slab_job
 
-    with synthetic_job() as job:
-        made = launch(str(job.folder), [], atlas_loader=lambda _name: SyntheticAtlas())
+    with slab_job() as job:
+        made = launch(str(job.folder), [], atlas_loader=lambda _name: AllenSlab())
         assert made.ok and made.result["role"] == "register"
         prompt = made.result["prompt"]
         assert "start_job" in prompt

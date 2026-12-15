@@ -12,11 +12,11 @@ import numpy as np
 
 from langslice.core.workspace import KEPT_FILES, Workspace
 from langslice.verbs.handle import opened_behind
-from tests.synthetic_job import synthetic_job
+from tests.slab_job import slab_job
 
 
 def test_a_new_workspace_reads_the_kept_render_and_a_changed_image_is_drawn_again() -> None:
-    with synthetic_job() as job:
+    with slab_job() as job:
         section = job.sections[0]
         first = section.raster(um_per_px=50.0)
         kept = sorted((Path(job.folder) / KEPT_FILES.folder).glob("*.png"))

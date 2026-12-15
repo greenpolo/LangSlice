@@ -44,7 +44,7 @@ uv run python -m langslice version
 ```
 
 `pytest` runs in a few seconds: one registration from start to export on a
-small synthetic brain (`tests/verbs/test_every_tool.py`), the state records, the import
+slab of the Allen atlas kept in the repository (`tests/verbs/test_every_tool.py`), the state records, the import
 graph and layers, the comment and waiver rule
 (`tests/repo/test_no_comments_or_waivers.py`), and the Markdown file kinds. A change to pictures is judged by running a real
 brain and looking at the pictures.

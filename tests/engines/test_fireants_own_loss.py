@@ -13,11 +13,11 @@ from langslice.core.geometry.registration import FixedGrid, RegistrationInputs
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.engines import FireantsSyNRegistration, StainPreparation
 from langslice.engines.fireants import _batched, _channel_loss, import_fireants
-from tests.deformable_synthetic import (
+from tests.allen_slab import (
     PIXELS_TO_PLANE,
     SECTION_MM_PER_PX,
     SMOOTH_FIELD,
-    SyntheticAtlas,
+    AllenSlab,
     placement,
     render_section,
 )
@@ -72,8 +72,8 @@ def test_mutual_information_sees_alignment_when_the_images_have_different_ranges
 
 
 def _prepared() -> RegistrationInputs:
-    """The synthetic section and atlas plane through the stain-fit preparation."""
-    atlas = SyntheticAtlas()
+    """The slab section and atlas plane through the stain-fit preparation."""
+    atlas = AllenSlab()
     drawn, _ = render_section(atlas, SMOOTH_FIELD(), seed=0)
     planes = placement().on(atlas)
     to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)

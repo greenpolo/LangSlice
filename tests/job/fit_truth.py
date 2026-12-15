@@ -1,4 +1,4 @@
-"""Where the synthetic sections really sit: the native atlas pixel under each
+"""Where the slab job's sections really sit: the native atlas pixel under each
 pixel of a job section's fit grid, worked out from how ``render_section`` drew
 it, so a fit can be scored against the truth with no engine in the oracle."""
 
@@ -7,18 +7,18 @@ from __future__ import annotations
 import cv2
 import numpy as np
 
-from tests.deformable_synthetic import (
+from tests.allen_slab import (
     PIXELS_TO_PLANE,
     SECTION_MM_PER_PX,
     SMOOTH_FIELD,
-    SyntheticAtlas,
+    AllenSlab,
 )
-from tests.synthetic_job import SECTION_SHRINK
+from tests.slab_job import SECTION_SHRINK
 
 
 def true_native_map(fit_size: tuple[int, int]) -> np.ndarray:
     """``(H, W, 2)``: the native atlas pixel ``[x, y]`` each fit-grid pixel of a
-    synthetic job section shows, under ``SMOOTH_FIELD``."""
+    slab job section shows, under ``SMOOTH_FIELD``."""
     width, height = fit_size
     drawn_x = (np.arange(width) + 0.5) / SECTION_SHRINK - 0.5
     drawn_y = (np.arange(height) + 0.5) / SECTION_SHRINK - 0.5
@@ -38,7 +38,7 @@ def true_native_map(fit_size: tuple[int, int]) -> np.ndarray:
 
 def tissue_pixels(truth: np.ndarray, plane: int) -> np.ndarray:
     """The fit-grid pixels well inside the tissue of atlas plane *plane*."""
-    labels = SyntheticAtlas().annotation[plane].astype(np.float32)
+    labels = (AllenSlab().annotation[plane] > 0).astype(np.float32)
     seen = cv2.remap(
         labels,
         truth[..., 0].astype(np.float32),

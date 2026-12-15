@@ -1,6 +1,6 @@
 """``StackLDDMMRegistration``: emlddmm's slice-matching fit on LangSlice's
 pieces. Its stack affine, slice motions, matching weights, energy and map
-are emlddmm's (``tests/vendored.py``), recorded on the synthetic job's stack
+are emlddmm's (``tests/vendored.py``), recorded on a three-section stack
 against the Allen Nissl at 200 um, for the five fits ``engines.emlddmm`` and
 ``emlddmm_plane`` run (warp, transform, both, the plane free with and
 without a warp), with the warp bending out of the planes and on a black

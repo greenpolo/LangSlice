@@ -1,7 +1,7 @@
 """Where every section sits is the same as it was before the placement types were merged.
 
 ``tests/data/placement_guard.json.gz`` (gzipped JSON) holds, for every section of two jobs (the
-synthetic job and the six Allen plates, flipped, turned, cut at angles,
+job on the Allen slab and the six Allen plates, flipped, turned, cut at angles,
 moved in plane with shear and one deformed), the matrices that said where a
 section sits and the points and exports that follow from them, as the code
 made them before its placement holders were merged into one
@@ -30,21 +30,21 @@ from langslice.core.maps.section_maps import section_frame
 from langslice.core.stack.record_store import fit_grid
 from langslice.verbs.handle import opened_behind
 from tests.allen_plates import allen_job, allen_positions, plates
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.slab_job import POSITIONS, slab_job
 
 GOLDEN = Path(__file__).resolve().parents[1] / "data" / "placement_guard.json.gz"
 TOLERANCE = 1e-9
 OTHER_LONG_EDGE = 1000
-SYNTHETIC_ORIENTATION = {
+SLAB_ORIENTATION = {
     "s0.png": {"flip": True, "rotation_deg": 0},
     "s1.png": {"flip": False, "rotation_deg": 90},
     "s2.png": {"flip": True, "rotation_deg": 270},
 }
-SYNTHETIC_KNOBS = {
+SLAB_KNOBS = {
     "s0.png": {"shift_mm": (0.05, -0.03), "rotate_deg": 7.0, "scale": (1.05, 0.97), "shear": 0.04},
     "s1.png": {"shift_mm": (-0.02, 0.04), "rotate_deg": -11.0, "scale": 0.93, "shear": -0.06},
 }
-SYNTHETIC_ANGLES = (2.5, -1.5)
+SLAB_ANGLES = (2.5, -1.5)
 ALLEN_ORIENTATION = {
     "s149.jpg": {"flip": True, "rotation_deg": 0},
     "s226.jpg": {"flip": False, "rotation_deg": 180},
@@ -58,7 +58,7 @@ ALLEN_KNOBS = {
     "s377.jpg": {"shift_mm": (0.0, -0.1), "rotate_deg": 6.0, "scale": 1.04, "shear": 0.05},
 }
 ALLEN_ANGLES = (1.0, -2.0)
-DEFORMED = {"synthetic": "s1.png", "allen": "s226.jpg"}
+DEFORMED = {"slab": "s1.png", "allen": "s226.jpg"}
 BEND_PX = 1.5
 ESCAPES = (8, 4, 2, 1)
 
@@ -91,10 +91,10 @@ def deform(job: Any, name: str) -> None:
 
 
 @contextmanager
-def synthetic() -> Iterator[Any]:
-    with synthetic_job(positions=POSITIONS, orientation=SYNTHETIC_ORIENTATION) as job:
-        place(job, SYNTHETIC_KNOBS, SYNTHETIC_ANGLES)
-        deform(job, DEFORMED["synthetic"])
+def slab() -> Iterator[Any]:
+    with slab_job(positions=POSITIONS, orientation=SLAB_ORIENTATION) as job:
+        place(job, SLAB_KNOBS, SLAB_ANGLES)
+        deform(job, DEFORMED["slab"])
         yield job
 
 
@@ -282,10 +282,10 @@ def golden() -> dict[str, Any]:
     return json.loads(gzip.decompress(GOLDEN.read_bytes()))
 
 
-def test_the_synthetic_job_sits_where_it_sat() -> None:
-    with synthetic() as job:
+def test_the_slab_job_sits_where_it_sat() -> None:
+    with slab() as job:
         found = plain(observed(job, ("quicknii", "visualign")))
-    assert differences(comparable(found), comparable(golden()["synthetic"])) == []
+    assert differences(comparable(found), comparable(golden()["slab"])) == []
 
 
 def test_the_allen_plates_sit_where_they_sat() -> None:

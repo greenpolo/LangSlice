@@ -7,7 +7,7 @@ from pathlib import Path
 import langslice
 from langslice.cli.job.calls import execute
 from langslice.core.refusal import RefusalCode
-from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
+from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
 
 
 def _job(images: Path) -> str:

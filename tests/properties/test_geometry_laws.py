@@ -29,9 +29,9 @@ from langslice.core.geometry.thin_plate import ThinPlateKernel
 from langslice.core.geometry.triangulation import PiecewiseAffine
 from langslice.core.jsonable import to_jsonable
 from langslice.core.space import PLANES
-from tests.deformable_synthetic import SyntheticAtlas
+from tests.allen_slab import AllenSlab
 
-ATLAS = SyntheticAtlas()
+ATLAS = AllenSlab()
 SLIVER_AREA = 1e-3
 edges = st.integers(min_value=8, max_value=4096)
 sizes = st.tuples(edges, edges)

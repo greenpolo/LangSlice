@@ -16,7 +16,7 @@ from langslice.core.geometry.registration import RegistrationResult, after_initi
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.refusal import RefusalCode
 from tests.registration_calls import stain
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.slab_job import POSITIONS, slab_job
 
 SECTIONS = list(POSITIONS)
 
@@ -37,7 +37,7 @@ class Still:
 
 
 def test_weights_name_the_callers_pairs_and_the_edge_channel_carries_its_own() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTIONS[0])
         still = Still()
         made = engines.register(section, still, preprocess=(stain(section),), weights=[2.0])
@@ -56,7 +56,7 @@ def test_weights_name_the_callers_pairs_and_the_edge_channel_carries_its_own() -
 
 
 def test_a_callable_slot_is_called_once_per_candidate() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         calls: list[str] = []
 
         def fixed(section: Any, _plane: Any) -> Image:
@@ -70,7 +70,7 @@ def test_a_callable_slot_is_called_once_per_candidate() -> None:
 
 
 def test_a_candidate_whose_inputs_cannot_be_made_fails_alone() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         sections = [job.section(name) for name in SECTIONS]
 
         def fixed(section: Any, _plane: Any) -> Image:
@@ -89,7 +89,7 @@ def test_a_candidate_whose_inputs_cannot_be_made_fails_alone() -> None:
 
 
 def test_a_result_that_cannot_become_a_proposal_fails_alone() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         sections = [job.section(name) for name in SECTIONS[:2]]
         made = engines.register(sections, Still(answer=object()))
         assert not made and len(made.failed) == 2

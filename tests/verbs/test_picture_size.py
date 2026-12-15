@@ -24,7 +24,7 @@ from langslice.verbs.descriptions.description import (
 )
 from langslice.verbs.descriptions.render import declaration
 from langslice.verbs.replies import Reply
-from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
+from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
 
 FIRST = next(iter(POSITIONS))
 ALWAYS_DRAW = {"look", "zoom", "mark_damage", "landmark_triangulation"}
