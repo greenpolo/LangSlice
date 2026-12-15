@@ -55,8 +55,8 @@ it points at this folder. To try it from a checkout:
 
 The role split is deliberate. The main session owns everything around the
 registration (choices, job, checking, import and export with ABBA and other
-software); registration is always a subagent's. A subagent has one job and a
-one fixed system prompt, the same for every job; the job itself (LangSlice's
+software); registration is always a subagent's. A subagent has one
+fixed system prompt, the same for every job; the job itself (LangSlice's
 job statement, the user's notes) is the message that launched them, made by
 `langslice job <folder> launch` and passed on unchanged. The job card
 (`AGENTS.md` in the job folder) is the subagent's reference.
@@ -73,9 +73,8 @@ message is also saved in the job's `logs/launches/`, and the hook checks the
 subagent's first message against those files
 ([`docs/agents/cli.md`](../../docs/agents/cli.md)).
 
-The MCP server holds one job at a time for the session, so one registration
-subagent runs at a time per Claude Code session; brains registered side by
-side each need a Claude Code session of their own. It sends no progress during
+The MCP server holds every brain the subagent opens with `start_job`, each
+called with `brain="<name>"`. It sends no progress during
 a long verb; `.mcp.json` sets the server's `timeout` to 24 hours, which also
 keeps Claude Code from aborting a call that is silent for 30 minutes (its
 idle limit for stdio servers), so a call longer than 24 hours is aborted.
@@ -92,10 +91,10 @@ CLAUDE.md files; managed policy files still load).
 
 What a registration subagent sees of your own setup:
 
-- Skills: none but LangSlice's five. Claude Code offers every user, project
-  and plugin skill through the `Skill` tool (frontmatter `skills` only
-  preloads; it restricts nothing), so the agents leave `Skill` out and
-  preload all five instead. `tests/repo/test_connector_agents.py` holds this.
+- Skills: none. Claude Code offers every user, project and plugin skill
+  through the `Skill` tool (frontmatter `skills` only preloads; it restricts
+  nothing), so the agent leaves `Skill` out and preloads none: the launch
+  message holds what it needs. `tests/repo/test_connector_agents.py` holds this.
 - MCP servers and tools: only those in `tools`.
 - CLAUDE.md files: none (`omitClaudeMd`).
 - Output style: none; a subagent runs its own system prompt.
@@ -105,10 +104,7 @@ What a registration subagent sees of your own setup:
 
 A run without a chat (`claude -p --agent langslice:register`) makes the agent
 the session itself, so the session's setup does reach it: `omitClaudeMd` is
-ignored there, and your output style and `SessionStart` hooks apply. The
-agent file's `skills` are not preloaded there either, and with no `Skill`
-tool the agent would register without them: pass the five skills' text with
-`--append-system-prompt-file`. Start such a run in a folder outside your
+ignored there, and your output style and `SessionStart` hooks apply. Start such a run in a folder outside your
 projects, with `--setting-sources project --plugin-dir <this folder>` and
 `ENABLE_CLAUDEAI_MCP_SERVERS=false`. Not `--strict-mcp-config`: it drops the
 plugin's own MCP server too.

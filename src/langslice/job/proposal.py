@@ -60,7 +60,7 @@ class Proposal:
         made). A write refuses the proposal (``STALE_INPUT``) when the section has
         changed since.
     position_mm
-        The position proposed, atlas millimetres from the anterior edge; None when
+        The position proposed, atlas millimetres along the slicing axis; None when
         the proposal moves nothing along the slicing axis.
     at_position_mm, at_angles
         A candidate plane the proposal is drawn and read at (:meth:`at`), millimetres

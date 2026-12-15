@@ -302,13 +302,6 @@ def _kernel_px(radius_um: float, grid: FixedGrid) -> int:
     return 2 * radius + 1
 
 
-def _called(run: Callable[..., Any], local: bool, *args: Any) -> Any:
-    """*run* in the engine service, or here when a callable of the caller's rides along."""
-    if local:
-        return run(*args)
-    return executor.run(run, *args, cost=executor.Cost(cpu=0))
-
-
 def _parallel_fits() -> int:
     """How many fits a call runs together: the GPU's slots, one at a time without a GPU."""
     return gpu_slots() if fit_device() == "cuda" else 1
@@ -354,8 +347,9 @@ class FireantsAffineRegistration:
             weights=weights,
         )
         metrics = _metrics(metric, grid.channels)
-        local = any(callable(one) for one in metrics)
-        matrix, parameters, runtime_s, version = _called(_run_affine, local, self, grid, metrics)
+        matrix, parameters, runtime_s, version = executor.run(
+            _run_affine, self, grid, metrics, cost=executor.Cost(cpu=0)
+        )
         return RegistrationResult(
             transform=after_initial(initial_transform, AffineTransform(matrix)),
             method=type(self).__name__,
@@ -473,9 +467,8 @@ class _WarpRegistration:
             weights=weights,
         )
         metrics = _metrics(metric, grid.channels)
-        local = regularizer is not None or any(callable(one) for one in metrics)
-        forward, inverse, parameters, runtime_s, version = _called(
-            _run_warp, local, self, grid, metrics, regularizer
+        forward, inverse, parameters, runtime_s, version = executor.run(
+            _run_warp, self, grid, metrics, regularizer, cost=executor.Cost(cpu=0)
         )
         step = DisplacementField(grid.field_image(forward), grid.field_image(inverse))
         return RegistrationResult(

@@ -106,8 +106,8 @@ Advisor: if you have an advisor tool, the subagents get it too, and nothing in t
 When a subagent returns, do not trust its summary alone. For each of its brains
 (the folder `brains/<brain>/` in the project):
 
-- `langslice job BRAIN_FOLDER status`: the brain's state, tasks and open items;
-  confirm it was submitted.
+- `langslice job BRAIN_FOLDER status`: the brain's sections, positions, transforms and
+  deformations. `BRAIN_FOLDER/state.json` has `"submitted": true` once it was submitted.
 - `BRAIN_FOLDER/registration.json` (derived from `state.json`, the truth) and the
   exports under `BRAIN_FOLDER/exports/` (`quicknii.json`, `visualign.json`) hold
   the numbers, for when a picture raises a question or the user wants detail.

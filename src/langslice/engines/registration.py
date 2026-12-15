@@ -399,7 +399,7 @@ def register(
                 RefusalCode.FIT_FAILED,
                 f"{section.id}: the {label}'s result did not become a proposal "
                 f"({type(exc).__name__}: {exc}); a method returns a RegistrationResult "
-                "whose transform maps the section's millimetres to the atlas's",
+                "whose transform maps the section's millimetres to the atlas's micrometres",
             ) from exc
 
     return fit_each(sections, planes, fit, at_once=together, engine=type(method).__name__)

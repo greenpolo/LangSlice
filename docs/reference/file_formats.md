@@ -45,7 +45,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
   env/                  the job's own Python environment (`langslice job FOLDER env`), removed when the harness session that submitted the job ends
   scripts/, scratch/    a coding agent's own files; scripts/requirements.txt lists the packages env/ holds
   AGENTS.md, CLAUDE.md  the reference card for coding agents
-  TOOLS.md              every verb of the job with its description and arguments (written by init and launch)
+  TOOLS.md              every verb of the job with its description and arguments (written by init)
 ```
 
 The job folder is `<images>/langslice/` unless [`--job-dir`](settings.md#folders) says otherwise (a

@@ -26,7 +26,7 @@ OPENING_PAGE = "Opening pictures: read show_stack(page=1) before any write. "
 MCP_SERVED = (
     "Your MCP tools are {served}. Every other tool named here is a method of the "
     "job in your scripts (`job.TOOL(...)`, with the same arguments; "
-    "TOOLS.md in the job folder describes each)."
+    "`help(job.TOOL)` describes each)."
 )
 SCRIPTS = "Scripts:"
 SCRIPT_PYTHON = (
@@ -108,18 +108,18 @@ SCRIPT_ENGINES = (
     "`weights=` holds one weight for the first pair and one per `channels=` "
     "pair. Without a step every pixel of both images is compared as it is. "
     "`langslice.engines` has these other "
-    "engines, each one call over sections (and candidate planes) that "
+    "engines, each one call over sections that "
     "returns proposals, nothing written: "
     "`stalign`, an LDDMM deformation, or the transform and a deformation "
     "together, fitted on brightness with its own sorting of each pixel into "
     "tissue, background and artifact, on the GPU; `spomialign`, a "
-    "transform, a deformation or both, fitted to distinctive points a "
+    "transform or a deformation, fitted to distinctive points a "
     "pretrained image matcher pairs, so the stain need not look like the "
     "atlas, on the GPU; `emlddmm`, one smooth 3-D deformation of the whole "
     "stack and each section's transform in one fit, with the same pixel "
     "sorting, on the GPU; and `deepslice`, positions, cutting angles and a "
     "first in-plane transform for whole coronal mouse sections, read from "
-    "each section alone, on the CPU. `langslice.engines.stackfit` holds "
+    "each section alone, on the CPU. `from langslice.engines import stackfit` gives "
     "pieces for fitting the whole stack at once in torch, among them "
     "`search_depths` (each section's depth along the slicing axis at the "
     "angles given, among the candidate positions you give), `search_angles` "
@@ -129,7 +129,7 @@ SCRIPT_ENGINES = (
     "depths and in-plane maps refined together from one placement, in "
     "seconds, with how sharply the score decides each angle), "
     "`fit_at_planes` (every section's in-plane fit at many "
-    "candidate planes at once, on the GPU) and the loss `unexplained` (how "
+    "candidate planes at once, on the GPU) and the loss `stackfit.losses.unexplained` (how "
     "much of a stain the atlas regions leave unexplained). Each one's `help` "
     "gives its arguments, among them the masks for missing tissue that some take."
 )
@@ -206,10 +206,10 @@ SCRIPT_LEAVE_OUT = (
     "sections to 32 um, the most accurate of any run. What to leave out is "
     "yours to choose and to check by the overlays: a mask (`fixed_mask=`, "
     "`moving_mask=`, `mask=`, `AtlasMask.from_regions`) leaves "
-    "it out of one call, `mark_damage` out of every fit of that section by "
-    "the other engines and of a `register` call given `moving_mask=~AtlasMask."
-    "from_regions(job.atlas.regions(section.damaged_regions))`, and nothing "
-    "is left out on its own."
+    "it out of one call, `mark_damage` out of `stalign`, `emlddmm`, "
+    "`emlddmm_plane` and `spomialign` for that section and of a `register` "
+    "call given `moving_mask=~AtlasMask.from_regions(job.atlas.regions("
+    "section.damaged_regions))`, and nothing is left out on its own."
 )
 SCRIPT_MACHINE = (
     "- This computer has {machine}. LangSlice's engines run in one service "
@@ -260,7 +260,7 @@ OPENING_BRAIN_PAGE = (
 BRAINS_SERVED = (
     'Your MCP tools are {served}; pass brain="<name>" to each. Every other tool named here '
     "is a method of a brain's job in your scripts (`job.TOOL(...)`, with the same arguments; "
-    "TOOLS.md in each brain's folder describes each)."
+    "`help(job.TOOL)` describes each)."
 )
 BRAIN_NOTES = "About {name}: {notes}"
 PERSON_INSTRUCTIONS = "The person's instructions:"

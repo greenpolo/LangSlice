@@ -7,6 +7,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import pytest
+
 from langslice.gui.watch.doing import agent_doing, engine_doing, gerund
 from langslice.gui.watch.transcripts import TranscriptWords
 
@@ -174,11 +176,11 @@ def test_a_resumed_run_is_no_longer_failed_and_a_script_run_is_read(tmp_path: Pa
     job = tmp_path / "brain"
     (job / "logs").mkdir(parents=True)
     at = "2026-12-13T10:00:{:02d}+00:00"
-    earlier = [
+    earlier: list[dict[str, object]] = [
         {"kind": "session", "door": "agent", "agent": "linear_stack", "model": "m"},
         {"kind": "error", "door": "agent", "message": "The model was out of quota"},
     ]
-    resumed = [
+    resumed: list[dict[str, object]] = [
         {"kind": "session", "door": "agent", "agent": "linear_stack", "model": "m"},
         {"kind": "tool_start", "name": "look", "execution_id": "b", "door": "agent"},
     ]
@@ -202,3 +204,45 @@ def test_a_resumed_run_is_no_longer_failed_and_a_script_run_is_read(tmp_path: Pa
         "The model was out of quota",
         "A script failed (exit 1, 2.5 s)",
     ]
+
+
+def _watched(job: Path, records: list[dict[str, object]]) -> str:
+    """The window's status word once *records* are in the job's event log."""
+    from langslice.gui.watch.jobs import JobWatcher
+
+    (job / "logs").mkdir(parents=True, exist_ok=True)
+    at = "2026-12-13T10:00:{:02d}+00:00"
+    (job / "logs" / "events.jsonl").write_text(
+        "".join(_line({**record, "at": at.format(n)}) for n, record in enumerate(records)),
+        encoding="utf-8",
+    )
+    watcher = JobWatcher(job)
+    watcher.poll(force=True)
+    return watcher.status()["word"]
+
+
+def test_a_host_tool_after_an_unsubmitted_built_in_run_is_running(tmp_path: Path) -> None:
+    ended: list[dict[str, object]] = [
+        {"kind": "session", "door": "agent", "agent": "linear_stack", "model": "m"},
+        {"kind": "summary", "door": "agent", "tool_calls": 1, "turns": 1, "submitted": False},
+    ]
+    assert _watched(tmp_path / "ended", ended) == "Failed"
+    resumed = [*ended, {"kind": "tool_start", "name": "look", "execution_id": "c", "door": "mcp"}]
+    assert _watched(tmp_path / "resumed", resumed) == "Running"
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        {"kind": "script_write", "property": ["registration"], "sections": ["s1.png"]},
+        {"kind": "work_start", "call": "w", "engine": "fireants_syn", "sections": ["s1.png"]},
+        {"kind": "work_step", "call": "w", "section": "s1.png", "done": 1, "total": 2},
+    ],
+)
+def test_a_script_after_an_error_is_running(tmp_path: Path, line: dict[str, object]) -> None:
+    failed: list[dict[str, object]] = [
+        {"kind": "session", "door": "agent", "agent": "linear_stack", "model": "m"},
+        {"kind": "error", "door": "agent", "message": "The model was out of quota"},
+    ]
+    assert _watched(tmp_path / "failed", failed) == "Failed"
+    assert _watched(tmp_path / "resumed", [*failed, line]) == "Running"

@@ -437,7 +437,7 @@ def create_job(
     folder is *job_dir*, else ``<images>/langslice``.
 
     The registration you supply, by section filename: *positions* (atlas
-    millimetres from the anterior edge of the volume), *transforms* (six
+    millimetres along the slicing axis), *transforms* (six
     numbers ``[a, b, tx, c, d, ty]``, LangSlice's normalized in-plane affine
     on the oriented section, or a transform dictionary), *orientation*
     (``{"flip": bool, "rotation_deg": 0|90|180|270}``), the cutting
