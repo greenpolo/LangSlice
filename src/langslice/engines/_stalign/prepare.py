@@ -22,7 +22,6 @@ from langslice.engines._shared.pixels import (
     sample_pixels,
     slide_level,
 )
-from langslice.engines._shared.sorting import SORTING_KEYS, Sorting
 from langslice.engines._stalign import engine
 from langslice.engines._stalign.settings import (
     BRIGHTNESS,
@@ -33,7 +32,7 @@ from langslice.engines._stalign.settings import (
     SWAP,
 )
 from langslice.library.context import ToolContext
-from langslice.library.section import FitFrame
+from langslice.library.section import FitFrame, Section
 
 
 @dataclass(frozen=True)
@@ -104,11 +103,13 @@ def _scale_um(frame: FitFrame) -> float:
     return px / float(np.sqrt(abs(np.linalg.det(placed_matrix(frame)[:2, :2]))))
 
 
-def section_target(frame: FitFrame) -> _Target:
+def section_target(
+    frame: FitFrame, section: Section, section_image: str, extra_images: Sequence[str]
+) -> _Target:
     """The section's images at about ``target_um``, and their frame: the section image (slide 0,
     tissue 1) and the frame's further section images (``FitFrame.channels``), one channel
     each, which STalign's contrast map matches to the atlas image together."""
-    grey = blocks.section_pixels(frame).astype(np.float64).mean(axis=2)
+    grey = blocks.fixed_image(section, section_image)
     gh, gw = grey.shape
     slide = slide_level(grey)
     outline = placed_outline(frame, (gw, gh))
@@ -117,7 +118,7 @@ def section_target(frame: FitFrame) -> _Target:
         raise RefusedError(RefusalCode.FIT_FAILED, "the section's tissue and slide look the same")
     unit = (grey - slide) / (tissue - slide)
     um = _scale_um(frame)
-    planes = [unit.astype(np.float32), *blocks.extra_channels(frame, outline)]
+    planes = [unit.astype(np.float32), *blocks.extra_channels(section, extra_images, outline)]
     downs = [area_average(plane, RESOLUTIONS.target_um / um) for plane in planes]
     down, (sx, sy) = downs[0]
     return _Target(
@@ -192,30 +193,18 @@ def native_map(source_um: np.ndarray, source: _Source, target: _Target) -> np.nd
     return np.stack([pts[..., 1] / px_x, pts[..., 0] / px_y], -1)
 
 
-def sorting_settings(sorting: Mapping[str, Any]) -> tuple[Sorting, str | None]:
-    """Read the call's ``sorting`` argument as STalign's spreads and mixture classes."""
-    given = dict(sorting)
-    method = str(given.pop("method", "classic"))
+def sorting_classes(method: str, artifact: bool) -> str | None:
+    """STalign's mixture classes for the call's *sorting*: None for its
+    classic sorting, ``MB`` (``MAB`` with *artifact*) for ``em``, ``M`` for
+    ``none``."""
     if method not in SORTING_METHODS:
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
-            f"sorting method is one of {', '.join(SORTING_METHODS)}; got {method!r}",
+            f"sorting is one of {', '.join(SORTING_METHODS)}; got {method!r}",
         )
-    artifact = bool(given.pop("artifact", False))
-    unknown = [key for key in given if key not in SORTING_KEYS]
-    if unknown:
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
-            f"unknown sorting keys {unknown}; the keys are method, "
-            f"{', '.join(SORTING_KEYS)}, artifact",
-        )
-    spreads = Sorting.from_given(given)
-    classes = None
     if method == "em":
-        classes = "MAB" if artifact else "MB"
-    elif method == "none":
-        classes = "M"
-    return spreads, classes
+        return "MAB" if artifact else "MB"
+    return "M" if method == "none" else None
 
 
 def section_frame(
@@ -228,7 +217,7 @@ def section_frame(
     """The section's fit frame (with *extra_images* as its channels), the atlas image asked for
     on it and the name that resolved to."""
     frame: FitFrame = blocks.frame_for(ctx, name, atlas_image, section_image, extra_images)
-    plane_image, resolved = blocks.atlas_plane(frame, atlas_image)
+    plane_image, resolved = blocks.moving_image(ctx, ctx.section(name), frame, atlas_image)
     return frame, plane_image, resolved
 
 
@@ -317,7 +306,7 @@ def prepare_section(ctx: ToolContext, call: LddmmCall, name: str) -> Prepared | 
     if frame.placed_atlas_to_section is None:
         refusal = RefusedError(RefusalCode.PRECONDITION, "the section needs a transform first")
         return {"id": sid, **refusal.payload()}
-    target = section_target(frame)
+    target = section_target(frame, section, call.section_image, call.extra_images)
     source = _source(frame, plane_image, target.um_per_px)
     points = None
     if call.landmarks:

@@ -1,30 +1,26 @@
 """A picture's layers: what the model saw, and where every pixel sits in the atlas.
 
-Every placement picture (a section on its physical canvas,
-:func:`langslice.core.pictures.placement.draw_canvas`) is drawn in one frame:
-the canvas, cropped and sized into the picture below its caption. Its layers
-are on the SAME pixel grid as the picture (caption band included, empty there):
+Every placement picture (a section on its physical canvas) is drawn in one
+frame: the canvas, cropped and sized into the picture below its caption. Its
+layers are on the SAME pixel grid as the picture (caption band included,
+empty there):
 
-- **labels** — the atlas structure id under every pixel (uint32: the larger
+- **labels**: the atlas structure id under every pixel (uint32: the larger
   Allen ids exceed 16 bits), nearest neighbour through the mapping the
   borders are drawn with;
-- **borders** — how much of each pixel the drawn atlas borders cover (uint8,
-  0..255; the picture's own rasteriser,
-  :func:`langslice.core.pictures.canvas.line_coverage`, at full strength);
-- **frame** — a small JSON record: the plane (position, pitch, yaw), the
+- **borders**: how much of each pixel the drawn atlas borders cover (uint8,
+  0..255; the picture's own rasteriser at full strength);
+- **frame**: a small JSON record: the plane (position, pitch, yaw), the
   micrometres per pixel, the placement, and ``pixel_to_atlas_um``, the 3x3
   matrix taking a picture pixel ``[row, col, 1]`` to BrainGlobe atlas
   micrometres (atlas axis order; voxel ``i``'s centre at ``i * resolution``;
   pixel centres at integers).
 
-No dense coordinate map is stored per picture (three float32 channels per
-pixel is the largest layer by far); :func:`coordinate_map` computes it from
-the frame record on demand, exactly (the map is affine: a canvas pixel is a
-point on one atlas plane).
-
-A placement picture comes with the frame and panel it was drawn in
-(:class:`~langslice.core.pictures.drawn.PictureNote`), which the job's picture
-store (:class:`langslice.job.pictures.ViewStore`) computes these layers from.
+No dense coordinate map is stored per picture (the largest layer by far);
+:func:`coordinate_map` computes it from the frame record on demand, exactly
+(a canvas pixel is a point on one atlas plane). The job's picture store
+(:class:`langslice.job.pictures.ViewStore`) computes these layers from the
+frame and panel a placement picture comes with.
 """
 
 from __future__ import annotations
@@ -39,11 +35,11 @@ import tifffile
 from langslice.core.fits.deformable.record import DeformableRecord
 from langslice.core.fits.deformable.render import resampled_record
 from langslice.core.jsonable import JsonObject
-from langslice.core.pictures.drawn import PictureNote
 from langslice.core.stack.json_reads import as_object, numbers_at, text_at
 
 if TYPE_CHECKING:
     from langslice.core.pictures.canvas import PanelFrame
+    from langslice.core.pictures.picture import Picture
 
 
 FRAME_FORMAT_VERSION = 1
@@ -75,8 +71,8 @@ def labels_layer(panel: PanelFrame) -> np.ndarray:
 
 def native_layer(panel: PanelFrame, grid: np.ndarray) -> np.ndarray:
     """*grid* (a value per pixel of the native atlas plane, the annotation's
-    shape) at every picture pixel, nearest native pixel, the picture's size;
-    zero (False) off the plane and in the caption bands."""
+    shape) at every picture pixel, nearest native pixel; zero (False) off the
+    plane and in the caption bands."""
     width, height = panel.size
     out = np.zeros((height, width), dtype=grid.dtype)
     rows, cols = _native_rows_cols(panel)
@@ -169,7 +165,7 @@ def atlas_facts(atlas: Any) -> dict[str, Any]:
     }
 
 
-def frame_record(atlas: Any, note: PictureNote) -> dict[str, Any]:
+def frame_record(atlas: Any, note: Picture) -> dict[str, Any]:
     """The frame of a placement picture as plain JSON (see the module text)."""
 
     frame, panel = note.frame, note.panel
@@ -224,7 +220,7 @@ def frame_record(atlas: Any, note: PictureNote) -> dict[str, Any]:
     }
 
 
-def picture_layers(atlas: Any, note: PictureNote) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
+def picture_layers(atlas: Any, note: Picture) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
     """``(labels, borders, frame record)`` of one placement picture."""
     if note.panel is None:
         raise ValueError("picture_layers needs a placement picture's panel")
@@ -239,16 +235,16 @@ def coordinate_map(
     """Every picture pixel's atlas position, ``(rows, cols, 3)`` float32 µm.
 
     *view* is a saved picture's ``view.json`` (its record or its path). The
-    three channels are the atlas axes in the atlas's own order, BrainGlobe
+    channels are the atlas axes in the atlas's own order, BrainGlobe
     micrometres (voxel ``i``'s centre at ``i * resolution``); the caption
-    band, which shows no canvas, is NaN. A placement picture shows one atlas
-    plane, so the map is ``pixel_to_atlas_um`` applied to every pixel
-    centre, exactly. A deformable-fit picture adds its residual: its
-    deformation record (the frame's ``deformation``, in the job folder above
-    the ``view.json``, or above *folder* when *view* is a record) resized and
-    cropped as the frame's ``residual`` says, ``pixel_to_atlas_um`` at each
-    pixel plus its displacement. (A picture saved with a ``residual.tif``
-    layer beside it, which the frame's ``residual`` names, reads that.)
+    band is NaN. A placement picture shows one atlas plane, so the map is
+    ``pixel_to_atlas_um`` applied to every pixel centre. A deformable-fit
+    picture adds its residual: its deformation record (the frame's
+    ``deformation``, in the job folder above the ``view.json``, or above
+    *folder* when *view* is a record) resized and cropped as the frame's
+    ``residual`` says, added as each pixel's displacement. (A picture saved
+    with a ``residual.tif`` beside it, which the frame's ``residual`` names,
+    reads that.)
     """
     base: str | None = None
     if isinstance(view, dict):

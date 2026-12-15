@@ -1,35 +1,33 @@
 """Zoom: a box of an earlier picture, drawn again at more detail.
 
-:func:`redraw` takes the picture's recipe (the picture index keeps it,
+:func:`redraw` takes the picture's recipe (kept by the picture index,
 :mod:`langslice.job.pictures`) and a box ``[x0, y0, x1, y1]`` in that picture's
 pixels (top-left origin; the caption band lies below the content, so a pixel of
 the content is the picture's own). It re-runs the recipe's renderer on that box
 at the picture's own long edge (:mod:`langslice.core.pictures.look`): a
-section, alone or under the atlas, read again from its image file at the file's
-own resolution (:mod:`langslice.core.sections.native`), a positioning picture's
-sections from their working copies, the atlas past its voxels by at most
+section from its image file at the file's own resolution
+(:mod:`langslice.core.sections.native`), a positioning picture's sections from
+their working copies, the atlas past its voxels by at most
 :data:`langslice.core.pictures.positioning.ATLAS_UPSAMPLE`. A zoom's recipe
-holds its window as fractions of the unzoomed picture, so a zoom of a zoom (a
-box in the zoomed picture's pixels) maps back onto the first picture and is
-redrawn from the source again, never enlarged from the zoom.
+holds its window as fractions of the unzoomed picture, so a zoom of a zoom maps
+back onto the first picture and is redrawn from the source, never enlarged from
+the zoom. Every zoom carries a coordinate grid labelled in the whole picture's
+pixels (:mod:`langslice.core.pictures.grid`).
 
-Every zoom carries a coordinate grid labelled in the whole picture's pixels
-(:mod:`langslice.core.pictures.grid`).
-
-When the stack has changed since the picture was drawn, it is redrawn as it
-was (the recipe's snapshot) and flagged ``stale``. A picture without a
-recipe (the opening strips), or whose sections are no longer in the stack,
-is cropped from its saved image and enlarged, ``redrawn`` False; its recipe
-is a ``crop`` recipe (the box on the source picture), so a crop of a crop
-maps back the same way, given the source picture again.
+When the stack has changed since the picture was drawn, it is redrawn as it was
+(the recipe's snapshot) and flagged ``stale``. A picture without a recipe (the
+opening strips), or whose sections are no longer in the stack, is cropped from
+its saved image and enlarged, ``redrawn`` False; its recipe is a ``crop``
+recipe (the box on the source picture), so a crop of a crop maps back the same
+way, given the source picture again.
 """
 
 from __future__ import annotations
 
 import copy
 import io
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -37,11 +35,10 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.geometry.pixel_frames import source_frame
-from langslice.core.jsonable import Json
 from langslice.core.pictures import look as looks
 from langslice.core.pictures.captions import caption
-from langslice.core.pictures.drawn import PictureNote
 from langslice.core.pictures.grid import draw_grid
+from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.sizes import picture_edge
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.stack import Stack
@@ -49,46 +46,9 @@ from langslice.core.workspace import Workspace
 
 if TYPE_CHECKING:
     from langslice.core.fits.deformation import RecordStore
-    from langslice.core.pictures.canvas import PanelFrame
-    from langslice.core.pictures.placement import CanvasFrame
 
 CROP_RENDERER = "crop"
 MAX_CROP_ENLARGE = 4.0
-
-
-@dataclass(frozen=True)
-class Zoomed:
-    """A zoom: the captioned picture, its index caption and recipe, whether
-    it was redrawn from the source (False: cropped from the saved picture)
-    and whether the stack has changed since the source picture."""
-
-    image: Image.Image
-    caption: str
-    recipe: dict[str, Any]
-    redrawn: bool
-    stale: bool = False
-    sections: tuple[str, ...] = ()
-    mode: str | None = None
-    um_per_px: float | None = None
-    frame: CanvasFrame | None = None
-    panel: PanelFrame | None = None
-    deformation: str | None = None
-    noted: dict[str, Any] = field(default_factory=dict)
-
-    @property
-    def note(self) -> PictureNote:
-        """What the zoom shows, as the job's picture store saves it: a
-        picture redrawn unchanged keeps the frame it was drawn in."""
-        return PictureNote(
-            sections=self.sections,
-            mode=self.mode,
-            frame=self.frame,
-            panel=self.panel,
-            deformation=self.deformation,
-            extra=self.noted,
-            recipe=self.recipe,
-            caption=self.caption,
-        )
 
 
 def box_fractions(box: Sequence[float], shown: Sequence[float]) -> tuple[float, ...]:
@@ -154,27 +114,6 @@ def _image(picture: Image.Image | bytes | str | Path | None) -> Image.Image | No
     return Image.open(picture).convert("RGB")
 
 
-Redrawer = Callable[
-    [dict[str, Json], Sequence[float], Workspace, Stack, "RecordStore | None", int | None],
-    looks.LookPicture,
-]
-
-
-def _redraw_look(
-    recipe: dict[str, Json],
-    window: Sequence[float],
-    ws: Workspace,
-    state: Stack,
-    store: RecordStore | None,
-    edge: int | None,
-) -> looks.LookPicture:
-    return looks.redraw(recipe, window, ws, state, store=store, zoom_edge=edge)
-
-
-REDRAWERS: dict[str, Redrawer] = {looks.RENDERER: _redraw_look}
-"""The renderers a recipe can be drawn again by: ``look``'s."""
-
-
 STALE_NOTE = "drawn as the stack was then; it has changed since"
 
 
@@ -197,25 +136,23 @@ def redraw(
     long_edge: int | None = None,
     size: int | None = None,
     region: str = "",
-) -> Zoomed:
+) -> Picture:
     """*box* of the picture *recipe* describes, drawn again.
 
     *size* is the long edge the caller chose for the new picture (None: as
-    large as the picture the box was read on).
-
-    With a recipe a renderer knows (:data:`REDRAWERS`) and the stack *state*,
-    the box is redrawn from the source (*store*: an overlay's applied
-    deformations); *long_edge* is a positioning zoom's long edge (None: the
-    picture's own). Otherwise *picture* (the saved picture: image, bytes or
+    large as the picture the box was read on). With a ``look`` recipe and the
+    stack *state*, the box is redrawn from the source (*store*: an overlay's
+    applied deformations); *long_edge* is a positioning zoom's long edge (None:
+    the picture's own). Otherwise *picture* (the saved picture: image, bytes or
     path; for a ``crop`` recipe, the picture it was cropped from) is cropped
     and enlarged towards *long_edge* (None: the run's picture size,
     :func:`langslice.core.pictures.sizes.picture_edge`). The zoom carries its
-    recipe and caption (:attr:`Zoomed.note`).
+    recipe and caption.
 
     *region* replaces *box* for an overlay: one atlas region, its entire
-    bounds with a small margin and only its border. It uses the saved
-    placement even when the source picture is already cropped. Other
-    modes, a missing region, or both selections together are refused.
+    bounds with a small margin and only its border, using the saved placement
+    even when the source picture is already cropped. Other modes, a missing
+    region, or both selections together are refused.
     """
     renderer = (recipe or {}).get("renderer")
     if not isinstance(region, str):
@@ -239,13 +176,18 @@ def redraw(
             )
         recipe, window = looks.overlay_region_window(workspace, state, recipe, region, store=store)
     source = _image(picture)
-    if recipe is not None and renderer in REDRAWERS and state is not None:
+    if recipe is not None and renderer == looks.RENDERER and state is not None:
         if window is None:
             inner = box_fractions(box, _shown(recipe, None))
             window = compose((recipe.get("args") or {}).get("zoom") or (), inner)
         try:
-            drawn = REDRAWERS[renderer](
-                _sized(recipe, size), window, workspace, state, store, long_edge or size
+            drawn = looks.redraw(
+                _sized(recipe, size),
+                window,
+                workspace,
+                state,
+                store=store,
+                zoom_edge=long_edge or size,
             )
         except looks.SectionGone as exc:
             if region or source is None:
@@ -262,24 +204,21 @@ def redraw(
         if drawn.stale:
             image = caption(image, STALE_NOTE)
             text = f"{text}; {STALE_NOTE}"
-        kept = {key: value for key, value in recipe.items() if key not in drawn.recipe}
-        out_recipe = {**kept, **drawn.recipe}
+        fresh = drawn.recipe or {}
+        out_recipe = {**{k: v for k, v in recipe.items() if k not in fresh}, **fresh}
         if (frame := source_frame(out_recipe)) is not None:
             draw_grid(image, frame)
-        kept = drawn.note if image is drawn.image else PictureNote()
-        return Zoomed(
+        held = drawn if image is drawn.image else Picture(image)
+        return replace(
+            drawn,
             image=image,
             caption=text,
             recipe=out_recipe,
-            redrawn=True,
-            stale=drawn.stale,
-            sections=drawn.sections,
-            mode=drawn.mode,
-            um_per_px=drawn.um_per_px,
-            frame=kept.frame,
-            panel=kept.panel,
-            deformation=kept.deformation,
-            noted=kept.extra,
+            frame=held.frame,
+            panel=held.panel,
+            deformation=held.deformation,
+            facts={},
+            noted=held.noted,
         )
     if source is None:
         raise RefusedError(
@@ -306,7 +245,7 @@ def _crop(
     *,
     stale: bool = False,
     note_text: str = "",
-) -> Zoomed:
+) -> Picture:
     """*box* cropped from *source* and enlarged towards *long_edge* (at
     most :data:`MAX_CROP_ENLARGE`, never shrunk); *recipe* a ``crop``
     recipe when *source* is the picture an earlier crop was cut from."""
@@ -374,17 +313,7 @@ def _crop(
     out_recipe["endpoint_panels"] = panels
     if (frame := source_frame(out_recipe)) is not None:
         draw_grid(image, frame)
-    return Zoomed(
-        image=image, caption=label, recipe=out_recipe, redrawn=False, stale=stale, mode="zoom"
-    )
+    return Picture(image, caption=label, recipe=out_recipe, redrawn=False, stale=stale, mode="zoom")
 
 
-__all__ = [
-    "CROP_RENDERER",
-    "Redrawer",
-    "Zoomed",
-    "box_fractions",
-    "compose",
-    "redraw",
-    "REDRAWERS",
-]
+__all__ = ["CROP_RENDERER", "box_fractions", "compose", "redraw"]

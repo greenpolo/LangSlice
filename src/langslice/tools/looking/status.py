@@ -1,10 +1,9 @@
 """The ``status`` tool: the stack as it stands, as data.
 
-Writes nothing. :func:`stack_status` is the table
-every write's reply quotes rows of; :func:`status_tool` is the tool, which adds
-what the run holds besides the rows: the raw channels, the made section
-images and what this run lets the agent change. The pictures are ``look``'s
-(:mod:`langslice.tools.looking.look`).
+Writes nothing. :func:`stack_status` is the table every write's reply quotes
+rows of; :func:`status_tool` adds what the run holds besides the rows: the raw
+channels, the made section images and what this run lets the agent change. The
+pictures are ``look``'s (:mod:`langslice.tools.looking.look`).
 """
 
 from __future__ import annotations
@@ -25,8 +24,7 @@ if TYPE_CHECKING:
 class StackStatus:
     """The stack as it stands: one row per section in corrected order
     (:func:`langslice.core.stack.status.status_rows`), the cutting angles and
-    the
-    interval breaks (the filenames of the sections after each gap).
+    the interval breaks (the filenames of the sections after each gap).
     ``cutting_angles_deg`` is the stack's ``{"pitch", "yaw"}``, or ``"per
     section"`` when the sections' angles differ (each row then carries its
     own)."""
@@ -39,17 +37,8 @@ class StackStatus:
 def status_tool(run: Run) -> dict[str, object]:
     """Describe the stack and the run; return the ``status`` reply.
 
-    Parameters
-    ----------
-    run
-        The run the tool is called in.
-
-    Returns
-    -------
-    dict
-        The status rows, the cutting angles and interval breaks, the raw
-        channels, the section images and what the run lets the agent
-        change.
+    It holds the status rows, the cutting angles and interval breaks, the raw
+    channels, the section images and what the run lets the agent change.
     """
     job = run.job
     reply: dict[str, object] = {"status": "ok", **run.rows()}
@@ -61,8 +50,8 @@ def status_tool(run: Run) -> dict[str, object]:
 
 def stack_status(job: Job) -> StackStatus:
     """The status table (``status``). A section the user gave a damage note
-    (``inputs.damaged``: a note, not damage) carries ``damage_by_user: true``. A section holding a
-    listed registration carries its number, ``registration``
+    (``inputs.damaged``: a note, not damage) carries ``damage_by_user: true``. A
+    section holding a listed registration carries its number, ``registration``
     (:mod:`langslice.job.steps.history`)."""
     state = job.state
     rows = status_rows(state)

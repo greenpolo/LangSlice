@@ -28,22 +28,11 @@ def draw_boxes(
 ) -> list[list[int]]:
     """Outline review boxes on a picture, in place.
 
-    Parameters
-    ----------
-    image
-        The picture, drawn on in place (its identity kept, so the note the
-        core made while drawing it still finds it).
-    content
-        The content's width and height in pixels, at the top left (the
-        caption band below is left alone).
-    boxes
-        ``(label, (x0, y0, x1, y1))`` per box, the corners as fractions of
-        the content.
-
-    Returns
-    -------
-    list of list of int
-        Each box in the picture's pixels, ``[x0, y0, x1, y1]``.
+    *image* is drawn on in place (its identity kept, so the note the core made
+    while drawing it still finds it); *content* is the content's width and
+    height in pixels at the top left (the caption band below is left alone);
+    *boxes* are ``(label, (x0, y0, x1, y1))`` with corners as fractions of the
+    content. Returns each box in the picture's pixels, ``[x0, y0, x1, y1]``.
     """
     width, height = content
     draw = ImageDraw.Draw(image)

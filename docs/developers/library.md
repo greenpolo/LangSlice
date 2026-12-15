@@ -537,10 +537,14 @@ rigid with `rigid=True`) or a deformation (`fit="warp"`), which holds on the
 transform the section already has: propose the transform, write it, then
 propose the warp.
 `langslice.engines.stalign(sections, kernel_um=500, displacement_um=94,
-sorting=None, iterations=2000, fit="warp", landmarks=False,
-landmark_sd_um=20, ...)` proposes STalign's LDDMM deformation of each section
-at its written placement, one section after another, its EM sorting weights
-travelling with each proposal. `fit="both"` refits the affine with the warp
+sorting="classic", artifact=False, match_sd=None, background_sd=None,
+artifact_sd=None, background_mean=None, artifact_mean=None, iterations=2000,
+fit="warp", landmarks=False, landmark_sd_um=20, ...)` proposes STalign's LDDMM
+deformation of each section at its written placement, one section after
+another, its sorting weights travelling with each proposal (`sorting`
+`classic`, `em` or `none`; the spreads and brightnesses of its classes, None
+for STalign's own). `fit="warp"` without landmarks is
+`LDDMMRegistration` with STalign's sorting as its `mixture`. `fit="both"` refits the affine with the warp
 (STalign's default) and proposes the whole map as the deformation; a section
 that holds a deformation is refused it. `landmarks=True` adds STalign's point
 term over the section's landmark pairs on its current plane (`sigmaP`
@@ -560,7 +564,8 @@ the angles the surface's own plane would have (`own_angles`). STalign has no
 landmark term in 3-D. A section whose surface leaves the atlas is in `failed`.
 `langslice.engines.emlddmm(sections, slot_um, kernel_um=500,
 warp_freedom=10000, iterations=100, fit="warp", out_of_plane=False,
-plane="held", ...)` fits one 3-D warp to the
+plane="held", match_sd=None, background_sd=None, artifact_sd=None,
+background_mean=None, artifact_mean=None, ...)` fits one 3-D warp to the
 placed sections together (at least two with transforms, `slot_um` apart along
 the slicing axis) and proposes each section's cut of it as its deformation; a
 section left out of the stack is in `failed`.
@@ -674,7 +679,9 @@ job.write(model.proposals(), angles=model.angles)
   the part of it on each section's plane, for `warp_proposals`, and how far
   off the plane the rest lies. `steps`, `spacing_um`, `margin_um` and
   `power` are options of the class; a bend many kernel widths large needs
-  more steps.
+  more steps. `field.transform(index, frame=)` is one fitted field as a
+  `VelocityTransform`, a `Transform` of fixed points to moving points
+  (`inverse()` flows back) that `section.proposal_from` takes.
 - `mixture_weights(residual, fixed, observed)` is the EM step of STalign and
   emlddmm on its own: each pixel's posterior probability of three classes,
   `matching` (the moving image as fitted predicts it), `background` (it has
@@ -683,7 +690,8 @@ job.write(model.proposals(), angles=model.angles)
   such class without one). `matching` is a weight for any metric, so tissue
   the section lacks, or a fold or a label the atlas lacks, stops pulling the
   fit. Nothing calls it unless the script does. `spreads`, `priors`,
-  `matching_floor` and `rounds` are its options.
+  `matching_floor`, `rounds` and `variance` (the matching class's, when
+  known) are its options.
 - An LDDMM fit of each section in its plane, from those pieces (the metric,
   its weights and the loop are the script's):
 
@@ -721,7 +729,8 @@ job.write(model.proposals(), angles=model.angles)
   the regions they should lie in, from `sampler(points).distance`) and `folds`
   (where a map folds or tears against the one it bends), and
   `intensity_matched` (the moving images in the fixed images' intensities:
-  a closed-form gain and offset per section, or a polynomial with `order=`)
+  a closed-form gain and offset per section, or a polynomial with `order=`;
+  `ridge=` and `hold_map=True` as STalign fits it)
   with `mean_squares` (the mean-squares metric: its weighted squared
   difference from the fixed images), LDDMM's matching term. `folds` takes a
   mirrored placement and, with `weight=images.valid`, leaves a stack's
@@ -905,7 +914,21 @@ transform maps fixed points to moving points (ITK's convention):
      `(smoothness_um=80, iterations=(100, 70, 50, 25), scales=None,
      learning_rate=0.8, correlation_radius_um=80, options=None)`; `options`
      sets any argument of FireANTs' registration (`iterations`, `scales`,
-     `smooth_grad_sigma` in grid pixels, `loss_type` ...).
+     `smooth_grad_sigma` in grid pixels, `loss_type` ...);
+   - `LDDMMRegistration(kernel_um=500, displacement_um=94.03, time_steps=4,
+     iterations=2000, matching_sd=1.0, learning_rate=None,
+     regularizer_sd=None, power=2.0, expand=2.0, contrast_order=1,
+     contrast_ridge=0.1, mixture=None, mixture_start=50, mixture_every=5,
+     starting_weight=1.0, device="auto")`, STalign's 2-D LDDMM on
+     `stackfit.VelocityField`: the moving image mapped into each fixed
+     channel's intensity (`losses.intensity_matched`), mean squares, the
+     regularizer's weight from the expected displacement and the step from
+     the images (STalign's) unless given; `mixture=stackfit.mixture_weights`
+     (or a callable of its arguments) weighs each pixel every
+     `mixture_every` steps; its result's transform is the initial transform
+     after a `VelocityTransform`. `metric` is `mean_squares` or a callable
+     `metric(moving, fixed, weight)`, `regularizer` a callable of the
+     velocity field.
 
    `metric` is a name (`mutual_information`, the default;
    `local_correlation`, `mean_squares`; Elastix's own names too) or, for

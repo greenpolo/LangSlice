@@ -21,7 +21,7 @@ time by importing a module by name.
 | `gui` | The LangSlice window (`langslice gui`) |
 | `handle` | The script handle: `langslice.open_job`, `create_job` and the job's tool methods |
 | `toolbox` | Every tool bound to its operation (`catalog.py`), a run's tools built over its job (`build.py`, `jobs.py`), the tools MCP serves and the job folder's reference card |
-| `engines` | Every registration engine, one package each (Elastix, FireANTs, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, stackfit): the engine call, the fit and the call a script makes |
+| `engines` | Every registration engine, one package each (Elastix, FireANTs, LDDMM, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, stackfit): the engine call, the fit and the call a script makes |
 | `library` | What a script works with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes and the `ToolContext`; `langslice.LIBRARY` lists the names a script imports |
 | `tools` | Operations on a job; the call pipeline every way in runs a tool through (`pipeline.py`); the shared declarations and the job statement (`descriptions/`) |
 | `job` | Job folder, checkpoint, write journal, inputs, submit gates and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, `registration.json`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, the tool table) |
@@ -70,7 +70,8 @@ default; `StainPreparation` is LangSlice's), `method.register(...)` (a
 `RegistrationResult`, `core/geometry/registration.py`) and
 `section.proposal_from(result, plane)`; `engines/registration.py`
 (`langslice.register`) only orders them. Elastix and FireANTs are methods
-on them (`engines/_elastix/engine.py`, `engines/_fireants/engine.py`); the
+on them (`engines/_elastix/engine.py`, `engines/_fireants/engine.py`,
+`engines/_lddmm/engine.py`, LDDMM on `stackfit`'s velocity field); the
 other engines are one package of `engines/` each, the engine call and the
 call a script makes (`langslice.engines.spomialign`, `stalign`, `emlddmm`,
 `deepslice`); `engines/stackfit/` holds the pieces for fitting a whole stack

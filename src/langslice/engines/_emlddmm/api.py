@@ -25,7 +25,11 @@ def emlddmm(
     kernel_um: float = 500.0,
     warp_freedom: float = 10000.0,
     iterations: int = 100,
-    sorting: dict[str, Any] | None = None,
+    match_sd: float | None = None,
+    background_sd: float | None = None,
+    artifact_sd: float | None = None,
+    background_mean: float | None = None,
+    artifact_mean: float | None = None,
     fit: str = "warp",
     out_of_plane: bool = False,
     plane: str = "held",
@@ -49,16 +53,21 @@ def emlddmm(
     in the same ``job.write(..., angles=)``). *mask* weights each section's
     pixels in the fit (a ``SectionMask`` or a fit-grid array, bool or 0..1; a
     dict ``{section id: mask}`` gives each section its own); None weights
-    every pixel alike. One fit over the whole stack, in this process; a
+    every pixel alike. *match_sd*, *background_sd*, *artifact_sd*,
+    *background_mean* and *artifact_mean* set emlddmm's pixel classes
+    (``sigmaM``, ``sigmaB``, ``sigmaA``, ``muB``, ``muA``; None is its own).
+    One fit over the whole stack, in this process; a
     section left out of the stack is in ``.failed``."""
     from langslice.engines._emlddmm.call import stack_call
     from langslice.engines._emlddmm.landing import stack_proposals
     from langslice.engines._emlddmm.settings import Options
     from langslice.engines._emlddmm.stack import Ask
     from langslice.engines._shared import blocks
+    from langslice.engines._shared.sorting import Sorting
 
     held = sections_of(sections)
     ctx = held[0].context()
+    sorting = Sorting(match_sd, background_sd, artifact_sd, background_mean, artifact_mean)
     names = list(dict.fromkeys(section.id for section in held))
     weights = {
         section.id: given
@@ -91,7 +100,7 @@ def emlddmm(
             kernel_um=float(kernel_um),
             warp_freedom=float(warp_freedom),
             iterations=iterations,
-            sorting=dict(sorting or {}),
+            sorting=sorting,
             out_of_plane=bool(out_of_plane),
         )
         return Proposals(
@@ -106,7 +115,7 @@ def emlddmm(
             fit,
             float(warp_freedom),
             iterations,
-            dict(sorting or {}),
+            sorting,
             view=False,
             folder=Path(folder),
             out_of_plane=bool(out_of_plane),

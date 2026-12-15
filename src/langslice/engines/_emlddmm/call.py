@@ -26,7 +26,6 @@ image is read from BrainGlobe at 50 um
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
 
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._emlddmm.landing import StackCall
@@ -42,7 +41,6 @@ from langslice.engines._emlddmm.settings import (
     FITS,
     Options,
     check_iterations,
-    check_sorting,
 )
 from langslice.engines._emlddmm.stack import Ask, build_stack
 from langslice.engines._shared.sorting import Sorting
@@ -57,7 +55,7 @@ def stack_call(
     fit: str,
     warp_freedom: float,
     iterations: int,
-    sorting: dict[str, Any],
+    sorting: Sorting,
     view: bool,
     folder: Path,
     out_of_plane: bool = False,
@@ -70,7 +68,6 @@ def stack_call(
         )
     rigid, warp = fit in ("transform", "both"), fit in ("warp", "both")
     steps = check_iterations(iterations)
-    sort = check_sorting(sorting)
     options = options.resolved()
     stack = build_stack(ctx, options, ask)
     schedule = schedule_of(
@@ -88,7 +85,7 @@ def stack_call(
         ctx.atlas.name,
         stack,
         schedule,
-        sorting=Sorting.from_given(sort),
+        sorting=sorting,
         mode="stack",
         read_warp=warp,
         points=tuple(lattice.points for lattice in lattices),
@@ -103,7 +100,7 @@ def stack_call(
         "slot_um": ask.slot_um,
         "warp_freedom": warp_freedom,
         "iterations": int(iterations),
-        "sorting": sort,
+        "sorting": sorting.given(),
         **({"out_of_plane": True} if out_of_plane else {}),
     }
     call = StackCall(
