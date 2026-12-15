@@ -20,7 +20,7 @@ from langslice.job.masks import SectionMask
 from langslice.job.proposal import Proposal
 from langslice.job.proposals import Proposals
 from tests.deformable_synthetic import plane_of
-from tests.library.fit_truth import mean_error_px, tissue_pixels, true_native_map
+from tests.job.fit_truth import mean_error_px, tissue_pixels, true_native_map
 from tests.registration_calls import elastix, fireants, fireants_affine
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 from tests.vendored import recorded

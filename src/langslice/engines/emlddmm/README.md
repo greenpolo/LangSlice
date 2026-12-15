@@ -11,14 +11,14 @@ ones the script keeps.
 - `settings.py` (constants, `Options`), `stack.py` (the sections read onto the stack's grid),
   `run.py` (the engine's request and its answer read onto each section), `landing.py` (each
   section's proposal).
-- `engine.py`: the fit, LangSlice's `StackLDDMMRegistration` (`engines/_lddmm/stack.py`:
+- `engine.py`: the fit, LangSlice's `StackLDDMMRegistration` (`engines/lddmm/stack.py`:
   emlddmm's energy, its stack affine and per-slice rigid motions with their metric-raised steps,
   `lock_slice_axis`, `out_of_plane` and `up_vector`, its step reduction, block contrast and
   three-class sorting, over a pyramid, on `stackfit.VelocityField` flowed on its grid), in
   LangSlice's process or its engine service. The tests hold it to emlddmm's own outputs
   recorded in `tests/data/vendored`.
 - The atlas image is read from BrainGlobe in LangSlice's process at 50 um
-  (`../_shared/atlas_average.py`, kept in the core's atlas cache).
+  (`../atlas_average.py`, kept in the core's atlas cache).
 
 ## The plane fit
 

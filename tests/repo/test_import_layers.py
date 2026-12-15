@@ -1,9 +1,9 @@
 """The layered core's dependency rule, enforced by import-linter.
 
 The contracts are in ``pyproject.toml`` (``[tool.importlinter]``): cli >
-mcp | agent | gui | handle > toolbox > engines > library > tools > job > core
-> runtime; runtime, core, job, tools, library and engines import no provider,
-agent framework or model client; and providers import nothing above them.
+mcp | agent | gui > verbs > engines > job > core > runtime; runtime, core, job
+and engines import no provider, agent framework or model client; and providers
+import nothing above them.
 No contract lists ``ignore_imports``: a violation is fixed by moving code,
 never listed.
 """

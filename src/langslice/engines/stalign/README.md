@@ -11,7 +11,7 @@ its 3-D fit finds, nothing written; `job.write` writes the ones the script keeps
 - `settings.py` (constants, `Options`), `prepare.py` (a section's target image and the atlas
   source), `landing.py` (each section's fit and its proposal).
 - `engine.py`: the settings and results of the calls. Every fit is LangSlice's
-  `LDDMMRegistration` (`engines/_lddmm`: STalign's energy, its sigmaR and steps, its affine and
+  `LDDMMRegistration` (`engines/lddmm`: STalign's energy, its sigmaR and steps, its affine and
   landmark terms and its 3-D-to-slice fit, on `stackfit.VelocityField`), in LangSlice's process;
   the tests compare it with STalign's own outputs recorded in `tests/data/vendored`.
 

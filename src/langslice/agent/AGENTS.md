@@ -1,7 +1,7 @@
 # `agent/`: LangSlice's own agent
 
 The ADK driver of `langslice linear run FOLDER`. The tools, their descriptions
-and the job statement are in `tools/`; the job is in `job/`. This note holds
+and the job statement are in `verbs/`; the job is in `job/`. This note holds
 the rules the driver and its environment keep.
 
 ## One environment, not a pipeline

@@ -6,12 +6,13 @@ imports) holds the rules a change must keep.
 
 ## Layers
 
-Dependencies flow downward: `cli` → `mcp` | `agent` | `gui` | `handle` →
-`toolbox` → `engines` → `library` → `tools` → `job` → `core` → `runtime`. The
-four ways in of the second level never import each other. `providers` sits
-beside the layers and imports `core` and `runtime` only. Import-linter enforces
-the boundaries without exceptions, and nothing reaches a higher layer at run
-time by importing a module by name.
+Dependencies flow downward: `cli` → `mcp` | `agent` | `gui` → `verbs` →
+`engines` → `job` → `core` → `runtime`. The three ways in of the second level
+never import each other. `providers` sits beside the layers and imports `core`
+and `runtime` only. Import-linter enforces the boundaries without exceptions,
+and nothing reaches a higher layer at run time by importing a module by name.
+The script API is re-exported by the package itself (`langslice/__init__.py`,
+its names listed in `langslice.LIBRARY`).
 
 | Package | Responsibility |
 |---|---|
@@ -19,23 +20,20 @@ time by importing a module by name.
 | `mcp` | The MCP server a coding agent's host runs |
 | `agent` | LangSlice's own ADK agent (`langslice linear run`), the fixed loop benchmarks compare models with |
 | `gui` | The LangSlice window (`langslice gui`) |
-| `handle` | The script handle: `langslice.open_job`, `create_job` and the job's tool methods |
-| `toolbox` | Every tool bound to its operation (`catalog.py`), a run's tools built over its job (`build.py`, `jobs.py`), the tools MCP serves and the job folder's reference card |
-| `engines` | Every registration engine, one package each (Elastix, FireANTs, LDDMM, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, stackfit): the engine call, the fit and the call a script makes |
-| `library` | What a script works with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes and the `ToolContext`; `langslice.LIBRARY` lists the names a script imports |
-| `tools` | Operations on a job; the call pipeline every way in runs a tool through (`pipeline.py`); the shared declarations and the job statement (`descriptions/`) |
-| `job` | Job folder, checkpoint, write journal, inputs, submit gates and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, `registration.json`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, the tool table) |
-| `core` | The science and the stack's shapes: the stack and section state (`stack/`), geometry, atlas access, the section files and images (`sections/`), pictures, a registration's transforms, deformations and landmarks as stored and the arithmetic on them (`fits/`), maps; of a job's settings it reads only the few the workspace carries (`ImageSettings`) |
+| `verbs` | Every agent tool, one module each (its body over a `Run`); the catalog binding the tool table to them (`catalog.py`), a run's tools built over its job (`build.py`, `jobs.py`), the call pipeline every way in runs a tool through (`pipeline.py`), the declarations and the job statement (`descriptions/`), lean replies, the call log, the tools MCP serves and the job folder's reference card; the script door (`handle.py`: `langslice.open_job`, `create_job` and the job's tool methods; `library_reference.py`: the job folder's `LIBRARY.md`) |
+| `engines` | Every registration engine: one module where it is small (`elastix.py`, `fireants.py`, `landmarks.py`), a folder where it is big (`lddmm/`, `stackfit/`, `deepslice/`, `spomialign/`, `stalign/`, `emlddmm/`); what they share beside them, one module each (`candidates.py`, `stain.py`, `blocks.py`, `pixels.py`, ...) |
+| `job` | The `Job` and its folder: checkpoint, write journal, inputs, submit gates and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, `registration.json`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, the tool table); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes, exchange and the `ToolContext` |
+| `core` | The science and the stack's shapes: the stack and section state and the stored deformation records (`stack/`), geometry with the transform and field arithmetic (`geometry/`), atlas access (`atlas/`), the section files and images (`sections/`), pictures, maps; of a job's settings it reads only the few the workspace carries (`ImageSettings`) |
 | `runtime` | The machine's slots (`slots`), where a task runs: the engine service, threads or worker processes (`executor`), machine facts, the monitor and file writes; imports nothing of LangSlice's |
 | `providers` | Model access, keys and the user's settings file, beside the layers; receives no task logic |
 
-`runtime`, `core`, `job`, `tools`, `library` and `engines` import no provider or model SDK.
+`runtime`, `core`, `job` and `engines` import no provider or model SDK.
 
 A call that cannot be done raises one exception, `RefusedError` (`core/refusal.py`),
 with a code from the eleven of the `RefusalCode` enum (each with its
 meaning), a message that says the specific reason and what to do next, and the
 facts behind it; nothing is written for
-it. The core, the job and the tools raise it, and each interface turns it into
+it. The core, the job, the engines and the verbs raise it, and each interface turns it into
 its own answer once: the tool reply `{"status": "error", "error": code, ...}`,
 the agent CLI's envelope with its exit code, the MCP text block, the
 library's reply. `connectors/` contains code installed in another
@@ -78,9 +76,9 @@ on them (`engines/elastix.py`, `engines/fireants.py`,
 other engines are one package of `engines/` each, the engine call and the
 call a script makes (`langslice.engines.spomialign`, `stalign`, `emlddmm`,
 `deepslice`); `engines/stackfit/` holds the pieces for fitting a whole stack
-at once and `engines/` what the engines share. A deformation as
-LangSlice stores it, and how a field or a map becomes one, stays in
-`core/stack/`. The landmark pair (`set_landmarks`, `landmark_triangulation`) is the one
+at once. A deformation as LangSlice stores it is `core/stack/`
+(`deformable_record.py`, `record_store.py`), and how a field or a map
+becomes one is `core/geometry/` (`warp_building.py`). The landmark pair (`set_landmarks`, `landmark_triangulation`) is the one
 engine with tools of the catalog; the others are calls a script makes and
 writes with `job.write` (see [the scripting library](library.md)). A script's context
 (`job/context.py`) writes through the same operations the tools use.
@@ -147,8 +145,8 @@ deleted at any time.
 The tests cover the layer contracts (`tests/repo/test_import_layers.py`), the
 import graph, the state records, the rules on comments and Markdown files and
 one registration from start to export on a
-small synthetic brain (`tests/tools/test_smoke.py`); it pins no pixel and no
-wording. Picture changes are reviewed by looking at them. Image correctness
+small synthetic brain (`tests/verbs/test_every_tool.py`); it pins no pixel
+and no wording. Picture changes are reviewed by looking at them. Image correctness
 requires inspecting raw output and fitted anatomy, not only metrics.
 
 [Agent traces](builtin.md#logs-and-credentials) record calls and results.

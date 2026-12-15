@@ -11,24 +11,23 @@ package note is an `AGENTS.md`; the `CLAUDE.md` beside it holds only
 
 ## Layers
 
-`cli > mcp | agent | gui | handle > toolbox > engines > library > tools > job >
-core > runtime`: a layer imports only the layers below it, and the four ways in
-of the second level never import each other. Domain code (`runtime`, `core`,
-`job`, `tools`, `library`, `engines`) never imports `providers`, `google.*`,
-`litellm`, `openai` or the `mcp` SDK.
+`cli > mcp | agent | gui > verbs > engines > job > core > runtime`: a layer
+imports only the layers below it, and the three ways in of the second level
+never import each other. Domain code (`runtime`, `core`, `job`, `engines`)
+never imports `providers`, `google.*`, `litellm`, `openai` or the `mcp` SDK.
 import-linter enforces this
 (`[tool.importlinter]` in `pyproject.toml`, run by `tests/repo/test_import_layers.py`
-and CI) with no exceptions: a violation is fixed by moving code.
+and CI) with no exceptions: a violation is fixed by moving code. The script
+API is re-exported by `langslice/__init__.py` (`langslice.LIBRARY` lists its
+names).
 
 | Package | Role |
 |---|---|
-| `core/` | the science and the stack's shapes: stack, geometry, atlas, section files and renders, pictures, fits (transforms, deformations and landmarks as stored), maps; `refusal.py` |
-| `job/` | the `Job` and its folder: state, undo, checkpoint, inputs, submit gates; the project file (`project.py`); `settings/` (`JobSpec`, the tool table `tool_table.py`) |
-| `tools/` | the operations, as functions on a job; the call pipeline (`pipeline.py`); the declarations and the job statement (`descriptions/`) |
-| `library/` | what a script works with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes, `ToolContext`; the names a script imports are `langslice.LIBRARY` |
-| `engines/` | every registration engine, one package each (Elastix, FireANTs, LDDMM, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, `stackfit`): its fit and `langslice.engines.<name>` for scripts (the landmarks engine also its tools); `_shared/` what they share |
-| `toolbox/` | every tool bound to its operation (`catalog.py`), the run's tools built over its job (`build.py`, `jobs.py`), the tools MCP serves and the job folder's reference card |
-| `mcp/`, `agent/`, `handle/`, `gui/` | the ways in: the MCP server, LangSlice's own benchmark agent, the script handle (`open_job`, `create_job`) and the LangSlice window |
+| `core/` | the science and the stack's shapes: `stack/` (the stack, its sections and the stored deformation records), `geometry/` (images, transforms, fields, the arithmetic of fits), `atlas/`, section files and renders, pictures, maps; `refusal.py` |
+| `job/` | the `Job` and its folder: state, undo, checkpoint, inputs, submit gates, exports; the project file (`project.py`); `settings/` (`JobSpec`, the tool table `tool_table.py`); the operations on a job (`run.py`, `changing/`, `looking/`, `submit.py`, `landmarks.py`); and what a script works with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes, `exchange`, `ToolContext` |
+| `engines/` | every registration engine: one module where it is small (`elastix.py`, `fireants.py`, `landmarks.py`), a folder where it is big (`lddmm/`, `stackfit/`, `deepslice/`, `spomialign/`, `stalign/`, `emlddmm/`); what they share in a module of its own beside them; scripts call them as `langslice.engines.<name>` |
+| `verbs/` | every agent tool, one module each (`<tool>_tool` over a `Run`); the catalog (`catalog.py`), the run's tools built over its job (`build.py`, `jobs.py`), the call pipeline (`pipeline.py`), the declarations and the job statement (`descriptions/`), lean replies, the call log, the tools MCP serves and the job folder's reference card; the script door (`handle.py`: `open_job`, `create_job`) |
+| `mcp/`, `agent/`, `gui/` | the ways in: the MCP server, LangSlice's own benchmark agent and the LangSlice window |
 | `cli/` | the `langslice` command: `linear run`, `mcp`, `gui`, the `job` group for coding agents (`cli/job/`) and `project` (`cli/project.py`) |
 | `runtime/` | the machine's CPU and GPU slots (`slots.py`), where a task runs: the engine service, threads or worker processes (`executor.py`), machine facts, the monitor, file writes; imports nothing of LangSlice's |
 | `providers/` | the built-in agent's model access (OpenAI API, Anthropic API, Gemini API), its keys and the user's settings file; imports `core` and `runtime` only |

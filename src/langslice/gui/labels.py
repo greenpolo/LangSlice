@@ -3,7 +3,7 @@
 The LangSlice window's viewer names a tool call by its tool's label
 (``watch/jobs.py``), and the Setup page's registration cards show the tasks'
 labels and descriptions (``forms/projects.py``). They are never model-facing: only the
-window imports this table (``tests/tools/test_gui_labels.py``). A tool added
+window imports this table (``tests/verbs/test_gui_labels.py``). A tool added
 to :data:`langslice.job.settings.tool_table.TOOLS` needs a row here, and the
 same test refuses a table that names one the tool table does not have, so a
 renamed or removed tool cannot linger.
