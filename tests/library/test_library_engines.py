@@ -79,7 +79,7 @@ def test_a_failed_candidate_keeps_the_rest_and_says_why() -> None:
         made = elastix(section, at=[POSITIONS[SECTION], 1e6])
         assert len(made) == 1 and made[0].at_position_mm == pytest.approx(POSITIONS[SECTION])
         assert len(made.failed) == 1 and made.failed[0].section == SECTION
-        assert made.failed[0].refusal.code == RefusalCode.FIT_FAILED
+        assert made.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
 
 
 @pytest.mark.slow
@@ -91,7 +91,7 @@ def test_each_section_can_take_its_own_mask() -> None:
         left = SectionMask.from_polygon(
             section, [[0, 0], [width / 2, 0], [width / 2, height], [0, height]]
         )
-        mine = elastix([section, job.section("s1.png")], mask={SECTION: left})
+        mine = elastix([section, job.section("s1.png")], fixed_mask={SECTION: left})
         plain = elastix([section, job.section("s1.png")])
         assert not np.allclose(
             mine.for_section(SECTION)[0].matrix, plain.for_section(SECTION)[0].matrix

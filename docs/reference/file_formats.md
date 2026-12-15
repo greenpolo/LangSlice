@@ -233,9 +233,12 @@ engine name `script`, the engine's own numbers and version where the
 script gave them (`engine.native_parameters`, `engine.version`), the
 `inverse_source` `fixed-point inversion of the supplied map`, and in its
 `provenance` `start`, `settings` and the `script` (`call`, `note`, `meta`,
-`argv0`: the path of the running script); `langslice.engines.fireants` gives
-its call's settings and FireANTs' own numbers. A transform a script wrote has
-the `kind` `script` (and its `note`; from `langslice.engines.elastix`, the call's settings under `fit` in `state.json`).
+`argv0`: the path of the running script); a deformation from
+`section.proposal_from` (`langslice.register`) gives the method's name,
+version and runtime with the call's settings under `meta`, and the
+method's own numbers. A transform a script wrote has the `kind` `script`
+(and its `note`; from `section.proposal_from`, under `fit` in `state.json`,
+the method's name, version, runtime and parameters and the call's settings).
 A `script_write` line in `logs/events.jsonl` (`property`, `sections`, `notes`,
 `argv0`, `call`) marks each write a script landed.
 

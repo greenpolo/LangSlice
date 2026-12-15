@@ -19,6 +19,7 @@ from typing import Any
 import pytest
 
 import langslice
+from langslice.library.masks import AtlasMask
 from tests.registration_calls import fireants
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS, fit_affine
 
@@ -207,8 +208,8 @@ def test_every_tool_runs_on_the_synthetic_brain(images: Path) -> None:
         run(job, looking(), called)
         fit_affine(job, SECTIONS)
         assert all(job.section(name).affine is not None for name in SECTIONS)
-        fit_affine(job, [FIRST], section_image="inv")
-        fit_affine(job, [FIRST], restrict_to=["root"])
+        fit_affine(job, [FIRST], fixed="inv")
+        fit_affine(job, [FIRST], moving_mask=AtlasMask.from_regions(job.atlas.regions(["root"])))
         warped = job.write(fireants([job.section(name) for name in SECTIONS]))
         assert warped.ok, warped
         assert all(job.section(name).deformation is not None for name in SECTIONS)

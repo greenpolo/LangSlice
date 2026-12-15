@@ -215,9 +215,9 @@ def register(
             own.position_mm if position is None else float(position),
             *(own.angles if angles is None else (float(angles[0]), float(angles[1]))),
         )
-        return _registered(section, plane)
+        return _registered(section, plane, None if position is None and angles is None else plane)
 
-    def _registered(section: Section, plane: SlicePlane) -> Proposal:
+    def _registered(section: Section, plane: SlicePlane, explicit: SlicePlane | None) -> Proposal:
         reach = section.reach
         digest = digest_now(reach, reach.records.get(section.id))
         fixed_image = _fixed_image(_picked(fixed, section, plane), section)
@@ -262,7 +262,7 @@ def register(
             ) from exc
         return section.proposal_from(
             result,
-            plane,
+            None if explicit is None else plane,
             digest=digest,
             record={
                 "fixed": _named(_picked(fixed, section, plane)),

@@ -1633,7 +1633,8 @@ class Section:
         millimetres to atlas micrometres at *plane*, the section's own by
         default) as a proposal for the section, not written: an affine as the
         in-plane transform, anything else as the deformation over the
-        section's fit grid. Its record keeps the method, its version, runtime
+        section's fit grid, held at *plane* when one is given
+        (:meth:`Proposal.at`). Its record keeps the method, its version, runtime
         and parameters, and *record* (what the caller wants kept of how it
         ran). *digest* is the section's as the registration read it (now
         by default)."""
@@ -1642,7 +1643,7 @@ class Section:
 
         held = self._record()
         here = self.slice_plane if plane is None else plane
-        own = here == self.slice_plane
+        own = plane is None
         planes = self._planes(here)
         native = Image.grid(planes.grid_shape, _plane_affine(planes))
         kept = {
@@ -1676,6 +1677,7 @@ class Section:
             native.physical_to_index(points),
             note=text,
             meta=kept,
+            settings=kept,
             engine_settings=dict(result.parameters),
             engine_version=result.version,
             digest=digest,

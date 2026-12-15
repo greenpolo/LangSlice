@@ -61,9 +61,15 @@ asked, and what the person wants left alone reaches the agent as an
 instruction in the job statement, never as a tool taken away or a write
 refused. See [tools and options](../reference/tools.md).
 
-Every engine is one package of `engines/`, all of it there: the engine call,
-the fit and the call a script makes
-(`langslice.engines.elastix`, `fireants`, `spomialign`, `stalign`, `emlddmm`,
+Registration is five public stages: the fixed image (`section.image`), the
+moving image (`job.atlas.reslice`), the caller's preprocessing (none by
+default; `StainPreparation` is LangSlice's), `method.register(...)` (a
+`RegistrationResult`, `core/geometry/registration.py`) and
+`section.proposal_from(result, plane)`; `engines/registration.py`
+(`langslice.register`) only orders them. Elastix and FireANTs are methods
+on them (`engines/_elastix/engine.py`, `engines/_fireants/engine.py`); the
+other engines are one package of `engines/` each, the engine call and the
+call a script makes (`langslice.engines.spomialign`, `stalign`, `emlddmm`,
 `deepslice`); `engines/stackfit/` holds the pieces for fitting a whole stack
 at once and `engines/_shared/` what the engines share. A deformation as
 LangSlice stores it, and how a field or a map becomes one, stays in
