@@ -410,6 +410,8 @@ def _fit(
     spacing = np.diag(fixed.affine[:2, :2])
     pixel_um = float(math.sqrt(abs(spacing[0] * spacing[1]) * area))
     per_axis = (abs(float(spacing[1])), abs(float(spacing[0])))
+    lengths = np.linalg.norm(embedding, axis=0)
+    in_field = (per_axis[0] * float(lengths[1]), per_axis[1] * float(lengths[0]))
     nodes = _nodes(frame, method.expand, method.kernel_um)
     sd_r = (
         regularizer_sd(
@@ -465,7 +467,7 @@ def _fit(
             values,
             source_grid,
             points[:, ::-1],
-            pixel_um=per_axis,
+            pixel_um=in_field,
             nodes=nodes,
             kernel=smoothing_kernel(nodes, method.kernel_um, method.power),
             matching_sd=method.matching_sd,

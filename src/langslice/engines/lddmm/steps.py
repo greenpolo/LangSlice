@@ -391,10 +391,11 @@ def stable_step(
     """The velocity's gradient step: :attr:`_Steps.velocity_step` times
     ``sigmaM^2 * 1.1 / G`` (``G`` the matching term's curvature scale), at
     most ``1 / (lambda + DV / sigmaR^2)``. *points* ``(H * W, 2)`` are the
-    fixed pixels in the source's micrometres, *pixel_um* the fixed pixel
-    in the fixed image's units, *nodes* the velocity grid's and *kernel* its smoothing kernel
-    (``(1 - a^2 Laplacian)^(-2p)`` on the full FFT grid); *landmarks* add
-    their curvature."""
+    fixed pixels in the source's micrometres, *pixel_um* the fixed pixel's
+    sides in the source's micrometres too (row, column), *nodes* the
+    velocity grid's and *kernel* its smoothing kernel (``(1 - a^2
+    Laplacian)^(-2p)`` on the full FFT grid); *landmarks* add their
+    curvature."""
     factor = curvature_factor(fixed, source, points, pixel_um)
     step = STEPS.velocity_step * (matching_sd**2 * factor if factor > 0 else 1.0)
     cell = float(np.prod([axis[1] - axis[0] for axis in nodes]))
