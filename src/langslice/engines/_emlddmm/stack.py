@@ -189,14 +189,17 @@ def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) 
     )
     _plane_image, resolved = blocks.atlas_plane(frame, ask.atlas_image)
     placed = placed_matrix(frame)
-    grey = blocks.section_pixels(frame).astype(np.float64).mean(axis=2)
+    grey = blocks.fixed_image(view, ask.section_image)
     gh, gw = grey.shape
     slide = slide_level(grey)
     unit = 255.0 if grey.max() > GEOMETRY.byte_range else 1.0
     plane = frame.plane
     px_um = float(np.mean(plane.px_um)) / float(np.sqrt(abs(np.linalg.det(placed[:2, :2]))))
     outline = placed_outline(frame, (gw, gh))
-    planes = [(grey / unit).astype(np.float32), *blocks.extra_channels(frame, outline)]
+    planes = [
+        (grey / unit).astype(np.float32),
+        *blocks.extra_channels(view, ask.extra_images, outline),
+    ]
     downs = [area_average(plane, section_um / px_um) for plane in planes]
     down = np.stack([held for held, _scale in downs])
     scale = downs[0][1]

@@ -19,7 +19,7 @@ from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
 from langslice.core.atlas.load import (
-    VOXEL_PLANE_RULE,
+    VOXEL_PLANE_TOLERANCE,
     get_position_range_mm,
     plane_normal_index,
     voxel_plane,
@@ -39,7 +39,7 @@ SECTIONS = list(POSITIONS)
 OK = "ok"
 VANISHING_ANGLE_DEG = 1e-9
 LIMIT_TOLERANCE_VOXELS = 1e-6
-HAIR_VOXELS = 2 * VOXEL_PLANE_RULE.tolerance_voxels
+HAIR_VOXELS = 2 * VOXEL_PLANE_TOLERANCE
 ONE_GREY_LEVEL = 1
 OFF_GRID_MM = (0.124, 0.126, 0.137)
 FEW = settings(max_examples=6, deadline=None, suppress_health_check=list(HealthCheck))

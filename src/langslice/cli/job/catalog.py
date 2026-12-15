@@ -3,9 +3,9 @@
 It reads the registry (:data:`langslice.toolbox.catalog.VERBS`) and the
 tools' declarations (:mod:`langslice.tools.descriptions.render`), the same
 ones the agent and MCP tools are built from. ``schema`` gives per tool what a
-model reads of it: the whole declared description, the one-line summary, the
-and the argument schema; one verb's entry as the result, several verbs' (separate arguments or
-comma-separated) or every verb's under ``verbs``; declared as the folder's job
+model reads of it: the whole declared description, the one-line summary and
+the argument schema; one verb's entry as the result, several verbs' (separate
+arguments or comma-separated) or every verb's under ``verbs``; declared as the folder's job
 settings declare it, or, where the folder holds no job, every argument
 (``hint`` says so). ``schema`` is
 versioned (:data:`SCHEMA_VERSION`). ``schema`` of a job command (``init``,
@@ -51,8 +51,9 @@ JOB_COMMANDS: dict[str, str] = {
     "whole prompt. The subagent has the MCP tools and a shell for scripts of its own "
     "(the launch makes the job's Python environment); the prompt is also saved in "
     "logs/launches/. Run it again for each launch: it reflects the job as it stands.",
-    "schema [VERB ...]": "This job's verbs as `langslice job FOLDER schema` gives them, its tool "
-    "several at once, every verb without one.",
+    "schema [VERB ...]": "What this job's verbs declare: the description, summary and "
+    "arguments of one verb, of several (separate arguments or comma-separated), or of "
+    "every verb when none is named.",
     "env [install PACKAGE ...|remove]": "The job's own Python environment (made when "
     "missing; it also imports LangSlice's packages): its python, and `install` puts "
     "pip packages in it, listed in scripts/requirements.txt; `remove` deletes it and "
@@ -201,7 +202,7 @@ def tools_text(folder: str, names: list[str], variant: Any) -> str:
     in *variant*, the run's declarations: its summary line, kind and group,
     its description and its arguments, the same words ``langslice job FOLDER
     schema`` gives as JSON."""
-    from langslice.toolbox.catalog import VERBS as verbs
+    from langslice.toolbox.catalog import VERBS
 
     lines = [
         "# LangSlice tools",
@@ -209,15 +210,15 @@ def tools_text(folder: str, names: list[str], variant: Any) -> str:
         f"Every tool of this job as `langslice job {folder} schema TOOL` declares it, "
         "written by `init`; the same words, as text. A script calls one as "
         f'`langslice.open_job(r"{folder}").TOOL(...)`; a registration agent also '
-        "has look, zoom, set_landmarks, status and submit as MCP tools, with the "
+        "has look, zoom, set_landmarks, status, machine and submit as MCP tools, with the "
         "same arguments.",
         "",
     ]
     for name in names:
-        if name not in verbs:
+        if name not in VERBS:
             continue
         declared = declaration(name, variant)
-        verb = verbs[name]
+        verb = VERBS[name]
         lines += [
             f"## {name}",
             "",
@@ -241,7 +242,7 @@ def schema(folder: str, given: list[str]) -> Envelope:
     """``langslice job FOLDER schema [VERB ...]``: one verb's entry, several
     verbs' under ``verbs``, or every verb's; declared for the folder's job,
     or with every argument when it holds none."""
-    from langslice.toolbox.catalog import VERBS as verbs
+    from langslice.toolbox.catalog import VERBS
     from langslice.toolbox.jobs import NoJob
 
     names = _names(given)
@@ -254,14 +255,14 @@ def schema(folder: str, given: list[str]) -> Envelope:
         )
     try:
         declared = Declared(_job_of(folder))
-        unknown = [name for name in names if name not in verbs and name not in commands]
+        unknown = [name for name in names if name not in VERBS and name not in commands]
         if unknown:
             message = f"No verb {', '.join(repr(name) for name in unknown)}."
             return Envelope.failure(
                 RefusalCode.BAD_ARGUMENT,
                 f"{message} `langslice job FOLDER schema` lists them.",
             )
-        off = [name for name in names if name in verbs and not declared.has(name)]
+        off = [name for name in names if name in VERBS and not declared.has(name)]
         if off:
             return Envelope.failure(
                 RefusalCode.TOOL_OFF,
@@ -283,7 +284,7 @@ def schema(folder: str, given: list[str]) -> Envelope:
             if name in CLI_VERBS:
                 nexts = [usage(verb_parser(name))]
         else:
-            chosen = names or [name for name in verbs if declared.has(name)]
+            chosen = names or [name for name in VERBS if declared.has(name)]
             result = {
                 "schema_version": SCHEMA_VERSION,
                 **declared.facts(),

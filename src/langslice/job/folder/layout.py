@@ -21,14 +21,15 @@ without an id. Inside::
     views/<seq>_<tool>_<mode>/     pictures of several sections (stack level)
     views.jsonl          append-only index of every saved picture
     views.seq            the picture and call numbers handed out (+ views.seq.lock)
-    exports/             linear_results.json, spend.json (the agent run's spend),
+    exports/             spend.json (the agent run's spend),
                          quicknii.json and visualign.json
     layers/              the layers a script leaves on sections (layers.json
                          and the files; langslice.job.layer_store)
     logs/                events.jsonl (the job's one record: opens, every tool
                          call's tool_start / tool_end on every door, every
-                         agent CLI call, the built-in agent's turns), calls/
-                         (each CLI call's envelope), launches/ (the exact
+                         agent CLI call, the built-in agent's turns), replies/
+                         (each CLI call's envelope and each MCP tool's full
+                         answer), launches/ (the exact
                          launch prompts of `langslice job FOLDER launch`)
     trace/               a coding agent's session copied in by its harness
                          plugin (langslice.cli.transcripts)
@@ -62,11 +63,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from filelock import FileLock, Timeout
+
 JOB_DIRNAME = "langslice"
 JOB_FILE = "job.json"
 STATE_FILE = "state.json"
 HISTORY_DIR = "history"
 SECTION_HISTORY_FILE = "history.jsonl"
+_BINARY = getattr(os, "O_BINARY", 0)
 SECTIONS_DIR = "sections"
 VIEWS_DIR = "views"
 VIEWS_INDEX = "views.jsonl"
@@ -79,7 +83,6 @@ LAUNCHES_DIR = "launches"
 TRACE_DIR = "trace"
 ENV_DIR = "env"
 LAYERS_DIR = "layers"
-RESULTS_FILE = "linear_results.json"
 SPEND_FILE = "spend.json"
 DEFORMABLE_DIR = "deformable"
 IMAGES_DIR = "images"
@@ -87,7 +90,7 @@ SECTION_VIEWS_DIR = "views"
 REGISTRATION_FILE = "registration.json"
 REVIEW_FILE = "review.json"
 
-JOB_FORMAT_VERSION = 6
+JOB_FORMAT_VERSION = 7
 FORMAT_KEY = "format_version"
 
 
@@ -439,10 +442,6 @@ class JobLayout:
         return self.logs_dir / LAUNCHES_DIR
 
     @property
-    def results_file(self) -> Path:
-        return self.exports_dir / RESULTS_FILE
-
-    @property
     def spend_file(self) -> Path:
         return self.exports_dir / SPEND_FILE
 
@@ -553,9 +552,15 @@ class JobLayout:
         try:
             self.logs_dir.mkdir(parents=True, exist_ok=True)
             record = {"kind": kind, **fields, "at": datetime.now(UTC).isoformat(timespec="seconds")}
-            with (self.logs_dir / EVENTS_FILE).open("a", encoding="utf-8", newline="\n") as handle:
-                handle.write(json.dumps(record, default=str) + "\n")
-        except OSError:
+            line = (json.dumps(record, default=str) + "\n").encode("utf-8")
+            events = self.logs_dir / EVENTS_FILE
+            with FileLock(str(events) + ".lock", timeout=30):
+                descriptor = os.open(events, os.O_WRONLY | os.O_APPEND | os.O_CREAT | _BINARY)
+                try:
+                    os.write(descriptor, line)
+                finally:
+                    os.close(descriptor)
+        except (OSError, Timeout):
             pass
 
 
@@ -735,6 +740,25 @@ def settings_5_to_6(spec: Mapping[str, Any]) -> dict[str, Any]:
     return settings
 
 
+PLUGIN_KEYS = ("plugins", "plugin_config")
+
+
+def settings_6_to_7(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a format-6 job's settings as format 7: ``plugins`` and
+    ``plugin_config`` gone, as no job has tool plugins.
+
+    Parameters
+    ----------
+    spec
+        The settings as written at format 6; not changed.
+
+    Returns
+    -------
+    dict
+    """
+    return {key: value for key, value in spec.items() if key not in PLUGIN_KEYS}
+
+
 def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
     """``job.json``, or None when the folder has none.
 
@@ -744,7 +768,8 @@ def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
     (:func:`settings_2_to_3`), a format-4 file's removed tools and
     ``enabled`` dropped (:func:`settings_4_to_5`), a format-5 file's
     switched-off tools dropped and its frozen properties read as facts
-    (:func:`settings_5_to_6`).
+    (:func:`settings_5_to_6`), a format-6 file's plugin settings dropped
+    (:func:`settings_6_to_7`).
     Nothing is written. Raises ``ValueError`` for a folder written by a newer
     LangSlice: it is refused, never guessed at.
     """
@@ -772,6 +797,8 @@ def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
         data["spec"] = settings_4_to_5(data["spec"])
     if version < 6 and isinstance(data.get("spec"), Mapping):
         data["spec"] = settings_5_to_6(data["spec"])
+    if version < 7 and isinstance(data.get("spec"), Mapping):
+        data["spec"] = settings_6_to_7(data["spec"])
     data[FORMAT_KEY] = JOB_FORMAT_VERSION
     return data
 

@@ -64,6 +64,7 @@ MAX_RECENT = 40
 PICTURE = "view.jpg"
 MAX_TEXT = 60_000
 MAX_ARGS = 2048
+HOST_DOORS = frozenset({"mcp", "cli"})
 _SAID_KINDS = {"session", "model", "summary", "error", "spend", "agent_call", "agent_call_end"}
 AGENT_DOOR = "agent_own"
 
@@ -328,6 +329,10 @@ class JobWatcher:
         at = record.get("at")
         if record.get("door"):
             self.door = str(record["door"])
+        if kind in ("tool_start", "tool_end", "model", "call"):
+            self.session_failed = False
+        if kind in ("tool_start", "tool_end", "call") and record.get("door") in HOST_DOORS:
+            self.builtin_agent = False
         if kind in ("tool_start", "tool_end"):
             key = str(record.get("execution_id") or record.get("id") or len(self.items))
             item = {
@@ -375,6 +380,8 @@ class JobWatcher:
                     + (f" ({words})" if words else ""),
                 }
             )
+        elif kind == "call":
+            self._add_script_call(record)
         elif kind in ("work_start", "work_end"):
             self._add_work(record)
         elif kind in _SAID_KINDS:
@@ -394,6 +401,26 @@ class JobWatcher:
                     "at": at,
                 }
             )
+
+    def _add_script_call(self, record: dict[str, Any]) -> None:
+        """A script run an agent made (the built-in agent's, or a coding agent's
+        ``langslice job FOLDER python``), as a note with its exit code and
+        duration; the other commands are tool lines already."""
+        if record.get("tool") != "python" and record.get("door") != "agent":
+            return
+        outcome = _dict(record.get("outcome"))
+        code = outcome.get("exit")
+        failed = code not in (0, None)
+        seconds = outcome.get("seconds")
+        took = f", {float(seconds):.1f} s" if isinstance(seconds, (int, float)) else ""
+        self._append(
+            {
+                "kind": "note",
+                "at": record.get("at"),
+                "error": failed,
+                "text": f"A script {'failed' if failed else 'finished'} (exit {code}{took})",
+            }
+        )
 
     def _add_work(self, record: dict[str, Any]) -> None:
         """An engine or search call's start or end (:mod:`.doing`), as a call of
@@ -532,7 +559,9 @@ class JobWatcher:
             return
         at = record.get("at")
         if kind == "session":
-            self.builtin_agent = self.builtin_agent or record.get("door") == "agent"
+            self.builtin_agent = record.get("door") == "agent"
+            self.session_failed = False
+            self.summary = None
             self.session = {"model": record.get("model"), "agent": record.get("agent")}
             self._append(
                 {

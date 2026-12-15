@@ -17,7 +17,8 @@ from pathlib import Path
 from langslice.core.refusal import RefusalCode
 from langslice.gui import labels
 from langslice.job.settings.spec import JobSpec
-from langslice.job.settings.tool_table import PROPERTIES, TOOLS
+from langslice.job.settings.tool_table import TOOLS
+from langslice.toolbox.build import TOOL_BODIES
 from langslice.toolbox.catalog import VERBS, enabled
 from langslice.tools.descriptions.description import DescriptionFacts
 from langslice.tools.descriptions.render import declaration
@@ -78,9 +79,7 @@ def test_every_tool_is_declared_everywhere_once() -> None:
     assert set(VERBS) == set(TOOLS)
     for name in TOOLS:
         assert declaration(name).doc.strip(), name
-    for name, tool in TOOLS.items():
-        assert set(tool.writes) <= set(PROPERTIES), name
-        assert tool.kind == "write" or not tool.writes, name
+    assert set(TOOL_BODIES) == set(TOOLS)
 
 
 def refusals_raised() -> Iterator[tuple[str, int, str]]:

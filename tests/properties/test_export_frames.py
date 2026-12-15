@@ -643,6 +643,21 @@ def test_the_export_menu_writes_every_format_it_offers() -> None:
             assert written.sections == SECTIONS and not written.skipped, name
 
 
+def test_one_format_written_alone_refreshes_the_registration_files_exports() -> None:
+    """``registration.json`` lists the QUINT files, so writing them alone
+    (the menu's QuickNII, ``job.export("visualign")``) lists them there."""
+    from langslice.gui.forms.export import run_export
+
+    with placed_job(tasks=["position", "transform"]) as job:
+        place(job, [4.0, 6.0, 8.0], (0.0, 0.0), [{}, {}, {}])
+        registration = Path(job.folder) / "registration.json"
+        assert json.loads(registration.read_text(encoding="utf-8"))["exports"] == {}
+        written = run_export(Path(job.folder), "quicknii", 100)
+        assert str(registration) in {path for path, _kind in written.files}
+        exports = json.loads(registration.read_text(encoding="utf-8"))["exports"]
+        assert set(exports) == {"quicknii", "visualign"}
+
+
 @FEW
 @given(stack_places, cuts, stack_knobs)
 def test_a_mirrored_section_exports_as_mirrored(
@@ -847,3 +862,17 @@ def test_an_itk_displacement_field_and_its_inverse_undo_each_other(
     )
     inner = (slice(3, height - 3), slice(3, width - 3))
     assert np.nanmax(np.abs(returned - grid)[inner]) < 0.1
+
+
+def test_the_linear_abba_project_takes_no_option_and_writes_no_warp() -> None:
+    import pytest
+
+    from langslice.core.refusal import RefusalCode, RefusedError
+
+    with placed_job(tasks=["position", "transform"]) as job:
+        place(job, [4.0, 6.0, 8.0], (0.0, 0.0), [{}, {}, {}])
+        with pytest.raises(RefusedError, match="takes no options") as refused:
+            job.export("abba_linear", warps=True)
+        assert refused.value.code == RefusalCode.BAD_ARGUMENT
+        written = job.export("abba_linear")
+        assert written.facts["warped"] == []

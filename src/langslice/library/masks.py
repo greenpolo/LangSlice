@@ -38,7 +38,7 @@ from langslice.core.sections.mask_shapes import (
     polygon_mask,
     strokes_of,
 )
-from langslice.library.picture import Picture, drawn
+from langslice.library.picture import Picture
 
 if TYPE_CHECKING:
     from langslice.core.atlas.planes import AtlasPlanes
@@ -766,9 +766,9 @@ def masks_picture(
     right = right.resize(
         (max(1, round(right.width * scale)), left.height), Image.Resampling.BILINEAR
     )
-    from langslice.core.pictures.drawn import PictureNote
-
-    return drawn(
+    return Picture(
         beside(left, right),
-        PictureNote(sections=(section.id,), mode=PICTURE_MODE, caption=f"{section.id}: masks"),
+        sections=(section.id,),
+        mode=PICTURE_MODE,
+        caption=f"{section.id}: masks",
     )

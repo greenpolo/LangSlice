@@ -129,6 +129,7 @@ def test_the_agents_own_calls_and_their_ends_are_read(tmp_path: Path) -> None:
 
 def test_the_built_in_agents_session_is_read_from_the_one_event_log(tmp_path: Path) -> None:
     from langslice.gui.watch.jobs import JobWatcher
+    from langslice.job.folder.layout import JobLayout
     from langslice.toolbox.call_log import log_call
 
     job = tmp_path / "brain"
@@ -146,7 +147,7 @@ def test_the_built_in_agents_session_is_read_from_the_one_event_log(tmp_path: Pa
         "".join(_line({**record, "at": at.format(n)}) for n, record in enumerate(records)),
         encoding="utf-8",
     )
-    log_call(job / "logs", {"verb": "status", "arguments": [], "ok": True})
+    log_call(JobLayout(job), "status", [], outcome={"ok": True})
     watcher = JobWatcher(job)
     watcher.poll(force=True)
     texts = [item.get("text") for item in watcher.items]
@@ -163,3 +164,41 @@ def test_the_built_in_agents_session_is_read_from_the_one_event_log(tmp_path: Pa
         "status",
         {"ok": True},
     )
+
+
+def test_a_resumed_run_is_no_longer_failed_and_a_script_run_is_read(tmp_path: Path) -> None:
+    from langslice.gui.watch.jobs import JobWatcher
+    from langslice.job.folder.layout import JobLayout
+    from langslice.toolbox.call_log import log_call
+
+    job = tmp_path / "brain"
+    (job / "logs").mkdir(parents=True)
+    at = "2026-12-13T10:00:{:02d}+00:00"
+    earlier = [
+        {"kind": "session", "door": "agent", "agent": "linear_stack", "model": "m"},
+        {"kind": "error", "door": "agent", "message": "The model was out of quota"},
+    ]
+    resumed = [
+        {"kind": "session", "door": "agent", "agent": "linear_stack", "model": "m"},
+        {"kind": "tool_start", "name": "look", "execution_id": "b", "door": "agent"},
+    ]
+    events = job / "logs" / "events.jsonl"
+
+    def write(records: list[dict[str, object]], first: int) -> None:
+        with events.open("a", encoding="utf-8") as handle:
+            for number, record in enumerate(records, first):
+                handle.write(_line({**record, "at": at.format(number)}))
+
+    write(earlier, 0)
+    watcher = JobWatcher(job)
+    watcher.poll(force=True)
+    assert watcher.status()["word"] == "Failed"
+    write(resumed, 2)
+    log_call(JobLayout(job), "python", ["a.py"], outcome={"exit": 1, "seconds": 2.5})
+    watcher.poll(force=True)
+    assert watcher.status()["word"] == "Running"
+    notes = [item for item in watcher.items if item.get("error")]
+    assert [item["text"] for item in notes] == [
+        "The model was out of quota",
+        "A script failed (exit 1, 2.5 s)",
+    ]

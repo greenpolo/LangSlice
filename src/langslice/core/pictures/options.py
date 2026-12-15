@@ -1,11 +1,10 @@
 """Picture options and the section and atlas renderers.
 
 A :class:`DisplayOptions` is one picture's options, built by the core's own
-callers (``look``'s pictures, :mod:`langslice.core.pictures.look`; the fit
-and damage pictures, :func:`default_options`) and drawn by the shared
-renderers (the physical canvas in
-:func:`langslice.core.pictures.canvas.physical_layers`, the section and atlas
-pictures below):
+callers (``look``'s pictures, :mod:`langslice.core.pictures.look`; the fit and
+damage pictures, :func:`default_options`) and drawn by the shared renderers
+(the physical canvas in :func:`langslice.core.pictures.canvas.physical_layers`,
+the section and atlas pictures below):
 
 - ``mode`` — :data:`MODE_RULES` says what each mode draws.
 - ``image`` and ``channels`` — what of the SECTION is shown: one section image
@@ -14,12 +13,11 @@ pictures below):
   added in distinct colours with automatic contrast (ABBA's multichannel
   display, :mod:`langslice.core.sections.channels`).
 - ``atlas_channels`` — what of the ATLAS is shown: any of the atlas's images
-  (``template`` and the additional references the BrainGlobe atlas ships,
-  by their names, :mod:`langslice.core.atlas.images`) and ``borders`` (the
-  region lines).
-  Images are drawn under the section at ``atlas_opacity`` (overlay modes) or
-  as the atlas picture; two images are added in two colours. No ``borders``
-  means no lines.
+  (``template`` and the additional references the BrainGlobe atlas ships, by
+  name, :mod:`langslice.core.atlas.images`) and ``borders`` (the region
+  lines). Images are drawn under the section at ``atlas_opacity`` (overlay
+  modes) or as the atlas picture; two images are added in two colours. No
+  ``borders`` means no lines.
 - ``atlas_opacity``, ``regions`` (one side allowed, ``"<acronym>:left"``),
   ``outlines`` (which lines ``borders`` draws: all or none), ``border_color``,
   ``border_thickness``, ``zoom`` (``[x0, y0, x1, y1]`` pixels of the picture

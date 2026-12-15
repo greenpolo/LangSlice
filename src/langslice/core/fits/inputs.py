@@ -54,15 +54,3 @@ class InputsBlock:
             "brightness": self.brightness,
             **({"channels": [dict(entry) for entry in self.channels]} if self.channels else {}),
         }
-
-
-@dataclass(frozen=True)
-class EstimatedBlock:
-    """What an engine worked out itself: where its own sorting is saved, and
-    the fraction of the section it left out."""
-
-    sorting: str | None = None
-    left_out_fraction: float | None = None
-
-    def payload(self) -> dict[str, Any]:
-        return {"sorting": self.sorting, "left_out_fraction": self.left_out_fraction}

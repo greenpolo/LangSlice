@@ -26,7 +26,7 @@ and CI) with no exceptions: a violation is fixed by moving code.
 | `job/` | the `Job` and its folder: state, undo, checkpoint, inputs, submit gates; the project file (`project.py`); `settings/` (`JobSpec`, the tool table `tool_table.py`) |
 | `tools/` | the operations, as functions on a job; the call pipeline (`pipeline.py`); the declarations and the job statement (`descriptions/`) |
 | `library/` | what a script works with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes, `ToolContext`; the names a script imports are `langslice.LIBRARY` |
-| `engines/` | every registration engine, one package each (Elastix, FireANTs, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, `stackfit`): its fit and `langslice.engines.<name>` for scripts (the landmarks engine also its tools); `_shared/` what they share |
+| `engines/` | every registration engine, one package each (Elastix, FireANTs, LDDMM, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, `stackfit`): its fit and `langslice.engines.<name>` for scripts (the landmarks engine also its tools); `_shared/` what they share |
 | `toolbox/` | every tool bound to its operation (`catalog.py`), the run's tools built over its job (`build.py`, `jobs.py`), the tools MCP serves and the job folder's reference card |
 | `mcp/`, `agent/`, `handle/`, `gui/` | the ways in: the MCP server, LangSlice's own benchmark agent, the script handle (`open_job`, `create_job`) and the LangSlice window |
 | `cli/` | the `langslice` command: `linear run`, `mcp`, `gui`, the `job` group for coding agents (`cli/job/`) and `project` (`cli/project.py`) |

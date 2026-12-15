@@ -1,7 +1,7 @@
 """How a deformation becomes a record: an engine's field, a landmark mesh, a map.
 
 :class:`PreparedFit` is one fit as an engine is handed it (the placed atlas
-plane on the section's working grid, :class:`EngineInputs`) and
+plane on the section's working grid) and
 :func:`finish_fit` turns the :class:`EngineResult` back into a
 :class:`~langslice.core.fits.deformable.record.DeformableRecord`, composed
 onto the deformation it was fitted on top of, its inverse checked. A warp no
@@ -59,14 +59,13 @@ from langslice.core.space import atlas_space_context
 @dataclass
 class PreparedFit:
     """Everything a fit needs, with the engine's part as plain arrays. A warp no
-    engine computes (:func:`prepare_warp`) has no *settings* and no *inputs*.
+    engine computes (:func:`prepare_warp`) has no *settings*.
     *working_native_xy* is the native atlas ``[x, y]`` under each working-grid
     pixel, where the moving image was read (None for a warp)."""
 
     settings: FitSettings | None
     placement: Placement
     grid: WorkingGrid
-    inputs: EngineInputs | None
     native: np.ndarray
     footprint: np.ndarray
     excluded: frozenset[int]
@@ -147,7 +146,6 @@ def prepare_warp(
         settings=None,
         placement=placement,
         grid=grid,
-        inputs=None,
         native=native,
         footprint=on_section(footprint, size),
         excluded=frozenset(),
@@ -378,41 +376,6 @@ def finish_fit(
         left_out=left_out,
         stored_step=stored_step,
     )
-
-
-@dataclass
-class FitChannel:
-    """A pair of images a fit compares besides its first: the section's
-    *section_image* and the atlas's *atlas_image* on the working grid,
-    placed as the first pair is (stretched to 0 to 1 as it is, or with
-    their own values when the call's channel said ``normalize`` False), its
-    loss term weighted *weight* and compared by *metric* (None: the fit's
-    own)."""
-
-    section_image: str
-    atlas_image: str
-    fixed: np.ndarray
-    moving: np.ndarray
-    weight: float = 1.0
-    metric: str | None = None
-
-
-@dataclass
-class EngineInputs:
-    """One fit problem on the working grid (all arrays H x W)."""
-
-    fixed: np.ndarray
-    moving: np.ndarray
-    fixed_mask: np.ndarray
-    moving_mask: np.ndarray
-    spacing_mm: tuple[float, float]
-    origin_mm: tuple[float, float]
-    fixed_edges: np.ndarray | None = None
-    moving_edges: np.ndarray | None = None
-    edge_weight: float = 0.0
-    correlation_radius_px: int = 4
-    brain_scale: float = 1.0
-    channels: tuple[FitChannel, ...] = ()
 
 
 @dataclass

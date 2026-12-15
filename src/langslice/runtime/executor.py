@@ -258,6 +258,11 @@ class WorkerPool(Executor):
                 with slots.inside(task.held), turns(self._cost):
                     connection.send((task.function, task.args, task.kwargs, slots.held()))
                     ok, value = connection.recv()
+            except (pickle.PicklingError, TypeError, AttributeError) as error:
+                task.future.set_exception(
+                    TypeError(f"the task could not be sent to a worker process: {error}")
+                )
+                continue
             except (OSError, EOFError):
                 broken = BrokenProcessPool("a LangSlice worker process died")
                 self._broken.set()
@@ -479,7 +484,10 @@ class _Service:
     to write its address; ``idle_exit_s`` how long the service lives with no
     task; ``keep_s`` how long a kept model stays loaded after its last use;
     ``retry_s`` how long a caller that could not reach the service runs its
-    tasks itself before it tries again; ``log_lines`` how much of the
+    tasks itself before it tries again; ``connect_tries`` and
+    ``connect_pause_s`` how often a refused or reset connect is tried again
+    before the caller starts a service; ``backlog`` how many callers may wait
+    to connect; ``log_lines`` how much of the
     service's log a failed start reports.
     """
 
@@ -488,6 +496,9 @@ class _Service:
     keep_s: float = 600.0
     retry_s: float = 600.0
     poll_s: float = 0.2
+    connect_tries: int = 4
+    connect_pause_s: float = 0.1
+    backlog: int = 128
     log_lines: int = 12
 
 
@@ -542,10 +553,13 @@ def _connect(found: tuple[tuple[str, int], bytes] | None) -> Any:
     if found is None:
         return None
     address, key = found
-    try:
-        return Client(address, authkey=key)
-    except (OSError, EOFError):
-        return None
+    for attempt in range(SERVICE.connect_tries):
+        try:
+            return Client(address, authkey=key)
+        except (OSError, EOFError):
+            if attempt + 1 < SERVICE.connect_tries:
+                time.sleep(SERVICE.connect_pause_s * (attempt + 1))
+    return None
 
 
 def _connected() -> Any:
@@ -719,7 +733,7 @@ def serve() -> None:
     """The service's life: listen, run tasks fairly, end when idle."""
     os.environ[_IN_SERVICE_VARIABLE] = "1"
     key = secrets.token_bytes(32)
-    listener = Listener(("127.0.0.1", 0), authkey=key)
+    listener = Listener(("127.0.0.1", 0), backlog=SERVICE.backlog, authkey=key)
     host, port = listener.address
     folder().mkdir(parents=True, exist_ok=True)
     written = _address_file().with_suffix(".tmp")

@@ -18,7 +18,7 @@ def check(path: str) -> None:
                    for part in parts):
                 raise ValueError(f"Private or generated file in wheel: {name}")
         required = {
-            "langslice/providers/credentials.py", "langslice/tools/bookkeeping/abba_export.py",
+            "langslice/providers/credentials.py", "langslice/job/exports/abba.py",
             "langslice/gui/static/index.html",
             "langslice/gui/static/ui.css", "langslice/gui/static/ui.js",
             # the vendored engines' licences ship with their code

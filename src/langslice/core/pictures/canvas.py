@@ -1,11 +1,9 @@
 """The physical canvas: a section and its atlas section at true scale, drawn.
 
-:func:`canvas_geometry` places an atlas section on a section's frame at true
-physical scale; :func:`physical_layers` draws the alignment picture's layers on
-it in one of :data:`VIEW_MODES` (:class:`PlacementLayers`: the section alone,
-the atlas borders' coverage, the :class:`PanelFrame` the picture's layers
-are computed from in :mod:`langslice.core.pictures.layers`, the scale bar),
-and :func:`physical_view` composes the finished, captioned picture from them.
+:func:`canvas_geometry` places the atlas on the section's frame,
+:func:`physical_layers` draws the picture's layers in one of :data:`VIEW_MODES`
+(:class:`PlacementLayers`, from a :class:`PanelFrame`), and
+:func:`physical_view` composes the finished, captioned picture.
 """
 
 from __future__ import annotations
@@ -48,9 +46,8 @@ class CanvasGeometry:
     """Where the section and the atlas sit on one millimetre-true canvas.
 
     The canvas IS the section's frame, grown symmetrically when the atlas
-    anatomy at true scale would not fit inside it. Both frames therefore share
-    a centre, which is why a transform's rotation centre is the same in either
-    (:func:`langslice.core.geometry.affine.normalized_physical_affine`).
+    anatomy at true scale would not fit, so both frames share a centre (the
+    transform's rotation centre is then the same in either).
     """
 
     size: tuple[int, int]
@@ -84,16 +81,12 @@ def canvas_geometry(
 ) -> CanvasGeometry:
     """Place an atlas section on a section's frame at TRUE physical scale.
 
-    The atlas is scaled by ``atlas um/px / canvas um/px`` — never fitted to
-    the canvas, which is not a calibration: fit-to-canvas can put the atlas
-    plate at two thirds of the tissue's size where true scale matches it.
-    Its ANATOMY (the annotation's bounding box, not the atlas frame with its
-    empty margins) is centred on the canvas centre, and
-    the canvas grows to hold whichever of the section
-    and the atlas anatomy is larger, plus *margin* of black on every side —
-    ABBA's viewer leaves generous black space around both, and the alignment
-    loop needs it: the atlas runs out of frame otherwise and every x/y move
-    has to fit inside the tissue's own bounding box.
+    The atlas is scaled by ``atlas um/px / canvas um/px``, never fitted to the
+    canvas (fit-to-canvas can make the atlas plate two thirds of the tissue's
+    size). Its ANATOMY (the annotation's bounding box, not the empty margins
+    of the atlas frame) is centred on the canvas centre, and the canvas grows
+    to hold the larger of section and anatomy plus *margin* of black on every
+    side, so the atlas does not run out of frame during x/y moves.
     """
     ann = AtlasPlanes.at(atlas, plane, position_mm, pitch_deg, yaw_deg).sample(ANNOTATION)
     scale = atlas_um_per_px(atlas) / float(section_um_per_px)
@@ -166,10 +159,10 @@ def _lab(rgb: np.ndarray) -> np.ndarray:
 def pick_border_core(rgb: np.ndarray, coverage: np.ndarray) -> str:
     """``black`` for a pale picture, ``white`` for a dark one.
 
-    The mean CIELAB lightness (0-100) of *rgb*'s own pixels under and around
-    where the lines fall (*coverage* in [0, 1], same height/width as *rgb*;
-    dilated a little here for "around"), weighted by coverage: at or above
-    :data:`CORE_LIGHTNESS_SPLIT` the core is black. No coverage: black, unused.
+    Mean CIELAB lightness (0-100) of *rgb* under and around the lines
+    (*coverage* in [0, 1], *rgb*'s shape, dilated here), weighted by coverage;
+    at or above :data:`CORE_LIGHTNESS_SPLIT` the core is black. No coverage:
+    black.
     """
     if coverage.shape != rgb.shape[:2]:
         coverage = cv2.resize(coverage.astype(np.float32), (rgb.shape[1], rgb.shape[0]))
@@ -203,8 +196,7 @@ def resolve_border_color(
 ) -> tuple[str, float]:
     """``(core, thickness)``: the core colour (``black`` or ``white``) and a
     validated thickness. :data:`AUTO_BORDER_COLOR` picks the core from *rgb*
-    and *coverage* (:func:`pick_border_core`); *rgb*/*coverage* may be omitted
-    only when no line will be drawn."""
+    and *coverage*, which may be omitted only when no line will be drawn."""
     if not isinstance(color, str):
         raise ValueError("border_color must be 'auto', 'black' or 'white'")
     value = color.strip().lower()
@@ -285,15 +277,13 @@ def draw_polys(
     factor: float = 1.0,
     alpha: float = 1.0,
 ) -> None:
-    """Closed x/y polylines, cased, with anti-aliased thickness at OUTPUT resolution.
+    """Closed x/y polylines, cased, anti-aliased at OUTPUT resolution.
 
-    Each point runs through the same chain the pixels did: its own frame ->
-    canvas (*scale*, *offset*), minus the zoom crop's *origin*, times *factor*,
-    the canvas-px -> output-px ratio. Sub-pixel via OpenCV's 4-bit shift.
-    The line is the *core* colour (``black`` or ``white``) of *thickness*, over
-    a casing of the other colour :data:`CASING_PX` wider on each side, both
-    from :func:`cased_coverage`. *alpha* below 1 draws core and casing faint
-    (context under highlighted regions).
+    Each point runs its own frame -> canvas (*scale*, *offset*), minus the
+    zoom crop's *origin*, times *factor* (canvas px -> output px); sub-pixel
+    via OpenCV's 4-bit shift. The line is the *core* colour of *thickness*
+    over a casing of the other colour :data:`CASING_PX` wider each side;
+    *alpha* below 1 draws both faint (context under highlighted regions).
     """
     line, casing = cased_coverage(
         canvas.shape[:2],
@@ -319,10 +309,9 @@ def line_coverage(
 ) -> np.ndarray:
     """How much of each output pixel the polylines cover, float32 in [0, 1].
 
-    The one rasteriser of every atlas border a picture draws
-    (:func:`draw_polys` blends it in) and of the picture's border layer
-    (:func:`langslice.core.pictures.layers.picture_layers`), so the two cannot
-    disagree. *shape* is ``(rows, cols)``; the chain is :func:`draw_polys`'s.
+    The one rasteriser of every atlas border a picture draws, in
+    :func:`draw_polys` and the border layer, so the two cannot disagree.
+    *shape* is ``(rows, cols)``; the chain is :func:`draw_polys`'s.
     """
     ox, oy = float(origin[0]), float(origin[1])
     rows, cols = int(shape[0]), int(shape[1])
@@ -364,10 +353,9 @@ def region_polys(
 ) -> list[np.ndarray]:
     """Smoothed outlines of each highlighted region, in atlas-native pixels.
 
-    Each region is traced as the union of its ids (the region and its
-    descendants), with the same tracer and smoothing as the region outlines.
-    An entry with a side (``"<acronym>:left"``) keeps only that side, *sides*
-    being the plane's (:meth:`langslice.core.atlas.regions.RegionSet.sides_on`).
+    Each region is the union of its ids (itself and descendants), traced and
+    smoothed like the region outlines. An entry with a side
+    (``"<acronym>:left"``) keeps only that side of the plane (*sides*).
     """
     polys: list[np.ndarray] = []
     for mask in regions.masks(annotation, sides):
@@ -381,9 +369,8 @@ def _patch_window(
 ) -> tuple[int, int, np.ndarray]:
     """``(y, x, clipped patch)`` for pasting *patch* at *offset* on *shape*.
 
-    Clips both ways: the canvas grows to hold the ANATOMY, so the atlas
-    frame's empty margins may still hang over any edge. An empty patch comes
-    back when nothing lands.
+    Clips on every edge, since the atlas frame's empty margins may hang over
+    any of them; the patch is empty when nothing lands.
     """
     x0, y0 = (int(round(v)) for v in offset)
     sx0, sy0 = max(0, -x0), max(0, -y0)
@@ -450,10 +437,9 @@ def _blend_template(
 def zoom_box(zoom: list[float] | None, size: tuple[int, int]) -> tuple[int, int, int, int]:
     """``[x0, y0, x1, y1]`` fractions of the canvas as a pixel crop box.
 
-    Anything that is not four numbers — an empty list, the default — is the
-    whole canvas. The box is ordered, clamped to the canvas and never allowed
-    to collapse below 8 px, so a mistyped fraction costs magnification, not a
-    crash.
+    Anything that is not four numbers (an empty list, the default) is the
+    whole canvas. The box is ordered, clamped and at least 8 px, so a
+    mistyped fraction costs magnification, not a crash.
     """
     width, height = size
     if not zoom or len(zoom) != 4:
@@ -472,9 +458,8 @@ def _to_screen(
 ) -> tuple[np.ndarray, float]:
     """Crop to *box* then resize, returning ``(rgb, canvas px -> output px)``.
 
-    Cropping BEFORE the resize is what makes a zoom real magnification: the
-    same output budget spent on fewer canvas pixels. Lines and the bar
-    are drawn after this, at output resolution.
+    Cropping BEFORE the resize makes a zoom real magnification. Lines and the
+    bar are drawn after this, at output resolution.
     """
     x0, y0, x1, y1 = box
     cropped = canvas[y0:y1, x0:x1]
@@ -498,12 +483,10 @@ def placement_matrices(
     """``(section matrix, canvas matrix)`` of one placement on its canvas.
 
     The section matrix maps the section's own frame (pixels of the render of
-    *section_size*, x/y) onto itself, the knobs about the pivot or a ready
-    2x3; the canvas matrix (2x3) is the same map with the section pasted at
-    *section_offset* on the canvas. *pivot* is on the canvas,
-    *pivot_in_section* on the section's frame (it wins). The one place the
-    placement is built: draw with it and the
-    picture's frame (:class:`PanelFrame`) carries what it returned.
+    *section_size*, x/y) onto itself, from the knobs about the pivot or a
+    ready 2x3; the canvas matrix (2x3) is the same map with the section
+    pasted at *section_offset*. *pivot* is on the canvas, *pivot_in_section*
+    on the section's frame (it wins).
     """
     ox, oy = (float(v) for v in section_offset)
     if isinstance(params, np.ndarray):
@@ -527,19 +510,17 @@ def placement_matrices(
 class PanelFrame:
     """Where one drawn placement panel's pixels sit, kept as it was drawn.
 
-    What the picture's layers (:mod:`langslice.core.pictures.layers`) are
-    computed from: the picture's *size* ``(width, height)`` (the captioned
-    picture's; the content's in :class:`PlacementLayers`, which has no
-    caption), the *content_box* holding the canvas crop above the caption, the
-    *crop_box* on the canvas and *factor* (canvas px -> picture px, one for
-    both axes, as the borders are drawn), the canvas *geometry*, the
-    placement's *section_matrix* (3x3, the section render's frame -> canvas,
-    :func:`placement_matrices`), and the atlas *lines* and *highlighted*
-    region outlines drawn on it (native plane pixels, x/y; empty when none
-    were drawn) at *line_width*, in *border_color* (resolved from "auto" if
-    that is what was asked for; None when no line is drawn).
-    *from_file*: a zoom whose section pixels were read from the image file, how
-    many picture pixels one file pixel spans (None: drawn from the render).
+    What the picture's layers are computed from: the picture's *size*
+    ``(width, height)`` (the captioned picture's; the content's in
+    :class:`PlacementLayers`), the *content_box* holding the canvas crop above
+    the caption, the *crop_box* on the canvas and *factor* (canvas px ->
+    picture px, both axes), the canvas *geometry*, the placement's
+    *section_matrix* (3x3, section render frame -> canvas), and the atlas
+    *lines* and *highlighted* outlines drawn on it (native plane pixels, x/y;
+    empty when none) at *line_width* in *border_color* (resolved from "auto";
+    None when no line is drawn). *from_file*: for a zoom whose section pixels
+    were read from the image file, how many picture pixels one file pixel
+    spans (None: drawn from the render).
     """
 
     size: tuple[int, int]
@@ -566,21 +547,20 @@ class PanelFrame:
 class PlacementLayers:
     """A placement picture as layers, before anything is burned into it.
 
-    *section* is the section on the canvas (the atlas image under it at the
-    asked opacity, an applied warp in it), cropped and sized to the picture's
-    content: RGB, no atlas border, no scale bar, no caption. The atlas
-    borders are coverage arrays on that same pixel grid, float32 in [0, 1]:
-    *borders* the context lines and *highlighted* the highlighted regions'
-    outlines (zeros without any), each at *frame*'s ``line_width`` (the
-    highlighted ones :data:`~langslice.core.atlas.borders.HIGHLIGHT_WIDTH`
-    times as thick), before colour; *borders_casing* and *highlighted_casing*
-    the same lines :data:`CASING_PX` wider on each side. :func:`compose_view`
-    lays them cased in ``frame.border_color`` (the core colour; the casing is
-    the other of black and white, :func:`casing_of`), the context ones at
-    *context_alpha*. *frame* is where the pixels sit on the canvas and in the
-    atlas (its ``size`` is the content's); *scale_bar* where the bar is drawn
-    (None when it does not fit) and *caption* the words under the picture, laid
-    out at least *caption_width* wide.
+    *section* is the section on the canvas (atlas image under it at the asked
+    opacity, an applied warp in it), cropped and sized to the content: RGB, no
+    atlas border, scale bar or caption. The atlas borders are float32 [0, 1]
+    coverage arrays on that grid: *borders* the context lines and
+    *highlighted* the highlighted outlines (zeros without any), each at
+    *frame*'s ``line_width`` (highlighted ones
+    :data:`~langslice.core.atlas.borders.HIGHLIGHT_WIDTH` times as thick),
+    before colour; *borders_casing* and *highlighted_casing* the same lines
+    :data:`CASING_PX` wider each side. :func:`compose_view` lays them cased in
+    ``frame.border_color`` (the casing is the other of black and white), the
+    context ones at *context_alpha*. *frame* is where the pixels sit (its
+    ``size`` is the content's); *scale_bar* where the bar is drawn (None when
+    it does not fit); *caption* the words under the picture, at least
+    *caption_width* wide.
     """
 
     section: Image.Image
@@ -606,8 +586,8 @@ class PhysicalView:
 
 def content_edge(long_edge: int | None, box: tuple[int, int, int, int], zoomed: bool) -> int | None:
     """The long edge a crop of the canvas at *box* is sized to: *long_edge*,
-    or the crop's own when that is smaller (never upsampled) unless the crop is
-    a zoom, which is enlarged to *long_edge*; None keeps canvas pixels."""
+    or the crop's own when smaller (never upsampled) unless the crop is a
+    zoom, which is enlarged to *long_edge*; None keeps canvas pixels."""
     if long_edge is None:
         return None
     if zoomed:
@@ -616,8 +596,8 @@ def content_edge(long_edge: int | None, box: tuple[int, int, int, int], zoomed: 
 
 
 def content_size(box: tuple[int, int, int, int], edge: int | None) -> tuple[int, int]:
-    """The ``(width, height)`` a crop of the canvas at *box* has when sized to
-    *edge* (:func:`content_edge`), the size
+    """The ``(width, height)`` a crop at *box* has when sized to *edge*
+    (:func:`content_edge`), as
     :func:`langslice.core.geometry.affine.resize_long_edge` gives it."""
     width, height = box[2] - box[0], box[3] - box[1]
     if edge is None or max(width, height) == edge:
@@ -664,55 +644,46 @@ def physical_layers(
 ) -> PlacementLayers:
     """The alignment screen in one of :data:`VIEW_MODES`, as layers.
 
-    Every view is built on the SAME millimetre-true canvas
-    (:func:`canvas_geometry`) and the same crop, so a number read off one is
-    the number on the others:
+    Every view is built on the SAME millimetre-true canvas and crop, so a
+    number read off one is the number on the others:
 
-    * ``overlay`` — the warped section with the atlas region outlines on it,
-      and the atlas image blended under them at *atlas_opacity*.
-    * ``section`` — the warped section alone, no lines.
-    * ``template`` — the atlas image alone; *template_lines* adds the
-      *outlines* layer to it.
+    * ``overlay``: the warped section with the atlas region outlines, and the
+      atlas image blended under them at *atlas_opacity*.
+    * ``section``: the warped section alone, no lines.
+    * ``template``: the atlas image alone; *template_lines* adds *outlines*.
 
     *zoom* is ``[x0, y0, x1, y1]`` in fractions of the CANVAS (the tools take
-    pixels and convert,
-    :func:`langslice.core.pictures.options.zoom_fractions`); the crop happens
-    before the screen is sized, so it is real magnification up to the canvas's
-    own pixels: the panel's long edge is *long_edge*, or the crop's when that
-    is smaller (never upsampled; ``None`` is canvas pixels one to one). A
-    caller wanting a magnified zoom draws the canvas from a larger render. The
-    scale bar is for the magnified micrometres per pixel. *zoom_pixels*
-    is the zoom as the caller gave it (pixels of the unzoomed picture), for the
-    caption.
+    pixels; see :func:`langslice.core.pictures.options.zoom_fractions`). The
+    crop happens before sizing, so it is real magnification up to the canvas's
+    own pixels: the long edge is *long_edge*, or the crop's when smaller
+    (never upsampled; ``None`` is canvas pixels one to one). A caller wanting
+    a magnified zoom draws the canvas from a larger render. The scale bar is
+    for the magnified micrometres per pixel. *zoom_pixels* is the zoom as the
+    caller gave it (pixels of the unzoomed picture), for the caption.
 
     *outlines* picks which atlas lines are drawn: every boundary between
-    regions at ontology *depth* (``all``, :func:`langslice.core.atlas.levels.labels_at`)
-    or none (``none``). *border_color*
-    is the core colour of the cased line: "black" (white casing), "white"
-    (black casing) or :data:`AUTO_BORDER_COLOR` ("auto", the default), resolved
-    from the lightness of the picture's own pixels under the lines
-    (:func:`resolve_border_color`). *border_thickness* (the core) is 0.25..8
-    output-image pixels, unchanged by zoom or canvas resolution.
+    regions at ontology *depth* (``all``) or none (``none``). *border_color*
+    is the core colour of the cased line: "black", "white" or
+    :data:`AUTO_BORDER_COLOR` ("auto", the default; from the lightness under
+    the lines). *border_thickness* (the core) is 0.25..8 output pixels,
+    unchanged by zoom or canvas resolution.
 
-    *pivot* is the rotation/scale centre in CANVAS pixels (``None`` is the
-    canvas centre). *pivot_in_section* gives the pivot on the SECTION's frame
-    instead and wins over *pivot*: a picture drawn from a larger render
-    (:func:`shown_section`) knows its pivot only relative to the section.
+    *pivot* is the rotation/scale centre in CANVAS pixels (``None``: the
+    centre). *pivot_in_section* gives it on the SECTION's frame instead and
+    wins: a picture drawn from a larger render knows its pivot only relative
+    to the section.
 
     *atlas_picture* is the atlas image on the native plane grid (None: the
     reference template), named *atlas_name* in captions. *regions* (``[(name,
     ids)]``) are drawn at full strength and
     :data:`~langslice.core.atlas.borders.HIGHLIGHT_WIDTH` times as thick in
-    every mode, the *outlines* layer then at :data:`REGION_CONTEXT_ALPHA` for
-    context. *matrix_label* names a ready matrix in the caption.
+    every mode, the *outlines* layer then at :data:`REGION_CONTEXT_ALPHA`.
+    *matrix_label* names a ready matrix in the caption.
 
     *detail*, for a zoom of the ``overlay`` or ``section`` view, gives the
-    section's pixels at points of *section* (pixels, centres at integers): the
-    zoom shows them in place of *section*'s own, the atlas image and the lines
-    over them as usual (:func:`langslice.core.pictures.placement.canvas_layers`
-    passes the image file's own pixels, :mod:`langslice.core.sections.native`).
-    It answers ``(rgb, inside, enlarged)`` or None (the section's own pixels
-    then).
+    section's pixels at points of *section* (pixels, centres at integers):
+    the zoom shows them in place of *section*'s own. It answers ``(rgb,
+    inside, enlarged)`` or None (the section's own pixels then).
     """
     geometry = canvas_geometry(
         section.size,
@@ -915,8 +886,7 @@ def bordered_section(layers: PlacementLayers) -> np.ndarray:
 
 def compose_view(layers: PlacementLayers) -> PhysicalView:
     """The finished picture of *layers*: the section with the cased atlas
-    borders laid on it, then the scale bar, then the caption band. The one
-    way a placement picture is drawn from its layers."""
+    borders laid on it, then the scale bar, then the caption band."""
     screen = bordered_section(layers)
     draw_scale_bar(screen, layers.scale_bar)
     labelled = caption(

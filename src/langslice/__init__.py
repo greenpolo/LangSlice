@@ -84,6 +84,7 @@ LIBRARY: dict[str, str] = {
     "FireantsSyNRegistration": "langslice.engines",
     "FitFrame": "langslice.library.section",
     "FootprintMasks": "langslice.engines",
+    "LDDMMRegistration": "langslice.engines",
     "Image": "langslice.core.geometry.image",
     "Layer": "langslice.core.pictures.section_layers",
     "LayerRef": "langslice.library.section",

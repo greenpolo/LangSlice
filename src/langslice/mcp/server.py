@@ -15,9 +15,10 @@ import json
 import logging
 import os
 import sys
+import uuid
 from collections.abc import Callable, Mapping
 from contextlib import redirect_stdout
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from io import FileIO, TextIOWrapper
 from pathlib import Path
@@ -45,6 +46,7 @@ from langslice.toolbox.catalog import VERBS, enabled
 from langslice.toolbox.jobs import NoJob, Opened, create, find, read_spec
 from langslice.toolbox.served import SERVED
 from langslice.tools.arguments import normalize_arguments
+from langslice.tools.descriptions.description import DescriptionFacts
 from langslice.tools.descriptions.door_text import (
     BRAIN_NOTES,
     BRAINS_SERVED,
@@ -61,6 +63,7 @@ from langslice.tools.descriptions.statement import (
     brains_statement,
     job_statement,
 )
+from langslice.tools.events import EventLog, plain
 from langslice.tools.pipeline import ToolBox
 
 logger = logging.getLogger(__name__)
@@ -295,7 +298,7 @@ def open_folder(
 
 
 def finish(session: Session) -> None:
-    session.job.emit_results(session.ctx.progress)
+    session.job.close()
 
 
 class Brains:
@@ -399,11 +402,39 @@ def listed(
     return Listed(tool, model, {key: annotation for key, (annotation, _) in parameters.items()})
 
 
-def served_listing(name: str, box: ToolBox) -> Listed:
-    """The toolbox tool *name* as this door lists it: its declaration for the
-    box's run (:func:`~langslice.tools.descriptions.render.declaration`) and
-    ``brain``."""
-    declared = declaration(name, box.variant)
+def union_facts(variants: list[DescriptionFacts]) -> DescriptionFacts:
+    """The facts a listing declares for brains of these *variants*: an
+    argument any brain offers is offered (``resolution`` when any brain lets the
+    caller size its pictures, ``view`` unless every brain forces one)."""
+    first = variants[0]
+    return replace(
+        first,
+        auto=any(held.auto for held in variants),
+        forced_view=all(held.forced_view for held in variants),
+    )
+
+
+def log_door_call(
+    session: Session, name: str, arguments: Mapping[str, Any], *, failed: bool, status: str
+) -> None:
+    """Write the ``tool_start`` and ``tool_end`` lines of a call the door itself
+    answers (``start_job``, ``show_stack``) or refuses before a brain's tool
+    runs, in the brain's ``logs/events.jsonl`` as a toolbox call's are."""
+    log = EventLog(session.job, "mcp")
+    fields: dict[str, Any] = {
+        "name": name,
+        "execution_id": uuid.uuid4().hex,
+        "args": plain(dict(arguments)),
+    }
+    log({"kind": "tool_start", **fields})
+    log({"kind": "tool_end", **fields, "failed": failed, "response": {"status": status}})
+
+
+def served_listing(name: str, facts: DescriptionFacts) -> Listed:
+    """The toolbox tool *name* as this door lists it: its declaration for a
+    run of *facts* (:func:`~langslice.tools.descriptions.render.declaration`)
+    and ``brain``."""
+    declared = declaration(name, facts)
     parameters: dict[str, tuple[object, object]] = {
         key: (
             parameter.annotation,
@@ -480,6 +511,8 @@ class Door:
         self.listing: dict[str, Listed] = {
             "start_job": listed("start_job", START_JOB, {"image_folder": (str, "")}, read_only=None)
         }
+        self.variants: list[DescriptionFacts] = []
+        self.own: dict[tuple[str, DescriptionFacts], Listed] = {}
         self.server: Server[Any, Any] = Server(SERVER_NAME, instructions=INSTRUCTIONS)
         self.server.list_tools()(self.list_tools)
         self.server.call_tool(validate_input=False)(self.call_tool)
@@ -508,8 +541,13 @@ class Door:
         tool = next((held for held in session.box.tools if held.__name__ == name), None)
         if tool is None:
             refused = RefusedError(RefusalCode.BAD_ARGUMENT, f"Brain {brain} has no tool {name}.")
+            log_door_call(session, name, arguments, failed=True, status="refused")
             return refusal_blocks(refused)
-        given, _fits = checked(entry, name, arguments, tool)
+        try:
+            given, _fits = checked(self.declared_for(name, session), name, arguments, tool)
+        except ToolFailed:
+            log_door_call(session, name, arguments, failed=True, status="error")
+            raise
         sent = {key: value for key, value in given.items() if key != "brain"}
 
         def invoke() -> object:
@@ -521,16 +559,30 @@ class Door:
         result = await to_thread.run_sync(invoke)
         return result_blocks(result, job=session.job, tool=name)
 
+    def declared_for(self, name: str, session: Session) -> Listed:
+        """The tool *name* as the brain of *session* declares it: what a call to
+        that brain is checked against, while the host is listed the union of
+        the brains' arguments (:func:`union_facts`)."""
+        key = (name, session.box.variant)
+        if key not in self.own:
+            self.own[key] = served_listing(name, session.box.variant)
+        return self.own[key]
+
     def install(self, session: Session) -> tuple[str, bool]:
         """Hold *session* and list the tools of :data:`SERVED` its toolbox has
         that no brain listed yet, and the door's own ``show_stack``; its name,
-        and whether the list grew. Every other tool is a method of the brain
-        in a script."""
+        and whether the list grew or changed. A brain that offers an argument
+        the listed tools lack widens them to the union of the brains'
+        arguments (:func:`union_facts`). Every other tool is a method of the
+        brain in a script."""
         name = self.brains.add(session)
+        before = union_facts(self.variants) if self.variants else None
+        self.variants.append(session.box.variant)
+        facts = union_facts(self.variants)
         grew = False
         for tool in session.box.tools:
-            if tool.__name__ not in self.listing:
-                self.listing[tool.__name__] = served_listing(tool.__name__, session.box)
+            if tool.__name__ not in self.listing or facts != before:
+                self.listing[tool.__name__] = served_listing(tool.__name__, facts)
                 grew = True
         if "show_stack" not in self.listing:
             self.listing["show_stack"] = listed(
@@ -551,10 +603,16 @@ class Door:
         if not session.pages:
             session.pages = await to_thread.run_sync(opening_pages, session)
         if not 1 <= page <= len(session.pages):
+            log_door_call(
+                session, "show_stack", {"page": page, "brain": brain}, failed=True, status="error"
+            )
             raise ToolFailed(
                 f"Error executing tool show_stack: page must be between 1 and {len(session.pages)}"
             )
         blocks = session.pages[page - 1]
+        log_door_call(
+            session, "show_stack", {"page": page, "brain": brain}, failed=False, status="ok"
+        )
         session.box.opening_read(page)
         save_page(session, page, blocks)
         return blocks
@@ -576,6 +634,9 @@ class Door:
             if grew:
                 await self.tell_tools_changed()
         name = next(key for key, held in self.brains.held.items() if held is session)
+        log_door_call(
+            session, "start_job", {"image_folder": image_folder}, failed=False, status="ok"
+        )
         return await to_thread.run_sync(opened_reply, session, name, len(self.brains.held) - 1)
 
     async def tell_tools_changed(self) -> None:

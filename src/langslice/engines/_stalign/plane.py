@@ -62,7 +62,7 @@ def _search(call: _PlaneCall, name: str) -> Proposal | RefusedError:
         frame, _plane_image, resolved = section_frame(
             ctx, sid, call.atlas_image, call.section_image
         )
-        target = section_target(frame)
+        target = section_target(frame, ctx.section(sid), call.section_image, ())
         gw, gh = target.size
         um = target.um_per_px
         request = engine.PlaneRequest(

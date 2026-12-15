@@ -8,9 +8,9 @@ format.
 An export runs on a thread of its own (an ABBA file with warps takes
 minutes); :class:`Exports` keeps each job's last export, which the page
 polls. The export opens the job as the library does and writes only under
-its ``exports/`` folder and ``registration.json``; the state is never
-changed. :func:`reveal` opens the exports folder in the system's file
-browser.
+its ``exports/`` folder, and ``registration.json`` when the format is one it
+lists; the state is never changed. :func:`reveal` opens the
+exports folder in the system's file browser.
 
 ``MIN_LANDMARKS`` is the fewest landmarks the menu writes a warp with:
 fewer follow LangSlice's warp less closely than leaving it out (on 331CTX
@@ -101,10 +101,10 @@ def run_export(folder: Path, kind: str, landmarks: int) -> Written:
     Returns
     -------
     Written
-        The file, what it holds, and how many sections were left out.
+        The file, what it holds, and the sections left out.
     """
     with langslice.open_job(folder) as handle:
-        if kind.startswith("abba"):
+        if kind == "abba":
             return handle.export(kind, landmarks=landmarks)
         return handle.export(kind)
 

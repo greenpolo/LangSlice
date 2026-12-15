@@ -58,7 +58,7 @@ def deepslice(
     """DeepSlice's answer for *sections*, as proposals not written: each holds at DeepSlice's plane
     (``proposal.at_position_mm`` and the stack's voted ``at_angles``) and is
     the section's in-plane transform read there. Keep the plane by writing ``section.placed_at``
-    with that position. One run over all of them, in this process; a section
+    with that position. One run over all of them; a section
     DeepSlice placed nowhere is in ``.failed``. *order* lists every section
     anterior to posterior when the cutting order is known; *bad_sections*
     are left out of DeepSlice's vote (None: those with marked damage).

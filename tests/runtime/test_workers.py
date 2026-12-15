@@ -77,3 +77,12 @@ def test_a_record_is_read_back_whole_and_a_damaged_one_is_none(tmp_path: Path) -
     assert records.read("r1") == {"id": "r1", "pid": os.getpid(), "state": "running"}
     assert sorted(records.names()) == ["r1", "r2"]
     assert records.all() == [records.read("r1")]
+
+
+def test_a_task_that_cannot_be_pickled_fails_alone_and_the_worker_lives_on() -> None:
+    with WorkerPool(1) as pool:
+        with pytest.raises(TypeError, match="could not be sent to a worker"):
+            pool.submit(lambda: 1).result()
+        with pytest.raises(TypeError, match="could not be sent to a worker"):
+            pool.submit(abs, threading.Lock()).result()
+        assert pool.submit(abs, -5).result(timeout=60) == 5

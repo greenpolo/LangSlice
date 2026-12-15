@@ -20,9 +20,9 @@ from typing import TYPE_CHECKING, Any, cast
 
 from langslice.core.atlas.regions import has_sides
 from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.pictures.drawn import Drawn
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.options import default_options
+from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.sizes import picture_edge
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.damage import (
@@ -51,7 +51,7 @@ class DamageRegions:
     damaged: bool = False
     by_user: bool = False
     written: bool = False
-    pictures: list[Drawn] = field(default_factory=list)
+    pictures: list[Picture] = field(default_factory=list)
     render_failed: dict[str, str] | None = None
 
     @property
@@ -137,7 +137,7 @@ def mark_damage(
             "by_user": by_user,
             "written": written,
         }
-    drawn: list[Drawn] = []
+    drawn: list[Picture] = []
     failed: dict[str, str] | None = None
     if options is not None and record.damaged_regions:
         try:
@@ -211,7 +211,6 @@ def mark_damage_tool(run: Run, section: str, regions: list[str], note: str) -> d
             "and on the atlas (right)"
         )
         result[TOOL_MEDIA_PARTS_KEY] = [
-            Drawn(picture.image, replace(picture.note, caption=caption))
-            for picture in done.pictures
+            replace(picture, caption=caption) for picture in done.pictures
         ]
     return result

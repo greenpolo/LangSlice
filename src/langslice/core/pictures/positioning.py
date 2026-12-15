@@ -2,31 +2,27 @@
 
 A horizontal millimetre ruler; above it, atlas thumbnails at the requested
 positions, each over its own millimetre (moved aside only as far as its
-neighbours need) and joined by a short line to it; below it, the sections
-in POSITION order (their current ``position_mm``, ties in stack order,
-``index_original``), evenly spaced,
-each joined by a line to its position. Both rows are sorted along
-the ruler, so no two lines cross; each section is labelled by its
-filename, so a filename order that disagrees with the positions shows in
-the labels.
+neighbours need) and joined by a short line to it; below it, the sections in
+POSITION order (current ``position_mm``, ties in stack order,
+``index_original``), evenly spaced, each joined by a line to its position.
+Both rows are sorted along the ruler, so no two lines cross; sections are
+labelled by filename, so a filename order that disagrees with the positions
+shows.
 
 A stack is never drawn smaller to fit: at most :data:`PER_PICTURE` sections
 (and as many atlas thumbnails) go in one picture, and a longer stack is split
-into several pictures, each a consecutive run of positions (:func:`split`) with
-its own ruler segment over the positions it holds (:func:`ruler_range`). Every
-thumbnail of every picture is drawn at ONE micrometres per pixel
-(:func:`langslice.core.pictures.scale.pair_um_per_px`): the largest item of the
-whole call fills a tile; the tile is the width shared by the fullest picture's
-row, so it grows as the item count falls (one section beside three atlas
-positions is drawn large), and is never smaller than
+into pictures, each a consecutive run of positions (:func:`split`) with its
+own ruler segment (:func:`ruler_range`). Every thumbnail of every picture is
+drawn at ONE micrometres per pixel
+(:func:`langslice.core.pictures.scale.pair_um_per_px`): the largest item of
+the call fills a tile, the tile being the width shared by the fullest
+picture's row (so it grows as the item count falls), never smaller than
 :data:`POSITIONING_MAX_WIDTH` divided among :data:`PER_PICTURE` tiles.
 
 :func:`plan` is the pure geometry (sizes in micrometres in, one :class:`Layout`
 per picture out); :func:`paint` draws a layout at a magnification and crop,
 which is how :mod:`langslice.core.pictures.zoom` redraws a box of it at more
-detail (the furniture scales with the tiles, so a box of the picture is the
-same box at any magnification); :func:`positioning_pictures` does both for a
-stack.
+detail; :func:`positioning_pictures` does both for a stack.
 """
 
 from __future__ import annotations
@@ -112,12 +108,12 @@ def split(
 ) -> list[tuple[list[int], list[int]]]:
     """The pictures of a call: ``(section indices, atlas indices)`` each.
 
-    *positions* are the sections' in position order,
-    *atlas_mm* sorted. The sections are cut into the fewest consecutive runs
-    of at most *per_picture*, their sizes as even as possible; each atlas
-    position goes to the run whose positions surround it (the boundary
-    between two runs is halfway between them). A run given more than
-    *per_picture* atlas positions is split again, both rows evenly.
+    *positions* are the sections' in position order, *atlas_mm* sorted. The
+    sections are cut into the fewest consecutive runs of at most
+    *per_picture*, as even as possible; each atlas position goes to the run
+    whose positions surround it (the boundary between two runs is halfway
+    between them). A run given more than *per_picture* atlas positions is
+    split again, both rows evenly.
     """
     per = max(1, int(per_picture))
     count = len(positions)
@@ -146,9 +142,9 @@ def split(
 def ruler_range(
     values: Sequence[float], bounds: tuple[float, float], brain_scale: float = 1.0
 ) -> tuple[float, float]:
-    """The ruler segment for the positions *values*: their span plus a
-    margin (:data:`RULER_MARGIN_SHARE`, at least :data:`RULER_MIN_MARGIN_MM`),
-    at least :data:`RULER_MIN_SPAN_MM` long (both times *brain_scale*), kept
+    """The ruler segment for the positions *values*: their span plus a margin
+    (:data:`RULER_MARGIN_SHARE`, at least :data:`RULER_MIN_MARGIN_MM`), at
+    least :data:`RULER_MIN_SPAN_MM` long (both times *brain_scale*), kept
     inside the atlas's *bounds* where the positions allow. No values: *bounds*."""
     b0, b1 = float(bounds[0]), float(bounds[1])
     if not values:
@@ -277,14 +273,13 @@ def plan(
 ) -> list[Layout]:
     """The layouts of *sections* (given in stack order; drawn in position
     order) and *atlas* (``(mm, (width, height) um)`` per thumbnail, any
-    order), one per picture (:func:`split`); *range_mm* is the atlas's
-    extent along the axis (a ruler's bounds, :func:`ruler_range`).
+    order), one per picture (:func:`split`); *range_mm* is the atlas's extent
+    along the axis.
 
-    The tile is *tile_edge* while the fullest picture's row fits
-    *max_width*, else that row's share of it; one micrometres per pixel
-    puts the largest item's long edge at the tile, never finer than
-    *finest_um* (a section's own pixels). *brain_scale* sizes the rulers'
-    smallest margin and span (:func:`ruler_range`).
+    The tile is *tile_edge* while the fullest picture's row fits *max_width*,
+    else that row's share of it; one micrometres per pixel puts the largest
+    item's long edge at the tile, never finer than *finest_um* (a section's
+    own pixels). *brain_scale* sizes the rulers' smallest margin and span.
     """
     ordered = position_order(sections)
     marks = sorted(atlas, key=lambda item: item[0])
@@ -471,9 +466,9 @@ def paint(
     (``[x0, y0, x1, y1]`` fractions of the picture; empty: all).
 
     ``draw_section(id, um_per_px)`` and ``draw_atlas(mm, um_per_px)`` return
-    each thumbnail at that scale; only the thumbnails inside the crop are
-    drawn. Every length (tiles, gaps, lines, fonts) scales together, so the
-    crop shows exactly the box of the unmagnified picture.
+    each thumbnail at that scale; only those inside the crop are drawn. Every
+    length scales together, so the crop shows exactly the box of the
+    unmagnified picture.
     """
     s = float(scale)
     full = (max(1, round(layout.width * s)), max(1, round(layout.height * s)))
@@ -626,8 +621,7 @@ def section_extent(
     record: Section,
 ) -> tuple[tuple[float, float], float, float]:
     """``((width, height) um, working um/px, finest um/px)`` of *record*'s
-    whole picture as its placement draws it
-    (:func:`langslice.core.pictures.scale.section_um_per_px`)."""
+    whole picture as its placement draws it."""
     working_um = section_um_per_px(ws, state, record)
     whole = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
     per_px = framed_um_per_px(ws, record, working_um, long_edge=PREVIEW_LONG_EDGE)
@@ -652,9 +646,7 @@ def atlas_extent(
 
 def label_candidates(record: Section) -> tuple[str, ...]:
     """A section's first-line labels, longest first: its filename with short
-    correction flags (:func:`langslice.core.pictures.opening.tile_label`), then
-    the
-    filename alone, then without its extension."""
+    correction flags, then the filename alone, then without its extension."""
     return tuple(dict.fromkeys((tile_label(record), record.id, filename_stem(record.id))))
 
 
@@ -675,19 +667,18 @@ def positioning_pictures(
     zoom_edge: int | None = None,
     shown: str = "",
 ) -> list[Positioned]:
-    """The positioning pictures of *records* and the atlas at
-    *positions_mm*, captioned: every picture of the call, or with *part*
-    only that one (0-based; :class:`IndexError` past the last), at most
-    *per_picture* (None: :data:`PER_PICTURE`) sections in a picture.
+    """The positioning pictures of *records* and the atlas at *positions_mm*,
+    captioned: every picture of the call, or with *part* only that one
+    (0-based; :class:`IndexError` past the last), at most *per_picture* (None:
+    :data:`PER_PICTURE`) sections in a picture.
 
-    Sections are drawn in *look_of*'s look (*shown* words it for the
-    caption), the atlas in *atlas_options*' layers at *angles*. With
-    *window* (fractions of the unzoomed picture; *part* None: the first),
-    the box is redrawn at the magnification that brings its long side to
-    *zoom_edge* (None: the unzoomed picture's long side). Past the detail of
-    the sections in it (their working copies; the atlas: its voxels) the
-    thumbnails are enlarged, at most :data:`ATLAS_UPSAMPLE` times, and the
-    caption says so.
+    Sections are drawn in *look_of*'s look (*shown* words it for the caption),
+    the atlas in *atlas_options*' layers at *angles*. With *window* (fractions
+    of the unzoomed picture; *part* None: the first), the box is redrawn at
+    the magnification that brings its long side to *zoom_edge* (None: the
+    unzoomed picture's long side). Past the detail of the sections in it
+    (their working copies; the atlas: its voxels) thumbnails are enlarged, at
+    most :data:`ATLAS_UPSAMPLE` times, and the caption says so.
     """
     ordered = sorted(records, key=lambda record: record.index_original)
     by_id = {record.id: record for record in ordered}

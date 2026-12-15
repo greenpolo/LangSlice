@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from langslice.library.caller import SCRIPT_CALLER, Caller
+from langslice.library.caller import SCRIPT_CALLER
 from langslice.library.context import ToolContext
 
 if TYPE_CHECKING:
@@ -84,4 +84,4 @@ class ScriptContext(ToolContext):
     """
 
     def __init__(self, run: Run) -> None:
-        super().__init__(run, Caller.script(), f"{SCRIPT_CALLER}-0")
+        super().__init__(run, f"{SCRIPT_CALLER}-0")

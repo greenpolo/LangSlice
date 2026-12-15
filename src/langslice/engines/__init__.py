@@ -17,7 +17,9 @@ them over sections and candidate planes. A method is any object with
   Elastix's affine (or similarity or rigid) and B-spline, on the CPU;
 - :class:`FireantsAffineRegistration`, :class:`FireantsSyNRegistration`,
   :class:`FireantsGreedyRegistration`: FireANTs' affine, SyN and Greedy, on
-  the GPU when there is one.
+  the GPU when there is one;
+- :class:`LDDMMRegistration`: STalign's 2-D LDDMM on :mod:`.stackfit`'s
+  velocity field, its result a ``stackfit.VelocityTransform``.
 
 The other engines are one call each over sections, proposals back, nothing
 written: :func:`spomialign` (SPOmiAlign's feature-matched transform or warp,
@@ -54,6 +56,7 @@ from langslice.engines._fireants.engine import (
     FireantsGreedyRegistration,
     FireantsSyNRegistration,
 )
+from langslice.engines._lddmm.engine import LDDMMRegistration
 from langslice.engines._shared.stain import (
     EdgeChannel,
     FootprintMasks,
@@ -75,6 +78,7 @@ __all__ = [
     "FireantsAffineRegistration",
     "FireantsGreedyRegistration",
     "FireantsSyNRegistration",
+    "LDDMMRegistration",
     "Proposal",
     "Proposals",
     "RegistrationInputs",

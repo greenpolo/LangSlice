@@ -7,7 +7,9 @@ from pathlib import Path
 
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
-from langslice.toolbox.lean import lean_reply, save_full_reply
+from langslice.job.folder.layout import JobLayout
+from langslice.toolbox.call_log import save_reply
+from langslice.toolbox.lean import lean_reply
 
 FIT = {
     "status": "ok",
@@ -110,10 +112,13 @@ def test_lean_reply_leaves_a_non_mapping_alone() -> None:
 
 
 def test_full_reply_is_saved_in_order(tmp_path: Path) -> None:
-    first = save_full_reply(tmp_path, "elastix_affine", FIT)
-    second = save_full_reply(tmp_path, "look", {"status": "ok"})
-    assert first.name == "00001_elastix_affine.json"
-    assert second.name == "00002_look.json"
+    layout = JobLayout(tmp_path)
+    first = save_reply(layout, "elastix_affine", json.dumps(FIT))
+    second = save_reply(layout, "look", json.dumps({"status": "ok"}))
+    assert first is not None and second is not None
+    assert first.parent == tmp_path / "logs" / "replies"
+    assert first.name == "000001_elastix_affine.json"
+    assert second.name == "000002_look.json"
     assert json.loads(first.read_text(encoding="utf-8")) == FIT
 
 

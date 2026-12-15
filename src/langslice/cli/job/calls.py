@@ -4,7 +4,7 @@ The agent CLI: the tools of a session that sets a job up and checks it
 (:data:`langslice.cli.job.catalog.CLI_VERBS`: ``status``, ``review-comments``,
 ``export-maps``, snake case accepted; any other tool is a registration tool
 and is refused, ``TOOL_OFF``), plus ``init`` (create the job for a folder of
-images), ``launch --role ROLE`` (the launch prompt of a registration subagent,
+images), ``launch`` (the launch prompt of a registration subagent,
 :mod:`langslice.cli.job.launch`), ``schema``, ``env`` and ``python``.
 FOLDER is the job folder or the image folder beside it.
 
@@ -183,20 +183,10 @@ def record(
     """Log one call in the job folder (a ``call`` line of ``logs/events.jsonl``: the verb, its
     arguments as given, the envelope's outcome and message, the artifacts'
     paths, and ``reply``: the envelope itself as printed, kept in
-    ``logs/calls/``, :func:`langslice.toolbox.call_log.save_reply`) and, with
-    ``LANGSLICE_TRACE_DIR`` set, trace it as the MCP door traces a tool call
-    (:mod:`langslice.toolbox.call_log`). Never raises; a folder without a job
-    logs
-    nothing."""
-    import os
-
+    ``logs/replies/``, :func:`langslice.toolbox.call_log.save_reply`). Never
+    raises; a folder without a job logs nothing."""
     from langslice.job.folder.layout import JobLayout
-    from langslice.toolbox.call_log import (
-        TRACE_DIR_ENV,
-        cli_trace,
-        log_call,
-        save_reply,
-    )
+    from langslice.toolbox.call_log import log_call, save_reply
     from langslice.toolbox.jobs import NoJob, find
 
     try:
@@ -204,45 +194,26 @@ def record(
     except (NoJob, OSError, ValueError):
         return
     try:
-        paths = [str(item.get("path")) for item in envelope.artifacts]
-        kept = save_reply(layout.logs_dir, verb, dumps(envelope))
+        kept = save_reply(layout, verb, dumps(envelope))
+        outcome: dict[str, Any] = {
+            "ok": envelope.ok,
+            "exit": envelope.exit,
+            **(
+                {"error": envelope.error.get("code"), "message": envelope.error.get("message")}
+                if envelope.error
+                else {}
+            ),
+            "warnings": len(envelope.warnings),
+            "artifacts": [str(item.get("path")) for item in envelope.artifacts],
+            "seconds": round(seconds, 3),
+        }
         log_call(
-            layout.logs_dir,
-            {
-                "verb": verb,
-                "arguments": list(rest),
-                "ok": envelope.ok,
-                "exit": envelope.exit,
-                **(
-                    {"error": envelope.error.get("code"), "message": envelope.error.get("message")}
-                    if envelope.error
-                    else {}
-                ),
-                "warnings": len(envelope.warnings),
-                "artifacts": paths,
-                **({"reply": layout.relative(kept)} if kept is not None else {}),
-                "seconds": round(seconds, 3),
-            },
+            layout,
+            verb,
+            rest,
+            outcome=outcome,
+            reply=layout.relative(kept) if kept is not None else None,
         )
-        trace = cli_trace(layout.folder, os.environ.get(TRACE_DIR_ENV))
-        if trace is not None:
-            content: list[dict[str, Any]] = [{"text": dumps(envelope)}]
-            for item in envelope.artifacts:
-                if item.get("kind") in ("view", "opening"):
-                    path = Path(str(item.get("path")))
-                    content.append(
-                        {
-                            "image": "image/jpeg",
-                            "path": str(path),
-                            "bytes": path.stat().st_size if path.exists() else None,
-                        }
-                    )
-            trace.write(
-                "tool_result",
-                name=verb,
-                args=envelope.call or {"argv": list(rest)},
-                content=content,
-            )
     except Exception:
         logger.warning("Could not log the call %s %s", folder, verb, exc_info=True)
 
