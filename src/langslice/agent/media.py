@@ -1,16 +1,4 @@
-"""Pictures as message images: the one place core pictures become ``types.Part``.
-
-The core (:mod:`langslice.core`, :mod:`langslice.core.pictures.atlas_plane`,
-:mod:`langslice.core.pictures.opening`) draws plain PIL images, captions burned
-in, and the opening as a sequence of texts and strips. The tools
-(:mod:`langslice.verbs.pipeline`) return those plain pictures and texts
-under ``TOOL_MEDIA_PARTS_KEY``. The doors turn them into what their host reads:
-the ADK agent through this module (:func:`packaged` wraps each tool; JPEG
-``types.Part``), the MCP server through
-:func:`langslice.core.pictures.jpeg.encode_jpeg` straight into MCP image blocks
-(within :mod:`langslice.verbs.reply`'s byte budget). ``google.genai`` is ADK's
-message format, so nothing else in the core or the doors imports it.
-"""
+"""Pictures as message images: the one place core pictures become ``types.Part``."""
 
 from __future__ import annotations
 
@@ -38,8 +26,7 @@ def image_to_part(img: Image.Image, *, quality: int = JPEG_QUALITY) -> types.Par
 
 
 def items_to_parts(items: Sequence[Any]) -> list[types.Part]:
-    """Texts and pictures (PIL images or :class:`~langslice.core.pictures.picture.Picture`),
-    in order, as message parts (a part passes through)."""
+    """Texts and pictures, in order, as message parts (a part passes through)."""
     return [
         item
         if isinstance(item, types.Part)
@@ -51,13 +38,8 @@ def items_to_parts(items: Sequence[Any]) -> list[types.Part]:
 
 
 def package_result(result: Any) -> Any:
-    """A tool's result as ADK takes it: its media list (plain pictures and
-    texts under ``TOOL_MEDIA_PARTS_KEY``) as message parts, in order.
-
-    ADK moves image parts into the function response and drops the key from
-    the JSON the model reads (:mod:`langslice.verbs`). Everything else is
-    returned as it is; a result without a media list is returned unchanged.
-    """
+    """A tool's result as ADK takes it: its media list as message parts, in order; the rest as it
+    is."""
     if not isinstance(result, dict):
         return result
     media = result.get(TOOL_MEDIA_PARTS_KEY)
@@ -67,8 +49,7 @@ def package_result(result: Any) -> Any:
 
 
 def packaged(tool: Callable[..., Any]) -> Callable[..., Any]:
-    """*tool* for the ADK agent: same name, docstring and signature, its
-    pictures packaged by :func:`package_result`."""
+    """*tool* for the ADK agent: same name, docstring and signature, its pictures packaged."""
 
     @functools.wraps(tool)
     def run(*args: Any, **kwargs: Any) -> Any:
@@ -83,7 +64,5 @@ def packaged_tools(tools: Sequence[Callable[..., Any]]) -> list[Callable[..., An
 
 
 def opening_parts(state: Stack, ctx: Workspace, model: str) -> list[types.Part]:
-    """The opening strips
-    (:func:`langslice.core.pictures.opening.opening_items`) as
-    message parts, sized for *model*'s lane (:func:`image_limit`)."""
+    """The opening strips as message parts, sized for *model*'s lane (:func:`image_limit`)."""
     return items_to_parts(opening_items(state, ctx, limit=image_limit(model)))

@@ -1,21 +1,4 @@
-"""What a run has used and spent, told to the operator, never to the model.
-
-LangSlice sets no limit on tokens, time or tool calls, so nothing here stops a
-run or reaches the agent: a warning goes to the progress log, the live event
-stream (kind ``spend``), and the trace, for the person or agent running
-LangSlice. :class:`UsageMeter` is the one meter of a run: it receives every
-model call's usage and keeps the tokens and the cost.
-
-- **Dollars** (``anthropic-api``, ``openai-api``, ``gemini-api``): a running
-  estimate from the per-token list prices of the provider table
-  (:mod:`langslice.providers.table`), one warning each time it passes
-  $5, $10, $20, $40 and so on, doubling. A model with no price in the table is
-  said so once.
-
-:meth:`UsageMeter.summary` is the run's final account (tokens by kind and the
-dollar estimate), written to ``exports/spend.json`` by the
-engine. The provider modules only supply raw usage and headers.
-"""
+"""What a run has used and spent, told to the operator, never to the model."""
 
 from __future__ import annotations
 
@@ -32,8 +15,7 @@ _OPENAI_LITELLM_PREFIX = "openai/"
 
 @dataclass(frozen=True)
 class SpendWarning:
-    """One warning for the operator: its text and the numbers it states
-    (``usd`` for the dollar estimate and the ``threshold`` passed)."""
+    """One warning for the operator: its text and the numbers it states (``usd``, ``threshold``)."""
 
     text: str
     usd: float | None = None
@@ -51,24 +33,14 @@ class SpendWarning:
 
 @dataclass(frozen=True)
 class Counted:
-    """What one model call added to the meter: its one-line report and the
-    warnings it triggered."""
+    """What one model call added to the meter: its one-line report and the warnings it triggered."""
 
     line: str
     warnings: list[SpendWarning]
 
 
 def billing_of(model: Any) -> tuple[Provider | None, str]:
-    """``(provider, model id)`` for the model an agent runs on.
-
-    The provider bills it: a bare model string is native Gemini, a model
-    object names its provider in a ``provider`` class attribute (the Anthropic
-    client and the OpenAI API client built by
-    :func:`langslice.agent.models.resolve_adk_model`). None is a model
-    served another way (Gemma, OpenRouter, a local server, a custom endpoint).
-    Read from the object ADK holds, never from its repr: a provider
-    wrapper's repr can hold a key.
-    """
+    """``(provider, model id)`` for the model an agent runs on."""
     if isinstance(model, str):
         return find("gemini-api"), model.removeprefix("models/")
     name = getattr(model, "model", None)
@@ -112,14 +84,13 @@ class UsageMeter:
 
     @property
     def paid(self) -> int:
-        """An input-only proxy: uncached input plus cached input at
-        :data:`CACHED_TOKEN_WEIGHT`. It excludes output and is not an
-        all-token API-equivalent cost (that is ``usd``)."""
+        """An input-only proxy: uncached input plus cached input at :data:`CACHED_TOKEN_WEIGHT`.
+
+        It excludes output and is not an all-token API-equivalent cost (that is ``usd``)."""
         return int(self.uncached + CACHED_TOKEN_WEIGHT * self.cached)
 
     def add(self, usage: Any) -> Counted:
-        """Count one model call: its one-line report and the warnings it
-        triggers."""
+        """Count one model call: its one-line report and the warnings it triggers."""
         prompt = _int(getattr(usage, "prompt_token_count", None))
         cached = min(_int(getattr(usage, "cached_content_token_count", None)), prompt)
         candidates = _int(getattr(usage, "candidates_token_count", None))
@@ -203,8 +174,7 @@ class UsageMeter:
         )
 
     def summary(self) -> dict[str, Any]:
-        """The run's final account: tokens by kind, the dollar estimate when
-        the model is priced."""
+        """The run's final account: tokens by kind, the dollar estimate when the model is priced."""
         return {
             "lane": self.provider.name if self.provider else None,
             "model": self.model,

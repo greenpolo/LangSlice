@@ -83,8 +83,8 @@ def _missing_litellm_error() -> RuntimeError:
 
 @functools.cache
 def _openai_api_llm_class() -> Callable[..., BaseLlm]:
-    """ADK's ``LiteLlm`` declared as billed by the ``openai-api`` provider,
-    for the OpenAI endpoint itself (not a proxy or another base URL)."""
+    """ADK's ``LiteLlm`` declared as billed by the ``openai-api`` provider (the OpenAI endpoint
+    itself)."""
     try:
         from google.adk.models.lite_llm import LiteLlm
     except ImportError as exc:
@@ -97,12 +97,10 @@ def _openai_api_llm_class() -> Callable[..., BaseLlm]:
 
 
 def default_http_options() -> types.HttpOptions:
-    """Transport retry + wall-clock timeout for model calls.
+    """Transport retry and wall-clock timeout for model calls, passed on ``GenerateContentConfig``.
 
-    Passed unconditionally on ``GenerateContentConfig``: the native genai
-    client (Gemini and ADK ``Gemma``) honors it directly, and ADK's LiteLlm
-    wrapper maps ``timeout``/``retry_options.attempts`` onto LiteLLM's
-    ``timeout``/``num_retries`` since google-adk 2.7.
+    The native genai client honors it; ADK's LiteLlm wrapper maps it onto LiteLLM's
+    ``timeout``/``num_retries``.
     """
     return types.HttpOptions(
         timeout=300_000,
@@ -111,12 +109,8 @@ def default_http_options() -> types.HttpOptions:
 
 
 def resolve_adk_model(model: str | BaseLlm) -> str | BaseLlm:
-    """Return a model value suitable for ADK ``LlmAgent(model=...)``.
-
-    Native Gemini model strings are returned unchanged. Open-model shorthands
-    are converted to ADK's LiteLlm wrapper so the rest of the harness can keep
-    accepting ``str | object`` without knowing provider-specific setup details.
-    """
+    """A model value suitable for ADK ``LlmAgent(model=...)``: Gemini strings unchanged, open models
+    via LiteLlm."""
     if not isinstance(model, str):
         return model
 

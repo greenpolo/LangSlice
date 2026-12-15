@@ -1,55 +1,4 @@
-"""Full-content JSONL traces for linear agent sessions.
-
-Off unless ``LANGSLICE_TRACE_DIR`` is set (``langslice linear run --trace-dir``
-sets it for one run): :func:`open_trace` returns ``None`` and the session loop
-skips every call. When it is set, each session started by
-:func:`~langslice.agent.session.run_agent_session` appends one JSONL
-file, ``<trace_dir>/<run_label>_<8 hex>.jsonl``, with one record per event —
-enough to reconstruct what the agent was shown, said, called, and got back.
-The job folder's own record of the session is its ``logs/events.jsonl``
-(``session``, ``model``, ``spend``, ``summary`` and ``error`` lines, beside
-the tool calls); this trace is the bulky raw capture beside it.
-
-This is deliberately not
-:class:`~langslice.agent.adk_plugins.RequestCapturePlugin`: that one
-records shapes (part kinds, char counts, argument key names) for transport
-debugging, which says nothing about *why* a run went wrong. Here the text, the
-tool arguments and the tool responses are written verbatim. Images are the one
-exception: they are recorded as descriptors (mime type, byte count, pixel
-size), never as bytes.
-
-Record kinds, in the order a healthy session writes them:
-
-``session``
-    Once, first line: run label, agent name, model name, and the full system
-    instruction.
-``seed``
-    The step's seed message: text parts verbatim, image parts as descriptors
-    carrying the label text that preceded them.
-``model``
-    One model turn: its visible text, any thought summary, and every function
-    call with full JSON arguments. Usage-only responses are recorded too.
-    Supported providers add sanitized usage diagnostics: numeric attribution,
-    request-slot fingerprints and reconciliation residuals, never image bytes,
-    raw request payloads or encrypted reasoning. Unknown counts stay unknown.
-``tool_result``
-    One tool response: the complete payload the model reads, plus descriptors
-    for any media riding on the function response.
-``nudge``
-    A driver-injected user turn (the model answered in prose, or the pass
-    continues).
-``spend``
-    An operator spend warning: the dollar estimate
-    passed another step (:mod:`langslice.agent.spend`). Never shown to
-    the model.
-``summary``
-    Once, last line: tool-call count, turn count, whether the step's submit
-    tool fired, the token tally and the run's spend account.
-
-No secrets: only content parts, the prompt, and a model *name* are read —
-never the request config, HTTP options, or a provider wrapper's repr (which
-can hold an API key).
-"""
+"""Full-content JSONL traces for linear agent sessions."""
 
 from __future__ import annotations
 
@@ -73,10 +22,7 @@ TRACE_DIR_ENV = "LANGSLICE_TRACE_DIR"
 
 
 def model_name(model: Any) -> str:
-    """The model's name, without ever stringifying a provider wrapper.
-
-    ``str(LiteLlm(...))`` can print credentials; ``.model`` is just a name.
-    """
+    """The model's name; ``str(LiteLlm(...))`` can print credentials, ``.model`` is just a name."""
     if isinstance(model, str):
         return model
     name = getattr(model, "model", None)
@@ -84,10 +30,10 @@ def model_name(model: Any) -> str:
 
 
 def model_record(event: Any) -> dict[str, Any] | None:
-    """One ADK event's model turn: its visible ``text``, its ``thought``
-    summary, its ``function_calls`` with their arguments and its token
-    ``usage``; None for an event with none of them (a partial one, or tool
-    results only)."""
+    """One ADK event's model turn: ``text``, ``thought`` summary, ``function_calls`` and token
+    ``usage``.
+
+    None for an event with none of them."""
     if getattr(event, "partial", False):
         return None
     text: list[str] = []

@@ -1,12 +1,4 @@
-"""The run: open the job, one agent session, results.
-
-``run(spec)`` is the whole of ``langslice linear``. There is no node graph: one
-job (:class:`langslice.job.job.Job`), one toolbox over it, one job
-statement, and a session that ends at ``submit``. Every
-write tool checkpoints, so a run that dies mid-way resumes from the checkpoint
-with the state it had — the agent is re-seeded, not
-replayed.
-"""
+"""The run: open the job, one agent session, results."""
 
 from __future__ import annotations
 
@@ -75,9 +67,8 @@ DEBRIEF_PROMPT = (
 
 
 def build_seed_message(state: Stack, ctx: Workspace, model: str, job: str) -> types.Content:
-    """The first message: *job* (the job statement and the user's notes), the
-    stack as ABBA-style strips (:mod:`langslice.core.pictures.opening`) sized for
-    *model*, the table."""
+    """The first message: *job* (the statement and notes), the stack as strips sized for *model*,
+    the table."""
     parts: list[types.Part] = [
         types.Part.from_text(text=job),
         *opening_parts(state, ctx, model),
@@ -87,8 +78,8 @@ def build_seed_message(state: Stack, ctx: Workspace, model: str, job: str) -> ty
 
 
 def save_opening(box: ToolBox, seed: types.Content) -> None:
-    """Save the opening's pictures in the job folder, as the bytes sent
-    (written in the background)."""
+    """Save the opening's pictures in the job folder, as the bytes sent (written in the
+    background)."""
     pictures = [
         part.inline_data.data
         for part in seed.parts or []
@@ -101,15 +92,13 @@ def save_opening(box: ToolBox, seed: types.Content) -> None:
 
 
 def agent_tools(box: ToolBox) -> list[Any]:
-    """The tools the model is given: the job's tools (``look``, ``status``,
-    the landmark tools, ``submit``...) and the ``python`` tool, the only way
-    it writes positions and transforms, packaged for the agent framework."""
+    """The tools the model is given: the job's tools and the ``python`` tool, packaged for the
+    framework."""
     return packaged_tools([*box.tools, python_tool(box.job.layout)])
 
 
 async def run_session(box: ToolBox, model: str) -> tuple[int, int]:
-    """Drive the one stack session of *box*'s job with *model*; return
-    ``(tool_calls, turns)``."""
+    """Drive the one stack session of *box*'s job with *model*; return ``(tool_calls, turns)``."""
     job = box.job
     state, spec, ctx = job.state, job.spec, job.workspace
     assert ctx is not None
@@ -134,8 +123,7 @@ async def run_session(box: ToolBox, model: str) -> tuple[int, int]:
     spend = UsageMeter(agent.model)
 
     def write_spend(monitor: UsageMeter) -> None:
-        """``exports/spend.json``: the account so far, after every model
-        call, and the final one when the session ends."""
+        """``exports/spend.json``: the account so far, after every model call and at the end."""
         try:
             write_json_atomic(str(box.job.layout.spend_file), monitor.summary())
         except OSError:
@@ -171,9 +159,8 @@ async def run(
     atlas_loader: Callable[[str], Any] | None = None,
     prepare: Callable[[Path], object] | None = None,
 ) -> Stack:
-    """Run one linear job and return the final stack state. *prepare* gets
-    the job folder once the job is open, before the session (the CLI writes
-    the scripts' ``LIBRARY.md`` there)."""
+    """Run one linear job and return the final stack state; *prepare* gets the job folder once
+    open."""
     model = spec.model or DEFAULT_REVIEW_MODEL
     opened = create(spec, atlas_loader=atlas_loader, emit=emit)
     job = opened.job
