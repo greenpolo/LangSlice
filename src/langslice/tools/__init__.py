@@ -17,19 +17,18 @@ core and the job layer only, never a door, a host or a provider, and never an
 agent framework or model client (``google.*``, ``litellm``, ``openai``).
 
 Sub-packages, one per kind of tool: :mod:`.looking` (pictures, the atlas, the
-status, files, review), :mod:`.changing` (positions, transforms, warps, damage,
-masks, section images, registrations), :mod:`.fitting` (the affine fit, the
-deformation), :mod:`.landmarking` (landmark
-pairs and their triangulated warp), :mod:`.bookkeeping` (notes, history,
-submit, the exports) and :mod:`.descriptions` (the model-facing text of the
-tools and the job statement).
+status, the machine, review), :mod:`.changing` (positions, transforms, warps,
+damage, section images, registrations), :mod:`.landmarking` (landmark pairs and
+their triangulated warp), :mod:`.bookkeeping` (submit, the exports) and
+:mod:`.descriptions` (the model-facing text of the tools and the job
+statement).
 
-Modules: :mod:`.catalog` (every tool and the operation it calls),
-:mod:`.arguments` (the shapes of the arguments, and the check that refuses
-strays), :mod:`.pipeline` (the steps every tool call goes through),
+Modules: :mod:`.arguments` (the shapes of the arguments, and the check that
+refuses strays), :mod:`.pipeline` (the steps every tool call goes through),
 :mod:`.events` (each call's ``tool_start`` and ``tool_end``), :mod:`.refusal`
 (the refusals the job's rules decide: an unknown section),
 :mod:`.reply` (the reply byte budget of a host that caps one reply),
 :mod:`.run` (what a run's tool bodies share), :mod:`.stale` (what a long
-operation's result depends on, checked before it applies).
+operation's result depends on, checked before it applies). Which tool runs
+which operation is :mod:`langslice.toolbox.catalog`.
 """

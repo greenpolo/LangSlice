@@ -1,31 +1,20 @@
-"""Processes of LangSlice's own: started apart from their caller, told running or
-gone, and the one way a task crosses to another process.
-
-A task is a module-level function and its arguments, pickled. The process that
-runs it answers ``(True, value)``, or ``(False, error)`` for the error the
-function raised (:func:`outcome`, :func:`send_outcome`); the caller gets the
-value back or the error raised (:func:`returned`). The worker pool
-(:mod:`langslice.runtime.pool`) and the engine service
-(:mod:`langslice.runtime.service`) both speak it.
+"""Processes of LangSlice's own: the command and environment that start one
+on the caller's LangSlice, one started apart from its caller, and whether a
+process still runs. The worker processes and the engine service
+(:mod:`langslice.runtime.executor`), the monitor and the detached commands
+start this way.
 """
 
 from __future__ import annotations
 
 import functools
 import hashlib
-import logging
 import os
-import pickle
 import subprocess
 import sys
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
-
-logger = logging.getLogger(__name__)
-
-Outcome = tuple[bool, Any]
 
 
 @dataclass(frozen=True)
@@ -143,36 +132,3 @@ def process_alive(pid: object) -> bool:
     except PermissionError:
         return True
     return True
-
-
-def outcome(function: Callable[..., Any], args: tuple[Any, ...], kwargs: dict[str, Any]) -> Outcome:
-    """Run a task here: ``(True, its value)``, or ``(False, the error it raised)``."""
-    try:
-        return True, function(*args, **kwargs)
-    except Exception as error:
-        logger.exception("a task failed in LangSlice process %s", os.getpid())
-        return False, error
-
-
-def send_outcome(connection: Any, result: Outcome) -> None:
-    """Send a task's *result* back over *connection*. A value that cannot be
-    pickled goes back as a ``RuntimeError`` saying so; an error that cannot be,
-    as a ``RuntimeError`` with its text."""
-    try:
-        connection.send(result)
-    except (pickle.PicklingError, TypeError, AttributeError) as unsent:
-        ok, value = result
-        text = (
-            f"the answer could not be sent back: {type(unsent).__name__}: {unsent}"
-            if ok
-            else f"{type(value).__name__}: {value}"
-        )
-        connection.send((False, RuntimeError(text)))
-
-
-def returned(result: Outcome) -> Any:
-    """A task's value, or the error it raised raised here."""
-    ok, value = result
-    if ok:
-        return value
-    raise value

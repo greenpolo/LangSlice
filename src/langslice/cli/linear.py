@@ -8,26 +8,14 @@ from __future__ import annotations
 import argparse
 import textwrap
 from collections.abc import Callable
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from langslice.core.stack.section import INITIAL
-from langslice.job.settings.defaults import default_tasks
 from langslice.job.settings.flags import add_flags, values_from_args
 from langslice.runtime.processes import module_command, start_detached
 
 if TYPE_CHECKING:
     from langslice.job.settings.spec import JobSpec
-
-REGISTRATION_CLASHES = {
-    "positions": "--positions",
-    "transforms": "--transforms",
-    "orientation": "--orientation",
-    "pitch": "--pitch",
-    "yaw": "--yaw",
-    "section_angles": "--section-angles",
-    "transform_angles": "--transform-angles",
-}
 
 
 def add_run_parser(
@@ -52,14 +40,14 @@ def add_run_parser(
 
 
 def add_trace_argument(p: argparse.ArgumentParser) -> None:
-    """``--trace-dir`` (``linear run`` and ``mcp``, :func:`apply_trace_dir`)."""
+    """``--trace-dir`` (``linear run``, :func:`apply_trace_dir`)."""
     p.add_argument(
         "--trace-dir",
         default=None,
         metavar="PATH",
-        help="Write a full-content JSONL trace here. Overrides LANGSLICE_TRACE_DIR "
-        "(linear run also writes it to <job folder>/trace, and only there without "
-        "either)",
+        help="Write a full-content JSONL trace of the agent session here. Overrides "
+        "LANGSLICE_TRACE_DIR; without either there is none (the job folder's "
+        "logs/events.jsonl holds the session's turns and calls)",
     )
 
 
@@ -73,25 +61,6 @@ def apply_trace_dir(args: argparse.Namespace) -> None:
         os.environ[TRACE_DIR_ENV] = args.trace_dir
 
 
-def build_linear_spec(
-    args: argparse.Namespace,
-    image_folder: str,
-    *,
-    atlas_loader: Callable[[str], Any] | None = None,
-    emit: Callable[[str], None] | None = None,
-) -> JobSpec:
-    """Args -> :class:`~langslice.job.settings.spec.JobSpec`.
-
-    Shared by every command that opens a stack (``linear run``, ``mcp``,
-    ``job FOLDER init``): their parsers add the same job flags
-    (:mod:`langslice.job.settings.flags`). A ``--registration`` file is
-    imported here (:func:`build_job_spec`; its warnings said through
-    *emit*).
-    """
-    spec, _report = build_job_spec(args, image_folder, atlas_loader=atlas_loader, emit=emit)
-    return spec
-
-
 def build_job_spec(
     args: argparse.Namespace,
     image_folder: str,
@@ -99,10 +68,12 @@ def build_job_spec(
     atlas_loader: Callable[[str], Any] | None = None,
     emit: Callable[[str], None] | None = None,
 ) -> tuple[JobSpec, dict[str, Any] | None]:
-    """:func:`build_linear_spec` and the ``--registration`` import report
-    (None without one: ``langslice.toolbox.jobs.with_registration``). ``ValueError`` for
-    flags that cannot be combined, an unreadable or ambiguous registration,
-    or one that places no section."""
+    """The spec the job flags give every command that opens a stack
+    (``linear run``, ``mcp``; :func:`spec_from_args`), with a
+    ``--registration`` file imported (its report, None without one:
+    ``langslice.toolbox.jobs.with_registration``; its warnings said through
+    *emit*). ``ValueError`` for flags that cannot be combined, an unreadable
+    or ambiguous registration, or one that places no section."""
     spec = spec_from_args(args, image_folder)
     registration = getattr(args, "registration", None)
     if not registration:
@@ -113,31 +84,12 @@ def build_job_spec(
 
 
 def spec_from_args(args: argparse.Namespace, image_folder: str) -> JobSpec:
-    """The spec the flags give, ``--registration`` not yet imported (its
-    clashes with other flags refused). A setting no flag gives is the spec's
-    default; the tasks are those of
-    :mod:`langslice.job.settings.defaults`."""
+    """The spec the parsed job flags give (:meth:`JobSpec.make`),
+    ``--registration`` not yet imported."""
     from langslice.job.settings.spec import JobSpec
 
-    registration = getattr(args, "registration", None)
-    if registration:
-        given = [
-            flag
-            for name, flag in REGISTRATION_CLASHES.items()
-            if getattr(args, name, None) not in (None, False)
-        ]
-        if given:
-            raise ValueError(
-                f"--registration supplies every section's position, cutting "
-                f"angles, orientation and transform; it cannot be combined "
-                f"with {', '.join(given)}"
-            )
-    values = values_from_args(args)
-    values["image_folder"] = image_folder
-    inputs: dict[str, Any] = values.get("inputs", {})
-    if "tasks" not in values:
-        values["tasks"] = default_tasks(image_folder, inputs, registration=bool(registration))
-    return JobSpec.from_dict(values)
+    registration = bool(getattr(args, "registration", None))
+    return JobSpec.make(image_folder, registration=registration, **values_from_args(args))
 
 
 def open_gui(spec: Any) -> None:
@@ -187,15 +139,9 @@ def run_linear(args: argparse.Namespace) -> None:
             + " (from the LangSlice window's Settings)"
         )
     try:
-        spec = build_linear_spec(args, args.image_folder)
+        spec, _report = build_job_spec(args, args.image_folder)
     except ValueError as exc:
         raise SystemExit(f"langslice linear run: {exc}") from exc
-    if not os.environ.get(TRACE_DIR_ENV):
-        from langslice.agent.trace import job_trace_dir
-        from langslice.job.folder.layout import job_folder_for
-
-        folder = Path(spec.job_dir) if spec.job_dir else job_folder_for(spec.image_folder)
-        os.environ[TRACE_DIR_ENV] = str(job_trace_dir(folder))
     if getattr(args, "gui", False):
         open_gui(spec)
 

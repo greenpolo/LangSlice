@@ -12,13 +12,15 @@ import numpy as np
 import pytest
 
 from langslice import engines
-from langslice.core.fits.landmarks import orientation, section_pairs, transform
+from langslice.core.fits.landmarks import section_pairs, transform
+from langslice.core.geometry.affine import orientation_fractions
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.library.masks import SectionMask
 from langslice.library.proposal import Proposal
 from langslice.library.proposals import Proposals
 from tests.deformable_synthetic import plane_of
 from tests.library.fit_truth import mean_error_px, tissue_pixels, true_native_map
+from tests.registration_calls import elastix, fireants, fireants_affine
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 SECTION = "s0.png"
@@ -44,7 +46,7 @@ def test_elastix_over_sections_and_candidate_planes_writes_nothing() -> None:
         fit_affine(job, list(POSITIONS))
         before = {name: job.section(name).affine for name in POSITIONS}
         planes = [POSITIONS[SECTION], POSITIONS["s1.png"]]
-        made = engines.elastix([job.section(SECTION), job.section("s1.png")], at=planes)
+        made = elastix([job.section(SECTION), job.section("s1.png")], at=planes)
         assert isinstance(made, Proposals) and len(made) + len(made.failed) == 4
         assert {proposal.at_position_mm for proposal in made.for_section(SECTION)} <= set(planes)
         assert {name: job.section(name).affine for name in POSITIONS} == before
@@ -60,12 +62,12 @@ def test_elastix_over_sections_and_candidate_planes_writes_nothing() -> None:
         assert {proposal.id: proposal.at_position_mm for proposal in worst} == pytest.approx(
             {SECTION: POSITIONS["s1.png"], "s1.png": POSITIONS[SECTION]}
         )
-        tilted = engines.elastix(job.section(SECTION), at=[(planes[0], (2.0, 0.0))])
+        tilted = elastix(job.section(SECTION), at=[(planes[0], (2.0, 0.0))])
         assert len(tilted) == 1 and tilted[0].at_angles == (2.0, 0.0)
         planes_batch = job.atlas.planes(np.array(planes))
-        batch = engines.elastix(job.section(SECTION), at=planes_batch)
+        batch = elastix(job.section(SECTION), at=planes_batch)
         assert [proposal.at_position_mm for proposal in batch] == pytest.approx(planes)
-        single = engines.elastix(job.section(SECTION), at=0.12)
+        single = elastix(job.section(SECTION), at=0.12)
         assert len(single) == 1 and single[0].at_position_mm == pytest.approx(0.12)
 
 
@@ -74,10 +76,10 @@ def test_a_failed_candidate_keeps_the_rest_and_says_why() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
-        made = engines.elastix(section, at=[POSITIONS[SECTION], 1e6])
+        made = elastix(section, at=[POSITIONS[SECTION], 1e6])
         assert len(made) == 1 and made[0].at_position_mm == pytest.approx(POSITIONS[SECTION])
         assert len(made.failed) == 1 and made.failed[0].section == SECTION
-        assert made.failed[0].refusal.code == RefusalCode.FIT_FAILED
+        assert made.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
 
 
 @pytest.mark.slow
@@ -89,8 +91,8 @@ def test_each_section_can_take_its_own_mask() -> None:
         left = SectionMask.from_polygon(
             section, [[0, 0], [width / 2, 0], [width / 2, height], [0, height]]
         )
-        mine = engines.elastix([section, job.section("s1.png")], mask={SECTION: left})
-        plain = engines.elastix([section, job.section("s1.png")])
+        mine = elastix([section, job.section("s1.png")], fixed_mask={SECTION: left})
+        plain = elastix([section, job.section("s1.png")])
         assert not np.allclose(
             mine.for_section(SECTION)[0].matrix, plain.for_section(SECTION)[0].matrix
         )
@@ -106,7 +108,7 @@ def test_fireants_proposes_a_deformation_that_lands_nearer_the_true_placement() 
         fit_affine(job, [SECTION])
         truth, inside = truth_and_tissue(job)
         linear = affine_error(job, SECTION, truth, inside)
-        made = engines.fireants(job.section(SECTION), detail="coarse")
+        made = fireants(job.section(SECTION))
         assert len(made) == 1 and not made.failed
         assert made[0].deformation is not None and made[0].map.ndim == 3
         deformed = mean_error_px(made[0].map, truth, inside[SECTION])
@@ -114,16 +116,16 @@ def test_fireants_proposes_a_deformation_that_lands_nearer_the_true_placement() 
 
 
 @pytest.mark.slow
-def test_fireants_greedy_lands_nearer_the_true_placement_and_an_unknown_method_is_refused() -> None:
+def test_fireants_greedy_lands_nearer_the_true_placement_and_an_unknown_metric_fails() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         truth, inside = truth_and_tissue(job)
         linear = affine_error(job, SECTION, truth, inside)
-        made = engines.fireants(job.section(SECTION), detail="coarse", method="greedy")
+        made = fireants(job.section(SECTION), greedy=True)
         assert len(made) == 1 and not made.failed
         assert mean_error_px(made[0].map, truth, inside[SECTION]) < 0.85 * linear
-        refused = engines.fireants(job.section(SECTION), method="lddmm")
-        assert not refused and refused.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
+        refused = fireants(job.section(SECTION), metric="lddmm")
+        assert not refused and refused.failed[0].refusal.code == RefusalCode.FIT_FAILED
 
 
 @pytest.mark.slow
@@ -131,12 +133,12 @@ def test_fireants_affine_agrees_with_elastix_and_writes_nothing() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         before = section.affine
-        elastix = engines.elastix(section)
-        made = engines.fireants_affine(section, at=[POSITIONS[SECTION]])
+        fitted = elastix(section)
+        made = fireants_affine(section, at=[POSITIONS[SECTION]])
         assert len(made) == 1 and not made.failed
         assert job.section(SECTION).affine == before
-        assert np.allclose(made[0].matrix[:, :2], elastix[0].matrix[:, :2], atol=0.02)
-        assert np.allclose(made[0].matrix[:, 2], elastix[0].matrix[:, 2], atol=0.5)
+        assert np.allclose(made[0].matrix[:, :2], fitted[0].matrix[:, :2], atol=0.02)
+        assert np.allclose(made[0].matrix[:, 2], fitted[0].matrix[:, 2], atol=0.5)
         assert job.write(made).ok
 
 
@@ -179,6 +181,23 @@ def test_stalign_proposes_a_deformation_nearer_the_truth_without_writing() -> No
 
 
 @pytest.mark.slow
+def test_lddmm_through_the_stages_bends_nearer_the_truth_and_a_zero_taper_keeps_the_placement() -> (
+    None
+):
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, [SECTION])
+        truth, inside = truth_and_tissue(job)
+        linear = affine_error(job, SECTION, truth, inside)
+        method = engines.LDDMMRegistration(kernel_um=300.0, iterations=40, device="cpu")
+        made = engines.register(job.section(SECTION), method)
+        assert len(made) == 1 and made[0].deformation is not None
+        assert mean_error_px(made[0].map, truth, inside[SECTION]) < 0.6 * linear
+        still = np.zeros(job.section(SECTION).fit_size[::-1])
+        held = engines.register(job.section(SECTION), method, taper=still)
+        assert mean_error_px(held[0].map, truth, inside[SECTION]) == pytest.approx(linear, abs=1e-6)
+
+
+@pytest.mark.slow
 def test_stalign_both_proposes_the_whole_map_and_refuses_a_bent_section() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
@@ -193,7 +212,11 @@ def landmark_error(proposal: Proposal, record: Any) -> np.ndarray:
     gh, gw = proposal.map.shape[:2]
     pairs = section_pairs(record)
     fractions = [pair.section_fraction_xy for pair in pairs]
-    ends = transform(np.linalg.inv(orientation(record)), fractions) * np.array([gw, gh]) - 0.5
+    ends = (
+        transform(orientation_fractions(record.rotation_deg, record.flip), fractions)
+        * np.array([gw, gh])
+        - 0.5
+    )
     reached = np.array([proposal.map[round(y), round(x)] for x, y in ends])
     wanted = np.array([pair.atlas_native_xy for pair in pairs])
     return np.linalg.norm(reached - wanted, axis=1)
@@ -385,7 +408,7 @@ def test_a_saved_batch_loads_in_a_later_script_and_still_refuses_when_stale(
 ) -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
-        made = engines.elastix([job.section(SECTION), job.section("s1.png")])
+        made = elastix([job.section(SECTION), job.section("s1.png")])
         saved = made.save(tmp_path / "batch.pkl")
         assert saved.read_bytes()[:2] == b"\x1f\x8b"
         uncompressed = tmp_path / "uncompressed.pkl"

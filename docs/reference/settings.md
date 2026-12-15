@@ -30,7 +30,10 @@ Every setting is defined once, as a field of `JobSpec`
 description. The flags, their help, `langslice job FOLDER schema init`, the
 library's keywords and the LangSlice window's form are all read from those
 fields, so a setting has the same default on every door: the commands, MCP,
-the agent CLI's `init` and the library.
+the agent CLI's `init` and the library. Every door makes a new job's spec
+with `JobSpec.make`, which also picks the default tasks and reads the
+supplied inputs (a transform as six numbers or a dictionary, the cutting
+angles in either form).
 
 A job already in the folder is continued with its saved settings. `init` with
 other settings is refused with `STALE_INPUT`, and other supplied
@@ -51,7 +54,7 @@ and discards its work.
 | [`facts`](#facts) | none | Free-text facts for the agent |
 | [`image_resolution`, `preprocess`, `force_view`](#pictures) | `auto`, `auto`, off | The pictures the agent is shown, and the image the fits read |
 | [`model`, `reasoning`, `debrief`](#built-in-agent) | | The built-in agent only |
-| [`image_folder`, `job_dir`, `out`, `resume`](#folders) | | Where things are |
+| [`image_folder`, `job_dir`, `resume`](#folders) | | Where things are |
 | [`notes`, `viewer`](#notes-and-viewer) | none, `claude` | Saved in `job.json` beside the spec |
 
 ## Atlas and plane
@@ -88,8 +91,8 @@ library `tasks=`.
 | Task | The agent writes | How |
 |---|---|---|
 | `position` (Positioning) | each section's position and the stack's cutting angles | a script: `section.placed_at`, `job.write(..., angles=)` |
-| `transform` (Linear) | each section's orientation (flip, quarter turn) and in-plane affine | a script: `section.adjusted`, `section.transform_from`, `langslice.engines.elastix` |
-| `nonlinear` (Nonlinear) | each section's deformation on top of its linear placement | a script (`langslice.engines.fireants` and the other engines), or the tools `set_landmarks` and `landmark_triangulation` |
+| `transform` (Linear) | each section's orientation (flip, quarter turn) and in-plane affine | a script: `section.adjusted`, `section.transform_from`, `langslice.register` |
+| `nonlinear` (Nonlinear) | each section's deformation on top of its linear placement | a script (`langslice.register` and the other engines), or the tools `set_landmarks` and `landmark_triangulation` |
 
 A task left out takes its answer from [`inputs`](#inputs), and the job
 statement asks the agent to keep that answer, with the reason. Every run has
@@ -291,7 +294,6 @@ chooses the model.
 | `image_folder` | (required) | the folder argument | The folder of section images. |
 | `images` | every image in `image_folder` | (a project's brain) | Each section's image file by section name, in section order: a project's brain lists its files where they are. |
 | `job_dir` | `<images>/langslice` | `--job-dir PATH` | Where the job folder goes. A read-only image folder falls back to `~/.langslice/jobs/<id>/`. |
-| `out` | `<job folder>/exports/linear_results.json` | `--out` | Where the built-in agent writes its results JSON. |
 | `resume` | on | `--no-resume` | Continue the job in the folder. Off: start over. |
 
 ## Notes and viewer
@@ -305,3 +307,16 @@ Two keys of `job.json` sit beside the spec rather than in it.
 
 Write your instructions for the agent in `notes`. Give `--viewer codex` when
 a Codex agent works through the command line.
+
+## The machine
+
+Environment variables, read by every LangSlice process; they are not job
+settings.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `LANGSLICE_SLOTS_FOLDER` | `~/.cache/langslice/slots` | The folder of the machine's slots: a lock file per core (`cpu.<n>.lock`) and per GPU slot (`gpu.<n>.lock`), which every LangSlice process takes while it works (`langslice.gpu_turn` takes a GPU slot). |
+| `LANGSLICE_GPU_SLOTS` | the first GPU's memory over 2 GB | How many fits run on the GPU at once. |
+| `LANGSLICE_CPU_CORES` | the cores the process may use | The core count; `1` runs every section in turn, in the calling process. |
+| `LANGSLICE_SERVICE` | `on` | `off` runs the engines' fits in the calling process instead of the machine's engine service. |
+| `LANGSLICE_SERVICE_FOLDER` | `~/.cache/langslice/service` | The engine service's address, start lock and log. |

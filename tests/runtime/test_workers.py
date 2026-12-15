@@ -11,15 +11,15 @@ from pathlib import Path
 
 import pytest
 
+from langslice.runtime.executor import WorkerPool
 from langslice.runtime.files import Records
-from langslice.runtime.pool import WorkerPool
 from langslice.runtime.processes import process_alive
 
 UNGUARDED = """
 print("script ran")
-from langslice.runtime.pool import map_processes, process_pool
-with process_pool(6) as pool:
-    print(pool is not None, map_processes(abs, [-1, -2, -3, -4, -5, -6], pool))
+from langslice.runtime import executor
+print(executor.map(abs, [-1, -2, -3, -4, -5, -6], processes=True))
+print(executor.map(abs, [-7, -8], keep="test"))
 """
 
 
@@ -36,7 +36,7 @@ def test_an_unguarded_script_runs_once_however_many_workers(tmp_path: Path) -> N
         check=True,
     )
     assert done.stdout.count("script ran") == 1
-    assert "True [1, 2, 3, 4, 5, 6]" in done.stdout
+    assert "[1, 2, 3, 4, 5, 6]\n[7, 8]" in done.stdout
 
 
 def test_a_task_error_comes_back_and_a_dead_worker_breaks_the_pool() -> None:
@@ -77,3 +77,12 @@ def test_a_record_is_read_back_whole_and_a_damaged_one_is_none(tmp_path: Path) -
     assert records.read("r1") == {"id": "r1", "pid": os.getpid(), "state": "running"}
     assert sorted(records.names()) == ["r1", "r2"]
     assert records.all() == [records.read("r1")]
+
+
+def test_a_task_that_cannot_be_pickled_fails_alone_and_the_worker_lives_on() -> None:
+    with WorkerPool(1) as pool:
+        with pytest.raises(TypeError, match="could not be sent to a worker"):
+            pool.submit(lambda: 1).result()
+        with pytest.raises(TypeError, match="could not be sent to a worker"):
+            pool.submit(abs, threading.Lock()).result()
+        assert pool.submit(abs, -5).result(timeout=60) == 5

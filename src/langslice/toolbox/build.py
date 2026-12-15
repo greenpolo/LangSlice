@@ -12,34 +12,27 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Callable, Collection
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from langslice.core.pictures.sizes import (
     AUTO_RESOLUTION,
     MAX_IMAGES_PER_CALL,
     resolution_level,
 )
-from langslice.core.stack.stack import Stack
 from langslice.engines._landmarks import tool as landmark_tool
 from langslice.job.job import Job
-from langslice.job.settings.spec import JobSpec
 from langslice.toolbox.catalog import VERBS, enabled
-from langslice.toolbox.view_options import view_edge_limit
 from langslice.tools.bookkeeping import exports, submit
 from langslice.tools.changing import (
     damage,
     images,
 )
 from langslice.tools.descriptions.description import DescriptionFacts
-from langslice.tools.events import EventLog, LiveCallback
+from langslice.tools.events import EventLog
 from langslice.tools.landmarking import landmarks
 from langslice.tools.looking import look, machine, review, status, zoom
 from langslice.tools.pipeline import ToolBox, declared_tool
 from langslice.tools.run import Run
-
-if TYPE_CHECKING:
-    from langslice.toolbox.jobs import JobContext
-
 
 TOOL_BODIES: dict[str, Callable[..., object]] = {
     "look": look.look_tool,
@@ -57,52 +50,40 @@ TOOL_BODIES: dict[str, Callable[..., object]] = {
 
 
 def build_tools(
-    state: Stack,
-    ctx: JobContext,
-    spec: JobSpec,
+    job: Job,
     *,
-    job: Job | None = None,
-    on_event: LiveCallback | None = None,
-    max_view_edge: int | None = None,
+    max_view_edge: int,
     level: str | None = None,
     scripting: bool = False,
     door: str = "agent",
-    event_door: str | None = None,
     only: Collection[str] | None = None,
 ) -> ToolBox:
-    """Build the tools this run's spec switches on, closed over *state*.
+    """Build the tools *job*'s spec switches on, closed over its state.
 
     Which tools, in which order, is the registry's
     (:func:`langslice.toolbox.catalog.enabled`); each tool's name, arguments and
     description are its declaration
     (:func:`langslice.tools.descriptions.render.declare`); each tool's body is
-    in its module (:data:`TOOL_BODIES`).
-    The tools sit on *job*; without one, a job is made around *state* in the
-    context's job folder (nothing written until the
-    first write).
-    *max_view_edge* is the largest picture the driver model takes (None: the
-    run model's lane,
-    :func:`langslice.toolbox.view_options.view_edge_limit`). *level* is
+    in its module (:data:`TOOL_BODIES`). *job* is open with its workspace
+    (:mod:`langslice.toolbox.jobs`).
+    *max_view_edge* is the largest picture the door's model takes. *level* is
     the picture-size level the tools work at (None: the run's
     ``image_resolution``; the CLI passes "auto": its caller sizes every
     picture). *scripting* adds the verbs only scripts get (``Verb.scripting``:
     ``export_maps``), for the CLI and the library. *door* is who reads the
-    declarations (``agent``, ``mcp``, ``cli``). *event_door*
-    is the door the job folder's ``logs/events.jsonl`` names for every call
-    (None: *door*; the library's is ``library``). *only* names the tools to
+    declarations and the one the job folder's ``logs/events.jsonl`` names for
+    every call (``agent``, ``mcp``, ``cli``, ``library``). *only* names the tools to
     build of those the run has (None: all of them; MCP builds the ones it
     serves).
 
     Every call of every tool goes through the pipeline's steps
-    (:data:`langslice.tools.pipeline.TOOL_STEPS`); its events go to
-    *on_event* and to the job folder's ``logs/events.jsonl``.
+    (:data:`langslice.tools.pipeline.TOOL_STEPS`); its events go to the job
+    folder's ``logs/events.jsonl``.
     """
-    if job is None:
-        job = Job(state, spec, layout=ctx.layout, results_path=ctx.results_path)
-    if job.state is not state or job.spec is not spec:
-        raise ValueError("build_tools: the job must hold this state and spec")
-    if job.workspace is None:
-        job.workspace = ctx
+    ctx = job.workspace
+    if ctx is None:
+        raise ValueError("build_tools: the job has no workspace")
+    spec = job.spec
     job.picture_cap = None if scripting else MAX_IMAGES_PER_CALL
     level = level or resolution_level(ctx)
     variant = DescriptionFacts.from_spec(
@@ -115,14 +96,10 @@ def build_tools(
     box = ToolBox(
         job,
         variant,
-        max_view_edge=int(max_view_edge or view_edge_limit(ctx)),
+        max_view_edge=max_view_edge,
         verbs=VERBS,
-        door=event_door or door,
-        observers=tuple(
-            observer
-            for observer in (on_event, EventLog(job, event_door or door))
-            if observer is not None
-        ),
+        door=door,
+        observers=(EventLog(job, door),),
     )
     run = Run(
         job=job,

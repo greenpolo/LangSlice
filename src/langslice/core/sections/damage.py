@@ -36,7 +36,7 @@ from langslice.core.atlas.regions import (
 )
 from langslice.core.fits.deformation import fit_grid
 from langslice.core.pictures.canvas import AUTO_BORDER_COLOR
-from langslice.core.pictures.drawn import Drawn, PictureNote
+from langslice.core.pictures.picture import Picture
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.space import Plane
 
@@ -305,7 +305,7 @@ def damage_picture(
     long_edge: int | None = None,
     border_color: str = AUTO_BORDER_COLOR,
     border_thickness: float | None = None,
-) -> Drawn:
+) -> Picture:
     """The section's marked regions, hatched, on the section and on the atlas.
 
     Left: the section under its current registration (the stored transform,
@@ -370,6 +370,7 @@ def damage_picture(
         warp_record=warp,
         matrix_label=transform_words(record, kind, warp=warp is not None),
     )
+    assert shown.panel is not None
     resolved = shown.panel.border_color
     atlas_options = replace(options, atlas_channels=("template", "borders"))
     if resolved is not None:
@@ -389,6 +390,7 @@ def damage_picture(
     )
     panels = []
     for canvas in (shown, atlas):
+        assert canvas.panel is not None
         marks = _native_marks(
             ws, canvas.panel, regions, position, state.plane, record.pitch_deg, record.yaw_deg
         )
@@ -401,4 +403,4 @@ def damage_picture(
         + (f"; borders {border_word}" if border_word else "")
         + "\nleft: the section under its current registration; right: the atlas"
     )
-    return Drawn(caption(beside(*panels), text), PictureNote(sections=(record.id,), mode="damage"))
+    return Picture(caption(beside(*panels), text), sections=(record.id,), mode="damage")

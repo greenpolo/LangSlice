@@ -31,18 +31,17 @@ The files most readers use are the exports (`exports/quicknii.json`,
   views.jsonl           the picture index: number, tool, history step, sections, caption
   views.seq             the picture and call numbers handed out (and `views.seq.lock`)
   review.json           the review comments drawn in the LangSlice window
-  exports/              linear_results.json, spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request)
+  exports/              spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request)
   layers/               the layers a script left through job.context (layers.json and the files)
-  logs/                 the agent CLI's calls (calls.jsonl, one line per call, and
-                        calls/<n>_<verb>.json, each call's whole envelope as printed),
+  logs/                 events.jsonl (the job's one record: opens, every tool call on every
+                        door, every agent CLI command, the built-in agent's session and model
+                        turns, a script_write line per write a script's job.context landed),
+                        replies/<n>_<verb>.json (each agent CLI command's whole envelope as printed and each MCP tool's full answer),
                         launches/<n>_<role>.md (the exact launch prompts of `langslice job FOLDER launch`),
-                        runs/<id>.json and <id>.log (background runs), events.jsonl (job events: opens,
-                        every tool call on every door, a script_write line per write
-                        a script's job.context landed);
                         engine.log (what the registration engines printed while they fit);
                         env.lock, held while env/ is made
   cache/renders/        the sections' renders up to 2048 px, named by what they show and their image file's size and time, read by later processes instead of decoding the image again (safe to delete)
-  trace/                agent transcripts: the built-in agent's trace (also when it is sent elsewhere), a coding agent's session copied in by its harness plugin, and its launch check (<harness>_<session>.launch.json)
+  trace/                a coding agent's session copied in by its harness plugin, and its launch check (<harness>_<session>.launch.json)
   env/                  the job's own Python environment (`langslice job FOLDER env`), removed when the harness session that submitted the job ends
   scripts/, scratch/    a coding agent's own files; scripts/requirements.txt lists the packages env/ holds
   AGENTS.md, CLAUDE.md  the reference card for coding agents
@@ -59,8 +58,8 @@ Windows.
 
 ### Old job folders
 
-A job folder of `state.json` format 5, 6, 7 or 8 opens as the current format
-(9), unless it is of format 7 or older and its stack is horizontal: format 8
+A job folder of `state.json` format 5, 6, 7, 8 or 9 opens as the current format
+(10), unless it is of format 7 or older and its stack is horizontal: format 8
 lays a horizontal plane with the
 midline down the picture (anterior up, the hemispheres left and right), and a
 horizontal registration written in the older layout, with the
@@ -80,8 +79,8 @@ to format 8 `left`, `right`, `top` and `bottom` named halves of the section's
 picture, and from format 9 `left` and `right` are the animal's hemispheres, so
 a stored `"CTX:left"` becomes `"CTX:shown_left"` (and so `shown_right`,
 `shown_top`, `shown_bottom`) in every section's `damaged_regions` and in
-`inputs.damaged_regions`. An open that writes (the agent CLI, the library, MCP,
-`Job.open`) writes `state.json` again at format 9 once, and logs a `migrated`
+`inputs.damaged_regions`. From format 10 a section's named `masks` and the settings `plugins` and `plugin_config` are left out. An open that writes (the agent CLI, the library, MCP,
+`Job.open`) writes `state.json` again at format 10 once, and logs a `migrated`
 event; a dry run (`--dry-run`) changes nothing on disk. A `job.json` of
 format 1 or 2 is read as format 3, by the same rules for its settings and
 without a format 1's `image_model` entry. One of format 3 or 4 is read as format 5: without `enabled` and
@@ -90,7 +89,8 @@ without a format 1's `image_model` entry. One of format 3 or 4 is read as format
 One of format 5 is read as format 6: without `disabled`, as every run has every
 tool, and with each entry of `frozen` read as a fact of the job ("Keep the
 cutting angles of every section as the job gave them: the person checked
-them."), as nothing in a run is frozen. It is at format 6 the next time
+them."), as nothing in a run is frozen. One of format 6 is read as format 7:
+without `plugins` and `plugin_config`. It is at format 7 the next time
 `job.json` is written.
 
 A job folder of an older format was made by a pre-release LangSlice and
@@ -237,9 +237,13 @@ engine name `script`, the engine's own numbers and version where the
 script gave them (`engine.native_parameters`, `engine.version`), the
 `inverse_source` `fixed-point inversion of the supplied map`, and in its
 `provenance` `start`, `settings` and the `script` (`call`, `note`, `meta`,
-`argv0`: the path of the running script); `langslice.engines.fireants` gives
-its call's settings and FireANTs' own numbers. A transform a script wrote has
-the `kind` `script` (and its `note`; from `langslice.engines.elastix`, the call's settings under `fit` in `state.json`).
+`argv0`: the path of the running script); a deformation from
+`section.proposal_from` (`langslice.register`) gives the method's name,
+version and runtime with the call's settings under `meta` and the step's
+`settings` (`fixed`, `moving`, `channels`, `preprocess`, `metric`, `weights`,
+`masks`, `position_mm`, `angles`), and the method's own numbers. A transform a script wrote has the `kind` `script`
+(and its `note`; from `section.proposal_from`, under `fit` in `state.json`,
+the method's name, version, runtime and parameters and the call's settings).
 A `script_write` line in `logs/events.jsonl` (`property`, `sections`, `notes`,
 `argv0`, `call`) marks each write a script landed.
 
@@ -411,15 +415,21 @@ follow the job through it.
 | `kind` | When | Other fields |
 |---|---|---|
 | `open` | the job is opened (`Job.open`: created or resumed) | `resumed` |
-| `migrated` | a job folder of state format 5, 6, 7 or 8 was written again at format 9 ([old job folders](#old-job-folders)) | `migrations` (the steps that ran: `state_5_to_6`, `state_6_to_7`, `state_7_to_8`, `state_8_to_9`) |
+| `migrated` | a job folder of state format 5, 6, 7, 8 or 9 was written again at format 10 ([old job folders](#old-job-folders)) | `migrations` (the steps that ran: `state_5_to_6`, `state_6_to_7`, `state_7_to_8`, `state_8_to_9`, `state_9_to_10`) |
 | `script_write` | a script's `job.context` write landed | `property`, `sections`, `notes`, `argv0`, `call` |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
 | `tool_end` | that call ends | the same, plus `step`, `views`, `failed`, `status` |
+| `call` | an agent CLI command, a script run with `langslice job FOLDER python`, or a script the built-in agent runs, ended | `door`, `tool` (the verb), `args` (as given), `outcome` (`exit` and `seconds`; a command's envelope adds `ok`, `error`, `message`, `warnings`, `artifacts`), `reply` (the command's envelope in `logs/replies/`) |
+| `session` | the built-in agent's session starts | `door`, `agent`, `model` |
+| `model` | one of its model turns | `door`, `turn`, `text`, `thought`, `function_calls`, `usage` |
+| `spend` | its spend estimate passed another step | `door`, `turn`, `text`, `usd`, `threshold` |
+| `error` | the model answered with an error; the session stops | `door`, `message` |
+| `summary` | its session ends | `door`, `tool_calls`, `turns`, `submitted`, `tokens`, `spend` |
 | `work_start` | an engine call or a stack search starts, from a script or a tool (`langslice.library.activity`) | `call`, `engine`, `work` (`fit`, `search`, `refine`), `sections` (this brain's), `total` (candidates), `argv0`; a search also `positions`, `from_mm`, `to_mm`, `angles` |
 | `work_step` | an engine call finishes one candidate | `call`, `engine`, `section`, `outcome`, `done`, `total` |
 | `work_end` | that call ends | `call`, `engine`, `done`, `total`, `failed` |
 
-The tool lines are written for every door: `door` is `agent` (the built-in
+The tool lines are written for every door (the MCP door's own `start_job` and `show_stack`, and a call it refuses before a tool runs, too): `door` is `agent` (the built-in
 agent and `langslice linear run`), `mcp`, `cli` (the agent
 CLI) or `library` (a script). `execution_id` pairs a call's two lines.
 `target_ids` are the sections the call names (every section for `status`,
@@ -572,10 +582,10 @@ the image file's pixels.
 ### `<image folder>.abba` and `abba_export.json`
 
 Written only on request, by the window's **Export ‣ ABBA project** (or
-**ABBA project, linear only**, without warps) or the library's `job.export_abba(warps=, landmarks=)` (`tools/bookkeeping/abba_export.py`): an ABBA 0.25
+**ABBA project, linear only**, without warps) or the library's `job.export("abba", landmarks=)` (`job/exports/abba.py`): an ABBA 0.25
 state file, which ABBA's File ‣ Load State opens on its Allen Brain Adult
 Mouse Brain CCF 2017 (v3p1) atlas, started coronal (x RL, y SI, z AP). It is
-a zip of the three files ABBA's own save writes (`job/exports/abba_project.py`):
+a zip of the three files ABBA's own save writes:
 
 | File | Holds |
 |---|---|
@@ -585,7 +595,7 @@ a zip of the three files ABBA's own save writes (`job/exports/abba_project.py`):
 
 The frame. ABBA's world is `A(rx, ry) (atlas_mm - (5.69, 4.0, 0)) + (0, 0,
 0.985)`, `atlas_mm` the atlas point in (ML, DV, AP) millimetres (BrainGlobe
-`asr` reversed) and `A` ABBA's reslicing (`job/exports/abba_world.py`); every
+`asr` reversed) and `A` ABBA's reslicing; every
 section, cut at the stack's angles, lies in one world plane, its location. A
 file pixel `(x, y)` is first ABBA's centred source point `((x - (W - 1)/2)
 v, (y - (H - 1)/2) v)`, then the affine registration takes it to world `x,
@@ -607,7 +617,7 @@ than coronal is refused (`BAD_ARGUMENT`).
 ### `dmc_brainmap/<animal>/`
 
 Written only on request, by the window's **Export ‣ DMC-BrainMap (folder)**
-or the library's `job.export_dmc_brainmap(channel="dapi",
+or the library's `job.export("dmc_brainmap", channel="dapi",
 section_image="preprocessed")`; neither `submit` nor `export_maps` writes it. A
 DMC-BrainMap animal folder (written against napari-dmc-brainmap 0.2.0b2),
 `<animal>` the image folder's name, which DMC-BrainMap reads as the animal id:
@@ -751,8 +761,8 @@ nothing else of the job is written by it.
 (`script/<number>`), `section`, `name`, `kind`, `frame`, `file` (relative to the
 job folder), `tool`, `call` (the call that made it) and `created`. The layers a
 section shows now are its `layers` in `state.json` (the same fields, without
-`section`; the key is absent while a section has none), so undoing the write that
-made a layer hides it and the files stay.
+`section`; the key is absent while a section has none), and putting an earlier
+registration back does not change them.
 
 The files are `layers/<stem>_<NNNN>_<name>.<ext>` (NNNN the layer number, four digits):
 
@@ -790,8 +800,10 @@ weights and no `cells`, `weights_used` (the weights it resolved to, by raw
 channel). An image made from cell maps has `cells` (`{channel: weight}`) and
 `cell_kernel_um` in its recipe, `weights` `"auto"`, and no `weights_used`. A section's stored transform records the section
 images its fit read under `fit_images` when they were other than
-`preprocessed` alone (an Elastix fit's `section_image`, an engine's
-`section_image` and `extra_images`). The
+`preprocessed` alone (an engine's `section_image` and `extra_images`); a
+`langslice.register` fit with `channels` records each pair (`section_image`,
+`atlas_image`, `weight`, `metric`, `normalize`) under its `fit` (a
+deformation: its step's `settings`). The
 opening `preprocessed` file is the automatic path run on the working copy;
 like every made image, each reader reads the file, resized to its own size.
 

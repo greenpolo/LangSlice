@@ -5,10 +5,10 @@ sets it for one run): :func:`open_trace` returns ``None`` and the session loop
 skips every call. When it is set, each session started by
 :func:`~langslice.agent.session.run_agent_session` appends one JSONL
 file, ``<trace_dir>/<run_label>_<8 hex>.jsonl``, with one record per event —
-enough to reconstruct what the agent was shown, said, called, and got back. A
-session given its job folder's ``trace/`` (``mirror_dir``) writes every record
-there too, line by line, when the trace folder is another (``--trace-dir``,
-``LANGSLICE_TRACE_DIR``), so the job folder always holds its run's trace.
+enough to reconstruct what the agent was shown, said, called, and got back.
+The job folder's own record of the session is its ``logs/events.jsonl``
+(``session``, ``model``, ``spend``, ``summary`` and ``error`` lines, beside
+the tool calls); this trace is the bulky raw capture beside it.
 
 This is deliberately not
 :class:`~langslice.agent.adk_plugins.RequestCapturePlugin`: that one
@@ -63,22 +63,68 @@ from typing import Any
 from google.genai import types
 
 from langslice.agent.adk_plugins import part_summary
-from langslice.agent.live import _model_name
 from langslice.agent.models import env_value
 from langslice.agent.spend import SpendWarning
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
-from langslice.job.folder.layout import TRACE_DIR
-from langslice.toolbox.call_log import TRACE_DIR_ENV as _TRACE_DIR_ENV
 
 logger = logging.getLogger(__name__)
 
-TRACE_DIR_ENV = _TRACE_DIR_ENV
+TRACE_DIR_ENV = "LANGSLICE_TRACE_DIR"
 
 
-def job_trace_dir(job_folder: str | Path) -> Path:
-    """Where a run keeps its full agent trace when nothing else is named:
-    ``trace/`` in its job folder (``langslice linear run``)."""
-    return Path(job_folder) / TRACE_DIR
+def model_name(model: Any) -> str:
+    """The model's name, without ever stringifying a provider wrapper.
+
+    ``str(LiteLlm(...))`` can print credentials; ``.model`` is just a name.
+    """
+    if isinstance(model, str):
+        return model
+    name = getattr(model, "model", None)
+    return name if isinstance(name, str) else type(model).__name__
+
+
+def model_record(event: Any) -> dict[str, Any] | None:
+    """One ADK event's model turn: its visible ``text``, its ``thought``
+    summary, its ``function_calls`` with their arguments and its token
+    ``usage``; None for an event with none of them (a partial one, or tool
+    results only)."""
+    if getattr(event, "partial", False):
+        return None
+    text: list[str] = []
+    thought: list[str] = []
+    calls: list[dict[str, Any]] = []
+    for part in getattr(getattr(event, "content", None), "parts", None) or []:
+        if getattr(part, "function_response", None) is not None:
+            continue
+        call = getattr(part, "function_call", None)
+        if call is not None:
+            calls.append(
+                {
+                    "name": getattr(call, "name", None),
+                    "args": dict(getattr(call, "args", None) or {}),
+                }
+            )
+            continue
+        part_text = getattr(part, "text", None)
+        if isinstance(part_text, str) and part_text:
+            (thought if getattr(part, "thought", False) else text).append(part_text)
+    usage = getattr(event, "usage_metadata", None)
+    if not (text or thought or calls or usage is not None):
+        return None
+    record: dict[str, Any] = {}
+    if text:
+        record["text"] = "\n".join(text)
+    if thought:
+        record["thought"] = "\n".join(thought)
+    if calls:
+        record["function_calls"] = calls
+    if usage is not None:
+        record["usage"] = {
+            "input_tokens": getattr(usage, "prompt_token_count", None),
+            "cached_tokens": getattr(usage, "cached_content_token_count", None),
+            "output_tokens": getattr(usage, "candidates_token_count", None),
+        }
+    return record
 
 
 def _describe_parts(parts: Any) -> list[dict[str, Any]]:
@@ -106,21 +152,17 @@ class SessionTrace:
         run_label: str,
         *,
         agent: Any,
-        mirror_dir: str | Path | None = None,
     ) -> None:
         self._steps = 0
         safe = "".join(c if c.isalnum() or c in "-_." else "_" for c in run_label)
         self.path = Path(trace_dir) / f"{safe}_{uuid.uuid4().hex[:8]}.jsonl"
-        self.paths = [self.path]
-        if mirror_dir is not None and not _same_folder(Path(mirror_dir), Path(trace_dir)):
-            self.paths.append(Path(mirror_dir) / self.path.name)
         instruction = getattr(agent, "instruction", "")
         self._write(
             {
                 "kind": "session",
                 "run_label": run_label,
                 "agent": getattr(agent, "name", ""),
-                "model": _model_name(getattr(agent, "model", "")),
+                "model": model_name(getattr(agent, "model", "")),
                 "system_instruction": (
                     instruction if isinstance(instruction, str) else "<dynamic instruction>"
                 ),
@@ -134,13 +176,12 @@ class SessionTrace:
         except Exception:
             logger.warning("Could not encode a trace record", exc_info=True)
             return
-        for path in self.paths:
-            try:
-                path.parent.mkdir(parents=True, exist_ok=True)
-                with path.open("a", encoding="utf-8", newline="\n") as handle:
-                    handle.write(line)
-            except Exception:
-                logger.warning("Could not write trace record to %s", path, exc_info=True)
+        try:
+            self.path.parent.mkdir(parents=True, exist_ok=True)
+            with self.path.open("a", encoding="utf-8", newline="\n") as handle:
+                handle.write(line)
+        except Exception:
+            logger.warning("Could not write trace record to %s", self.path, exc_info=True)
 
     def seed(self, message: types.Content) -> None:
         self._write({"kind": "seed", "parts": _describe_parts(message.parts)})
@@ -156,50 +197,22 @@ class SessionTrace:
         """Record one ADK event: a model turn, tool results, or both."""
         if getattr(event, "partial", False):
             return
-        content = getattr(event, "content", None)
-        text: list[str] = []
-        thought: list[str] = []
-        calls: list[dict[str, Any]] = []
-        for part in getattr(content, "parts", None) or []:
+        for part in getattr(getattr(event, "content", None), "parts", None) or []:
             response = getattr(part, "function_response", None)
             if response is not None:
                 self._write(self._tool_record(response, turn))
-                continue
-            call = getattr(part, "function_call", None)
-            if call is not None:
-                calls.append(
-                    {
-                        "name": getattr(call, "name", None),
-                        "args": dict(getattr(call, "args", None) or {}),
-                    }
-                )
-                continue
-            part_text = getattr(part, "text", None)
-            if isinstance(part_text, str) and part_text:
-                (thought if getattr(part, "thought", False) else text).append(part_text)
-
-        usage = getattr(event, "usage_metadata", None)
-        if text or thought or calls or usage is not None:
+        record = model_record(event)
+        if record is not None:
             self._steps += 1
-            record: dict[str, Any] = {
-                "kind": "model",
-                "turn": turn,
-                "step": self._steps,
-                "author": getattr(event, "author", None),
-            }
-            if text:
-                record["text"] = "\n".join(text)
-            if thought:
-                record["thought"] = "\n".join(thought)
-            if calls:
-                record["function_calls"] = calls
-            if usage is not None:
-                record["usage"] = {
-                    "input_tokens": getattr(usage, "prompt_token_count", None),
-                    "cached_tokens": getattr(usage, "cached_content_token_count", None),
-                    "output_tokens": getattr(usage, "candidates_token_count", None),
+            self._write(
+                {
+                    "kind": "model",
+                    "turn": turn,
+                    "step": self._steps,
+                    "author": getattr(event, "author", None),
+                    **record,
                 }
-            self._write(record)
+            )
 
     @staticmethod
     def _tool_record(response: Any, turn: int) -> dict[str, Any]:
@@ -239,22 +252,9 @@ class SessionTrace:
         self._write(record)
 
 
-def _same_folder(a: Path, b: Path) -> bool:
-    try:
-        return a.resolve() == b.resolve()
-    except OSError:
-        return a.absolute() == b.absolute()
-
-
-def open_trace(
-    run_label: str,
-    *,
-    agent: Any,
-    mirror_dir: str | Path | None = None,
-) -> SessionTrace | None:
-    """A trace for this session, or ``None`` when tracing is off; written to
-    *mirror_dir* too (the job folder's ``trace/``) when that is another folder."""
+def open_trace(run_label: str, *, agent: Any) -> SessionTrace | None:
+    """A trace for this session, or ``None`` when tracing is off."""
     trace_dir = env_value(TRACE_DIR_ENV)
     if trace_dir is None:
         return None
-    return SessionTrace(trace_dir, run_label, agent=agent, mirror_dir=mirror_dir)
+    return SessionTrace(trace_dir, run_label, agent=agent)

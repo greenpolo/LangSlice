@@ -1,15 +1,14 @@
-"""Opening a job folder without an agent: the CLI's and the library's way in.
+"""Opening a job folder: the one opener every door calls.
 
-The agent driver opens its job through ``langslice.agent.engine.build_context``,
-which brings the agent framework along. A coding agent's CLI call and a script
-open the same job folder here instead, with nothing but the core and the job
-layer loaded: :func:`open_folder` reads an existing job as it stands
-(``job.job.Job.load``: nothing rewritten, so a call beside a running agent
-changes nothing until its first write) and :func:`create` makes one from an
-image folder through the same ingest every host uses (``Job.open``). Both write
-the job folder's reference card (:mod:`langslice.toolbox.reference_card`). The
-tools on top are the same toolbox the agent and MCP doors use
-(:meth:`Opened.tools`), with the picture size the caller's.
+:func:`open_folder` reads an existing job as it stands (``Job.load``: nothing
+rewritten, so a call beside a running agent changes nothing until its first
+write; *persist* False writes nothing at all, for the window and the
+exporters) and :func:`create` makes or resumes one from its settings through
+the same ingest every door uses (``Job.open``). Both write the job folder's
+reference card (:mod:`langslice.toolbox.reference_card`) and return an
+:class:`Opened`, whose tools (:meth:`Opened.tools`) are the same toolbox
+every door builds. The agent CLI, the library, MCP, LangSlice's own agent and
+the window open jobs here.
 """
 
 from __future__ import annotations
@@ -56,31 +55,8 @@ def job_viewer(layout: JobLayout) -> str:
     return held if held in VIEWER_LIMITS else DEFAULT_VIEWER
 
 
-def close_job(job: Job) -> None:
-    """Flush a job's pictures when a door lets it go. Every door ends a job through
-    it: the agent CLI and the library (:meth:`Opened.close`), the MCP door (a replaced
-    session, the end of ``serve``) and LangSlice's own agent
-    (``langslice.agent.engine.run``)."""
-    job.close()
-
-
 class NoJob(LookupError):
     """The folder holds no job (and is no image folder with one beside it)."""
-
-
-@dataclass(kw_only=True)
-class JobContext(Workspace):
-    """A :class:`Workspace` and where its job's files live (the job folder
-    and the results path the job is opened at). The agent driver's
-    ``EngineContext`` adds the model."""
-
-    spec: JobSpec
-    results_path: str
-
-    @property
-    def layout(self) -> JobLayout:
-        assert self.job_folder is not None
-        return JobLayout(Path(self.job_folder), Path(self.image_folder))
 
 
 def context(
@@ -89,19 +65,16 @@ def context(
     *,
     atlas_loader: Callable[[str], Any] | None = None,
     emit: Callable[[str], None] | None = None,
-) -> JobContext:
+) -> Workspace:
     """The workspace of *spec*'s images with its job folder *job_folder*."""
-    folder = Path(job_folder)
     kwargs: dict[str, Any] = {}
     if atlas_loader is not None:
         kwargs["atlas_loader"] = atlas_loader
-    return JobContext(
+    return Workspace(
         settings=spec.image_settings(),
-        spec=spec,
         image_folder=os.path.abspath(spec.image_folder),
         images=dict(spec.images),
-        job_folder=str(folder),
-        results_path=spec.out or str(JobLayout(folder).results_file),
+        job_folder=str(Path(job_folder)),
         emit=emit,
         **kwargs,
     )
@@ -152,17 +125,23 @@ def read_spec(job_folder: Path) -> JobSpec:
 
 @dataclass
 class Opened:
-    """One job open for a CLI call or a script: the job, its workspace."""
+    """One open job, as every door holds it: the job and its tools."""
 
     job: Job
-    ctx: JobContext
-    door: str = "agent"
+    door: str = "library"
     viewer: str | None = None
     _box: ToolBox | None = field(default=None, repr=False)
 
     @property
     def spec(self) -> JobSpec:
         return self.job.spec
+
+    @property
+    def ctx(self) -> Workspace:
+        """The workspace the job's sections and atlas are read through."""
+        workspace = self.job.workspace
+        assert workspace is not None
+        return workspace
 
     @property
     def max_view_edge(self) -> int:
@@ -179,22 +158,18 @@ class Opened:
         toolbox per open job), with the gates off, the pictures sized by
         the caller (``view.resolution`` up to :attr:`max_view_edge`) and
         the scripting verbs (``export_maps``) added. Its
-        calls are logged in ``logs/events.jsonl`` as door ``cli``, or
-        ``library`` for a script (door ``agent``)."""
+        calls are logged in ``logs/events.jsonl`` under the job's door
+        (``cli``, ``mcp`` or ``library``, a script's)."""
         if self._box is None:
             from langslice.core.pictures.sizes import AUTO_RESOLUTION
             from langslice.toolbox.build import build_tools
 
             self._box = build_tools(
-                self.job.state,
-                self.ctx,
-                self.spec,
-                job=self.job,
+                self.job,
                 max_view_edge=self.max_view_edge,
                 level=AUTO_RESOLUTION,
                 scripting=True,
                 door=self.door,
-                event_door="library" if self.door == "agent" else self.door,
             )
         return self._box
 
@@ -203,9 +178,12 @@ class Opened:
         return list(self.tools().names)
 
     def close(self) -> None:
-        """Finish the job's background writes (pictures):
-        :func:`close_job`."""
-        close_job(self.job)
+        """Finish the job's background writes (the pictures)."""
+        self.job.close()
+
+
+def _opened(job: Job, door: str) -> Opened:
+    return Opened(job, door=door, viewer=job_viewer(job.layout) if door == "cli" else None)
 
 
 def open_folder(
@@ -214,45 +192,43 @@ def open_folder(
     atlas_loader: Callable[[str], Any] | None = None,
     emit: Callable[[str], None] | None = None,
     persist: bool = True,
-    door: str = "agent",
+    door: str = "library",
 ) -> Opened:
     """Open the job *path* names (:func:`find`) as it stands on disk.
 
-    *persist* False opens it for a dry run: nothing is written. Otherwise the
-    reference card is brought up to date. *door*
-    ``cli`` opens it for the agent CLI: its declarations worded for the CLI,
-    its pictures capped at the job's viewer's (:func:`job_viewer`).
+    *persist* False opens it read-only: nothing is written, the reference card
+    included. *door* ``cli`` opens it for the agent CLI: its declarations
+    worded for the CLI, its pictures capped at the job's viewer's
+    (:func:`job_viewer`).
     """
     folder = find(path)
     spec = read_spec(folder)
     ctx = context(spec, folder, atlas_loader=atlas_loader, emit=emit)
-    job = Job.load(spec, ctx, folder=folder, results_path=ctx.results_path, persist=persist)
+    job = Job.load(spec, ctx, folder=folder, persist=persist)
     if persist:
         write_card(job.layout)
-    return Opened(job, ctx, door=door, viewer=job_viewer(job.layout) if door == "cli" else None)
+    return _opened(job, door)
 
 
 def create(
     spec: JobSpec,
     *,
+    folder: str | os.PathLike[str] | None = None,
     atlas_loader: Callable[[str], Any] | None = None,
     emit: Callable[[str], None] | None = None,
-    door: str = "agent",
+    door: str = "library",
 ) -> Opened:
-    """A job for *spec*'s image folder, as every host makes one
-    (``Job.open``: the job folder beside the images or ``spec.job_dir``,
-    ingest, host inputs, first checkpoint; a resume when ``spec.resume``),
-    with its reference card.
-    *door* as in :func:`open_folder`."""
-    folder = locate_job_folder(spec.image_folder, spec.job_dir, emit=emit or logger.info)
+    """A job for *spec*'s image folder, as every door makes one
+    (``Job.open``: the job folder *folder*, else beside the images or
+    ``spec.job_dir``; ingest, host inputs, first checkpoint; a resume when
+    ``spec.resume``), with its reference card. *door* as in
+    :func:`open_folder`."""
+    if folder is None:
+        folder = locate_job_folder(spec.image_folder, spec.job_dir, emit=emit or logger.info)
     ctx = context(spec, folder, atlas_loader=atlas_loader, emit=emit)
-    job = Job.open(spec, ctx, folder=folder, results_path=ctx.results_path)
-    ctx.spec = job.spec
+    job = Job.open(spec, ctx, folder=folder)
     write_card(job.layout)
-    return Opened(job, ctx, door=door, viewer=job_viewer(job.layout) if door == "cli" else None)
-
-
-REGISTRATION_EXCLUDES = ("positions", "transforms", "angles", "orientation")
+    return _opened(job, door)
 
 
 def with_registration(
@@ -269,25 +245,20 @@ def with_registration(
     what did
     not match, refusals, ``warnings``, each also said through *emit*).
 
-    ``ValueError`` when *spec* already supplies positions, transforms,
-    angles or an orientation (the registration supplies them), when its
-    entries cannot be matched one to one, or when no section could be
-    placed.
+    The file's inputs replace those *spec* holds (:meth:`JobSpec.make`
+    with ``registration`` refuses a spec that supplies them too).
+    ``ValueError`` when its entries cannot be matched one to one, or when
+    no section could be placed.
     """
     from langslice.job.imports.placements import registration_inputs
 
-    clashes = [key for key in REGISTRATION_EXCLUDES if spec.inputs.get(key)]
-    if clashes:
-        raise ValueError(
-            f"A registration file supplies the {', '.join(clashes)}; give "
-            "either the file or those inputs, not both"
-        )
     path = Path(os.path.abspath(os.path.expanduser(os.fspath(registration))))
     if not path.is_file():
         raise ValueError(f"No registration file at {path}")
     folder = Path(spec.job_dir) if spec.job_dir else job_folder_for(spec.image_folder)
-    ctx = context(spec, folder, atlas_loader=atlas_loader, emit=emit)
-    imported = registration_inputs(path, ctx)
+    imported = registration_inputs(
+        path, context(spec, folder, atlas_loader=atlas_loader, emit=emit)
+    )
     say = emit or logger.info
     for warning in imported.report["warnings"]:
         say(f"[registration] {warning}")

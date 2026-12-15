@@ -60,7 +60,7 @@ order.
 
 Tools report data: no advice, no interpretation, no strategy in any reply.
 Their pictures are under ``TOOL_MEDIA_PARTS_KEY``: plain PIL images, or
-:class:`~langslice.core.pictures.drawn.Drawn` pictures that say what they
+:class:`~langslice.core.pictures.picture.Picture` pictures that say what they
 show; each door packages them (ADK message parts, MCP content blocks, file
 paths).
 """
@@ -76,9 +76,9 @@ from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, cast
 
-from langslice.core.pictures.drawn import Drawn, drawn_of
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.opening import DEFAULT_IMAGE_LIMIT
+from langslice.core.pictures.picture import Picture, picture_of
 from langslice.core.pictures.sizes import AUTO_RESOLUTION, asked_edge, clamp_resolution
 from langslice.core.refusal import (
     FAILED_STATUSES,
@@ -114,11 +114,10 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class Verb:
-    """One tool: its name, its operation, read or write, its task group, and
+    """One tool: its name, read or write, its task group, and
     the rest of its :class:`~langslice.job.settings.tool_table.ToolDef`."""
 
     name: str
-    function: Callable[..., Any]
     kind: Kind
     group: Group
     tool: ToolDef
@@ -498,7 +497,7 @@ def declared_tool(name: str, body: Callable[..., object], box: ToolBox) -> Calla
     ----------
     name
         The tool's name; its declaration in the box's variant gives the
-        signature and the description ADK and FastMCP read.
+        signature and the description ADK reads.
     body
         The tool's body, taking every declared argument by name.
     box
@@ -519,7 +518,7 @@ def declared_tool(name: str, body: Callable[..., object], box: ToolBox) -> Calla
     return tool
 
 
-def _new_pictures(reply: object) -> list[Drawn]:
+def _new_pictures(reply: object) -> list[Picture]:
     """Return the pictures a reply carries that no operation saved yet, each
     with what it shows (nothing known of a plain image)."""
     if not isinstance(reply, dict):
@@ -529,7 +528,7 @@ def _new_pictures(reply: object) -> list[Drawn]:
     if "pictures" in fields or not isinstance(media, list):
         return []
     items = cast("list[object]", media)
-    return [held for held in map(drawn_of, items) if held is not None]
+    return [held for held in map(picture_of, items) if held is not None]
 
 
 def registrations_named(job: Job, reply: object, mark: int) -> object:

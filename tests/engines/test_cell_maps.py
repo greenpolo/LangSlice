@@ -253,7 +253,7 @@ def test_export_traces_a_fit_image_back_to_its_cell_channels(images: Path) -> No
         mixed = job.make_image(name="mixed", weights={"density": 1, "gray": 1}, view=False)
         assert mixed["status"] == "ok", mixed
         fit_affine(job, ["s0.png"])
-        fit_affine(job, ["s1.png"], section_image="mixed")
+        fit_affine(job, ["s1.png"], fixed="mixed")
         exported = job.export_maps(sections=["s0.png", "s1.png"])
         assert exported["status"] == "ok", exported
         folder = Path(job.folder)

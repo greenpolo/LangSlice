@@ -2,7 +2,7 @@
 
 An argument whose value is an object or a list of objects
 (``cutting_angles``, a landmark pair) is a typed dict. Typed dicts, not ``dict[str,
-Any]``: ADK and FastMCP
+Any]``: ADK and the MCP door
 both turn them into a JSON schema that names every key and its type, so the
 model sees the shape in the tool list, and the keys this module checks are
 the keys that schema shows.
@@ -10,12 +10,12 @@ the keys that schema shows.
 :func:`normalize_arguments` is the other shared rule: what the native tools
 accept as sent (a number where a filename is asked for, which the tools then
 refuse by name, a null picture option) is made schema-valid before a door that
-validates against the schema (FastMCP) sees it.
+validates against the schema (MCP) checks it.
 
 :func:`argument_refusal` is the one strictness rule, used at every door: the
 toolbox's own wrapper (direct calls and nested keys), the agent's ADK plugin
 (ADK drops unknown top-level arguments before a tool runs, so it is checked
-before that) and the MCP server (FastMCP drops them too). An unknown or
+before that); the MCP door leaves them to the toolbox. An unknown or
 misplaced key is refused with the key named and the accepted keys listed;
 nothing is silently dropped.
 """
@@ -137,8 +137,8 @@ def normalize_arguments(func: Callable[..., Any], args: Mapping[str, Any]) -> di
     """*args* as the native tools read them, in a shape *func*'s schema accepts.
 
     The tools take a section by filename, and ADK hands them a number as
-    sent; a door that validates against the schema first (FastMCP's pydantic
-    check) would refuse a number where the schema says text with no word on
+    sent; a door that validates against the schema first (the MCP door's
+    pydantic check) would refuse a number where the schema says text with no word on
     how sections are named. So a whole number in a text argument (``id``,
     ``section``) or in a list of text (``slices``) becomes its text, and the
     tool's own refusal (``NOT_FOUND``) says that sections are named

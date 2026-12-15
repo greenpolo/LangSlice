@@ -23,17 +23,10 @@ from PIL import Image
 
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.jsonable import to_jsonable
-from langslice.core.pictures.drawn import Drawn, PictureNote
+from langslice.core.pictures.picture import Picture
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.library.picture import (
-    Picture,
-    as_picture,
-    drawn,
-    handed_over,
-    reply_pictures,
-    saved,
-    saved_picture,
-)
+from langslice.library.caller import SCRIPT_CALLER
+from langslice.library.picture import as_picture, reply_pictures, saved, saved_picture
 from langslice.library.proposal import drawn_reference
 
 if TYPE_CHECKING:
@@ -47,25 +40,27 @@ SNAPSHOT_RENDERER = "transport_snapshot"
 
 
 def pictures_of(
-    draw: Callable[[], list[Drawn]],
+    draw: Callable[[], list[Picture]],
     *,
     proposal: str = "",
     framed: bool = True,
 ) -> list[Picture]:
-    """The pictures *draw* makes, each with what it shows, so a tool's door
-    and :meth:`Pictures.show` save it alike. A picture of a *proposal* (what
-    it proposes, in words) is marked as showing no registration the section
-    holds (its saved index line names none); *framed* False drops its frame,
-    for a proposal whose record is not in the job."""
+    """The pictures *draw* makes, as a tool's door and :meth:`Pictures.show`
+    save them. A picture of a *proposal* (what it proposes, in words) is
+    marked as showing no registration the section holds (its saved index line
+    names none); *framed* False drops its frame, for a proposal whose record is
+    not in the job."""
     made: list[Picture] = []
     for shown in draw():
-        held = replace(shown.note, extra=dict(shown.note.extra))
         if proposal:
-            held.extra = {**held.extra, "registrations": {}}
-            held.recipe = {"renderer": SNAPSHOT_RENDERER, "args": {}, "proposal": proposal}
+            shown = replace(
+                shown,
+                noted={**shown.noted, "registrations": {}},
+                recipe={"renderer": SNAPSHOT_RENDERER, "args": {}, "proposal": proposal},
+            )
         if not framed:
-            held.frame = held.panel = None
-        made.append(drawn(shown.image, held))
+            shown = replace(shown, frame=None, panel=None)
+        made.append(shown.unsaved())
     return made
 
 
@@ -76,21 +71,14 @@ def captioned(picture: Picture, text: str, sections: Sequence[object] = ()) -> P
     from langslice.core.pictures.captions import caption
 
     image = caption(picture.image, text)
-    held = picture.shows
-    named = tuple(str(name) for name in sections)
-    if held is None:
-        told = PictureNote(sections=named, mode="script" if named else None, caption=text)
-    else:
-        told = replace(
-            held,
-            sections=named or held.sections,
-            mode=held.mode or ("script" if named or held.sections else None),
-            panel=None if held.panel is None else replace(held.panel, size=image.size),
-            caption=f"{text}: {held.caption}" if held.caption else text,
-            extra=dict(held.extra),
-            saved_as=None,
-        )
-    return drawn(image, told)
+    named = tuple(str(name) for name in sections) or picture.sections
+    return replace(
+        picture.unsaved(image),
+        sections=named,
+        mode=picture.mode or ("script" if named else None),
+        panel=None if picture.panel is None else replace(picture.panel, size=image.size),
+        caption=f"{text}: {picture.caption}" if picture.caption else text,
+    )
 
 
 LOOK_OPTIONS = (
@@ -145,7 +133,7 @@ def _overlay(
     proposal: Proposal | None,
     resolution: int | None,
     look: dict[str, Any],
-) -> Drawn:
+) -> Picture:
     from langslice.core.pictures import look as looks
 
     record = reach.records.get(section)
@@ -182,7 +170,7 @@ def _overlay(
         looks.LookRequest(mode="overlay", sections=(record.id,), long_edge=edge), **given
     )
     looked = looks.look(reach.run.workspace, state, request, store=store)
-    return Drawn(looked[0].image, looked[0].note)
+    return looked[0]
 
 
 def _proposal_store(reach: Reach, warp: MappedWarp) -> Any:
@@ -257,7 +245,7 @@ class Pictures:
         angles: Sequence[float] | None,
         resolution: int | None,
         part: int | None,
-    ) -> list[Drawn]:
+    ) -> list[Picture]:
         from langslice.core.pictures import look as looks
         from langslice.tools.changing.positions import distinct_positions
 
@@ -289,7 +277,7 @@ class Pictures:
             part=part,
         )
         looked = looks.look(self._run.workspace, state, request, store=self._run.job.deformations)
-        return [Drawn(picture.image, picture.note) for picture in looked]
+        return looked
 
     def planes(
         self,
@@ -331,10 +319,7 @@ class Pictures:
                 cutting_angles=pair,
             )
             made += pictures_of(
-                lambda request=request: [
-                    Drawn(shown.image, shown.note)
-                    for shown in looks.look(self._run.workspace, self._run.state, request)
-                ]
+                lambda request=request: looks.look(self._run.workspace, self._run.state, request)
             )
         return made
 
@@ -423,10 +408,9 @@ class Pictures:
         for place, tile in enumerate(tiles):
             label = names[place] if place < len(names) else ""
             picture = as_picture(tile)
-            held = picture.shows
-            if picture.number is None and held is not None:
-                sections.update(dict.fromkeys(held.sections))
-                proposed = proposed or held.extra.get("registrations") == {}
+            if picture.number is None:
+                sections.update(dict.fromkeys(picture.sections))
+                proposed = proposed or picture.noted.get("registrations") == {}
             made.append(sheets.Tile(picture.image, picture.number, label))
         edge = int(long_edge) if long_edge else int(self._run.max_view_edge)
         heading = title or f"sheet of {len(made)} pictures"
@@ -436,15 +420,13 @@ class Pictures:
         said = f"{heading}: each picture scaled to {tiled.scale:.2f} of its size"
         if any(names):
             said += ": " + "; ".join(name for name in names if name)
-        return drawn(
+        return Picture(
             tiled.image,
-            PictureNote(
-                sections=tuple(sections),
-                mode=sheets.RENDERER,
-                recipe=sheets.recipe(tiled) if all(t.number is not None for t in made) else None,
-                caption=said,
-                extra={"registrations": {}} if proposed else {},
-            ),
+            sections=tuple(sections),
+            mode=sheets.RENDERER,
+            recipe=sheets.recipe(tiled) if all(t.number is not None for t in made) else None,
+            caption=said,
+            noted={"registrations": {}} if proposed else {},
         )
 
     def labelled(
@@ -483,10 +465,7 @@ class Pictures:
         if borders:
             image = with_borders(image, grouped)
         style = ACRONYMS if min_area_px is None else replace(ACRONYMS, min_area_px=min_area_px)
-        note = None if held.shows is None else replace(held.shows, saved_as=None)
-        return Picture(
-            image=with_acronyms(image, grouped, names, style), caption=held.caption, shows=note
-        )
+        return held.unsaved(with_acronyms(image, grouped, names, style))
 
     def zoom(
         self,
@@ -577,35 +556,29 @@ class Pictures:
             if caption:
                 picture = captioned(picture, caption, sections)
             elif sections:
-                held = picture.shows or PictureNote(mode="script")
                 named = tuple(str(name) for name in sections)
-                picture = drawn(picture.image, replace(held, sections=named))
-            held = picture.shows
-            proposed = None if held is None or held.recipe is None else held.recipe.get("proposal")
+                picture = replace(picture, sections=named, mode=picture.mode or "script")
+            proposed = None if picture.recipe is None else picture.recipe.get("proposal")
             if proposed and NOT_WRITTEN not in picture.caption:
                 picture = captioned(picture, PROPOSAL_CAPTION.format(what=proposed))
             ready.append(picture)
         fresh = [picture for picture in ready if picture.number is None]
         if not fresh:
             return ready
-        notes = [picture.shows for picture in fresh]
         proposals = [
             held.recipe["proposal"]
-            for held in notes
-            if held is not None and held.recipe is not None and held.recipe.get("proposal")
+            for held in fresh
+            if held.recipe is not None and held.recipe.get("proposal")
         ]
         arguments: dict[str, Any] = {
-            "sections": list(
-                dict.fromkeys(name for held in notes if held is not None for name in held.sections)
-            )
+            "sections": list(dict.fromkeys(name for held in fresh for name in held.sections))
         }
         if proposals:
             arguments["proposal"] = proposals[0]
         job, workspace = self._run.job, self._run.workspace
         with captured() as queued:
-            with job.views.shown(self._call.caller.name, atlas_of=lambda: workspace.atlas) as shown:
-                images = [handed_over(picture) for picture in fresh]
-                shown.show(images, arguments=to_jsonable(arguments), call_id=self._call.id)
+            with job.views.shown(SCRIPT_CALLER, atlas_of=lambda: workspace.atlas) as shown:
+                shown.show(fresh, arguments=to_jsonable(arguments), call_id=self._call.id)
         job.views.flush()
         captions = [*shown.captions, *([None] * len(fresh))]
         folders = {item.name: item.folder for item in queued}
@@ -628,9 +601,8 @@ def _atlas_layer(held: Picture) -> Any:
     from langslice.core.pictures.layers import labels_layer
     from langslice.job.pictures import LABELS_FILE
 
-    panel = None if held.shows is None else held.shows.panel
-    if panel is not None:
-        return labels_layer(panel)
+    if held.panel is not None:
+        return labels_layer(held.panel)
     saved_layer = None if held.path is None else held.path.parent / LABELS_FILE
     if saved_layer is not None and saved_layer.is_file():
         return np.asarray(tifffile.imread(saved_layer))
@@ -652,9 +624,7 @@ def _picture_sides(atlas: Any, chosen: Any, held: Picture) -> Any:
 
     if not has_sides(chosen.names):
         return None
-    note = held.shows
-    panel = None if note is None else note.panel
-    frame = None if note is None else note.frame
+    panel, frame = held.panel, held.frame
     if panel is None or frame is None:
         raise RefusedError(
             RefusalCode.PRECONDITION,
@@ -787,7 +757,10 @@ def section_overlay(
     said = f"{section.id}: the section as imaged, atlas borders through its registration"
     if proposal is not None:
         said = f"{section.id}: the section as imaged, atlas borders through a proposal, NOT written"
-    note = PictureNote(sections=(section.id,), mode="section_space", caption=said)
-    if proposal is not None:
-        note.extra = {"registrations": {}}
-    return drawn(caption(drawn_image, said), note)
+    return Picture(
+        caption(drawn_image, said),
+        caption=said,
+        sections=(section.id,),
+        mode="section_space",
+        noted={"registrations": {}} if proposal is not None else {},
+    )

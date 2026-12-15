@@ -76,3 +76,72 @@ def test_one_server_holds_two_brains_and_each_call_names_one(images: Path) -> No
     finally:
         for held in sessions.values():
             held.close()
+
+
+def test_a_call_is_checked_against_its_schema_and_a_stray_argument_refused_by_the_toolbox(
+    images: Path,
+) -> None:
+    import pytest
+
+    import langslice
+    from langslice.mcp.server import ToolFailed
+
+    with langslice.create_job(images, pixel_size_um=PIXEL_SIZE_UM, preprocess="none"):
+        pass
+    sessions: dict[str, Session] = {}
+    build = build_server(
+        no_new_job, str(images), atlas_loader=lambda _name: SyntheticAtlas(), sessions=sessions
+    )
+    try:
+        with pytest.raises(ToolFailed, match="Error executing tool look: 1 validation error"):
+            anyio.run(build.call_tool, "look", {})
+        stray = json.loads(_text(anyio.run(build.call_tool, "status", {"bogus": 1})))
+        assert (stray["error"], stray["problems"][0]["unknown"]) == ("BAD_ARGUMENT", ["bogus"])
+        nested = {"mode": "atlas", "positions_mm": [0.1], "cutting_angles": {"bogus": 1}}
+        refused = json.loads(_text(anyio.run(build.call_tool, "look", nested)))
+        assert refused["problems"][0]["argument"] == "cutting_angles"
+        numbered = json.loads(_text(anyio.run(build.call_tool, "set_landmarks", {"section": 0})))
+        assert numbered["error"] == "NOT_FOUND"
+        with pytest.raises(ToolFailed, match="Unknown tool: mark_damage"):
+            anyio.run(build.call_tool, "mark_damage", {})
+    finally:
+        for held in sessions.values():
+            held.close()
+
+
+def test_brains_with_other_picture_sizes_share_one_tool_list_and_the_door_logs_its_calls(
+    images: Path,
+) -> None:
+    import langslice
+
+    second = images.parent / "F39"
+    shutil.copytree(images, second)
+    for folder, size in ((images, "medium"), (second, "auto")):
+        with langslice.create_job(
+            folder, pixel_size_um=PIXEL_SIZE_UM, preprocess="none", image_resolution=size
+        ):
+            pass
+    sessions: dict[str, Session] = {}
+    build = build_server(no_new_job, atlas_loader=lambda _name: SyntheticAtlas(), sessions=sessions)
+    try:
+        anyio.run(build.call_tool, "start_job", {"image_folder": str(images)})
+        before = {tool.name: tool for tool in anyio.run(build.list_tools)}
+        assert "resolution" not in before["look"].inputSchema["properties"]
+        anyio.run(build.call_tool, "start_job", {"image_folder": str(second)})
+        after = {tool.name: tool for tool in anyio.run(build.list_tools)}
+        assert "resolution" in after["look"].inputSchema["properties"]
+        sized = {"brain": images.name, "mode": "atlas", "positions_mm": [0.1], "resolution": 512}
+        refused = json.loads(_text(anyio.run(build.call_tool, "look", sized)))
+        assert refused["problems"][0]["unknown"] == ["resolution"]
+        anyio.run(build.call_tool, "show_stack", {"page": 1, "brain": images.name})
+        events = (sessions[images.name].job.folder / "logs" / "events.jsonl").read_text(
+            encoding="utf-8"
+        )
+        logged = [json.loads(line) for line in events.splitlines()]
+        names = [line["name"] for line in logged if line["kind"] == "tool_end"]
+        assert names[:2] == ["start_job", "look"]
+        assert "show_stack" in names
+        assert all(line["door"] == "mcp" for line in logged if line["kind"].startswith("tool_"))
+    finally:
+        for held in sessions.values():
+            held.close()

@@ -4,19 +4,15 @@ The agent CLI: the tools of a session that sets a job up and checks it
 (:data:`langslice.cli.job.catalog.CLI_VERBS`: ``status``, ``review-comments``,
 ``export-maps``, snake case accepted; any other tool is a registration tool
 and is refused, ``TOOL_OFF``), plus ``init`` (create the job for a folder of
-images), ``launch --role ROLE`` (the launch prompt of a registration subagent,
-:mod:`langslice.cli.job.launch`), ``schema``, ``runs [ID]``, ``wait [ID]``
-(background runs), ``env`` and ``python``. FOLDER is the job folder or the
-image folder beside it.
+images), ``launch`` (the launch prompt of a registration subagent,
+:mod:`langslice.cli.job.launch`), ``schema``, ``env`` and ``python``.
+FOLDER is the job folder or the image folder beside it.
 
 A tool's arguments are flags (:func:`langslice.cli.job.parsers.verb_parser`):
 ``export-maps --sections NAME ... --full-resolution``. Options:
-``--dry-run`` (``export-maps`` lists the files it would write and writes none;
-not with ``--background``), ``--background`` (answer at once with a run id;
-without it a long tool runs as a background run all the same where a process
-may outlive its command, the call waiting up to ``background.WAIT_S`` for it,
-:func:`_detached`), ``--verbose`` (the whole reply: whole-stack rows, the
-descriptions written for a model), ``--timeout SECONDS`` (``wait``).
+``--dry-run`` (``export-maps`` lists the files it would write and writes none)
+and ``--verbose`` (the whole reply: whole-stack rows, the descriptions written
+for a model). Every verb runs in the foreground of its command.
 
 Each call opens the job as it stands on disk (``langslice.toolbox.jobs.open_folder``), runs
 the verb through the same tool a running agent has and closes it, so a call
@@ -37,7 +33,6 @@ import time
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
-from langslice.cli.job import background
 from langslice.cli.job.catalog import (
     CLI_VERBS,
     canonical_verb,
@@ -47,7 +42,6 @@ from langslice.cli.job.catalog import (
 )
 from langslice.cli.job.envelope import (
     EXIT_INTERNAL,
-    EXIT_OK,
     EXIT_REFUSED,
     Envelope,
     dumps,
@@ -111,7 +105,7 @@ def add_job_parser(
         help="One command on a job folder, JSON on stdout (for a coding agent)",
         description="One command on a LangSlice job folder, JSON on stdout. COMMAND is "
         "status, review-comments, export-maps [--sections NAME ...] [--full-resolution] "
-        "(each with --dry-run, --background, --verbose), or one of:\n\n" + commands,
+        "(each with --dry-run, --verbose), or one of:\n\n" + commands,
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     p.add_argument("folder", help="The job folder, or the image folder beside it")
@@ -135,7 +129,6 @@ def execute(folder: str, verb: str, rest: list[str], *, atlas_loader: Any = None
     a job is logged in its folder (:func:`record`)."""
     started = time.perf_counter()
     name = canonical_verb(verb)
-    run_id = None if name == "init" else _run_id(rest)
     try:
         envelope = _execute(folder, name, rest, atlas_loader=atlas_loader)
     except Refusal as refusal:
@@ -147,20 +140,8 @@ def execute(folder: str, verb: str, rest: list[str], *, atlas_loader: Any = None
         envelope = Envelope.failure(
             RefusalCode.INTERNAL, f"{type(exc).__name__}: {exc}", exit=EXIT_INTERNAL
         )
-    if run_id:
-        _finish_run(folder, run_id, envelope)
-    record(folder, name, rest, envelope, seconds=time.perf_counter() - started, run_id=run_id)
+    record(folder, name, rest, envelope, seconds=time.perf_counter() - started)
     return envelope
-
-
-def _run_id(rest: list[str]) -> str | None:
-    """A background child's ``--run-id`` (:mod:`.background`)."""
-    for index, token in enumerate(rest):
-        if token.startswith("--run-id="):
-            return token.partition("=")[2] or None
-        if token in ("--run-id", "--run_id") and index + 1 < len(rest):
-            return rest[index + 1]
-    return None
 
 
 def _execute(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> Envelope:
@@ -174,8 +155,6 @@ def _execute(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> E
         parser = JobParser(prog="langslice job FOLDER schema", add_help=False)
         parser.add_argument("verb", nargs="*")
         return schema(folder, parser.parse_args(rest).verb)
-    if name in ("runs", "wait"):
-        return runs(folder, name, rest)
     if name == "env":
         from langslice.cli.job import environment as jobenv
         from langslice.job.folder.layout import JobLayout
@@ -189,12 +168,7 @@ def _execute(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> E
     if name not in CLI_VERBS:
         raise _unknown_command(folder, name)
     parsed = verb_parser(name).parse_args(rest)
-    options = {
-        "dry_run": parsed.dry_run,
-        "background": parsed.background,
-        "verbose": parsed.verbose,
-        "run_id": parsed.run_id,
-    }
+    options = {"dry_run": parsed.dry_run, "verbose": parsed.verbose}
     return call(folder, name, verb_arguments(name, parsed), options, atlas_loader=atlas_loader)
 
 
@@ -205,25 +179,14 @@ def record(
     envelope: Envelope,
     *,
     seconds: float,
-    run_id: str | None = None,
 ) -> None:
-    """Log one call in the job folder (``logs/calls.jsonl``: the verb, its
+    """Log one call in the job folder (a ``call`` line of ``logs/events.jsonl``: the verb, its
     arguments as given, the envelope's outcome and message, the artifacts'
     paths, and ``reply``: the envelope itself as printed, kept in
-    ``logs/calls/``, :func:`langslice.toolbox.call_log.save_reply`) and, with
-    ``LANGSLICE_TRACE_DIR`` set, trace it as the MCP door traces a tool call
-    (:mod:`langslice.toolbox.call_log`). Never raises; a folder without a job
-    logs
-    nothing."""
-    import os
-
+    ``logs/replies/``, :func:`langslice.toolbox.call_log.save_reply`). Never
+    raises; a folder without a job logs nothing."""
     from langslice.job.folder.layout import JobLayout
-    from langslice.toolbox.call_log import (
-        TRACE_DIR_ENV,
-        cli_trace,
-        log_call,
-        save_reply,
-    )
+    from langslice.toolbox.call_log import log_call, save_reply
     from langslice.toolbox.jobs import NoJob, find
 
     try:
@@ -231,58 +194,28 @@ def record(
     except (NoJob, OSError, ValueError):
         return
     try:
-        paths = [str(item.get("path")) for item in envelope.artifacts]
-        kept = save_reply(layout.logs_dir, verb, dumps(envelope))
+        kept = save_reply(layout, verb, dumps(envelope))
+        outcome: dict[str, Any] = {
+            "ok": envelope.ok,
+            "exit": envelope.exit,
+            **(
+                {"error": envelope.error.get("code"), "message": envelope.error.get("message")}
+                if envelope.error
+                else {}
+            ),
+            "warnings": len(envelope.warnings),
+            "artifacts": [str(item.get("path")) for item in envelope.artifacts],
+            "seconds": round(seconds, 3),
+        }
         log_call(
-            layout.logs_dir,
-            {
-                "verb": verb,
-                "arguments": list(rest),
-                "ok": envelope.ok,
-                "exit": envelope.exit,
-                **(
-                    {"error": envelope.error.get("code"), "message": envelope.error.get("message")}
-                    if envelope.error
-                    else {}
-                ),
-                **({"run": run_id} if run_id else {}),
-                "warnings": len(envelope.warnings),
-                "artifacts": paths,
-                **({"reply": layout.relative(kept)} if kept is not None else {}),
-                "seconds": round(seconds, 3),
-            },
+            layout,
+            verb,
+            rest,
+            outcome=outcome,
+            reply=layout.relative(kept) if kept is not None else None,
         )
-        trace = cli_trace(layout.folder, os.environ.get(TRACE_DIR_ENV))
-        if trace is not None:
-            content: list[dict[str, Any]] = [{"text": dumps(envelope)}]
-            for item in envelope.artifacts:
-                if item.get("kind") in ("view", "opening"):
-                    path = Path(str(item.get("path")))
-                    content.append(
-                        {
-                            "image": "image/jpeg",
-                            "path": str(path),
-                            "bytes": path.stat().st_size if path.exists() else None,
-                        }
-                    )
-            trace.write(
-                "tool_result",
-                name=verb,
-                args=envelope.call or {"argv": list(rest)},
-                content=content,
-            )
     except Exception:
         logger.warning("Could not log the call %s %s", folder, verb, exc_info=True)
-
-
-def _finish_run(folder: str, run_id: str, envelope: Envelope) -> None:
-    from langslice.job.folder.layout import JobLayout
-    from langslice.toolbox.jobs import find
-
-    try:
-        background.finish(JobLayout(find(folder)), run_id, envelope.to_dict(), envelope.exit)
-    except Exception:
-        logger.exception("Could not record background run %s", run_id)
 
 
 def _open(folder: str, *, persist: bool, atlas_loader: Any) -> Opened:
@@ -311,13 +244,6 @@ def call(
     from langslice.toolbox.catalog import VERBS
 
     dry_run = bool(options.get("dry_run"))
-    if dry_run and options.get("background"):
-        raise Refusal(
-            Envelope.failure(
-                RefusalCode.BAD_ARGUMENT,
-                "--dry-run and --background do not go together: a dry run answers at once.",
-            )
-        )
     opened = _open(folder, persist=not dry_run, atlas_loader=atlas_loader)
     job_folder = str(opened.job.folder)
     try:
@@ -336,26 +262,10 @@ def call(
                 )
             )
         tool = tools[verb]
-        long = VERBS[verb].long
-        if options.get("run_id"):
-            background.begin(opened.job.layout, options["run_id"])
-        if options.get("background") and not options.get("run_id"):
-            run_id = background.start(
-                opened.job.layout, verb, arguments, verbose=bool(options.get("verbose"))
-            )
-            envelope = Envelope(
-                result={"run": run_id, "verb": verb, "state": "running"},
-                next=[f"langslice job {job_folder} wait {run_id}"],
-            )
-        elif long and not dry_run and not options.get("run_id") and background.detaching():
-            envelope = _detached(
-                opened.job.layout, job_folder, verb, arguments, verbose=bool(options.get("verbose"))
-            )
-        else:
-            envelope = _run(
-                opened, verb, tool, arguments, dry_run=dry_run, verbose=bool(options.get("verbose"))
-            )
-        if dry_run and envelope.ok and long and not envelope.next:
+        envelope = _run(
+            opened, verb, tool, arguments, dry_run=dry_run, verbose=bool(options.get("verbose"))
+        )
+        if dry_run and envelope.ok and VERBS[verb].scripting and not envelope.next:
             envelope.next = [_command(job_folder, verb, arguments)]
         envelope.call = arguments
         return envelope
@@ -387,7 +297,7 @@ def _unknown_command(folder: str, name: str) -> Refusal:
             Envelope.failure(
                 RefusalCode.TOOL_OFF,
                 f"{name} is a registration tool, not a command: the command "
-                f"line sets a job up and checks it ({tools}, init, launch, runs). A script calls "
+                f"line sets a job up and checks it ({tools}, init, launch). A script calls "
                 f"`langslice.open_job(FOLDER).{name}(...)`"
                 + ("; a registration agent also has it as an MCP tool." if name in SERVED else "."),
             )
@@ -399,37 +309,6 @@ def _unknown_command(folder: str, name: str) -> Refusal:
             f"No command {name.replace('_', '-')!r}. The commands: {commands} "
             "(`langslice job --help`).",
         )
-    )
-
-
-def _detached(
-    layout: Any, job_folder: str, verb: str, arguments: dict[str, Any], *, verbose: bool
-) -> Envelope:
-    """A long verb's call where a process may outlive its command
-    (:func:`background.detaching`): the verb runs as a background run and the
-    call waits for it, at most :data:`background.WAIT_S`, then answers as
-    ``wait`` does. A command ended meanwhile ends only the waiting (the run
-    goes on); Ctrl-C ends the run too."""
-    run_id = background.start(layout, verb, arguments, verbose=verbose)
-    progress(
-        f"langslice job: {verb} runs as run {run_id}; if this command is ended, the "
-        f"run goes on: `langslice job {job_folder} wait {run_id}`"
-    )
-    try:
-        record = background.wait(layout, run_id, background.WAIT_S)
-    except KeyboardInterrupt:
-        background.cancel(layout, run_id)
-        raise
-    if record is None:
-        return _no_run(job_folder, run_id)
-    return run_answer(job_folder, run_id, record, background.WAIT_S)
-
-
-def _no_run(job_folder: str, run_id: str) -> Envelope:
-    """The refusal for a run id the job does not hold."""
-    return Envelope.failure(
-        RefusalCode.NOT_FOUND,
-        f"No run {run_id}. List the background runs with `langslice job {job_folder} runs`.",
     )
 
 
@@ -694,96 +573,6 @@ def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelop
         },
         artifacts=[{"path": str(saved), "kind": "launch"}],
     )
-
-
-def runs(folder: str, verb: str, rest: list[str]) -> Envelope:
-    """``runs [ID]`` (every run, or one) and ``wait [ID] [--timeout SECONDS]``
-    (the latest without ID)."""
-    from langslice.job.folder.layout import JobLayout
-    from langslice.toolbox.jobs import NoJob, find
-
-    try:
-        layout = JobLayout(find(folder))
-    except NoJob as exc:
-        return Envelope.failure(RefusalCode.NOT_FOUND, str(exc))
-    job_folder = str(layout.folder)
-    parser = flag_parser("wait") if verb == "wait" else JobParser(add_help=False)
-    parser.add_argument("run", nargs="?", help="The run's id")
-    given = parser.parse_args(rest)
-    positional = [given.run] if given.run else []
-    if verb == "runs" and not positional:
-        listed = background.listing(layout)
-        return Envelope(
-            result={"runs": listed},
-            next=[
-                f"langslice job {job_folder} wait {run['id']}"
-                for run in listed
-                if run.get("state") == "running"
-            ][:1],
-        )
-    run_id = positional[0] if positional else background.latest(layout)
-    if run_id is None:
-        return Envelope.failure(
-            RefusalCode.NOT_FOUND,
-            "This job has no background runs: wait waits for a run started with --background "
-            f"(langslice job {job_folder} python --background SCRIPT, or a long verb). A "
-            "script started another way is not one; an engine call in it names the file "
-            "that keeps its results so far.",
-        )
-    if verb == "runs":
-        record = background.read(layout, run_id)
-        if record is None:
-            return _no_run(job_folder, run_id)
-        return Envelope(
-            result={
-                **background.brief(record),
-                **({"envelope": record["envelope"]} if "envelope" in record else {}),
-            },
-            next=[]
-            if record.get("state") != "running"
-            else [f"langslice job {job_folder} wait {run_id}"],
-        )
-    waited = given.timeout
-    record = background.wait(layout, run_id, waited)
-    if record is None:
-        return _no_run(job_folder, run_id)
-    answer = run_answer(job_folder, run_id, record, waited)
-    if record.get("verb") == "python" and isinstance(answer.result, dict):
-        answer.result = {**answer.result, "log_tail": background.log_tail(layout, record)}
-    return answer
-
-
-def run_answer(job_folder: str, run_id: str, record: dict[str, Any], waited: float) -> Envelope:
-    """What ``wait`` (or a long verb's detached call) answers after waiting
-    *waited* seconds for run *run_id*: its answer once it has one; while it
-    runs, ``ok`` with its state ``running`` and the command that waits again;
-    ``INTERNAL`` when its process ended without one."""
-    state = record.get("state")
-    if state == "running":
-        return Envelope(
-            result={
-                **background.brief(record),
-                "waited_s": waited,
-                "message": f"Still running after {waited:g} s; the run goes on. Wait "
-                "again for its answer.",
-            },
-            next=[f"langslice job {job_folder} wait {run_id}"],
-        )
-    if state != "finished" or not isinstance(record.get("envelope"), dict):
-        return Envelope.failure(
-            RefusalCode.INTERNAL,
-            f"Run {run_id} ended without an answer; see its log under logs/runs/ and run the "
-            "verb again. If every background run is lost, your shell ends the processes a "
-            "command leaves running when it returns (sandboxes do this): run the verb as "
-            "`LANGSLICE_DETACH=0 langslice job ...`, without --background, in your harness's "
-            "own background mode if it has one.",
-            result=background.brief(record),
-            exit=EXIT_INTERNAL,
-        )
-    answer = Envelope.from_dict(record["envelope"], int(record.get("exit", EXIT_OK)))
-    if isinstance(answer.result, dict):
-        answer.result = {**answer.result, "run": run_id}
-    return answer
 
 
 __all__ = ["add_job_parser", "execute", "run"]

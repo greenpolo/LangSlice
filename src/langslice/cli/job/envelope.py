@@ -8,7 +8,7 @@ nothing else; progress and logs go to stderr. The envelope::
      "result": {...},                       # the verb's reply, concise
      "artifacts": [{"path": "...", "kind": "view"}, ...],
      "warnings": ["..."],
-     "next": ["langslice job ... wait <id>"],
+     "next": ["langslice job ... export-maps"],
      "error": {"code": "...", "message": "..."}}   # only when not ok
 
 ``error.message`` says what was found and what to do next. ``error.fix`` is

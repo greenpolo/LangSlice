@@ -21,12 +21,12 @@ time by importing a module by name.
 | `gui` | The LangSlice window (`langslice gui`) |
 | `handle` | The script handle: `langslice.open_job`, `create_job` and the job's tool methods |
 | `toolbox` | Every tool bound to its operation (`catalog.py`), a run's tools built over its job (`build.py`, `jobs.py`), the tools MCP serves and the job folder's reference card |
-| `engines` | Every registration engine, one package each (Elastix, FireANTs, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, stackfit): the engine call, the fit and the call a script makes |
+| `engines` | Every registration engine, one package each (Elastix, FireANTs, LDDMM, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, stackfit): the engine call, the fit and the call a script makes |
 | `library` | What a script works with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes and the `ToolContext`; `langslice.LIBRARY` lists the names a script imports |
 | `tools` | Operations on a job; the call pipeline every way in runs a tool through (`pipeline.py`); the shared declarations and the job statement (`descriptions/`) |
 | `job` | Job folder, checkpoint, write journal, inputs, submit gates and exports (`exports/`: QuickNII and VisuAlign, ABBA, DMC-BrainMap, `registration.json`); the job's settings (`settings/`: the form `JobSpec`, the table of every setting, the tool table) |
 | `core` | The science and the stack's shapes: the stack and section state (`stack/`), geometry, atlas access, the section files and images (`sections/`), pictures, a registration's transforms, deformations and landmarks as stored and the arithmetic on them (`fits/`), maps; of a job's settings it reads only the few the workspace carries (`ImageSettings`) |
-| `runtime` | Processes, worker pools, the engine service, the GPU queue, machine facts and file writes; imports nothing of LangSlice's |
+| `runtime` | The machine's slots (`slots`), where a task runs: the engine service, threads or worker processes (`executor`), machine facts, the monitor and file writes; imports nothing of LangSlice's |
 | `providers` | Model access, keys and the user's settings file, beside the layers; receives no task logic |
 
 `runtime`, `core`, `job`, `tools`, `library` and `engines` import no provider or model SDK.
@@ -43,8 +43,11 @@ program: the Claude Desktop, Claude Code, Antigravity and Codex setups.
 
 ## One job through every interface
 
-An interface creates a `JobSpec` or opens saved settings, then calls
-operations on a `Job`. Every setting is one field of
+An interface makes a new job's `JobSpec` with `JobSpec.make` (the commands'
+job flags, `create_job`, `init` and a project's brains alike: absolute
+folders, the supplied inputs read once, the default tasks, a registration
+file's clashes refused) or opens saved settings, then calls operations on a
+`Job`. Every setting is one field of
 `JobSpec` (`job/settings/spec.py`, a frozen Pydantic model): its
 name, type, default, checks, description and the commands' metadata. The
 commands' flags are derived from the fields (`job/settings/walk.py`,
@@ -61,9 +64,16 @@ asked, and what the person wants left alone reaches the agent as an
 instruction in the job statement, never as a tool taken away or a write
 refused. See [tools and options](../reference/tools.md).
 
-Every engine is one package of `engines/`, all of it there: the engine call,
-the fit and the call a script makes
-(`langslice.engines.elastix`, `fireants`, `spomialign`, `stalign`, `emlddmm`,
+Registration is five public stages: the fixed image (`section.image`), the
+moving image (`job.atlas.reslice`), the caller's preprocessing (none by
+default; `StainPreparation` is LangSlice's), `method.register(...)` (a
+`RegistrationResult`, `core/geometry/registration.py`) and
+`section.proposal_from(result, plane)`; `engines/registration.py`
+(`langslice.register`) only orders them. Elastix and FireANTs are methods
+on them (`engines/_elastix/engine.py`, `engines/_fireants/engine.py`,
+`engines/_lddmm/engine.py`, LDDMM on `stackfit`'s velocity field); the
+other engines are one package of `engines/` each, the engine call and the
+call a script makes (`langslice.engines.spomialign`, `stalign`, `emlddmm`,
 `deepslice`); `engines/stackfit/` holds the pieces for fitting a whole stack
 at once and `engines/_shared/` what the engines share. A deformation as
 LangSlice stores it, and how a field or a map becomes one, stays in

@@ -21,16 +21,15 @@ own axis order, voxel ``i``'s centre at ``i * resolution``; image pixels are
 ``[row, col]`` with pixel centres at integers, row 0 the top of the image
 FILE as stored (no rotation or flip applied: those are part of the mapping).
 
-- :class:`SectionFrame` / :func:`section_frame`: one placed section's linear
-  map, ``pixel_to_atlas_um(size)`` for the file's pixels or any resize of
-  them (memoized on the workspace, so every write can rewrite
-  ``registration.json`` cheaply).
-- :func:`native_points`: native atlas-plane ``(x, y)`` of section points,
-  linear or through an applied deformation; :func:`file_points` the way
-  back (through the record's inverse field); :func:`file_to_fit` the file's
-  pixels onto a record's fit grid.
-- :func:`atlas_points`: file points (cells) as atlas micrometres and atlas
-  ids, the way the maps place a pixel (:func:`native_to_atlas`).
+- :class:`SectionFrame` / :func:`section_frame`: one placed section's
+  geometry (memoized on the workspace, so every write can rewrite
+  ``registration.json`` cheaply): its grids as
+  :class:`~langslice.core.geometry.image.Image` grids on the fit grid's
+  pixels (:func:`section_grid`), the transform from the fit grid to the
+  native atlas plane (:meth:`SectionFrame.to_native`, linear or through an
+  applied deformation, either way), and the plane as an image in atlas
+  micrometres (:meth:`SectionFrame.place` gives a native point's atlas point
+  and id).
 - :func:`section_maps`: the per-pixel maps on a grid (the working copy by
   default, or the file's own pixels): coordinates (NaN outside the atlas
   volume), atlas ids (nearest neighbour on the native plane, as the
@@ -52,9 +51,21 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 
 from langslice.core.atlas.planes import AtlasPlanes, PlaneCut
-from langslice.core.fits.deformable.fields import remap_field
+from langslice.core.fits.deformation import FIT_LONG_EDGE
 from langslice.core.fits.frame import linear_placement_matrix
-from langslice.core.geometry.affine import IDENTITY_PARAMS, pixel_center_map
+from langslice.core.geometry.affine import (
+    IDENTITY_PARAMS,
+    orientation_matrix,
+    pixel_center_map,
+    turned,
+)
+from langslice.core.geometry.image import Image, homogeneous
+from langslice.core.geometry.transforms import (
+    AffineTransform,
+    CompositeTransform,
+    DisplacementField,
+    Transform,
+)
 from langslice.core.sections.reading import prepared_size, working_size
 from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
 
@@ -78,60 +89,94 @@ def rowcol(matrix: np.ndarray) -> np.ndarray:
     return SWAP @ np.asarray(matrix, dtype=np.float64) @ SWAP
 
 
-def apply(matrix: np.ndarray, x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """A 3x3 affine on ``[x, y, 1]`` applied to coordinate arrays."""
-    m = np.asarray(matrix, dtype=np.float64)
-    return m[0, 0] * x + m[0, 1] * y + m[0, 2], m[1, 0] * x + m[1, 1] * y + m[1, 2]
-
-
-def orientation_matrix(size: tuple[int, int], rotation_deg: int, flip: bool) -> np.ndarray:
-    """3x3 on ``[x, y, 1]``: pixel centres of an unturned render of *size*
-    (width, height) onto the render as turned and flipped
-    (:func:`langslice.core.sections.renders.render_slice`: ROTATE first, then
-    FLIP).
-    PIL's quarter turns are counter-clockwise."""
-    width, height = float(size[0]), float(size[1])
-    rotation = int(rotation_deg) % 360
-    if rotation == 90:
-        turn = np.array([[0.0, 1.0, 0.0], [-1.0, 0.0, width - 1.0], [0.0, 0.0, 1.0]])
-        turned_width = height
-    elif rotation == 180:
-        turn = np.array([[-1.0, 0.0, width - 1.0], [0.0, -1.0, height - 1.0], [0.0, 0.0, 1.0]])
-        turned_width = width
-    elif rotation == 270:
-        turn = np.array([[0.0, -1.0, height - 1.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
-        turned_width = height
+def section_grid(
+    size: tuple[int, int],
+    fit_size: tuple[int, int],
+    rotation_deg: int,
+    flip: bool,
+    *,
+    oriented: bool,
+    mm_per_px: float,
+) -> Image:
+    """A grid of a section's pixels, *size* ``(width, height)``, placed in
+    the section's millimetres: the fit grid of *fit_size*'s pixel ``i`` at
+    ``i * mm_per_px``. The section as stored (*oriented* False) or turned and
+    flipped as the renders are (True), resized either way to the whole
+    section."""
+    width, height = int(size[0]), int(size[1])
+    if oriented:
+        to_fit = pixel_center_map((width, height), fit_size)
     else:
-        turn = np.eye(3)
-        turned_width = width
-    if flip:
-        turn = np.array([[-1.0, 0.0, turned_width - 1.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]]) @ turn
-    return turn
+        on_turned = turned((width, height), rotation_deg)
+        to_fit = pixel_center_map(on_turned, fit_size) @ orientation_matrix(
+            (width, height), rotation_deg, flip
+        )
+    return Image.grid((height, width), np.diag([mm_per_px, mm_per_px, 1.0]) @ to_fit)
 
 
-def unturned(size: tuple[int, int], rotation_deg: int) -> tuple[int, int]:
-    """The size before a quarter turn of *rotation_deg* gave *size*."""
-    return (size[1], size[0]) if int(rotation_deg) % 180 == 90 else (size[0], size[1])
+def plane_image(to_um_xy: np.ndarray, labels: np.ndarray) -> Image:
+    """A native atlas plane as an image in atlas micrometres: *labels* (its
+    ids, ``(rows, cols)``) and *to_um_xy* (3x3, a native pixel ``[x, y, 1]``
+    to its atlas point,
+    :meth:`~langslice.core.atlas.planes.AtlasPlanes.pixel_to_um`)."""
+    held = np.asarray(to_um_xy, dtype=np.float64).reshape(3, 3)
+    return Image(labels, homogeneous(held[:, :2], held[:, 2]))
+
+
+def volume_grid(shape: Any, resolution_um: Any) -> Image:
+    """The atlas volume's grid (no pixels): voxel ``i`` of array axis ``k``
+    at ``i * resolution_um[k]`` micrometres, the atlas's axis order."""
+    dims = len(shape)
+    linear = np.zeros((dims, dims))
+    for axis, spacing in enumerate(resolution_um):
+        linear[axis, dims - 1 - axis] = float(spacing)
+    return Image.grid(tuple(int(n) for n in shape), homogeneous(linear, np.zeros(dims)))
+
+
+def warp_transform(warp: DeformableRecord, fit_size: tuple[int, int]) -> Transform:
+    """A deformation record as the transform from fit-grid pixels (of
+    *fit_size*) to native atlas pixels: onto the record's own grid, displaced
+    by its field (linear, the nearest edge carried on), its placement undone.
+    Its inverse goes back through the record's inverse field."""
+    size = (int(warp.section_size[0]), int(warp.section_size[1]))
+    to_px = 1.0 / warp.mm_per_px
+    grid = Image.grid((size[1], size[0]), np.eye(3))
+    inverse = warp.inverse_field_mm
+    field = DisplacementField(
+        grid.with_array(np.asarray(warp.field_mm, dtype=np.float64) * to_px),
+        None if inverse is None else grid.with_array(np.asarray(inverse, np.float64) * to_px),
+    )
+    return CompositeTransform(
+        (
+            AffineTransform(pixel_center_map(fit_size, size)),
+            field,
+            AffineTransform(np.linalg.inv(warp.placement.atlas_to_section)),
+        )
+    )
 
 
 @dataclass(frozen=True)
 class SectionFrame:
-    """One placed section's linear map from its image file to the atlas.
+    """One placed section's geometry, from its image file to the atlas.
 
-    ``file_to_render`` takes the file's pixel centres (``[x, y, 1]``) onto the
-    oriented working frame the stored transform is normalized against
-    (``render_size``, at ``render_um_per_px``); ``atlas_to_render`` takes the
-    native atlas plane onto that frame
-    (:func:`~langslice.core.fits.frame.linear_placement_matrix`);
-    ``native_to_um`` takes a native plane pixel ``[row, col, 1]`` to atlas
-    micrometres. ``annotation`` is the native plane's atlas ids (shared, read
-    only).
+    Its grids (:meth:`grid`: the file, its working copy, any resize) lie in
+    the section's millimetres, the fit grid's pixel ``i`` (``fit_size``, the
+    oriented grid the fits and the written transforms work on) at ``i *
+    fit_mm_per_px``, as :meth:`langslice.library.section.Section.image` is;
+    ``atlas_to_fit`` (pixels) takes native atlas-plane
+    pixel centres onto it under the linear placement
+    (:func:`~langslice.core.fits.frame.linear_placement_matrix`, normalized
+    on the oriented ``render_size`` render at ``render_um_per_px``);
+    ``plane`` is the native plane, its ids in atlas micrometres
+    (:func:`plane_image`), and ``volume`` the atlas volume's grid.
     """
 
     section_id: str
     file_size: tuple[int, int]
     working_size: tuple[int, int]
     working_factor: float
+    fit_size: tuple[int, int]
+    fit_mm_per_px: float
     render_size: tuple[int, int]
     render_um_per_px: float
     file_um_per_px: float
@@ -139,31 +184,66 @@ class SectionFrame:
     cut: PlaneCut
     rotation_deg: int
     flip: bool
-    file_to_render: np.ndarray
-    atlas_to_render: np.ndarray
-    native_to_index: np.ndarray
-    native_to_um: np.ndarray
-    annotation: np.ndarray
+    atlas_to_fit: np.ndarray
+    plane: Image
+    volume: Image
     atlas: dict[str, Any]
 
+    def grid(self, size: tuple[int, int] | None = None, *, oriented: bool = False) -> Image:
+        """The section's pixels at *size* (the file's own by default), as
+        stored or *oriented*, on the fit grid (:func:`section_grid`)."""
+        held = self.file_size if size is None else size
+        return section_grid(
+            held,
+            self.fit_size,
+            self.rotation_deg,
+            self.flip,
+            oriented=oriented,
+            mm_per_px=self.fit_mm_per_px,
+        )
+
+    @property
+    def mm_to_native(self) -> np.ndarray:
+        """3x3: the section's millimetres to native atlas-plane pixel centres
+        under the linear placement."""
+        to_px = 1.0 / self.fit_mm_per_px
+        return np.linalg.inv(self.atlas_to_fit) @ np.diag([to_px, to_px, 1.0])
+
+    def to_native(self, warp: DeformableRecord | None = None) -> Transform:
+        """The section's millimetres to native atlas-plane pixels: the linear
+        placement, or through *warp*, the applied deformation."""
+        if warp is None:
+            return AffineTransform(self.mm_to_native)
+        to_px = 1.0 / self.fit_mm_per_px
+        return warp_transform(warp, self.fit_size) @ AffineTransform(np.diag([to_px, to_px, 1.0]))
+
     def file_to_native(self) -> np.ndarray:
-        """3x3 on ``[x, y, 1]``: file pixel centres -> native plane pixel centres."""
-        return np.linalg.inv(self.atlas_to_render) @ self.file_to_render
+        """3x3 on ``[x, y, 1]``: file pixel centres -> native plane pixel
+        centres, the linear placement."""
+        return self.mm_to_native @ self.grid().affine
 
-    def grid_to_file(self, size: tuple[int, int] | None = None) -> np.ndarray:
-        """3x3 on ``[x, y, 1]``: a resize of the file to *size* -> file pixels."""
-        if size is None or tuple(size) == tuple(self.file_size):
-            return np.eye(3)
-        return pixel_center_map(size, self.file_size)
+    @property
+    def native_to_um(self) -> np.ndarray:
+        """3x3: a native plane pixel ``[row, col, 1]`` to atlas micrometres."""
+        return self.plane.affine[:-1] @ SWAP
 
-    def grid_to_native(self, size: tuple[int, int] | None = None) -> np.ndarray:
-        """3x3 on ``[x, y, 1]``: grid pixel centres -> native plane pixel centres."""
-        return self.file_to_native() @ self.grid_to_file(size)
+    def place(self, native: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """Native atlas-plane points ``(..., 2)`` as atlas micrometres
+        ``(..., 3)`` (NaN outside the atlas volume) and atlas ids ``(...)``
+        (the plane's nearest pixel, 0 outside), as the maps, the pictures'
+        labels layer and a script's ``to_atlas_um`` give them."""
+        um = self.plane.index_to_physical(native)
+        inside = self.volume.contains(um)
+        um[~inside] = np.nan
+        ids = np.asarray(self.plane.values(native, order=0, fill=0), dtype=np.uint32)
+        ids[~inside] = 0
+        return um, ids
 
     def pixel_to_atlas_um(self, size: tuple[int, int] | None = None) -> np.ndarray:
         """3x3: a pixel ``[row, col, 1]`` of the file (or of its resize to
         *size*, width and height) -> atlas micrometres, the linear placement."""
-        return self.native_to_um @ rowcol(self.grid_to_native(size))
+        to_native = self.mm_to_native @ self.grid(size).affine
+        return self.native_to_um @ rowcol(to_native)
 
     def grid_um_per_px(self, size: tuple[int, int] | None = None) -> float:
         """Micrometres per pixel (along x) of the file resized to *size*."""
@@ -340,11 +420,9 @@ def _section_frame(state: Stack, workspace: Workspace, record: Section) -> Secti
     if not np.isfinite(render_um) or render_um <= 0:
         raise ValueError(f"{record.id}: the pixel size must be finite and positive")
     rotation = int(record.rotation_deg)
-    orient = orientation_matrix(unturned_render, rotation, bool(record.flip))
-    render_size = (
-        (unturned_render[1], unturned_render[0]) if rotation % 180 == 90 else unturned_render
-    )
-    file_to_render = orient @ pixel_center_map(file_size, unturned_render)
+    render_size = turned(unturned_render, rotation)
+    unturned_fit = prepared_size(working, max_long_edge=FIT_LONG_EDGE)
+    fit_size = turned(unturned_fit, rotation)
     plane = state.plane
     position = record.position_mm
     atlas = workspace.atlas
@@ -360,13 +438,13 @@ def _section_frame(state: Stack, workspace: Workspace, record: Section) -> Secti
     )
     facts = atlas_facts(atlas)
     on_plane = AtlasPlanes.at(atlas, plane, position, record.pitch_deg, record.yaw_deg)
-    index = on_plane.pixel_to_index("row_col")
-    to_um = on_plane.pixel_to_um("row_col")
     return SectionFrame(
         section_id=record.id,
         file_size=file_size,
         working_size=working,
         working_factor=float(factor),
+        fit_size=fit_size,
+        fit_mm_per_px=float(render_um) * unturned_render[0] / unturned_fit[0] / 1000.0,
         render_size=render_size,
         render_um_per_px=float(render_um),
         file_um_per_px=float(file_um),
@@ -374,74 +452,11 @@ def _section_frame(state: Stack, workspace: Workspace, record: Section) -> Secti
         cut=PlaneCut(state.plane, position, record.pitch_deg, record.yaw_deg),
         rotation_deg=rotation,
         flip=bool(record.flip),
-        file_to_render=file_to_render,
-        atlas_to_render=atlas_to_render,
-        native_to_index=index,
-        native_to_um=to_um,
-        annotation=np.asarray(geometry.annotation),
+        atlas_to_fit=pixel_center_map(render_size, fit_size) @ atlas_to_render,
+        plane=plane_image(on_plane.pixel_to_um("xy"), np.asarray(geometry.annotation)),
+        volume=volume_grid(facts["shape"], facts["resolution_um"]),
         atlas=facts,
     )
-
-
-def native_points(
-    frame: SectionFrame,
-    warp: DeformableRecord | None,
-    x: np.ndarray,
-    y: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray]:
-    """Native atlas-plane ``(x, y)`` of file points ``(x, y)`` (pixel centres
-    at integers; 2-D arrays). Without *warp* the linear placement; with it,
-    the record's own: the point carried onto its fit grid (the oriented
-    render it was fitted on), displaced by its field (bilinear, edges
-    replicated, as its pictures sample it), then its placement undone."""
-    if warp is None:
-        return apply(frame.file_to_native(), x, y)
-    to_fit = file_to_fit(frame, (int(warp.section_size[0]), int(warp.section_size[1])))
-    qx, qy = apply(to_fit, x, y)
-    map_x = np.ascontiguousarray(qx, dtype=np.float32)
-    map_y = np.ascontiguousarray(qy, dtype=np.float32)
-    scale = 1.0 / warp.mm_per_px
-    dx, dy = remap_field(warp.field_mm, map_x, map_y)
-    px = qx + dx.astype(np.float64) * scale
-    py = qy + dy.astype(np.float64) * scale
-    return apply(np.linalg.inv(warp.placement.atlas_to_section), px, py)
-
-
-def native_to_atlas(
-    frame: SectionFrame, nx: np.ndarray, ny: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
-    """Native atlas-plane points ``(x, y)`` (arrays of any one shape) as atlas micrometres
-    ``(*shape, 3)`` (NaN outside the atlas volume) and atlas ids ``shape`` (nearest neighbour
-    on the native plane, 0 outside), as the maps, the pictures' labels layer and a script's
-    ``to_atlas_um`` give them."""
-    from langslice.core.fits.deformable.geometry import sample_native
-
-    homogeneous = np.stack([ny, nx, np.ones_like(nx)])
-    index = np.tensordot(frame.native_to_index, homogeneous, axes=1)
-    shape = np.asarray(frame.atlas["shape"], dtype=np.float64).reshape(-1, *([1] * nx.ndim))
-    inside = np.all((index >= -0.5) & (index < shape - 0.5), axis=0)
-    um = np.tensordot(frame.native_to_um, homogeneous, axes=1)
-    block = np.moveaxis(um, 0, -1)
-    block[~inside] = np.nan
-    ids = sample_native(frame.annotation, np.stack([nx, ny], axis=-1)).astype(np.uint32)
-    ids[~inside] = 0
-    return block, ids
-
-
-def atlas_points(
-    frame: SectionFrame, warp: DeformableRecord | None, x: np.ndarray, y: np.ndarray
-) -> tuple[np.ndarray, np.ndarray]:
-    """File points ``(x, y)`` (1-D, pixel centres at integers) as atlas micrometres ``(N, 3)``
-    (NaN outside the atlas volume) and atlas ids ``(N,)`` (0 outside), through the
-    section's placement and its applied deformation, exactly as the maps place a pixel."""
-    count = int(np.size(x))
-    if count == 0:
-        return np.zeros((0, 3)), np.zeros(0, np.uint32)
-    rows_x = point_rows(np.asarray(x, np.float64))
-    rows_y = point_rows(np.asarray(y, np.float64))
-    nx, ny = native_points(frame, warp, rows_x, rows_y)
-    um, ids = native_to_atlas(frame, nx, ny)
-    return um.reshape(-1, 3)[:count], ids.ravel()[:count]
 
 
 POINT_ROW = 1024
@@ -456,50 +471,6 @@ def point_rows(values: np.ndarray) -> np.ndarray:
     if pad:
         flat = np.concatenate([flat, np.full(pad, flat[-1])])
     return flat.reshape(-1, min(len(flat), POINT_ROW) or 1)
-
-
-def file_to_fit(frame: SectionFrame, fit_size: tuple[int, int]) -> np.ndarray:
-    """3x3 on ``[x, y, 1]``: the file's pixel centres -> pixel centres of a
-    fit grid of *fit_size* ``(width, height)`` (the oriented render a
-    deformable record and ``fit_frame`` are on)."""
-    fit_unturned = unturned(fit_size, frame.rotation_deg)
-    return orientation_matrix(fit_unturned, frame.rotation_deg, frame.flip) @ pixel_center_map(
-        frame.file_size, fit_unturned
-    )
-
-
-def file_points(
-    frame: SectionFrame,
-    warp: DeformableRecord | None,
-    x: np.ndarray,
-    y: np.ndarray,
-) -> tuple[np.ndarray, np.ndarray]:
-    """The file points ``(x, y)`` that show native atlas-plane points ``(x,
-    y)``: :func:`native_points` the other way. Without *warp* the linear
-    placement inverted; with it, the point placed on the record's fit grid,
-    moved by the record's inverse field (bilinear, edges replicated), then
-    carried back to the file. ``ValueError`` for a record without an inverse."""
-    if warp is None:
-        return apply(np.linalg.inv(frame.file_to_native()), x, y)
-    if warp.inverse_field_mm is None:
-        raise ValueError("the applied deformation has no inverse field")
-    shape, count = np.shape(x), int(np.size(x))
-    px, py = apply(
-        warp.placement.atlas_to_section,
-        np.asarray(x, dtype=np.float64),
-        np.asarray(y, dtype=np.float64),
-    )
-    map_x = np.ascontiguousarray(point_rows(px), dtype=np.float32)
-    map_y = np.ascontiguousarray(point_rows(py), dtype=np.float32)
-    scale = 1.0 / warp.mm_per_px
-    inverse = warp.inverse_field_mm
-    dx, dy = (shift.ravel()[:count] for shift in remap_field(inverse, map_x, map_y))
-    qx = np.reshape(px, shape) + dx.reshape(shape).astype(np.float64) * scale
-    qy = np.reshape(py, shape) + dy.reshape(shape).astype(np.float64) * scale
-    to_file = np.linalg.inv(
-        file_to_fit(frame, (int(warp.section_size[0]), int(warp.section_size[1])))
-    )
-    return apply(to_file, qx, qy)
 
 
 @dataclass(frozen=True)
@@ -535,23 +506,20 @@ def section_maps(
     drawn from), or with *full_resolution* on the file's own pixels."""
     size = frame.file_size if full_resolution else frame.working_size
     width, height = int(size[0]), int(size[1])
-    to_file = frame.grid_to_file((width, height))
-    grid_to_native = frame.grid_to_native((width, height))
-    native_to_grid = np.linalg.inv(grid_to_native)
+    grid = frame.grid((width, height))
+    to_native = frame.to_native(warp) @ AffineTransform(grid.affine)
+    back = (frame.to_native() @ AffineTransform(grid.affine)).inverse()
     coords = np.full((height, width, 3), np.nan, dtype=np.float32)
     labels = np.zeros((height, width), dtype=np.uint32)
     residual = np.zeros((height, width, 2), dtype=np.float32) if warp is not None else None
-    cols = np.arange(width, dtype=np.float64)
     for r0 in range(0, height, BLOCK_ROWS):
         r1 = min(height, r0 + BLOCK_ROWS)
-        gy, gx = np.meshgrid(np.arange(r0, r1, dtype=np.float64), cols, indexing="ij")
-        fx, fy = apply(to_file, gx, gy)
-        nx, ny = native_points(frame, warp, fx, fy)
-        coords[r0:r1], labels[r0:r1] = native_to_atlas(frame, nx, ny)
+        index = grid.index_grid(r0, r1)
+        native = to_native.transform_points(index)
+        coords[r0:r1], labels[r0:r1] = frame.place(native)
         if residual is not None:
-            lx, ly = apply(native_to_grid, nx, ny)
-            residual[r0:r1, :, 0] = (ly - gy).astype(np.float32)
-            residual[r0:r1, :, 1] = (lx - gx).astype(np.float32)
+            moved = back.transform_points(native) - index
+            residual[r0:r1] = moved[..., ::-1].astype(np.float32)
     return SectionMaps(
         section_id=frame.section_id,
         grid_size=(width, height),
@@ -638,9 +606,12 @@ def residual_markers(
         When a marker is not finite.
     """
     grid_x, grid_y = marker_grid(frame.file_size)
-    nx, ny = native_points(frame, warp, grid_x[None] - 0.5, grid_y[None] - 0.5)
-    lx, ly = apply(np.linalg.inv(frame.file_to_native()), nx.ravel(), ny.ravel())
-    markers = np.column_stack([lx + 0.5, ly + 0.5, grid_x, grid_y])
+    to_file = AffineTransform(frame.grid().affine)
+    native = (frame.to_native(warp) @ to_file).transform_points(
+        np.column_stack([grid_x, grid_y]) - 0.5
+    )
+    linear = (frame.to_native() @ to_file).inverse().transform_points(native)
+    markers = np.column_stack([linear + 0.5, grid_x, grid_y])
     if not np.isfinite(markers).all():
         raise ValueError(f"{frame.section_id}: the residual markers are not finite")
     return cast("list[list[float]]", markers.tolist())

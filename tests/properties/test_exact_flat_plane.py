@@ -19,7 +19,7 @@ from hypothesis import HealthCheck, assume, given, settings
 from hypothesis import strategies as st
 
 from langslice.core.atlas.load import (
-    VOXEL_PLANE_RULE,
+    VOXEL_PLANE_TOLERANCE,
     get_position_range_mm,
     plane_normal_index,
     voxel_plane,
@@ -39,7 +39,7 @@ SECTIONS = list(POSITIONS)
 OK = "ok"
 VANISHING_ANGLE_DEG = 1e-9
 LIMIT_TOLERANCE_VOXELS = 1e-6
-HAIR_VOXELS = 2 * VOXEL_PLANE_RULE.tolerance_voxels
+HAIR_VOXELS = 2 * VOXEL_PLANE_TOLERANCE
 ONE_GREY_LEVEL = 1
 OFF_GRID_MM = (0.124, 0.126, 0.137)
 FEW = settings(max_examples=6, deadline=None, suppress_health_check=list(HealthCheck))
@@ -289,14 +289,16 @@ def test_an_off_grid_flat_stack_reads_back_at_the_positions_it_was_written_at() 
         for name, mm in zip(SECTIONS, OFF_GRID_MM, strict=True):
             along = np.asarray(job.section_maps(name).coords, dtype=np.float64)[..., 0]
             assert np.allclose(along[np.isfinite(along)], mm * 1000.0, atol=1e-3, rtol=0)
-        job.export_stack()
+        job.export("quicknii")
+        job.export("registration")
         files = (
             Path(job.folder, "exports", "quicknii.json"),
             Path(job.folder, "registration.json"),
         )
         for file in files:
             with synthetic_job(registration=file, tasks=["nonlinear"]) as again:
-                again.export_stack()
+                again.export("quicknii")
+                again.export("registration")
                 held = json.loads(
                     Path(again.folder, "registration.json").read_text(encoding="utf-8")
                 )

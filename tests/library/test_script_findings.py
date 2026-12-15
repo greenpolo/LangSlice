@@ -23,11 +23,11 @@ from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import PlaneSides, Region, RegionSet
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.part import Shape
-from langslice.engines import elastix
 from langslice.library.picture import Picture
 from langslice.library.proposal import Proposal
 from langslice.library.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
 from langslice.tools.descriptions.door_text import opening_for_mcp
+from tests.registration_calls import elastix
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS, synthetic_job
 
 SOURCE = Path(__file__).resolve().parents[2] / "src" / "langslice"
@@ -221,29 +221,6 @@ def test_planes_draws_one_section_beside_the_atlas_at_each_position(images: Path
     assert len(drawn) == 2
 
 
-def affine_flags(scale_x: float, scale_y: float, shear: float = 0.0) -> list[dict[str, object]]:
-    from types import SimpleNamespace
-
-    from langslice.core.stack.affine import PhysicalAffine
-    from langslice.engines._elastix.script_fit import plausibility_flags
-
-    physical = PhysicalAffine(scale_x=scale_x, scale_y=scale_y, shear=shear)
-    return plausibility_flags(None, SimpleNamespace(physical=physical))
-
-
-def test_a_collapsed_affine_fit_is_flagged_and_a_plausible_one_is_not() -> None:
-    from langslice.core.fits.flags import FitFlag
-
-    squashed = {flag["code"]: flag for flag in affine_flags(1.068, 1.375)}
-    assert FitFlag.ANISOTROPIC in squashed
-    assert squashed[FitFlag.ANISOTROPIC]["scale"] == [1.068, 1.375]
-    assert squashed[FitFlag.ANISOTROPIC]["limit"] == 1.25
-    assert affine_flags(1.2, 1.0) == []
-    assert affine_flags(1.0, 1.2) == []
-    assert {flag["code"] for flag in affine_flags(1.5, 1.5)} == {FitFlag.SCALE_CHANGED}
-    assert {flag["code"] for flag in affine_flags(1.0, 1.0, shear=0.5)} == {FitFlag.SHEAR}
-
-
 def test_the_registering_agent_is_told_it_may_use_any_method() -> None:
     from langslice.mcp.server import INSTRUCTIONS
     from langslice.tools.descriptions.door_text import SCRIPTING
@@ -271,7 +248,7 @@ def test_an_affine_fit_at_a_candidate_plane_writes_nothing(images: Path) -> None
         section = next(iter(POSITIONS))
         before = job.status()["rows"]
         candidate = POSITIONS[section] + 0.05
-        proposal = langslice.engines.elastix(job.section(section), at=candidate)[0]
+        proposal = elastix(job.section(section), at=candidate)[0]
         picture = proposal.picture()
         after = job.status()["rows"]
     assert proposal.transform is not None and proposal.at_position_mm == candidate

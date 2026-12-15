@@ -24,7 +24,7 @@ LangSlice's Python:
 import langslice
 
 job = langslice.open_job("/data/exp12/brains/M04")
-job.export_dmc_brainmap()
+job.export("dmc_brainmap")
 ```
 
 This writes `exports/dmc_brainmap/M04/` in the brain's folder, named after

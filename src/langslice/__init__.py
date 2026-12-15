@@ -22,8 +22,8 @@ Where everything is:
   ``job.pictures`` (several pictures on one sheet, a picture saved). The
   tools, grouped, each a method with the agent tool's
   name and arguments (``help(job.look)``). The handle's own methods:
-  ``wait``, ``close``, ``section_maps``, ``export_stack``, ``export_abba``,
-  ``export_dmc_brainmap``.
+  ``close``, ``section_maps``, ``export`` (ABBA, QuickNII, VisuAlign,
+  DMC-BrainMap, the maps, ``registration.json``).
 - ``help(job.context)``: the rest a method of your own uses, in its parts:
   ``exchange`` (an outside engine's ITK files, a registration file made
   elsewhere) and ``writes`` (a section image, a layer or damage marks of
@@ -33,7 +33,7 @@ Where everything is:
 - the types these give back (``langslice.Section``, ``langslice.Proposal``,
   ``langslice.Layer``, ``langslice.SectionMask`` ...), the helpers a script
   takes from the library (``langslice.gpu_turn``, ``langslice.map_folds``,
-  ``langslice.map_sections`` ...) and the refusal a call raises
+  ``langslice.retried_on_oom`` ...) and the refusal a call raises
   (``langslice.RefusedError``, ``langslice.RefusalCode``).
 - The job folder's ``AGENTS.md``: its files (``state.json`` is the truth,
   the rest is derived) and its coordinates.
@@ -68,12 +68,22 @@ _PUBLIC = {
     "Proposals": ("langslice.library.proposals", "Proposals"),
 }
 LIBRARY: dict[str, str] = {
+    "AffineTransform": "langslice.core.geometry.transforms",
     "AffineView": "langslice.library.section",
     "Atlas": "langslice.library.atlas",
     "AtlasMask": "langslice.library.masks",
     "AtlasPlanes": "langslice.core.atlas.planes",
+    "CompositeTransform": "langslice.core.geometry.transforms",
+    "DisplacementField": "langslice.core.geometry.transforms",
     "ENGINE_FAILURES": "langslice.core.failures",
+    "ElastixAffineRegistration": "langslice.engines",
+    "ElastixBSplineRegistration": "langslice.engines",
+    "FireantsAffineRegistration": "langslice.engines",
+    "FireantsGreedyRegistration": "langslice.engines",
+    "FireantsSyNRegistration": "langslice.engines",
     "FitFrame": "langslice.library.section",
+    "LDDMMRegistration": "langslice.engines",
+    "Image": "langslice.core.geometry.image",
     "Layer": "langslice.core.pictures.section_layers",
     "LayerRef": "langslice.library.section",
     "Picture": "langslice.library.picture",
@@ -82,18 +92,23 @@ LIBRARY: dict[str, str] = {
     "RefusedError": "langslice.core.refusal",
     "RegionCoverage": "langslice.library.masks",
     "RegionSet": "langslice.core.atlas.regions",
+    "RegistrationInputs": "langslice.core.geometry.registration",
+    "RegistrationResult": "langslice.core.geometry.registration",
     "Section": "langslice.library.section",
     "SectionMask": "langslice.library.masks",
     "SectionRaster": "langslice.library.section",
+    "SlicePlane": "langslice.core.atlas.planes",
+    "StainPreparation": "langslice.engines",
     "ToolContext": "langslice.library.context",
     "WriteResult": "langslice.library.writes",
     "flag_words": "langslice.core.fits.deformation",
-    "gpu_turn": "langslice.runtime.gpu",
+    "gpu_turn": "langslice.runtime.slots",
     "map_folds": "langslice.core.fits.deformable.record",
-    "map_sections": "langslice.runtime.machine",
     "pieces_deformation": "langslice.library.masks",
     "region_coverage": "langslice.library.masks",
-    "retried_on_oom": "langslice.runtime.gpu",
+    "register": "langslice.engines",
+    "resample": "langslice.core.geometry.transforms",
+    "retried_on_oom": "langslice.runtime.slots",
 }
 """The names ``langslice.<name>`` loads on first use, each with its module."""
 

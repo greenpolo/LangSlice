@@ -12,10 +12,8 @@ answer is saved in the job folder for scripts and people.
 
 from __future__ import annotations
 
-import json
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import Any
 
 
@@ -237,13 +235,3 @@ def lean_reply(
     if blind:
         lean["seen"] = rules.unseen
     return lean
-
-
-def save_full_reply(folder: Path, tool: str, body: Any) -> Path:
-    """Save *body*, the tool's full answer, as the next numbered file in
-    *folder* (``logs/replies`` of a job); return its path."""
-    folder.mkdir(parents=True, exist_ok=True)
-    number = sum(1 for _ in folder.glob("*.json")) + 1
-    path = folder / f"{number:05d}_{tool}.json"
-    path.write_text(json.dumps(body, default=str, indent=1), encoding="utf-8")
-    return path

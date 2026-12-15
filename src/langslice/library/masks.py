@@ -32,12 +32,13 @@ from langslice.core.geometry.frames import Frame
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.mask_shapes import (
     brush_mask,
+    disk,
     grown,
     hatched,
     polygon_mask,
     strokes_of,
 )
-from langslice.library.picture import Picture, drawn
+from langslice.library.picture import Picture
 
 if TYPE_CHECKING:
     from langslice.core.atlas.planes import AtlasPlanes
@@ -326,6 +327,21 @@ class SectionMask:
         return self._made(
             grown(self.weights, float(um) / self.um_per_px), f"{self.source} grown {um} um"
         )
+
+    def taper(self, um: float) -> SectionMask:
+        """Softened outward over *um* micrometres: 1 in the mask, a raised
+        cosine to 0 across *um* beyond it. What a restricted fit's
+        deformation is weighed by (``taper=`` of ``langslice.register`` and
+        ``section.proposal_from``): ``SectionMask.from_regions(section,
+        regions).grow(300).taper(300)`` is the old ``restrict_to`` fit's."""
+        from scipy import ndimage
+
+        span = float(um) / self.um_per_px
+        if span <= 0:
+            raise RefusedError(RefusalCode.BAD_ARGUMENT, "taper takes a width above 0 um")
+        distance = np.asarray(ndimage.distance_transform_edt(~self.inside), dtype=np.float64)
+        step = np.clip(distance / span, 0.0, 1.0)
+        return self._made(0.5 * (1.0 + np.cos(np.pi * step)), f"{self.source} tapered {um} um")
 
     def shrink(self, um: float) -> SectionMask:
         """Narrowed by *um* micrometres of tissue."""
@@ -637,9 +653,7 @@ def _split_pieces(inside: np.ndarray, radius_px: float, least_px: float) -> tupl
     from scipy import ndimage
 
     tissue = inside.astype(bool)
-    size = 2 * max(1, round(radius_px)) + 1
-    disc = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (size, size))
-    cores = cv2.erode(tissue.astype(np.uint8), disc).astype(bool)
+    cores = cv2.erode(tissue.astype(np.uint8), disk(max(1.0, radius_px))).astype(bool)
     found, cut = cv2.connectedComponents(cores.astype(np.uint8), connectivity=8)
     labels = np.asarray(cut, dtype=np.int64)
     sizes = np.bincount(labels.ravel(), minlength=int(found))
@@ -752,9 +766,9 @@ def masks_picture(
     right = right.resize(
         (max(1, round(right.width * scale)), left.height), Image.Resampling.BILINEAR
     )
-    from langslice.core.pictures.drawn import PictureNote
-
-    return drawn(
+    return Picture(
         beside(left, right),
-        PictureNote(sections=(section.id,), mode=PICTURE_MODE, caption=f"{section.id}: masks"),
+        sections=(section.id,),
+        mode=PICTURE_MODE,
+        caption=f"{section.id}: masks",
     )

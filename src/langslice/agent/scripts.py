@@ -15,6 +15,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -81,10 +82,10 @@ def run_script(
     log_folder = layout.logs_dir / "scripts"
     log_folder.mkdir(parents=True, exist_ok=True)
     log = log_folder / f"{script.stem}.log"
-    log_call(layout.logs_dir, {"verb": SCRIPT_TOOL, "arguments": [str(script)]})
     views = ViewStore(layout)
     before = max((record.seq for record in views.records()), default=0)
     timed_out = False
+    started = time.perf_counter()
     with log.open("w", encoding="utf-8", errors="replace") as output:
         process = subprocess.Popen(
             [sys.executable, str(script)],
@@ -100,6 +101,17 @@ def run_script(
             process.kill()
             code_exit = process.wait()
             timed_out = True
+    log_call(
+        layout,
+        SCRIPT_TOOL,
+        [str(script)],
+        door="agent",
+        outcome={
+            "exit": code_exit,
+            "seconds": round(time.perf_counter() - started, 3),
+            **({"stopped": True} if timed_out else {}),
+        },
+    )
     printed = log.read_text(encoding="utf-8", errors="replace")
     shown = [record for record in views.records() if record.seq > before]
     reply: dict[str, Any] = {

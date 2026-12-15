@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 from PIL import Image
@@ -19,6 +19,9 @@ from langslice.core.fits.deformable.geometry import warp_affine
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.library.proposal import Proposal, is_invertible, matrix_proposal
 from langslice.library.section import Reach, Section
+
+if TYPE_CHECKING:
+    from langslice.job.imports.readers import RegistrationFile
 
 
 class Exchange:
@@ -225,15 +228,16 @@ class Exchange:
 
     def read_registration(
         self,
-        path: str | Path,
+        path: str | Path | RegistrationFile,
         *,
         sections: Sequence[str] = (),
         at: Mapping[object, Mapping[str, Any]] | None = None,
         registered_on: str = "file",
     ) -> dict[str, Any]:
         """A linear registration file made elsewhere (QuickNII or VisuAlign
-        JSON/XML, DeepSlice CSV/JSON/XML, a LangSlice ``registration.json``)
-        as placements for this job's sections. Nothing is written. Returns
+        JSON/XML, DeepSlice CSV/JSON/XML, a LangSlice ``registration.json``, or a
+        ``RegistrationFile`` already in memory) as placements for this job's
+        sections. Nothing is written. Returns
         ``{"placements": [...], "refused": {id: reason}, "missing": [id],
         "unmatched": [file names]}``; a placement is ``{"id", "position_mm",
         "pitch_deg", "yaw_deg", "rotation_deg", "flip", "params",
@@ -264,6 +268,7 @@ class Exchange:
         sees when a script hands it ``ctx.section(...).raster``; the six numbers
         are for the oriented render either way."""
         from langslice.job.imports.placements import import_placements
+        from langslice.job.imports.readers import RegistrationFile
 
         self._records.fresh()
         state = self._run.state
@@ -277,7 +282,7 @@ class Exchange:
             angles = plane.get("angles") or (record.pitch_deg, record.yaw_deg)
             planes[name] = (float(position), float(angles[0]), float(angles[1]))
         result = import_placements(
-            Path(path),
+            path if isinstance(path, RegistrationFile) else Path(path),
             self._run.workspace,
             section_ids=names,
             orientations={r.id: (r.rotation_deg, r.flip) for r in state.slices},

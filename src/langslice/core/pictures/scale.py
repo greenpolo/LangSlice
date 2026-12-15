@@ -1,20 +1,17 @@
 """One scale for a section and its atlas, wherever the two are drawn apart.
 
-The physical canvas (:func:`langslice.core.pictures.canvas.physical_layers`)
-puts the atlas on the section's frame at true scale. The pictures that show the
-two as separate panels (the positioning picture, the opening strips) draw the
-whole section image and the atlas framed to its anatomy; this module sizes both
-panels at ONE micrometres per pixel, so the section reads at its true size
-against the atlas, as on the canvas:
+The positioning picture and the opening strips show the whole section image
+and the atlas framed to its anatomy as separate panels. This module sizes
+both at ONE micrometres per pixel, so the section reads at its true size
+against the atlas, as on the physical canvas:
 
 - the section's scale is the one its placement pictures draw it at: its
-  calibration (:func:`langslice.core.fits.affine.calibrate`: the file, the
-  host, or the uncalibrated frame mapping) times the isotropic scale of its
-  stored transform (:func:`stored_scale`), on the :data:`PREVIEW_LONG_EDGE`
-  working frame;
+  calibration (:func:`langslice.core.fits.affine.calibrate`) times the
+  isotropic scale of its stored transform (:func:`stored_scale`), on the
+  :data:`PREVIEW_LONG_EDGE` working frame;
 - the atlas plane is at its voxel size (:func:`atlas_um_per_px`);
-- the common scale puts the larger of the panels at the picture's long
-  edge (:func:`pair_um_per_px`); the other is smaller, never stretched.
+- the common scale puts the larger of the panels at the picture's long edge
+  (:func:`pair_um_per_px`); the other is smaller, never stretched.
 """
 
 from __future__ import annotations
@@ -60,9 +57,8 @@ def section_um_per_px(
     um_per_px: float | None = None,
 ) -> float:
     """Micrometres per pixel of the section's working frame as its placement
-    pictures draw it: *um_per_px* (None:
-    :func:`~langslice.core.fits.affine.calibrate`)
-    times :func:`stored_scale`."""
+    pictures draw it: *um_per_px* (None: calibrated) times
+    :func:`stored_scale`."""
     if um_per_px is None:
         section = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
         um_per_px, _source = calibrate(state, ws, record, section)
@@ -156,10 +152,10 @@ def section_at(
 ) -> Image.Image:
     """The whole section picture at exactly *um_per_px*.
 
-    Drawn from the render at *long_edge* (the call's size, so the
-    render cache keeps its usual entries), then resized by the one factor
-    that brings it to *um_per_px*: never stretched, at most *long_edge*
-    when *um_per_px* is :func:`pair_um_per_px` of a pair it belongs to.
+    Drawn from the render at *long_edge* (so the render cache keeps its usual
+    entries), then resized by the one factor that brings it to *um_per_px*:
+    never stretched, at most *long_edge* when *um_per_px* is
+    :func:`pair_um_per_px` of a pair it belongs to.
     """
     picture = render_slice(ws, record, long_edge=int(long_edge), look=look)
     have = framed_um_per_px(ws, record, working_um, long_edge=int(long_edge), look=look)

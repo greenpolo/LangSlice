@@ -26,11 +26,11 @@ and CI) with no exceptions: a violation is fixed by moving code.
 | `job/` | the `Job` and its folder: state, undo, checkpoint, inputs, submit gates; the project file (`project.py`); `settings/` (`JobSpec`, the tool table `tool_table.py`) |
 | `tools/` | the operations, as functions on a job; the call pipeline (`pipeline.py`); the declarations and the job statement (`descriptions/`) |
 | `library/` | what a script works with: `Section`, `Atlas`, masks, pictures, `Proposal`, writes, `ToolContext`; the names a script imports are `langslice.LIBRARY` |
-| `engines/` | every registration engine, one package each (Elastix, FireANTs, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, `stackfit`): its fit and `langslice.engines.<name>` for scripts (the landmarks engine also its tools); `_shared/` what they share |
+| `engines/` | every registration engine, one package each (Elastix, FireANTs, LDDMM, landmarks, DeepSlice, STalign, SPOmiAlign, emlddmm, `stackfit`): its fit and `langslice.engines.<name>` for scripts (the landmarks engine also its tools); `_shared/` what they share |
 | `toolbox/` | every tool bound to its operation (`catalog.py`), the run's tools built over its job (`build.py`, `jobs.py`), the tools MCP serves and the job folder's reference card |
 | `mcp/`, `agent/`, `handle/`, `gui/` | the ways in: the MCP server, LangSlice's own benchmark agent, the script handle (`open_job`, `create_job`) and the LangSlice window |
 | `cli/` | the `langslice` command: `linear run`, `mcp`, `gui`, the `job` group for coding agents (`cli/job/`) and `project` (`cli/project.py`) |
-| `runtime/` | processes, worker pools, the engine service, the GPU queue, machine facts, file writes; imports nothing of LangSlice's |
+| `runtime/` | the machine's CPU and GPU slots (`slots.py`), where a task runs: the engine service, threads or worker processes (`executor.py`), machine facts, the monitor, file writes; imports nothing of LangSlice's |
 | `providers/` | the built-in agent's model access (OpenAI API, Anthropic API, Gemini API), its keys and the user's settings file; imports `core` and `runtime` only |
 | `_vendor/` | STalign and emlddmm, copied from their labs |
 
@@ -107,9 +107,11 @@ installation.
 - The connectors' skills (`register-brain`, `setup`) are for the main
   session and exist per connector. The registration agent loads no skill:
   what it needs is in the launch prompt (`tools/descriptions/`).
-- Debug output: `langslice linear run` writes a JSONL trace of the agent
-  session to `<job folder>/trace`; every tool call on every door is a
-  `tool_start` / `tool_end` line in `<job folder>/logs/events.jsonl`.
+- Debug output: `<job folder>/logs/events.jsonl` is the one record of a run:
+  every tool call on every door is a `tool_start` / `tool_end` line, every
+  agent CLI command a `call` line, and the built-in agent's turns `model`
+  lines; `langslice linear run --trace-dir` adds a full JSONL trace of the
+  agent session.
 
 ## Docs
 
@@ -160,7 +162,9 @@ tests that fit an engine or search on the GPU are marked `slow` and left out;
 request is gated by lint and the everyday tests on Linux and Windows, from a
 cached environment (`.github/workflows/tests.yml`). The slow tests, in four
 shards, and the real-tissue tests run nightly and by hand
-(`.github/workflows/engine-tests.yml`), never as a merge gate.
+(`.github/workflows/engine-tests.yml`), never as a merge gate. The wheel
+builds (`.github/workflows/package.yml`) run nightly, on `main` and on a pull
+request that changes the packaging.
 
 A change that alters pictures or model-facing text is also checked by running
 a real brain and looking.

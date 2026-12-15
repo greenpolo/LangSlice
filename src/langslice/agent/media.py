@@ -21,15 +21,15 @@ from typing import TYPE_CHECKING, Any
 from google.genai import types
 from PIL import Image
 
-from langslice.core.pictures.drawn import image_of
 from langslice.core.pictures.jpeg import JPEG_QUALITY, encode_jpeg
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.opening import opening_items
+from langslice.core.pictures.picture import picture_of
 from langslice.core.stack.stack import Stack
 from langslice.toolbox.view_options import image_limit
 
 if TYPE_CHECKING:
-    from langslice.agent.engine import EngineContext
+    from langslice.core.workspace import Workspace
 
 
 def image_to_part(img: Image.Image, *, quality: int = JPEG_QUALITY) -> types.Part:
@@ -38,14 +38,14 @@ def image_to_part(img: Image.Image, *, quality: int = JPEG_QUALITY) -> types.Par
 
 
 def items_to_parts(items: Sequence[Any]) -> list[types.Part]:
-    """Texts and pictures (PIL images or :class:`~langslice.core.pictures.drawn.Drawn`),
+    """Texts and pictures (PIL images or :class:`~langslice.core.pictures.picture.Picture`),
     in order, as message parts (a part passes through)."""
     return [
         item
         if isinstance(item, types.Part)
         else types.Part.from_text(text=item)
         if isinstance(item, str)
-        else image_to_part(image_of(item) or item)
+        else image_to_part(held.image if (held := picture_of(item)) is not None else item)
         for item in items
     ]
 
@@ -82,13 +82,8 @@ def packaged_tools(tools: Sequence[Callable[..., Any]]) -> list[Callable[..., An
     return [packaged(tool) for tool in tools]
 
 
-def opening_parts(
-    state: Stack,
-    ctx: EngineContext,
-    *,
-    limit: tuple[int, int] | None = None,
-) -> list[types.Part]:
+def opening_parts(state: Stack, ctx: Workspace, model: str) -> list[types.Part]:
     """The opening strips
     (:func:`langslice.core.pictures.opening.opening_items`) as
-    message parts; *limit* None is this run's model lane (:func:`image_limit`)."""
-    return items_to_parts(opening_items(state, ctx, limit=limit or image_limit(ctx)))
+    message parts, sized for *model*'s lane (:func:`image_limit`)."""
+    return items_to_parts(opening_items(state, ctx, limit=image_limit(model)))

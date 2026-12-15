@@ -74,8 +74,8 @@ from langslice.core.space import (
     shown_transposed,
     slice_axis_index,
 )
-from langslice.runtime.gpu import gpu_turn
 from langslice.runtime.machine import memory_scaled
+from langslice.runtime.slots import gpu_turn
 
 if TYPE_CHECKING:
     from langslice.core.atlas.regions import RegionSet
@@ -175,12 +175,32 @@ class PlaneCut:
 
 
 @dataclass(frozen=True)
+class SlicePlane:
+    """One plane through the atlas as a section is cut: *position_mm* along
+    the job's slicing axis (the stack's convention) and the cutting angles
+    *pitch_deg* and *yaw_deg*."""
+
+    position_mm: float
+    pitch_deg: float = 0.0
+    yaw_deg: float = 0.0
+
+    def on(self, atlas: Any, plane: Plane) -> AtlasPlanes:
+        """This plane through *atlas* cut along *plane* (:class:`AtlasPlanes`)."""
+        return AtlasPlanes.at(atlas, plane, self.position_mm, self.pitch_deg, self.yaw_deg)
+
+    @property
+    def angles(self) -> tuple[float, float]:
+        """``(pitch_deg, yaw_deg)``."""
+        return float(self.pitch_deg), float(self.yaw_deg)
+
+
+@dataclass(frozen=True)
 class _Basis:
     """One plane in volume index coordinates: raw plane pixel ``(r, c)`` (the
     lower in-plane atlas axis down the rows, before any display swap) sits at
     ``centre + (r - (H - 1) / 2) * step_row + (c - (W - 1) / 2) * step_col``.
     ``on_voxel_plane`` is the voxel plane a flat plane lies on, None for any
-    other (:class:`langslice.core.atlas.load.VoxelPlaneRule`)."""
+    other (:class:`langslice.core.atlas.load.VOXEL_PLANE_TOLERANCE`)."""
 
     centre: np.ndarray
     step_row: np.ndarray
@@ -511,7 +531,7 @@ class AtlasPlanes:
             its own (a candidate transform per plane).
 
         A plane the voxel rule reads off the grid
-        (:class:`langslice.core.atlas.load.VoxelPlaneRule`) is that voxel
+        (:class:`langslice.core.atlas.load.VOXEL_PLANE_TOLERANCE`) is that voxel
         plane; every other is sampled. Outside the volume reads zero.
         ``ValueError`` for an image the atlas does not have, a region with a
         side of the picture (a plane alone has no picture), or a flat plane
@@ -569,11 +589,10 @@ class AtlasPlanes:
         if kind == "regions":
             return self._occupancy(held, self._grid_coords(basis), order)
         if basis.on_voxel_plane is not None:
-            volume = held if kind == "volume" else image_volume(self.atlas, held)
-            return np.asarray(
-                voxel_plane(np.asarray(volume), self.atlas, basis.on_voxel_plane, self.plane),
-                dtype=np.float32,
-            )
+            volume = np.asarray(held if kind == "volume" else image_volume(self.atlas, held))
+            plane = voxel_plane(volume, self.atlas, basis.on_voxel_plane, self.plane)
+            whole = kind == "volume" and order == 0 and volume.dtype.kind in "biu"
+            return np.asarray(plane, dtype=volume.dtype if whole else np.float32)
         return self._values(source, self._grid_coords(basis), order)
 
     def _resolve_regions(self, regions: Any) -> Any:
@@ -674,6 +693,9 @@ class AtlasPlanes:
             return ids[sample_points(index_volume, coords, order=0, prefilter=False)]
         if kind == "regions":
             return self._occupancy(held, coords, order)
+        whole = np.asarray(held) if kind == "volume" else None
+        if whole is not None and order == 0 and whole.dtype.kind in "biu":
+            return _gathered(whole, coords)
         if kind == "image" and order > 1:
             sampled = sample_points(
                 filtered_volume(self.atlas, held, order), coords, order=order, prefilter=False
@@ -900,7 +922,7 @@ class AtlasPlanes:
         *regions* is a :class:`~langslice.core.atlas.regions.RegionSet` or
         region names/ids resolved against this atlas. *device* defaults to
         ``cpu``; a torch device (such as ``cuda``) runs in memory-bounded
-        chunks under :func:`~langslice.runtime.gpu.gpu_turn`.
+        chunks under :func:`~langslice.runtime.slots.gpu_turn`.
         """
         resolved = self._resolve_regions(regions)
         if any(side not in (None, *HEMISPHERES) for side in resolved.sides):
@@ -1040,3 +1062,14 @@ class AtlasPlanes:
                     chunk_areas = all_areas
                 parts.append((chunk_areas * pixel_mm2).detach().cpu().numpy())
         return np.concatenate(parts, axis=0).reshape(*self.batch_shape, len(resolved.sides))
+
+
+def _gathered(volume: np.ndarray, coords: np.ndarray) -> np.ndarray:
+    """*volume*'s voxels nearest index coordinates *coords* (``(3, ...)``),
+    gathered as stored (integer ids keep every bit); 0 off the volume."""
+    nearest = np.rint(np.asarray(coords)).astype(np.int64)
+    shape = np.asarray(volume.shape).reshape((3,) + (1,) * (nearest.ndim - 1))
+    inside = np.all((nearest >= 0) & (nearest < shape), axis=0)
+    out = np.zeros(nearest.shape[1:], dtype=volume.dtype)
+    out[inside] = volume[nearest[0][inside], nearest[1][inside], nearest[2][inside]]
+    return out

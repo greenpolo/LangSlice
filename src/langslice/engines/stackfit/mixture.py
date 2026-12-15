@@ -89,6 +89,7 @@ def mixture_weights(
     priors: tuple[float, float, float] = MIXTURE.priors,
     matching_floor: float = MIXTURE.matching_floor,
     rounds: int = MIXTURE.rounds,
+    variance: float | None = None,
 ) -> MixtureWeights:
     """Each pixel of the *fixed* image ``(n, C, H, W)`` weighed as matching,
     background or artifact from *residual* (the moving image as fitted, in
@@ -99,7 +100,9 @@ def mixture_weights(
     ``(n, C)``, or None: the background is then each image's
     :func:`border_intensity`, and there is no artifact class. *spreads*,
     *priors*, *matching_floor* and *rounds* are the mixture's (the module's
-    defaults are STalign's). The result holds no gradient."""
+    defaults are STalign's). *variance* is the matching class's variance per
+    channel when it is known; None measures it from the residual each round
+    (the first over every observed pixel). The result holds no gradient."""
     with torch.no_grad():
         channels = residual.shape[1]
         seen = (observed > 0).to(residual.dtype)
@@ -112,16 +115,19 @@ def mixture_weights(
         matching = torch.ones_like(miss)
         posterior = torch.cat([matching, torch.zeros_like(miss), torch.zeros_like(miss)], dim=1)
         for _ in range(max(1, rounds)):
-            held = matching * seen
-            variance = (held * miss).sum(dim=(1, 2, 3)) / (channels * held.sum(dim=(1, 2, 3)))
-            variance = variance.clamp_min(MIXTURE.variance_floor)[:, None, None, None]
-            logs = [_log_share(share[:, 0], miss, variance, channels)]
+            if variance is None:
+                held = matching * seen
+                measured = (held * miss).sum(dim=(1, 2, 3)) / (channels * held.sum(dim=(1, 2, 3)))
+            else:
+                measured = miss.new_full((miss.shape[0],), float(variance))
+            spread = measured.clamp_min(MIXTURE.variance_floor)[:, None, None, None]
+            logs = [_log_share(share[:, 0], miss, spread, channels)]
             for index, distance in enumerate(far):
                 if distance is None:
                     logs.append(torch.full_like(miss, -torch.inf))
                 else:
                     logs.append(
-                        _log_share(share[:, index + 1], distance, variance * ratio[index], channels)
+                        _log_share(share[:, index + 1], distance, spread * ratio[index], channels)
                     )
             posterior = torch.softmax(torch.cat(logs, dim=1), dim=1)
             matching = posterior[:, :1]

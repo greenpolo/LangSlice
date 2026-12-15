@@ -1,14 +1,14 @@
 """How a deformation becomes a record: an engine's field, a landmark mesh, a map.
 
 :class:`PreparedFit` is one fit as an engine is handed it (the placed atlas
-plane on the section's working grid, :class:`EngineInputs`) and
+plane on the section's working grid) and
 :func:`finish_fit` turns the :class:`EngineResult` back into a
 :class:`~langslice.core.fits.deformable.record.DeformableRecord`, composed
 onto the deformation it was fitted on top of, its inverse checked. A warp no
 engine computes (:func:`prepare_warp`, the landmark triangulation's) and a
 whole map made elsewhere (:func:`warp_from_native_map`) end the same way.
 Which images and masks a stain fit reads is the engines' own
-(:func:`langslice.engines._shared.stain.prepare_fit`).
+(:class:`langslice.engines._shared.stain.StainPreparation`).
 
 Every distance is the adult mouse brain's times the atlas's brain scale
 (:func:`langslice.core.atlas.brain_size.brain_scale`, 1.0 for the adult CCFv3
@@ -41,7 +41,6 @@ from langslice.core.fits.deformable.geometry import (
 from langslice.core.fits.deformable.inversion import invert_px
 from langslice.core.fits.deformable.masks import (
     MASK_MARGIN_MM,
-    dilate,
 )
 from langslice.core.fits.deformable.ome_warp import at_storage_precision
 from langslice.core.fits.deformable.record import (
@@ -53,20 +52,20 @@ from langslice.core.fits.deformable.settings import (
     DETAIL,
     FitSettings,
 )
+from langslice.core.sections.mask_shapes import grown
 from langslice.core.space import atlas_space_context
 
 
 @dataclass
 class PreparedFit:
     """Everything a fit needs, with the engine's part as plain arrays. A warp no
-    engine computes (:func:`prepare_warp`) has no *settings* and no *inputs*.
+    engine computes (:func:`prepare_warp`) has no *settings*.
     *working_native_xy* is the native atlas ``[x, y]`` under each working-grid
     pixel, where the moving image was read (None for a warp)."""
 
     settings: FitSettings | None
     placement: Placement
     grid: WorkingGrid
-    inputs: EngineInputs | None
     native: np.ndarray
     footprint: np.ndarray
     excluded: frozenset[int]
@@ -137,7 +136,7 @@ def prepare_warp(
 ) -> PreparedFit:
     """What :func:`finish_fit` reads for a warp no engine computes (the
     landmark warp): the native plane, the placed atlas footprint (as a
-    :func:`prepare_fit` at *detail* has it), the ventricles and the atlas
+    :class:`~langslice.engines._shared.stain.StainPreparation` has it), the ventricles and the atlas
     facts. No images, masks or settings: nothing excluded, no details."""
     scale = brain_scale(atlas)
     grid, native, _coords, _current, footprint = placed_atlas(
@@ -147,7 +146,6 @@ def prepare_warp(
         settings=None,
         placement=placement,
         grid=grid,
-        inputs=None,
         native=native,
         footprint=on_section(footprint, size),
         excluded=frozenset(),
@@ -250,7 +248,7 @@ def placed_atlas(
         atlas_to_working, previous_offset(grid, previous), (grid.size[1], grid.size[0])
     )
     current = sample_native(native, working_coords)
-    footprint = dilate(current != 0, MASK_MARGIN_MM * scale / float(np.mean(grid.spacing_mm)))
+    footprint = grown(current != 0, MASK_MARGIN_MM * scale / float(np.mean(grid.spacing_mm))) > 0
     return grid, native, working_coords, current, footprint
 
 
@@ -378,23 +376,6 @@ def finish_fit(
         left_out=left_out,
         stored_step=stored_step,
     )
-
-
-@dataclass
-class EngineInputs:
-    """One fit problem on the working grid (all arrays H x W)."""
-
-    fixed: np.ndarray
-    moving: np.ndarray
-    fixed_mask: np.ndarray
-    moving_mask: np.ndarray
-    spacing_mm: tuple[float, float]
-    origin_mm: tuple[float, float]
-    fixed_edges: np.ndarray | None = None
-    moving_edges: np.ndarray | None = None
-    edge_weight: float = 0.0
-    correlation_radius_px: int = 4
-    brain_scale: float = 1.0
 
 
 @dataclass

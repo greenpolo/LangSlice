@@ -1,73 +1,83 @@
 """LangSlice's registration engines, one package each, and the calls a script makes.
 
-A script calls an engine on sections and gets
-:class:`~langslice.library.proposals.Proposals` back, nothing written
-(``job.write`` writes what it keeps; a candidate that failed is in
-``.failed`` with the refusal that says why):
+Registration is five public stages (:mod:`.registration`): the fixed image
+(``section.image(name)``), the moving image (``job.atlas.reslice(plane,
+image=...)``), the caller's preprocessing (none by default;
+:class:`StainPreparation` is LangSlice's stain-fit preparation), the fit
+(``method.register(fixed, moving, ...)``, a
+:class:`~langslice.core.geometry.registration.RegistrationResult`) and the
+proposal (``section.proposal_from(result, plane)``). :func:`register` orders
+them over sections and candidate planes. A method is any object with
+``register``; LangSlice's own:
 
-- :func:`elastix`: the Elastix affine (or a similarity or rigid one, any
-  parameter of its map open), at each section's plane or at candidate planes;
-- :func:`elastix_warp`: Elastix's B-spline deformation;
-- :func:`fireants`: FireANTs SyN (or Greedy) deformations;
-- :func:`fireants_affine`: FireANTs' affine, at each section's plane or at
-  candidate planes;
-- :func:`spomialign`: SPOmiAlign's feature-matched transform or warp (RoMa);
-- :func:`stalign`: STalign's LDDMM deformations;
-- :func:`stalign_3d`: STalign's 3-D-to-slice fit, the plane and a deformation
-  together;
-- :func:`stalign_plane`: STalign's plane search, each section's position and
-  cutting angles;
-- :func:`emlddmm`: emlddmm's joint 3-D warp of the stack;
-- :func:`emlddmm_plane`: emlddmm's stack fit with the plane free, the stack's
-  cutting angles and each section's position;
-- :func:`deepslice`: DeepSlice's positions, angles and in-plane transforms;
-- :func:`custom`: an engine of your own (a function of a
-  :class:`~langslice.engines._shared.pair.FitPair` that returns a field or
-  an affine) on the inputs LangSlice prepares, its result a proposal.
+- :class:`ElastixAffineRegistration`, :class:`ElastixBSplineRegistration`:
+  Elastix's affine (or similarity or rigid) and B-spline, on the CPU;
+- :class:`FireantsAffineRegistration`, :class:`FireantsSyNRegistration`,
+  :class:`FireantsGreedyRegistration`: FireANTs' affine, SyN and Greedy, on
+  the GPU when there is one;
+- :class:`LDDMMRegistration`: STalign's 2-D LDDMM on :mod:`.stackfit`'s
+  velocity field, its result a ``stackfit.VelocityTransform``.
 
-:mod:`.stackfit` holds the pieces for fitting a whole stack at once in torch.
-:class:`Proposal` and :class:`Proposals`, what every call here returns, are
-imported from here too (`from langslice.engines import Proposals`).
+The other engines are one call each over sections, proposals back, nothing
+written: :func:`spomialign` (SPOmiAlign's feature-matched transform or warp,
+RoMa), :func:`stalign`, :func:`stalign_3d`, :func:`stalign_plane` (STalign's
+LDDMM, its 3-D-to-slice fit and its plane search), :func:`emlddmm`,
+:func:`emlddmm_plane` (emlddmm's joint 3-D warp of the stack, with the plane
+free) and :func:`deepslice` (DeepSlice's positions, angles and in-plane
+transforms). :mod:`.stackfit` holds the pieces for fitting a whole stack at
+once in torch. :class:`Proposal` and :class:`Proposals`, what every call
+here returns, are imported from here too.
 
-Each engine's package holds all of it: the fit and the call above
-(``api``); the landmark triangulation (``_landmarks``) also holds the
-agent's landmark tools. What they share is ``_shared``:
-the stain fit's inputs (``stain``), candidate planes and masks
+What the engines share is ``_shared``: candidate planes and masks
 (``candidates``), the regions a fit is restricted to (``regions``) and the
-blocks of the deformation engines. Every engine runs in LangSlice's own process
-or its engine service (:mod:`langslice.runtime.service`), each library
-imported when a call runs; STalign (GPL-3.0) and emlddmm (Apache-2.0) are
-vendored as published in :mod:`langslice._vendor`, DeepSlice 1.2.8's
-inference is ported beside its adapter with its MIT ``LICENSE``.
+blocks of the deformation engines. Every engine runs in LangSlice's own
+process or its engine service (:mod:`langslice.runtime.executor`), each
+library imported when a call runs; STalign (GPL-3.0) and emlddmm
+(Apache-2.0) are vendored as published in :mod:`langslice._vendor`,
+DeepSlice 1.2.8's inference is ported beside its adapter with its MIT
+``LICENSE``.
 """
 
 from __future__ import annotations
 
-from langslice.engines._custom.api import custom
+from langslice.core.atlas.planes import SlicePlane
+from langslice.core.geometry.registration import RegistrationInputs, RegistrationResult
 from langslice.engines._deepslice.api import deepslice
-from langslice.engines._elastix.api import elastix
-from langslice.engines._elastix.bspline import bspline_solver, elastix_warp
+from langslice.engines._elastix.engine import (
+    ElastixAffineRegistration,
+    ElastixBSplineRegistration,
+)
 from langslice.engines._emlddmm.api import emlddmm, emlddmm_plane
-from langslice.engines._fireants.api import fireants, fireants_affine
-from langslice.engines._shared.pair import FitPair
+from langslice.engines._fireants.engine import (
+    FireantsAffineRegistration,
+    FireantsGreedyRegistration,
+    FireantsSyNRegistration,
+)
+from langslice.engines._lddmm.engine import LDDMMRegistration
+from langslice.engines._shared.stain import StainPreparation
 from langslice.engines._spomialign.api import spomialign
 from langslice.engines._stalign.api import stalign, stalign_3d, stalign_plane
+from langslice.engines.registration import register
 from langslice.library.proposal import Proposal
 from langslice.library.proposals import Proposals
 
 __all__ = [
-    "FitPair",
+    "ElastixAffineRegistration",
+    "ElastixBSplineRegistration",
+    "FireantsAffineRegistration",
+    "FireantsGreedyRegistration",
+    "FireantsSyNRegistration",
+    "LDDMMRegistration",
     "Proposal",
     "Proposals",
-    "bspline_solver",
-    "custom",
+    "RegistrationInputs",
+    "RegistrationResult",
+    "SlicePlane",
+    "StainPreparation",
     "deepslice",
-    "elastix",
-    "elastix_warp",
     "emlddmm",
     "emlddmm_plane",
-    "fireants",
-    "fireants_affine",
+    "register",
     "spomialign",
     "stalign",
     "stalign_3d",

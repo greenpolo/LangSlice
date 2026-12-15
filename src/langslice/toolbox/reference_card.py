@@ -35,7 +35,7 @@ def card_text(layout: JobLayout) -> str:
     images = str(layout.image_folder) if layout.image_folder is not None else "the images"
     run = set(enabled(scripting=True))
     verbs = "\n".join(
-        f"- `{name}` ({verb.kind}, {verb.group}{', long' if verb.long else ''}): {summary(name)}"
+        f"- `{name}` ({verb.kind}, {verb.group}): {summary(name)}"
         for name, verb in VERBS.items()
         if name in run
     )
@@ -67,8 +67,8 @@ A registering agent's job is the message that launched it, made by
   - `residual.tif`: float32 (2, rows, cols) (drow, dcol) px of an applied deformation;
     `maps.json`: the grid, its pixel_to_atlas_um, the parameters they came from.
 - `views/`, `views.jsonl` (pictures, their index); `exports/` (results, `quicknii.json`,
-  `visualign.json`); `logs/` (events, background runs, CLI calls, each reply in `calls/`,
-  each MCP tool's full answer in `replies/`).
+  `visualign.json`); `logs/` (events, CLI calls, each CLI reply and each MCP tool's full
+  answer in `replies/`).
 Maps and pictures are derived, never read back: editing one changes no registration.
 
 ## Pictures and coordinates
@@ -85,7 +85,7 @@ millimetres along the slicing axis.
 For the session that sets a job up and checks it, not for registering:
 `langslice job {layout.folder} COMMAND`: `init` (`schema init`: its flags), `launch`,
 `status`, `review_comments` (the window's review comments),
-`export_maps` (answers within 30 s: its result, or its run id; `wait [id]`, `runs`),
+`export_maps`,
 `env`, `python SCRIPT`.
 Exit codes: 0 ok, 2 bad arguments, 3 refused by the job (`error.code`, `error.message`), 4 internal.
 

@@ -9,9 +9,10 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from langslice import Proposals, engines
+from langslice import Proposals
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import stackfit
+from tests.registration_calls import elastix
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 pytestmark = pytest.mark.slow
@@ -23,7 +24,7 @@ def test_a_candidate_writes_its_plane_its_section_alone_taking_its_angles() -> N
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
-        candidate = engines.elastix(section, at=[0.12])[0]
+        candidate = elastix(section, at=[0.12])[0]
         assert job.write([candidate]).ok
         assert job.section(SECTION).position_mm == pytest.approx(0.12)
         tilted = job.section(SECTION).transform_from(job.section(SECTION).fit_to_native)
@@ -54,7 +55,7 @@ def test_a_search_answer_is_stale_after_a_write_during_the_search() -> None:
 def test_a_saved_batch_keeps_its_job(tmp_path: Path) -> None:
     with synthetic_job(positions=POSITIONS) as first, synthetic_job(positions=POSITIONS) as second:
         fit_affine(first, [SECTION])
-        batch = engines.elastix(first.section(SECTION))
+        batch = elastix(first.section(SECTION))
         path = batch.save(tmp_path / "batch.pkl")
         loaded = Proposals.load(path, first)
         assert len(loaded) == 1 and np.allclose(loaded[0].matrix, batch[0].matrix)

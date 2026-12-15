@@ -1,16 +1,16 @@
 """The window's Export menu: a job's registration as another program's file.
 
-The formats are the registry's
-(:data:`langslice.tools.bookkeeping.export_formats.EXPORT_FORMATS`), written
-by :func:`langslice.tools.bookkeeping.export_formats.write_export`; this
-module holds no format.
+The formats are the registry's with ``menu`` set
+(:data:`langslice.job.exports.formats.EXPORTERS`), written by
+:meth:`langslice.handle.job.JobHandle.export`; this module holds no
+format.
 
 An export runs on a thread of its own (an ABBA file with warps takes
 minutes); :class:`Exports` keeps each job's last export, which the page
 polls. The export opens the job as the library does and writes only under
-its ``exports/`` folder and ``registration.json``; the state is never
-changed. :func:`reveal` opens the exports folder in the system's file
-browser.
+its ``exports/`` folder, and ``registration.json`` when the format is one it
+lists; the state is never changed. :func:`reveal` opens the
+exports folder in the system's file browser.
 
 ``MIN_LANDMARKS`` is the fewest landmarks the menu writes a warp with:
 fewer follow LangSlice's warp less closely than leaving it out (on 331CTX
@@ -34,9 +34,11 @@ import langslice
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.refusal import RefusedError
 from langslice.job.exports.abba import MAX_POINTS
-from langslice.tools.bookkeeping.export_formats import EXPORT_FORMATS, Written, write_export
+from langslice.job.exports.exporter import Written
+from langslice.job.exports.formats import EXPORTERS
 
 MIN_LANDMARKS = 100
+MENU = frozenset(item.name for item in EXPORTERS if item.menu)
 
 
 class ExportError(ValueError):
@@ -92,17 +94,19 @@ def run_export(folder: Path, kind: str, landmarks: int) -> Written:
     folder
         The job folder.
     kind
-        A name of :data:`~langslice.tools.bookkeeping.export_formats.EXPORT_FORMATS`.
+        A name of :data:`MENU`.
     landmarks
         An ABBA project's most landmark pairs per warp.
 
     Returns
     -------
     Written
-        The file, what it holds, and how many sections were left out.
+        The file, what it holds, and the sections left out.
     """
     with langslice.open_job(folder) as handle:
-        return write_export(kind, handle.job, handle.workspace, landmarks=landmarks)
+        if kind == "abba":
+            return handle.export(kind, landmarks=landmarks)
+        return handle.export(kind)
 
 
 class Exports:
@@ -143,7 +147,7 @@ class Exports:
         folder
             The job folder.
         kind
-            A name of :data:`~langslice.tools.bookkeeping.export_formats.EXPORT_FORMATS`.
+            A name of :data:`MENU`.
         landmarks
             An ABBA project's most landmark pairs per warp.
 
@@ -158,7 +162,7 @@ class Exports:
             For a format the menu does not offer, a landmark count out
             of range, or while an export of the job is running.
         """
-        if kind not in EXPORT_FORMATS:
+        if kind not in MENU:
             raise ExportError(f"LangSlice cannot export {kind!r}")
         if not MIN_LANDMARKS <= landmarks <= MAX_POINTS:
             raise ExportError(f"A warp takes {MIN_LANDMARKS} to {MAX_POINTS} landmarks.")
@@ -186,7 +190,7 @@ class Exports:
                 format=kind,
                 path=written.path,
                 message=written.message,
-                skipped=written.skipped,
+                skipped=len(written.skipped),
             )
         except RefusedError as refusal:
             done = ExportState(state=ExportStatus.FAILED, format=kind, message=str(refusal))
@@ -203,7 +207,8 @@ def export_menu() -> list[dict[str, str]]:
     """The Export menu's items (``GET exports``), in the registry's order."""
     return [
         {"name": item.name, "label": item.label, "about": item.about, "slow": item.slow}
-        for item in EXPORT_FORMATS.values()
+        for item in EXPORTERS
+        if item.menu
     ]
 
 

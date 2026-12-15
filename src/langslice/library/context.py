@@ -2,7 +2,7 @@
 
 One :class:`ToolContext` lives as long as its job handle
 (:class:`langslice.handle.script_context.ScriptContext`). Who is calling is a
-:class:`Caller`: a script (:meth:`Caller.script`). Reads give plain
+a script's. Reads give plain
 data in LangSlice's documented units and frames; writes go through the same
 operations the native tools use (``tools.positions``, ``tools.transforms``,
 ``tools.deformable``, ``tools.damage``), so every write checkpoints the state and
@@ -32,7 +32,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from langslice.library.atlas import Atlas
-from langslice.library.caller import Call, Caller
+from langslice.library.caller import SCRIPT_CALLER, Call
 from langslice.library.exchange import Exchange
 from langslice.library.pictures import Pictures
 from langslice.library.section import Grids, Reach, Records, Section, section_of
@@ -49,17 +49,14 @@ class ToolContext:
     ----------
     run
         The run the call belongs to: its job, workspace and spec.
-    caller
-        Who the context works for: a script.
     call
         The call's id, which the layers and records it makes keep.
     """
 
-    def __init__(self, run: Run, caller: Caller, call: str) -> None:
+    def __init__(self, run: Run, call: str) -> None:
         self._run = run
-        self._caller = caller
-        self._call = Call(caller, call)
-        self._records = Records(run, caller)
+        self._call = Call(call)
+        self._records = Records(run)
         grids = Grids(run, self._records)
         self._reach = Reach(run, self._records, grids, self._call)
         self.atlas = Atlas(run, self._records)
@@ -89,7 +86,7 @@ class ToolContext:
     @property
     def tool(self) -> str:
         """The tool's name (``script`` for a script)."""
-        return self._caller.name
+        return SCRIPT_CALLER
 
     @property
     def spec(self) -> Mapping[str, Any]:

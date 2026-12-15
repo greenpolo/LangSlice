@@ -47,7 +47,7 @@ from langslice.library.activity import reported
 from langslice.library.proposal import Proposal
 from langslice.library.sampler import AtlasSampler
 from langslice.library.section import Section
-from langslice.runtime.gpu import GIB_PER_GPU_FIT, gpu_turn
+from langslice.runtime.slots import GIB_PER_GPU_FIT, gpu_turn
 
 
 @dataclass(frozen=True)

@@ -13,8 +13,11 @@ from langslice.tools.descriptions.description import (
 )
 
 SUBMIT = ToolDescription(
-    summary="End the run. Call once, last.",
-    body=("Refuses without changing state if required tasks are incomplete.",),
+    text=(
+        "End the run. Call once, last."
+        "\n\n"
+        "Refuses without changing state if required tasks are incomplete."
+    ),
     arguments={
         "summary": Argument(
             str,
@@ -35,15 +38,14 @@ SUBMIT = ToolDescription(
 )
 
 EXPORT_MAPS = ToolDescription(
-    summary=(
+    text=(
         "Write per-section atlas maps and stack exports from current state. "
         "Changes no registration."
-    ),
-    body=(
+        "\n\n"
         "Writes sections/<name>/{coords.tif, labels.tif, labels_fiji.tif, labels.csv, "
         "residual.tif, maps.json, cells_ccf.csv} plus exports/{quicknii.json, visualign.json, "
         "layers/} and registration.json. Submit writes stack exports only; this writes "
-        "per-section maps. Refused if all named sections are skipped.",
+        "per-section maps. Refused if all named sections are skipped."
     ),
     arguments={
         "sections": Argument(

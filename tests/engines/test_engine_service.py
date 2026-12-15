@@ -1,4 +1,4 @@
-"""The engine service (``langslice.runtime.service``): one queue per machine, fair
+"""The engine service (``langslice.runtime.executor``): one queue per machine, fair
 across callers, its models kept warm, and the engines' fits run through it
 with the answers they give in the caller's own process."""
 
@@ -21,13 +21,13 @@ import langslice
 from langslice import engines
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._emlddmm.settings import check_iterations
-from langslice.runtime import service
-from langslice.runtime.processes import child_environment, start_detached
+from langslice.runtime import executor, slots
+from langslice.runtime.processes import build, child_environment, start_detached
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 
 def test_the_queue_takes_each_callers_line_in_turn() -> None:
-    queue = service.FairQueue()
+    queue = executor.FairQueue()
     for task in ("a1", "a2", "a3"):
         queue.put(1, task)
     queue.put(2, "b1")
@@ -44,10 +44,10 @@ def test_a_kept_model_loads_once_and_goes_when_idle() -> None:
         loads.append(1)
         return object()
 
-    first = service.kept(("test", 1), load)
-    assert service.kept(("test", 1), load) is first and len(loads) == 1
-    assert service.let_go_idle(now=1e12) >= 1
-    service.kept(("test", 1), load)
+    first = executor.kept(("test", 1), load)
+    assert executor.kept(("test", 1), load) is first and len(loads) == 1
+    assert executor.let_go_idle(now=1e12) >= 1
+    executor.kept(("test", 1), load)
     assert len(loads) == 2
 
 
@@ -61,8 +61,8 @@ def test_a_refusal_crosses_processes_whole() -> None:
 @pytest.fixture
 def running_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator[Path]:
     """The service switched on, its files in a folder of this test; stopped after."""
-    monkeypatch.setenv(service.SWITCH_VARIABLE, "on")
-    monkeypatch.setenv(service.FOLDER_VARIABLE, str(tmp_path / "service"))
+    monkeypatch.setenv(executor.SWITCH_VARIABLE, "on")
+    monkeypatch.setenv(executor.FOLDER_VARIABLE, str(tmp_path / "service"))
     yield tmp_path / "service"
     for address in (tmp_path / "service").glob("address-*.json"):
         pid = int(json.loads(address.read_text(encoding="utf-8"))["pid"])
@@ -72,14 +72,16 @@ def running_service(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Iterator
 def test_a_task_runs_in_the_service_and_its_refusal_is_raised_here(
     running_service: Path,
 ) -> None:
-    there = service.run(os.getpid)
+    there = executor.run(os.getpid)
     assert there != os.getpid()
-    assert service.run(os.getpid) == there
+    assert executor.run(os.getpid) == there
     with pytest.raises(RefusedError) as raised:
-        service.run(check_iterations, 1)
+        executor.run(check_iterations, 1)
     assert raised.value.code == RefusalCode.BAD_ARGUMENT
     assert "iterations" in raised.value.message
-    assert (running_service / f"address-{service.build()}.json").exists()
+    assert (running_service / f"address-{build()}.json").exists()
+    with slots.turn("cpu", 1):
+        assert executor.run(slots.held, cost=executor.Cost(cpu=0)) == {"cpu"}
 
 
 @pytest.mark.slow
@@ -91,9 +93,9 @@ def test_the_engines_answer_the_same_through_the_service(
         held = [job.section(name) for name in POSITIONS]
         served = engines.emlddmm(held, slot_um=50.0, iterations=4)
         bent = engines.stalign(held[0], iterations=20)
-        assert (running_service / f"address-{service.build()}.json").exists()
+        assert (running_service / f"address-{build()}.json").exists()
         assert np.abs(bent[0].map - held[0].frame().native_xy()).max() > 0.5
-        monkeypatch.setenv(service.SWITCH_VARIABLE, "off")
+        monkeypatch.setenv(executor.SWITCH_VARIABLE, "off")
         here = engines.emlddmm(held, slot_um=50.0, iterations=4)
         bent_here = engines.stalign(held[0], iterations=20)
     assert [p.id for p in served] == [p.id for p in here]
@@ -132,9 +134,9 @@ def test_a_second_open_reads_the_brain_scale_from_the_disk_cache(
 def test_a_service_that_ends_at_start_is_reported_with_its_log_and_not_retried(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    monkeypatch.setenv(service.SWITCH_VARIABLE, "on")
-    monkeypatch.setenv(service.FOLDER_VARIABLE, str(tmp_path / "service"))
-    monkeypatch.setattr(service, "_FAILED_AT", [])
+    monkeypatch.setenv(executor.SWITCH_VARIABLE, "on")
+    monkeypatch.setenv(executor.FOLDER_VARIABLE, str(tmp_path / "service"))
+    monkeypatch.setattr(executor, "_FAILED_AT", [])
     starts: list[int] = []
 
     def failing_start() -> subprocess.Popen[bytes]:
@@ -142,17 +144,17 @@ def test_a_service_that_ends_at_start_is_reported_with_its_log_and_not_retried(
         script = "import sys; print('No module named langslice.gone'); sys.exit(3)"
         return start_detached([sys.executable, "-c", script], tmp_path / "service" / "service.log")
 
-    monkeypatch.setattr(service, "_start", failing_start)
-    with caplog.at_level(logging.WARNING, logger=service.__name__):
-        assert service.run(os.getpid) == os.getpid()
-        assert service.run(os.getpid) == os.getpid()
+    monkeypatch.setattr(executor, "_start", failing_start)
+    with caplog.at_level(logging.WARNING, logger=executor.__name__):
+        assert executor.run(os.getpid) == os.getpid()
+        assert executor.run(os.getpid) == os.getpid()
     assert len(starts) == 1
     assert "exit code 3" in caplog.text
     assert "No module named langslice.gone" in caplog.text
 
 
 def test_a_started_process_imports_the_callers_langslice() -> None:
-    root = str(Path(service.__file__).resolve().parents[2])
+    root = str(Path(executor.__file__).resolve().parents[2])
     environment = child_environment({"PYTHONPATH": "elsewhere"})
     first = "elsewhere" if Path(root).name == "site-packages" else root
     assert environment["PYTHONPATH"].split(os.pathsep)[0] == first

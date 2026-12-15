@@ -27,7 +27,7 @@ from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.maps import itk
 from langslice.core.maps.section_maps import section_frame
 from langslice.handle.job import opened_behind
-from langslice.job.exports.abba_world import abba_placement, atlas_um_to_world, rotations
+from langslice.job.exports.abba import abba_placement, atlas_um_to_world, rotations
 from langslice.job.exports.dmc_brainmap import dmc_depth, dmc_frame, dmc_placement
 from langslice.job.exports.quint import (
     AnchoringVector,
@@ -168,7 +168,8 @@ def plane_map(
 
 def registration(job: Any) -> dict[str, Any]:
     """The job's public registration, by section, its exports written."""
-    job.export_stack()
+    job.export("quicknii")
+    job.export("registration")
     held = json.loads(Path(job.folder, "registration.json").read_text(encoding="utf-8"))
     return {entry["id"]: entry for entry in held["sections"]}
 
@@ -594,7 +595,7 @@ def test_an_abba_project_places_every_pixel_where_the_maps_do(
         place(job, places, cut, turned)
         written = registration(job)
         order = [row["id"] for row in job.status()["rows"]]
-        exported = job.export_abba(warps=False)
+        exported = job.export("abba_linear")
         assert exported.sections == order and not exported.skipped
         angles, slices = abba_slices(exported.path)
         assert np.allclose(angles, [-math.radians(cut[0]), -math.radians(cut[1])])
@@ -628,6 +629,35 @@ def test_an_abba_project_places_every_pixel_where_the_maps_do(
             assert np.allclose(held.affine_mm[:2, :2], affine[:2, :2])
 
 
+def test_the_export_menu_writes_every_format_it_offers() -> None:
+    """The window's Export menu writes each of its formats through the
+    script's ``job.export``: every one names a file that is there, with
+    every placed section in it."""
+    from langslice.gui.forms.export import MENU, run_export
+
+    with placed_job(tasks=["position", "transform"]) as job:
+        place(job, [4.0, 6.0, 8.0], (0.0, 0.0), [{}, {}, {}])
+        for name in sorted(MENU):
+            written = run_export(Path(job.folder), name, 100)
+            assert Path(written.path).exists(), name
+            assert written.sections == SECTIONS and not written.skipped, name
+
+
+def test_one_format_written_alone_refreshes_the_registration_files_exports() -> None:
+    """``registration.json`` lists the QUINT files, so writing them alone
+    (the menu's QuickNII, ``job.export("visualign")``) lists them there."""
+    from langslice.gui.forms.export import run_export
+
+    with placed_job(tasks=["position", "transform"]) as job:
+        place(job, [4.0, 6.0, 8.0], (0.0, 0.0), [{}, {}, {}])
+        registration = Path(job.folder) / "registration.json"
+        assert json.loads(registration.read_text(encoding="utf-8"))["exports"] == {}
+        written = run_export(Path(job.folder), "quicknii", 100)
+        assert str(registration) in {path for path, _kind in written.files}
+        exports = json.loads(registration.read_text(encoding="utf-8"))["exports"]
+        assert set(exports) == {"quicknii", "visualign"}
+
+
 @FEW
 @given(stack_places, cuts, stack_knobs)
 def test_a_mirrored_section_exports_as_mirrored(
@@ -643,7 +673,7 @@ def test_a_mirrored_section_exports_as_mirrored(
         order = [row["id"] for row in job.status()["rows"]]
         flipped = {name: bool(turn["flip"]) for name, turn in zip(SECTIONS, turned, strict=True)}
         anchorings = quint_file(job, "quicknii.json")
-        _angles, slices = abba_slices(job.export_abba(warps=False).path)
+        _angles, slices = abba_slices(job.export("abba_linear").path)
         for name, (_location, affine) in zip(order, slices, strict=True):
             values = np.asarray(anchorings[name]["anchoring"])
             to_the_front = float(np.cross(values[3:6], values[6:])[1])
@@ -666,9 +696,9 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
     section point and the point the deformation takes it to, there are no
     more pairs than asked for, and the spline through them stays near the
     deformation."""
-    from langslice.core.maps.section_maps import native_points
+    from langslice.core.geometry.transforms import AffineTransform
     from langslice.job.exports.abba import world_landmarks
-    from langslice.tools.bookkeeping.applied import applied_record
+    from langslice.job.exports.exporter import applied_warp
 
     assume(abs(push_px) >= 0.5)
     section = SECTIONS[1]
@@ -687,15 +717,16 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
         assert section in stored.written, stored
         record = opened_behind(job).job.state.by_id(section)
         frame = section_frame(opened_behind(job).job.state, opened_behind(job).ctx, record)
-        warp = applied_record(opened_behind(job).job, opened_behind(job).job.state, record)
+        warp, _stored = applied_warp(opened_behind(job).job, opened_behind(job).job.state, record)
         placed = abba_placement(frame, *rotations(*cut))
         marks = world_landmarks(
             frame, warp, placed.file_to_world, placed.native_to_world, max_points=most
         )
         ones = np.ones(len(marks.source_mm))
         on_file = np.column_stack([marks.source_mm, ones]) @ np.linalg.inv(placed.file_to_world).T
-        x, y = native_points(frame, warp, on_file[None, :, 0], on_file[None, :, 1])
-        taken = np.column_stack([x.ravel(), y.ravel(), ones]) @ placed.native_to_world.T
+        to_native = frame.to_native(warp) @ AffineTransform(frame.grid().affine)
+        native = to_native.transform_points(on_file[:, :2])
+        taken = np.column_stack([native, ones]) @ placed.native_to_world.T
     assert 4 <= len(marks.source_mm) <= most
     assert np.allclose(taken[:, :2], marks.target_mm, atol=1e-6)
     moved_mm = np.abs(marks.target_mm - marks.source_mm).max()
@@ -831,3 +862,17 @@ def test_an_itk_displacement_field_and_its_inverse_undo_each_other(
     )
     inner = (slice(3, height - 3), slice(3, width - 3))
     assert np.nanmax(np.abs(returned - grid)[inner]) < 0.1
+
+
+def test_the_linear_abba_project_takes_no_option_and_writes_no_warp() -> None:
+    import pytest
+
+    from langslice.core.refusal import RefusalCode, RefusedError
+
+    with placed_job(tasks=["position", "transform"]) as job:
+        place(job, [4.0, 6.0, 8.0], (0.0, 0.0), [{}, {}, {}])
+        with pytest.raises(RefusedError, match="takes no options") as refused:
+            job.export("abba_linear", warps=True)
+        assert refused.value.code == RefusalCode.BAD_ARGUMENT
+        written = job.export("abba_linear")
+        assert written.facts["warped"] == []

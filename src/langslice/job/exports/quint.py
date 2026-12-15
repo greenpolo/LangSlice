@@ -20,22 +20,67 @@ different placements in different programs. The export therefore writes the
 nearest perpendicular anchoring (:func:`perpendicular_anchoring`), which every
 reader takes as written, and ``visualign.json`` carries the shear it drops in
 its markers, with the deformation (:func:`markers_on_anchoring`).
+
+The section images the files name. QuickNII and VisuAlign open the images a
+QUINT file names from the folder that holds the file, and read PNG and JPEG
+only; Nutil and PyNutil pair a segmentation with a section by the ``_sNNN``
+number in its filename (Nutil finds the ``_sNNN`` text in the entry's
+filename, PyNutil compares the number with the entry's ``nr``). So the export
+writes, beside ``quicknii.json`` and ``visualign.json``, one PNG per section
+named with its number, and the files name those copies:
+
+- the number (``nr``): the ``_sNNN`` number in each section's filename when
+  every section of the stack has exactly one and no two share it (the
+  QuickNII and DeepSlice convention), else the section's place in the
+  stack, from 1 (:func:`section_numbers`); both are the stack's, so a
+  section keeps its number whichever sections an export leaves out;
+- the copy: ``<stem>_sNNN.png``, NNN zero-padded to three digits, or
+  ``<stem>.png`` when the stem already carries that number
+  (:func:`copy_filename`);
+- the pixels: the section's ``preprocessed`` image (the 8-bit gray image
+  every picture draws when it names none, so what the agent looked at) at
+  the working copy's size, in the file's own orientation. The files keep
+  the image file's ``width`` and ``height``: QuickNII and VisuAlign scale an
+  image to them, and the anchoring and markers are fractions of them.
+
+:class:`Quint` is the exporter: both files and the images, from the stack as
+it stands; a section whose frame, deformation or image cannot be read is
+left out and logged.
 """
 
 from __future__ import annotations
 
+import json
+import logging
 import math
 import os
-from collections.abc import Sequence
+import re
+import time
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
-from typing import Any, cast
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import numpy.typing as npt
+from PIL import Image
 
 from langslice import __version__
 from langslice.core.atlas.images import AUGMENTED_AP_OFFSET_MM, AUGMENTED_ATLAS
-from langslice.core.maps.section_maps import marker_grid
+from langslice.core.maps.section_maps import (
+    marker_grid,
+    placed_sections,
+    residual_markers,
+    section_frame,
+)
+from langslice.core.sections.images import PREPROCESSED, image_plane
+from langslice.job.exports.exporter import Placed, Written, nothing_placed
+from langslice.runtime.files import atomic_file, write_json_atomic
+
+if TYPE_CHECKING:
+    from langslice.core.stack.stack import Stack
+
+logger = logging.getLogger(__name__)
 
 _KNOWN_TARGETS: dict[str, str] = {
     "allen_mouse_25um": "ABA_Mouse_CCFv3_2017_25um.cutlas",
@@ -459,3 +504,249 @@ def job_export(
             )
         )
     return export_to_dict(QUINTExport(target=_resolve_target(atlas_name), slices=slices, name=name))
+
+
+QUICKNII_FILE = "quicknii.json"
+VISUALIGN_FILE = "visualign.json"
+SECTION_NUMBER = re.compile(r"_s(\d+)")
+NUMBER_DIGITS = 3
+PNG_COMPRESSION = 1
+
+
+def base_name(filename: str) -> str:
+    """The last path component of *filename* (``/`` and ``\\`` both separate)."""
+    return re.split(r"[\\/]", filename)[-1]
+
+
+def section_number(filename: str) -> int | None:
+    """The one ``_sNNN`` section number in *filename*'s base name, else None."""
+    found = SECTION_NUMBER.findall(os.path.splitext(base_name(filename))[0])
+    return int(found[0]) if len(found) == 1 else None
+
+
+def section_numbers(filenames: Sequence[str]) -> list[int]:
+    """Number the exported sections.
+
+    Parameters
+    ----------
+    filenames
+        The image filenames of every section of the stack, in its order.
+
+    Returns
+    -------
+    list of int
+        Each filename's ``_sNNN`` number when every one has exactly one and
+        they are all different, else 1, 2, ... in the stack's order.
+    """
+    parsed = [section_number(name) for name in filenames]
+    numbers = [number for number in parsed if number is not None]
+    if len(numbers) == len(parsed) and len(set(numbers)) == len(numbers):
+        return numbers
+    return list(range(1, len(filenames) + 1))
+
+
+def copy_filename(filename: str, number: int) -> str:
+    """Name the PNG copy of a section image.
+
+    Parameters
+    ----------
+    filename
+        The section's image filename.
+    number
+        Its section number in the export.
+
+    Returns
+    -------
+    str
+        ``<stem>.png`` when the stem's one ``_sNNN`` is *number*, else
+        ``<stem>_sNNN.png`` with NNN zero-padded to three digits.
+    """
+    stem = Path(filename).stem
+    if section_number(filename) == number:
+        return f"{stem}.png"
+    return f"{stem}_s{number:0{NUMBER_DIGITS}d}.png"
+
+
+def write_copies(
+    folder: Path,
+    copies: Sequence[tuple[str, np.ndarray]],
+    previous: Iterable[str],
+) -> list[Path]:
+    """Write the PNG copies and remove the ones an earlier export left.
+
+    Parameters
+    ----------
+    folder
+        The exports folder, which holds the QUINT files.
+    copies
+        ``(copy filename, 8-bit image)`` per section.
+    previous
+        The copy filenames the folder's QUINT file named before this
+        export; those not written now are removed.
+
+    Returns
+    -------
+    list of Path
+        The files written.
+    """
+    written: list[Path] = []
+    for name, pixels in copies:
+        path = folder / name
+        with atomic_file(path) as handle:
+            Image.fromarray(np.asarray(pixels, dtype=np.uint8)).save(
+                handle, format="PNG", compress_level=PNG_COMPRESSION
+            )
+        written.append(path)
+    keep = {name for name, _pixels in copies}
+    for name in previous:
+        base = Path(name).name
+        stale = folder / base
+        if base in keep or stale.suffix.lower() != ".png" or not stale.is_file():
+            continue
+        try:
+            stale.unlink()
+        except OSError:
+            logger.warning("Could not remove the old copy %s", stale, exc_info=True)
+    return written
+
+
+def quint_copies(exports_dir: Path) -> list[str]:
+    """Return the image filenames the folder's ``quicknii.json`` names.
+
+    Parameters
+    ----------
+    exports_dir
+        The job's exports folder.
+
+    Returns
+    -------
+    list of str
+        The ``filename`` of each slice (its last path component): the PNG
+        copies an export wrote beside it. Empty when there is no readable
+        file.
+    """
+    try:
+        document = json.loads((exports_dir / QUICKNII_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    slices = document.get("slices") if isinstance(document, dict) else None
+    if not isinstance(slices, list):
+        return []
+    names: list[str] = []
+    for entry in slices:
+        name = entry.get("filename") if isinstance(entry, dict) else None
+        if isinstance(name, str) and Path(name).name:
+            names.append(Path(name).name)
+    return names
+
+
+QUINT_FILES = ((QUICKNII_FILE, "quicknii", False), (VISUALIGN_FILE, "visualign", True))
+
+
+def stack_numbers(state: Stack) -> dict[str, int]:
+    """Section id -> its number in the QUINT files (:func:`section_numbers`
+    over every section of the stack, in order)."""
+    ids = [record.id for record in state.in_order()]
+    return dict(zip(ids, section_numbers(ids), strict=True))
+
+
+def quint_paths(state: Stack, out: Path) -> list[tuple[str, str]]:
+    """``(path, kind)`` of the files :func:`write_quint` would write in
+    *out*: the image copy of each placed section, then the two documents."""
+    numbers = stack_numbers(state)
+    paths = [
+        (str(out / copy_filename(record.id, numbers[record.id])), "quint_image")
+        for record in placed_sections(state)
+    ]
+    paths += [(str(out / name), kind) for name, kind, _markers in QUINT_FILES]
+    return paths
+
+
+def write_quint(placed: Placed, out: Path) -> tuple[list[tuple[str, str]], list[str]]:
+    """Write the stack's QUINT files and image copies in *out*: ``(path,
+    kind)`` of each file written, and the sections written. Nothing is
+    written when no section has a placement."""
+    from langslice.core.pictures.layers import atlas_facts
+
+    state, workspace = placed.state, placed.workspace
+    facts = atlas_facts(workspace.atlas)
+    files: list[tuple[str, str]] = []
+    rows: list[dict[str, Any]] = []
+    sections: list[str] = []
+    copies: list[tuple[str, np.ndarray]] = []
+    numbers = stack_numbers(state)
+    for record in placed_sections(state):
+        try:
+            frame = section_frame(state, workspace, record)
+            warp, _stored = placed.warp(record)
+            markers = [] if warp is None else residual_markers(frame, warp)
+        except (OSError, ValueError):
+            logger.warning("Not exported: %s", record.id, exc_info=True)
+            continue
+        number = numbers[record.id]
+        copy_name = copy_filename(record.id, number)
+        rows.append(
+            {
+                "filename": copy_name,
+                "nr": number,
+                "width": frame.file_size[0],
+                "height": frame.file_size[1],
+                "pixel_to_atlas_um": frame.pixel_to_atlas_um(),
+                "markers": markers,
+            }
+        )
+        sections.append(record.id)
+        try:
+            copies.append((copy_name, image_plane(workspace, record, PREPROCESSED)))
+        except (OSError, ValueError):
+            logger.warning("No image copy of %s", record.id, exc_info=True)
+    if not rows:
+        return files, []
+    previous = quint_copies(out)
+    out.mkdir(parents=True, exist_ok=True)
+    try:
+        written = write_copies(out, copies, previous)
+        files += [(str(path), "quint_image") for path in written]
+    except OSError:
+        logger.warning("Could not write the QUINT image copies", exc_info=True)
+    for name, kind, with_markers in QUINT_FILES:
+        path = out / name
+        try:
+            document = job_export(rows, facts, write_markers=with_markers)
+            write_json_atomic(str(path), document)
+        except (OSError, ValueError, KeyError):
+            logger.warning("Could not write %s", name, exc_info=True)
+            continue
+        files.append((str(path), kind))
+    return files, sections
+
+
+@dataclass(frozen=True)
+class Quint:
+    """QuickNII and VisuAlign: both files and their images, written
+    together; *name* is the file a person opens (see the module text)."""
+
+    name: str
+    label: str
+    about: str
+    menu: bool = True
+    slow: str = ""
+
+    def write(self, placed: Placed, out: Path) -> Written:
+        """Write both QUINT files and the images (``PRECONDITION`` when no
+        section has a placement)."""
+        started = time.perf_counter()
+        opens = out / f"{self.name}.json"
+        if not placed.persist:
+            return Written(path=str(opens), files=quint_paths(placed.state, out), written=False)
+        files, sections = write_quint(placed, out)
+        if str(opens) not in {path for path, _kind in files}:
+            raise nothing_placed()
+        count = sum(1 for path, kind in files if kind == "quint_image")
+        return Written(
+            path=str(opens),
+            message=f"{count} sections",
+            files=files,
+            sections=sections,
+            seconds=time.perf_counter() - started,
+        )

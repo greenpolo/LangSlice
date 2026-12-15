@@ -102,16 +102,6 @@ COMMAND_ONLY: tuple[Flag, ...] = (
         help="Which model reads the pictures (job.json; default claude): it "
         "sets their largest size",
     ),
-    Flag(
-        flag="--timeout",
-        dest="timeout",
-        group="wait",
-        metavar="SECONDS",
-        number=float,
-        default=540.0,
-        help="Seconds to wait before answering with the run still running (under a "
-        "shell's ten-minute command limit)",
-    ),
 )
 
 

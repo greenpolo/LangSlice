@@ -8,7 +8,8 @@ sections as tensors with their unobserved edges marked,
 :class:`StackPlacement` is the stack's placement as parameters,
 :class:`WarpField` a smooth warp per section, :class:`VelocityField`
 LDDMM's transform (the flow of smooth velocity fields, per section in its
-plane or one 3-D transform for the stack), :func:`mixture_weights` each
+plane or one 3-D transform for the stack; :class:`VelocityTransform` one
+fitted field as a registration's ``Transform``), :func:`mixture_weights` each
 pixel's weight as matching, background or artifact (STalign's and emlddmm's
 EM step, a weight for any loss), and :mod:`.losses` the terms a loss is
 built from. :func:`fit_at_planes` fits every section at many
@@ -54,7 +55,7 @@ from langslice.engines.stackfit.search import (
     search_angles,
     search_depths,
 )
-from langslice.engines.stackfit.velocity import VelocityField
+from langslice.engines.stackfit.velocity import VelocityField, VelocityTransform
 from langslice.engines.stackfit.warp import WarpField, warp_proposals
 from langslice.library.sampler import AtlasSample, AtlasSampler
 
@@ -80,6 +81,7 @@ __all__ = [
     "StackRefinement",
     "Tie",
     "VelocityField",
+    "VelocityTransform",
     "WarpField",
     "border_intensity",
     "default_loss",

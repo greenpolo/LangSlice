@@ -29,6 +29,7 @@ import shutil
 import site
 import subprocess
 import sys
+import time
 from email.parser import HeaderParser
 from pathlib import Path
 from typing import Any
@@ -286,20 +287,18 @@ def script_path(layout: JobLayout, script: str) -> str:
 
 
 def python(folder: str, rest: list[str]) -> int:
-    """``langslice job FOLDER python [--background] SCRIPT [ARGS ...]``: *rest*
+    """``langslice job FOLDER python SCRIPT [ARGS ...]``: *rest*
     (the script and its arguments, verbatim) run by the job's environment's
     python, the
     environment made first when missing (:func:`ensure`). A relative SCRIPT
     the working folder does not hold is read from the job folder
     (:func:`script_path`). Its stdout, stderr
     and exit code are the script's, as ``env/bin/python SCRIPT ARGS``
-    (``env/Scripts/python.exe`` on Windows) gives them: this process becomes that
-    python. A call that cannot start the script prints the envelope of its
+    (``env/Scripts/python.exe`` on Windows) gives them, and the call is logged
+    with that exit code and its duration once it ends. A call that cannot
+    start the script prints the envelope of its
     refusal (``NOT_FOUND``, ``BAD_ARGUMENT``, ``IO_ERROR``) and returns its exit
-    code. With ``--background`` the script runs detached, as a run of the
-    job (:func:`langslice.cli.job.background.start_script`): the
-    call answers at once with its id, and ``wait`` blocks until it ends,
-    answering its exit code and its log's last lines."""
+    code."""
     from langslice.cli.job.envelope import emit
     from langslice.toolbox.call_log import log_call
     from langslice.toolbox.jobs import NoJob, find
@@ -308,9 +307,6 @@ def python(folder: str, rest: list[str]) -> int:
         layout = JobLayout(find(folder))
     except NoJob as exc:
         return emit(Envelope.failure(RefusalCode.NOT_FOUND, str(exc)))
-    detached = bool(rest) and rest[0] == "--background"
-    if detached:
-        rest = rest[1:]
     if not rest or rest[0].startswith("-"):
         return emit(
             Envelope.failure(
@@ -324,20 +320,15 @@ def python(folder: str, rest: list[str]) -> int:
     except (OSError, subprocess.SubprocessError) as exc:
         return emit(Envelope.failure(RefusalCode.IO_ERROR, str(exc)))
     rest = [script_path(layout, rest[0]), *rest[1:]]
-    log_call(layout.logs_dir, {"verb": "python", "arguments": list(rest)})
     interpreter = python_of(env_dir(layout))
-    if detached:
-        from langslice.cli.job import background
-
-        run_id = background.start_script(layout, interpreter, rest)
-        return emit(
-            Envelope(
-                result={"run": run_id, "log": f"logs/runs/{run_id}.log"},
-                next=[f"langslice job {layout.folder} wait {run_id}"],
-            )
-        )
     sys.stdout.flush()
     sys.stderr.flush()
-    if os.name == "nt":
-        return subprocess.call([str(interpreter), *rest], stdin=None)
-    os.execv(interpreter, [str(interpreter), *rest])
+    started = time.perf_counter()
+    code = subprocess.call([str(interpreter), *rest], stdin=None)
+    log_call(
+        layout,
+        "python",
+        rest,
+        outcome={"exit": code, "seconds": round(time.perf_counter() - started, 3)},
+    )
+    return code

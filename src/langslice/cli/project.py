@@ -221,8 +221,8 @@ def agent_prompt(folder: Path, project: Project, agent: str, *, atlas_loader: An
     from langslice.handle.reference import write_library
     from langslice.job.folder.layout import JobLayout
     from langslice.mcp.server import Session, brains_mcp_statement, open_folder
-    from langslice.runtime.gpu import gpu_slots
     from langslice.runtime.machine import machine_words
+    from langslice.runtime.slots import gpu_slots
     from langslice.tools.descriptions.door_text import BRAINS_ROLE, BRAINS_SCRIPTING
 
     def no_job(path: str) -> Any:

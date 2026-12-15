@@ -8,8 +8,8 @@ import numpy as np
 import pytest
 
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines import elastix
 from langslice.library.masks import AtlasMask, SectionMask
+from tests.registration_calls import elastix
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 SECTION = "s0.png"
@@ -119,46 +119,45 @@ def test_a_fit_takes_a_scripts_section_mask_and_atlas_mask() -> None:
         width, height = section.fit_size
         plain = elastix(section)[0]
         left_half = [[0, 0], [width / 2, 0], [width / 2, height], [0, height]]
-        masked = elastix(section, mask=SectionMask.from_polygon(section, left_half))[0]
+        masked = elastix(section, fixed_mask=SectionMask.from_polygon(section, left_half))[0]
         assert not np.allclose(plain.matrix, masked.matrix)
-        as_array = elastix(section, mask=SectionMask.from_polygon(section, left_half).inside)[0]
+        as_array = elastix(section, fixed_mask=SectionMask.from_polygon(section, left_half).inside)[
+            0
+        ]
         assert np.allclose(as_array.matrix, masked.matrix)
         rows, cols = section.plane.grid_shape
         painted = AtlasMask.from_brush(
             section, [[cols / 2, rows / 2]], radius_um=0.25 * cols * min(section.plane.px_um)
         )
-        atlas_masked = elastix(section, atlas_mask=~painted)[0]
+        atlas_masked = elastix(section, moving_mask=~painted)[0]
         assert not np.allclose(plain.matrix, atlas_masked.matrix)
         other = job.section("s1.png")
-        foreign = elastix(other, mask=SectionMask.empty(section))
+        foreign = elastix(other, fixed_mask=SectionMask.empty(section))
         assert not foreign and foreign.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
-        wrong = elastix(section, mask=np.zeros((3, 3)))
+        wrong = elastix(section, fixed_mask=np.zeros((3, 3)))
         assert not wrong and wrong.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
-        named = elastix(section, mask="none")
+        named = elastix(section, fixed_mask="none")
         assert not named and named.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
 
 
 def test_a_masks_polarity_reaches_the_fit_as_what_is_compared() -> None:
-    from langslice.engines._shared.candidates import atlas_left_out, section_mask
+    from langslice.engines.registration import _fixed_mask, _moving_mask
 
     with synthetic_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         width, height = section.fit_size
         left_half = [[0, 0], [width / 2, 0], [width / 2, height], [0, height]]
-        kind, weights = section_mask(SectionMask.from_polygon(section, left_half), section)
-        assert kind == "script" and weights is not None
+        weights = _fixed_mask(SectionMask.from_polygon(section, left_half), section)
         assert (
             weights[height // 2, width // 4] == 1.0 and weights[height // 2, 3 * width // 4] == 0.0
         )
-        assert section_mask(None, section) == ("none", None)
+        assert _fixed_mask(None, section) is None
         rows, cols = section.plane.grid_shape
         painted = AtlasMask.from_brush(section, [[cols / 2, rows / 2]], radius_um=300.0)
-        excluded = atlas_left_out(section.reach, section.reach.records.get(section.id), ~painted)
-        assert excluded is not None
-        assert excluded[rows // 2, cols // 2] and not excluded[0, 0]
-        compared = atlas_left_out(section.reach, section.reach.records.get(section.id), painted)
-        assert compared is not None
-        assert not compared[rows // 2, cols // 2] and compared[0, 0]
+        compared = _moving_mask(painted, section, section.slice_plane)
+        assert compared[rows // 2, cols // 2] and not compared[0, 0]
+        left_out = _moving_mask(~painted, section, section.slice_plane)
+        assert not left_out[rows // 2, cols // 2] and left_out[0, 0]
 
 
 def test_pieces_joined_by_a_thin_bridge_split_with_split_um_and_keep_every_tissue_pixel() -> None:

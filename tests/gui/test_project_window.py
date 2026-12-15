@@ -213,10 +213,26 @@ def test_the_run_says_what_each_agent_is_doing(tmp_path: Path) -> None:
     (job / "logs").mkdir(parents=True)
     (job / "job.json").write_text("{}")
     sections = ["A_s001.png", "A_s002.png", "A_s003.png"]
+    syn = "FireantsSyNRegistration"
     lines = [
-        {"kind": "work_start", "call": "w1", "engine": "fireants", "sections": sections},
-        {"kind": "work_step", "call": "w1", "engine": "fireants", "section": sections[0]},
-        {"kind": "work_step", "call": "w1", "engine": "fireants", "section": sections[1]},
+        {
+            "kind": "work_start",
+            "call": "w1",
+            "engine": syn,
+            "sections": sections,
+        },
+        {
+            "kind": "work_step",
+            "call": "w1",
+            "engine": syn,
+            "section": sections[0],
+        },
+        {
+            "kind": "work_step",
+            "call": "w1",
+            "engine": syn,
+            "section": sections[1],
+        },
     ]
     for done, line in enumerate(lines):
         line.update({"total": 3, "done": done, "at": "2026-12-13T21:00:00+00:00"})

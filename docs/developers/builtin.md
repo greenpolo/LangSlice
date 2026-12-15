@@ -56,7 +56,7 @@ these of its own:
 | `--model` | The model that drives the run (default `gpt-6.1-sol`, the OpenAI API). Without `--model`, the model chosen in the LangSlice window's Settings (`~/.langslice/settings.json`) is used, with its reasoning effort unless `--reasoning` is given; the run prints the model it took from there. |
 | `--reasoning` | Reasoning effort. |
 | `--no-debrief` | No closing call asking what tools the agent missed. |
-| `--trace-dir` | A second folder for the run's trace (also `langslice mcp`). |
+| `--trace-dir` | A folder for the run's full trace (else `LANGSLICE_TRACE_DIR`; without either there is none). |
 | `--gui` | Opens the [LangSlice window](gui.md) on the job. |
 
 An interrupted job resumes from its checkpoint. Resuming with different
@@ -81,30 +81,28 @@ has spent. Spend is reported to whoever runs LangSlice, never to the model:
   thinking tokens as output; Claude input that is not a cache read as a cache
   write) is warned at $5, $10, $20, $40 and so on, doubling. A model without a
   price in `agent/spend.py` is said so once, with no estimate.
-- Each warning also reaches the live event stream as a `spend` event and the
-  trace as a `spend` record. The account so
+- Each warning is also a `spend` line of the job's `logs/events.jsonl` and
+  a `spend` record of the trace. The account so
   far is written to `exports/spend.json` in the job folder after every model
   call; the final account is written there when the session ends, also when
-  it fails part-way, and is the `spend` field of the trace's `summary` and of
-  the `complete` event.
+  it fails part-way, and is the `spend` field of the `summary` line.
 
 
 ## Logs and credentials
 
-The built-in agent always writes a JSONL trace to the job's `trace/` folder.
-`--trace-dir`, else `LANGSLICE_TRACE_DIR`, names a second folder: the same
-file is written there too, line by line as the run goes. It records model and
-tool events; images are described by type, size and byte count rather than
-embedded. MCP traces record calls and results, not the host model's private
-conversation. Every tool call on every door (the built-in agent, MCP, the
-agent CLI, a script) is a `tool_start` and a `tool_end` line in the job's
-`logs/events.jsonl` ([format](../reference/file_formats.md#events-logseventsjsonl)). The
-agent CLI logs every call in `logs/calls.jsonl` (the verb,
-its arguments as given, the outcome, an error's code and message, the
-artifacts, the seconds) and keeps each call's whole envelope, as printed, in
-`logs/calls/<n>_<verb>.json`, which the call's line names under `reply`, so a
-reply the harness cut short or the agent did not keep is still in the job; it
-uses `LANGSLICE_TRACE_DIR` for additional tool traces. The Claude Code and
+The job's `logs/events.jsonl` is the one record of a run
+([format](../reference/file_formats.md#events-logseventsjsonl)): every tool
+call on every door (the built-in agent, MCP, the agent CLI, a script) is a
+`tool_start` and a `tool_end` line; the built-in agent's session start, model
+turns, spend warnings, a model error and its end are `session`, `model`,
+`spend`, `error` and `summary` lines; each agent CLI command and each script
+the built-in agent runs is a `call` line (the verb, its arguments as given,
+the outcome, an error's code and message, the artifacts, the seconds), whose
+`reply` names the command's whole envelope, as printed, kept in
+`logs/replies/<n>_<verb>.json`, so a reply the harness cut short or the agent
+did not keep is still in the job. `--trace-dir`, else `LANGSLICE_TRACE_DIR`,
+names a folder for the built-in agent's full JSONL trace: everything the model was shown, said, called and got back, images
+described by type, size and byte count rather than embedded. The Claude Code and
 Antigravity plugins copy a registration agent's own transcript into the
 job's `trace/` folder when its session ends ([transcripts](../agents/cli.md#transcripts)).
 

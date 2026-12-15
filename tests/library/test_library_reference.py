@@ -58,8 +58,10 @@ def test_every_call_of_the_piece_example_fits_the_library_it_calls() -> None:
         "initial_transform": Section.initial_transform,
         "from_regions": AtlasMask.from_regions,
         "grow": AtlasMask.grow,
-        "elastix": engines.elastix,
-        "fireants": engines.fireants,
+        "register": engines.register,
+        "ElastixAffineRegistration": engines.ElastixAffineRegistration,
+        "FireantsSyNRegistration": engines.FireantsSyNRegistration,
+        "StainPreparation": engines.StainPreparation,
         "pieces_deformation": Section.pieces_deformation,
         "open_job": langslice.open_job,
     }

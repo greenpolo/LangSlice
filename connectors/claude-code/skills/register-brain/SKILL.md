@@ -9,7 +9,8 @@ You (the main session) read or build the user's project, launch the
 registration subagents, check what they produced, and handle import and export
 with other software. The registration itself (positions, transforms, fits)
 happens in the subagents, so each brain's work is recorded in its own folder and
-every write is one undo step there; changes the user asks for go through another
+every write lands in its sections' histories, which put an earlier registration
+back; changes the user asks for go through another
 subagent run.
 
 ## 1. The project
@@ -161,14 +162,14 @@ export writes the brain as it stands: after a correction, export again.
 
   import langslice
 
-  print(langslice.open_job(sys.argv[1]).export_dmc_brainmap())
+  print(langslice.open_job(sys.argv[1]).export("dmc_brainmap"))
   ```
 
   and run it with LangSlice's own Python:
   `langslice job BRAIN_FOLDER python scripts/export_dmc.py BRAIN_FOLDER`. It
   writes the animal folder `exports/dmc_brainmap/<animal>/` in the brain
   folder and prints what it wrote. DMC-BrainMap holds the linear placement
-  only: when `warps_left_out` names sections, tell the user that their warps
+  only: when its `facts` name sections under `warps_left_out`, tell the user that their warps
   are left out of this export and that PyNutil on `exports/visualign.json`
   keeps them.
 - **ABBA.** Write the brain as an ABBA project. Save this script as
@@ -179,7 +180,7 @@ export writes the brain as it stands: after a correction, export again.
 
   import langslice
 
-  print(langslice.open_job(sys.argv[1]).export_abba())
+  print(langslice.open_job(sys.argv[1]).export("abba"))
   ```
 
   and run it with `langslice job BRAIN_FOLDER python scripts/export_abba.py

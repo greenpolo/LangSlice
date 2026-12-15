@@ -20,6 +20,7 @@ import pytest
 from langslice import engines
 from langslice.engines import stackfit
 from tests.allen_plates import allen_job, allen_positions, error_um, plates
+from tests.registration_calls import elastix, fireants_affine
 
 pytestmark = pytest.mark.slow
 
@@ -58,7 +59,7 @@ def medians(job: Any, proposals: Any) -> list[float]:
     return [error_um(job, plate, by_section[plate.name])["median_um"] for plate in PLATES]
 
 
-@pytest.mark.parametrize("engine", [engines.elastix, engines.fireants_affine])
+@pytest.mark.parametrize("engine", [elastix, fireants_affine])
 def test_an_affine_fit_from_allens_plane_lands_near_allens_alignment(job: Any, engine: Any) -> None:
     found = medians(job, engine(list(job.sections)))
     assert max(found) < REACHED.worst_plate_um
@@ -69,7 +70,7 @@ def test_a_plate_fits_its_own_plane_better_than_planes_away(job: Any) -> None:
     for plate in PLATES:
         section = job.section(plate.name)
         at = [plate.position_mm - AWAY_MM, plate.position_mm, plate.position_mm + AWAY_MM]
-        made = engines.elastix(section, at=at)
+        made = elastix(section, at=at)
         assert not made.failed and len(made) == len(at), made
         before, own, after = (error_um(job, plate, proposal)["median_um"] for proposal in made)
         assert own < before and own < after, (plate.name, before, own, after)
@@ -91,7 +92,7 @@ def test_the_depth_search_finds_the_plates_from_the_opening_placement() -> None:
 
 
 def test_stalign_3d_keeps_a_plate_near_allens_plane(job: Any) -> None:
-    written = job.write(engines.elastix(list(job.sections)))
+    written = job.write(elastix(list(job.sections)))
     assert written.ok, written
     made = engines.stalign_3d(list(job.sections), iterations=200)
     assert not made.failed, made.failed

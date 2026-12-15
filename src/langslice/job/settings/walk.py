@@ -25,7 +25,7 @@ from typing import Any, Literal, Union, cast, get_args, get_origin
 from pydantic import BaseModel
 from pydantic.fields import FieldInfo
 
-FlagGroup = Literal["job", "session", "resume", "init", "launch", "wait"]
+FlagGroup = Literal["job", "session", "resume", "init", "launch"]
 
 Kind = Literal["value", "csv", "repeat", "repeat_csv", "json"]
 
@@ -43,8 +43,8 @@ class Cli:
     group
         Which commands add the flag: ``job`` every command that opens a stack,
         ``session`` ``linear run`` alone, ``resume`` the
-        commands that continue a folder's job, ``init``, ``launch`` and ``wait``
-        the flags of those ``langslice job`` commands.
+        commands that continue a folder's job, ``init`` and ``launch`` the
+        flags of those ``langslice job`` commands.
     flag
         The flag when it is not the one the path gives.
     metavar

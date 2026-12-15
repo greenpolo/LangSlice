@@ -20,22 +20,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: astral-sh/setup-uv@v6
+      - name: Set up Python
+        id: python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - uses: astral-sh/setup-uv@v6
 
       - name: Keep the environment between runs
         id: venv
         uses: actions/cache@v4
         with:
           path: .venv
-          key: venv-cpu-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          key: venv-cpu2-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('uv.lock') }}
 
       - name: Install LangSlice + dev extras (locked, CPU torch)
         if: steps.venv.outputs.cache-hit != 'true'
         run: |
-          uv venv --python 3.11 .venv
-          uv export --frozen --extra dev --no-hashes --no-emit-project -o lock.txt
+          uv venv --python "${{ steps.python.outputs.python-path }}" .venv
+          uv export --frozen --extra dev --no-hashes --no-emit-project | grep -viE '^(nvidia|cuda|triton)' > lock.txt
           uv pip install -r lock.txt --torch-backend=cpu
 
       - name: Use the environment
@@ -58,22 +62,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: astral-sh/setup-uv@v6
+      - name: Set up Python
+        id: python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+
+      - uses: astral-sh/setup-uv@v6
 
       - name: Keep the environment between runs
         id: venv
         uses: actions/cache@v4
         with:
           path: .venv
-          key: venv-cpu-${{ runner.os }}-${{ hashFiles('uv.lock') }}
+          key: venv-cpu2-${{ runner.os }}-py${{ steps.python.outputs.python-version }}-${{ hashFiles('uv.lock') }}
 
       - name: Install LangSlice + dev extras (locked, CPU torch)
         if: steps.venv.outputs.cache-hit != 'true'
         run: |
-          uv venv --python 3.11 .venv
-          uv export --frozen --extra dev --no-hashes --no-emit-project -o lock.txt
+          uv venv --python "${{ steps.python.outputs.python-path }}" .venv
+          uv export --frozen --extra dev --no-hashes --no-emit-project | grep -viE '^(nvidia|cuda|triton)' > lock.txt
           uv pip install -r lock.txt --torch-backend=cpu
 
       - name: Use the environment

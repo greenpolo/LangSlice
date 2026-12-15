@@ -1,7 +1,7 @@
 """``LIBRARY.md`` in a job folder: every class and function a script uses, in one file.
 
 Agents spent many calls on ``help(...)`` (``atlas.planes``, ``mark_damage``,
-``SectionMask``, ``engines.elastix`` most of all) and dumped ``help(job)``
+``SectionMask``, the engines most of all) and dumped ``help(job)``
 into files. :func:`library_text` reads the library itself with
 :mod:`inspect` (each public method's signature and its docstring's first
 paragraph), so the file is never out of step with the code; ``init`` and
@@ -80,14 +80,18 @@ section = job.section("s017")
 body, loose = SectionMask.pieces(section, split_um=150)[:2]
 regions = job.atlas.regions(["CB"])
 start = section.initial_transform(regions, tissue=loose)
-fitted = langslice.engines.elastix(
+prepared = (langslice.StainPreparation(),)
+fitted = langslice.register(
     [section],
-    mask=loose,
-    atlas_mask=AtlasMask.from_regions(regions).grow(300),
-    start=start,
-    transform="similarity",
+    langslice.ElastixAffineRegistration(transform="similarity"),
+    preprocess=prepared,
+    fixed_mask=loose,
+    moving_mask=AtlasMask.from_regions(regions).grow(300),
+    initial_transform=start,
 )
-warped = langslice.engines.fireants([section], mask=body)
+warped = langslice.register(
+    [section], langslice.FireantsSyNRegistration(), preprocess=prepared, fixed_mask=body
+)
 joined = section.pieces_deformation(
     [(body, warped[0].map), (loose, fitted[0].matrix)],
     note="the cerebellum fitted on its own",
@@ -100,6 +104,8 @@ print(job.pictures.show(joined.picture())[0].path)
 def library_text(folder: str) -> str:
     """The text of ``LIBRARY.md`` for the job in *folder*."""
     from langslice import engines
+    from langslice.core.geometry import transforms
+    from langslice.core.geometry.image import Image
     from langslice.engines import stackfit
     from langslice.engines.stackfit import losses
     from langslice.handle.job import JobHandle
@@ -131,6 +137,12 @@ def library_text(folder: str) -> str:
     lines += _class_lines(AtlasMask, "AtlasMask (langslice.AtlasMask)")
     lines += _class_lines(SectionRaster, "SectionRaster (section.raster)")
     lines += _function_lines(engines, engines.__all__, "langslice.engines")
+    lines += _class_lines(Image, "Image (langslice.Image; section.image, job.atlas.reslice)")
+    lines += _function_lines(
+        transforms,
+        ("AffineTransform", "DisplacementField", "CompositeTransform", "resample"),
+        "Transforms (langslice.AffineTransform, ...; RegistrationResult.transform)",
+    )
     lines += _function_lines(stackfit, stackfit.__all__, "langslice.engines.stackfit")
     names = [
         name

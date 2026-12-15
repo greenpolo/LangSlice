@@ -2,20 +2,19 @@
 
 A section image (:mod:`langslice.core.sections.images`) is a raw channel of the
 file, never edited, or a made image: a recipe over the section's other images
-(:func:`make_section_image`, which the ``make_image`` tool,
-:func:`make_image_tool`, calls) or an array a script computed
-(:func:`add_image`), saved as ``sections/<stem>/images/<name>.png`` with
-its entry in
-``Section.images``. Every write checkpoints; files are never deleted
-(undo hides the entry). :func:`image_names`, :func:`read` and
-:func:`check_image` are what the fits and the pictures read through.
+(:func:`make_section_image`, called by :func:`make_image_tool`) or an array a
+script computed (:func:`add_image`), saved as
+``sections/<stem>/images/<name>.png`` with its entry in ``Section.images``.
+Every write checkpoints; files are never deleted (undo hides the entry).
+:func:`image_names`, :func:`read` and :func:`check_image` are what the fits and
+the pictures read through.
 """
 
 from __future__ import annotations
 
 import json
 from collections.abc import Mapping, Sequence
-from concurrent.futures import Executor
+from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -28,8 +27,7 @@ from langslice.core.sections import images
 from langslice.core.sections.images import NAME_PATTERN, PREPROCESSED
 from langslice.core.sections.reading import ITK_THREADS
 from langslice.core.stack.images import ImageRef
-from langslice.runtime.machine import map_sections
-from langslice.runtime.pool import map_processes, process_pool
+from langslice.runtime import executor
 from langslice.tools.looking.look import show_result
 from langslice.tools.refusal import named_sections
 from langslice.tools.run import as_list, pictured, spread
@@ -172,21 +170,10 @@ def make_image_tool(
 ) -> dict[str, object]:
     """Make, replace or delete a made image; return the ``make_image`` reply.
 
-    Parameters
-    ----------
-    run
-        The run the tool is called in.
-    name, sections, weights, clahe_clip, clahe_tiles, n4, contrast
-        The declared arguments as the model sent them
-        (``tools/descriptions/looking.py``).
-    gamma, invert, delete, cells, cell_kernel_um, view
-        More of the declared arguments, as sent.
-
-    Returns
-    -------
-    dict
-        The image, the sections it was made for, its recipe (or
-        ``deleted``), every section image of the stack and the pictures.
+    The arguments are the declared ones as the model sent them
+    (``tools/descriptions/looking.py``); *run* is the run the tool is called in.
+    The reply holds the image, the sections it was made for, its recipe (or
+    ``deleted``), every section image of the stack and the pictures.
     """
     job = run.job
     ids = _section_ids(run, as_list(sections))
@@ -266,22 +253,21 @@ def make_section_image(
 
     The recipe *given* (:func:`langslice.core.sections.images.validate_recipe`):
     *weights* ``{image name: weight}`` (empty: each raw channel by its tissue
-    coverage), CLAHE, *n4*, then *contrast* (fractions 0 to 1),
-    *gamma*, *invert*. Each section's image is computed from its own images
+    coverage), CLAHE, *n4*, then *contrast* (fractions 0 to 1), *gamma*,
+    *invert*. Each section's image is computed from its own images
     (:func:`langslice.core.sections.images.make`) and saved as a file before
-    the write, outside the job's write lock, beside the other calls; the write
-    then applies it to each section whose source images did not change meanwhile
-    (the others are listed as ``stale``; ``STALE_INPUT`` when none is left).
-    ``preprocessed`` made with every argument at its default is the
-    opening image again (the job's own, as it was made when the job opened).
-    *delete* removes the entry from the sections (``preprocessed`` cannot be
-    deleted: every fit reads it by default).
+    the write, outside the job's write lock; the write then applies it to each
+    section whose source images did not change meanwhile (the others are listed
+    as ``stale``; ``STALE_INPUT`` when none is left). ``preprocessed`` made
+    with every argument at its default is the opening image again. *delete*
+    removes the entry from the sections (``preprocessed`` cannot be deleted:
+    every fit reads it by default).
 
     Refused (nothing written): ``BAD_ARGUMENT`` (the name: a raw channel's, a
     reserved word, a bad spelling; a bad value; an image made from itself;
-    deleting ``preprocessed``), ``NOT_FOUND`` (a
-    weighted image a section lacks; delete of a name no named section holds),
-    ``IO_ERROR`` (a section's image could not be computed).
+    deleting ``preprocessed``), ``NOT_FOUND`` (a weighted image a section
+    lacks; delete of a name no named section holds), ``IO_ERROR`` (a section's
+    image could not be computed).
     """
     state = job.state
     label = _check_name(workspace, state, name)
@@ -349,18 +335,16 @@ def make_section_image(
                 ) from exc
     reset = label == PREPROCESSED and recipe == images.OPENING_RECIPE
     read = {record.id: _sources_of(record, recipe) for record in records}
-    tasks = 2 * len(records) if recipe["n4"] and not reset else 0
-    with process_pool(tasks, threads_each=ITK_THREADS) as pool:
-        making = _Making(
-            job,
-            workspace,
-            label,
-            recipe,
-            reset,
-            _InProcesses(pool),
-            tuple(record.id for record in state.slices),
-        )
-        made_all = map_sections(partial(_made, making), records, 1)
+    making = _Making(
+        job,
+        workspace,
+        label,
+        recipe,
+        reset,
+        _n4_in_workers,
+        tuple(record.id for record in state.slices),
+    )
+    made_all = executor.map(partial(_made, making), records, cost=executor.Cost(cpu=0))
     entries = {record.id: entry for record, entry in zip(records, made_all, strict=True)}
     applied: list[str] = []
     stale: list[str] = []
@@ -401,14 +385,19 @@ def _sources_of(record: Section, recipe: Mapping[str, object]) -> str:
     )
 
 
-@dataclass(frozen=True)
-class _InProcesses:
-    """N4 in worker processes (:data:`images.Enhance`)."""
+N4_WORKERS = "n4"
 
-    pool: Executor | None
 
-    def __call__(self, planes: list[np.ndarray]) -> list[np.ndarray]:
-        return map_processes(images.n4_plane, planes, self.pool)
+def _n4_in_workers(planes: list[np.ndarray]) -> list[np.ndarray]:
+    """N4 in this process's kept N4 worker processes (:data:`images.Enhance`):
+    SimpleITK holds Python's lock while it works. A worker that died leaves
+    the planes to this process."""
+    try:
+        return executor.map(
+            images.n4_plane, planes, cost=executor.Cost(cpu=ITK_THREADS), keep=N4_WORKERS
+        )
+    except BrokenProcessPool:
+        return images.n4_here(planes)
 
 
 @dataclass(frozen=True)
@@ -467,10 +456,9 @@ def add_image(
 ) -> dict[str, Any]:
     """Register *array* as made image *name* of *record*, made by a script (its
     *note* recorded as the source). *array* is ``(H, W)`` on the section's
-    working grid, in the file's orientation (as a raw plane is held): ``uint8``,
-    or floats from 0 to 1 (scaled to 0-255). One write; the file written as
-    any made image's. Refused: ``BAD_ARGUMENT`` (the name, the shape or values).
-    Returns the entry."""
+    working grid, in the file's orientation: ``uint8``, or floats from 0 to 1
+    (scaled to 0-255). One write. Refused: ``BAD_ARGUMENT`` (the name, the
+    shape or values). Returns the entry."""
     label = _check_name(workspace, job.state, name)
     held = np.asarray(array)
     width, height = workspace.working_source(record.id)[0].size

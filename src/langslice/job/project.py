@@ -605,15 +605,16 @@ def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> 
     inputs: dict[str, object] = {} if pixel is None else {"pixel_size_um": pixel}
     if held.cells:
         inputs["cells"] = [cells.entry() for cells in held.cells]
-    return JobSpec(
-        image_folder=where,
-        images=files,
+    return JobSpec.make(
+        where,
+        tasks=list(project.tasks),
+        inputs=inputs,
+        registration=bool(held.registration),
         job_dir=where,
+        images=files,
         atlas=held.atlas or project.atlas,
         plane=held.plane or project.plane,
-        tasks=list(project.tasks),
         position=position,
-        inputs=inputs,
     )
 
 

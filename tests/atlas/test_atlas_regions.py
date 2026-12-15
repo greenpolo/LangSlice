@@ -165,7 +165,7 @@ def test_a_side_stored_as_a_picture_half_keeps_its_meaning() -> None:
     assert fields["slices"][1] == {"id": "s2.png"}
     assert older["slices"][0]["damaged_regions"] == ["CTX:left"]
     read = checkpoint_of({"format_version": 8, **older})
-    assert read.migrations == ("state_8_to_9",)
+    assert read.migrations == ("state_8_to_9", "state_9_to_10")
     assert read.fields["spec"]["inputs"]["damaged_regions"]["s1.png"] == ["root:shown_right"]
     current = checkpoint_of({"format_version": STATE_FORMAT_VERSION, **older})
     assert current.fields["slices"][0]["damaged_regions"] == ["CTX:left"]

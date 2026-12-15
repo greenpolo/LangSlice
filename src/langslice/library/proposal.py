@@ -25,6 +25,7 @@ from langslice.core.stack.affine import (
     fit_images_read,
 )
 from langslice.core.stack.deformation import DeformationRef
+from langslice.library.caller import SCRIPT_CALLER, script_provenance
 from langslice.library.section import AffineView, Section, affine_view, section_of
 from langslice.tools.stale import section_inputs
 
@@ -53,7 +54,8 @@ class Proposal:
 
     A section makes its proposals: ``section.placed_at(position_mm)``,
     ``section.transform_from(matrix)``, ``section.deformation_from(native_xy)``
-    and the engines of :mod:`langslice.engines` (``langslice.engines.elastix(section)``).
+    ``section.proposal_from(result)`` and the engines of :mod:`langslice.engines`
+    (``langslice.register(section, method)``).
 
     Attributes
     ----------
@@ -319,6 +321,7 @@ def matrix_proposal(
     digest: str | None = None,
     position_mm: float | None = None,
     angles: Sequence[float] | None = None,
+    fit: Mapping[str, Any] | None = None,
 ) -> Proposal:
     """The 2x3 map *matrix* (fit-grid pixels to native atlas pixels) as the
     transform LangSlice stores: a refinement of the section's current
@@ -326,7 +329,8 @@ def matrix_proposal(
     *angles*, the map holds at that candidate plane: it is read there (the
     native grid's calibration changes with the cutting angles) and the
     proposal is held there (:meth:`Proposal.at`). ``RefusedError`` ``BAD_ARGUMENT``
-    for a map that is not six finite numbers or is degenerate."""
+    for a map that is not six finite numbers or is degenerate. *fit* is
+    the record a registration keeps of how it ran."""
     grid = (
         reach.grids.of(record)
         if position_mm is None and angles is None
@@ -351,7 +355,7 @@ def matrix_proposal(
         raise RefusedError(RefusalCode.BAD_ARGUMENT, "the map is degenerate or not finite")
     step = np.asarray(grid.placement.atlas_to_section, dtype=np.float64) @ m
     params = cast("Grid", grid).params_after(IDENTITY_PARAMS, step)
-    made = params_proposal(reach, record, params, note=note, images=images, digest=digest)
+    made = params_proposal(reach, record, params, note=note, images=images, digest=digest, fit=fit)
     if position_mm is None and angles is None:
         return made
     return made.at(position_mm=position_mm, angles=angles)
@@ -436,7 +440,7 @@ def params_proposal(
     )
     scale = round(float(um_per_px), 4)
     affine = StoredAffine(
-        kind=reach.call.caller.label,
+        kind=SCRIPT_CALLER,
         params=tuple(values),
         physical=PhysicalAffine(
             rotation_deg=knobs["rotation_deg"],
@@ -505,10 +509,10 @@ def map_proposal(
         reach.run.workspace,
         record.id,
         native_xy,
-        method=call.caller.label,
+        method=SCRIPT_CALLER,
         step={"note": text} if text else {},
         provenance={
-            **call.caller.provenance(call.id, text, plain_meta),
+            **script_provenance(call.id, text, plain_meta),
             "input": "full map: fit-grid pixel centres to native atlas pixels",
             **given,
         },

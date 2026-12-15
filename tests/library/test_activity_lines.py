@@ -6,19 +6,22 @@ from __future__ import annotations
 
 import json
 
-from langslice import engines
+import pytest
+
+from tests.registration_calls import elastix
 from tests.synthetic_job import POSITIONS, synthetic_job
 
 
+@pytest.mark.slow
 def test_an_engine_call_logs_its_start_each_section_and_its_end() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         sections = [job.section(name) for name in POSITIONS]
-        made = engines.elastix(sections)
+        made = elastix(sections)
         log = job.section(next(iter(POSITIONS))).reach.run.job.layout.logs_dir / "events.jsonl"
         lines = [json.loads(line) for line in log.read_text(encoding="utf-8").splitlines()]
     work = [line for line in lines if str(line.get("kind", "")).startswith("work_")]
     starts = [line for line in work if line["kind"] == "work_start"]
-    assert len(starts) == 1 and starts[0]["engine"] == "elastix"
+    assert len(starts) == 1 and starts[0]["engine"] == "ElastixAffineRegistration"
     assert starts[0]["sections"] == list(POSITIONS) and starts[0]["total"] == len(POSITIONS)
     call = starts[0]["call"]
     steps = [line for line in work if line["kind"] == "work_step" and line["call"] == call]
