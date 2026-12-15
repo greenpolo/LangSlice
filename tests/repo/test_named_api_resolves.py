@@ -279,7 +279,7 @@ def test_the_model_facing_text_is_read() -> None:
 @pytest.mark.parametrize(
     "written",
     [
-        "langslice.engines.elastix(sections)",
+        "langslice.engines.elastix_affine(sections)",
         "engines.fireants_affine(sections)",
         "from langslice.engines import FitPair",
         "job.export_abba()",

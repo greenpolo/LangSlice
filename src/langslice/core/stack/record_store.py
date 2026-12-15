@@ -18,7 +18,7 @@ What every deformable fit and the job share, whichever engine made the field:
   flags in a reply's words; :func:`reference`: what ``Section.deformation``
   holds; :func:`record_from_map`: a map made elsewhere as a record.
 
-The FireANTs fit that fills the store is :mod:`langslice.engines._fireants`.
+The FireANTs fit that fills the store is :mod:`langslice.engines.fireants`.
 """
 
 from __future__ import annotations

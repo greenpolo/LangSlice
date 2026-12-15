@@ -1,6 +1,6 @@
 """In-plane transforms: their calibration and the arithmetic every route shares.
 
-A transform comes from the Elastix affine (:mod:`langslice.engines._elastix`)
+A transform comes from the Elastix affine (:mod:`langslice.engines.elastix`)
 or a script's own knobs (``section.adjusted``,
 :mod:`langslice.tools.changing.transforms`); its calibration and the
 decomposition it reports live here.

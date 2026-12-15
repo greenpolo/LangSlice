@@ -41,9 +41,11 @@ transforms). :mod:`.stackfit` holds the pieces for fitting a whole stack at
 once in torch. :class:`Proposal` and :class:`Proposals`, what every call
 here returns, are imported from here too.
 
-What the engines share is ``_shared``: candidate planes and masks
-(``candidates``), the regions a fit is restricted to (``regions``) and the
-blocks of the deformation engines. Every engine runs in LangSlice's own
+What the engines share sits beside them, one module each: candidate planes
+and masks (:mod:`.candidates`), the preprocessing steps (:mod:`.stain`), the
+fit's ``inputs`` block (:mod:`.fit_inputs`) and the blocks of the in-tree
+engines (:mod:`.blocks`, :mod:`.pixels`, :mod:`.devices`, :mod:`.sorting`,
+:mod:`.atlas_average`). Every engine runs in LangSlice's own
 process or its engine service (:mod:`langslice.runtime.executor`), each
 library imported when a call runs; STalign's and emlddmm's methods run on
 LangSlice's own LDDMM (:class:`LDDMMRegistration`,
@@ -55,20 +57,22 @@ from __future__ import annotations
 
 from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.registration import RegistrationInputs, RegistrationResult
-from langslice.engines._deepslice.api import deepslice
-from langslice.engines._elastix.engine import (
+from langslice.engines.deepslice.api import deepslice
+from langslice.engines.elastix import (
     ElastixAffineRegistration,
     ElastixBSplineRegistration,
 )
-from langslice.engines._emlddmm.api import emlddmm, emlddmm_plane
-from langslice.engines._fireants.engine import (
+from langslice.engines.emlddmm.api import emlddmm, emlddmm_plane
+from langslice.engines.fireants import (
     FireantsAffineRegistration,
     FireantsGreedyRegistration,
     FireantsSyNRegistration,
 )
-from langslice.engines._lddmm.engine import LDDMMRegistration
-from langslice.engines._lddmm.stack import StackLDDMMRegistration
-from langslice.engines._shared.stain import (
+from langslice.engines.lddmm.engine import LDDMMRegistration
+from langslice.engines.lddmm.stack import StackLDDMMRegistration
+from langslice.engines.registration import matched_fraction, planes_near, register
+from langslice.engines.spomialign.api import spomialign
+from langslice.engines.stain import (
     EdgeChannel,
     FootprintMasks,
     MaskMovingImage,
@@ -77,9 +81,7 @@ from langslice.engines._shared.stain import (
     StainPreparation,
     WindowFixedIntensity,
 )
-from langslice.engines._spomialign.api import spomialign
-from langslice.engines._stalign.api import stalign, stalign_3d, stalign_plane
-from langslice.engines.registration import matched_fraction, planes_near, register
+from langslice.engines.stalign.api import stalign, stalign_3d, stalign_plane
 from langslice.library.proposal import Proposal
 from langslice.library.proposals import Proposals
 

@@ -149,7 +149,7 @@ def test_fireants_affine_agrees_with_elastix_and_writes_nothing() -> None:
 
 @pytest.mark.slow
 def test_spomialign_proposes_transforms_without_writing() -> None:
-    from langslice.engines._spomialign.matching import weights_missing
+    from langslice.engines.spomialign.matching import weights_missing
 
     if weights_missing():
         pytest.skip("SPOmiAlign's RoMa weights are not downloaded")
@@ -285,7 +285,7 @@ def test_emlddmm_calls_on_the_synthetic_stack_are_emlddmm_s(
 ) -> None:
     """Each call's stack affine, slice motions, points and maps, on the CPU at
     float64, are what the vendored emlddmm gave (``tests/vendored.py``)."""
-    from langslice.engines._emlddmm import engine
+    from langslice.engines.emlddmm import engine
     from langslice.runtime import executor
 
     real = executor.run

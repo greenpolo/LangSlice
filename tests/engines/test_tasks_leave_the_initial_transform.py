@@ -14,8 +14,8 @@ import pytest
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.engines import ElastixAffineRegistration, FireantsAffineRegistration
-from langslice.engines._elastix import engine as elastix_engine
-from langslice.engines._fireants import engine as fireants_engine
+from langslice.engines import elastix as elastix_engine
+from langslice.engines import fireants as fireants_engine
 
 
 class ScriptShift(AffineTransform):

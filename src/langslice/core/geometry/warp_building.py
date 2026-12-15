@@ -8,7 +8,7 @@ onto the deformation it was fitted on top of, its inverse checked. A warp no
 engine computes (:func:`prepare_warp`, the landmark triangulation's) and a
 whole map made elsewhere (:func:`warp_from_native_map`) end the same way.
 Which images and masks a stain fit reads is the engines' own
-(:class:`langslice.engines._shared.stain.StainPreparation`).
+(:class:`langslice.engines.stain.StainPreparation`).
 
 Every distance is the adult mouse brain's times the atlas's brain scale
 (:func:`langslice.core.atlas.brain_size.brain_scale`, 1.0 for the adult CCFv3
@@ -137,7 +137,7 @@ def prepare_warp(
 ) -> PreparedFit:
     """What :func:`finish_fit` reads for a warp no engine computes (the
     landmark warp): the native plane, the placed atlas footprint (as a
-    :class:`~langslice.engines._shared.stain.StainPreparation` has it), the ventricles and the atlas
+    :class:`~langslice.engines.stain.StainPreparation` has it), the ventricles and the atlas
     facts. No images, masks or settings: nothing excluded, no details."""
     scale = brain_scale(atlas)
     grid, native, _coords, _current, footprint = placed_atlas(

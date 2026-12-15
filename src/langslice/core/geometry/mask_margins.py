@@ -4,7 +4,7 @@
 native fit compares; :data:`EXCLUSION_MARGIN_MM` widens a section's marked
 damage regions into the damage zone those fits leave out of the atlas side.
 The stain-fit preparation's masks are the preprocessing step
-:class:`langslice.engines._shared.stain.FootprintMasks`, with margins of its
+:class:`langslice.engines.stain.FootprintMasks`, with margins of its
 own.
 
 Every distance here is the adult mouse brain's; a fit multiplies them by the

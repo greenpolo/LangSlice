@@ -19,7 +19,7 @@ from langslice.core.pictures.sizes import (
     MAX_IMAGES_PER_CALL,
     resolution_level,
 )
-from langslice.engines._landmarks import tool as landmark_tool
+from langslice.engines import landmarks as landmark_tool
 from langslice.job.job import Job
 from langslice.toolbox.catalog import VERBS, enabled
 from langslice.tools.bookkeeping import exports, submit

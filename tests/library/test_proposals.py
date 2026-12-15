@@ -141,7 +141,7 @@ def test_fits_run_together_keep_their_order_and_each_candidate_is_kept_once() ->
     import threading
     import time
 
-    from langslice.engines._shared.candidates import fit_each
+    from langslice.engines.candidates import fit_each
     from langslice.library.proposals import Proposals
 
     with synthetic_job(positions=POSITIONS) as job:

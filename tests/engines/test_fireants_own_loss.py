@@ -12,7 +12,7 @@ from langslice.core.geometry.image import Image, homogeneous
 from langslice.core.geometry.registration import FixedGrid, RegistrationInputs
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.engines import FireantsSyNRegistration, StainPreparation
-from langslice.engines._fireants.engine import _batched, _channel_loss, import_fireants
+from langslice.engines.fireants import _batched, _channel_loss, import_fireants
 from tests.deformable_synthetic import (
     PIXELS_TO_PLANE,
     SECTION_MM_PER_PX,

@@ -15,7 +15,7 @@ import torch
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.engines import StackLDDMMRegistration
-from langslice.engines._lddmm.stack import SliceAffineTransform
+from langslice.engines.lddmm.stack import SliceAffineTransform
 from langslice.engines.stackfit import VelocityField
 from tests.vendored import recorded
 

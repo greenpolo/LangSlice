@@ -6,7 +6,7 @@ the border value extended past the edge, and moves ``v`` part of the way to
 ``-u(q + v)``; it stops once no pixel moves by more than the tolerance. Every
 inversion in LangSlice is this one: the record of a map made elsewhere, a
 tapered engine step (:mod:`~langslice.core.geometry.warp_building`) and
-FireANTs' field (:mod:`langslice.engines._fireants.engine`).
+FireANTs' field (:mod:`langslice.engines.fireants`).
 """
 
 from __future__ import annotations

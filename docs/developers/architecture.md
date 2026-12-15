@@ -68,17 +68,17 @@ Registration is five public stages: the fixed image (`section.image`), the
 moving image (`job.atlas.reslice`), the caller's preprocessing (none by
 default; LangSlice's steps `Regrid`, `RescaleMovingIntensity`,
 `MaskMovingImage`, `FootprintMasks`, `WindowFixedIntensity` and
-`EdgeChannel` are in `engines/_shared/stain.py`, and `StainPreparation`
+`EdgeChannel` are in `engines/stain.py`, and `StainPreparation`
 is those six in order), `method.register(...)` (a
 `RegistrationResult`, `core/geometry/registration.py`) and
 `section.proposal_from(result, plane)`; `engines/registration.py`
 (`langslice.register`) only orders them. Elastix and FireANTs are methods
-on them (`engines/_elastix/engine.py`, `engines/_fireants/engine.py`,
-`engines/_lddmm/engine.py`, LDDMM on `stackfit`'s velocity field); the
+on them (`engines/elastix.py`, `engines/fireants.py`,
+`engines/lddmm/engine.py`, LDDMM on `stackfit`'s velocity field); the
 other engines are one package of `engines/` each, the engine call and the
 call a script makes (`langslice.engines.spomialign`, `stalign`, `emlddmm`,
 `deepslice`); `engines/stackfit/` holds the pieces for fitting a whole stack
-at once and `engines/_shared/` what the engines share. A deformation as
+at once and `engines/` what the engines share. A deformation as
 LangSlice stores it, and how a field or a map becomes one, stays in
 `core/stack/`. The landmark pair (`set_landmarks`, `landmark_triangulation`) is the one
 engine with tools of the catalog; the others are calls a script makes and

@@ -6,7 +6,7 @@ them for each section at each plane:
 1. the fixed image, ``section.image(name)`` (or the caller's ``Image``);
 2. the moving image, ``job.atlas.reslice(plane, image=...)``;
 3. the caller's preprocessing steps, in order (none by default; the
-   steps of :mod:`langslice.engines._shared.stain` are LangSlice's);
+   steps of :mod:`langslice.engines.stain` are LangSlice's);
 4. ``method.register(fixed, moving, ...)``, a
    :class:`~langslice.core.geometry.registration.RegistrationResult`;
 5. ``section.proposal_from(result, plane)``, a proposal not written
@@ -33,8 +33,8 @@ from langslice.core.geometry.registration import (
 from langslice.core.geometry.transforms import Transform
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines._shared.candidates import candidate_planes, fit_each, for_section
-from langslice.engines._shared.channels import Channel, channels_of
+from langslice.engines.candidates import candidate_planes, fit_each, for_section
+from langslice.engines.channels import Channel, channels_of
 from langslice.engines.engine_log import engine_output, failure_message
 from langslice.library.proposal import digest_now
 
@@ -287,7 +287,7 @@ def register(
     through ``job.atlas.reslice(plane, image=...)``) or an ``Image``;
     *channels* adds pairs of a section image and an atlas image as further
     channels (``(section_image, atlas_image[, weight])`` or a dict with
-    ``metric`` and ``normalize`` too; :mod:`langslice.engines._shared.channels`),
+    ``metric`` and ``normalize`` too; :mod:`langslice.engines.channels`),
     each at its weight and metric; *preprocess* runs the caller's steps in order, each a
     callable of a :class:`~langslice.core.geometry.registration.RegistrationInputs`
     that returns one (``Regrid``, ``RescaleMovingIntensity``,

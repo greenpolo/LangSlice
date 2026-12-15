@@ -20,7 +20,7 @@ import pytest
 import langslice
 from langslice import engines
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines._emlddmm.settings import check_iterations
+from langslice.engines.emlddmm.settings import check_iterations
 from langslice.runtime import executor, slots
 from langslice.runtime.processes import build, child_environment, start_detached
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job

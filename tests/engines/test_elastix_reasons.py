@@ -12,7 +12,7 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from langslice.engines._elastix.engine import stopped_message
+from langslice.engines.elastix import stopped_message
 from langslice.library.masks import AtlasMask, SectionMask
 from tests.registration_calls import elastix
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
