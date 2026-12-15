@@ -259,7 +259,8 @@ def register(
     at_once: int | None = None,
 ) -> Proposals:
     """Register each section (a ``Section`` or a list of them) with *method* at each
-    candidate plane, as proposals not written. *method* is a registration method, or like every
+    candidate plane, as proposals not written. *method* is a registration method (any object
+    with a ``register(fixed, moving, ...)`` method, a solver of your own included), or like every
     slot a dict of them by section id or a callable ``f(section, plane)`` making one (a method
     that keeps state per fit, ``StalignSorting``'s, or holds a section's own landmarks).
 

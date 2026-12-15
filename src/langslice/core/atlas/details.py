@@ -74,12 +74,6 @@ def descriptions() -> dict[str, str]:
     return dict(_details())
 
 
-def atlas_description(atlas_name: str) -> str | None:
-    """BrainGlobe's description of *atlas_name*, or None for an atlas its page
-    does not list."""
-    return _details().get(atlas_name.lower())
-
-
 def _refresh() -> None:
     from urllib.request import urlopen
 
