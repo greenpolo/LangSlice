@@ -1,13 +1,4 @@
-"""The flags of the ``langslice job`` commands that take them.
-
-``init`` and ``launch`` each take the flags of their group in
-:mod:`langslice.job.settings.flags`, added to a parser that raises
-:class:`Refusal` (the envelope answers it) instead of exiting; ``schema``
-lists the same flags as data (:func:`flag_rows_of`). The three tools a
-command runs (``status``, ``review-comments``, ``export-maps``) take their
-own flags (:func:`verb_parser`): ``export-maps`` its ``--sections NAME ...``
-and ``--full-resolution``, every one ``--dry-run`` and ``--verbose``.
-"""
+"""The flags of the ``langslice job`` commands that take them."""
 
 from __future__ import annotations
 
@@ -27,11 +18,7 @@ FLAG_GROUPS: dict[str, tuple[FlagGroup, ...]] = {
 
 
 class Refusal(Exception):
-    """Carry a command's own refusal out of a call, its envelope made.
-
-    The envelope is made where the refusal is raised and
-    :func:`langslice.cli.job.calls.execute` answers it as it stands.
-    """
+    """Carry a command's own refusal out of a call, its envelope made where it is raised."""
 
     def __init__(self, envelope: Envelope) -> None:
         super().__init__(envelope.error)
@@ -48,8 +35,7 @@ class JobParser(argparse.ArgumentParser):
 
 
 def choices_of(command: str) -> Mapping[str, Sequence[str]]:
-    """The values of the flags of *command* that the command knows and the
-    spec does not (``--viewer``'s viewers belong to the pictures)."""
+    """The values of the flags of *command* that the command knows and the spec does not."""
     from langslice.core.pictures.opening import VIEWER_LIMITS
 
     if command == "init":
@@ -71,9 +57,8 @@ def flag_rows_of(command: str) -> list[dict[str, Any]]:
 
 
 def verb_parser(verb: str) -> JobParser:
-    """The parser of a tool verb run as a command (``status``,
-    ``review_comments``, ``export_maps``): its own arguments as flags, and
-    the options every one takes."""
+    """The parser of a tool verb run as a command: its own arguments as flags, and the shared
+    options."""
     parser = JobParser(prog=f"langslice job FOLDER {verb.replace('_', '-')}", add_help=False)
     if verb == "export_maps":
         parser.add_argument("--sections", nargs="+", action="extend", default=[], metavar="NAME")

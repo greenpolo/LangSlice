@@ -1,29 +1,10 @@
 """The agent CLI's answer: one JSON envelope on stdout, an exit code.
 
-Every ``langslice job FOLDER COMMAND`` prints exactly one JSON object on stdout and
-nothing else; progress and logs go to stderr. The envelope::
-
-    {"ok": true|false,
-     "picture_files": ["/.../view.jpg", ...],   # only when the call drew pictures
-     "result": {...},                       # the verb's reply, concise
-     "artifacts": [{"path": "...", "kind": "view"}, ...],
-     "warnings": ["..."],
-     "next": ["langslice job ... export-maps"],
-     "error": {"code": "...", "message": "..."}}   # only when not ok
-
-``error.message`` says what was found and what to do next. ``error.fix`` is
-there only where the CLI computes a corrected call itself (an unknown flag).
-
-Exit codes: 0 ok, 2 bad arguments (``BAD_ARGUMENT`` and ``NOT_FOUND``: the
-call itself names something wrong), 3 refused by the job (a gate or a rule:
-the stack is not in a state the verb accepts), 4 internal error. Pictures are never
-inlined: they are saved in the job folder and listed under ``artifacts`` by
-absolute path and kind (``view`` the JPEG, ``view_json`` its frame, ``labels`` the uint32 atlas ids,
-``borders`` the drawn borders, ``results`` an export, ``card`` the
-reference card); ``picture_files`` repeats the JPEGs' paths (kinds
-:data:`PICTURE_KINDS`), in order, second in the envelope, where an agent
-reading the reply sees them first.
-"""
+Every ``langslice job FOLDER COMMAND`` prints exactly one JSON object on stdout and nothing else;
+progress and logs go to stderr. Exit codes: 0 ok, 2 bad arguments (``BAD_ARGUMENT``, ``NOT_FOUND``),
+3 refused by the job, 4 internal error. Pictures are saved in the job folder and listed under
+``artifacts``; ``picture_files`` repeats the JPEGs' paths, second in the envelope, where an agent
+reading the reply sees them first."""
 
 from __future__ import annotations
 
@@ -131,8 +112,8 @@ def emit(envelope: Envelope) -> int:
 
 @contextlib.contextmanager
 def stdout_to_stderr() -> Iterator[None]:
-    """Everything printed to stdout in the block (Python or native libraries:
-    Elastix, ITK) lands on stderr, so stdout holds the envelope alone."""
+    """Everything printed to stdout in the block lands on stderr, so stdout holds the envelope
+    alone."""
     sys.stdout.flush()
     saved: int | None = None
     try:

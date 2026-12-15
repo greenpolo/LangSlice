@@ -1,27 +1,4 @@
-"""``langslice job FOLDER launch``: the launch prompt.
-
-A registering agent's job is the message that launched it. The main session
-(the user's app) runs this command and passes ``result.prompt`` unchanged as
-the registration subagent's whole prompt; the subagent's system prompt is
-:data:`langslice.verbs.descriptions.statement.SYSTEM_PROMPT`, the same
-for every job.
-
-There is one registering agent, ``register``: the MCP tools and a shell.
-Its prompt is one line naming the job folder and ``start_job``, then the job
-statement worded for the MCP door, built by
-:func:`langslice.mcp.server.mcp_statement` from the job opened as the
-MCP server opens it, so the server and this command cannot drift, with a
-paragraph on scripts after its opening's (``door_text.SCRIPTING``): the
-interpreter of the job's own Python environment, made now when it is
-missing, the command that installs a package into it, the library and where
-the agent's files go. ``langslice job`` runs no registration tool
-(:data:`langslice.cli.job.catalog.CLI_VERBS`).
-
-The exact text is saved in ``logs/launches/<six-digit number>_<role>.md``;
-``langslice session-end`` compares the subagent's first message with those
-files (:mod:`langslice.cli.transcripts`). ``init`` writes
-``TOOLS.md`` and reports the job's facts (:func:`facts`) without pictures.
-"""
+"""``langslice job FOLDER launch``: the launch prompt."""
 
 from __future__ import annotations
 
@@ -54,8 +31,7 @@ class Launch:
 
 
 def resolution_range(opened: Any) -> dict[str, int]:
-    """``look``'s ``resolution`` range on this door: the smallest, the largest
-    (the viewer's) and what 0 or nothing gives."""
+    """``look``'s ``resolution`` range on this door: the smallest, the largest and what 0 gives."""
     from langslice.core.pictures.sizes import (
         AUTO_RESOLUTION,
         MIN_RESOLUTION,
@@ -70,8 +46,7 @@ def resolution_range(opened: Any) -> dict[str, int]:
 
 
 def facts(opened: Any) -> dict[str, Any]:
-    """The CLI job's viewer and ``look`` resolution range, as
-    ``init`` reports them."""
+    """The CLI job's viewer and ``look`` resolution range, as ``init`` reports them."""
     return {
         "viewer": opened.viewer or "claude",
         "resolution": resolution_range(opened),
@@ -92,30 +67,11 @@ def register_prompt(
     *,
     atlas_loader: Callable[[str], object] | None = None,
 ) -> str:
-    """Return the prompt that launches the registering agent on a job.
+    """The prompt that launches the registering agent on a job.
 
-    It is the MCP job statement with the paragraph on scripts after its
-    opening's. The job's own Python environment is made first when it is
-    missing, so the interpreter the prompt names is there to run.
-
-    Parameters
-    ----------
-    job_folder
-        Where the job is: its ``langslice`` folder.
-    atlas_loader
-        What loads the job's atlas; None for LangSlice's own.
-
-    Returns
-    -------
-    str
-        The prompt.
-
-    Raises
-    ------
-    ImportError
-        When the MCP package is missing.
-    OSError, subprocess.SubprocessError
-        When the job's environment cannot be made.
+    It is the MCP job statement with the paragraph on scripts after its opening's. The job's own
+    Python environment is made first when missing. ``ImportError`` when the MCP package is missing;
+    ``OSError`` or ``subprocess.SubprocessError`` when the environment cannot be made.
     """
     layout = JobLayout(job_folder)
     environment.ensure(layout)
@@ -132,9 +88,7 @@ def register_prompt(
 
 
 def mcp_prompt(job_folder: Path, atlas_loader: Any = None, *, scripting: str = "") -> str:
-    """The MCP part of the prompt for the job in *job_folder*; the MCP package
-    is needed (``ImportError`` when it is missing). *scripting*: the paragraph
-    on scripts (:func:`register_prompt`)."""
+    """The MCP part of the prompt for the job in *job_folder*, with the *scripting* paragraph."""
     from langslice.mcp.server import mcp_statement, open_folder
 
     def no_job(path: str) -> Any:
@@ -177,10 +131,7 @@ def save(layout: Any, role: str, prompt: str) -> Path:
 
 
 def write_tools(folder: Path, box: Any) -> Path | None:
-    """Write ``TOOLS.md``
-    (:func:`langslice.cli.job.catalog.tools_text`) for
-    the toolbox *box* of the job in *folder*: its verbs as its run declares
-    them. Its path, or None when it could not be written."""
+    """Write ``TOOLS.md`` for the toolbox *box* of the job in *folder*; its path, or None."""
     import logging
 
     from langslice.cli.job.catalog import tools_text

@@ -1,33 +1,4 @@
-"""``langslice session-end``: a coding agent's transcript copied into its job.
-
-The harness plugins (``connectors/claude-code``, ``connectors/antigravity``)
-run this when a registration agent's session ends, with the harness's hook
-input (JSON) on stdin: Claude Code's ``SubagentStop``
-(``agent_transcript_path``, else ``<session>/subagents/agent-<agent_id>.jsonl``
-beside ``transcript_path``) or Antigravity's ``Stop`` (``transcriptPath``,
-``conversationId``). The job folders the transcript worked on are the ones its
-``langslice job FOLDER ...`` commands and ``open_job(...)`` calls name, and the
-ones its MCP ``start_job`` calls open (:func:`started_jobs`: their
-``image_folder``, under any harness's name for the tool); each gets the
-transcript in ``trace/<harness>_<session id>.jsonl``
-(rewritten at each end of the session, so the copy is the latest), beside
-LangSlice's own agent's traces, with inline image data replaced by its size
-(:func:`slim`). When the transcript submitted a job (:data:`SUBMIT_PATTERN`:
-the registration agent's, never the main session's that launched it), or the
-job's own checkpoint says it is submitted (:func:`job_submitted`), that
-job's own Python environment is then removed, its package list kept
-(:func:`langslice.cli.job.environment.remove`).
-
-Each copy gets a launch check beside it, ``trace/<harness>_<session id>.launch.json``
-(:func:`launch_check`): whether the agent's first user message is, character
-for character, one of the job's saved launch prompts (``logs/launches/``,
-``langslice job FOLDER launch``), which the main session must pass on
-unchanged.
-
-Never fails a session: anything that goes wrong is said on stderr, and
-stdout is ``{}`` (what an Antigravity ``Stop`` hook answers to let the agent
-stop).
-"""
+"""``langslice session-end``: a coding agent's transcript copied into its job."""
 
 from __future__ import annotations
 
@@ -113,23 +84,7 @@ def session_end(hook: dict[str, Any], harness: str) -> list[Path]:
 
 
 def job_submitted(layout: JobLayout) -> bool:
-    """Tell whether the job's checkpoint (``state.json``) says it is submitted.
-
-    It finds a submit the transcript's text does not show: a command run
-    through a shell variable, a wrapper script, or a script's ``job.submit``
-    under another name.
-
-    Parameters
-    ----------
-    layout
-        The job folder.
-
-    Returns
-    -------
-    bool
-        True when it does; False also when the file is missing or does not
-        read.
-    """
+    """Tell whether the job's checkpoint (``state.json``) says it is submitted."""
     try:
         text = layout.state_file.read_text(encoding="utf-8")
         state = cast("object", json.loads(text))
@@ -153,9 +108,8 @@ def transcript_path(hook: dict[str, Any]) -> Path | None:
 
 
 def job_folders(text: str, cwd: Path, also: list[str] | tuple[str, ...] = ()) -> list[Path]:
-    """The job folders *text* (a transcript's strings, :func:`_said`) names,
-    then those of *also* (folder names found otherwise, :func:`started_jobs`),
-    each a job folder or the image folder beside one, in the order first named."""
+    """The job folders *text* names, then those of *also*, each a job folder or the image folder
+    beside one, in the order first named."""
     from langslice.verbs.jobs import NoJob, find
 
     names = [
@@ -180,12 +134,9 @@ def job_folders(text: str, cwd: Path, also: list[str] | tuple[str, ...] = ()) ->
 
 
 def started_jobs(text: str) -> list[str]:
-    """The folders the MCP ``start_job`` calls of a JSON-lines transcript
-    opened: each call's ``image_folder`` (an image folder or its job
-    folder). A call is
-    an object one of whose strings is the tool's name (:data:`START_JOB`); its
-    arguments are found anywhere in that object, also inside a string that
-    holds them as JSON."""
+    """The folders the MCP ``start_job`` calls of a JSON-lines transcript opened.
+
+    A call is an object one of whose strings is the tool's name (:data:`START_JOB`)."""
     found: list[str] = []
 
     def arguments(value: Any) -> None:
@@ -225,8 +176,7 @@ def started_jobs(text: str) -> list[str]:
 
 
 def called(text: str, name: re.Pattern[str]) -> bool:
-    """Whether a JSON-lines transcript holds an object one of whose strings
-    is a tool name *name* matches: an MCP call, under any harness's name."""
+    """Whether a JSON-lines transcript holds an object one of whose strings *name* matches."""
 
     def walk(value: Any) -> bool:
         if isinstance(value, dict):
@@ -247,8 +197,7 @@ def called(text: str, name: re.Pattern[str]) -> bool:
 
 
 def slim_lines(text: str) -> str:
-    """The transcript, one JSON record per line, inline image data replaced by
-    its size (a line that is not JSON is kept as it is)."""
+    """The transcript, one JSON record per line, inline image data replaced by its size."""
     out = []
     for line in text.splitlines():
         try:
@@ -274,8 +223,7 @@ def slim(value: Any) -> Any:
 
 
 def _said(text: str) -> str:
-    """Every string of a JSON-lines transcript as it was typed, one per line
-    (a line that is not JSON as it is)."""
+    """Every string of a JSON-lines transcript as it was typed, one per line."""
     out: list[str] = []
 
     def walk(value: Any) -> None:
@@ -304,10 +252,7 @@ _USER_REQUEST = re.compile(r"<USER_REQUEST>\n?(.*?)\n?</USER_REQUEST>", re.S)
 
 
 def first_user_message(text: str) -> str | None:
-    """The first user message of a JSON-lines transcript: a Claude Code record
-    whose ``message.role`` is ``user`` (``content`` a string or text blocks), or
-    an Antigravity ``USER_INPUT`` step (its ``content`` inside ``<USER_REQUEST>``).
-    None when there is none."""
+    """The first user message of a JSON-lines transcript (Claude Code or Antigravity), or None."""
     for line in text.splitlines():
         try:
             record = json.loads(line)
@@ -337,12 +282,11 @@ def first_user_message(text: str) -> str | None:
 
 
 def launch_check(layout: Any, text: str) -> dict[str, Any]:
-    """Compare the transcript's first user message with the job's saved launch
-    prompts: ``verbatim`` (equal to one, trailing whitespace aside), ``launch``
-    (that file, or the closest by ``similarity``: difflib's ratio over the
-    words), ``first_difference`` (a character index; None when verbatim) and
-    the two lengths. ``{"checked": false, "reason": ...}`` when there is no
-    launch file or no first user message."""
+    """Compare the transcript's first user message with the job's saved launch prompts.
+
+    ``verbatim``, ``launch`` (that file, or the closest by ``similarity``), ``first_difference`` (a
+    character index; None when verbatim) and the two lengths; ``{"checked": false, "reason": ...}``
+    when there is no launch file or no message."""
     files = sorted(layout.launches_dir.glob("*.md")) if layout.launches_dir.is_dir() else []
     if not files:
         return {

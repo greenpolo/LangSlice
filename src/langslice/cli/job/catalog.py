@@ -1,20 +1,4 @@
-"""``langslice job FOLDER schema [VERB ...]``: what the job commands and tools offer.
-
-It reads the registry (:data:`langslice.verbs.catalog.VERBS`) and the
-tools' declarations (:mod:`langslice.verbs.descriptions.render`), the same
-ones the agent and MCP tools are built from. ``schema`` gives per tool what a
-model reads of it: the whole declared description, the one-line summary and
-the argument schema; one verb's entry as the result, several verbs' (separate
-arguments or comma-separated) or every verb's under ``verbs``; declared as the folder's job
-settings declare it, or, where the folder holds no job, every argument
-(``hint`` says so). ``schema`` is
-versioned (:data:`SCHEMA_VERSION`). ``schema`` of a job command (``init``,
-``launch``, ``env``, ``python``: :data:`JOB_COMMANDS`)
-gives its summary, usage and flags (:func:`langslice.cli.job.parsers.flag_rows_of`);
-``langslice job FOLDER NAME --help`` answers as ``schema NAME`` does
-(:func:`describe`). Both return the envelope; :func:`langslice.cli.job.calls.run`
-prints it.
-"""
+"""``langslice job FOLDER schema [VERB ...]``: what the job commands and tools offer."""
 
 from __future__ import annotations
 
@@ -64,8 +48,7 @@ JOB_COMMANDS: dict[str, str] = {
 
 
 def command_names() -> list[str]:
-    """The job commands by name (``init``, ``launch``, ``schema``,
-    ``env``, ``python``)."""
+    """The job commands by name (``init``, ``launch``, ``schema``, ``env``, ``python``)."""
     return [key.split()[0] for key in JOB_COMMANDS]
 
 
@@ -89,8 +72,7 @@ def canonical_verb(name: str) -> str:
 
 
 class Declared:
-    """How the verbs are declared for one ``schema`` call: the job's run (an
-    open job: its settings, channels and viewer) or every argument."""
+    """How the verbs are declared for one ``schema`` call: the job's run, or every argument."""
 
     def __init__(self, job: str | None) -> None:
         self.folder: str | None = None
@@ -155,8 +137,7 @@ def _job_of(folder: str) -> str | None:
 
 
 def _type_words(schema: dict[str, Any], defs: dict[str, Any]) -> str:
-    """A JSON schema's type in words: ``string``, ``list of numbers``, one of
-    the enum's values, an object's keys."""
+    """A JSON schema's type in words: ``string``, ``list of numbers``, enum values, object keys."""
     if "$ref" in schema:
         return _type_words(defs.get(schema["$ref"].rsplit("/", 1)[-1], {}), defs)
     if "enum" in schema:
@@ -185,8 +166,7 @@ def _type_words(schema: dict[str, Any], defs: dict[str, Any]) -> str:
 
 
 def argument_lines(name: str, variant: Any) -> list[str]:
-    """Verb *name*'s arguments as declared in *variant*, one line each: its
-    name, type in words, and default (or ``required``)."""
+    """Verb *name*'s arguments as declared in *variant*, one line each: name, type, default."""
     schema = arguments_schema(name, variant)
     defs = schema.get("$defs") or {}
     need = set(schema.get("required") or [])
@@ -198,10 +178,8 @@ def argument_lines(name: str, variant: Any) -> list[str]:
 
 
 def tools_text(folder: str, names: list[str], variant: Any) -> str:
-    """``TOOLS.md``: every verb of *names* (the job's, in order) as declared
-    in *variant*, the run's declarations: its summary line, kind and group,
-    its description and its arguments, the same words ``langslice job FOLDER
-    schema`` gives as JSON."""
+    """``TOOLS.md``: every verb of *names* as declared in *variant*, with its summary line, kind,
+    group, description and arguments, the same words ``schema`` gives as JSON."""
     from langslice.verbs.catalog import VERBS
 
     lines = [
@@ -239,9 +217,7 @@ def _names(given: list[str]) -> list[str]:
 
 
 def schema(folder: str, given: list[str]) -> Envelope:
-    """``langslice job FOLDER schema [VERB ...]``: one verb's entry, several
-    verbs' under ``verbs``, or every verb's; declared for the folder's job,
-    or with every argument when it holds none."""
+    """``langslice job FOLDER schema [VERB ...]``: one verb's entry, several, or every verb's."""
     from langslice.verbs.catalog import VERBS
     from langslice.verbs.jobs import NoJob
 
