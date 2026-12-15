@@ -25,7 +25,7 @@ from tests.registration_calls import elastix, stain
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 SECTION = "s0.png"
-BUMP = (96, 104)
+BUMP = (90, 96)
 
 
 def test_a_channel_is_a_pair_a_triple_a_dict_or_a_channel() -> None:

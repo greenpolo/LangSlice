@@ -8,7 +8,7 @@ import pytest
 
 from langslice.core.pictures.layers import labels_layer
 from langslice.job.pictures import _picture_sides, region_labels
-from tests.allen_slab import CTX, AllenSlab
+from tests.allen_slab import AllenSlab, in_region
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 SECTION = "s0.png"
@@ -59,7 +59,7 @@ def test_a_labelled_picture_is_a_new_picture_and_a_saved_one_can_be_labelled() -
         assert painted.sum() > 50
         atlas = job.atlas.regions("CTX").atlas
         labels = labels_layer(atlas, shown.frame, shown.image.size)
-        assert np.mean(labels[painted] == CTX) > 0.8
+        assert np.mean(in_region(labels[painted], "CTX")) > 0.8
 
 
 @pytest.mark.slow
@@ -76,7 +76,7 @@ def test_a_one_sided_region_labels_its_side_of_the_picture_alone() -> None:
         whole, _ = region_labels(atlas, labels, ["CTX"], None, sides_of=sides)
         left, _ = region_labels(atlas, labels, ["CTX:left"], None, sides_of=sides)
         right, _ = region_labels(atlas, labels, ["CTX:right"], None, sides_of=sides)
-        assert np.any(labels == CTX)
+        assert np.any(in_region(labels, "CTX"))
         assert 0 < int((left > 0).sum()) < int((whole > 0).sum())
         assert not np.any((left > 0) & (right > 0))
         assert np.array_equal((left > 0) | (right > 0), whole > 0)

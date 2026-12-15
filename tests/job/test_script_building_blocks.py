@@ -170,7 +170,7 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
         saved = pictures.show(sheet)
         assert len(saved) == 1 and isinstance(saved[0], Picture)
         assert saved[0].path.is_file() and saved[0].number > 0
-        assert NOT_WRITTEN in saved[0].caption and "0.15 mm" in saved[0].caption
+        assert NOT_WRITTEN in saved[0].caption and f"{candidates[1]:.2f} mm" in saved[0].caption
         view = json.loads((saved[0].path.parent / "view.json").read_text(encoding="utf-8"))
         assert view["tool"] == "script" and view["sections"] == [SECTION]
         assert view["extra"] == {"registrations": {}}

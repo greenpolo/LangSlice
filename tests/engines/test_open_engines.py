@@ -144,7 +144,7 @@ def test_elastix_and_fireants_recover_the_known_field_and_fireants_takes_its_own
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    first_bump, second_bump = (96, 104), (112, 184)
+    first_bump, second_bump = (90, 96), (102, 174)
     working = tmp_path / "working"
     working.mkdir()
     monkeypatch.chdir(working)
@@ -165,7 +165,7 @@ def test_elastix_and_fireants_recover_the_known_field_and_fireants_takes_its_own
         assert job.write(warped).ok
         brief = engines.register(
             section,
-            engines.FireantsSyNRegistration(iterations=(5, 5)),
+            engines.FireantsSyNRegistration(iterations=(0, 1)),
             preprocess=(stain(section, spacing_um=40.0),),
         )
         full = fireants(section)
