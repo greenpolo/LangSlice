@@ -33,6 +33,7 @@ ENGINE_TITLES = {
     "FireantsSyNRegistration": ("warp", "Warping sections with FireANTs"),
     "FireantsGreedyRegistration": ("warp", "Warping sections with FireANTs"),
     "FireantsAffineRegistration": ("fit", "Fitting sections in plane with FireANTs"),
+    "LDDMMRegistration": ("warp", "Warping sections with LDDMM"),
     "stalign": ("warp", "Warping sections with STalign"),
     "stalign_plane": ("search", "Finding each section's plane with STalign"),
     "spomialign": ("fit", "Fitting sections with SPOmiAlign"),

@@ -30,6 +30,11 @@ plane, read as :class:`WarpField` is) or the whole atlas in three dimensions
 (:meth:`VelocityField.whole_stack`: one field over the volume, every
 section's points carried through it, so neighbouring sections bend
 together). The metric, its weights and the loop are the script's.
+
+:meth:`VelocityField.transform` hands one fitted field on as a
+:class:`VelocityTransform`, a :class:`~langslice.core.geometry.transforms.Transform`
+like any other: ``initial @ field.transform(frame=...)`` is a registration's
+result, and ``section.proposal_from`` takes it.
 """
 
 from __future__ import annotations
@@ -39,9 +44,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
+import numpy.typing as npt
 import torch
 import torch.nn.functional as F
 
+from langslice.core.geometry.transforms import AffineTransform, Transform
 from langslice.engines.stackfit.model import StackPlacement
 
 
@@ -61,6 +69,9 @@ class _Flow:
     power: float = 2.0
     spacing_kernels: float = 0.5
     margin_kernels: float = 2.0
+    grid_tolerance: float = 1e-9
+    inverse_sweeps: int = 30
+    points_per_block: int = 1 << 18
 
 
 FLOW = _Flow()
@@ -120,6 +131,8 @@ class VelocityField(torch.nn.Module):
         How far the grid reaches past the box; None is two kernel widths.
     device
         The torch device.
+    dtype
+        The torch dtype of the parameters (torch's default when None).
 
     Attributes
     ----------
@@ -141,6 +154,7 @@ class VelocityField(torch.nn.Module):
         power: float = FLOW.power,
         margin_um: float | None = None,
         device: Any = "cpu",
+        dtype: torch.dtype | None = None,
     ) -> None:
         super().__init__()
         dims = len(low)
@@ -156,25 +170,28 @@ class VelocityField(torch.nn.Module):
         low_um = [float(a) * u - margin for a, u in zip(low, units, strict=True)]
         high_um = [float(b) * u + margin for b, u in zip(high, units, strict=True)]
         counts = [
-            max(2, math.ceil((b - a) / asked) + 1) for a, b in zip(low_um, high_um, strict=True)
+            max(2, math.ceil((b - a) / asked - FLOW.grid_tolerance) + 1)
+            for a, b in zip(low_um, high_um, strict=True)
         ]
         spacing = [(b - a) / (c - 1) for a, b, c in zip(low_um, high_um, counts, strict=True)]
         self.fields, self.steps, self.dims = int(fields), int(steps), dims
         self.kernel_um, self.power = float(kernel_um), float(power)
         self.spacing_um = tuple(spacing)
         grid = tuple(reversed(counts))
+        held = torch.get_default_dtype() if dtype is None else dtype
         self.whitened_velocity = torch.nn.Parameter(
-            torch.zeros((fields, steps, dims, *grid), device=device)
+            torch.zeros((fields, steps, dims, *grid), device=device, dtype=held)
         )
         self.unit_um: torch.Tensor
         self.low_um: torch.Tensor
         self.high_um: torch.Tensor
         self.root_kernel: torch.Tensor
-        self.register_buffer("unit_um", torch.tensor(units, device=device))
-        self.register_buffer("low_um", torch.tensor(low_um, device=device))
-        self.register_buffer("high_um", torch.tensor(high_um, device=device))
+        self.register_buffer("unit_um", torch.tensor(units, device=device, dtype=held))
+        self.register_buffer("low_um", torch.tensor(low_um, device=device, dtype=held))
+        self.register_buffer("high_um", torch.tensor(high_um, device=device, dtype=held))
         self.register_buffer(
-            "root_kernel", _root_kernel(grid, tuple(reversed(spacing)), kernel_um, power, device)
+            "root_kernel",
+            _root_kernel(grid, tuple(reversed(spacing)), kernel_um, power, device, held),
         )
 
     @classmethod
@@ -249,6 +266,110 @@ class VelocityField(torch.nn.Module):
         squared = self.whitened_velocity.square().sum(dim=2)
         return squared.mean(dim=tuple(range(1, squared.dim())))
 
+    def transform(
+        self, index: int = 0, *, frame: AffineTransform | None = None
+    ) -> VelocityTransform:
+        """Transform *index* (one of :attr:`fields`) as it stands, a
+        :class:`VelocityTransform` of the field's own points
+        (:meth:`transform_points`'), or of the points the affine *frame*
+        takes to them and brings back."""
+        unit = self.unit_um.detach().double().cpu().numpy()
+        to_um = AffineTransform(np.diag([*unit, 1.0]))
+        held = to_um if frame is None else to_um @ frame
+        assert isinstance(held, AffineTransform)
+        return VelocityTransform(
+            self.velocity()[index].detach().double().cpu().numpy(),
+            tuple(float(v) for v in self.low_um.detach().cpu()),
+            tuple(float(v) for v in self.high_um.detach().cpu()),
+            held,
+        )
+
+
+class VelocityTransform(Transform):
+    """The transform a fitted velocity field makes, ITK's ``Transform``:
+    fixed points to moving points.
+
+    *velocity* is ``(steps, d, *grid)`` in micrometres per unit of time over
+    the box *low_um* to *high_um* (a node on each corner, :func:`flow`'s
+    layout); *frame* (an affine, fixed points to the field's micrometres)
+    carries a point there, the flow moves it, and *frame*'s inverse brings
+    it back: a transform of the fixed space, so a registration's result is
+    ``initial @ transform``. :meth:`inverse` flows the other way, each step
+    solved by fixed-point sweeps (the backward step ``x - v(x) / steps``
+    undone exactly where the field is smooth)."""
+
+    def __init__(
+        self,
+        velocity: npt.ArrayLike,
+        low_um: tuple[float, ...],
+        high_um: tuple[float, ...],
+        frame: AffineTransform,
+        *,
+        inverted: bool = False,
+    ) -> None:
+        self.velocity = np.asarray(velocity, dtype=np.float64)
+        dims = self.velocity.shape[1]
+        if self.velocity.ndim != dims + 2 or len(low_um) != dims or len(high_um) != dims:
+            raise ValueError("a velocity is (steps, d, *grid) over a box of d axes")
+        if frame.matrix.shape != (dims + 1, dims + 1):
+            raise ValueError(f"the frame is a {dims}-D affine")
+        self.low_um, self.high_um = tuple(low_um), tuple(high_um)
+        self.frame = frame
+        self.inverted = inverted
+
+    def transform_points(self, points: npt.ArrayLike) -> np.ndarray:
+        held = np.asarray(points, dtype=np.float64)
+        dims = self.velocity.shape[1]
+        if held.shape[-1:] != (dims,):
+            raise ValueError(f"the transform reads points (..., {dims}); got {held.shape}")
+        flat = self.frame.transform_points(held.reshape(-1, dims))
+        velocity = torch.from_numpy(self.velocity)[None]
+        low = torch.tensor(self.low_um, dtype=torch.float64)
+        high = torch.tensor(self.high_um, dtype=torch.float64)
+        moved = np.empty_like(flat)
+        with torch.no_grad():
+            for first in range(0, len(flat), FLOW.points_per_block):
+                block = torch.from_numpy(flat[first : first + FLOW.points_per_block])[None]
+                carried = (
+                    inverse_flow(block, velocity, low, high)
+                    if self.inverted
+                    else flow(block, velocity, low, high)
+                )
+                moved[first : first + FLOW.points_per_block] = carried[0].numpy()
+        return self.frame.inverse().transform_points(moved).reshape(held.shape)
+
+    def inverse(self) -> VelocityTransform:
+        return VelocityTransform(
+            self.velocity, self.low_um, self.high_um, self.frame, inverted=not self.inverted
+        )
+
+
+def inverse_flow(
+    points_um: torch.Tensor,
+    velocity_um: torch.Tensor,
+    low_um: torch.Tensor,
+    high_um: torch.Tensor,
+) -> torch.Tensor:
+    """The inverse of :func:`flow`: each step ``p = q + v_t(p) / steps``,
+    first field first, solved by fixed-point sweeps from ``q``."""
+    steps, dims = int(velocity_um.shape[1]), int(points_um.shape[-1])
+    span = (high_um - low_um).clamp_min(1e-9)
+    lead = (points_um.shape[0],) + (1,) * (dims - 1)
+    held = points_um
+    for step in range(steps):
+        start = held
+        for _ in range(FLOW.inverse_sweeps):
+            unit = ((held - low_um) / span * 2.0 - 1.0).reshape(*lead, -1, dims)
+            read = F.grid_sample(
+                velocity_um[:, step],
+                unit,
+                mode="bilinear",
+                padding_mode="border",
+                align_corners=True,
+            )
+            held = start + read.reshape(read.shape[0], dims, -1).transpose(1, 2) / steps
+    return held
+
 
 def _root_kernel(
     grid: tuple[int, ...],
@@ -256,6 +377,7 @@ def _root_kernel(
     kernel_um: float,
     power: float,
     device: Any,
+    dtype: torch.dtype,
 ) -> torch.Tensor:
     """The square root of the smoothing kernel on a real FFT of *grid*:
     ``(1 + 2 a^2 sum((1 - cos(2 pi k / n)) / spacing^2))^(-power)``, the
@@ -270,4 +392,4 @@ def _root_kernel(
         shape = [1] * len(grid)
         shape[axis] = kept
         symbol = symbol + 2.0 * kernel_um**2 * bend.reshape(shape)
-    return (symbol ** (-power)).to(dtype=torch.float32, device=device)
+    return (symbol ** (-power)).to(dtype=dtype, device=device)
