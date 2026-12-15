@@ -84,8 +84,6 @@ def test_every_tool_is_declared_everywhere_once() -> None:
 
 def refusals_raised() -> Iterator[tuple[str, int, str]]:
     for path in PACKAGE.rglob("*.py"):
-        if "_vendor" in path.parts:
-            continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if not isinstance(node, ast.Call) or not node.args:
                 continue
@@ -109,10 +107,6 @@ def test_every_refusal_of_the_package_carries_one_of_the_eleven_codes() -> None:
     ]
     assert not strangers, "\n".join(strangers)
     used = {code for _, _, code in refusals_raised()} & members
-    text = "\n".join(
-        path.read_text(encoding="utf-8")
-        for path in PACKAGE.rglob("*.py")
-        if "_vendor" not in path.parts
-    )
+    text = "\n".join(path.read_text(encoding="utf-8") for path in PACKAGE.rglob("*.py"))
     unused = [member for member in members - used if text.count(member) == 0]
     assert not unused, unused

@@ -32,7 +32,6 @@ and CI) with no exceptions: a violation is fixed by moving code.
 | `cli/` | the `langslice` command: `linear run`, `mcp`, `gui`, the `job` group for coding agents (`cli/job/`) and `project` (`cli/project.py`) |
 | `runtime/` | the machine's CPU and GPU slots (`slots.py`), where a task runs: the engine service, threads or worker processes (`executor.py`), machine facts, the monitor, file writes; imports nothing of LangSlice's |
 | `providers/` | the built-in agent's model access (OpenAI API, Anthropic API, Gemini API), its keys and the user's settings file; imports `core` and `runtime` only |
-| `_vendor/` | emlddmm, copied from its lab |
 
 `connectors/` holds what is installed into someone else's program: the
 `claude-code/`, `antigravity/` and `codex/` plugins. `packaging/` and `environment.yml` hold the source
@@ -94,8 +93,7 @@ installation.
   or a constant is, the docstring says why. A `# noqa`, `# type: ignore`,
   `# pyright: ignore`, `# pragma` or `# fmt` switch is never added: the code is
   changed until the tool has nothing to report. Related constants are grouped
-  in a frozen dataclass whose docstring explains them. The checks do not read
-  `_vendor/`.
+  in a frozen dataclass whose docstring explains them.
 - No Markdown file is written unless the owner asked for that file: no notes,
   plans, summaries or reports in the repository. The allowed kinds are listed
   in `tests/repo/test_markdown_files.py`, which fails on any other; a new kind is

@@ -133,8 +133,9 @@ LangSlice's LDDMM uses STalign's method (LDDMM with an EM weighting of each sect
 tissue, background or artifact), written anew in LangSlice, not STalign's code: cite
 Clifton K, Anant M, Aihara G, et al. STalign: Alignment of spatial transcriptomics data using
 diffeomorphic metric mapping. *Nat Commun* 14, 8123 (2023),
-[doi:10.1038/s41467-023-43915-7](https://doi.org/10.1038/s41467-023-43915-7). Its stack fit runs
-emlddmm (Apache-2.0, in `src/langslice/_vendor/emlddmm`): cite Tward D, et al. Diffeomorphic
+[doi:10.1038/s41467-023-43915-7](https://doi.org/10.1038/s41467-023-43915-7). Its stack fit uses
+emlddmm's method (its slice-matching fit of serial sections), written anew in LangSlice, not
+emlddmm's code: cite Tward D, et al. Diffeomorphic
 registration with intensity transformation and missing data: application to 3D digital
 pathology of Alzheimer's disease. *Front Neurosci* 14, 52 (2020),
 [doi:10.3389/fnins.2020.00052](https://doi.org/10.3389/fnins.2020.00052).
