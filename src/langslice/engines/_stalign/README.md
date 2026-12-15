@@ -1,6 +1,6 @@
 # STalign in LangSlice
 
-STalign 2.0 (Clifton et al. 2023, Nat Commun; JEFworks-Lab main 8a84bf1f, GPL-3.0) as a
+STalign 2.0's method (Clifton et al. 2023, Nat Commun), on LangSlice's own LDDMM, as a
 script calls it: `langslice.engines.stalign(sections, ...)` returns deformation proposals and
 `langslice.engines.stalign_plane(sections, ...)` position proposals at each section's searched
 plane and `langslice.engines.stalign_3d(sections, ...)` deformation proposals held at the plane
@@ -23,7 +23,8 @@ in plane (Elastix's affine, 2 levels of 150 steps) at each of STalign's 27 candi
 its own (`planes_near`: tilts of -6, 0 and 6 degrees in pitch and yaw, shifts of -300, 0 and 300
 um along the slicing axis), each fit is scored by the share of the section image's variance the
 atlas image explains under it (`matched_fraction`, a gain and an offset per channel), and the
-best plane is searched again on a grid three times finer about it. Each proposal holds the
+best plane is searched again on grids three and nine times finer about the winner of the
+round before. Each proposal holds the
 in-plane transform at the plane found (`at_position_mm`, `at_angles`, the section's own pair);
 a section whose candidates all fail is in `.failed`. The same search with another method or
 score is `register(sections, method, at=planes_near).best_per_section(score)`.

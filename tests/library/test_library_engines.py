@@ -306,13 +306,16 @@ def test_stalign_plane_proposes_each_sections_plane_and_writes_it_whole() -> Non
         made = engines.stalign_plane(held)
         named = [proposal.id for proposal in made] + [miss.section for miss in made.failed]
         assert made and sorted(named) == sorted(POSITIONS), made.failed
-        assert all(proposal.position_mm == proposal.at_position_mm for proposal in made)
+        assert all(proposal.at_position_mm is not None for proposal in made)
         assert all(proposal.at_angles is not None for proposal in made)
+        assert all(proposal.transform is not None for proposal in made)
         assert [job.section(name).position_mm for name in POSITIONS] == list(POSITIONS.values())
         written = job.write(made)
         assert written.ok and all(row["status"] == "ok" for row in written.rows), written
         for proposal in made:
-            assert job.section(proposal.id).angles == pytest.approx(proposal.at_angles)
+            section = job.section(proposal.id)
+            assert section.angles == pytest.approx(proposal.at_angles)
+            assert section.position_mm == pytest.approx(proposal.at_position_mm)
 
 
 @pytest.mark.slow

@@ -555,7 +555,7 @@ at STalign's 27 candidate planes about its written placement
 (`langslice.engines.planes_near`: tilts of -6, 0 and 6 degrees, shifts of
 -300, 0 and 300 um), each scored by `langslice.engines.matched_fraction` (the
 share of the section image's variance the atlas image explains under it), the
-best searched again on a finer grid; it proposes the in-plane transform held
+best searched again on finer grids; it proposes the in-plane transform held
 at the plane found (`at_position_mm`, `at_angles`). Any method and score make
 the same search: `register(sections, method,
 at=planes_near).best_per_section(score)` (`at` takes a callable of the

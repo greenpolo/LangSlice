@@ -89,7 +89,7 @@ def stalign_plane(
     and 6 degrees in pitch and yaw, shifts of -300, 0 and 300 um;
     ``planes_near``), each scored by the share of the section image's
     variance the atlas image explains under it (``matched_fraction``), the
-    best searched again on a grid three times finer about it; as position
+    best searched again on grids three and nine times finer about it; as
     proposals not written. Each holds at the plane found
     (``proposal.at_position_mm`` and its own ``proposal.at_angles``;
     ``proposal.picture()`` draws the section there): writing it moves the
