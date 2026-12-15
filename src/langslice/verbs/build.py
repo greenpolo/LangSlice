@@ -13,6 +13,7 @@ from langslice.core.pictures.sizes import (
 )
 from langslice.job.job import Job
 from langslice.job.run import Run
+from langslice.job.settings.tool_table import TOOLS, enabled
 from langslice.verbs import (
     export_maps,
     landmark_triangulation,
@@ -26,7 +27,6 @@ from langslice.verbs import (
     submit,
     zoom,
 )
-from langslice.verbs.catalog import VERBS, enabled
 from langslice.verbs.descriptions.description import DescriptionFacts
 from langslice.verbs.events import EventLog
 from langslice.verbs.pipeline import ToolBox, declared_tool
@@ -57,12 +57,12 @@ def build_tools(
 ) -> ToolBox:
     """Build the tools *job*'s spec switches on, closed over its state.
 
-    Which tools, in which order, is the registry's (:func:`langslice.verbs.catalog.enabled`);
+    Which tools, in which order, is :func:`~langslice.job.settings.tool_table.enabled`'s;
     each tool's declaration is :func:`langslice.verbs.descriptions.render.declare`, its body in
     its module (:data:`TOOL_BODIES`). *max_view_edge* is the largest picture the door's model
     takes. *level* is the picture-size level (None: the run's ``image_resolution``; the CLI
     passes "auto": its caller sizes every picture). *scripting* adds the verbs only scripts get
-    (``Verb.scripting``). *door* (``agent``, ``mcp``, ``cli``, ``library``) is who reads the
+    (``ToolDef.scripting``). *door* (``agent``, ``mcp``, ``cli``, ``library``) is who reads the
     declarations and what ``logs/events.jsonl`` names for every call. *only* names the tools to
     build of those the run has (None: all).
 
@@ -85,7 +85,7 @@ def build_tools(
         job,
         variant,
         max_view_edge=max_view_edge,
-        verbs=VERBS,
+        verbs=TOOLS,
         door=door,
         observers=(EventLog(job, door),),
     )

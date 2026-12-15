@@ -24,8 +24,6 @@ from langslice.core.refusal import (
 from langslice.job.folder.lock import JobBusy
 from langslice.job.job import Job
 from langslice.job.settings.tool_table import (
-    Group,
-    Kind,
     ToolDef,
 )
 from langslice.job.views import PICTURE_FILE, captured
@@ -47,28 +45,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
-@dataclass(frozen=True)
-class Verb:
-    """One tool: its name, read or write, its task group and the rest of its ``ToolDef``."""
-
-    name: str
-    kind: Kind
-    group: Group
-    tool: ToolDef
-
-    @property
-    def long(self) -> bool:
-        """A long verb computes outside the job's write lock and takes it only to apply, re-checking
-        each section's inputs (``tools.stale``); every other verb runs whole under the lock.
-        """
-        return self.tool.long
-
-    @property
-    def scripting(self) -> bool:
-        """A scripting verb is offered to a script or a coding agent, never to a model."""
-        return self.tool.scripting
-
-
 @dataclass
 class ToolBox:
     """The tools of one run over its job, and what only the tools keep: the submission, the
@@ -82,7 +58,7 @@ class ToolBox:
     max_view_edge: int = DEFAULT_IMAGE_LIMIT[0]
     opening_unread: set[int] | None = None
     run: Run | None = None
-    verbs: Mapping[str, Verb] = field(default_factory=dict[str, Verb])
+    verbs: Mapping[str, ToolDef] = field(default_factory=dict[str, ToolDef])
     door: str = "agent"
     observers: tuple[LiveCallback, ...] = ()
     answers_crashes: bool = False
@@ -138,7 +114,7 @@ class ToolCall:
     pictures: list[str] = field(default_factory=list[str])
 
     @property
-    def verb(self) -> Verb:
+    def verb(self) -> ToolDef:
         return self.box.verbs[self.name]
 
     def bound(self) -> inspect.BoundArguments:

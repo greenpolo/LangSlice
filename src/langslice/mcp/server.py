@@ -32,11 +32,11 @@ from langslice.core.workspace import Workspace
 from langslice.job.folder.layout import JOB_DIRNAME
 from langslice.job.job import Job
 from langslice.job.settings.spec import JobSpec
+from langslice.job.settings.tool_table import TOOLS, enabled
 from langslice.mcp.pages import opening_pages, result_blocks, save_page
 from langslice.mcp.stdio import protocol_input
 from langslice.verbs.arguments import normalize_arguments
 from langslice.verbs.build import build_tools
-from langslice.verbs.catalog import VERBS, enabled
 from langslice.verbs.descriptions.description import DescriptionFacts
 from langslice.verbs.descriptions.door_text import (
     BRAIN_NOTES,
@@ -74,7 +74,7 @@ BRAIN = (
     "needed once more than one brain is open."
 )
 
-READ_ONLY_TOOLS = frozenset(name for name, verb in VERBS.items() if verb.kind == "read")
+READ_ONLY_TOOLS = frozenset(name for name, verb in TOOLS.items() if verb.kind == "read")
 
 INSTRUCTIONS = (
     "LangSlice places histology sections in a brain atlas. Your brains come in the message "

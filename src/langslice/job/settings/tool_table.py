@@ -10,7 +10,12 @@ from langslice.core.tool_kinds import Group, Kind
 
 @dataclass(frozen=True)
 class ToolDef:
-    """One tool (see the module text)."""
+    """One tool: its name, read or write, and its task group.
+
+    A ``long`` tool computes outside the job's write lock and takes it only to apply, re-checking
+    each section's inputs (``tools.stale``); every other tool runs whole under the lock. A
+    ``scripting`` tool is offered to a script or a coding agent, never to a model.
+    """
 
     name: str
     kind: Kind
@@ -35,3 +40,9 @@ TOOLS: dict[str, ToolDef] = {
         ToolDef("export_maps", "read", "Common", scripting=True, long=True),
     )
 }
+
+
+def enabled(*, scripting: bool = False) -> list[str]:
+    """The tools every run has, in :data:`TOOLS` order; the scripting tools only with *scripting*
+    (the agent CLI's and the library's toolbox)."""
+    return [name for name, tool in TOOLS.items() if scripting or not tool.scripting]

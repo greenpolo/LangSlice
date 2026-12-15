@@ -217,7 +217,7 @@ def call(
     atlas_loader: Any = None,
 ) -> Envelope:
     """Run the tool *verb* with *arguments* on the job *folder* names (see the module text)."""
-    from langslice.verbs.catalog import VERBS
+    from langslice.job.settings.tool_table import TOOLS
 
     dry_run = bool(options.get("dry_run"))
     opened = _open(folder, persist=not dry_run, atlas_loader=atlas_loader)
@@ -241,7 +241,7 @@ def call(
         envelope = _run(
             opened, verb, tool, arguments, dry_run=dry_run, verbose=bool(options.get("verbose"))
         )
-        if dry_run and envelope.ok and VERBS[verb].scripting and not envelope.next:
+        if dry_run and envelope.ok and TOOLS[verb].scripting and not envelope.next:
             envelope.next = [_command(job_folder, verb, arguments)]
         envelope.call = arguments
         return envelope
@@ -251,10 +251,10 @@ def call(
 
 def _unknown_command(folder: str, name: str) -> Refusal:
     """Return the refusal of a command ``langslice job`` does not have."""
-    from langslice.verbs.catalog import VERBS
+    from langslice.job.settings.tool_table import TOOLS
 
     tools = ", ".join(sorted(name.replace("_", "-") for name in CLI_VERBS))
-    if name in VERBS:
+    if name in TOOLS:
         return Refusal(
             Envelope.failure(
                 RefusalCode.TOOL_OFF,
@@ -285,9 +285,9 @@ def _command(job_folder: str, verb: str, arguments: dict[str, Any]) -> str:
 def _run(
     opened: Any, verb: str, tool: Any, arguments: dict[str, Any], *, dry_run: bool, verbose: bool
 ) -> Envelope:
+    from langslice.job.settings.tool_table import TOOLS
     from langslice.job.views import artifacts as picture_artifacts
     from langslice.job.views import captured
-    from langslice.verbs.catalog import VERBS
 
     job = opened.job
     with captured() as saved:
@@ -306,7 +306,7 @@ def _run(
         result["verbs"] = opened.listed_verbs()
     if dry_run and isinstance(result, dict):
         result["dry_run"] = True
-        if VERBS[verb].scripting:
+        if TOOLS[verb].scripting:
             warnings.append(
                 f"{verb} wrote nothing under --dry-run; `files` lists what it would write."
             )
