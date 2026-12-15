@@ -3,10 +3,12 @@
 The GUI is a separate process from every run (the agent run, an MCP server, the
 agent CLI's calls, a SliceBench subprocess), so it learns everything from the
 job folder. :class:`JobWatcher` tails the append-only files by byte offset
-(``logs/events.jsonl``, ``views.jsonl`` and the newest ``trace/*.jsonl``),
-keeping an unterminated last line for the next round, and rereads the files
-that are replaced whole (``state.json`` and ``job.json``) when their size or
-modification time changes.
+(``logs/events.jsonl``, the one record of every call, model turn and session
+on every door, and ``views.jsonl``), keeping an unterminated last line for
+the next round, and rereads the files that are replaced whole
+(``state.json`` and ``job.json``) when their size or modification time
+changes. A coding agent's own words come from its harness's live transcript
+(:class:`~langslice.gui.watch.transcripts.TranscriptWords`).
 
 Everything a client needs comes back from :meth:`JobWatcher.snapshot` as plain
 JSON: the activity items since a cursor, the sections table, a status word and
@@ -47,7 +49,6 @@ from langslice.job.folder.layout import (
     JOB_FILE,
     LOGS_DIR,
     STATE_FILE,
-    TRACE_DIR,
     VIEWS_DIR,
     VIEWS_INDEX,
     JobLayout,
@@ -63,7 +64,7 @@ MAX_RECENT = 40
 PICTURE = "view.jpg"
 MAX_TEXT = 60_000
 MAX_ARGS = 2048
-_TRACE_KINDS = {"session", "model", "summary", "error", "spend", "agent_call", "agent_call_end"}
+_SAID_KINDS = {"session", "model", "summary", "error", "spend", "agent_call", "agent_call_end"}
 AGENT_DOOR = "agent_own"
 
 
@@ -143,7 +144,7 @@ class _Whole:
 
 
 def _when(record: dict[str, Any]) -> float | None:
-    """A record's ``at`` in seconds (an event's is UTC, the trace's local time)."""
+    """A record's ``at`` in seconds (an event's is UTC, a transcript's local time)."""
     try:
         moment = datetime.fromisoformat(str(record.get("at")))
     except ValueError:
@@ -152,20 +153,16 @@ def _when(record: dict[str, Any]) -> float | None:
 
 
 def _in_time_order(
-    trace: list[dict[str, Any]], events: list[dict[str, Any]]
+    said: list[dict[str, Any]], events: list[dict[str, Any]]
 ) -> list[tuple[float, int, str, dict[str, Any]]]:
-    """Trace records and events in one order: by time, and within a second a
-    model turn before the calls it made and a session's end after them."""
+    """A transcript's records and the events in one order: by time, and within
+    a second a model turn before the calls it made."""
     out: list[tuple[float, int, str, dict[str, Any]]] = []
-    for source, records in (("trace", trace), ("event", events)):
+    for rank, (source, records) in enumerate((("said", said), ("event", events))):
         last = float("-inf")
         for record in records:
             when = _when(record)
             last = last if when is None else when
-            if source == "event":
-                rank = 1
-            else:
-                rank = 2 if record.get("kind") in ("summary", "error") else 0
             out.append((last, rank, source, record))
     out.sort(key=lambda entry: (entry[0], entry[1]))
     return out
@@ -264,7 +261,6 @@ class JobWatcher:
         self.generation += 1
         self.events = _Tail(f / LOGS_DIR / EVENTS_FILE)
         self.views = _Tail(f / VIEWS_INDEX)
-        self.trace: _Tail | None = None
         self.words = TranscriptWords(projects_root())
         self.state = _Whole(f / STATE_FILE)
         self.job = _Whole(f / JOB_FILE)
@@ -273,7 +269,8 @@ class JobWatcher:
         self.open_tools: dict[str, dict[str, Any]] = {}
         self.session: dict[str, Any] = {}
         self.summary: dict[str, Any] | None = None
-        self.trace_error = False
+        self.session_failed = False
+        self.builtin_agent = False
         self.door: str | None = None
         self.state_version = 0
         self.rows: list[dict[str, Any]] = []
@@ -296,16 +293,23 @@ class JobWatcher:
     def _poll(self) -> None:
         events, cut_events = self.events.read()
         views, cut_views = self.views.read()
-        trace_records, cut_trace = self._read_trace()
-        if cut_events or cut_views or cut_trace:
+        if cut_events or cut_views:
             self._reset()
             self._poll()
             return
-        for _, _, source, record in _in_time_order(trace_records, events):
-            (self._add_trace if source == "trace" else self._add_event)(record)
+        said = (
+            []
+            if self.builtin_agent or any(e.get("kind") == "session" for e in events)
+            else [
+                dict(record)
+                for record in self.words.read(self.folder, self.job.value, self.last_change())
+            ]
+        )
+        for _, _, source, record in _in_time_order(said, events):
+            (self._add_said if source == "said" else self._add_event)(record)
         for record in views:
             self._add_view(record)
-        changed = bool(events or views or trace_records)
+        changed = bool(events or views or said)
         if self.job.read():
             changed = True
         state_changed = self.state.read() or self.rows_stale
@@ -314,27 +318,6 @@ class JobWatcher:
             self._rows()
         if state_changed or changed:
             self.state_version += 1
-
-    def _read_trace(self) -> tuple[list[dict[str, Any]], bool]:
-        folder = self.folder / TRACE_DIR
-        try:
-            files = [p for p in folder.glob("*.jsonl") if p.is_file()]
-        except OSError:
-            files = []
-        if files:
-            newest = max(files, key=lambda p: (p.stat().st_mtime_ns, p.name))
-            if self.trace is None or self.trace.path != newest:
-                if self.trace is not None:
-                    older, _ = self.trace.read()
-                    self.trace = _Tail(newest)
-                    records, cut = self.trace.read()
-                    return older + records, cut
-                self.trace = _Tail(newest)
-        if self.trace is None:
-            last = self.last_change()
-            said = self.words.read(self.folder, self.job.value, last)
-            return [dict(record) for record in said], False
-        return self.trace.read()
 
     def _append(self, item: dict[str, Any]) -> None:
         item["seq"] = len(self.items) + 1
@@ -394,6 +377,8 @@ class JobWatcher:
             )
         elif kind in ("work_start", "work_end"):
             self._add_work(record)
+        elif kind in _SAID_KINDS:
+            self._add_said(record)
         elif kind == "work_step":
             key = str(record.get("call") or "")
             if key in self.open_tools:
@@ -533,9 +518,11 @@ class JobWatcher:
         named = held.get("sections") if isinstance(held, dict) else None
         return [str(name) for name in named] if isinstance(named, list) else []
 
-    def _add_trace(self, record: dict[str, Any]) -> None:
+    def _add_said(self, record: dict[str, Any]) -> None:
+        """What an agent said or how its session went: a line of the built-in
+        agent's in ``logs/events.jsonl``, or a coding agent's transcript record."""
         kind = record.get("kind")
-        if kind not in _TRACE_KINDS:
+        if kind not in _SAID_KINDS:
             return
         if kind == "agent_call":
             self._add_agent_call(record)
@@ -545,6 +532,7 @@ class JobWatcher:
             return
         at = record.get("at")
         if kind == "session":
+            self.builtin_agent = self.builtin_agent or record.get("door") == "agent"
             self.session = {"model": record.get("model"), "agent": record.get("agent")}
             self._append(
                 {
@@ -571,7 +559,7 @@ class JobWatcher:
                 }
             )
         elif kind == "error":
-            self.trace_error = True
+            self.session_failed = True
             self._append(
                 {
                     "kind": "note",
@@ -587,8 +575,9 @@ class JobWatcher:
                     ),
                 }
             )
-        elif kind == "spend" and record.get("message"):
-            self._append({"kind": "note", "at": at, "text": _short(str(record["message"]), 500)})
+        elif kind == "spend" and (record.get("text") or record.get("message")):
+            said = record.get("text") or record.get("message")
+            self._append({"kind": "note", "at": at, "text": _short(str(said), 500)})
 
     def _follow(self, focus: Focus | None, started: float | None) -> None:
         """Take *focus* as the agent's, joined to the batch of reads it belongs to
@@ -739,10 +728,7 @@ class JobWatcher:
             self.views.path,
             self.state.path,
             self.job.path,
-            self.trace.path if self.trace else None,
         ):
-            if path is None:
-                continue
             try:
                 latest = max(latest, path.stat().st_mtime)
             except OSError:
@@ -845,7 +831,9 @@ class JobWatcher:
         quiet_s = self.clock() - latest
         if state.get("submitted"):
             word = "Submitted"
-        elif self.trace_error or (self.summary is not None and not self.summary.get("submitted")):
+        elif self.session_failed or (
+            self.summary is not None and not self.summary.get("submitted")
+        ):
             word = "Failed"
         elif self.open_tools or quiet_s < RECENT_S:
             word = "Running"

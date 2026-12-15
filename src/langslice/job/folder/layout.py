@@ -25,15 +25,13 @@ without an id. Inside::
                          quicknii.json and visualign.json
     layers/              the layers a script leaves on sections (layers.json
                          and the files; langslice.job.layer_store)
-    logs/                events.jsonl (opens, every tool call's
-                         tool_start / tool_end on every door), calls.jsonl (the
-                         agent CLI's calls),
-                         calls/ (each call's envelope), launches/ (the exact
+    logs/                events.jsonl (the job's one record: opens, every tool
+                         call's tool_start / tool_end on every door, every
+                         agent CLI call, the built-in agent's turns), calls/
+                         (each CLI call's envelope), launches/ (the exact
                          launch prompts of `langslice job FOLDER launch`)
-    trace/               agent transcripts: LangSlice's own agent's trace (also
-                         when --trace-dir sends it elsewhere), and a coding
-                         agent's session copied in by its harness plugin
-                         (langslice.cli.transcripts)
+    trace/               a coding agent's session copied in by its harness
+                         plugin (langslice.cli.transcripts)
     env/                 the job's own Python environment, made by
                          `langslice job FOLDER env`
                          (langslice.cli.job.environment)

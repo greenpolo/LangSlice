@@ -8,7 +8,6 @@ from __future__ import annotations
 import argparse
 import textwrap
 from collections.abc import Callable
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from langslice.core.stack.section import INITIAL
@@ -41,14 +40,14 @@ def add_run_parser(
 
 
 def add_trace_argument(p: argparse.ArgumentParser) -> None:
-    """``--trace-dir`` (``linear run`` and ``mcp``, :func:`apply_trace_dir`)."""
+    """``--trace-dir`` (``linear run``, :func:`apply_trace_dir`)."""
     p.add_argument(
         "--trace-dir",
         default=None,
         metavar="PATH",
-        help="Write a full-content JSONL trace here. Overrides LANGSLICE_TRACE_DIR "
-        "(linear run also writes it to <job folder>/trace, and only there without "
-        "either)",
+        help="Write a full-content JSONL trace of the agent session here. Overrides "
+        "LANGSLICE_TRACE_DIR; without either there is none (the job folder's "
+        "logs/events.jsonl holds the session's turns and calls)",
     )
 
 
@@ -143,12 +142,6 @@ def run_linear(args: argparse.Namespace) -> None:
         spec, _report = build_job_spec(args, args.image_folder)
     except ValueError as exc:
         raise SystemExit(f"langslice linear run: {exc}") from exc
-    if not os.environ.get(TRACE_DIR_ENV):
-        from langslice.agent.trace import job_trace_dir
-        from langslice.job.folder.layout import job_folder_for
-
-        folder = Path(spec.job_dir) if spec.job_dir else job_folder_for(spec.image_folder)
-        os.environ[TRACE_DIR_ENV] = str(job_trace_dir(folder))
     if getattr(args, "gui", False):
         open_gui(spec)
 

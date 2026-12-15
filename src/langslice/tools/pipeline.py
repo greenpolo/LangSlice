@@ -498,7 +498,7 @@ def declared_tool(name: str, body: Callable[..., object], box: ToolBox) -> Calla
     ----------
     name
         The tool's name; its declaration in the box's variant gives the
-        signature and the description ADK and FastMCP read.
+        signature and the description ADK reads.
     body
         The tool's body, taking every declared argument by name.
     box

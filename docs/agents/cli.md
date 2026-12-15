@@ -185,7 +185,7 @@ ends. It reads the hook's JSON on stdin, finds the job folders the transcript
 names (its `langslice job FOLDER ...` commands, `open_job(...)` calls and MCP
 `start_job` calls, by `image_folder`) and
 copies the transcript into each one's `trace/<harness>_<session id>.jsonl`,
-beside the built-in agent's traces, inline image data replaced by its size.
+inline image data replaced by its size.
 When the transcript submitted the job (a `submit` command, call or MCP tool
 call), or the job's own `state.json` says it is submitted (a submit the
 transcript does not show: one made in a script, or through a shell variable),

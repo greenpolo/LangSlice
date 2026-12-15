@@ -33,10 +33,11 @@ LOOK_REGISTRATIONS = (
 
 
 LOOK = ToolDescription(
-    summary="Draw pictures of sections and/or the atlas. Writes nothing.",
-    body=(
+    text=(
+        "Draw pictures of sections and/or the atlas. Writes nothing."
+        "\n\n"
         "Captions state positions, angles, scale, and section image; pictures are numbered for "
-        "zoom and set_landmarks.",
+        "zoom and set_landmarks."
     ),
     arguments={
         "mode": Argument(
@@ -108,21 +109,19 @@ LOOK = ToolDescription(
             "stack's or the section's).",
         ),
     },
-    returns="${pictures}",
-    slots={
-        "pictures": PerCap(
-            capped="Up to 4 pictures; extras in not_shown.",
-            uncapped="All drawn pictures (with sheet, sheets plus tiled list).",
-        ),
-    },
+    returns=PerCap(
+        capped="Up to 4 pictures; extras in not_shown.",
+        uncapped="All drawn pictures (with sheet, sheets plus tiled list).",
+    ),
 )
 
 ZOOM = ToolDescription(
-    summary="Zoom into a pixel box or one atlas region of an earlier picture. Writes nothing.",
-    body=(
+    text=(
+        "Zoom into a pixel box or one atlas region of an earlier picture. Writes nothing."
+        "\n\n"
         "Re-reads original file (working copy for positioning) at that picture's saved state "
         "(flagged stale if stack changed). Dashed green grid prints whole-picture px coordinates, "
-        "valid in further zoom boxes and set_landmarks endpoints.",
+        "valid in further zoom boxes and set_landmarks endpoints."
     ),
     arguments={
         "box": Argument(
@@ -134,7 +133,11 @@ ZOOM = ToolDescription(
         "picture": Argument(
             int,
             0,
-            "Picture number (0=newest non-zoom).${sheet_tiles}",
+            PerCap(
+                capped="Picture number (0=newest non-zoom).",
+                uncapped="Picture number (0=newest non-zoom). Box on a sheet zooms that tile's "
+                "picture.",
+            ),
         ),
         "region": Argument(
             str,
@@ -146,12 +149,6 @@ ZOOM = ToolDescription(
         "resolution": PICTURE_SIZE,
     },
     returns="One picture; redrawn=false if cropped from saved image without extra detail.",
-    slots={
-        "sheet_tiles": PerCap(
-            capped="",
-            uncapped=" Box on a sheet zooms that tile's picture.",
-        ),
-    },
 )
 
 
@@ -165,11 +162,12 @@ CELL_FIT_WORDS = (
 
 
 MAKE_IMAGE = ToolDescription(
-    summary="Make, replace, or delete a named grayscale section image (from images or cell maps).",
-    body=(
+    text=(
+        "Make, replace, or delete a named grayscale section image (from images or cell maps)."
+        "\n\n"
         "Order: N4, CLAHE, weighted blend (mid-gray mean), contrast, gamma, invert; "
         "a fit reads the exact image look draws. With cells, rasterizes Gaussian cell density "
-        "instead of section images. Undoable.",
+        "instead of section images. Undoable."
     ),
     arguments={
         "name": Argument(
@@ -235,22 +233,19 @@ MAKE_IMAGE = ToolDescription(
         "view": Argument(
             bool,
             True,
-            "Return previews (${sections_shown}).",
+            PerCap(
+                capped="Return previews (up to 4 across stack).",
+                uncapped="Return previews (all sections).",
+            ),
             offered=Offered.VIEW_CHOSEN,
         ),
         "resolution": PICTURE_SIZE,
-    },
-    slots={
-        "sections_shown": PerCap(
-            capped="up to 4 across stack",
-            uncapped="all sections",
-        ),
     },
 )
 
 
 STATUS = ToolDescription(
-    summary=(
+    text=(
         "Return stack state (sections, transforms, deformations, damage, images, "
         "angles, writable tasks). Writes nothing."
     ),
@@ -258,7 +253,7 @@ STATUS = ToolDescription(
 
 
 MACHINE = ToolDescription(
-    summary=(
+    text=(
         "Return what the computer is doing now and per minute of the last 15: each GPU's use, "
         "memory and power, the processors, memory and page file, each drive's free space, "
         "and the processes using the most of them, each with the LangSlice job it works in "
@@ -269,10 +264,11 @@ MACHINE = ToolDescription(
 
 
 REVIEW_COMMENTS = ToolDescription(
-    summary="Read human review comments left in the LangSlice window. Writes nothing.",
-    body=(
+    text=(
+        "Read human review comments left in the LangSlice window. Writes nothing."
+        "\n\n"
         'Comments stay "open" until the section changes ("revised"). Returns overlays with '
-        "yellow numbered boxes for open comments (plus box_px for zoom).",
+        "yellow numbered boxes for open comments (plus box_px for zoom)."
     ),
 )
 

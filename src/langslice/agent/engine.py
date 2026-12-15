@@ -11,11 +11,9 @@ replayed.
 from __future__ import annotations
 
 import logging
-import os
 from collections.abc import Callable
-from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from google.genai import types
 
@@ -23,18 +21,15 @@ from langslice.agent.media import opening_parts, packaged_tools
 from langslice.agent.scripts import python_tool
 from langslice.agent.session import build_agent, run_agent_session
 from langslice.agent.spend import UsageMeter
-from langslice.core.atlas.load import load_atlas
 from langslice.core.stack.stack import Stack
-from langslice.job.folder.layout import JobLayout, locate_job_folder
-from langslice.job.job import Job
 from langslice.job.settings.spec import JobSpec
 from langslice.providers.table import DEFAULT_REVIEW_MODEL
 from langslice.runtime.files import write_json_atomic
 from langslice.runtime.machine import machine_words
 from langslice.runtime.slots import gpu_slots
 from langslice.toolbox.build import build_tools
-from langslice.toolbox.jobs import JobContext, close_job
-from langslice.toolbox.reference_card import write_card
+from langslice.toolbox.jobs import create
+from langslice.toolbox.view_options import view_edge_limit
 from langslice.tools.descriptions.description import AGENT_DOOR
 from langslice.tools.descriptions.door_text import (
     AGENT_SCRIPTING,
@@ -46,8 +41,10 @@ from langslice.tools.descriptions.statement import (
     StatementFacts,
     job_statement,
 )
-from langslice.tools.events import LiveCallback
 from langslice.tools.pipeline import ToolBox
+
+if TYPE_CHECKING:
+    from langslice.core.workspace import Workspace
 
 logger = logging.getLogger(__name__)
 
@@ -76,88 +73,30 @@ DEBRIEF_PROMPT = (
 )
 
 
-@dataclass(kw_only=True)
-class EngineContext(JobContext):
-    """The agent driver's context: the core :class:`Workspace` and where the
-    job's files go (:class:`~langslice.toolbox.jobs.JobContext`: the job folder,
-    ``<images>/langslice``, and the results path the
-    :class:`~langslice.job.job.Job` is opened at; the job owns them from
-    then on), plus what only the driver needs: the model."""
-
-    model: str
-
-
-def build_context(
-    spec: JobSpec,
-    *,
-    emit: Callable[[str], None] | None = None,
-    atlas_loader: Callable[[str], Any] | None = None,
-    job_folder: str | os.PathLike[str] | None = None,
-) -> EngineContext:
-    """Assemble an :class:`EngineContext` from a job spec.
-
-    The job folder is *job_folder* when given (a saved job's), else
-    :func:`~langslice.job.folder.layout.locate_job_folder` (``spec.job_dir``,
-    next
-    to the images, or ``~/.langslice/jobs/<id>/`` for a read-only folder).
-    """
-    folder = os.path.abspath(spec.image_folder)
-    if job_folder is None:
-        job_folder = locate_job_folder(folder, spec.job_dir, emit=emit or logger.info)
-    job_folder = Path(job_folder)
-    return EngineContext(
-        settings=spec.image_settings(),
-        spec=spec,
-        image_folder=folder,
-        job_folder=str(job_folder),
-        results_path=spec.out or str(JobLayout(job_folder).results_file),
-        model=spec.model or DEFAULT_REVIEW_MODEL,
-        emit=emit,
-        atlas_loader=atlas_loader or load_atlas,
-    )
-
-
-def build_seed_message(state: Stack, ctx: EngineContext, job: str) -> types.Content:
+def build_seed_message(state: Stack, ctx: Workspace, model: str, job: str) -> types.Content:
     """The first message: *job* (the job statement and the user's notes), the
-    stack as ABBA-style strips (:mod:`langslice.core.pictures.opening`), the
-    table."""
-    parts: list[types.Part] = [types.Part.from_text(text=job), *opening_parts(state, ctx)]
+    stack as ABBA-style strips (:mod:`langslice.core.pictures.opening`) sized for
+    *model*, the table."""
+    parts: list[types.Part] = [
+        types.Part.from_text(text=job),
+        *opening_parts(state, ctx, model),
+    ]
     parts.append(types.Part.from_text(text=status_and_notes(state)))
     return types.Content(role="user", parts=parts)
 
 
-def save_opening(box: ToolBox, seed: types.Content) -> list[str]:
-    """Save the opening's pictures in the job folder, as the bytes sent;
-    return the saved pictures' paths (written in the background)."""
-    from langslice.job.pictures import PICTURE_FILE, captured
-
+def save_opening(box: ToolBox, seed: types.Content) -> None:
+    """Save the opening's pictures in the job folder, as the bytes sent
+    (written in the background)."""
     pictures = [
         part.inline_data.data
         for part in seed.parts or []
         if part.inline_data is not None and part.inline_data.data
     ]
     try:
-        with captured() as saved:
-            box.job.views.save(tool="opening", pictures=[(data, None) for data in pictures])
-        return [str(item.folder / PICTURE_FILE) for item in saved]
+        box.job.views.save(tool="opening", pictures=[(data, None) for data in pictures])
     except Exception:
         logger.warning("Could not queue the opening pictures", exc_info=True)
-        return []
-
-
-def with_seed_views(on_event: LiveCallback | None, views: list[str]) -> LiveCallback | None:
-    """*on_event*, with the saved opening pictures' paths added to the seed
-    event as ``views`` (hosts show them from the job folder, never bytes)."""
-    if on_event is None or not views:
-        return on_event
-    forward = on_event
-
-    def observe(event: dict[str, Any]) -> None:
-        if event.get("kind") == "seed":
-            event = {**event, "views": list(views)}
-        forward(event)
-
-    return observe
 
 
 def agent_tools(box: ToolBox) -> list[Any]:
@@ -167,15 +106,12 @@ def agent_tools(box: ToolBox) -> list[Any]:
     return packaged_tools([*box.tools, python_tool(box.job.layout)])
 
 
-async def run_session(
-    state: Stack,
-    ctx: EngineContext,
-    spec: JobSpec,
-    box: ToolBox,
-    *,
-    on_event: LiveCallback | None = None,
-) -> tuple[int, int]:
-    """Drive the one stack session; return ``(tool_calls, turns)``."""
+async def run_session(box: ToolBox, model: str) -> tuple[int, int]:
+    """Drive the one stack session of *box*'s job with *model*; return
+    ``(tool_calls, turns)``."""
+    job = box.job
+    state, spec, ctx = job.state, job.spec, job.workspace
+    assert ctx is not None
     facts = StatementFacts.from_run(
         spec, state, ctx, tool_names=box.names, max_resolution=box.max_view_edge
     )
@@ -185,15 +121,15 @@ async def run_session(
     )
     statement = job_statement(facts, door=AGENT_DOOR, opening=[scripting], notes=read_notes(layout))
     agent = build_agent(
-        model=ctx.model,
+        model=model,
         name="linear_stack",
         instruction=SYSTEM_PROMPT,
         tools=agent_tools(box),
         reasoning=spec.reasoning,
     )
     sink: list[str] = []
-    seed = build_seed_message(state, ctx, statement)
-    on_event = with_seed_views(on_event, save_opening(box, seed))
+    seed = build_seed_message(state, ctx, model, statement)
+    save_opening(box, seed)
     spend = UsageMeter(agent.model)
 
     def write_spend(monitor: UsageMeter) -> None:
@@ -215,10 +151,9 @@ async def run_session(
             debrief=DEBRIEF_PROMPT if spec.debrief else None,
             debrief_sink=sink,
             progress=ctx.progress,
-            on_event=on_event,
+            log_event=layout.log_event,
             spend=spend,
             on_spend=write_spend,
-            trace_mirror=box.job.layout.trace_dir,
         )
     finally:
         write_spend(spend)
@@ -233,30 +168,28 @@ async def run(
     *,
     emit: Callable[[str], None] | None = None,
     atlas_loader: Callable[[str], Any] | None = None,
-    on_event: LiveCallback | None = None,
     prepare: Callable[[Path], object] | None = None,
 ) -> Stack:
     """Run one linear job and return the final stack state. *prepare* gets
     the job folder once the job is open, before the session (the CLI writes
     the scripts' ``LIBRARY.md`` there)."""
-    ctx = build_context(spec, emit=emit, atlas_loader=atlas_loader)
-    job = Job.open(spec, ctx, folder=ctx.job_folder, results_path=ctx.results_path)
-    spec = ctx.spec = job.spec
-    write_card(job.layout)
+    model = spec.model or DEFAULT_REVIEW_MODEL
+    opened = create(spec, atlas_loader=atlas_loader, emit=emit)
+    job = opened.job
     if prepare is not None:
         prepare(job.layout.folder)
     state = job.state
-
-    box = build_tools(state, ctx, spec, job=job, on_event=on_event)
+    box = build_tools(job, max_view_edge=view_edge_limit(model))
     try:
-        tool_calls, turns = await run_session(state, ctx, spec, box, on_event=on_event)
+        tool_calls, turns = await run_session(box, model)
     finally:
-        close_job(job)
-    ctx.progress(
+        opened.close()
+    progress = opened.ctx.progress
+    progress(
         f"[session] {tool_calls} tool call(s) over {turns} turn(s); "
         + ("submitted" if state.submitted else "no submission")
     )
     if not state.submitted:
         state.notes.append(f"session: no submission within {turns} turns")
 
-    return job.emit_results(ctx.progress)
+    return job.emit_results(progress)
