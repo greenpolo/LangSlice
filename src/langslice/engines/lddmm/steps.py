@@ -356,8 +356,8 @@ def stable_step(
 ) -> float:
     """The velocity's gradient step: ``velocity_step`` times ``sigmaM^2 * 1.1 / G``, at most
     ``1 / (lambda + DV / sigmaR^2)``. *points* are the fixed pixels in the source's micrometres,
-    *pixel_um* the fixed pixel, *nodes* the velocity grid's and *kernel* its smoothing kernel;
-    *landmarks* add their curvature.
+    *pixel_um* the fixed pixel's sides (row, column) in the source's micrometres too, *nodes*
+    the velocity grid's and *kernel* its smoothing kernel; *landmarks* add their curvature.
     """
     factor = curvature_factor(fixed, source, points, pixel_um)
     step = STEPS.velocity_step * (matching_sd**2 * factor if factor > 0 else 1.0)

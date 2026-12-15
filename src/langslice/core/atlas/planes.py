@@ -745,7 +745,8 @@ class AtlasPlanes:
         (:func:`langslice.core.space.atlas_space_context`). The halves are
         split where BrainGlobe splits a symmetric atlas (index ``round(n_ml /
         2)`` starts the second half); an atlas whose metadata says it is not
-        symmetric is split by its own ``hemispheres`` volume.
+        symmetric is split by its own ``hemispheres`` volume. Which half BrainGlobe's
+        volume numbers as "left" is not used: its own docstring and code disagree about it.
         """
         if xy is None:
             return self._batched(

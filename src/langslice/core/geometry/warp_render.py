@@ -1,7 +1,4 @@
-"""A section's deformation applied: its composed map, its record on a picture's grid.
-
-:func:`resampled_record` puts a record on a resized section grid.
-"""
+"""A section's deformation applied: its composed map, drawn on a section image."""
 
 from __future__ import annotations
 
@@ -13,7 +10,6 @@ from langslice.core.atlas.borders import (
     supersampled_positions,
 )
 from langslice.core.geometry.fields import remap_field
-from langslice.core.geometry.placement import Placement
 from langslice.core.stack.deformable_record import DeformableRecord
 
 
@@ -36,55 +32,6 @@ def composed_native_grid(
     nx = (inverse[0, 0] * px + inverse[0, 1] * py + inverse[0, 2]).astype(np.float32)
     ny = (inverse[1, 0] * px + inverse[1, 1] * py + inverse[1, 2]).astype(np.float32)
     return nx, ny
-
-
-def resampled_record(
-    record: DeformableRecord,
-    size: tuple[int, int],
-    box: tuple[int, int, int, int] | None = None,
-) -> DeformableRecord:
-    """The same deformation on a resized (and optionally cropped) section grid."""
-    from dataclasses import replace
-
-    from langslice.core.geometry.affine import pixel_center_map
-
-    width, height = record.section_size
-    field = np.stack(
-        [
-            cv2.resize(
-                np.ascontiguousarray(record.field_mm[..., k], dtype=np.float32),
-                size,
-                interpolation=cv2.INTER_LINEAR,
-            )
-            for k in range(2)
-        ],
-        axis=-1,
-    )
-    footprint = (
-        cv2.resize(record.footprint.astype(np.uint8), size, interpolation=cv2.INTER_NEAREST) > 0
-    )
-    to_plane = record.placement.pixels_to_plane(record.mm_per_px) @ np.linalg.inv(
-        pixel_center_map((width, height), size)
-    )
-    mm = record.mm_per_px * width / float(size[0])
-    if box is not None:
-        x0, y0, x1, y1 = box
-        field, footprint = field[y0:y1, x0:x1], footprint[y0:y1, x0:x1]
-        to_plane = to_plane @ np.array([[1.0, 0.0, x0], [0.0, 1.0, y0], [0.0, 0.0, 1.0]])
-        size = (x1 - x0, y1 - y0)
-    held = record.placement
-    return replace(
-        record,
-        placement=Placement.on_pixels(held.slicing_plane, held.plane, to_plane, mm),
-        mm_per_px=mm,
-        section_size=size,
-        field_mm=field,
-        inverse_field_mm=None,
-        labels=np.zeros(footprint.shape, dtype=record.labels.dtype),
-        footprint=footprint,
-        parent=None,
-        stored_step=None,
-    )
 
 
 def warp_section_image(image: Image.Image, record: DeformableRecord) -> Image.Image:
