@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 
 type Point = { x: number; y: number };
@@ -8,6 +8,7 @@ export function useDrag<T>(
   unit: string,
   locate: (at: Element, point: Point) => T | null,
   commit: (items: string[], target: T) => void,
+  show?: (items: string[], over: T | null) => ReactNode,
 ) {
   const gesture = useRef<Gesture | null>(null);
   const moved = useRef(false);
@@ -70,8 +71,10 @@ export function useDrag<T>(
       },
       onPointerDownCapture() { moved.current = false; },
     },
-    badge: point && createPortal(
-      <span className="drag-count" style={{ left: point.x + 12, top: point.y + 12 }}>
+    dragging: point !== null,
+    badge: point && createPortal(show
+      ? <div className="drag-ghost" style={{ left: point.x, top: point.y }}>{show(gesture.current?.items ?? [], over)}</div>
+      : <span className="drag-count" style={{ left: point.x + 12, top: point.y + 12 }}>
         {count} {unit}{count === 1 ? '' : 's'}
       </span>, document.body),
   };

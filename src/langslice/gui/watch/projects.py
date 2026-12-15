@@ -237,6 +237,10 @@ class ProjectWatch:
                 ]
                 for name, brain in project.brains.items()
             },
+            "unsorted": [
+                {"path": path, "section": Path(path).name, "exists": os.path.isfile(path)}
+                for path in project.unsorted
+            ],
             "handoff": handoff(self.folder),
             "pixels": {
                 name: self.pixels.recorded(brain.images) for name, brain in project.brains.items()

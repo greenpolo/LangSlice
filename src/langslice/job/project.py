@@ -164,6 +164,8 @@ class Project(Strict):
     as written; ``exports`` are the programs the person will open the results
     in (:data:`EXPORT_PROGRAMS`: the QUINT tools and VERSO, DMC-BrainMap,
     ABBA), which the main agent prepares once a brain is checked.
+    ``unsorted`` are image files added to the project but put in no brain yet
+    (the window's **Add images**); no agent registers them.
     ``revision`` counts the writes (:func:`write_project`).
     """
 
@@ -180,6 +182,7 @@ class Project(Strict):
     exports: list[ExportProgram] = Field(default_factory=list)
     brains: dict[str, ProjectBrain] = Field(default_factory=dict)
     agents: dict[str, ProjectAgent] = Field(default_factory=dict)
+    unsorted: list[str] = Field(default_factory=list)
 
 
 class StaleProject(ValueError):
@@ -374,7 +377,8 @@ def brain_of(project: Project, image: str) -> str | None:
 
 
 def add_images(project: Project, paths: list[str], brain: str = "") -> Project:
-    """Add the images *paths* name (files or folders) that no brain holds yet.
+    """Add the images *paths* name (files or folders) that no brain holds yet,
+    unsorted ones among them.
 
     With *brain*, they go to that brain (made when new), after its images;
     without, into the brains :func:`propose_brains` gives, after the images
@@ -388,7 +392,26 @@ def add_images(project: Project, paths: list[str], brain: str = "") -> Project:
             continue
         held = brains.get(name, ProjectBrain())
         brains[name] = held.model_copy(update={"images": [*held.images, *files]})
-    return project.model_copy(update={"brains": brains})
+    return project.model_copy(
+        update={"brains": brains, "unsorted": _without(project.unsorted, new)}
+    )
+
+
+def add_unsorted(project: Project, paths: list[str]) -> Project:
+    """Add the images *paths* name (files or folders) that the project does not
+    hold yet to its unsorted images, in no brain."""
+    held = {os.path.normcase(path) for path in project.unsorted}
+    new = [
+        path
+        for path in image_files(paths)
+        if brain_of(project, path) is None and os.path.normcase(path) not in held
+    ]
+    return project.model_copy(update={"unsorted": [*project.unsorted, *new]})
+
+
+def _without(paths: list[str], images: list[str]) -> list[str]:
+    keys = {os.path.normcase(os.path.abspath(path)) for path in images}
+    return [path for path in paths if os.path.normcase(path) not in keys]
 
 
 def _without_empty(project: Project, brains: dict[str, ProjectBrain]) -> Project:
@@ -401,19 +424,30 @@ def _without_empty(project: Project, brains: dict[str, ProjectBrain]) -> Project
 
 
 def move_images(project: Project, images: list[str], to: str) -> Project:
-    """Move *images* to brain *to* (made when new), after its images; a brain
-    left without images is dropped, from its agent too."""
+    """Move *images* (from brains or the unsorted images) to brain *to* (made
+    when new), after its images; a brain left without images is dropped, from
+    its agent too."""
     wanted = [os.path.abspath(path) for path in images]
-    keys = {os.path.normcase(path) for path in wanted}
     brains = {
-        name: brain.model_copy(
-            update={"images": [p for p in brain.images if os.path.normcase(p) not in keys]}
-        )
+        name: brain.model_copy(update={"images": _without(brain.images, wanted)})
         for name, brain in project.brains.items()
     }
     held = brains.get(to, ProjectBrain())
     brains[to] = held.model_copy(update={"images": [*held.images, *wanted]})
-    return _without_empty(project, brains)
+    unsorted = _without(project.unsorted, wanted)
+    return _without_empty(project.model_copy(update={"unsorted": unsorted}), brains)
+
+
+def unsort_images(project: Project, images: list[str]) -> Project:
+    """Take *images* out of their brains into the unsorted images; a brain left
+    without images is dropped, from its agent too."""
+    wanted = [os.path.abspath(path) for path in images if brain_of(project, path) is not None]
+    brains = {
+        name: brain.model_copy(update={"images": _without(brain.images, wanted)})
+        for name, brain in project.brains.items()
+    }
+    unsorted = [*_without(project.unsorted, wanted), *wanted]
+    return _without_empty(project.model_copy(update={"unsorted": unsorted}), brains)
 
 
 def order_images(project: Project, brain: str, images: list[str]) -> Project:
@@ -658,13 +692,12 @@ def unassign(project: Project, brain: str) -> Project:
 
 
 def remove_images(project: Project, images: list[str]) -> Project:
-    """Take *images* out of the project (the files stay where they are); a brain
-    left without images is dropped, from its agent too."""
-    keys = {os.path.normcase(os.path.abspath(path)) for path in images}
+    """Take *images* out of the project, from brains or the unsorted images (the
+    files stay where they are); a brain left without images is dropped, from
+    its agent too."""
     brains = {
-        name: brain.model_copy(
-            update={"images": [p for p in brain.images if os.path.normcase(p) not in keys]}
-        )
+        name: brain.model_copy(update={"images": _without(brain.images, images)})
         for name, brain in project.brains.items()
     }
-    return _without_empty(project, brains)
+    unsorted = _without(project.unsorted, images)
+    return _without_empty(project.model_copy(update={"unsorted": unsorted}), brains)

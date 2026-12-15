@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { browse, displayPath, fileName, useProjects, type Listing } from '../../data/projects';
+import { browse, displayPath, edit, fileName, useProjects, type Listing } from '../../data/projects';
 import { Tick } from '../../ui/controls';
-import { GroupImages } from './Grouping';
 import './browse.css';
 
 type BrowserProps = { title: string; start: string; onClose: () => void } & (
@@ -38,7 +37,7 @@ export function Browser({ mode, title, action, start, onPick, onClose }: Browser
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
   const [chosen, setChosen] = useState<Record<string, 'folder' | 'image'>>({});
-  const [review, setReview] = useState<string[] | null>(null);
+  const [adding, setAdding] = useState(false);
   const [table, setTable] = useState<string | null>(null);
   const asked = useRef(0);
 
@@ -72,6 +71,13 @@ export function Browser({ mode, title, action, start, onPick, onClose }: Browser
       return next;
     });
   };
+  async function add() {
+    setAdding(true);
+    const failure = await edit({ op: 'add', paths: picked, group: 'unsorted' });
+    setAdding(false);
+    if (failure) setError(failure);
+    else onClose();
+  }
   const images = mode === 'images' ? listing?.images ?? [] : [];
   const tables = mode === 'cells' ? listing?.tables ?? [] : [];
   const all = images.every(i => chosen[i.path]);
@@ -81,8 +87,8 @@ export function Browser({ mode, title, action, start, onPick, onClose }: Browser
     ? [files && `${files} image${files === 1 ? '' : 's'}`, folders && `${folders} folder${folders === 1 ? '' : 's'}`].filter(Boolean).join(' and ') || 'Select images or folders'
     : table ? fileName(table) : displayPath(typed, home);
   return (
-    <Dialog title={review ? 'Group images into brains' : title} className="browser" onClose={onClose}>
-      {review ? <GroupImages paths={review} close={onClose} back={() => setReview(null)} /> : <>
+    <Dialog title={title} className="browser" onClose={onClose}>
+      <>
         <header className="sheet-head">
           <h2 className="sheet-title">{title}</h2>
           <div className="browser-where">
@@ -151,12 +157,12 @@ export function Browser({ mode, title, action, start, onPick, onClose }: Browser
           {!!picked.length && <button type="button" className="link" onClick={() => setChosen({})}>Clear all</button>}
           <button type="button" className="button quiet" onClick={onClose}>Cancel</button>
           <button type="button" className="button primary"
-            disabled={pending || (mode === 'images' && !picked.length)}
-            onClick={() => mode === 'images' ? setReview(picked) : onPick([table ?? listing!.path])}>
-            {mode === 'images' ? 'Review groups' : mode === 'cells' && table ? 'Use this table' : action}
+            disabled={pending || adding || (mode === 'images' && !picked.length)}
+            onClick={() => mode === 'images' ? add() : onPick([table ?? listing!.path])}>
+            {mode === 'images' ? 'Add' : mode === 'cells' && table ? 'Use this table' : action}
           </button>
         </footer>
-      </>}
+      </>
     </Dialog>
   );
 }

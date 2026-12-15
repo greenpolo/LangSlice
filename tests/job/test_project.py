@@ -15,6 +15,7 @@ from langslice.job.project import (
     ProjectBrain,
     StaleProject,
     add_images,
+    add_unsorted,
     assign,
     brain_spec,
     move_images,
@@ -32,6 +33,7 @@ from langslice.job.project import (
     set_project,
     unassign,
     unassigned,
+    unsort_images,
     write_project,
 )
 
@@ -188,6 +190,22 @@ def test_settings_facts_and_agents_change_through_their_functions(tmp_path: Path
         set_brain(project, "C", notes="x")
     assert unassign(project, "A").agents["agent-1"].brains == []
     assert "agent-1" not in remove_agent(project, "agent-1").agents
+
+
+def test_unsorted_images_wait_in_no_brain_until_moved(tmp_path: Path) -> None:
+    files = _touch(tmp_path / "scans", "A_s001.tif", "A_s002.tif", "B_s001.tif")
+    project = add_unsorted(Project(name="p"), [str(tmp_path / "scans")])
+    assert project.unsorted == files and project.brains == {}
+    assert add_unsorted(project, files) == project
+    project = move_images(project, files[:2], "A")
+    assert project.brains["A"].images == files[:2] and project.unsorted == files[2:]
+    assert add_unsorted(project, files[:1]) == project
+    project = assign(add_images(project, files), "B", "agent-1")
+    assert project.brains["B"].images == files[2:] and project.unsorted == []
+    project = unsort_images(project, files[2:])
+    assert "B" not in project.brains and project.unsorted == files[2:]
+    assert project.agents["agent-1"].brains == [] and problems(project) == []
+    assert remove_images(project, files[2:]).unsorted == []
 
 
 def test_removing_images_drops_an_emptied_brain_from_its_agent(tmp_path: Path) -> None:

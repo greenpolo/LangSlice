@@ -111,7 +111,8 @@ they are asked, in a folder the person chose (`langslice.job.project`):
 
 The project file is JSON: `format` (1), `revision`, `name`, `atlas`, `plane`,
 `thickness_um`, `interval_um` and `pixel_size_um` (the project's; a brain may
-set its own), `tasks`, `instructions`, `exports`, `brains` and `agents`.
+set its own), `tasks`, `instructions`, `exports`, `brains`, `agents` and
+`unsorted`.
 
 - `revision` counts the writes. The LangSlice window and `langslice project`
   both write the file, whole and in one step, and a write made from an older
@@ -133,6 +134,9 @@ set its own), `tasks`, `instructions`, `exports`, `brains` and `agents`.
   ([settings](settings.md#cell-maps)).
 - `agents`: agent name to `brains` (the brains it registers, each on at most
   one agent), `model` and `effort` (empty: the main session's own).
+- `unsorted`: absolute paths of image files added to the project but in no
+  brain yet (the window's **Add images**); no agent registers them until they
+  are moved into a brain (`langslice project FOLDER move`).
 - `tasks`: the steps asked for, of `position`, `transform`, `nonlinear`.
   `instructions`: the person's own text to the agents. `exports`: the
   programs the person will open the results in, of `quint` (the QUINT tools

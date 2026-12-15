@@ -69,6 +69,9 @@ langslice project "D:/Exp12 cFos" prepare
 | `assign BRAIN --agent NAME [--model M] [--effort E]` | Give a brain to an agent (made when new) |
 | `prepare` | Make or continue each brain's job folder (`brains/<brain>/`) from the project |
 
+Images the user added in the window but put in no brain are the project's
+`unsorted`: no agent registers them until `move` puts them in a brain.
+
 A write made after someone else changed the file is refused with
 `STALE_INPUT`: run the command again on the project as it now stands.
 
