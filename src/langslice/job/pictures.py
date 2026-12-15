@@ -29,7 +29,8 @@ a line while None).
 Every picture can be looked up by its ``seq``: :meth:`ViewStore.lookup` and
 :meth:`ViewStore.latest` read the index (:class:`PictureRecord`);
 :class:`DiscardedViews` (a dry run) keeps the same index in memory, with the
-newest pictures themselves, for the life of the process.
+newest pictures themselves, for the life of the process. Every picture is a
+:class:`~langslice.core.pictures.picture.Picture`, which says what it shows.
 
 Saving never touches what the doors send and never slows a tool: the tool
 thread only numbers the pictures and queues them; one background thread per
@@ -61,9 +62,9 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
-from langslice.core.pictures.drawn import Drawn, PictureNote
 from langslice.core.pictures.jpeg import encode_jpeg
 from langslice.core.pictures.layers import picture_layers
+from langslice.core.pictures.picture import VIEW_FILE, Picture
 from langslice.job.folder.layout import JobLayout
 from langslice.runtime.files import retried
 
@@ -73,7 +74,6 @@ NUMBERING_TIMEOUT_S = 30.0
 logger = logging.getLogger(__name__)
 
 VIEW_FORMAT_VERSION = 1
-VIEW_FILE = "view.json"
 PICTURE_FILE = "view.jpg"
 LABELS_FILE = "labels.tif"
 BORDERS_FILE = "borders.png"
@@ -131,7 +131,7 @@ class PictureRecord:
     step: int | None = None
     recipe: dict[str, Any] | None = None
     registrations: dict[str, int] = field(default_factory=dict)
-    image: Image.Image | bytes | None = field(default=None, compare=False, repr=False)
+    picture: Picture | None = field(default=None, compare=False, repr=False)
 
     @classmethod
     def from_entry(cls, entry: dict[str, Any]) -> PictureRecord:
@@ -190,18 +190,6 @@ def artifacts(saved: Iterable[Saved], tool: str) -> tuple[list[dict[str, Any]], 
     return listed, warnings
 
 
-def _saved_as(note: PictureNote | None) -> str | None:
-    """The name a picture is already saved under, from its note; None for a
-    picture not saved yet."""
-    return None if note is None else note.saved_as
-
-
-def has_frame(note: PictureNote | None) -> bool:
-    """Whether a picture's note carries a frame its layers are drawn from: a
-    placement picture's canvas."""
-    return note is not None and note.panel is not None and note.frame is not None
-
-
 @contextlib.contextmanager
 def captured() -> Iterator[list[Saved]]:
     """Collect every picture any store queues in this block (this thread or
@@ -245,39 +233,12 @@ at_exit(flush_all)
 atexit.register(flush_all)
 
 
-def _items(
-    seq: int,
-    tool: str,
-    pictures: list[tuple[Image.Image | bytes, PictureNote | None]],
-    step: int | None,
-    recipes: list[dict[str, Any] | None] | None,
-    captions: list[str | None] | None,
-) -> list[_Picture]:
-    """The numbered pictures of one call, the first numbered *seq*. A recipe
-    or caption comes from the picture's note, else from *recipes* /
-    *captions* (one per picture)."""
-    items: list[_Picture] = []
-    for index, (image, held) in enumerate(pictures):
-        mode = held.mode if held is not None else None
-        recipe = held.recipe if held is not None else None
-        caption = held.caption if held is not None else None
-        if recipe is None and recipes is not None and index < len(recipes):
-            recipe = recipes[index]
-        if caption is None and captions is not None and index < len(captions):
-            caption = captions[index]
-        items.append(
-            _Picture(
-                seq + index,
-                view_name(seq + index, tool, mode),
-                index,
-                image,
-                held,
-                step,
-                recipe,
-                caption,
-            )
-        )
-    return items
+def _items(seq: int, tool: str, pictures: Sequence[Picture], step: int | None) -> list[_Queued]:
+    """The numbered pictures of one call, the first numbered *seq*."""
+    return [
+        _Queued(seq + index, view_name(seq + index, tool, picture.mode), index, picture, step)
+        for index, picture in enumerate(pictures)
+    ]
 
 
 def view_name(seq: int, tool: str, mode: str | None) -> str:
@@ -294,15 +255,12 @@ def view_number(name: str) -> int:
 
 
 @dataclass
-class _Picture:
+class _Queued:
     seq: int
     name: str
     index: int
-    image: Image.Image | bytes
-    note: PictureNote | None
+    picture: Picture
     step: int | None = None
-    recipe: dict[str, Any] | None = None
-    caption: str | None = None
     registrations: dict[str, int] | None = None
 
 
@@ -312,7 +270,7 @@ class _Call:
     call: int
     call_id: str | None
     arguments: Any
-    pictures: list[_Picture]
+    pictures: list[_Queued]
     atlas: object
 
 
@@ -321,7 +279,7 @@ class Shown:
     """What one door call showed (:meth:`ViewStore.shown`): the pictures, in
     the order the model receives them, the call's arguments and its id."""
 
-    pictures: list[Drawn] = field(default_factory=list)
+    pictures: list[Picture] = field(default_factory=list)
     arguments: Any = None
     call_id: str | None = None
     names: list[str] = field(default_factory=list)
@@ -329,7 +287,7 @@ class Shown:
     captions: list[str | None] = field(default_factory=list)
 
     def show(
-        self, pictures: Iterable[Drawn], *, arguments: Any = None, call_id: str | None = None
+        self, pictures: Iterable[Picture], *, arguments: Any = None, call_id: str | None = None
     ) -> None:
         """Record the pictures the door sends (and the call they answer)."""
         self.pictures.extend(pictures)
@@ -413,45 +371,37 @@ class ViewStore:
         self,
         *,
         tool: str,
-        pictures: list[tuple[Image.Image | bytes, PictureNote | None]],
+        pictures: Sequence[Picture],
         arguments: Any = None,
         call_id: str | None = None,
         atlas: Any = None,
         step: int | None = None,
-        recipes: list[dict[str, Any] | None] | None = None,
-        captions: list[str | None] | None = None,
         tiles: bool = False,
     ) -> list[str]:
-        """Queue one call's pictures (in the order the model received them).
-
-        Each is a PIL picture (encoded here as the doors encode it) or the
-        JPEG bytes a door sent, with its note (None: nothing known but the
-        tool). *atlas* draws placement pictures' layers. Returns the
-        pictures' names, at once; the files follow in the background.
-
-        A picture's ``recipe`` and ``caption`` come from its note, else from
-        *recipes* / *captions* (one per picture); *step* is the history depth
-        (default: ``step_source()``). *tiles*: the pictures are a sheet's tiles,
-        shown in it rather than on their own (their JPEGs are artifacts of kind
-        ``tile``).
-        """
+        """Queue one call's pictures (in the order the model received them),
+        each encoded as the doors encode it unless it holds the bytes a door
+        sent. *atlas* draws placement pictures' layers. Returns the pictures'
+        names at once; the files follow in the background. *step* is the
+        history depth (default: ``step_source()``); *tiles*: the pictures are a
+        sheet's tiles, shown in it rather than on their own (their JPEGs are
+        artifacts of kind ``tile``)."""
         if not pictures:
             return []
         step = self._step(step)
         with self._lock, self._numbering() as (seq, call):
             call += 1
-            items = _items(seq, tool, pictures, step, recipes, captions)
+            items = _items(seq, tool, pictures, step)
             for item in items:
-                item.registrations = self._registrations(item.note)
+                item.registrations = self._registrations(item.picture)
             seq += len(items)
             for capture in _CAPTURES.get():
                 capture.extend(
                     Saved(
-                        self._folder(item.note, item.name),
+                        self._folder(item.picture, item.name),
                         item.name,
-                        has_frame(item.note) and atlas is not None,
-                        sections=tuple(item.note.sections) if item.note else (),
-                        mode=item.note.mode if item.note else None,
+                        item.picture.placed and atlas is not None,
+                        sections=item.picture.sections,
+                        mode=item.picture.mode,
                         index=item.index,
                         seq=item.seq,
                         view_kind="tile" if tiles else "view",
@@ -470,35 +420,34 @@ class ViewStore:
         self,
         *,
         tool: str,
-        pictures: list[tuple[Image.Image | bytes, PictureNote | None]],
+        pictures: list[Picture],
         arguments: Any = None,
         call_id: str | None = None,
         atlas: Any = None,
     ) -> list[str]:
-        """Queue the pictures of one call that are not saved yet
-        (:meth:`save`) and return every picture's name, in order: a picture
-        whose note says it already is one of the job's (``saved_as``) keeps
-        that name and is not saved a second time."""
-        fresh = [(image, held) for image, held in pictures if _saved_as(held) is None]
+        """Queue the pictures of one call that are not saved yet (:meth:`save`)
+        and return every picture's name, in order: one already saved
+        (``saved_as``) keeps its name and is not saved a second time."""
+        fresh = [picture for picture in pictures if picture.saved_as is None]
         made = iter(
             self.save(tool=tool, pictures=fresh, arguments=arguments, call_id=call_id, atlas=atlas)
         )
-        return [_saved_as(held) or next(made) for _image, held in pictures]
+        return [picture.saved_as or next(made) for picture in pictures]
 
-    def _registrations(self, note: PictureNote | None) -> dict[str, int] | None:
-        """The registration each section of a picture is drawn under: the
-        note's ``extra["registrations"]`` (a picture of a registration the
-        section does not hold; empty for a proposal not written, which shows
-        none), else the ones its sections hold now."""
-        if note is None or not note.sections:
+    def _registrations(self, picture: Picture) -> dict[str, int] | None:
+        """The registration each section of a picture is drawn under: its
+        ``noted["registrations"]`` (a picture of a registration the section
+        does not hold; empty for a proposal not written, which shows none),
+        else the ones its sections hold now."""
+        if not picture.sections:
             return None
-        named = note.extra.get("registrations") if note.extra else None
+        named = picture.noted.get("registrations")
         if isinstance(named, dict):
             return {str(key): int(value) for key, value in named.items()} or None
         if self.registration_source is None:
             return None
         try:
-            found = self.registration_source(tuple(note.sections))
+            found = self.registration_source(picture.sections)
         except Exception:
             logger.warning("Could not number the registrations of a picture", exc_info=True)
             return None
@@ -549,7 +498,7 @@ class ViewStore:
         the tool pipeline; the CLI and scripts the
         same way): run the operation inside the block, then hand the pictures
         it shows to :meth:`Shown.show`. What each picture shows
-        (:class:`~langslice.core.pictures.drawn.Drawn`) decides its folder, its
+        (:class:`~langslice.core.pictures.picture.Picture`) decides its folder, its
         mode and, for a placement picture, its layers (the atlas from
         *atlas_of*, asked only then). A block that raises saves nothing;
         saving never raises into the door.
@@ -558,20 +507,17 @@ class ViewStore:
         yield call
         if not call.pictures:
             return
-        noted: list[tuple[Image.Image | bytes, PictureNote | None]] = [
-            (picture.image, picture.note) for picture in call.pictures
-        ]
-        placed = any(has_frame(held) for _p, held in noted)
+        placed = any(picture.placed for picture in call.pictures)
         try:
             call.names = self.save_new(
                 tool=tool,
-                pictures=list(noted),
+                pictures=call.pictures,
                 arguments=call.arguments,
                 call_id=call.call_id,
                 atlas=atlas_of() if placed and atlas_of is not None else None,
             )
             call.numbers = [view_number(name) for name in call.names]
-            call.captions = [held.caption if held is not None else None for _p, held in noted]
+            call.captions = [picture.caption or None for picture in call.pictures]
         except Exception:
             logger.warning("Could not queue the pictures of %s", tool, exc_info=True)
 
@@ -595,8 +541,8 @@ class ViewStore:
             finally:
                 self._queue.task_done()
 
-    def _folder(self, note: PictureNote | None, name: str) -> Path:
-        sections = note.sections if note is not None else ()
+    def _folder(self, picture: Picture, name: str) -> Path:
+        sections = picture.sections
         if len(sections) == 1:
             return self.layout.section_views_dir(sections[0]) / name
         return self.layout.views_dir / name
@@ -613,46 +559,38 @@ class ViewStore:
             with index.open("a", encoding="utf-8", newline="\n") as handle:
                 handle.write("".join(lines))
 
-    def _write_picture(self, call: _Call, picture: _Picture) -> str:
+    def _write_picture(self, call: _Call, item: _Queued) -> str:
         import tifffile
 
-        note = picture.note
-        folder = self._folder(note, picture.name)
+        picture = item.picture
+        folder = self._folder(picture, item.name)
         folder.mkdir(parents=True, exist_ok=True)
-        data = picture.image if isinstance(picture.image, bytes) else encode_jpeg(picture.image)
+        data = picture.jpeg if picture.jpeg is not None else encode_jpeg(picture.image)
         (folder / PICTURE_FILE).write_bytes(data)
-        if isinstance(picture.image, bytes):
-            from io import BytesIO
-
-            with Image.open(BytesIO(data)) as opened:
-                size = list(opened.size)
-        else:
-            size = list(picture.image.size)
         record: dict[str, Any] = {
             "format_version": VIEW_FORMAT_VERSION,
-            "seq": picture.seq,
-            "name": picture.name,
+            "seq": item.seq,
+            "name": item.name,
             "tool": call.tool,
             "call": call.call,
             "call_id": call.call_id,
-            "index": picture.index,
+            "index": item.index,
             "of": len(call.pictures),
             "arguments": call.arguments,
-            "caption": picture.caption,
-            "step": picture.step,
+            "caption": picture.caption or None,
+            "step": item.step,
             "recipe": picture.recipe,
-            "registrations": picture.registrations,
-            "sections": list(note.sections) if note is not None else [],
-            "mode": note.mode if note is not None else None,
-            "picture": {"file": PICTURE_FILE, "size": size, "bytes": len(data)},
+            "registrations": item.registrations,
+            "sections": list(picture.sections),
+            "mode": picture.mode,
+            "picture": {"file": PICTURE_FILE, "size": list(picture.image.size), "bytes": len(data)},
             "layers": {},
             "frame": None,
         }
-        if note is not None and note.extra:
-            record["extra"] = note.extra
-        if has_frame(note) and call.atlas is not None:
-            assert note is not None
-            labels, borders, frame = picture_layers(call.atlas, note)
+        if picture.noted:
+            record["extra"] = picture.noted
+        if picture.placed and call.atlas is not None:
+            labels, borders, frame = picture_layers(call.atlas, picture)
             tifffile.imwrite(folder / LABELS_FILE, labels, compression="zlib")
             Image.fromarray(np.ascontiguousarray(borders)).save(
                 folder / BORDERS_FILE, format="PNG", optimize=True
@@ -662,8 +600,8 @@ class ViewStore:
         text = json.dumps(record, indent=1, default=str) + "\n"
         (folder / VIEW_FILE).write_text(text, encoding="utf-8", newline="\n")
         entry = {
-            "seq": picture.seq,
-            "name": picture.name,
+            "seq": item.seq,
+            "name": item.name,
             "path": self.layout.relative(folder),
             "tool": call.tool,
             "call": call.call,
@@ -700,13 +638,11 @@ class DiscardedViews(ViewStore):
         self,
         *,
         tool: str,
-        pictures: list[tuple[Image.Image | bytes, PictureNote | None]],
+        pictures: Sequence[Picture],
         arguments: Any = None,
         call_id: str | None = None,
         atlas: Any = None,
         step: int | None = None,
-        recipes: list[dict[str, Any] | None] | None = None,
-        captions: list[str | None] | None = None,
         tiles: bool = False,
     ) -> list[str]:
         del tiles
@@ -717,9 +653,9 @@ class DiscardedViews(ViewStore):
             held = self._held() + self._memory
             call = max((r.call for r in held), default=0) + 1
             first = max((r.seq for r in held), default=0) + 1
-            items = _items(first, tool, pictures, step, recipes, captions)
+            items = _items(first, tool, pictures, step)
             for item in items:
-                held = item.note
+                shown = item.picture
                 self._memory.append(
                     PictureRecord(
                         seq=item.seq,
@@ -727,18 +663,18 @@ class DiscardedViews(ViewStore):
                         tool=tool,
                         call=call,
                         path="",
-                        sections=tuple(held.sections) if held else (),
-                        mode=held.mode if held else None,
-                        caption=item.caption,
+                        sections=shown.sections,
+                        mode=shown.mode,
+                        caption=shown.caption or None,
                         step=item.step,
-                        recipe=item.recipe,
-                        image=item.image,
+                        recipe=shown.recipe,
+                        picture=shown,
                     )
                 )
             for at in range(max(0, len(self._memory) - self.KEPT_PICTURES)):
                 old = self._memory[at]
-                if old.image is not None:
-                    self._memory[at] = replace(old, image=None)
+                if old.picture is not None:
+                    self._memory[at] = replace(old, picture=None)
         return [item.name for item in items]
 
     def _held(self) -> list[PictureRecord]:

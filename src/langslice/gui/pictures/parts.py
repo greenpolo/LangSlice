@@ -104,8 +104,7 @@ def placed_layers(
         long_edge=edge,
         highlight=highlight,
     )
-    placed = overlay_layers(opened.workspace, state, section, request, store=opened.store)
-    return placed.canvas.layers
+    return overlay_layers(opened.workspace, state, section, request, store=opened.store)
 
 
 def draw_parts(

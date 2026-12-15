@@ -21,6 +21,7 @@ from langslice.agent.media import opening_parts, packaged_tools
 from langslice.agent.scripts import python_tool
 from langslice.agent.session import build_agent, run_agent_session
 from langslice.agent.spend import UsageMeter
+from langslice.core.pictures.picture import Picture
 from langslice.core.stack.stack import Stack
 from langslice.job.settings.spec import JobSpec
 from langslice.providers.table import DEFAULT_REVIEW_MODEL
@@ -94,7 +95,7 @@ def save_opening(box: ToolBox, seed: types.Content) -> None:
         if part.inline_data is not None and part.inline_data.data
     ]
     try:
-        box.job.views.save(tool="opening", pictures=[(data, None) for data in pictures])
+        box.job.views.save(tool="opening", pictures=[Picture.from_jpeg(data) for data in pictures])
     except Exception:
         logger.warning("Could not queue the opening pictures", exc_info=True)
 

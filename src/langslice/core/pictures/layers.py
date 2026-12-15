@@ -23,7 +23,7 @@ the frame record on demand, exactly (the map is affine: a canvas pixel is a
 point on one atlas plane).
 
 A placement picture comes with the frame and panel it was drawn in
-(:class:`~langslice.core.pictures.drawn.PictureNote`), which the job's picture
+(:class:`~langslice.core.pictures.picture.Picture`), which the job's picture
 store (:class:`langslice.job.pictures.ViewStore`) computes these layers from.
 """
 
@@ -39,11 +39,11 @@ import tifffile
 from langslice.core.fits.deformable.record import DeformableRecord
 from langslice.core.fits.deformable.render import resampled_record
 from langslice.core.jsonable import JsonObject
-from langslice.core.pictures.drawn import PictureNote
 from langslice.core.stack.json_reads import as_object, numbers_at, text_at
 
 if TYPE_CHECKING:
     from langslice.core.pictures.canvas import PanelFrame
+    from langslice.core.pictures.picture import Picture
 
 
 FRAME_FORMAT_VERSION = 1
@@ -169,7 +169,7 @@ def atlas_facts(atlas: Any) -> dict[str, Any]:
     }
 
 
-def frame_record(atlas: Any, note: PictureNote) -> dict[str, Any]:
+def frame_record(atlas: Any, note: Picture) -> dict[str, Any]:
     """The frame of a placement picture as plain JSON (see the module text)."""
 
     frame, panel = note.frame, note.panel
@@ -224,7 +224,7 @@ def frame_record(atlas: Any, note: PictureNote) -> dict[str, Any]:
     }
 
 
-def picture_layers(atlas: Any, note: PictureNote) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
+def picture_layers(atlas: Any, note: Picture) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
     """``(labels, borders, frame record)`` of one placement picture."""
     if note.panel is None:
         raise ValueError("picture_layers needs a placement picture's panel")

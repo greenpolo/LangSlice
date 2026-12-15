@@ -31,22 +31,20 @@ from langslice.core.atlas.levels import OVERLAY_DEPTH
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures import look as looks
 from langslice.core.pictures import sheet as sheets
-from langslice.core.pictures.drawn import PictureNote
 from langslice.core.pictures.look import LookRequest
+from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.sizes import (
     AUTO_RESOLUTION,
     MIN_RESOLUTION,
     clamp_resolution,
 )
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.job.pictures import has_frame, view_number
+from langslice.job.pictures import view_number
 from langslice.tools.arguments import asked_angles
 from langslice.tools.refusal import named_sections
 from langslice.tools.run import as_list, pictured
 
 if TYPE_CHECKING:
-    from langslice.core.pictures.look import LookPicture
-    from langslice.core.pictures.zoom import Zoomed
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
     from langslice.tools.run import Run
@@ -69,23 +67,19 @@ def save_pictures(
     job: Job,
     workspace: Workspace,
     tool: str,
-    drawn: Sequence[LookPicture | Zoomed],
+    drawn: Sequence[Picture],
     arguments: dict[str, Any],
     *,
     tiles: bool = False,
 ) -> list[dict[str, Any]]:
-    """Save *drawn* through the job's picture store, each with what it shows
-    (its ``note``); ``[{"id", "caption"}]``. *tiles*: a sheet shows them
-    (:meth:`langslice.job.pictures.ViewStore.save`)."""
+    """Save *drawn* through the job's picture store; ``[{"id", "caption"}]``.
+    *tiles*: a sheet shows them (:meth:`langslice.job.pictures.ViewStore.save`)."""
     if not drawn:
         return []
-    items: list[tuple[Image.Image | bytes, PictureNote | None]] = [
-        (picture.image, picture.note) for picture in drawn
-    ]
-    placed = any(has_frame(held) for _image, held in items)
+    placed = any(picture.placed for picture in drawn)
     names = job.views.save(
         tool=tool,
-        pictures=items,
+        pictures=list(drawn),
         arguments=arguments,
         atlas=workspace.atlas if placed else None,
         tiles=tiles,
@@ -355,9 +349,18 @@ def look_pictures(
     drawn = looks.look(workspace, state, request, store=job.deformations)
     if shown_under:
         numbers = {name: number for name, number, _held in shown_under}
-        for picture in drawn:
-            if picture.sections and picture.sections[0] in numbers:
-                picture.noted["registrations"] = {picture.sections[0]: numbers[picture.sections[0]]}
+        drawn = [
+            replace(
+                picture,
+                noted={
+                    **picture.noted,
+                    "registrations": {picture.sections[0]: numbers[picture.sections[0]]},
+                },
+            )
+            if picture.sections and picture.sections[0] in numbers
+            else picture
+            for picture in drawn
+        ]
     arguments = request.args()
     if registrations:
         arguments["registrations"] = {name: number for name, number, _held in shown_under}
@@ -428,13 +431,13 @@ def _check_layers(job: Job, mode: str, ids: Sequence[str], names: Sequence[str])
 
 
 def _layer_notes(
-    shown: Sequence[looks.LookPicture],
+    shown: Sequence[Picture],
     entries: Sequence[dict[str, Any]],
 ) -> list[dict[str, Any]]:
     """The layers each shown picture drew or could not draw, with its number."""
     out: list[dict[str, Any]] = []
     for picture, entry in zip(shown, entries, strict=False):
-        for item in picture.extra.get("layers") or []:
+        for item in picture.facts.get("layers") or []:
             out.append(
                 {
                     "picture": entry["id"],
@@ -449,7 +452,7 @@ def _reply(
     job: Job,
     workspace: Workspace,
     tool: str,
-    drawn: list[looks.LookPicture],
+    drawn: list[Picture],
     mode: str,
     arguments: dict[str, Any],
 ) -> Looked:
@@ -466,17 +469,17 @@ def _reply(
 SHEET_MODE = "sheet"
 
 
-def _tile_label(picture: looks.LookPicture) -> str:
+def _tile_label(picture: Picture) -> str:
     what = ", ".join(picture.sections)
-    if not what and picture.extra.get("position_mm") is not None:
-        what = f"atlas at {float(picture.extra['position_mm']):.2f} mm"
-    return f"{what} ({picture.mode})" if what else picture.mode
+    if not what and picture.facts.get("position_mm") is not None:
+        what = f"atlas at {float(picture.facts['position_mm']):.2f} mm"
+    return f"{what} ({picture.mode})" if what else str(picture.mode)
 
 
 def _sheet_reply(
     job: Job,
     workspace: Workspace,
-    drawn: list[looks.LookPicture],
+    drawn: list[Picture],
     mode: str,
     arguments: dict[str, Any],
     long_edge: int,
@@ -488,7 +491,7 @@ def _sheet_reply(
     entries = save_pictures(job, workspace, LOOK_TOOL, drawn, arguments, tiles=True)
     images: list[Image.Image] = []
     made: list[dict[str, Any]] = []
-    items: list[tuple[Image.Image | bytes, PictureNote | None]] = []
+    items: list[Picture] = []
     parts: list[list[dict[str, Any]]] = []
     for start in range(0, len(drawn), sheets.MAX_TILES):
         part = list(
@@ -517,15 +520,17 @@ def _sheet_reply(
             + "; ".join(f"picture {entry['id']}: {picture.caption}" for picture, entry in part)
         )
         recipe = sheets.recipe(sheet)
-        held = PictureNote(
-            sections=tuple(
-                dict.fromkeys(name for picture, _entry in part for name in picture.sections)
-            ),
-            mode=SHEET_MODE,
-            recipe=recipe,
-            caption=caption,
+        items.append(
+            Picture(
+                sheet.image,
+                sections=tuple(
+                    dict.fromkeys(name for picture, _entry in part for name in picture.sections)
+                ),
+                mode=SHEET_MODE,
+                recipe=recipe,
+                caption=caption,
+            )
         )
-        items.append((sheet.image, held))
         parts.append([entry for _picture, entry in part])
         made.append(
             {
@@ -581,7 +586,7 @@ def show_result(
     (``make_image``'s picture; empty: ``preprocessed``).
     """
     state = job.state
-    drawn: list[looks.LookPicture] = []
+    drawn: list[Picture] = []
     failed: list[dict[str, Any]] = []
     windows = zooms or {}
     edge = max(int(resolution), MIN_RESOLUTION) if resolution else None

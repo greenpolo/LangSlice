@@ -6,7 +6,6 @@ sheet's box on the tile under it) and saves it as a picture of its own.
 
 from __future__ import annotations
 
-import io
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -15,6 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 from PIL import Image
 
 from langslice.core.geometry.pixel_frames import source_frame
+from langslice.core.pictures import look as looks
 from langslice.core.pictures import sheet as sheets
 from langslice.core.pictures import zoom as zooms
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
@@ -92,12 +92,9 @@ def zoom_tool(
 def _saved_image(job: Job, record: PictureRecord) -> Image.Image | None:
     """The picture as it was saved: from memory (a dry run's newest), else
     its JPEG in the job folder; None when neither exists."""
-    held = record.image
     try:
-        if isinstance(held, Image.Image):
-            return held.convert("RGB")
-        if isinstance(held, bytes):
-            return Image.open(io.BytesIO(held)).convert("RGB")
+        if record.picture is not None:
+            return record.picture.image.convert("RGB")
         if record.path:
             path = Path(job.layout.resolve(record.path)) / PICTURE_FILE
             if path.is_file():
@@ -217,7 +214,7 @@ def zoom_picture(
             )
     else:
         saved = _saved_image(job, target)
-        if saved is None and renderer not in zooms.REDRAWERS:
+        if saved is None and renderer != looks.RENDERER:
             raise RefusedError(
                 RefusalCode.PRECONDITION,
                 picture=target.seq,
@@ -251,7 +248,7 @@ def zoom_picture(
             "(the grid's numbers)."
         )
         raise RefusedError(refusal.code, message=text) from refusal
-    if not made.redrawn:
+    if not made.redrawn and made.recipe is not None:
         made.recipe["source"] = source_number
     entries = save_pictures(
         job,
