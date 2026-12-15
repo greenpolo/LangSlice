@@ -10,7 +10,7 @@ atlas plane composes the linear placement after it::
     native_xy = inverse(atlas_to_section) @ (pixel + field_mm / mm_per_px)
 
 (residual first, then undo the placement;
-``core.maps.section_maps.native_points`` composes it the same way, and
+``core.maps.section_maps.warp_transform`` composes it the same way, and
 ``atlas["native_to_volume_index"]`` carries a native pixel to the atlas
 volume), so ABBA, VisuAlign and BrainGlobe exports need no atlas object. The
 inverse field lives on the same grid in the placed-atlas frame: placed point q
