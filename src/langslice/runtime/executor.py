@@ -219,23 +219,32 @@ class WorkerPool(Executor):
                 task.future.set_exception(broken)
                 self._drain(broken)
                 return
+            except (ValueError, LookupError, ImportError, pickle.UnpicklingError) as error:
+                self._broken.set()
+                task.future.set_exception(error)
+                self._drain(error)
+                return
             if ok:
                 task.future.set_result(value)
             else:
                 task.future.set_exception(value)
 
     def _drain(self, error: BaseException | None) -> None:
+        """Fail or cancel the queued tasks; the stop marks of :meth:`shutdown` stay queued."""
+        stops = 0
         while True:
             try:
                 task = self._tasks.get_nowait()
             except queue.Empty:
-                return
+                break
             if task is None:
-                continue
-            if error is None:
+                stops += 1
+            elif error is None:
                 task.future.cancel()
             elif task.future.set_running_or_notify_cancel():
                 task.future.set_exception(error)
+        for _ in range(stops):
+            self._tasks.put(None)
 
     def _kill(self) -> None:
         for process in self._processes:
