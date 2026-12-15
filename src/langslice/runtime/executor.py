@@ -24,6 +24,7 @@ from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from dataclasses import dataclass, field
 from multiprocessing.connection import Client, Listener
+from multiprocessing.reduction import ForkingPickler
 from pathlib import Path
 from typing import Any, NamedTuple, TypeVar
 
@@ -335,13 +336,20 @@ def run(
     """Run ``function(*args, **kwargs)`` in *cost*'s turns.
 
     Without *keep*, in the machine's engine service; where it is switched off, cannot start or
-    dies, here. With *keep*, in this process's kept worker processes of that name, which load a
-    slow library once (here, one at a time, when the cores hold one worker). An error the task
+    dies, or the task cannot be pickled or imported there (a lambda, a script's own class), here.
+    With *keep*, in this process's kept worker processes of that name, which load a slow library
+    once (here, one at a time, when the cores hold one worker). An error the task
     raises is raised here; a worker that died raises ``BrokenProcessPool``.
     """
     if keep is not None:
         return _in_kept(keep, cost, function, *args, **kwargs)
     if not switched_on() or _failed_lately():
+        with turns(cost):
+            return function(*args, **kwargs)
+    try:
+        task = ForkingPickler.dumps((os.getpid(), function, args, kwargs, cost, slots.held()))
+    except (pickle.PicklingError, TypeError, AttributeError) as error:
+        logger.info("the task cannot be sent to the engine service (%s); running here", error)
         with turns(cost):
             return function(*args, **kwargs)
     try:
@@ -359,10 +367,14 @@ def run(
     _FAILED_AT.clear()
     try:
         with connection:
-            connection.send((os.getpid(), function, args, kwargs, cost, slots.held()))
+            connection.send_bytes(task)
             reply = connection.recv()
     except (OSError, EOFError) as error:
         logger.warning("the engine service stopped during a task (%s); running here", error)
+        with turns(cost):
+            return function(*args, **kwargs)
+    if not reply[0] and isinstance(reply[1], UnreadableTaskError):
+        logger.info("the engine service cannot read the task (%s); running here", reply[1])
         with turns(cost):
             return function(*args, **kwargs)
     return _returned(reply)
@@ -634,6 +646,10 @@ def _work(tasks: FairQueue, busy: list[int], lock: threading.Lock) -> None:
                 busy[0] -= 1
 
 
+class UnreadableTaskError(RuntimeError):
+    """A task the engine service could not read (it cannot import it); its caller runs it."""
+
+
 UNREADABLE = (
     pickle.UnpicklingError,
     AttributeError,
@@ -652,7 +668,7 @@ def _receive(connection: Any, tasks: FairQueue) -> None:
     except UNREADABLE as error:
         logger.warning("an engine-service task could not be read: %s", error)
         with contextlib.suppress(OSError):
-            connection.send((False, RuntimeError(f"the task could not be read: {error}")))
+            connection.send((False, UnreadableTaskError(f"the task could not be read: {error}")))
         connection.close()
         return
     task = _ServiceTask(connection, function, tuple(args), dict(kwargs), Cost(*cost), held)

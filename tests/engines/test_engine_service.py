@@ -11,14 +11,20 @@ import pickle
 import signal
 import subprocess
 import sys
-from collections.abc import Iterator
+import types
+from collections.abc import Callable, Iterator
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import numpy as np
 import pytest
 
 import langslice
 from langslice import engines
+from langslice.core.geometry.image import Image
+from langslice.core.geometry.registration import RegistrationResult, after_initial
+from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines.emlddmm.settings import check_iterations
 from langslice.runtime import executor, slots
@@ -82,6 +88,45 @@ def test_a_task_runs_in_the_service_and_its_refusal_is_raised_here(
     assert (running_service / f"address-{build()}.json").exists()
     with slots.turn("cpu", 1):
         assert executor.run(slots.held, cost=executor.Cost(cpu=0)) == {"cpu"}
+
+
+@dataclass(frozen=True)
+class Served:
+    """A method that runs its step through the engine service, holding a callable of the
+    caller's."""
+
+    loss: Callable[[], None]
+
+    def register(self, fixed: Image, moving: Image, **slots: Any) -> RegistrationResult:
+        step = executor.run(_step, self, cost=executor.Cost(cpu=0))
+        return RegistrationResult(after_initial(slots["initial_transform"], step), "Served")
+
+
+def _step(method: Served) -> AffineTransform:
+    method.loss()
+    return AffineTransform.identity(2)
+
+
+def _script_module(monkeypatch: pytest.MonkeyPatch, called: list[int]) -> Callable[[], None]:
+    """A function of a module only this process has, as a script's ``__main__`` is."""
+    module = types.ModuleType("only_in_this_process")
+    exec("def loss():\n    called.append(1)\n", module.__dict__)
+    module.__dict__["called"] = called
+    monkeypatch.setitem(sys.modules, module.__name__, module)
+    return module.__dict__["loss"]
+
+
+def test_a_task_the_service_cannot_take_runs_here(
+    running_service: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    called: list[int] = []
+    with slab_job(positions=POSITIONS) as job:
+        sections = [job.section(name) for name in POSITIONS]
+        for loss in (lambda: called.append(1), _script_module(monkeypatch, called)):
+            made = engines.register(sections, Served(loss))
+            assert len(made) == len(POSITIONS) and not made.failed, made.failed
+    assert len(called) == 2 * len(POSITIONS)
+    assert (running_service / f"address-{build()}.json").exists()
 
 
 @pytest.mark.slow
