@@ -17,8 +17,9 @@ ones the script keeps.
   three-class sorting, over a pyramid, on `stackfit.VelocityField` flowed on its grid), in
   LangSlice's process or its engine service. The tests hold it to emlddmm's own outputs
   recorded in `tests/data/vendored`.
-- The atlas image is read from BrainGlobe in LangSlice's process at 50 um
-  (`../atlas_average.py`, kept in the core's atlas cache).
+- The job's own atlas image (one added with `job.atlas.add_image` too) is averaged to 50 um in
+  the calling process (`../atlas_average.py`, kept in the core's atlas cache) and the volume
+  travels in the request; the engine never loads an atlas by name.
 
 ## The plane fit
 

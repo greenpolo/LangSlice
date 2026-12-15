@@ -77,7 +77,7 @@ def plane_proposals(
     )
     request = build_request(
         options,
-        ctx.atlas.name,
+        ctx,
         stack,
         schedule,
         sorting=Sorting(),
@@ -126,7 +126,7 @@ def free_plane_proposals(
     lattices = [lattice_of(placed) for placed in stack.sections]
     request = build_request(
         options,
-        ctx.atlas.name,
+        ctx,
         stack,
         schedule,
         sorting=sorting,

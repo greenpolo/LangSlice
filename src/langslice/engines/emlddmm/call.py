@@ -55,7 +55,7 @@ def stack_call(
     lattices = [lattice_of(placed) for placed in stack.sections]
     request = build_request(
         options,
-        ctx.atlas.name,
+        ctx,
         stack,
         schedule,
         sorting=sorting,

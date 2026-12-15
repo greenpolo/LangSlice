@@ -19,6 +19,9 @@ from tests.allen_slab import PLANES, VOXEL_MM, in_region, plane_labels, plane_of
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 TRUTH_MM = list(POSITIONS.values())
+MIDLINE_COLUMN = 114
+"""The slab's midline in native columns: the atlas is ``asr``, so a column past it is on the
+animal's left."""
 
 
 def test_class_shares_are_the_regions_under_the_points() -> None:
@@ -128,7 +131,7 @@ def test_region_extents_are_the_first_and_last_planes_that_cut_them() -> None:
         for extent in extents[2:]:
             assert extent.voxels > 0
             assert extent.first_mm <= extent.last_mm
-        left_columns, right_columns = slice(114, 228), slice(0, 114)
+        left_columns, right_columns = slice(MIDLINE_COLUMN, 228), slice(0, MIDLINE_COLUMN)
         sided = job.atlas.extents(["TH:left", "TH:right", "CB:left", "CB"])
         for extent, columns in zip(sided[:2], [left_columns, right_columns], strict=True):
             counts = plane_counts("TH", columns)
@@ -167,6 +170,14 @@ def test_tissue_pieces_and_what_the_tissue_covers_of_each_region() -> None:
         assert sided[0].area_mm2 > 0.0 and sided[1].area_mm2 > 0.0
         assert sided[0].area_mm2 + sided[1].area_mm2 == pytest.approx(full[1].area_mm2)
         assert sided[2].area_mm2 == 0.0 and np.isnan(sided[2].covered)
+        native_x = section.frame().native_xy()[..., 0]
+        animal_left = (whole.weights * (native_x > MIDLINE_COLUMN + 2)).astype(np.float32)
+        animal_right = (whole.weights * (native_x < MIDLINE_COLUMN - 2)).astype(np.float32)
+        one_side = job.atlas.regions(["STR:left", "STR:right"])
+        on_left = section.coverage(one_side, tissue=animal_left)
+        on_right = section.coverage(one_side, tissue=animal_right)
+        assert [c.covered for c in on_left] == pytest.approx([1.0, 0.0], abs=0.02)
+        assert [c.covered for c in on_right] == pytest.approx([0.0, 1.0], abs=0.02)
 
 
 @pytest.mark.slow

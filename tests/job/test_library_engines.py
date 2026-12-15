@@ -19,13 +19,19 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.masks import SectionMask
 from langslice.job.proposal import Proposal
 from langslice.job.proposals import Proposals
-from tests.allen_slab import plane_of
+from tests.allen_slab import AllenSlab, plane_of
 from tests.job.fit_truth import mean_error_px, tissue_pixels, true_native_map
 from tests.registration_calls import elastix, fireants, fireants_affine
 from tests.slab_job import POSITIONS, fit_affine, slab_job
 from tests.vendored import recorded
 
 SECTION = "s0.png"
+OFF_TRUTH = {name: round(position - 0.2, 6) for name, position in POSITIONS.items()}
+"""The slab job's sections placed 0.2 mm in front of the planes they were cut at, where a plane
+search starts so that finding the planes means moving."""
+DEPTH_TOLERANCE_MM = 0.025
+"""How near a found depth must come to the cut plane: half a slab voxel (a bent section's best
+linear fit lies 13 to 19 um behind its plane)."""
 TRUE_PLACEMENT = np.array([[5 / 6, 0.0, 3.0 + 1 / 12], [0.0, 5 / 6, 1 / 12]])
 """The map from a slab job section's fit-grid pixels to native atlas pixels
 under no field: the section drawn at 25 um, shrunk by 0.6 and put on the
@@ -44,6 +50,24 @@ def truth_and_tissue(job: Any) -> tuple[np.ndarray, dict[str, np.ndarray]]:
 def affine_error(job: Any, name: str, truth: np.ndarray, inside: dict[str, np.ndarray]) -> float:
     """How far the section's written linear placement lies from the truth."""
     return mean_error_px(job.section(name).frame().native_xy(), truth, inside[name])
+
+
+def emlddmm_atlases(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, ...]]:
+    """The shape of the atlas image each emlddmm fit is handed, filled as the fits start: the
+    slab's own (``AllenSlab().template.shape``) when the job's atlas reaches the engine."""
+    from langslice.engines.emlddmm import engine
+    from langslice.runtime import executor
+
+    real = executor.run
+    shapes: list[tuple[int, ...]] = []
+
+    def recording(function: Any, *args: Any, **kwargs: Any) -> Any:
+        if function is engine.run:
+            shapes.append(np.shape(args[0].atlas.image))
+        return real(function, *args, **kwargs)
+
+    monkeypatch.setattr(executor, "run", recording)
+    return shapes
 
 
 @pytest.mark.slow
@@ -261,19 +285,25 @@ def test_stalign_landmarks_pull_each_pair_together() -> None:
 
 
 @pytest.mark.slow
-def test_emlddmm_proposes_each_sections_cut_of_one_warp_without_writing() -> None:
+def test_emlddmm_proposes_each_sections_cut_of_one_warp_without_writing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Four steps of the warp on the slab take each section from Elastix's 0.52 pixels to 0.39."""
+    atlases = emlddmm_atlases(monkeypatch)
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         truth, inside = truth_and_tissue(job)
         held = [job.section(name) for name in POSITIONS]
         made = engines.emlddmm(held, slot_um=50.0, iterations=4)
+        assert atlases == [AllenSlab().template.shape]
         assert sorted(proposal.id for proposal in made) == sorted(POSITIONS)
         assert not made.failed
         assert all(proposal.deformation is not None for proposal in made)
         assert all(job.section(name).deformation is None for name in POSITIONS)
         for proposal in made:
             assert proposal.map.shape[:2] == truth.shape[:2]
-            assert mean_error_px(proposal.map, truth, inside[proposal.id]) < 1.0
+            linear = affine_error(job, proposal.id, truth, inside)
+            assert mean_error_px(proposal.map, truth, inside[proposal.id]) < 0.85 * linear
         first = held[0].id
         masked = engines.emlddmm(
             held, slot_um=50.0, iterations=4, mask={first: inside[first].astype(np.float32)}
@@ -290,7 +320,8 @@ def test_emlddmm_calls_on_the_slab_stack_are_emlddmm_s(
     """Each call's stack affine, slice motions, points and maps, on the CPU at
     float64, are what the vendored emlddmm gave (``tests/vendored.py``), from
     the sections' true linear placement (``TRUE_PLACEMENT``) so the stack
-    the fit starts from is the recorded one."""
+    the fit starts from is the recorded one. The vendored emlddmm fitted the slab itself; each
+    call's atlas centre is the slab's."""
     from langslice.engines.emlddmm import engine
     from langslice.runtime import executor
 
@@ -305,6 +336,7 @@ def test_emlddmm_calls_on_the_slab_stack_are_emlddmm_s(
         return real(function, *args, **kwargs)
 
     monkeypatch.setattr(executor, "run", at_float64)
+    slab_centre_um = (np.array(AllenSlab().annotation.shape) - 1) / 2.0 * 50.0
     with slab_job(positions=POSITIONS) as job:
         assert job.write(
             [job.section(name).transform_from(TRUE_PLACEMENT) for name in POSITIONS]
@@ -323,6 +355,8 @@ def test_emlddmm_calls_on_the_slab_stack_are_emlddmm_s(
             case = recorded(f"emlddmm_wrapper_{name}")
             made = call()
             result = fits[-1]
+            assert np.shape(result.centre_um) == (3,), name
+            assert result.centre_um == pytest.approx(slab_centre_um), name
             assert sorted(proposal.id for proposal in made) == sorted(POSITIONS), name
             assert np.abs(result.affine - case["A"]).max() < 1e-9, name
             assert np.abs(result.slice_affines - case["A2d"]).max() < 1e-6, name
@@ -339,14 +373,16 @@ def test_emlddmm_calls_on_the_slab_stack_are_emlddmm_s(
 
 
 @pytest.mark.slow
-def test_emlddmm_proposes_slice_motions_as_transforms_and_both_as_deformations() -> None:
-    """Slice motions, and a warp started from them, land within 1.5 atlas
-    pixels of the truth: on the slab four steps of slice motions move the
-    first section from Elastix's 0.5 pixels to 1.2, and the warp after them
-    leaves it at 1.4."""
+def test_emlddmm_proposes_slice_motions_as_transforms_and_both_as_deformations(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Slice motions hold Elastix's placement (0.52 to 0.53 pixels on the slab: the stack is
+    already where it was cut) and a warp after them bends nearer the truth (0.41)."""
+    atlases = emlddmm_atlases(monkeypatch)
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         truth, inside = truth_and_tissue(job)
+        linear = {name: affine_error(job, name, truth, inside) for name in POSITIONS}
         held = [job.section(name) for name in POSITIONS]
         moved = engines.emlddmm(held, slot_um=50.0, iterations=4, fit="transform")
         assert sorted(proposal.id for proposal in moved) == sorted(POSITIONS)
@@ -354,27 +390,37 @@ def test_emlddmm_proposes_slice_motions_as_transforms_and_both_as_deformations()
             proposal.deformation is None and proposal.transform is not None for proposal in moved
         )
         for proposal in moved:
-            assert mean_error_px(proposal.map, truth, inside[proposal.id]) < 1.5
+            error = mean_error_px(proposal.map, truth, inside[proposal.id])
+            assert error <= linear[proposal.id] + 0.05
         assert job.write(moved).ok
         both = engines.emlddmm(held, slot_um=50.0, iterations=4, fit="both")
         assert sorted(proposal.id for proposal in both) == sorted(POSITIONS)
         assert all(proposal.deformation is not None for proposal in both)
         for proposal in both:
-            assert mean_error_px(proposal.map, truth, inside[proposal.id]) < 1.5
+            error = mean_error_px(proposal.map, truth, inside[proposal.id])
+            assert error < 0.85 * linear[proposal.id]
         assert job.write(both).ok
+        assert atlases == [AllenSlab().template.shape] * 2
 
 
 @pytest.mark.slow
-def test_stalign_plane_proposes_each_sections_plane_and_writes_it_whole() -> None:
-    with slab_job(positions=POSITIONS) as job:
+def test_stalign_plane_finds_each_sections_plane_and_writes_it_whole() -> None:
+    """From 0.2 mm in front of the cut planes the search lands within one step of its finest
+    grid of each plane."""
+    from langslice.engines.stalign.plane import SEARCH_FIT
+
+    finest_shift_mm, finest_tilt_deg = SEARCH_FIT.rounds[-1]
+    with slab_job(positions=OFF_TRUTH) as job:
         held = [job.section(name) for name in POSITIONS]
         made = engines.stalign_plane(held)
-        named = [proposal.id for proposal in made] + [miss.section for miss in made.failed]
-        assert made and sorted(named) == sorted(POSITIONS), made.failed
-        assert all(proposal.at_position_mm is not None for proposal in made)
-        assert all(proposal.at_angles is not None for proposal in made)
+        assert sorted(proposal.id for proposal in made) == sorted(POSITIONS), made.failed
         assert all(proposal.transform is not None for proposal in made)
-        assert [job.section(name).position_mm for name in POSITIONS] == list(POSITIONS.values())
+        for proposal in made:
+            assert proposal.at_position_mm is not None and proposal.at_angles is not None
+            off = abs(proposal.at_position_mm - POSITIONS[proposal.id])
+            assert off <= finest_shift_mm + 1e-6, proposal.id
+            assert np.abs(proposal.at_angles).max() <= finest_tilt_deg + 1e-6, proposal.id
+        assert [job.section(name).position_mm for name in POSITIONS] == list(OFF_TRUTH.values())
         written = job.write(made)
         assert written.ok and all(row["status"] == "ok" for row in written.rows), written
         for proposal in made:
@@ -384,18 +430,23 @@ def test_stalign_plane_proposes_each_sections_plane_and_writes_it_whole() -> Non
 
 
 @pytest.mark.slow
-def test_emlddmm_plane_finds_the_planes_and_the_square_cut_of_the_stack() -> None:
-    with slab_job(positions=POSITIONS) as job:
+def test_emlddmm_plane_finds_the_planes_and_the_square_cut_of_the_stack(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """From 0.2 mm in front of the cut planes 100 steps bring the stack back to them."""
+    atlases = emlddmm_atlases(monkeypatch)
+    with slab_job(positions=OFF_TRUTH) as job:
         held = [job.section(name) for name in POSITIONS]
-        made = engines.emlddmm_plane(held, slot_um=50.0, iterations=4)
+        made = engines.emlddmm_plane(held, slot_um=50.0, iterations=100)
+        assert atlases == [AllenSlab().template.shape]
         assert sorted(proposal.id for proposal in made) == sorted(POSITIONS), made.failed
         assert len({proposal.at_angles for proposal in made}) == 1
         assert all(abs(angle) < 0.5 for angle in made[0].at_angles)
         assert all(proposal.position_mm == proposal.at_position_mm for proposal in made)
         assert {proposal.id: proposal.at_position_mm for proposal in made} == pytest.approx(
-            POSITIONS, abs=0.005
+            POSITIONS, abs=DEPTH_TOLERANCE_MM
         )
-        assert [job.section(name).position_mm for name in POSITIONS] == list(POSITIONS.values())
+        assert [job.section(name).position_mm for name in POSITIONS] == list(OFF_TRUTH.values())
 
 
 @pytest.mark.slow
@@ -431,41 +482,78 @@ def test_a_section_placed_in_the_atlas_lands_back_on_its_own_pixels() -> None:
 
 
 @pytest.mark.slow
-def test_stalign_3d_answers_for_every_section_and_refuses_a_plane_off_the_atlas() -> None:
+def test_stalign_3d_fits_the_jobs_atlas_and_holds_each_sections_place(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """With no steps the surface is the section's own plane, so each map is its linear
+    placement; 20 steps on the slab keep each section within 0.01 pixels of its error and 10 um
+    of its depth."""
+    from langslice.engines.stalign import slice3d
+
+    real = slice3d.fitted_points
+    atlases: list[tuple[int, ...]] = []
+
+    def recording(call: Any, target: Any, start: Any, atlas: Any) -> Any:
+        atlases.append(np.shape(atlas.array)[:3])
+        return real(call, target, start, atlas)
+
+    monkeypatch.setattr(slice3d, "fitted_points", recording)
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
+        truth, inside = truth_and_tissue(job)
         held = [job.section(name) for name in POSITIONS]
-        made = engines.stalign_3d(held, iterations=0)
-        named = [proposal.id for proposal in made] + [miss.section for miss in made.failed]
-        assert sorted(named) == sorted(POSITIONS)
-        assert all(miss.refusal.code == RefusalCode.FIT_FAILED for miss in made.failed)
-        assert all("outside the atlas" in miss.refusal.message for miss in made.failed)
+        still = engines.stalign_3d(held, iterations=0)
+        assert not still.failed, still.failed
+        assert atlases == [AllenSlab().template.shape] * len(POSITIONS)
+        for proposal in still:
+            assert proposal.position_mm == pytest.approx(POSITIONS[proposal.id], abs=1e-6)
+            placed = job.section(proposal.id).frame().native_xy()
+            assert np.allclose(proposal.map, placed, atol=1e-3)
+        moved = engines.stalign_3d(held, iterations=20)
+        assert not moved.failed, moved.failed
+        for proposal in moved:
+            linear = affine_error(job, proposal.id, truth, inside)
+            assert mean_error_px(proposal.map, truth, inside[proposal.id]) <= linear + 0.05
+            assert proposal.position_mm == pytest.approx(
+                POSITIONS[proposal.id], abs=DEPTH_TOLERANCE_MM
+            )
         assert [job.section(name).position_mm for name in POSITIONS] == list(POSITIONS.values())
 
 
 @pytest.mark.slow
-def test_emlddmm_lets_the_warp_bend_out_of_plane_and_stays_near_the_truth() -> None:
+def test_emlddmm_lets_the_warp_bend_out_of_plane_and_lands_nearer_the_truth(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Four steps of a warp free to leave the plane take each section from 0.52 pixels to 0.41."""
+    atlases = emlddmm_atlases(monkeypatch)
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         truth, inside = truth_and_tissue(job)
         held = [job.section(name) for name in POSITIONS]
         made = engines.emlddmm(held, slot_um=50.0, iterations=4, out_of_plane=True)
+        assert atlases == [AllenSlab().template.shape]
         assert sorted(proposal.id for proposal in made) == sorted(POSITIONS), made.failed
         for proposal in made:
-            assert mean_error_px(proposal.map, truth, inside[proposal.id]) < 1.0
+            linear = affine_error(job, proposal.id, truth, inside)
+            assert mean_error_px(proposal.map, truth, inside[proposal.id]) < 0.85 * linear
         assert job.write(made).ok
 
 
 @pytest.mark.slow
-def test_emlddmm_free_plane_finds_the_plane_and_the_warp_in_one_write() -> None:
-    with slab_job(positions=POSITIONS) as job:
+def test_emlddmm_free_plane_finds_the_plane_and_the_warp_in_one_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """From 0.2 mm in front of the cut planes 100 steps of the free fit bring the stack back."""
+    atlases = emlddmm_atlases(monkeypatch)
+    with slab_job(positions=OFF_TRUTH) as job:
         fit_affine(job, list(POSITIONS))
         held = [job.section(name) for name in POSITIONS]
-        made = engines.emlddmm(held, slot_um=50.0, iterations=4, plane="free", fit="both")
+        made = engines.emlddmm(held, slot_um=50.0, iterations=100, plane="free", fit="both")
+        assert atlases == [AllenSlab().template.shape]
         assert sorted(proposal.id for proposal in made) == sorted(POSITIONS), made.failed
         assert len({proposal.at_angles for proposal in made}) == 1
         found = {proposal.id: proposal.position_mm for proposal in made}
-        assert found == pytest.approx(POSITIONS, abs=0.01)
+        assert found == pytest.approx(POSITIONS, abs=DEPTH_TOLERANCE_MM)
         written = job.write(made, angles=made[0].at_angles)
         assert written.ok and all(row["status"] == "ok" for row in written.rows), written
         assert all(job.section(name).deformation is not None for name in POSITIONS)

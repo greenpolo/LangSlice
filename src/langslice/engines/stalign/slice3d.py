@@ -61,11 +61,11 @@ def target_to_atlas(frame: FitFrame, um: float) -> np.ndarray:
     return basis
 
 
-def volume_image(atlas: str, image: str) -> Image:
-    """The atlas image at 50 um as STalign's 3-D fit reads it: over its mean absolute value, then
-    its squared deviation as a second channel.
+def volume_image(source: Any, image: str) -> Image:
+    """The image *image* of the atlas object *source* (the job's) at 50 um as STalign's 3-D fit
+    reads it: over its mean absolute value, then its squared deviation as a second channel.
     """
-    averaged = averaged_image(atlas, image)
+    averaged = averaged_image(source, image)
     values = averaged.image / np.mean(np.abs(averaged.image))
     stacked = np.stack([values, (values - values.mean()) ** 2], -1)
     affine = np.zeros((4, 4))
@@ -174,7 +174,7 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
                 call,
                 target,
                 target_to_atlas(frame, um),
-                volume_image(ctx.atlas.name, resolved),
+                volume_image(ctx.atlas.brainglobe, resolved),
             ),
             call.folder / sid,
         )
