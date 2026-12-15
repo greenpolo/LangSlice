@@ -1,33 +1,22 @@
 """What each door adds after the job statement: its opening, the notes.
 
-MCP gives the statement as one text: the statement
-(:mod:`~langslice.verbs.descriptions.statement`), then the door's own
-paragraph on its opening pictures (:func:`opening_for_mcp`), the user's notes
-(``job.json``'s ``notes``) and the
-status table with the recent run notes (:func:`status_and_notes`). The ADK
-agent's first message has the statement and the user's notes, then the
-opening pictures, then the status table, as parts of their own.
+The launch prompt of an agent given one brain or several is one text: the role line, the
+statement (:mod:`~langslice.verbs.descriptions.statement`), then for each brain its opening
+pictures (:func:`opening_line`), its notes, its open review comments and, once it has been
+worked on, its status table with the recent run notes (:func:`status_and_notes`); then the MCP
+tools, the paragraph on scripts (:func:`scripting`) and the person's instructions. The ADK
+agent's first message has the statement and the user's notes, then the opening pictures, then
+the status table, as parts of their own.
 """
 
 from __future__ import annotations
 
-from collections.abc import Collection
-
+from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack
 from langslice.core.stack.status import status_text
 from langslice.job.folder.layout import JobLayout, read_job_file
 from langslice.job.review import read_comments, revised
 
-OPENING_PAGES = (
-    "Opening pictures: read every page with show_stack(page=1) through "
-    "show_stack(page={pages}) before any write. "
-)
-OPENING_PAGE = "Opening pictures: read show_stack(page=1) before any write. "
-MCP_SERVED = (
-    "Your MCP tools are {served}. Every other tool named here is a method of the "
-    "job in your scripts (`job.TOOL(...)`, with the same arguments; "
-    "`help(job.TOOL)` describes each)."
-)
 SCRIPTS = "Scripts:"
 SCRIPT_PYTHON = (
     "- You also have a shell and file tools, and you are not limited to "
@@ -45,8 +34,8 @@ SCRIPT_WAIT = (
     "the first sections while the rest run."
 )
 SCRIPT_LIBRARY = (
-    '- In a script, `langslice.open_job(r"{folder}")` opens this job: every '
-    "tool is a method of it (`{folder}/LIBRARY.md` lists every class and "
+    '- In a script, `langslice.open_job(r"{brain}")` opens this job: every '
+    "tool is a method of it (`{brain}/LIBRARY.md` lists every class and "
     "function a script uses with its signature: read it before `help`; "
     "`help(job.look)` "
     "gives one's arguments, which can be more than the tool's: look's "
@@ -198,7 +187,7 @@ SCRIPT_PIECES = (
     "hippocampus that one whole-section warp had left off their outlines; on "
     "another brain, a medulla that had slid back came out no better than with "
     "one warp, and the blended ground can fold, so compare by the overlays. "
-    "`{folder}/LIBRARY.md` ends with these steps written out."
+    "`{brain}/LIBRARY.md` ends with these steps written out."
 )
 SCRIPT_LEAVE_OUT = (
     "- Missing tissue pulls searches as it pulls fits: a stack search "
@@ -233,22 +222,9 @@ SCRIPT_FILES = (
     "`{folder}/scratch/`; `{folder}/AGENTS.md` describes the job folder's "
     "files."
 )
-SCRIPTING = "\n".join(
-    (
-        SCRIPTS,
-        SCRIPT_PYTHON,
-        SCRIPT_WAIT,
-        SCRIPT_LIBRARY,
-        SCRIPT_SHARED,
-        SCRIPT_PICTURES,
-        SCRIPT_ENGINES,
-        SCRIPT_PLACE_FIRST,
-        SCRIPT_OPEN,
-        SCRIPT_PIECES,
-        SCRIPT_LEAVE_OUT,
-        SCRIPT_MACHINE,
-        SCRIPT_FILES,
-    )
+ONE_ROLE = (
+    "Register the brain {name} in job folder {folder}. Call "
+    'start_job(image_folder="{folder}") first: it opens the brain and gives you its tools.'
 )
 BRAINS_ROLE = (
     "Register the brains of project {project} given to you: {listed}. Open each first with "
@@ -261,7 +237,7 @@ OPENING_BRAIN = (
 OPENING_BRAIN_PAGE = (
     'Opening pictures of {name}: read show_stack(brain="{name}", page=1) before any write to it.'
 )
-BRAINS_SERVED = (
+MCP_SERVED = (
     'Your MCP tools are {served}; pass brain="<name>" to each. Every other tool named here '
     "is a method of a brain's job in your scripts (`job.TOOL(...)`, with the same arguments; "
     "`help(job.TOOL)` describes each)."
@@ -284,24 +260,6 @@ SCRIPT_AGENT_FILES = (
     "- Keep your scripts in `{folder}/scripts/` and your other files in `{folder}/scratch/`, "
     "shared by all your brains; each brain's folder holds its job files (its AGENTS.md "
     "describes them)."
-)
-BRAINS_SCRIPTING = "\n".join(
-    (
-        SCRIPTS,
-        SCRIPT_PYTHON,
-        SCRIPT_WAIT,
-        SCRIPT_LIBRARY.replace("{folder}", "{brain}"),
-        SCRIPT_BRAINS,
-        SCRIPT_SHARED,
-        SCRIPT_PICTURES,
-        SCRIPT_ENGINES,
-        SCRIPT_PLACE_FIRST,
-        SCRIPT_OPEN,
-        SCRIPT_PIECES.replace("{folder}", "{brain}"),
-        SCRIPT_LEAVE_OUT,
-        SCRIPT_MACHINE,
-        SCRIPT_AGENT_FILES,
-    )
 )
 AGENT_SCRIPT_PYTHON = (
     "- Your `python` tool runs a script of yours against this job, and you "
@@ -335,10 +293,11 @@ AGENT_SCRIPTING = "\n".join(
 )
 USER_NOTES = "User notes:"
 REVIEW_OPEN = (
-    "A person reviewed this registration in the LangSlice window and left "
+    "A person reviewed the registration of {name} in the LangSlice window and left "
     "{comments} on {sections}. review_comments shows each with the box it "
     "marks; work on them first."
 )
+BRAIN_STATUS = "Brain {name} as it stands:"
 STATUS_TABLE = (
     "Status table (filename, position, '(initial)' for a position still at "
     "the job's initial spacing, spacing to the next section, flags):\n"
@@ -349,6 +308,42 @@ NO_RUN_NOTES = "- (none)"
 RECENT_NOTES = 12
 
 NOTES_KEY = "notes"
+
+
+def scripting(*, several: bool) -> str:
+    """Return the paragraph on scripts of a launch prompt, its slots open: ``folder`` the agent's
+    own folder (its scripts, scratch and Python), ``brain`` a brain's job folder (the one brain's,
+    or the first of *several*), ``python``, ``install``, ``machine`` and ``slots``."""
+    return "\n".join(
+        (
+            SCRIPTS,
+            SCRIPT_PYTHON,
+            SCRIPT_WAIT,
+            SCRIPT_LIBRARY,
+            *((SCRIPT_BRAINS,) if several else ()),
+            SCRIPT_SHARED,
+            SCRIPT_PICTURES,
+            SCRIPT_ENGINES,
+            SCRIPT_PLACE_FIRST,
+            SCRIPT_OPEN,
+            SCRIPT_PIECES,
+            SCRIPT_LEAVE_OUT,
+            SCRIPT_MACHINE,
+            SCRIPT_AGENT_FILES if several else SCRIPT_FILES,
+        )
+    )
+
+
+def untouched(state: Stack) -> bool:
+    """Return whether no section has been placed, aligned or marked yet and no run notes were
+    added: the status table would only repeat placeholder positions then."""
+    return all(note.startswith("ingest:") for note in state.notes) and all(
+        section.position_source == INITIAL
+        and section.transform is None
+        and section.deformation is None
+        and not section.damaged_regions
+        for section in state.in_order()
+    )
 
 
 def status_and_notes(state: Stack) -> str:
@@ -407,33 +402,19 @@ def read_notes(layout: JobLayout) -> str:
     return str(record.get(NOTES_KEY) or "")
 
 
-def opening_for_mcp(pages: int, served: Collection[str]) -> list[str]:
-    """Return the MCP door's opening paragraph: the ``show_stack`` pages, then
-    which tools are MCP tools and where the others are.
+def opening_line(name: str, pages: int) -> str:
+    """Return the launch prompt's line on brain *name*'s opening: its ``show_stack`` pages."""
+    template = OPENING_BRAIN_PAGE if pages == 1 else OPENING_BRAIN
+    return template.format(name=name, pages=pages)
+
+
+def review_lines(name: str, layout: JobLayout, state: Stack) -> list[str]:
+    """Return the launch prompt's line on brain *name*'s review comments still open.
 
     Parameters
     ----------
-    pages
-        How many ``show_stack`` pages the opening has.
-    served
-        The job's tools the MCP door serves, in order.
-
-    Returns
-    -------
-    list of str
-        The paragraph, as statement lines.
-    """
-    first = OPENING_PAGE if pages == 1 else OPENING_PAGES.format(pages=pages)
-    names = ["start_job", "show_stack", *served]
-    listed = f"{', '.join(names[:-1])} and {names[-1]}"
-    return [first.rstrip(), MCP_SERVED.format(served=listed)]
-
-
-def review_lines(layout: JobLayout, state: Stack) -> list[str]:
-    """Return the statement's line on the review comments still open.
-
-    Parameters
-    ----------
+    name
+        The brain's name in the prompt.
     layout
         The job folder (its ``review.json``).
     state
@@ -442,7 +423,7 @@ def review_lines(layout: JobLayout, state: Stack) -> list[str]:
     Returns
     -------
     list of str
-        A blank line and :data:`REVIEW_OPEN`; none when no comment is open.
+        :data:`REVIEW_OPEN`; none when no comment is open.
     """
     still_open = [c for c in read_comments(layout) if not revised(c, state)]
     if not still_open:
@@ -456,4 +437,4 @@ def review_lines(layout: JobLayout, state: Stack) -> list[str]:
         named = ", ".join(sections)
     else:
         named = f"{len(sections)} sections"
-    return ["", REVIEW_OPEN.format(comments=count, sections=named)]
+    return [REVIEW_OPEN.format(name=name, comments=count, sections=named)]

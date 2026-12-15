@@ -43,7 +43,7 @@ from langslice.verbs.library_reference import write_library
 from langslice.verbs.served import SERVED
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    pass
 
 
 logger = logging.getLogger(__name__)
@@ -506,10 +506,7 @@ def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelop
         return Envelope.failure(RefusalCode.NOT_FOUND, str(exc))
     role = launches.ROLE
     try:
-        prompt = launches.register_prompt(
-            layout.folder,
-            atlas_loader=cast("Callable[[str], object] | None", atlas_loader),
-        )
+        prompt = launches.launch_prompt([layout.folder], layout, atlas_loader=atlas_loader)
     except ImportError as exc:
         return Envelope.failure(
             RefusalCode.ENGINE_UNAVAILABLE,

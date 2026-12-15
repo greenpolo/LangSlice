@@ -38,22 +38,8 @@ from langslice.mcp.stdio import protocol_input
 from langslice.verbs.arguments import normalize_arguments
 from langslice.verbs.build import build_tools
 from langslice.verbs.descriptions.description import DescriptionFacts
-from langslice.verbs.descriptions.door_text import (
-    BRAIN_NOTES,
-    BRAINS_SERVED,
-    OPENING_BRAIN,
-    OPENING_BRAIN_PAGE,
-    PERSON_INSTRUCTIONS,
-    opening_for_mcp,
-    read_notes,
-    review_lines,
-)
+from langslice.verbs.descriptions.door_text import read_notes
 from langslice.verbs.descriptions.render import declaration
-from langslice.verbs.descriptions.statement import (
-    StatementFacts,
-    brains_statement,
-    job_statement,
-)
 from langslice.verbs.events import EventLog, plain
 from langslice.verbs.jobs import NoJob, Opened, create, find, read_spec
 from langslice.verbs.pipeline import ToolBox
@@ -153,78 +139,12 @@ def open_job(opened: Opened) -> Session:
     return Session(opened, box, tools=enabled())
 
 
-def statement_facts(session: Session) -> StatementFacts:
-    """The facts of a brain's job statement as this door states them."""
-    return StatementFacts.from_run(
-        session.spec,
-        session.state,
-        session.ctx,
-        tool_names=session.tools,
-        max_resolution=session.box.max_view_edge,
-    )
-
-
-def mcp_statement(session: Session, *, scripting: str = "") -> str:
-    """The job statement as the MCP door words it, with the ``show_stack`` pages and the notes.
-
-    ``langslice job FOLDER launch`` embeds it in the launch message; *scripting* is the paragraph on
-    scripts."""
-    if not session.pages:
-        session.pages = opening_pages(session)
-    facts = statement_facts(session)
-    opening = opening_for_mcp(len(session.pages), served_names(session))
-    if scripting:
-        opening = [*opening, "", scripting]
-    review = review_lines(session.job.layout, session.state)
-    return job_statement(
-        facts,
-        door="mcp",
-        opening=opening,
-        notes=session.notes,
-        review=review,
-    )
-
-
-def brains_mcp_statement(
-    named: list[tuple[str, Session]],
-    *,
-    scripting: str,
-    notes: dict[str, str],
-    instructions: str,
-) -> str:
-    """The statement for an agent given several brains: what to do once, each brain's facts, pages
-    and notes, the MCP tools, the *scripting* paragraph and the person's *instructions*."""
-    lines = [brains_statement([(name, statement_facts(held)) for name, held in named]), ""]
-    for name, session in named:
-        if not session.pages:
-            session.pages = opening_pages(session)
-        pages = len(session.pages)
-        template = OPENING_BRAIN_PAGE if pages == 1 else OPENING_BRAIN
-        lines.append(template.format(name=name, pages=pages))
-        said = " ".join(
-            part for part in (read_notes(session.job.layout), notes.get(name, "")) if part.strip()
-        )
-        if said:
-            lines.append(BRAIN_NOTES.format(name=name, notes=said))
-    served = ["start_job", "show_stack", *served_names(named[0][1])]
-    lines += [BRAINS_SERVED.format(served=f"{', '.join(served[:-1])} and {served[-1]}")]
-    lines += ["", scripting]
-    if instructions.strip():
-        lines += ["", PERSON_INSTRUCTIONS, instructions.strip()]
-    return "\n".join(lines)
-
-
 def arm_opening(session: Session) -> int:
     """Require the opening pages to be read before any write; the number of pages."""
     if not session.pages:
         session.pages = opening_pages(session)
     session.box.require_opening(len(session.pages))
     return len(session.pages)
-
-
-def served_names(session: Session) -> list[str]:
-    """The tools of :data:`SERVED` the session's job has, in its toolbox's order."""
-    return list(session.box.names)
 
 
 def opened_reply(session: Session, name: str, others: int) -> list[ContentBlock]:

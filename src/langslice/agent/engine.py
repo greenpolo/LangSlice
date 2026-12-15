@@ -21,16 +21,16 @@ from langslice.runtime.files import write_json_atomic
 from langslice.runtime.machine import machine_words
 from langslice.runtime.slots import gpu_slots
 from langslice.verbs.build import build_tools
-from langslice.verbs.descriptions.description import AGENT_DOOR
 from langslice.verbs.descriptions.door_text import (
     AGENT_SCRIPTING,
     read_notes,
     status_and_notes,
+    user_notes_lines,
 )
 from langslice.verbs.descriptions.statement import (
     SYSTEM_PROMPT,
     StatementFacts,
-    job_statement,
+    statement,
 )
 from langslice.verbs.jobs import create
 from langslice.verbs.pipeline import ToolBox
@@ -107,9 +107,16 @@ async def run_session(box: ToolBox, model: str) -> tuple[int, int]:
     )
     layout = box.job.layout
     scripting = AGENT_SCRIPTING.format(
-        folder=layout.folder, machine=machine_words(), slots=gpu_slots()
+        folder=layout.folder, brain=layout.folder, machine=machine_words(), slots=gpu_slots()
     )
-    statement = job_statement(facts, door=AGENT_DOOR, opening=[scripting], notes=read_notes(layout))
+    job_text = "\n".join(
+        [
+            statement([(layout.folder.name, facts)]),
+            "",
+            scripting,
+            *user_notes_lines(read_notes(layout)),
+        ]
+    )
     agent = build_agent(
         model=model,
         name="linear_stack",
@@ -118,7 +125,7 @@ async def run_session(box: ToolBox, model: str) -> tuple[int, int]:
         reasoning=spec.reasoning,
     )
     sink: list[str] = []
-    seed = build_seed_message(state, ctx, model, statement)
+    seed = build_seed_message(state, ctx, model, job_text)
     save_opening(box, seed)
     spend = UsageMeter(agent.model)
 

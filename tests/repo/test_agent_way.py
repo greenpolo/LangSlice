@@ -51,5 +51,7 @@ def test_launch_gives_the_one_agent_its_prompt() -> None:
         assert "start_job" in prompt
         assert str(job.folder) in prompt or Path(job.folder).name in prompt
         assert machine_words() in prompt
+        assert "Your MCP tools are start_job, show_stack, look, zoom" in prompt
+        assert "`job.TOOL(...)`" in prompt
         with pytest.raises(Refusal):
             launch(str(job.folder), ["--role", "register"])

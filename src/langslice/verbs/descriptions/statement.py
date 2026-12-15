@@ -4,7 +4,9 @@ The statement frames the work and reports what the agent cannot see for
 itself. It says what a good registration is and how it is judged
 (:data:`GOAL`), the few working principles that hold for every run ("How to
 work:"), the facts of this run that no tool call shows sooner, and the rules
-``submit`` enforces. Each tool is described once, by its own description
+``submit`` enforces. One builder (:func:`statement`) words it for any number of brains: one brain
+is a run of one, whose facts go in the opening sentence; several share what they have in common
+and each brain's own facts follow. Each tool is described once, by its own description
 (:mod:`~langslice.verbs.descriptions.render`): the statement neither lists
 nor describes the tools. ``position.playbook`` adds a step-by-step
 positioning method for models that do not find one on their own. It names
@@ -14,11 +16,11 @@ plane.
 
 :data:`STATEMENT` is the whole statement with its slots, its run facts from
 :mod:`~langslice.verbs.descriptions.run_facts`. Every door says the same
-statement (:func:`job_statement`) and adds only what it must say
-differently (:mod:`~langslice.verbs.descriptions.door_text`): the ADK agent
-the user's notes, with the opening pictures and the status table as parts
-of their own; MCP the ``show_stack`` pages to read and the user's notes
-(also the prompt ``langslice job FOLDER launch`` prints).
+statement and adds only what it must say differently
+(:mod:`~langslice.verbs.descriptions.door_text`): the ADK agent the user's
+notes, with the opening pictures and the status table as parts of their own;
+the launch prompt (``langslice job FOLDER launch``, ``langslice project
+FOLDER launch``) each brain's ``show_stack`` pages, notes and status.
 
 The ADK agent's system prompt is :data:`SYSTEM_PROMPT`, the same for every
 job. The user's own words are never changed.
@@ -34,18 +36,12 @@ from langslice.core.atlas.images import default_image
 from langslice.core.pictures.opening import DEFAULT_IMAGE_LIMIT
 from langslice.core.pictures.options import available_atlas_channels
 from langslice.core.pictures.sizes import AUTO_RESOLUTION
-from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.job.gates import (
     STRICT_INTERVAL_TOLERANCE,
 )
 from langslice.job.settings.spec import JobSpec
-from langslice.verbs.descriptions.description import AGENT_DOOR
-from langslice.verbs.descriptions.door_text import (
-    status_and_notes,
-    user_notes_lines,
-)
 from langslice.verbs.descriptions.run_facts import (
     Channels,
     atlas_facts,
@@ -63,38 +59,32 @@ SYSTEM_PROMPT = (
 )
 
 STATEMENT = """\
-You are an expert neuroanatomist registering {count} {plane} histology \
-sections of one brain to the {atlas} atlas ({species}).
+{opening}
 
 {goal}
 
-Your job: {job}.{task_notes}
+Your job{each}: {job}.{task_notes}
 
 How to work:
 {method}
 
-Run facts:
+Run facts{of_every}:
 {facts}
 
-Constraints:
+Constraints{on_every}:
 {constraints}"""
 
-BRAINS_STATEMENT = """\
-You are an expert neuroanatomist registering {count} brains, each a stack of \
-histology sections cut from one brain, to their BrainGlobe atlases: {names}.
-
-{goal}
-
-Your job, for each brain: {job}.{task_notes}
-
-How to work:
-{method}
-
-Run facts of every brain:
-{facts}
-
-Constraints on every brain:
-{constraints}"""
+ONE_BRAIN = (
+    "You are an expert neuroanatomist registering {count} {plane} histology "
+    "sections of one brain to the {atlas} atlas ({species})."
+)
+SEVERAL_BRAINS = (
+    "You are an expert neuroanatomist registering {count} brains, each a stack of "
+    "histology sections cut from one brain, to their BrainGlobe atlases: {names}."
+)
+FOR_EACH_BRAIN = ", for each brain"
+OF_EVERY_BRAIN = " of every brain"
+ON_EVERY_BRAIN = " on every brain"
 
 BRAIN_FACTS = """\
 Brain {name}: {count} {plane} sections, to the {atlas} atlas ({species}).{own}"""
@@ -348,98 +338,11 @@ class StatementFacts:
         )
 
 
-def job_statement(
-    facts: StatementFacts,
-    *,
-    door: str,
-    opening: Sequence[str] = (),
-    notes: str = "",
-    review: Sequence[str] = (),
-) -> str:
-    """Return what ``door`` tells the agent of the job (see the module text).
-
-    Parameters
-    ----------
-    facts
-        The run the statement reports.
-    door
-        ``agent``, ``mcp`` or ``cli``.
-    opening
-        The door's own paragraphs: MCP's on its opening pictures
-        (:func:`opening_for_mcp`) and on scripts, the ADK agent's on its
-        ``python`` tool.
-    notes
-        The user's notes for the job (:func:`read_notes`).
-    review
-        The line on the review comments still open
-        (:func:`review_lines`; none without).
-
-    Returns
-    -------
-    str
-        The whole text.
-    """
-    lines = [build_job_statement(facts)]
-    if door == AGENT_DOOR:
-        paragraphs = [line for text in opening for line in ("", text)]
-        return "\n".join([*lines, *paragraphs, *user_notes_lines(notes), *review])
-
-    if opening:
-        lines += ["", *opening]
-    lines += user_notes_lines(notes)
-    lines += review
-    if not _untouched(facts.state):
-        lines += ["", status_and_notes(facts.state)]
-    return "\n".join(lines)
-
-
-def _untouched(state: Stack) -> bool:
-    """Return whether no section has been placed, aligned or marked yet and no
-    run notes were added: the status table would only repeat placeholder
-    positions then."""
-    return all(note.startswith("ingest:") for note in state.notes) and all(
-        section.position_source == INITIAL
-        and section.transform is None
-        and section.deformation is None
-        and not section.damaged_regions
-        for section in state.in_order()
-    )
-
-
-def build_job_statement(facts: StatementFacts) -> str:
-    """Return the job statement of a run: :data:`STATEMENT`, filled.
-
-    Parameters
-    ----------
-    facts
-        The run the statement reports.
-
-    Returns
-    -------
-    str
-        The statement, the same for every door.
-    """
-    spec, state, names = facts.spec, facts.state, facts.tool_names
-    shown, constraints = _facts_and_constraints(facts)
-    return STATEMENT.format(
-        count=len(state.slices),
-        plane=state.plane,
-        atlas=state.atlas,
-        species=facts.species,
-        goal=GOAL,
-        job="; ".join(_job(spec)) or JOB_REVIEW,
-        task_notes=_block(task_notes(spec)),
-        method="\n".join(_method(spec, names)),
-        facts="\n".join(shown),
-        constraints="\n".join(constraints),
-    )
-
-
-def brains_statement(brains: Sequence[tuple[str, StatementFacts]]) -> str:
-    """Return the statement of a run over several brains: what to do and how,
-    and the facts and constraints every brain shares, once
-    (:data:`BRAINS_STATEMENT`, from the first brain's settings: a project asks
-    every brain for the same steps), then each brain's own (:data:`BRAIN_FACTS`).
+def statement(brains: Sequence[tuple[str, StatementFacts]]) -> str:
+    """Return the statement of a run over one brain or several: what to do and how, the facts
+    and constraints every brain shares, once (from the first brain's settings: a project asks
+    every brain for the same steps), then each brain's own (:data:`BRAIN_FACTS`). One brain's
+    facts open the statement (:data:`ONE_BRAIN`).
 
     Parameters
     ----------
@@ -449,24 +352,40 @@ def brains_statement(brains: Sequence[tuple[str, StatementFacts]]) -> str:
     Returns
     -------
     str
-        The statement.
+        The statement, the same for every door.
     """
     first = brains[0][1]
     each = [_facts_and_constraints(facts) for _name, facts in brains]
     shared_facts = [line for line in each[0][0] if all(line in held for held, _c in each)]
     shared_rules = [line for line in each[0][1] if all(line in held for _f, held in each)]
+    several = len(brains) > 1
+    if several:
+        opening = SEVERAL_BRAINS.format(
+            count=len(brains), names=", ".join(name for name, _facts in brains)
+        )
+    else:
+        opening = ONE_BRAIN.format(
+            count=len(first.state.slices),
+            plane=first.state.plane,
+            atlas=first.state.atlas,
+            species=first.species,
+        )
     parts = [
-        BRAINS_STATEMENT.format(
-            count=len(brains),
-            names=", ".join(name for name, _facts in brains),
+        STATEMENT.format(
+            opening=opening,
             goal=GOAL,
+            each=FOR_EACH_BRAIN if several else "",
             job="; ".join(_job(first.spec)) or JOB_REVIEW,
             task_notes=_block(task_notes(first.spec)),
             method="\n".join(_method(first.spec, first.tool_names)),
+            of_every=OF_EVERY_BRAIN if several else "",
             facts="\n".join(shared_facts),
+            on_every=ON_EVERY_BRAIN if several else "",
             constraints="\n".join(shared_rules),
         )
     ]
+    if not several:
+        return parts[0]
     for (name, facts), (shown, rules) in zip(brains, each, strict=True):
         own = [line for line in shown if line not in shared_facts]
         own += [line for line in rules if line not in shared_rules]
