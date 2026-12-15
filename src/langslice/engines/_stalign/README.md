@@ -15,6 +15,14 @@ its 3-D fit finds, nothing written; `job.write` writes the ones the script keeps
   landmark terms and its 3-D-to-slice fit, on `stackfit.VelocityField`), in LangSlice's process;
   the tests compare it with STalign's own outputs recorded in `tests/data/vendored`.
 
+## STalign's method, LangSlice's code
+
+LangSlice uses STalign's method (LDDMM with its EM sorting of the section's pixels, its
+data-driven regularizer and steps, its affine, landmark and 3-D-to-slice terms; Clifton et al.
+2023, Nat Commun 14:8123), not its code: every fit is LangSlice's own `LDDMMRegistration`. The
+tests hold it to STalign 2.0's outputs (JEFworks-Lab main 8a84bf1f) recorded on small inputs in
+`tests/data/vendored`.
+
 ## The plane search
 
 `stalign_plane(sections, section_image="preprocessed", atlas_image="nissl")`: STalign's plane

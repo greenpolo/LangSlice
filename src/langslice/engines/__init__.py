@@ -42,8 +42,9 @@ What the engines share is ``_shared``: candidate planes and masks
 (``candidates``), the regions a fit is restricted to (``regions``) and the
 blocks of the deformation engines. Every engine runs in LangSlice's own
 process or its engine service (:mod:`langslice.runtime.executor`), each
-library imported when a call runs; STalign (GPL-3.0) and emlddmm
-(Apache-2.0) are vendored as published in :mod:`langslice._vendor`,
+library imported when a call runs; STalign's method runs on LangSlice's
+own LDDMM (:class:`LDDMMRegistration`), emlddmm (Apache-2.0) is vendored as
+published in :mod:`langslice._vendor`,
 DeepSlice 1.2.8's inference is ported beside its adapter with its MIT
 ``LICENSE``.
 """
