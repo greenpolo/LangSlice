@@ -5,7 +5,7 @@ Every picture goes through the job's picture store
 gets a picture number at once, and the reply lists ``[{"id", "caption"}]``
 per picture; the tool door sends the pictures with those numbers beside them
 and does not save them again. :func:`look_tool` turns the model's arguments
-into one :class:`~langslice.core.pictures.look.LookRequest`;
+into one :class:`~langslice.core.pictures.options.Look`;
 :func:`look_pictures` checks it once and draws it
 (:mod:`langslice.core.pictures.look`). A call shows every picture drawn, or
 at most ``Job.picture_cap``; the rest are ``not_shown`` with the arguments
@@ -25,7 +25,7 @@ from langslice.core.atlas.levels import OVERLAY_DEPTH
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures import look as looks
 from langslice.core.pictures import sheet as sheets
-from langslice.core.pictures.look import LookRequest
+from langslice.core.pictures.options import Look
 from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.section_layers import known_names
 from langslice.core.pictures.sizes import AUTO_RESOLUTION, MIN_RESOLUTION, clamp_resolution
@@ -140,7 +140,7 @@ def look_tool(
     """Draw and save the pictures of one ``look`` call (the arguments as
     ``tools/descriptions/looking.py`` declares them); return its reply."""
     edge, note = requested_edge(run, resolution)
-    request = LookRequest(
+    request = Look(
         mode=str(mode or "").strip().lower(),
         sections=tuple(as_list(sections)),
         positions_mm=tuple(as_list(positions_mm)),
@@ -191,7 +191,7 @@ def requested_edge(run: Run, resolution: float | None) -> tuple[int | None, str]
 def look_pictures(
     job: Job,
     workspace: Workspace,
-    request: LookRequest,
+    request: Look,
     *,
     registrations: Mapping[str, int] | None = None,
     sheet_edge: int | None = None,
@@ -444,12 +444,12 @@ def show_result(
     edge = max(int(resolution), MIN_RESOLUTION) if resolution else None
     positions = tuple(float(v) for v in positions_mm)
     requests = (
-        [("", LookRequest(mode=mode, sections=tuple(sections), positions_mm=positions))]
+        [("", Look(mode=mode, sections=tuple(sections), positions_mm=positions))]
         if mode == "positioning"
         else [
             (
                 section,
-                LookRequest(
+                Look(
                     mode=mode,
                     sections=(section,),
                     zoom=tuple(float(v) for v in (zooms or {}).get(section) or ()),

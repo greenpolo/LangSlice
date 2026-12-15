@@ -8,11 +8,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from functools import cache
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import cv2
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
+
+if TYPE_CHECKING:
+    from langslice.core.pictures.frame import Frame
 
 ANGLES_LABEL = " pitch {:.1f} yaw {:.1f}"
 
@@ -137,6 +140,16 @@ class ScaleBar:
     length_um: float
     color: tuple[int, int, int]
     thickness: int
+
+    def paint(self, image: Image.Image, frame: Frame) -> None:
+        """The bar drawn on *image* in place, on *frame*'s content (a
+        :class:`~langslice.core.pictures.layer.Layer`)."""
+        x0, y0, x1, y1 = frame.bounds
+        pixels = np.asarray(image.convert("RGB"), dtype=np.uint8).copy()
+        window = np.ascontiguousarray(pixels[y0:y1, x0:x1])
+        draw_scale_bar(window, self)
+        pixels[y0:y1, x0:x1] = window
+        image.paste(Image.fromarray(pixels, mode="RGB"))
 
 
 @dataclass(frozen=True)

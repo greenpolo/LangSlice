@@ -31,7 +31,8 @@ import numpy as np
 from PIL import Image
 from scipy.ndimage import binary_erosion
 
-from langslice.core.pictures.look import LookRequest, overlay_layers
+from langslice.core.pictures.look import overlay_layers
+from langslice.core.pictures.options import Look
 from langslice.core.sections.damage import marked_area
 from langslice.core.sections.tissue import SLIDE
 from langslice.gui.pictures.drawing import PAGE, STAGE, BorderInk, Rgb, raw_channels
@@ -97,7 +98,7 @@ def placed_layers(
 ) -> PlacementLayers:
     """The section's layers under its current registration, as ``look``'s
     overlay draws them from *channels*, *highlight*'s outlines apart."""
-    request = LookRequest(
+    request = Look(
         mode="overlay",
         sections=(section.id,),
         images=channels,
@@ -196,7 +197,4 @@ def _marked(
     height, width = layers.borders.shape[:2]
     if not section.damaged:
         return np.zeros((height, width), dtype=bool)
-    panel = layers.frame
-    area = marked_area(opened.workspace, state, section, panel)
-    x0, y0, _x1, _y1 = panel.content_box
-    return area[y0 : y0 + height, x0 : x0 + width]
+    return marked_area(opened.workspace, section, layers.frame, (width, height))

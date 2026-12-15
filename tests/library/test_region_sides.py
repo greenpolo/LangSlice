@@ -57,7 +57,9 @@ def test_a_labelled_picture_is_a_new_picture_and_a_saved_one_can_be_labelled() -
             .astype(bool)
         )
         assert painted.sum() > 50
-        assert np.mean(labels_layer(shown.panel)[painted] == CTX) > 0.8
+        atlas = job.atlas.regions("CTX").atlas
+        labels = labels_layer(atlas, shown.frame, shown.image.size)
+        assert np.mean(labels[painted] == CTX) > 0.8
 
 
 @pytest.mark.slow
@@ -66,7 +68,7 @@ def test_a_one_sided_region_labels_its_side_of_the_picture_alone() -> None:
         fit_affine(job, [SECTION])
         picture = job.pictures.show(job.section(SECTION).overlay(resolution=300))[0]
         atlas = job.atlas.regions("CTX").atlas
-        labels = labels_layer(picture.panel)
+        labels = labels_layer(atlas, picture.frame, picture.image.size)
 
         def sides(chosen: object) -> object:
             return _picture_sides(atlas, chosen, picture)

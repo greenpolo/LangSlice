@@ -2,19 +2,22 @@
 
 from __future__ import annotations
 
-from typing import Any, cast
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 from PIL import Image, ImageDraw
 
 from langslice.core.fits.deformable.record import DeformableRecord
 from langslice.core.fits.deformation import linear_key
-from langslice.core.geometry.affine import orientation_fractions
 from langslice.core.jsonable import JsonObject
 from langslice.core.stack.deformation import LandmarkWarp
 from langslice.core.stack.landmarks import Pair
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
+
+if TYPE_CHECKING:
+    from langslice.core.pictures.frame import Frame
 
 
 def transform(matrix: Any, points: Any) -> np.ndarray:
@@ -193,57 +196,6 @@ def landmark_counts(state: Stack, section: Section) -> dict[str, Any]:
     }
 
 
-def section_panel(
-    section: Section,
-    size: tuple[int, int],
-    *,
-    pixel_to_render: Any,
-    bounds: Any,
-    warp_key: str | None = None,
-    role: str = "section",
-) -> dict[str, Any]:
-    return {
-        "role": role,
-        "section": section.id,
-        "bounds": list(bounds),
-        "render_size": list(size),
-        "pixel_to_render": np.asarray(pixel_to_render).tolist(),
-        "orientation": np.linalg.inv(
-            orientation_fractions(section.rotation_deg, section.flip)
-        ).tolist(),
-        "warp_key": warp_key,
-    }
-
-
-def section_point(panel: dict[str, Any], xy: Any, warp: Any = None) -> np.ndarray:
-    if "pixel_to_file_fraction" in panel:
-        return transform(panel["pixel_to_file_fraction"], xy)
-    p = transform(panel["pixel_to_render"], xy)
-    width, height = panel["render_size"]
-    if warp is not None:
-        from langslice.core.fits.deformable.render import warp_source_points
-
-        x, y = warp_source_points(warp, (width, height), np.array([[p[0]]]), np.array([[p[1]]]))
-        p = np.array([x.item(), y.item()])
-    fractions = (p + 0.5) / np.array([width, height])
-    return transform(panel["orientation"], fractions)
-
-
-def section_picture_point(panel: dict[str, Any], fractions: Any, warp: Any = None) -> np.ndarray:
-    if "pixel_to_file_fraction" in panel:
-        return transform(np.linalg.inv(panel["pixel_to_file_fraction"]), fractions)
-    oriented = transform(np.linalg.inv(panel["orientation"]), fractions)
-    size = np.asarray(panel["render_size"])
-    p = oriented * size - 0.5
-    if warp is not None:
-        from langslice.core.fits.deformable.fields import sample_field
-
-        wp = (p + 0.5) * np.asarray(warp.section_size) / size - 0.5
-        shift = sample_field(warp.field_mm, wp[None])[0].astype(np.float64)
-        p += shift / warp.mm_per_px * size / np.asarray(warp.section_size)
-    return transform(np.linalg.inv(panel["pixel_to_render"]), p)
-
-
 def glyph(
     image: Image.Image,
     xy: Any,
@@ -306,7 +258,7 @@ FOLD_COLOUR = "#ff2bd6"
 
 def draw_folds(
     image: Image.Image,
-    panel: dict[str, Any],
+    frame: Frame,
     section: Section,
     *,
     warp: DeformableRecord | None = None,
@@ -321,7 +273,7 @@ def draw_folds(
     draw = ImageDraw.Draw(image)
     for ids in triangles:
         points = [
-            tuple(float(v) for v in section_picture_point(panel, by_id[i], warp))
+            tuple(float(v) for v in frame.from_section(by_id[i], warp)[0])
             for i in ids
             if i in by_id
         ]
@@ -332,60 +284,63 @@ def draw_folds(
         draw.line(path, fill=FOLD_COLOUR, width=3)
 
 
-def draw_landmarks(
-    image: Image.Image,
-    panels: list[dict[str, Any]],
-    state: Stack,
-    section: Section,
-    *,
-    warp: DeformableRecord | None = None,
-) -> None:
-    for panel in panels:
-        if panel["role"] == "section" and panel.get("warp_key"):
-            draw_folds(image, panel, section, warp=warp)
-    placed: list[tuple[str, np.ndarray, str, bool]] = []
-    for pair in section_pairs(section):
-        for panel in panels:
-            role = panel["role"]
-            xy = (
-                transform(np.linalg.inv(panel["pixel_to_native"]), pair.atlas_native_xy)
-                if role == "atlas"
-                else section_picture_point(
-                    panel, pair.section_fraction_xy, warp if panel.get("warp_key") else None
-                )
-            )
-            x0, y0, x1, y1 = panel["bounds"]
-            if x0 <= xy[0] < x1 and y0 <= xy[1] < y1:
-                placed.append(
-                    (role, np.asarray(xy, dtype=float), pair.id, stale(state, section, pair))
-                )
-    groups: list[list[tuple[str, np.ndarray, str, bool]]] = []
-    for item in placed:
+@dataclass(frozen=True, eq=False)
+class Landmarks:
+    """*section*'s landmark endpoints as a picture layer
+    (:class:`~langslice.core.pictures.layer.Layer`): the section endpoints
+    where the frame shows the section (through *warp* where it shows the
+    deformation drawn), the atlas ones where it shows the atlas plane, and
+    the folds of the applied landmark warp."""
+
+    state: Stack
+    section: Section
+    warp: DeformableRecord | None = None
+
+    def paint(self, image: Image.Image, frame: Frame) -> None:
+        state, section, warp = self.state, self.section, self.warp
+        if frame.section is not None and frame.section.warp_key:
+            draw_folds(image, frame, section, warp=warp)
+        placed: list[tuple[str, np.ndarray, str, bool]] = []
+        for pair in section_pairs(section):
+            for role in ("section", "atlas"):
+                if role == "section" and frame.section is not None:
+                    drawn = warp if frame.section.warp_key else None
+                    xy = frame.from_section(pair.section_fraction_xy, drawn)[0]
+                elif role == "atlas" and frame.atlas is not None:
+                    xy = frame.from_native(pair.atlas_native_xy)
+                else:
+                    continue
+                if frame.contains(xy):
+                    placed.append(
+                        (role, np.asarray(xy, dtype=float), pair.id, stale(state, section, pair))
+                    )
+        groups: list[list[tuple[str, np.ndarray, str, bool]]] = []
+        for item in placed:
+            for group in groups:
+                if group[0][0] == item[0] and any(
+                    np.hypot(*(member[1] - item[1])) <= MERGE_PX for member in group
+                ):
+                    group.append(item)
+                    break
+            else:
+                groups.append([item])
+        taken: list[tuple[float, float, float, float]] = []
+        labelled: list[list[tuple[str, np.ndarray, str, bool]]] = []
         for group in groups:
-            if group[0][0] == item[0] and any(
-                np.hypot(*(member[1] - item[1])) <= MERGE_PX for member in group
+            first = group[0]
+            label = ", ".join(member[2] for member in group)
+            if any(
+                other[0][0] != first[0]
+                and {m[2] for m in other} == {m[2] for m in group}
+                and any(np.hypot(*(a[1] - b[1])) <= MERGE_PX for a in other for b in group)
+                for other in labelled
             ):
-                group.append(item)
-                break
-        else:
-            groups.append([item])
-    taken: list[tuple[float, float, float, float]] = []
-    labelled: list[list[tuple[str, np.ndarray, str, bool]]] = []
-    for group in groups:
-        first = group[0]
-        label = ", ".join(member[2] for member in group)
-        if any(
-            other[0][0] != first[0]
-            and {m[2] for m in other} == {m[2] for m in group}
-            and any(np.hypot(*(a[1] - b[1])) <= MERGE_PX for a in other for b in group)
-            for other in labelled
-        ):
-            label = ""
-        else:
-            labelled.append(group)
-        for member in group[1:]:
-            glyph(image, member[1], "", member[0], old=member[3])
-        glyph(image, first[1], label, first[0], old=all(m[3] for m in group), taken=taken)
+                label = ""
+            else:
+                labelled.append(group)
+            for member in group[1:]:
+                glyph(image, member[1], "", member[0], old=member[3])
+            glyph(image, first[1], label, first[0], old=all(m[3] for m in group), taken=taken)
 
 
 def context(state: Stack, section: Section) -> dict[str, Any]:

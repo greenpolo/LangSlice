@@ -19,13 +19,12 @@ canvas and one crop, so the two panels match pixel for pixel.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import numpy as np
 from PIL import Image
 
-from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import (
     SEPARATOR,
     SHOWN_TOP_BOTTOM,
@@ -36,15 +35,16 @@ from langslice.core.atlas.regions import (
     sides_for,
     split_side,
 )
+from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.fits.deformation import fit_grid
-from langslice.core.pictures.canvas import AUTO_BORDER_COLOR
+from langslice.core.pictures.lines import AUTO_BORDER_COLOR
 from langslice.core.pictures.picture import Picture
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.space import Plane
 
 if TYPE_CHECKING:
     from langslice.core.fits.deformation import RecordStore
-    from langslice.core.pictures.canvas import PanelFrame
+    from langslice.core.pictures.frame import Frame
     from langslice.core.stack.section import Section
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
@@ -202,93 +202,41 @@ def exclusions(
     return restrict, tuple(excluded)
 
 
-def marked_area(ws: Workspace, state: Stack, record: Section, panel: PanelFrame) -> np.ndarray:
-    """Find where a section's marked regions fall on one drawn panel.
-
-    Parameters
-    ----------
-    ws
-        The job's workspace.
-    state
-        The stack the section belongs to.
-    record
-        The section; its ``damaged_regions`` are the marks.
-    panel
-        The frame of a placement picture of the section (its layers' or a
-        drawn panel's).
-
-    Returns
-    -------
-    numpy.ndarray
-        Bool, the panel's pixels (rows by columns of its ``size``), True
-        inside the marked regions; all False without marks.
-    """
-    width, height = panel.size
+def marked_area(ws: Workspace, record: Section, frame: Frame, size: tuple[int, int]) -> np.ndarray:
+    """Where *record*'s marked regions fall on a picture of *size* whose
+    content is *frame* (a placement picture of the section): bool, True
+    inside the marked regions (nearest native pixel, as the labels layer),
+    all False without marks or off the content."""
+    width, height = size
     entries = list(record.damaged_regions)
     if not entries:
         return np.zeros((height, width), dtype=bool)
+    if frame.atlas is None or frame.section is None:
+        raise ValueError("marked_area needs a frame that shows the section on its atlas plane")
     regions = RegionSet.of(ws.atlas, entries)
-    native = _native_marks(
-        ws,
-        panel,
-        regions,
-        float(record.position_mm),
-        state.plane,
-        record.pitch_deg,
-        record.yaw_deg,
-    )
-    return _picture_mask(panel, native)
+    planes = frame.atlas.on(ws.atlas)
+    annotation = np.asarray(planes.sample(ANNOTATION))
+    sides = regions.sides_on(planes, frame.native_to_render())
+    return frame.native_layer(regions.mask(annotation, sides), size)
 
 
-def _picture_mask(panel: PanelFrame, native: np.ndarray) -> np.ndarray:
-    """*native* (a mask on the atlas plane grid) on the panel's picture
-    pixels, nearest neighbour, through the mapping its borders are drawn with
-    (as ``layers.labels_layer``); False in the caption band."""
-    width, height = panel.size
-    out = np.zeros((height, width), dtype=bool)
-    x0, y0, x1, y1 = panel.content_box
-    bx, by = panel.crop_box[0], panel.crop_box[1]
-    scale = panel.geometry.atlas_scale
-    ox, oy = panel.geometry.atlas_offset
-    rows = np.rint(((np.arange(y0, y1) - y0) / panel.factor + by - oy) / scale).astype(np.int64)
-    cols = np.rint(((np.arange(x0, x1) - x0) / panel.factor + bx - ox) / scale).astype(np.int64)
-    keep_r = (rows >= 0) & (rows < native.shape[0])
-    keep_c = (cols >= 0) & (cols < native.shape[1])
-    block = native[np.ix_(rows[keep_r], cols[keep_c])]
-    target = out[y0 : y0 + len(rows), x0 : x0 + len(cols)]
-    target[np.ix_(np.nonzero(keep_r)[0], np.nonzero(keep_c)[0])] = block
-    return out
+@dataclass(frozen=True, eq=False)
+class DamageHatch:
+    """*record*'s marked regions as a picture layer
+    (:class:`~langslice.core.pictures.layer.Layer`): diagonal
+    :data:`HATCH_COLOR` lines inside them, the tissue visible between."""
 
+    ws: Workspace
+    record: Section
 
-def _hatched(image: Image.Image, mask: np.ndarray) -> Image.Image:
-    """A copy of *image* with diagonal :data:`HATCH_COLOR` lines inside *mask*."""
-    pixels = np.asarray(image.convert("RGB"), dtype=np.float32).copy()
-    rows, cols = np.indices(mask.shape)
-    lines = mask & (((rows + cols) % HATCH_SPACING_PX) < HATCH_WIDTH_PX)
-    ink = np.asarray(HATCH_COLOR, dtype=np.float32)
-    pixels[lines] = pixels[lines] * (1.0 - HATCH_ALPHA) + ink * HATCH_ALPHA
-    return Image.fromarray(np.clip(pixels, 0, 255).astype(np.uint8), mode="RGB")
-
-
-def _native_marks(
-    ws: Workspace,
-    panel: PanelFrame,
-    regions: RegionSet,
-    position_mm: float,
-    plane: Plane,
-    pitch_deg: float,
-    yaw_deg: float,
-) -> np.ndarray:
-    """The marked regions on the panel's native atlas plane, sides resolved
-    through its placement exactly as ``canvas.physical_layers`` resolves them
-    for the highlighted outlines."""
-    annotation = np.asarray(panel.geometry.annotation)
-    linear = np.asarray(panel.section_matrix, dtype=np.float64)[:2, :2]
-    sides = regions.sides_on(
-        AtlasPlanes.at(ws.atlas, plane, position_mm, pitch_deg, yaw_deg),
-        np.linalg.inv(linear) * panel.geometry.atlas_scale,
-    )
-    return regions.mask(annotation, sides)
+    def paint(self, image: Image.Image, frame: Frame) -> None:
+        mask = marked_area(self.ws, self.record, frame, image.size)
+        pixels = np.asarray(image.convert("RGB"), dtype=np.float32).copy()
+        rows, cols = np.indices(mask.shape)
+        lines = mask & (((rows + cols) % HATCH_SPACING_PX) < HATCH_WIDTH_PX)
+        ink = np.asarray(HATCH_COLOR, dtype=np.float32)
+        pixels[lines] = pixels[lines] * (1.0 - HATCH_ALPHA) + ink * HATCH_ALPHA
+        image.paste(Image.fromarray(np.clip(pixels, 0, 255).astype(np.uint8), mode="RGB"))
 
 
 def beside(left: Image.Image, right: Image.Image) -> Image.Image:
@@ -320,7 +268,7 @@ def damage_picture(
     at the section's position and angles, on the same canvas and crop, with
     the same lines. Inside the marked regions both panels carry diagonal
     :data:`HATCH_COLOR` lines, the tissue visible between them. Each panel
-    is *long_edge* on its long side (``display.default_options``'s size
+    is *long_edge* on its long side (512 pixels
     when None). Captioned with the marked regions and the note.
 
     :class:`RefusedError` ``PRECONDITION`` for one without marked regions;
@@ -328,31 +276,28 @@ def damage_picture(
     placement cannot define) pass through.
     """
     from langslice.core.fits.affine import calibrate
-    from langslice.core.pictures.captions import caption
-    from langslice.core.pictures.options import (
-        DEFAULT_BORDER_THICKNESS,
-        default_options,
-    )
-    from langslice.core.pictures.placement import (
+    from langslice.core.pictures.canvas import (
+        canvas_layers,
+        compose_view,
         current_warp,
-        draw_canvas,
         stored_placement,
         transform_words,
     )
+    from langslice.core.pictures.captions import caption
+    from langslice.core.pictures.options import DEFAULT_BORDER_THICKNESS, Look
+    from langslice.core.pictures.sizes import PICTURE_EDGES
     from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
 
     entries = list(record.damaged_regions)
     if not entries:
         raise RefusedError(RefusalCode.PRECONDITION, "The section has no marked regions.")
-    regions = RegionSet.of(ws.atlas, entries)
-    base = (
-        default_options("overlay")
-        if long_edge is None
-        else default_options("overlay", long_edge=int(long_edge))
-    )
-    options = replace(
-        base,
-        regions=regions,
+    look = Look(
+        mode="overlay",
+        sections=(record.id,),
+        atlas_layers=("borders",),
+        atlas_opacity=0.0,
+        long_edge=PICTURE_EDGES["low"][1] if long_edge is None else int(long_edge),
+        highlight=tuple(entries),
         border_color=border_color,
         border_thickness=float(border_thickness or DEFAULT_BORDER_THICKNESS),
     )
@@ -361,7 +306,7 @@ def damage_picture(
     um_per_px, _source = calibrate(state, ws, record, section)
     params, kind = stored_placement(record, section)
     warp = current_warp(store, state, record) if store is not None else None
-    shown = draw_canvas(
+    shown = canvas_layers(
         ws,
         state,
         record,
@@ -369,18 +314,17 @@ def damage_picture(
         um_per_px,
         position,
         params,
-        options,
+        look,
         mode="overlay",
         label=f"{record.id} damage",
         warp_record=warp,
         matrix_label=transform_words(record, kind, warp=warp is not None),
     )
-    assert shown.panel is not None
-    resolved = shown.panel.border_color
-    atlas_options = replace(options, atlas_channels=("template", "borders"))
+    resolved = shown.border_color
+    atlas_look = replace(look, atlas_layers=("template", "borders"))
     if resolved is not None:
-        atlas_options = replace(atlas_options, border_color=resolved)
-    atlas = draw_canvas(
+        atlas_look = replace(atlas_look, border_color=resolved)
+    atlas = canvas_layers(
         ws,
         state,
         record,
@@ -388,19 +332,18 @@ def damage_picture(
         um_per_px,
         position,
         params,
-        atlas_options,
+        atlas_look,
         mode="template",
         label=f"{record.id} damage",
         matrix_label=transform_words(record, kind),
     )
     panels = []
-    for canvas in (shown, atlas):
-        assert canvas.panel is not None
-        marks = _native_marks(
-            ws, canvas.panel, regions, position, state.plane, record.pitch_deg, record.yaw_deg
-        )
-        panels.append(_hatched(canvas.image, _picture_mask(canvas.panel, marks)))
-    border_word = shown.panel.border_word
+    for layers in (shown, atlas):
+        image = compose_view(layers)
+        DamageHatch(ws, record).paint(image, layers.frame)
+        panels.append(image)
+    border_word = shown.border_word
+
     text = (
         "marked damaged (hatched): "
         + ", ".join(entries)

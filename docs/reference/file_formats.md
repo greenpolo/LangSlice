@@ -390,14 +390,14 @@ a `look` drew under one), and listed in `views.jsonl` (with the same
 `registrations`). A `look` sheet is a picture of mode `sheet` whose recipe
 (`renderer` `sheet`) lists each tile's `picture`, its `box` on the sheet and
 the picture's `size`. A
-placement picture and a deformation picture carry
+placement picture carries
 `labels.tif` (the atlas id under every pixel below the caption, no tissue
-rule), `borders.png` and a frame in `view.json`.
+rule), `borders.png` and a frame record in `view.json`: `picture_size`,
+`content_box`, `um_per_px`, the picture's `frame` (as in a recipe's
+`frames`), the `deformation` record drawn (relative to the job folder) and
+`pixel_to_atlas_um`.
 In a script, a saved picture's `atlas_um()` (`job.pictures.saved(number).atlas_um()`) gives every pixel's atlas
-micrometres. The frame of a deformable-fit picture names its deformation record (`deformation`, relative
-to the job folder) and, when it shows the deformation, says in `residual`
-how the record's grid was resized (`grid_size`) and cropped (`box`) to the
-picture; `atlas_um` resamples the record so and applies its field.
+micrometres.
 A picture an earlier LangSlice saved with a `residual.tif` beside it
 (float32, `(2, rows, cols)`, `(d_row, d_col)` in picture pixels), which its
 frame's `residual` names, is read from that file. A picture a script saves (`pictures.show`) is tool
@@ -735,16 +735,19 @@ history separately preserves the previously applied landmark result. Maps and ex
 consume the composed residual field through
 the same path as other applied deformations.
 
-Saved look/zoom recipes carry `endpoint_panels`: role (`atlas` or `section`),
-section filename, content `bounds`, and exact pixel maps. Framed section
-pictures use `pixel_to_file_fraction`; overlays carry `pixel_to_render`,
-render size, orientation and the saved warp key; atlas panels carry
-`pixel_to_native` and native size. All of these matrices act on `[x, y, 1]`;
-they are separate from the `[row, col, 1]` convention of public atlas maps.
-`registration_context` identifies the atlas plane and registration drawn.
-Side-by-side crops preserve their panel offsets and each panel's caption
-exclusion. Repeated saved-image crops preserve the original panel geometry
-under `source_endpoint_panels` and carry the adjusted `endpoint_panels`.
+Saved look/zoom recipes carry `frames`, one per content area of the
+picture: its `size` and `origin` in the picture's pixels, and the spaces it
+shows. `atlas` (the plane: `plane`, `position_mm`, `pitch_deg`, `yaw_deg`,
+`native_size`, `pixel_to_native` and the `section` whose own plane it is)
+and `section` (`id`, `render_size`, `pixel_to_render` onto the section's
+oriented render, `orientation` from the render's fractions to the image
+file's, and `warp_key`, the applied deformation drawn). The matrices act on
+a content pixel `[x, y, 1]` (pixel centres at integers, the content's
+top-left pixel `(0, 0)`); they are separate from the `[row, col, 1]`
+convention of public atlas maps. `registration_context` identifies the atlas
+plane and registration drawn. Side-by-side pictures keep each frame's
+origin. Repeated saved-image crops keep the original frames under
+`source_frames` and carry the cropped `frames`.
 
 When MCP shrinks a numbered picture to fit its reply budget, the delivered
 JPEG gets a new picture number and geometry at its delivered size. The

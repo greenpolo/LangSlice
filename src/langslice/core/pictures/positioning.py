@@ -38,10 +38,10 @@ from PIL import Image, ImageDraw
 
 from langslice.core.atlas.borders import atlas_um_per_px
 from langslice.core.pictures.atlas_plane import atlas_section
-from langslice.core.pictures.canvas import zoom_box
 from langslice.core.pictures.captions import caption, font, view_angles_label
+from langslice.core.pictures.lines import zoom_box
 from langslice.core.pictures.opening import CLAUDE_MAX_IMAGE_EDGE, tile_label
-from langslice.core.pictures.options import DisplayOptions
+from langslice.core.pictures.options import Look
 from langslice.core.pictures.panels import framed_atlas
 from langslice.core.pictures.scale import (
     finest_um_per_px,
@@ -50,7 +50,7 @@ from langslice.core.pictures.scale import (
     section_at,
     section_um_per_px,
 )
-from langslice.core.sections.images import Look
+from langslice.core.sections.images import SectionLook
 from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
 from langslice.core.stack.section import Angles, Section
 from langslice.core.stack.stack import Stack, filename_stem
@@ -656,8 +656,8 @@ def positioning_pictures(
     records: Sequence[Section],
     positions_mm: Sequence[float],
     *,
-    look_of: Callable[[Section], Look],
-    atlas_options: DisplayOptions,
+    look_of: Callable[[Section], SectionLook],
+    atlas_look: Look,
     angles: Angles,
     tile_edge: int,
     max_width: int = POSITIONING_MAX_WIDTH,
@@ -673,7 +673,7 @@ def positioning_pictures(
     :data:`PER_PICTURE`) sections in a picture.
 
     Sections are drawn in *look_of*'s look (*shown* words it for the caption),
-    the atlas in *atlas_options*' layers at *angles*. With *window* (fractions
+    the atlas in *atlas_look*'s layers at *angles*. With *window* (fractions
     of the unzoomed picture; *part* None: the first), the box is redrawn at
     the magnification that brings its long side to *zoom_edge* (None: the
     unzoomed picture's long side). Past the detail of the sections in it
@@ -726,7 +726,13 @@ def positioning_pictures(
 
     def draw_atlas(position_mm: float, um_per_px: float) -> Image.Image:
         return framed_atlas(
-            ws, state, position_mm, atlas_options, um_per_px=um_per_px, angles=angles
+            ws,
+            state,
+            position_mm,
+            atlas_look,
+            long_edge=tile_edge,
+            um_per_px=um_per_px,
+            angles=angles,
         ).image
 
     out: list[Positioned] = []
@@ -754,7 +760,7 @@ def positioning_pictures(
             angles=angles,
             median=state.drawn_at_median(angles),
             shown=shown,
-            atlas_name=atlas_options.atlas_name(),
+            atlas_name=atlas_look.atlas_name(ws),
             um_per_px=layout.um_per_px / scale,
             zoom=scale if frame else None,
             enlarged=enlarged,

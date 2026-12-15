@@ -91,7 +91,7 @@ IMAGE_CACHE_BASE = 64
 MIN_CELL_KERNEL_UM, MAX_CELL_KERNEL_UM = 2.0, 1000.0
 CELL_CLAHE_CLIP = 0.0
 
-Look = dict[str, Any] | None
+SectionLook = dict[str, Any] | None
 
 
 class ImageLayout(Protocol):
@@ -808,7 +808,7 @@ __all__ = [
     "DEFAULT_CLAHE_TILES",
     "ImageLayout",
     "ImageView",
-    "Look",
+    "SectionLook",
     "MADE",
     "OPENING_RECIPE",
     "PREPROCESSED",

@@ -8,12 +8,17 @@ very part the person pointed at.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from PIL import Image, ImageDraw, ImageFont
 
 from langslice.core.pictures.captions import font
 
-__all__ = ["BOX_COLOUR", "Box", "draw_boxes"]
+if TYPE_CHECKING:
+    from langslice.core.pictures.frame import Frame
+
+__all__ = ["BOX_COLOUR", "Box", "ReviewBoxes", "draw_boxes"]
 
 BOX_COLOUR = (255, 214, 10)
 LABEL_COLOUR = (0, 0, 0)
@@ -50,6 +55,19 @@ def draw_boxes(
         _label(draw, face, label, corners, content)
         pixel_boxes.append(corners)
     return pixel_boxes
+
+
+@dataclass(frozen=True)
+class ReviewBoxes:
+    """Review boxes as a picture layer
+    (:class:`~langslice.core.pictures.layer.Layer`): ``(label, box)`` with
+    corners as fractions of the frame's content; painting returns each box
+    in the picture's pixels."""
+
+    boxes: tuple[tuple[str, Box], ...]
+
+    def paint(self, image: Image.Image, frame: Frame) -> list[list[int]]:
+        return draw_boxes(image, frame.size, self.boxes)
 
 
 def _label(

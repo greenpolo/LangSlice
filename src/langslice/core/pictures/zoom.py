@@ -34,10 +34,10 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from PIL import Image
 
-from langslice.core.geometry.pixel_frames import source_frame
 from langslice.core.pictures import look as looks
 from langslice.core.pictures.captions import caption
-from langslice.core.pictures.grid import draw_grid
+from langslice.core.pictures.frame import frames_of
+from langslice.core.pictures.grid import source_frame
 from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.sizes import picture_edge
 from langslice.core.refusal import RefusalCode, RefusedError
@@ -206,8 +206,8 @@ def redraw(
             text = f"{text}; {STALE_NOTE}"
         fresh = drawn.recipe or {}
         out_recipe = {**{k: v for k, v in recipe.items() if k not in fresh}, **fresh}
-        if (frame := source_frame(out_recipe)) is not None:
-            draw_grid(image, frame)
+        if (grid := source_frame(out_recipe)) is not None:
+            grid.paint(image, grid.content)
         held = drawn if image is drawn.image else Picture(image)
         return replace(
             drawn,
@@ -215,7 +215,7 @@ def redraw(
             caption=text,
             recipe=out_recipe,
             frame=held.frame,
-            panel=held.panel,
+            parts=held.parts,
             deformation=held.deformation,
             facts={},
             noted=held.noted,
@@ -293,26 +293,29 @@ def _crop(
         "args": {"box": [round(v, 2) for v in on_source]},
         "shown": [cut.width, cut.height],
     }
-    source_panels = (recipe or {}).get(
-        "source_endpoint_panels", (recipe or {}).get("endpoint_panels", [])
-    )
-    out_recipe["source_endpoint_panels"] = copy.deepcopy(source_panels)
-    panels = []
+    source = (recipe or {}).get("source_frames", (recipe or {}).get("frames", []))
+    out_recipe["source_frames"] = copy.deepcopy(source)
     sx, sy = (right - left) / cut.width, (bottom - top) / cut.height
     to_source = np.array([[sx, 0, left + (sx - 1) / 2], [0, sy, top + (sy - 1) / 2], [0, 0, 1.0]])
-    for panel in copy.deepcopy(source_panels):
-        x0, y0, x1, y1 = panel["bounds"]
-        lower, upper = np.maximum([x0, y0], [left, top]), np.minimum([x1, y1], [right, bottom])
+    frames = []
+    for held in frames_of({"frames": source}):
+        x0, y0, x1, y1 = held.bounds
+        lower = np.maximum([x0, y0], [left, top])
+        upper = np.minimum([x1, y1], [right, bottom])
         if np.any(lower >= upper):
             continue
-        panel["bounds"] = [*(lower - [left, top]) / [sx, sy], *(upper - [left, top]) / [sx, sy]]
-        for key in ("pixel_to_file_fraction", "pixel_to_native", "pixel_to_render"):
-            if key in panel:
-                panel[key] = (np.asarray(panel[key]) @ to_source).tolist()
-        panels.append(panel)
-    out_recipe["endpoint_panels"] = panels
-    if (frame := source_frame(out_recipe)) is not None:
-        draw_grid(image, frame)
+        low = [round(v) for v in (lower - [left, top]) / [sx, sy]]
+        high = [round(v) for v in (upper - [left, top]) / [sx, sy]]
+        size = (max(1, high[0] - low[0]), max(1, high[1] - low[1]))
+        to_old = (
+            np.array([[1.0, 0.0, -x0], [0.0, 1.0, -y0], [0.0, 0.0, 1.0]])
+            @ to_source
+            @ np.array([[1.0, 0.0, low[0]], [0.0, 1.0, low[1]], [0.0, 0.0, 1.0]])
+        )
+        frames.append(held.resampled(to_old, size, (low[0], low[1])).to_json())
+    out_recipe["frames"] = frames
+    if (grid := source_frame(out_recipe)) is not None:
+        grid.paint(image, grid.content)
     return Picture(image, caption=label, recipe=out_recipe, redrawn=False, stale=stale, mode="zoom")
 
 

@@ -27,7 +27,7 @@ from typing import TYPE_CHECKING, Any
 from PIL import Image
 
 from langslice.core.atlas.load import get_position_range_mm, load_atlas
-from langslice.core.geometry.pixel_frames import Rendered
+from langslice.core.pictures.frame import Rendered
 from langslice.core.sections.reading import (
     channel_planes,
     host_preprocess,

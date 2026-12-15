@@ -23,11 +23,11 @@ from dataclasses import replace
 import numpy as np
 from PIL import Image
 
-from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.atlas.sampling import ANNOTATION, image_peak
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.affine import resize_long_edge
-from langslice.core.geometry.pixel_frames import Rendered
+from langslice.core.pictures.frame import Rendered, atlas_frame
 from langslice.core.sections.reading import mask_box
 from langslice.core.stack.section import Angles
 from langslice.core.stack.stack import Stack, plane_angles
@@ -136,7 +136,9 @@ def atlas_plane(
     if hit is not None:
         return replace(hit, image=hit.image.copy())
     image = template_picture(AtlasPlanes.at(ctx.atlas, state.plane, position_mm, pitch, yaw))
-    plane = Rendered(image, pixel_to_native=np.eye(3))
+    plane = Rendered(
+        image, atlas_frame(state.plane, SlicePlane(float(position_mm), pitch, yaw), image.size)
+    )
     if frame:
         try:
             mask = atlas_mask(ctx, state, position_mm, image.size, angles=(pitch, yaw))

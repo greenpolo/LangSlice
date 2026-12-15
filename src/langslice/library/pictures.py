@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 from PIL import Image
 
 from langslice.core.jsonable import to_jsonable
+from langslice.core.pictures.options import Look
 from langslice.core.pictures.picture import Picture
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.library.caller import SCRIPT_CALLER
@@ -58,7 +59,7 @@ def pictures_of(
                 recipe={"renderer": SNAPSHOT_RENDERER, "args": {}, "proposal": proposal},
             )
         if not framed:
-            shown = replace(shown, frame=None, panel=None)
+            shown = replace(shown, frame=None, parts={})
         made.append(shown.unsaved())
     return made
 
@@ -75,7 +76,6 @@ def captioned(picture: Picture, text: str, sections: Sequence[object] = ()) -> P
         picture.unsaved(image),
         sections=named,
         mode=picture.mode or ("script" if named else None),
-        panel=None if picture.panel is None else replace(picture.panel, size=image.size),
         caption=f"{text}: {picture.caption}" if picture.caption else text,
     )
 
@@ -165,9 +165,7 @@ def _overlay(
         key: tuple(value) if key in tuples and value is not None else value
         for key, value in look.items()
     }
-    request = replace(
-        looks.LookRequest(mode="overlay", sections=(record.id,), long_edge=edge), **given
-    )
+    request = replace(Look(mode="overlay", sections=(record.id,), long_edge=edge), **given)
     looked = looks.look(reach.run.workspace, state, request, store=store)
     return looked[0]
 
@@ -268,7 +266,7 @@ class Pictures:
         records = [state.by_id(name) for name in names]
         positions = distinct_positions([r.position_mm for r in records if r is not None])
         edge = int(resolution) if resolution else None
-        request = looks.LookRequest(
+        request = Look(
             mode="positioning",
             sections=tuple(names),
             positions_mm=tuple(positions),
@@ -310,7 +308,7 @@ class Pictures:
         edge = int(resolution) if resolution else None
         made: list[Picture] = []
         for pair in pairs:
-            request = looks.LookRequest(
+            request = Look(
                 mode="planes",
                 sections=(name,),
                 positions_mm=tuple(float(value) for value in positions_mm),
@@ -444,16 +442,18 @@ class Pictures:
         overlay's own depth), each label under it read from the picture's
         atlas layer; *borders* draws where they meet too. ``RefusedError``
         ``PRECONDITION`` for a picture that shows no atlas plane."""
-        from langslice.core.pictures.acronyms import ACRONYMS, with_acronyms, with_borders
+        from langslice.core.pictures.acronyms import ACRONYMS
+        from langslice.core.pictures.frame import Frame
+        from langslice.core.pictures.layer import Acronyms
 
         held = as_picture(picture)
-        labels = _atlas_layer(held)
+        atlas = self._run.workspace.atlas
+        labels = _atlas_layer(atlas, held)
         image = held.image.convert("RGB")
         if labels.shape != (image.height, image.width):
             raise RefusedError(
                 RefusalCode.PRECONDITION, "the picture's atlas layer does not fit it"
             )
-        atlas = self._run.workspace.atlas
         grouped, names = region_labels(
             atlas,
             labels,
@@ -461,10 +461,9 @@ class Pictures:
             depth,
             sides_of=lambda chosen: _picture_sides(atlas, chosen, held),
         )
-        if borders:
-            image = with_borders(image, grouped)
         style = ACRONYMS if min_area_px is None else replace(ACRONYMS, min_area_px=min_area_px)
-        return held.unsaved(with_acronyms(image, grouped, names, style))
+        Acronyms(grouped, names, style, borders).paint(image, held.frame or Frame(image.size))
+        return held.unsaved(image)
 
     def zoom(
         self,
@@ -590,7 +589,7 @@ class Pictures:
         ]
 
 
-def _atlas_layer(held: Picture) -> Any:
+def _atlas_layer(atlas: Any, held: Picture) -> Any:
     """The atlas id under every pixel of *held*: from its frame when it was
     drawn in this process, else its saved ``labels.tif``. ``PRECONDITION``
     for a picture that shows no atlas plane."""
@@ -600,8 +599,8 @@ def _atlas_layer(held: Picture) -> Any:
     from langslice.core.pictures.layers import labels_layer
     from langslice.job.pictures import LABELS_FILE
 
-    if held.panel is not None:
-        return labels_layer(held.panel)
+    if held.frame is not None and held.frame.atlas is not None:
+        return labels_layer(atlas, held.frame, held.image.size)
     saved_layer = None if held.path is None else held.path.parent / LABELS_FILE
     if saved_layer is not None and saved_layer.is_file():
         return np.asarray(tifffile.imread(saved_layer))
@@ -616,28 +615,25 @@ def _picture_sides(atlas: Any, chosen: Any, held: Picture) -> Any:
     (:class:`~langslice.core.atlas.regions.PlaneSides`), or None when no
     entry names a side. ``PRECONDITION`` when *held* has no frame to tell
     the sides by (a picture read back from its file)."""
-    import numpy as np
 
     from langslice.core.atlas.regions import PlaneSides, has_sides
-    from langslice.core.pictures.layers import native_layer
 
     if not has_sides(chosen.names):
         return None
-    panel, frame = held.panel, held.frame
-    if panel is None or frame is None:
+    frame = held.frame
+    if frame is None or frame.atlas is None or frame.section is None:
         raise RefusedError(
             RefusalCode.PRECONDITION,
             "a one-sided region needs the picture's frame: label a picture "
             "drawn in this script (section.overlay, a look reply), or name the "
             "region without a side",
         )
-    planes = frame.plane.on(atlas, frame.slicing_plane)
-    linear = np.vstack([np.asarray(panel.section_matrix, dtype=np.float64), [0.0, 0.0, 1.0]])
-    sides = chosen.sides_on(planes, np.linalg.inv(linear[:2, :2]) * panel.geometry.atlas_scale)
+    sides = chosen.sides_on(frame.atlas.on(atlas), frame.native_to_render())
     if sides is None:
         return None
-    first = None if sides.shown_first is None else native_layer(panel, sides.shown_first)
-    return PlaneSides(native_layer(panel, sides.left), first, sides.shown_names)
+    size = held.image.size
+    first = None if sides.shown_first is None else frame.native_layer(sides.shown_first, size)
+    return PlaneSides(frame.native_layer(sides.left, size), first, sides.shown_names)
 
 
 def region_labels(
@@ -720,8 +716,9 @@ def section_overlay(
     import numpy as np
 
     from langslice.core.atlas.sampling import ANNOTATION
-    from langslice.core.pictures.acronyms import with_acronyms, with_borders
     from langslice.core.pictures.captions import caption
+    from langslice.core.pictures.frame import Frame
+    from langslice.core.pictures.layer import Acronyms
 
     raster = section.raster(
         image, images=images, long_edge=None if resolution is None else int(resolution)
@@ -749,9 +746,10 @@ def section_overlay(
         return PlaneSides(left=left)
 
     grouped, names = region_labels(atlas, labels, regions, depth, sides_of=hemispheres)
-    drawn_image = with_borders(Image.fromarray(raster.array), grouped)
-    if acronyms:
-        drawn_image = with_acronyms(drawn_image, grouped, names)
+    drawn_image = Image.fromarray(raster.array).convert("RGB")
+    Acronyms(grouped, names if acronyms else {}, borders=True).paint(
+        drawn_image, Frame(drawn_image.size)
+    )
     said = f"{section.id}: the section as imaged, atlas borders through its registration"
     if proposal is not None:
         said = f"{section.id}: the section as imaged, atlas borders through a proposal, NOT written"

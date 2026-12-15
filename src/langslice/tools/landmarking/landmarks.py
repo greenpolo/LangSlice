@@ -13,8 +13,9 @@ import numpy as np
 from langslice.core.atlas.tree import structure_table
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.fits import landmarks as geometry
-from langslice.core.geometry.pixel_frames import source_frame
 from langslice.core.jsonable import JsonObject
+from langslice.core.pictures.frame import Frame, frames_of
+from langslice.core.pictures.grid import source_frame
 from langslice.core.pictures.landmarks import pair_picture
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.landmarks import Endpoint, Landmarks, Pair
@@ -60,12 +61,12 @@ def _span(low: float, high: float) -> str:
     return f"{int(np.floor(low))}-{int(np.ceil(high)) - 1}"
 
 
-def _content(seq: int, panels: Sequence[dict[str, Any]], frame: Any = None) -> str:
-    """Where picture *seq*'s image content lies, from its panels' bounds (on a
+def _content(seq: int, frames: Sequence[Frame], frame: Any = None) -> str:
+    """Where picture *seq*'s image content lies, from its frames' bounds (on a
     zoom, in the grid's numbers: the whole picture's pixels)."""
     boxes = []
-    for panel in panels:
-        x0, y0, x1, y1 = panel["bounds"]
+    for held in frames:
+        x0, y0, x1, y1 = held.bounds
         if frame is not None:
             x0, y0 = frame.to_source([x0 - 0.5, y0 - 0.5]) + 0.5
             x1, y1 = frame.to_source([x1 - 0.5, y1 - 0.5]) + 0.5
@@ -124,10 +125,10 @@ def _endpoint(
     frame = source_frame(recipe)
     if frame is not None and np.isfinite([x, y]).all():
         x, y = (float(v) for v in frame.to_picture([x, y]))
-    every = [p for p in recipe.get("endpoint_panels", []) if p.get("role") == role]
-    panels = [p for p in every if p.get("section") == record.id]
+    every = frames_of(recipe)
+    panels = [held for held in every if held.shown(role) == record.id]
     if not panels:
-        others = sorted({str(p.get("section")) for p in every})
+        others = sorted({name for held in every if (name := held.shown(role))})
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             picture=seq,
@@ -144,11 +145,7 @@ def _endpoint(
             ),
         )
     where = f"({given[0]:g}, {given[1]:g}) in picture {seq}"
-    eligible = [
-        p
-        for p in panels
-        if p["bounds"][0] <= x < p["bounds"][2] and p["bounds"][1] <= y < p["bounds"][3]
-    ]
+    eligible = [held for held in panels if held.contains((x, y))]
     if not eligible or not np.isfinite([x, y]).all():
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
@@ -174,11 +171,13 @@ def _endpoint(
                     f"(sections=[{record.id!r}]) and place the point on that picture."
                 ),
             )
-        canonical = geometry.transform(panel["pixel_to_native"], [x, y])
-        limits = np.asarray(panel["native_size"])
+        canonical = panel.to_native([x, y])
+        assert panel.atlas is not None
+        limits = np.asarray(panel.atlas.native_size)
     else:
         warp = None
-        key = panel.get("warp_key")
+        assert panel.section is not None
+        key = panel.section.warp_key
         if key:
             try:
                 warp = job.deformations.get(record.id, key)
@@ -192,7 +191,7 @@ def _endpoint(
                     message=f"{here}: the warped view in picture {seq} needs its stored "
                     "inverse mapping, which is gone; draw the section again with look.",
                 )
-        canonical = geometry.section_point(panel, [x, y], warp)
+        canonical = panel.to_section([x, y], warp)[0]
         limits = np.ones(2)
     if not np.isfinite(canonical).all() or np.any(canonical < 0) or np.any(canonical >= limits):
         raise RefusedError(
@@ -205,7 +204,7 @@ def _endpoint(
         )
     canonical_x, canonical_y = cast("list[float]", canonical.tolist())
     context = copy.deepcopy(cast("JsonObject", held))
-    panel_facts = copy.deepcopy(cast("JsonObject", panel))
+    panel_facts = panel.to_json()
     return Endpoint(
         canonical_xy=(canonical_x, canonical_y),
         picture=seq,
@@ -283,9 +282,7 @@ def _refuse_outside(
         )
         if target.any():
             row, col = int(nearest[0][r, c]), int(nearest[1][r, c])
-            matrix = np.asarray(endpoint.geometry["pixel_to_native"], dtype=float)
-            full = np.vstack([matrix[:2], [0.0, 0.0, 1.0]])
-            px, py = geometry.transform(np.linalg.inv(full)[:2], [float(col), float(row)])
+            px, py = Frame.from_json(endpoint.geometry).from_native([float(col), float(row)])
             picture = job.views.lookup(seq)
             frame = source_frame((picture.recipe or {}) if picture is not None else None)
             if frame is not None:

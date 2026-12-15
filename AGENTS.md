@@ -77,7 +77,8 @@ installation.
 - ABBA, QuickNII, VisuAlign and DMC-BrainMap are file exports: LangSlice writes
   the file and the program opens it. Nothing drives another program live.
 - Pictures are drawn from layers (`core/pictures/canvas.py` `PlacementLayers`,
-  `placement.placement_layers`); `core/sections/tissue.py` is the one tissue
+  `placement_layers`) and every picture's pixels are placed through one
+  `Frame` (`core/pictures/frame.py`); `core/sections/tissue.py` is the one tissue
   mask. The core returns a picture, never encodes one; the doors package it.
 - Judge image output by looking at it: open the raw output, describe what is
   anatomically right and wrong, and report a disagreement between the picture

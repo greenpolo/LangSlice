@@ -13,11 +13,89 @@ never on the caption band.
 from __future__ import annotations
 
 import math
+from typing import Any
 
+import numpy as np
 from PIL import Image, ImageDraw
 
-from langslice.core.geometry.pixel_frames import SourceFrame, grid_step
 from langslice.core.pictures.captions import font
+from langslice.core.pictures.frame import Frame
+
+GRID_STEPS = (1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000)
+GRID_LINES = 12
+
+
+class SourceFrame:
+    """Where a zoom's pixels lie in the pixels of the whole (unzoomed) picture
+    it was cut from: ``source = origin + (pixel + 0.5) * scale - 0.5`` per
+    axis (pixel centres at integers, as every picture coordinate here)."""
+
+    def __init__(self, origin: Any, scale: Any, shown: Any) -> None:
+        self.origin = np.asarray(origin, dtype=float)
+        self.scale = np.asarray(scale, dtype=float)
+        self.shown = np.asarray(shown, dtype=float)
+
+    def to_source(self, xy: Any) -> np.ndarray:
+        return self.origin + (np.asarray(xy, dtype=float) + 0.5) * self.scale - 0.5
+
+    def to_picture(self, xy: Any) -> np.ndarray:
+        return (np.asarray(xy, dtype=float) + 0.5 - self.origin) / self.scale - 0.5
+
+    def edge_to_picture(self, xy: Any) -> np.ndarray:
+        """A box corner (a pixel EDGE: the left edge of pixel 0 is 0) in the
+        whole picture's numbers, as the zoom's own edge coordinate."""
+        return (np.asarray(xy, dtype=float) - self.origin) / self.scale
+
+    @property
+    def content(self) -> Frame:
+        """The frame of the zoom's content, ``shown`` pixels from the top left."""
+        return Frame((int(self.shown[0]), int(self.shown[1])))
+
+    def paint(self, image: Image.Image, frame: Frame) -> dict[str, int]:
+        """The grid drawn on *image* in place over *frame*'s content (a
+        :class:`~langslice.core.pictures.layer.Layer`); ``{"step": ...}`` in
+        source pixels."""
+        return draw_grid(image, self, frame.size)
+
+    def covers(self) -> list[float]:
+        """``[x0, y0, x1, y1]``: the source pixels the zoom's content spans."""
+        low, high = self.to_source([0, 0]), self.to_source(self.shown - 1)
+        return [float(v) for v in (*low, *high)]
+
+
+def source_frame(recipe: dict[str, Any] | None) -> SourceFrame | None:
+    """The :class:`SourceFrame` of a zoomed picture's *recipe* (its window on
+    the unzoomed picture, else the box a crop was cut at); None for a picture
+    that is itself whole, whose pixels are its own."""
+    if not recipe:
+        return None
+    shown = recipe.get("shown")
+    args = recipe.get("args") or {}
+    if not shown or min(shown) <= 0:
+        return None
+    if recipe.get("renderer") == "crop":
+        box = args.get("box")
+        if not box:
+            return None
+        low, high = np.asarray(box[:2], dtype=float), np.asarray(box[2:], dtype=float)
+    else:
+        window, base = args.get("zoom"), recipe.get("base")
+        if not window or not base:
+            return None
+        low = np.asarray(window[:2], dtype=float) * base
+        high = np.asarray(window[2:], dtype=float) * base
+    scale = (high - low) / np.asarray(shown, dtype=float)
+    return SourceFrame(low, scale, shown)
+
+
+def grid_step(extent: float) -> int:
+    """The round step (pixels) that puts at most :data:`GRID_LINES` lines along
+    *extent* source pixels, and so about six or more."""
+    for step in GRID_STEPS:
+        if extent / step <= GRID_LINES:
+            return step
+    return GRID_STEPS[-1]
+
 
 GRID_COLOUR = "#7dff3a"
 CHIP_COLOUR = "#101010"
@@ -48,10 +126,10 @@ def _label(
     draw.text((x + 2 - left, y + 2 - top), text, fill=GRID_COLOUR, font=font)
 
 
-def draw_grid(image: Image.Image, frame: SourceFrame) -> dict[str, int]:
-    """Draw the grid on *image* in place, over its content (``frame.shown``
-    pixels from the top left); returns ``{"step": ...}`` in source pixels."""
-    width, height = (int(v) for v in frame.shown)
+def draw_grid(image: Image.Image, frame: SourceFrame, size: tuple[int, int]) -> dict[str, int]:
+    """Draw the grid on *image* in place, over its content (*size* pixels
+    from the top left); returns ``{"step": ...}`` in source pixels."""
+    width, height = size
     low, high = frame.to_source([-0.5, -0.5]), frame.to_source([width - 0.5, height - 0.5])
     step = grid_step(float(max(high - low)))
     draw = ImageDraw.Draw(image)

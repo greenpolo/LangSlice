@@ -13,10 +13,11 @@ from typing import TYPE_CHECKING, Any, cast
 
 from PIL import Image
 
-from langslice.core.geometry.pixel_frames import source_frame
 from langslice.core.pictures import look as looks
 from langslice.core.pictures import sheet as sheets
 from langslice.core.pictures import zoom as zooms
+from langslice.core.pictures.frame import frames_of
+from langslice.core.pictures.grid import source_frame
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.pictures import PICTURE_FILE, PictureRecord
@@ -129,10 +130,10 @@ def _target(job: Job, picture: int | None) -> PictureRecord:
 def _content_box(recipe: dict[str, Any] | None, image: Image.Image) -> list[int] | None:
     """``[x0, y0, x1, y1]``: the real picture inside a zoom's image, which a
     caption band below it and black padding beside a narrow box surround (the
-    union of its endpoint panels, else its ``shown`` size from the corner)."""
-    panels = (recipe or {}).get("endpoint_panels") or []
-    if panels:
-        bounds = [p["bounds"] for p in panels]
+    union of its frames, else its ``shown`` size from the corner)."""
+    frames = frames_of(recipe)
+    if frames:
+        bounds = [held.bounds for held in frames]
         box = [
             min(b[0] for b in bounds),
             min(b[1] for b in bounds),
