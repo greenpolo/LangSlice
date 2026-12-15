@@ -41,7 +41,7 @@ from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.geometry.affine import orientation_fractions, pixel_fraction_map, turned
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.pictures.frame import Frame, Rendered, section_view
-from langslice.core.sections.images import Look
+from langslice.core.sections.images import SectionLook
 from langslice.core.sections.reading import IntensityRange, read_pages
 from langslice.core.stack.section import Section
 from langslice.core.workspace import Workspace
@@ -279,7 +279,7 @@ def fit_look(
     return offset.astype(np.float32), gain.astype(np.float32)
 
 
-def working_look(ws: Workspace, record: Section, look: Look) -> np.ndarray:
+def working_look(ws: Workspace, record: Section, look: SectionLook) -> np.ndarray:
     """The section in *look* on its whole working copy, before its quarter
     turn and flip: ``(rows, cols, 3)`` ``0..1``, as an unzoomed picture of it
     shows it (the render is cached)."""
@@ -307,7 +307,7 @@ class NativePixels:
 def section_pixels(
     ws: Workspace,
     record: Section,
-    look: Look,
+    look: SectionLook,
     x: np.ndarray,
     y: np.ndarray,
 ) -> NativePixels:
@@ -401,7 +401,7 @@ def section_pixels(
 def framed_window(
     ws: Workspace,
     record: Section,
-    look: Look,
+    look: SectionLook,
     window: tuple[float, ...],
     long_edge: int,
 ) -> tuple[Rendered, float]:

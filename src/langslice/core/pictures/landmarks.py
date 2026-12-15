@@ -10,6 +10,7 @@ from PIL import Image
 from langslice.core.fits.landmarks import glyph
 from langslice.core.pictures import look
 from langslice.core.pictures.frame import Frame, frames_of
+from langslice.core.pictures.options import Look
 from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.sizes import picture_edge
 from langslice.core.stack.landmarks import Pair
@@ -32,7 +33,7 @@ def pair_picture(
     """One crop per endpoint, retaining at least half the full anatomical extent."""
     pictures = []
     for role, mode in (("atlas", "atlas"), ("section", "section")):
-        request = look.LookRequest(
+        request = Look(
             mode=mode,
             sections=(record.id,),
             images=("preprocessed",) if role == "section" else (),
@@ -49,7 +50,7 @@ def pair_picture(
             look.look(
                 ws,
                 state,
-                look.LookRequest.from_args({**request.args(), "zoom": [*lower, *upper]}),
+                Look.from_args({**request.args(), "zoom": [*lower, *upper]}),
                 store=store,
             )[0]
         )

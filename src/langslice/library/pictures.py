@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 from PIL import Image
 
 from langslice.core.jsonable import to_jsonable
+from langslice.core.pictures.options import Look
 from langslice.core.pictures.picture import Picture
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.library.caller import SCRIPT_CALLER
@@ -164,9 +165,7 @@ def _overlay(
         key: tuple(value) if key in tuples and value is not None else value
         for key, value in look.items()
     }
-    request = replace(
-        looks.LookRequest(mode="overlay", sections=(record.id,), long_edge=edge), **given
-    )
+    request = replace(Look(mode="overlay", sections=(record.id,), long_edge=edge), **given)
     looked = looks.look(reach.run.workspace, state, request, store=store)
     return looked[0]
 
@@ -267,7 +266,7 @@ class Pictures:
         records = [state.by_id(name) for name in names]
         positions = distinct_positions([r.position_mm for r in records if r is not None])
         edge = int(resolution) if resolution else None
-        request = looks.LookRequest(
+        request = Look(
             mode="positioning",
             sections=tuple(names),
             positions_mm=tuple(positions),
@@ -309,7 +308,7 @@ class Pictures:
         edge = int(resolution) if resolution else None
         made: list[Picture] = []
         for pair in pairs:
-            request = looks.LookRequest(
+            request = Look(
                 mode="planes",
                 sections=(name,),
                 positions_mm=tuple(float(value) for value in positions_mm),

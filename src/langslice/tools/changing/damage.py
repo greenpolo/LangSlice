@@ -21,9 +21,8 @@ from typing import TYPE_CHECKING, Any, cast
 from langslice.core.atlas.regions import has_sides
 from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
-from langslice.core.pictures.options import default_options
 from langslice.core.pictures.picture import Picture
-from langslice.core.pictures.sizes import picture_edge
+from langslice.core.pictures.sizes import picture_edge as sized_edge
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.damage import (
     checked_entries,
@@ -34,7 +33,6 @@ from langslice.tools.refusal import named_section
 from langslice.tools.run import as_list
 
 if TYPE_CHECKING:
-    from langslice.core.pictures.options import DisplayOptions
     from langslice.core.stack.section import Section
     from langslice.core.workspace import Workspace
     from langslice.job.job import Job
@@ -78,7 +76,7 @@ def mark_damage(
     regions: Sequence[str],
     note: str = "",
     *,
-    options: DisplayOptions | None = None,
+    picture_edge: int | None = None,
 ) -> DamageRegions:
     """Set *section*'s marked regions to *regions*, with *note*; one write.
 
@@ -89,7 +87,7 @@ def mark_damage(
     host gave stays first, the agent's after it, and clearing leaves the host's
     note. The same mark again writes nothing (``written`` False).
 
-    With *options* (its size and border style), the result carries the picture
+    With *picture_edge* (its long edge), the result carries the picture
     of the marked regions on the section and on the atlas
     (:func:`langslice.core.sections.damage.damage_picture`); a picture that
     fails is ``render_failed``, the write standing.
@@ -139,7 +137,7 @@ def mark_damage(
         }
     drawn: list[Picture] = []
     failed: dict[str, str] | None = None
-    if options is not None and record.damaged_regions:
+    if picture_edge is not None and record.damaged_regions:
         try:
             drawn = [
                 damage_picture(
@@ -147,9 +145,7 @@ def mark_damage(
                     state,
                     record,
                     store=job.deformations,
-                    long_edge=options.long_edge,
-                    border_color=options.border_color,
-                    border_thickness=options.border_thickness,
+                    long_edge=picture_edge,
                 )
             ]
         except RefusedError as refusal:
@@ -180,15 +176,13 @@ def mark_damage_tool(run: Run, section: str, regions: list[str], note: str) -> d
         the write changed, and the picture of the marked regions on the
         section and on the atlas.
     """
-    edge = picture_edge(run.workspace)
-    options = default_options("overlay", long_edge=edge)
     done = mark_damage(
         run.job,
         run.workspace,
         section,
         as_list(regions),
         note,
-        options=options,
+        picture_edge=sized_edge(run.workspace),
     )
 
     result: dict[str, Any] = {

@@ -58,10 +58,10 @@ from langslice.core.pictures.lines import (
     resolve_border_color,
     zoom_box,
 )
-from langslice.core.pictures.options import MODE_RULES, DisplayOptions
+from langslice.core.pictures.options import Look, zoom_fractions
 from langslice.core.pictures.panels import atlas_image_picture
 from langslice.core.pictures.picture import Picture
-from langslice.core.sections.images import Look
+from langslice.core.sections.images import SectionLook
 from langslice.core.sections.renders import (
     PREVIEW_LONG_EDGE,
     render_slice,
@@ -767,17 +767,14 @@ IDENTITY_KNOBS: dict[str, float] = {
 WARPED_PLACEMENT_MODES = ("overlay", "section")
 
 
-def canvas_label(
-    label: str,
-    options: DisplayOptions,
-    state: Stack | None = None,
-) -> str:
-    """A physical picture's caption head: what of the section (with *state*,
-    the raw channels' display properties), and any atlas under it."""
+def canvas_label(label: str, look: Look, ws: Workspace, record: Section) -> str:
+    """A physical picture's caption head: what of the section, and any atlas
+    image under it (an overlay's)."""
     under = ""
-    if options.atlas_images and options.atlas_opacity > 0 and MODE_RULES[options.mode].opacity:
-        under = f"  atlas {options.atlas_name()} under at {options.atlas_opacity:g}"
-    return label + options.section_tag(state) + under
+    opacity = look.opacity(ws)
+    if look.mode == "overlay" and look.atlas_picture_layers(ws) and opacity > 0:
+        under = f"  atlas {look.atlas_name(ws)} under at {opacity:g}"
+    return label + look.section_tag(ws, record) + under
 
 
 def _shown_render(
@@ -786,7 +783,7 @@ def _shown_render(
     record: Section,
     section: Any,
     um_per_px: float,
-    options: DisplayOptions,
+    look: Look,
     edge: int,
     span: float,
 ) -> tuple[Image.Image, float, tuple[float, float]]:
@@ -801,7 +798,7 @@ def _shown_render(
         record,
         section,
         um_per_px,
-        options.look(state, record),
+        look.section_look(ws, record),
         long_edge=render_edge,
     )
 
@@ -814,9 +811,10 @@ def canvas_layers(
     um_per_px: float,
     position: float,
     params: dict[str, float] | np.ndarray,
-    options: DisplayOptions,
+    look: Look,
     *,
-    mode: str | None = None,
+    mode: str = "overlay",
+    zoom_px: tuple[float, ...] = (),
     label: str = "",
     matrix_label: str = "fitted matrix",
     warp_record: DeformableRecord | None = None,
@@ -824,21 +822,20 @@ def canvas_layers(
     """The physical canvas layers of one section at one placement.
 
     *section* is the working frame a transform is computed on; the picture is
-    drawn from the render the options ask for, large enough that the picture,
-    zoom included, comes out at ``options.long_edge`` unless the working copy
-    has fewer pixels, with the matrix carried onto it. *warp_record* (a
+    drawn in physical *mode* from the render *look* asks for, large enough
+    that the picture, zoom included, comes out at its long edge unless the
+    working copy has fewer pixels, with the matrix carried onto it. *zoom_px*
+    is the window in pixels of the unzoomed picture (empty: the whole). *warp_record* (a
     `DeformableRecord` on this placement) resamples the section into its
     placed-atlas frame first, so the picture shows linear placement plus
     deformation. A zoom's window is given against the unzoomed picture's
     content size, which comes from the canvas geometry and the long edge
     without drawing it.
     """
-    edge = int(options.long_edge)
+    edge = look.edge(ws)
     window: list[float] = []
-    if not options.full_view:
-        whole, whole_um, _ = _shown_render(
-            ws, state, record, section, um_per_px, options, edge, 1.0
-        )
+    if zoom_px:
+        whole, whole_um, _ = _shown_render(ws, state, record, section, um_per_px, look, edge, 1.0)
         unzoomed = canvas_geometry(
             whole.size,
             whole_um,
@@ -848,19 +845,19 @@ def canvas_layers(
             record.pitch_deg,
             record.yaw_deg,
         )
-        window = options.window(unzoomed_content_size(unzoomed.size, edge))
+        window = list(zoom_fractions(zoom_px, unzoomed_content_size(unzoomed.size, edge)))
     span = (
         min(max(window[2] - window[0], 1e-3), max(window[3] - window[1], 1e-3), 1.0)
         if window
         else 1.0
     )
     shown, shown_um, (fx, fy) = _shown_render(
-        ws, state, record, section, um_per_px, options, edge, span
+        ws, state, record, section, um_per_px, look, edge, span
     )
     if shown is not section and isinstance(params, np.ndarray):
         params = rescale_section_matrix(params, fx, fy)
     detail = (
-        _file_detail(ws, record, options.look(state, record), shown.size, warp_record)
+        _file_detail(ws, record, look.section_look(ws, record), shown.size, warp_record)
         if window
         else None
     )
@@ -877,24 +874,24 @@ def canvas_layers(
         record.pitch_deg,
         record.yaw_deg,
         params,
-        mode=mode or options.mode,
+        mode=mode,
         zoom=window,
-        zoom_pixels=options.zoom,
-        atlas_opacity=options.atlas_opacity,
-        outlines=options.layer,
-        depth=options.depth,
-        border_color=options.border_color,
-        border_thickness=options.border_thickness,
-        label=canvas_label(label or record.id, options, state)
+        zoom_pixels=zoom_px,
+        atlas_opacity=look.opacity(ws),
+        outlines=look.outlines if look.borders(ws) else "none",
+        depth=look.depth,
+        border_color=look.border_color,
+        border_thickness=look.border_thickness,
+        label=canvas_label(label or record.id, look, ws, record)
         + ("  uncalibrated" if ws.calibration(record.id)[0] is None else ""),
         long_edge=edge,
         atlas_picture=atlas_image_picture(
-            ws, state, options.atlas_channels, position, angles=record.angles
+            ws, state, look.atlas_channels(ws), position, angles=record.angles
         ),
-        atlas_name=options.atlas_name(),
-        regions=options.regions,
+        atlas_name=look.atlas_name(ws),
+        regions=look.regions(ws),
         matrix_label=matrix_label,
-        template_lines=options.borders,
+        template_lines=look.borders(ws),
         detail=detail,
         oriented=(record.id, record.rotation_deg, record.flip),
     )
@@ -929,7 +926,7 @@ def compose_canvas(layers: PlacementLayers, mode: str, **facts: Any) -> Picture:
 def _file_detail(
     ws: Workspace,
     record: Section,
-    look: Look,
+    look: SectionLook,
     size: tuple[int, int],
     warp_record: DeformableRecord | None,
 ) -> SectionDetail:
@@ -1031,19 +1028,19 @@ def placement_layers(
     state: Stack,
     record: Section,
     position: float,
-    options: DisplayOptions,
+    look: Look,
     *,
+    zoom_px: tuple[float, ...] = (),
     store: RecordStore | None = None,
     label_note: str = "",
 ) -> tuple[PlacementLayers, dict[str, Any]]:
     """One section-position pair's layers and the pair's facts
     (calibration, the transform drawn, whether a deformation was drawn): the
-    physical canvas in the options' mode (``overlay`` gives the section alone,
-    the atlas borders' coverage, the frame and the scale bar's place), with
+    physical canvas of *look* (*zoom_px*: :func:`canvas_layers`), with
     the section under its complete current registration: the stored in-plane
     transform (identity when it has none) and, at the position it was fitted
-    at, the applied deformation from *store* (unless the options'
-    ``deformation`` is ``none``). *label_note* follows the section's name in the burned
+    at, the applied deformation from *store* (unless *look*'s ``warp`` is
+    ``none``). *label_note* follows the section's name in the burned
     label (``look``'s ``, registration 3 (not held)``).
     """
     section = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
@@ -1053,9 +1050,9 @@ def placement_layers(
     warp = (
         current_warp(store, state, record)
         if store is not None
-        and options.deformation == "applied"
+        and look.warp == "applied"
         and position == record.position_mm
-        and options.mode in WARPED_PLACEMENT_MODES
+        and look.mode in WARPED_PLACEMENT_MODES
         else None
     )
     layers = canvas_layers(
@@ -1066,7 +1063,8 @@ def placement_layers(
         um_per_px,
         position,
         params,
-        options,
+        look,
+        zoom_px=zoom_px,
         label=f"{record.id}{orientation_words(record)}{label_note} vs atlas {position:.2f} mm",
         matrix_label=transform_words(record, kind, warp=warp is not None),
         warp_record=warp,
@@ -1076,10 +1074,10 @@ def placement_layers(
     if warp is not None:
         row["deformation_drawn"] = True
     elif (
-        options.mode in WARPED_PLACEMENT_MODES
+        look.mode in WARPED_PLACEMENT_MODES
         and record.deformation
         and position == record.position_mm
-        and options.deformation == "applied"
+        and look.warp == "applied"
     ):
         row["deformation_drawn"] = False
     return layers, row

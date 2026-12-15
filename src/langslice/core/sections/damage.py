@@ -259,7 +259,7 @@ def damage_picture(
     at the section's position and angles, on the same canvas and crop, with
     the same lines. Inside the marked regions both panels carry diagonal
     :data:`HATCH_COLOR` lines, the tissue visible between them. Each panel
-    is *long_edge* on its long side (``display.default_options``'s size
+    is *long_edge* on its long side (512 pixels
     when None). Captioned with the marked regions and the note.
 
     :class:`RefusedError` ``PRECONDITION`` for one without marked regions;
@@ -275,24 +275,20 @@ def damage_picture(
         transform_words,
     )
     from langslice.core.pictures.captions import caption
-    from langslice.core.pictures.options import (
-        DEFAULT_BORDER_THICKNESS,
-        default_options,
-    )
+    from langslice.core.pictures.options import DEFAULT_BORDER_THICKNESS, Look
+    from langslice.core.pictures.sizes import PICTURE_EDGES
     from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
 
     entries = list(record.damaged_regions)
     if not entries:
         raise RefusedError(RefusalCode.PRECONDITION, "The section has no marked regions.")
-    regions = RegionSet.of(ws.atlas, entries)
-    base = (
-        default_options("overlay")
-        if long_edge is None
-        else default_options("overlay", long_edge=int(long_edge))
-    )
-    options = replace(
-        base,
-        regions=regions,
+    look = Look(
+        mode="overlay",
+        sections=(record.id,),
+        atlas_layers=("borders",),
+        atlas_opacity=0.0,
+        long_edge=PICTURE_EDGES["low"][1] if long_edge is None else int(long_edge),
+        highlight=tuple(entries),
         border_color=border_color,
         border_thickness=float(border_thickness or DEFAULT_BORDER_THICKNESS),
     )
@@ -309,16 +305,16 @@ def damage_picture(
         um_per_px,
         position,
         params,
-        options,
+        look,
         mode="overlay",
         label=f"{record.id} damage",
         warp_record=warp,
         matrix_label=transform_words(record, kind, warp=warp is not None),
     )
     resolved = shown.border_color
-    atlas_options = replace(options, atlas_channels=("template", "borders"))
+    atlas_look = replace(look, atlas_layers=("template", "borders"))
     if resolved is not None:
-        atlas_options = replace(atlas_options, border_color=resolved)
+        atlas_look = replace(atlas_look, border_color=resolved)
     atlas = canvas_layers(
         ws,
         state,
@@ -327,7 +323,7 @@ def damage_picture(
         um_per_px,
         position,
         params,
-        atlas_options,
+        atlas_look,
         mode="template",
         label=f"{record.id} damage",
         matrix_label=transform_words(record, kind),

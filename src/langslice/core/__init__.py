@@ -2,7 +2,7 @@
 
 Plain inputs (a :class:`~langslice.core.workspace.Workspace`, the
 :class:`~langslice.core.stack.stack.Stack`, ids, numbers, the core's
-:class:`~langslice.core.pictures.options.DisplayOptions`) in; plain PIL
+:class:`~langslice.core.pictures.options.Look`) in; plain PIL
 pictures (captions burned in), numpy arrays and plain metadata out. A door
 turns the pictures into what its caller reads (ADK message parts, MCP image
 blocks, files).

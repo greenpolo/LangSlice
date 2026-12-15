@@ -23,7 +23,7 @@ import numpy as np
 from PIL import Image, PngImagePlugin
 
 from langslice.core.sections import channels, images
-from langslice.core.sections.images import PREPROCESSED, Look
+from langslice.core.sections.images import PREPROCESSED, SectionLook
 from langslice.core.sections.reading import (
     prepare_image_for_vlm,
     read_working_image,
@@ -40,7 +40,7 @@ _ROTATE_OPS = {
 }
 
 
-def drawn_look(record: Section, look: Look) -> dict[str, Any]:
+def drawn_look(record: Section, look: SectionLook) -> dict[str, Any]:
     """*look* with the section image it draws resolved on *record*: None is
     ``{"image": "preprocessed"}``, and a made image carries its file's digest
     (``{"image", "digest"}``)."""
@@ -53,7 +53,7 @@ def drawn_look(record: Section, look: Look) -> dict[str, Any]:
     return {"image": name, "digest": entry.digest}
 
 
-def look_token(ctx: Workspace, record: Section, look: Look) -> str:
+def look_token(ctx: Workspace, record: Section, look: SectionLook) -> str:
     """The render-cache slot of a look on *record* (a made image's is its
     file's digest)."""
     return json.dumps(drawn_look(record, look), sort_keys=True)
@@ -64,7 +64,7 @@ def render_cache_key(
     record: Section,
     *,
     long_edge: int,
-    look: Look = None,
+    look: SectionLook = None,
 ) -> tuple[str, bool, int, int, str]:
     """The key a render is cached under: the section plus everything it shows."""
     return (record.id, record.flip, record.rotation_deg, long_edge, look_token(ctx, record, look))
@@ -75,7 +75,7 @@ def render_slice(
     record: Section,
     *,
     long_edge: int = PREVIEW_LONG_EDGE,
-    look: Look = None,
+    look: SectionLook = None,
 ) -> Image.Image:
     """One section as the run sees it: one of its section images, sized and oriented.
 
@@ -225,7 +225,7 @@ def shown_section(
     record: Section,
     section: Image.Image,
     um_per_px: float,
-    look: Look = None,
+    look: SectionLook = None,
     *,
     long_edge: int = PREVIEW_LONG_EDGE,
 ) -> tuple[Image.Image, float, tuple[float, float]]:

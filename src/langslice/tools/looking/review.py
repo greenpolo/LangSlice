@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, cast
 
 from langslice.core.jsonable import Json, JsonObject
 from langslice.core.pictures import look as looks
+from langslice.core.pictures.options import Look
 from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.review_boxes import Box, draw_boxes
 from langslice.job.review import Comment, read_comments, revised
@@ -122,7 +123,7 @@ def _outlined(
 ) -> _Picture:
     record = state.by_id(section)
     assert record is not None
-    request = looks.LookRequest(mode="overlay", sections=(section,), long_edge=long_edge)
+    request = Look(mode="overlay", sections=(section,), long_edge=long_edge)
     picture = looks.look(workspace, state, request, store=job.deformations)[0]
     width, height = cast("list[int]", (picture.recipe or {})["shown"])
     boxes = [(f"#{c.id}", _corners(c.box)) for c in marked]

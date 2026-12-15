@@ -1,4 +1,4 @@
-"""``look``'s pictures, one :class:`LookRequest` in, :class:`Picture` objects out.
+"""``look``'s pictures, one :class:`Look` in, :class:`Picture` objects out.
 
 Modes: ``section`` (each section alone, oriented, the whole image: a section
 image, ``preprocessed`` by default, or several raw channels together),
@@ -22,15 +22,13 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass, fields, replace
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 from PIL import Image
 
 from langslice.core.atlas.borders import atlas_um_per_px
-from langslice.core.atlas.levels import OVERLAY_DEPTH
-from langslice.core.atlas.regions import RegionSet
 from langslice.core.fits.affine import calibrate
 from langslice.core.fits.landmarks import context as landmark_context
 from langslice.core.fits.landmarks import draw_landmarks
@@ -47,14 +45,9 @@ from langslice.core.pictures.captions import (
     view_angles_label,
 )
 from langslice.core.pictures.frame import Rendered
-from langslice.core.pictures.lines import AUTO_BORDER_COLOR
 from langslice.core.pictures.modes import LOOK_MODES
 from langslice.core.pictures.options import (
-    DEFAULT_ATLAS_OPACITY,
-    DEFAULT_BORDER_THICKNESS,
-    MAX_OVERLAY_CHANNELS,
-    DisplayOptions,
-    available_atlas_channels,
+    Look,
 )
 from langslice.core.pictures.panels import (
     atlas_caption,
@@ -73,7 +66,6 @@ from langslice.core.pictures.sizes import picture_edge
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections import images as images_
 from langslice.core.sections.channels import colour_words
-from langslice.core.sections.images import PREPROCESSED
 from langslice.core.sections.native import framed_window
 from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
 from langslice.core.stack.section import Angles, Section
@@ -85,19 +77,7 @@ if TYPE_CHECKING:
 
 MODES: tuple[str, ...] = LOOK_MODES
 RENDERER = "look"
-ATLAS_LAYER_DEFAULTS: dict[str, tuple[str, ...]] = {
-    "section": (),
-    "atlas": ("template",),
-    "overlay": ("borders",),
-    "positioning": ("template",),
-}
 WARP_CHOICES: tuple[str, ...] = ("applied", "none")
-_DISPLAY_MODE = {
-    "section": "section",
-    "atlas": "template",
-    "overlay": "overlay",
-    "positioning": "stacked",
-}
 FROM_FILE = " from the image file"
 SECTION_FIELDS: tuple[str, ...] = (
     "index_original",
@@ -112,74 +92,10 @@ SECTION_FIELDS: tuple[str, ...] = (
     "landmarks",
     "images",
 )
-_BORDER_COLOR = AUTO_BORDER_COLOR
 
 logger = logging.getLogger(__name__)
 
 UNCALIBRATED = " (uncalibrated)"
-
-
-@dataclass(frozen=True)
-class LookRequest:
-    """One look call, sections already resolved to filenames."""
-
-    mode: str
-    sections: tuple[str, ...] = ()
-    positions_mm: tuple[float, ...] = ()
-    images: tuple[str, ...] = ()
-    atlas_layers: tuple[str, ...] | None = None
-    atlas_opacity: float | None = None
-    warp: str = "applied"
-    long_edge: int | None = None
-    zoom: tuple[float, ...] = ()
-    part: int | None = None
-    highlight: tuple[str, ...] = ()
-    region_only: bool = False
-    layers: tuple[str, ...] = ()
-    depth: int = OVERLAY_DEPTH
-    registrations: tuple[tuple[str, int, bool], ...] = ()
-    cutting_angles: tuple[float, float] | None = None
-
-    def registration_of(self, section: str) -> tuple[int, bool] | None:
-        """``(number, held)`` of the registration *section* is drawn under,
-        when the request names one."""
-        for name, number, held in self.registrations:
-            if name == section:
-                return number, held
-        return None
-
-    def args(self) -> dict[str, Any]:
-        """The request as a recipe's ``args`` (JSON); the fields of
-        :data:`SPARSE_FIELDS` only when set."""
-        return {
-            name.name: _listed(getattr(self, name.name))
-            for name in fields(self)
-            if name.name not in SPARSE_FIELDS or getattr(self, name.name)
-        }
-
-    @classmethod
-    def from_args(cls, args: dict[str, Any]) -> LookRequest:
-        """The request a recipe's ``args`` hold."""
-        unknown = sorted(set(args) - set(cls.__dataclass_fields__))
-        if unknown:
-            raise RefusedError(
-                RefusalCode.STALE_INPUT,
-                f"Unknown picture recipe key(s) {unknown} (views.jsonl)",
-            )
-        return cls(**{name: _tupled(value) for name, value in args.items()})
-
-
-SPARSE_FIELDS = ("region_only", "layers", "registrations", "cutting_angles")
-
-
-def _listed(value: Any) -> Any:
-    """Tuples (nested) as lists, for JSON."""
-    return [_listed(item) for item in value] if isinstance(value, tuple) else value
-
-
-def _tupled(value: Any) -> Any:
-    """Lists (nested) as tuples, as a request holds them."""
-    return tuple(_tupled(item) for item in value) if isinstance(value, list) else value
 
 
 def snapshot(state: Stack, ids: Sequence[str], *, view_angles: bool = False) -> dict[str, Any]:
@@ -266,41 +182,6 @@ def restored(state: Stack, held: dict[str, Any]) -> Stack:
     return out
 
 
-def _images_for(
-    ws: Workspace, record: Section, images: Sequence[str]
-) -> tuple[tuple[str, ...], str]:
-    """``(raw names drawn together, image drawn alone)`` for *record*: the
-    ``preprocessed`` image by default, one named image alone, or several raw
-    channels together."""
-    wanted = tuple(dict.fromkeys(str(name) for name in images))
-    if not wanted:
-        return (), PREPROCESSED
-    known = images_.image_names(ws, record)
-    unknown = [name for name in wanted if name not in known]
-    if unknown:
-        raise RefusedError(
-            RefusalCode.NOT_FOUND,
-            f"{record.id} has no section image "
-            f"{', '.join(map(repr, unknown))}; its images: {', '.join(known)}",
-        )
-    if len(wanted) == 1:
-        return (), wanted[0]
-    raw = images_.raw_names(ws, record.id)
-    made = [name for name in wanted if name not in raw]
-    if made:
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
-            f"{made[0]!r} is a made image and is drawn alone; "
-            "several images are drawn together only when all are raw channels",
-        )
-    if len(wanted) > MAX_OVERLAY_CHANNELS:
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
-            f"at most {MAX_OVERLAY_CHANNELS} raw channels are drawn together",
-        )
-    return wanted, ""
-
-
 def image_text(ws: Workspace, record: Section, name: str) -> str:
     """What section image *name* of *record* is, for a caption."""
     if images_.kind_of(ws, record, name) == images_.RAW:
@@ -313,67 +194,6 @@ def image_text(ws: Workspace, record: Section, name: str) -> str:
     if "script" in held:
         return f"made by a script: {held['script']}"
     return f"{images_.opening_words(held)}, made when the job opened"
-
-
-def _atlas_layers(ws: Workspace, request: LookRequest) -> tuple[str, ...]:
-    if request.atlas_layers is None:
-        return ATLAS_LAYER_DEFAULTS[request.mode]
-    layers = tuple(dict.fromkeys(str(v) for v in request.atlas_layers))
-    allowed = available_atlas_channels(ws)
-    unknown = [name for name in layers if name not in allowed]
-    if unknown:
-        raise RefusedError(
-            RefusalCode.NOT_FOUND,
-            f"atlas layer {', '.join(map(repr, unknown))} is not "
-            f"drawn here; layers: {', '.join(allowed)}",
-        )
-    return tuple(name for name in allowed if name in layers)
-
-
-def _highlighted(ws: Workspace, request: LookRequest) -> RegionSet | None:
-    """The request's highlighted regions as the renderers take them (None
-    when it names none); :class:`RefusedError` ``NOT_FOUND``."""
-    if not request.highlight:
-        return None
-    try:
-        return RegionSet.of(ws.atlas, list(request.highlight))
-    except ValueError as exc:
-        raise RefusedError(RefusalCode.NOT_FOUND, message=str(exc)) from None
-
-
-def _options(
-    request: LookRequest,
-    *,
-    names: tuple[str, ...],
-    image: str,
-    layers: tuple[str, ...],
-    long_edge: int,
-    zoom_px: tuple[float, ...] = (),
-    regions: RegionSet | None = None,
-) -> DisplayOptions:
-    images = [name for name in layers if name != "borders"]
-    opacity = (
-        request.atlas_opacity
-        if request.atlas_opacity is not None
-        else DEFAULT_ATLAS_OPACITY
-        if images
-        else 0.0
-    )
-    return DisplayOptions(
-        mode=_DISPLAY_MODE[request.mode],
-        zoom=zoom_px,
-        channels=names,
-        image=image,
-        atlas_channels=layers,
-        atlas_opacity=float(opacity),
-        regions=regions,
-        outlines="none" if request.region_only else "all",
-        border_color=_BORDER_COLOR,
-        border_thickness=DEFAULT_BORDER_THICKNESS,
-        deformation=request.warp,
-        long_edge=int(long_edge),
-        depth=request.depth,
-    )
 
 
 def image_words(
@@ -400,7 +220,7 @@ def _orientation(record: Section) -> str:
     return f" ({', '.join(turns)})" if turns else ""
 
 
-def _registration_words(request: LookRequest, record: Section) -> str:
+def _registration_words(request: Look, record: Section) -> str:
     """``, registration 3 (not held)``: the registration a picture draws the
     section under, when the request names one; empty otherwise."""
     named = request.registration_of(record.id)
@@ -438,7 +258,7 @@ def _zoom_tag(window: Sequence[float], base: Sequence[float], shown: Sequence[fl
 
 
 def _recipe(
-    request: LookRequest,
+    request: Look,
     held: dict[str, Any],
     *,
     base: tuple[int, int],
@@ -459,13 +279,12 @@ def _section_picture(
     ws: Workspace,
     state: Stack,
     record: Section,
-    request: LookRequest,
+    request: Look,
     long_edge: int,
     base: tuple[int, int] | None,
 ) -> Picture:
-    names, image = _images_for(ws, record, request.images)
-    options = _options(request, names=names, image=image, layers=(), long_edge=long_edge)
-    look_ = options.look(state, record)
+    names, image = request.shown_images(ws, record)
+    look_ = request.section_look(ws, record)
     whole = render_slice(ws, record, long_edge=long_edge, look=look_)
     base = base or whole.size
     picture: Rendered | None = None
@@ -481,9 +300,9 @@ def _section_picture(
                 exc_info=True,
             )
     if picture is None:
-        if request.zoom:
-            options = replace(options, zoom=_zoom_pixels(request.zoom, base))
-        picture = framed_section(ws, state, record, options)
+        picture = framed_section(
+            ws, record, look_, long_edge, _zoom_pixels(request.zoom, base) if request.zoom else ()
+        )
     working = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
     working_um, source = calibrate(state, ws, record, working)
     base_um = framed_um_per_px(ws, record, working_um, long_edge=long_edge, look=look_)
@@ -548,7 +367,7 @@ def overlay_layers(
     ws: Workspace,
     state: Stack,
     record: Section,
-    request: LookRequest,
+    request: Look,
     *,
     store: RecordStore | None = None,
 ) -> PlacementLayers:
@@ -558,21 +377,15 @@ def overlay_layers(
     (:func:`langslice.core.pictures.canvas.placement_layers`), from the
     options :func:`look` draws the same overlay with (its images, atlas
     layers, highlighted regions, warp and long edge; no zoom)."""
-    names, picked = _images_for(ws, record, request.images)
-    options = _options(
-        request,
-        names=names,
-        image=picked,
-        layers=_atlas_layers(ws, request),
-        long_edge=int(request.long_edge or picture_edge(ws)),
-        regions=_highlighted(ws, request),
-    )
+    request.shown_images(ws, record)
+    request.atlas_channels(ws)
+    request.regions(ws)
     layers, _row = placement_layers(
         ws,
         state,
         record,
         record.position_mm,
-        options,
+        request,
         store=store,
         label_note=_registration_words(request, record),
     )
@@ -584,44 +397,35 @@ def atlas_image(ws: Workspace, state: Stack, position_mm: float, long_edge: int)
     draws it, without its caption: the default atlas layers at the stack's
     view angles, framed to its anatomy, at most *long_edge* and never
     enlarged past the plane's own voxels."""
-    request = LookRequest(mode="atlas", positions_mm=(position_mm,), long_edge=long_edge)
-    options = _options(
-        request, names=(), image="", layers=_atlas_layers(ws, request), long_edge=long_edge
-    )
-    return framed_atlas(ws, state, position_mm, options, angles=state.view_angles).image
+    request = Look(mode="atlas", positions_mm=(position_mm,), long_edge=long_edge)
+    return framed_atlas(
+        ws, state, position_mm, request, long_edge=long_edge, angles=state.view_angles
+    ).image
 
 
 def _overlay_picture(
     ws: Workspace,
     state: Stack,
     record: Section,
-    request: LookRequest,
+    request: Look,
     long_edge: int,
     base: tuple[int, int] | None,
     store: RecordStore | None,
 ) -> Picture:
-    names, picked = _images_for(ws, record, request.images)
-    layers = _atlas_layers(ws, request)
-    options = _options(
-        request,
-        names=names,
-        image=picked,
-        layers=layers,
-        long_edge=long_edge,
-        regions=_highlighted(ws, request),
-    )
+    names, picked = request.shown_images(ws, record)
+    layers = request.atlas_channels(ws)
+    regions = request.regions(ws)
     position = record.position_mm
     if request.zoom and base is None:
-        whole, _row = placement_layers(ws, state, record, position, options, store=store)
+        whole, _row = placement_layers(ws, state, record, position, request, store=store)
         base = whole.frame.size
-    if request.zoom and base is not None:
-        options = replace(options, zoom=_zoom_pixels(request.zoom, base))
     canvas, row = placement_layers(
         ws,
         state,
         record,
         position,
-        options,
+        request,
+        zoom_px=_zoom_pixels(request.zoom, base) if request.zoom and base is not None else (),
         store=store,
         label_note=_registration_words(request, record),
     )
@@ -643,13 +447,13 @@ def _overlay_picture(
         else f"no deformation: {LINEAR_MOVES}"
     )
     atlas_words = " + ".join(layers) or "none"
-    if options.atlas_images and options.atlas_opacity > 0:
-        atlas_words += f" (images at {options.atlas_opacity:g})"
+    if request.atlas_picture_layers(ws) and request.opacity(ws) > 0:
+        atlas_words += f" (images at {request.opacity(ws):g})"
     if canvas.border_word:
         atlas_words += f"; borders {canvas.border_word}"
-    if options.regions:
+    if regions:
         emphasis = "only" if request.region_only else "drawn thick, the other borders faint"
-        atlas_words += f"; regions {', '.join(options.regions.names)} {emphasis}"
+        atlas_words += f"; regions {', '.join(regions.names)} {emphasis}"
     read = canvas.from_file
     calibration = placed.facts.get("calibration") or {}
     uncalibrated = UNCALIBRATED if calibration.get("source") == "uncalibrated" else ""
@@ -704,7 +508,7 @@ def overlay_region_window(
     registration's mirror, rather than a box measured on today's placement.
     The margin is 5% of the region's extent on each axis.
     """
-    request = LookRequest.from_args(recipe["args"])
+    request = Look.from_args(recipe["args"])
     request = replace(request, zoom=(), highlight=(region,), region_only=True)
     held = recipe.get("state") or {}
     drawn = restored(state, held) if held else state
@@ -737,19 +541,18 @@ def _atlas_picture(
     ws: Workspace,
     state: Stack,
     position_mm: float,
-    request: LookRequest,
+    request: Look,
     long_edge: int,
     base: tuple[int, int] | None,
     base_um: float | None,
     angles: Angles,
 ) -> Picture:
-    layers = _atlas_layers(ws, request)
-    options = _options(request, names=(), image="", layers=layers, long_edge=long_edge)
+    layers = request.atlas_channels(ws)
     voxel = atlas_um_per_px(ws.atlas)
     measured = base is None or base_um is None
     whole = None
     if base is None or base_um is None:
-        whole = framed_atlas(ws, state, position_mm, options, angles=angles)
+        whole = framed_atlas(ws, state, position_mm, request, long_edge=long_edge, angles=angles)
         native = atlas_section(ws, state, position_mm, frame=True, angles=angles)
         base, base_um = whole.size, voxel * max(native.size) / max(whole.size)
     if request.zoom:
@@ -759,13 +562,21 @@ def _atlas_picture(
         )
         um = max(base_um * extent / long_edge, voxel / ATLAS_UPSAMPLE)
         at_um = (base[0] * base_um / um, base[1] * base_um / um)
-        options = replace(options, zoom=_zoom_pixels(request.zoom, at_um))
-        picture = framed_atlas(ws, state, position_mm, options, angles=angles, um_per_px=um)
+        picture = framed_atlas(
+            ws,
+            state,
+            position_mm,
+            request,
+            long_edge=long_edge,
+            zoom_px=_zoom_pixels(request.zoom, at_um),
+            angles=angles,
+            um_per_px=um,
+        )
     else:
         picture = (
             whole
             if whole is not None
-            else framed_atlas(ws, state, position_mm, options, angles=angles)
+            else framed_atlas(ws, state, position_mm, request, long_edge=long_edge, angles=angles)
         )
         um = base_um
         if request.long_edge:
@@ -776,7 +587,15 @@ def _atlas_picture(
             )
             if wanted < voxel * 0.99:
                 um = wanted
-                picture = framed_atlas(ws, state, position_mm, options, angles=angles, um_per_px=um)
+                picture = framed_atlas(
+                    ws,
+                    state,
+                    position_mm,
+                    request,
+                    long_edge=long_edge,
+                    angles=angles,
+                    um_per_px=um,
+                )
                 base = picture.size
     section = state.by_id(request.sections[0]) if len(request.sections) == 1 else None
     median = (
@@ -785,7 +604,7 @@ def _atlas_picture(
         else False
     )
     label = _zoom_tag(request.zoom, base, picture.size) + atlas_caption(
-        state, position_mm, options, angles=angles, median=median
+        ws, state, position_mm, request, angles=angles, median=median
     )
     layers_words = " + ".join(layers) or "none"
     plane = (
@@ -830,22 +649,19 @@ def _atlas_picture(
 def _positioning(
     ws: Workspace,
     state: Stack,
-    request: LookRequest,
+    request: Look,
     long_edge: int,
     angles: Angles,
     zoom_edge: int | None,
 ) -> list[Picture]:
     records = _records(state, request.sections)
-    layers = _atlas_layers(ws, request)
-    atlas_options = _options(request, names=(), image="", layers=layers, long_edge=long_edge)
+    request.atlas_channels(ws)
     shown_words: dict[str, str] = {}
 
     def look_of(record: Section) -> Any:
-        names, image = _images_for(ws, record, request.images)
+        names, image = request.shown_images(ws, record)
         shown_words.setdefault(record.id, image_words(ws, record, names, image)[0])
-        return _options(request, names=names, image=image, layers=(), long_edge=long_edge).look(
-            state, record
-        )
+        return request.section_look(ws, record)
 
     for record in records:
         look_of(record)
@@ -857,7 +673,7 @@ def _positioning(
             records,
             [float(v) for v in request.positions_mm],
             look_of=look_of,
-            atlas_options=atlas_options,
+            atlas_look=request,
             angles=angles,
             tile_edge=long_edge,
             max_width=POSITIONING_MAX_WIDTH,
@@ -915,7 +731,7 @@ def _positioning(
 def look(
     ws: Workspace,
     state: Stack,
-    request: LookRequest,
+    request: Look,
     *,
     store: RecordStore | None = None,
     angles: Angles | None = None,
@@ -1023,7 +839,7 @@ def section_size(record: Section) -> float:
     return float(np.sqrt(float(across) * float(down)))
 
 
-def _planes_picture(ws: Workspace, state: Stack, request: LookRequest, long_edge: int) -> Picture:
+def _planes_picture(ws: Workspace, state: Stack, request: Look, long_edge: int) -> Picture:
     from langslice.core.pictures import sheet as sheets
 
     records = _records(state, request.sections)
@@ -1086,7 +902,7 @@ def redraw(
     recipe was made (``stale`` when it has changed since).
     :class:`SectionGone` when a section it showed is gone.
     """
-    request = replace(LookRequest.from_args(recipe["args"]), zoom=tuple(float(v) for v in window))
+    request = replace(Look.from_args(recipe["args"]), zoom=tuple(float(v) for v in window))
     held = recipe.get("state") or {}
     named = {name for name, _number, was_held in request.registrations if not was_held}
     stale = bool(held) and changed_since(state, held, besides=named)
@@ -1124,8 +940,7 @@ def _base_um(recipe: dict[str, Any]) -> float | None:
 
 
 __all__ = [
-    "ATLAS_LAYER_DEFAULTS",
-    "LookRequest",
+    "Look",
     "MODES",
     "RENDERER",
     "atlas_image",
