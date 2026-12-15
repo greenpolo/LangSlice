@@ -1,8 +1,8 @@
-"""``stackfit``'s LDDMM pieces: a velocity field is STalign's flow and kernel,
-it bends without folding, and a fit of it recovers a known bend of a real
-Nissl plate; the mixture weights take a missing piece of the plate out of a
-fit; the intensity match is exact for a gain and an offset. The fits on the
-plates against the atlas are in ``tests/real``."""
+"""``stackfit``'s LDDMM pieces: a velocity field is STalign's flow and kernel
+(as recorded in ``tests/vendored.py``), it bends without folding, and a fit
+of it recovers a known bend of a real Nissl plate; the mixture weights take
+a missing piece of the plate out of a fit; the intensity match is exact for
+a gain and an offset. The fits on the plates against the atlas are in ``tests/real``."""
 
 from __future__ import annotations
 
@@ -11,10 +11,10 @@ import torch
 import torch.nn.functional as F
 from PIL import Image
 
-from langslice._vendor.stalign import _lddmm_common, _transforms
 from langslice.engines import stackfit
 from langslice.engines.stackfit.velocity import flow
 from tests.allen_plates import FOLDER
+from tests.vendored import recorded
 
 PLATE = "s226.jpg"
 TISSUE_BRIGHTNESS = 0.06
@@ -69,21 +69,17 @@ def test_the_kernel_is_the_square_root_of_stalign_s() -> None:
     field = stackfit.VelocityField(
         (0.0, 0.0), (88.0, 58.0), kernel_um=6.0, spacing_um=2.0, margin_um=0.0
     )
-    nodes = [np.arange(0.0, 60.0, 2.0), np.arange(0.0, 90.0, 2.0)]
-    _symbol, kernel, _cell = _lddmm_common.kernels(nodes, 6.0, 2.0)
+    kernel = recorded("stalign_flow")["kernel"]
     assert tuple(field.whitened_velocity.shape[-2:]) == kernel.shape
     ours = field.root_kernel.double().numpy() ** 2
     assert np.allclose(ours, kernel[:, : ours.shape[1]], rtol=1e-4, atol=1e-9)
 
 
 def test_the_flow_is_stalign_s_position_field() -> None:
-    torch.manual_seed(0)
-    nodes = [np.arange(0.0, 60.0, 2.0), np.arange(0.0, 90.0, 2.0)]
-    _symbol, kernel, _cell = _lddmm_common.kernels(nodes, 6.0, 2.0)
-    rough = torch.randn(4, 30, 45, 2, dtype=torch.float64) * 40.0
-    spectrum = torch.fft.fftn(rough, dim=(1, 2)) * torch.as_tensor(kernel)[None, ..., None] ** 0.5
-    velocity = torch.fft.ifftn(spectrum, dim=(1, 2)).real
-    theirs = _transforms.v_to_phii(nodes, velocity)
+    case = recorded("stalign_flow")
+    velocity = torch.as_tensor(case["velocity"])
+    theirs = torch.as_tensor(case["position"])
+    nodes = [case["rows_um"], case["cols_um"]]
     start = torch.stack(torch.meshgrid(*[torch.as_tensor(axis) for axis in nodes], indexing="ij"))
     assert float((theirs - start).abs().max()) > 2.0
     points = start.flip(0).permute(1, 2, 0).reshape(1, -1, 2)

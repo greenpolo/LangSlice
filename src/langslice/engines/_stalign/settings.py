@@ -18,7 +18,7 @@ FITS = ("warp", "both")
 SORTING_METHODS = ("classic", "em", "none")
 
 
-ENGINE_VERSION = "STalign 2.0.0 8a84bf1f"
+ENGINE_VERSION = "LangSlice LDDMM (STalign 2.0 energy and steps)"
 
 
 SWAP = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])

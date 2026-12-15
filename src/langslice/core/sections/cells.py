@@ -54,8 +54,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal, cast
 
-import cv2
 import numpy as np
+
+from langslice.core.geometry.image import Image
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import Section
@@ -93,13 +94,14 @@ NAME_SEPARATORS = re.compile(r"[_\-. ]+")
 class CellDensity:
     """How a channel's cells become a density image.
 
-    Each cell adds a unit Gaussian of standard deviation ``blur_um`` (or, on a
-    section with no pixel size, ``blur_working_px`` working pixels) centred
-    on the cell; the sum is divided by its ``top_percentile`` over the pixels
-    that hold any density and written as 8 bits. The default kernel is
-    STalign's own: ``rasterize`` at its default ``blur`` 1 on its 30 um
-    tutorial grid draws a Gaussian of standard deviation 2 x 1 x 30 = 60 um,
-    so an image made from cells at the defaults is the image STalign fits.
+    Each cell adds a Gaussian of standard deviation ``blur_um`` (or, on a
+    section with no pixel size, ``blur_working_px`` working pixels) at its
+    own place (:func:`cell_density`); the sum is divided by its
+    ``top_percentile`` over the pixels that hold any density and written as 8
+    bits. The default kernel is STalign's own: ``rasterize`` at its default
+    ``blur`` 1 on its 30 um tutorial grid draws a Gaussian of standard
+    deviation 2 x 1 x 30 = 60 um, so an image made from cells at the defaults
+    is the image STalign fits.
     """
 
     blur_um: float = 60.0
@@ -617,21 +619,59 @@ def density_plane(
         The density image.
     """
     width, height = working_size
-    counts = np.zeros((height, width), np.float32)
     at = (cells.xy_px + 0.5) / file_px_per_working_px - 0.5
-    cols = np.rint(at[:, 0]).astype(np.int64)
-    rows = np.rint(at[:, 1]).astype(np.int64)
-    inside = (cols >= 0) & (cols < width) & (rows >= 0) & (rows < height)
-    np.add.at(counts, (rows[inside], cols[inside]), 1.0)
     sigma = density.blur_working_px
     if file_um_per_px is not None:
         sigma = kernel_um / (file_um_per_px * file_px_per_working_px)
-    blurred = cv2.GaussianBlur(counts, (0, 0), max(float(sigma), 0.5))
+    grid = Image.grid((height, width), np.eye(3))
+    blurred = cell_density(at, grid, max(float(sigma), 0.5))
     held = blurred[blurred > density.floor]
     if held.size == 0:
         return np.zeros((height, width), np.uint8)
     top = float(np.percentile(held, density.top_percentile))
     return np.clip(blurred / max(top, density.floor) * 255.0, 0, 255).astype(np.uint8)
+
+
+def cell_density(points: np.ndarray, grid: Image, sd: float) -> np.ndarray:
+    """The density of cells at *points* ``(n, 2)`` (physical ``(x, y)``) on
+    the axis-aligned 2-D *grid*, ``(H, W)`` float64: each cell adds a Gaussian
+    of standard deviation *sd* (the grid's units) over the pixels within
+    ``2 sd`` of the pixel nearest it (the window clipped to the grid),
+    scaled to sum 1 there, row and column apart, as STalign's ``rasterize``
+    draws a cell (Clifton et al. 2023). Cells off the grid's reach add
+    nothing."""
+    from scipy import sparse
+
+    linear = grid.affine[:2, :2]
+    if grid.dimension != 2 or grid.physical_dimension != 2 or linear[0, 1] or linear[1, 0]:
+        raise ValueError("a cell density is drawn on an axis-aligned 2-D grid")
+    held = np.asarray(points, np.float64).reshape(-1, 2)
+    held = held[np.all(np.isfinite(held), axis=1)]
+    height, width = grid.shape
+    factors = []
+    for axis, count in ((1, height), (0, width)):
+        step = float(linear[axis, axis])
+        origin = float(grid.affine[axis, 2])
+        reach = math.ceil(2.0 * sd / abs(step))
+        at = (held[:, axis] - origin) / step
+        centre = np.round(at).astype(np.int64)
+        offsets = np.arange(-reach, reach + 1)
+        index = centre[:, None] + offsets[None, :]
+        inside = (index >= 0) & (index < count)
+        kernel = np.where(
+            inside, np.exp(-(((index - at[:, None]) * step) ** 2) / (2.0 * sd**2)), 0.0
+        )
+        total = kernel.sum(1, keepdims=True)
+        kernel = np.divide(kernel, total, out=np.zeros_like(kernel), where=total > 0)
+        cells = np.repeat(np.arange(len(held)), len(offsets))
+        factors.append(
+            sparse.csr_matrix(
+                (kernel.ravel(), (cells, np.clip(index, 0, count - 1).ravel())),
+                shape=(len(held), count),
+            )
+        )
+    rows, cols = factors
+    return np.asarray((rows.T @ cols).toarray(), np.float64)
 
 
 def channel_named(ws: Workspace, name: str) -> CellChannel:
@@ -724,6 +764,7 @@ def fitting_channels(section: Section, channels: Sequence[CellChannel]) -> list[
 __all__ = [
     "COORDINATE_COLUMNS",
     "DENSITY",
+    "cell_density",
     "CellChannel",
     "CellDensity",
     "SectionCells",

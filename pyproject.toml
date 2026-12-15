@@ -134,7 +134,7 @@ langslice = [
     "core/atlas/*.json", "core/atlas/partitions/NOTICE", "core/atlas/partitions/*/*.tsv",
     "gui/static/*",
     "engines/_deepslice/LICENSE",
-    "_vendor/emlddmm/LICENSE", "_vendor/emlddmm/NOTICE", "_vendor/stalign/LICENSE",
+    "_vendor/emlddmm/LICENSE", "_vendor/emlddmm/NOTICE",
 ]
 
 # The layered core's dependency rule (docs/developers/architecture.md): each

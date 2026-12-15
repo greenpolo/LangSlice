@@ -17,7 +17,7 @@ Nothing is masked, stretched or filtered unless the caller says so.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -171,9 +171,84 @@ def _moving_mask(value: Any, section: Section, plane: SlicePlane) -> Any:
     return value.on(section, plane.on(run.workspace.atlas, run.state.plane))
 
 
-def _planes(at: Any) -> list[tuple[float | None, tuple[float, float] | None]]:
-    """*at* as candidate planes: :func:`candidate_planes`'s forms, or
-    :class:`SlicePlane` (one or a list)."""
+Candidates = list[tuple[float | None, tuple[float, float] | None]]
+
+
+def planes_near(
+    near: Section | SlicePlane,
+    *,
+    shifts_mm: Sequence[float] = (-0.3, 0.0, 0.3),
+    tilts_deg: Sequence[float] = (-6.0, 0.0, 6.0),
+) -> list[SlicePlane]:
+    """Candidate planes about a plane (a ``SlicePlane``, or a section's own):
+    its position moved by every one of *shifts_mm* along the slicing axis and
+    its angles by every pair of *tilts_deg* (pitch, yaw); by default STalign
+    2.0's plane search grid (Clifton et al. 2023), 27 planes. ``register(...,
+    at=planes_near)`` fits each section at its own; a callable such as
+    ``lambda s: planes_near(s, shifts_mm=(-0.1, 0.0, 0.1), tilts_deg=(-2.0, 0.0, 2.0))``
+    a finer grid."""
+    plane = near if isinstance(near, SlicePlane) else near.slice_plane
+    return [
+        SlicePlane(plane.position_mm + float(shift), plane.pitch_deg + pitch, plane.yaw_deg + yaw)
+        for pitch in map(float, tilts_deg)
+        for yaw in map(float, tilts_deg)
+        for shift in shifts_mm
+    ]
+
+
+def plane_of(proposal: Proposal) -> SlicePlane:
+    """The plane a proposal is held at (its candidate plane), else its section's own."""
+    own = proposal.section.slice_plane
+    position = own.position_mm if proposal.plane_mm is None else float(proposal.plane_mm)
+    angles = own.angles if proposal.at_angles is None else proposal.at_angles
+    return SlicePlane(position, float(angles[0]), float(angles[1]))
+
+
+def matched_fraction(
+    *, fixed: str = "preprocessed", moving: str = "nissl"
+) -> Callable[[Proposal], float]:
+    """A score of proposals (``Proposals.best_per_section(score)``): the share
+    of the section image *fixed*'s variance that the atlas image *moving*,
+    read under the proposal at its plane and mapped into the section's
+    intensities by a gain and an offset per channel (least squares), explains,
+    over every fit-grid pixel: 1 is a perfect match, 0 none."""
+
+    def score(proposal: Proposal) -> float:
+        section = proposal.section
+        native = _atlas(section).reslice(plane_of(proposal), moving)
+        under = native.values(proposal.map).reshape(-1, 1 if native.array.ndim == 2 else -1)
+        width, height = section.fit_size
+        step = section.mm_per_px
+        rows, cols = np.mgrid[0:height, 0:width].astype(np.float64)
+        points = np.stack([cols * step, rows * step], -1)
+        seen = section.image(fixed).values_at(points).reshape(height * width, -1)
+        return explained_variance(seen, under)
+
+    return score
+
+
+def explained_variance(fixed: np.ndarray, moving: np.ndarray) -> float:
+    """``1 - SSE / SST`` of *fixed* ``(n, C)`` fitted by ``[1, moving]``
+    ``(n, K)`` per channel (least squares), the channels' errors and
+    variances summed; 0 for a constant *fixed*."""
+    basis = np.concatenate([np.ones((len(moving), 1)), moving], 1)
+    coefficients, *_ = np.linalg.lstsq(basis, fixed, rcond=None)
+    residual = fixed - basis @ coefficients
+    total = float(np.sum((fixed - fixed.mean(0)) ** 2))
+    return 1.0 - float(np.sum(residual**2)) / total if total > 0 else 0.0
+
+
+def _planes(at: Any) -> Candidates | Callable[[Section], Candidates]:
+    """*at* as candidate planes: :func:`candidate_planes`'s forms,
+    :class:`SlicePlane` (one or a list), or a callable of the section giving
+    its own."""
+    if callable(at) and not isinstance(at, SlicePlane):
+        return lambda section: _fixed_planes(at(section))
+    return _fixed_planes(at)
+
+
+def _fixed_planes(at: Any) -> Candidates:
+    """*at* as one list of candidate planes (:func:`_planes`)."""
     if isinstance(at, SlicePlane):
         at = [at]
     if isinstance(at, Iterable) and not isinstance(at, (str, bytes)):
@@ -240,8 +315,9 @@ def register(
     ``f(section, plane)`` for one made per section and plane.
 
     *at* is None (each section's own plane), a position in millimetres or
-    several, ``(position_mm, (pitch_deg, yaw_deg))`` pairs, ``SlicePlane`` s
-    or ``job.atlas.planes(...)``. *at_once* fits run together on threads
+    several, ``(position_mm, (pitch_deg, yaw_deg))`` pairs, ``SlicePlane`` s,
+    ``job.atlas.planes(...)``, or a callable of the section giving its own
+    (:func:`planes_near`). *at_once* fits run together on threads
     (the method's ``parallel_fits`` by default, else one). A candidate that
     fails is in ``.failed`` with its refusal: ``BAD_ARGUMENT`` when its
     inputs cannot be made, ``FIT_FAILED`` when a step, the method or the

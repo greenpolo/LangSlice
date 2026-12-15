@@ -53,26 +53,8 @@ def run_engine(call: Callable[[], Result], folder: Path) -> Result:
 
 def fitted(call: LddmmCall, section: Prepared) -> engine.LddmmResult:
     """The LDDMM of one prepared section: :func:`registered` (LangSlice's
-    :class:`~langslice.engines._lddmm.engine.LDDMMRegistration`) where the
-    transform is held and no landmark pulls, else STalign's own, in its
-    worker."""
-    if not call.fit.refit_transform and section.points is None:
-        return run_engine(partial(registered, call, section), call.folder / section.sid)
-    request = engine.LddmmRequest(
-        source=section.source.image,
-        source_rows_um=section.source.rows_um,
-        source_cols_um=section.source.cols_um,
-        target=section.target.image,
-        target_rows_um=section.target.rows_um,
-        target_cols_um=section.target.cols_um,
-        start=section.source.start,
-        query_um=grid_query(section.target.size, section.target.um_per_px),
-        settings=call.fit,
-        machine=call.machine,
-        points_source=None if section.points is None else section.points[0],
-        points_target=None if section.points is None else section.points[1],
-    )
-    return run_engine(partial(engine.run_lddmm, request), call.folder / section.sid)
+    :class:`~langslice.engines._lddmm.engine.LDDMMRegistration`), in this process."""
+    return run_engine(partial(registered, call, section), call.folder / section.sid)
 
 
 def _image(values: np.ndarray, rows_um: np.ndarray, cols_um: np.ndarray) -> Image:
@@ -89,12 +71,13 @@ def _image(values: np.ndarray, rows_um: np.ndarray, cols_um: np.ndarray) -> Imag
 
 
 def registered(call: LddmmCall, section: Prepared) -> engine.LddmmResult:
-    """STalign's 2-D LDDMM of one prepared section with the transform held,
-    as :class:`~langslice.engines._lddmm.engine.LDDMMRegistration` fits it:
+    """STalign's 2-D LDDMM of one prepared section as
+    :class:`~langslice.engines._lddmm.engine.LDDMMRegistration` fits it:
     the target image fixed, the atlas image moving, the start affine the
-    initial transform, STalign's sorting as the mixture
+    initial transform (refitted with the warp for ``fit`` ``both``), the
+    section's landmark pairs when asked, STalign's sorting as the mixture
     (:class:`~langslice.engines._stalign.sorting.StalignSorting`); the map
-    read at every fit-grid pixel, as :func:`engine.fit_lddmm` reads it."""
+    read at every fit-grid pixel."""
     started = time.monotonic()
     settings, target, source = call.fit, section.target, section.source
     sorting = settings.sorting
@@ -124,6 +107,10 @@ def registered(call: LddmmCall, section: Prepared) -> engine.LddmmResult:
         matching_sd=spreads[0],
         mixture=mixture,
         starting_weight=1.0 if mixture is None else mixture.starting_weight,
+        refit_affine=settings.refit_transform,
+        fixed_points=None if section.points is None else section.points[1][:, ::-1],
+        moving_points=None if section.points is None else section.points[0][:, ::-1],
+        landmark_sd_um=settings.landmark_sd_um,
         device=call.machine.device,
     )
     initial = AffineTransform(SWAP @ np.linalg.inv(source.start) @ SWAP)
@@ -137,17 +124,18 @@ def registered(call: LddmmCall, section: Prepared) -> engine.LddmmResult:
     shape = target.image.shape[1:]
     matching = np.ones(shape) if mixture is None else mixture.weights[0]
     record = dict(result.parameters["LDDMMRegistration"])
+    rates = record["affine_learning_rate"] or [0.0, 0.0]
     return engine.LddmmResult(
         source_um=mapped,
-        affine=source.start,
         match_weights=matching,
         background_weights=np.zeros(shape) if mixture is None else mixture.weights[2],
         artifact_weights=np.zeros(shape) if mixture is None else mixture.weights[1],
-        energy=np.zeros((0, 3)),
         chosen={
             "niter": settings.iterations,
             "sigmaR": record["regularizer_sd"],
             "epV": record["learning_rate"],
+            "epL": rates[0],
+            "epT": rates[1],
             "method": "LDDMMRegistration",
         },
         device=str(record["device"]),

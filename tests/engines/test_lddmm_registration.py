@@ -1,6 +1,9 @@
 """``LDDMMRegistration``: STalign's 2-D LDDMM on LangSlice's pieces. Its map,
-its regularizer's weight and its step are vendored STalign's on the same
-images, with every pixel weighed alike and with STalign's two sortings; its
+its regularizer's weight and its steps are STalign's recorded on the same
+images (``tests/vendored.py``), with every pixel weighed alike and with
+STalign's two sortings, with the affine refitted and with landmark pairs,
+on synthetic blobs and on a real Nissl plate, and its 3-D-to-slice fit
+of a volume; STalign's plane search grid is ``planes_near``'s; its
 transform is a ``VelocityTransform`` whose inverse undoes it."""
 
 from __future__ import annotations
@@ -9,95 +12,108 @@ import numpy as np
 import pytest
 import torch
 
-from langslice._vendor.stalign import _lddmm, _transforms
+from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.transforms import AffineTransform, CompositeTransform
 from langslice.engines._lddmm.engine import LDDMMRegistration
+from langslice.engines._stalign.settings import SWAP
 from langslice.engines._stalign.sorting import StalignSorting
+from langslice.engines.registration import explained_variance, planes_near
 from langslice.engines.stackfit import VelocityField
 from langslice.engines.stackfit.velocity import VelocityTransform
+from tests.vendored import recorded
 
-STEPS = 64
 SPREADS = (1.0, 2.0, 5.0)
 
 
-def _blobs(height: int, width: int, step_um: float, shift_um: float) -> np.ndarray:
-    """``(2, H, W)``: two smooth blobs on pixels *step_um* apart and their
-    squared deviation, the blobs moved *shift_um* along the rows."""
-    rows, cols = np.mgrid[0:height, 0:width].astype(np.float64) * step_um
-    picture = np.exp(-((rows - 180.0 - shift_um) ** 2 + (cols - 200.0) ** 2) / 6000.0)
-    picture += 0.6 * np.exp(-((rows - 300.0) ** 2 + (cols - 330.0 - shift_um) ** 2) / 4000.0)
-    return np.stack([picture, (picture - picture.mean()) ** 2])
-
-
-def _image(values: np.ndarray, step_um: float) -> Image:
-    return Image(np.moveaxis(values, 0, -1), np.diag([step_um, step_um, 1.0]))
-
-
-def _axes(values: np.ndarray, step_um: float) -> list[np.ndarray]:
-    return [np.arange(values.shape[1]) * step_um, np.arange(values.shape[2]) * step_um]
-
-
-def _theirs(moving: np.ndarray, fixed: np.ndarray, mixture: object) -> tuple[np.ndarray, dict]:
-    """Vendored STalign's map at every fixed pixel (row, col um), one more
-    step than ours (it returns the velocity its last step read)."""
-    fit = _lddmm.LDDMM(
-        _axes(moving, 20.0),
-        moving,
-        _axes(fixed, 10.0),
-        fixed[:1],
-        a=200.0,
-        nt=4,
-        niter=STEPS + 1,
-        epL=0.0,
-        epT=0.0,
-        prefit=False,
-        draw=False,
-        sigma_disp=60.0,
-        mixture=mixture,
+def _image(values: np.ndarray, rows_um: np.ndarray, cols_um: np.ndarray) -> Image:
+    """A ``(C, H, W)`` image on pixel centres *rows_um*, *cols_um*, in (x, y) um."""
+    affine = np.array(
+        [
+            [cols_um[1] - cols_um[0], 0.0, cols_um[0]],
+            [0.0, rows_um[1] - rows_um[0], rows_um[0]],
+            [0.0, 0.0, 1.0],
+        ]
     )
-    rows, cols = np.meshgrid(*_axes(fixed, 10.0), indexing="ij")
-    query = torch.as_tensor(np.stack([rows, cols], -1).reshape(-1, 1, 2))
-    mapped = _transforms.build_transform(fit["xv"], fit["v"], fit["A"], direction="b", XJ=query)
-    return mapped.numpy()[:, 0], fit
+    return Image(np.moveaxis(values, 0, -1), affine)
 
 
-@pytest.mark.parametrize("sorting", ["none", "classic", "em"])
-def test_the_fit_is_vendored_stalign_s(sorting: str) -> None:
-    moving = _blobs(24, 28, 20.0, 0.0)
-    fixed = _blobs(44, 52, 10.0, 30.0)
-    mixture = {"none": {"classes": "M"}, "classic": None, "em": "em"}[sorting]
-    theirs, fit = _theirs(moving, fixed, mixture)
-    sorter = None if sorting == "none" else StalignSorting(sorting, fixed[:1], spreads=SPREADS)
+def _pixels(case: dict[str, np.ndarray]) -> np.ndarray:
+    """Every fixed pixel's (x, y) um."""
+    rows, cols = np.meshgrid(case["fixed_rows_um"], case["fixed_cols_um"], indexing="ij")
+    return np.stack([cols, rows], -1).reshape(-1, 2)
+
+
+@pytest.mark.parametrize(
+    ("name", "sorting"),
+    [
+        ("blobs_warp_none", "none"),
+        ("blobs_warp_classic", "classic"),
+        ("blobs_warp_em", "em"),
+        ("blobs_both_classic", "classic"),
+        ("blobs_both_em", "em"),
+        ("blobs_landmarks_warp", "classic"),
+        ("blobs_landmarks_both", "classic"),
+        ("plate_warp_classic", "classic"),
+        ("plate_both_classic", "classic"),
+    ],
+)
+def test_the_fit_is_stalign_s(name: str, sorting: str) -> None:
+    case = recorded(f"stalign_lddmm_{name}")
+    fixed = case["fixed"]
+    sorter = None if sorting == "none" else StalignSorting(sorting, fixed, spreads=SPREADS)
+    pairs = "points_moving_row_col" in case
     method = LDDMMRegistration(
-        kernel_um=200.0,
-        displacement_um=60.0,
-        iterations=STEPS,
+        kernel_um=float(case["kernel_um"]),
+        displacement_um=float(case["displacement_um"]),
+        iterations=int(case["iterations"]),
         device="cpu",
         mixture=sorter,
         starting_weight=1.0 if sorter is None else sorter.starting_weight,
+        refit_affine="both" in name,
+        fixed_points=case["points_fixed_row_col"][:, ::-1] if pairs else None,
+        moving_points=case["points_moving_row_col"][:, ::-1] if pairs else None,
+        landmark_sd_um=float(case["landmark_sd_um"]) if pairs else 20.0,
     )
-    result = method.register(_image(fixed[:1], 10.0), _image(moving, 20.0))
-    rows, cols = np.meshgrid(*_axes(fixed, 10.0), indexing="ij")
-    points = np.stack([cols, rows], -1).reshape(-1, 2)
+    start = case["start_row_col"] if "start_row_col" in case else np.eye(3)
+    result = method.register(
+        _image(fixed, case["fixed_rows_um"], case["fixed_cols_um"]),
+        _image(case["moving"], case["moving_rows_um"], case["moving_cols_um"]),
+        initial_transform=AffineTransform(SWAP @ np.linalg.inv(start) @ SWAP),
+    )
+    points = _pixels(case)
     ours = result.transform.transform_points(points)[:, ::-1]
+    theirs = case["map_row_col_um"].reshape(-1, 2)
     record = result.parameters["LDDMMRegistration"]
-    assert record["regularizer_sd"] == pytest.approx(fit["settings"]["sigmaR"], rel=1e-6)
-    assert record["learning_rate"] == pytest.approx(fit["settings"]["epV"], rel=1e-6)
+    assert record["regularizer_sd"] == pytest.approx(float(case["sigma_r"]), rel=1e-6)
+    assert record["learning_rate"] == pytest.approx(float(case["step_v"]), rel=1e-6)
+    if "both" in name:
+        rates = (float(case["step_l"]), float(case["step_t"]))
+        assert record["affine_learning_rate"] == pytest.approx(rates, rel=1e-6)
     assert float(np.abs(theirs - points[:, ::-1]).max()) > 1.0
     assert float(np.abs(ours - theirs).max()) < 1e-3
     if sorter is not None:
-        assert float(np.abs(sorter.matching - fit["WM"].numpy()).max()) < 1e-3
+        assert float(np.abs(sorter.matching - case["matching_weights"]).max()) < 1e-3
         assert float(sorter.matching.min()) < 0.99
 
 
+def test_landmarks_without_their_pairs_are_refused() -> None:
+    case = recorded("stalign_lddmm_blobs_warp_none")
+    fixed = _image(case["fixed"], case["fixed_rows_um"], case["fixed_cols_um"])
+    moving = _image(case["moving"], case["moving_rows_um"], case["moving_cols_um"])
+    lone = LDDMMRegistration(iterations=1, device="cpu", fixed_points=np.zeros((2, 2)))
+    with pytest.raises(ValueError, match="same pairs"):
+        lone.register(fixed, moving)
+
+
 def test_the_transform_is_the_initial_after_a_velocity_transform_that_inverts() -> None:
-    moving = _blobs(24, 28, 20.0, 0.0)
-    fixed = _blobs(44, 52, 10.0, 30.0)
+    case = recorded("stalign_lddmm_blobs_warp_none")
     initial = AffineTransform(np.array([[1.0, 0.02, 3.0], [-0.02, 1.0, -2.0], [0.0, 0.0, 1.0]]))
     method = LDDMMRegistration(kernel_um=200.0, displacement_um=60.0, iterations=6, device="cpu")
     result = method.register(
-        _image(fixed[:1], 10.0), _image(moving, 20.0), initial_transform=initial
+        _image(case["fixed"], case["fixed_rows_um"], case["fixed_cols_um"]),
+        _image(case["moving"], case["moving_rows_um"], case["moving_cols_um"]),
+        initial_transform=initial,
     )
     assert isinstance(result.transform, CompositeTransform)
     first, last = result.transform.transforms
@@ -116,3 +132,62 @@ def test_a_velocity_field_hands_on_its_transform() -> None:
     ours = field.transform().transform_points(points)
     theirs = field.transform_points(torch.from_numpy(points)).detach().numpy()
     assert np.allclose(ours, theirs, atol=1e-12)
+
+
+def test_a_volume_fitted_to_a_slice_is_stalign_s_3d_to_slice_fit() -> None:
+    """The 3-D affine (with STalign's step control) and the 3-D warp of a
+    synthetic volume fitted to a tilted slice of it, from a flat plane."""
+    case = recorded("stalign_3d_to_slice")
+    volume = recorded("stalign_volume")
+    atlas = volume["atlas"].astype(np.float64) / np.mean(np.abs(volume["atlas"]))
+    step = float(volume["atlas_step_um"])
+    swapped = np.zeros((4, 4))
+    swapped[0, 2] = swapped[1, 1] = swapped[2, 0] = step
+    swapped[3, 3] = 1.0
+    moving = Image(np.stack([atlas, (atlas - atlas.mean()) ** 2], -1), swapped)
+    rows, cols = case["rows_um"], case["cols_um"]
+    fixed = _image(case["target"], rows, cols)
+    plane = np.linalg.inv(case["start"])
+    spread = float(case["matching_sd"])
+    sorter = StalignSorting(
+        "classic",
+        case["target"],
+        spreads=(spread, spread, spread),
+        background_mean=0.0,
+        artifact_mean=3.0,
+    )
+    method = LDDMMRegistration(
+        kernel_um=float(case["kernel_um"]),
+        displacement_um=float(case["displacement_um"]),
+        iterations=int(case["iterations"]),
+        matching_sd=spread,
+        expand=1.25,
+        mixture=sorter,
+        starting_weight=sorter.starting_weight,
+        refit_affine=True,
+        affine_step_control=True,
+        device="cpu",
+    )
+    result = method.register(fixed, moving, initial_transform=AffineTransform(plane[:, [2, 1, 3]]))
+    grid_rows, grid_cols = np.meshgrid(rows, cols, indexing="ij")
+    ours = result.transform.transform_points(np.stack([grid_cols, grid_rows], -1).reshape(-1, 2))
+    theirs = case["map_um"].reshape(-1, 3)
+    lifted = np.stack([np.zeros(grid_rows.size), grid_rows.ravel(), grid_cols.ravel()], 1)
+    flat = lifted @ plane[:3, :3].T + plane[:3, 3]
+    record = result.parameters["LDDMMRegistration"]
+    assert record["regularizer_sd"] == pytest.approx(float(case["sigma_r"]), rel=1e-6)
+    assert record["learning_rate"] == pytest.approx(float(case["step_v"]), rel=1e-9)
+    assert float(np.abs(theirs - flat).max()) > 5.0
+    assert float(np.abs(ours - theirs).max()) < 1e-3
+    assert float(np.abs(sorter.matching - case["matching_weights"]).max()) < 1e-3
+
+
+def test_candidate_planes_are_stalign_s_grid_about_a_plane() -> None:
+    planes = planes_near(SlicePlane(5.0, 1.0, -2.0))
+    assert len(planes) == 27
+    assert sorted({round(plane.position_mm, 9) for plane in planes}) == [4.7, 5.0, 5.3]
+    assert {plane.pitch_deg for plane in planes} == {-5.0, 1.0, 7.0}
+    assert {plane.yaw_deg for plane in planes} == {-8.0, -2.0, 4.0}
+    assert explained_variance(np.arange(6.0)[:, None], 3.0 * np.arange(6.0)[:, None] + 1.0) == (
+        pytest.approx(1.0)
+    )

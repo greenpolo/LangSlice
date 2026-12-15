@@ -18,8 +18,15 @@ them over sections and candidate planes. A method is any object with
 - :class:`FireantsAffineRegistration`, :class:`FireantsSyNRegistration`,
   :class:`FireantsGreedyRegistration`: FireANTs' affine, SyN and Greedy, on
   the GPU when there is one;
-- :class:`LDDMMRegistration`: STalign's 2-D LDDMM on :mod:`.stackfit`'s
-  velocity field, its result a ``stackfit.VelocityTransform``.
+- :class:`LDDMMRegistration`: STalign's LDDMM on :mod:`.stackfit`'s
+  velocity field (a 2-D moving image, or a 3-D atlas volume fitted to a
+  section as STalign's 3-D-to-slice fit), its result a
+  ``stackfit.VelocityTransform``.
+
+:func:`planes_near` makes candidate planes about each section's own
+(``register(..., at=planes_near)``) and :func:`matched_fraction` scores
+the proposals at them (``Proposals.best_per_section``): a plane search with
+any method.
 
 The other engines are one call each over sections, proposals back, nothing
 written: :func:`spomialign` (SPOmiAlign's feature-matched transform or warp,
@@ -35,8 +42,9 @@ What the engines share is ``_shared``: candidate planes and masks
 (``candidates``), the regions a fit is restricted to (``regions``) and the
 blocks of the deformation engines. Every engine runs in LangSlice's own
 process or its engine service (:mod:`langslice.runtime.executor`), each
-library imported when a call runs; STalign (GPL-3.0) and emlddmm
-(Apache-2.0) are vendored as published in :mod:`langslice._vendor`,
+library imported when a call runs; STalign's method runs on LangSlice's
+own LDDMM (:class:`LDDMMRegistration`), emlddmm (Apache-2.0) is vendored as
+published in :mod:`langslice._vendor`,
 DeepSlice 1.2.8's inference is ported beside its adapter with its MIT
 ``LICENSE``.
 """
@@ -68,7 +76,7 @@ from langslice.engines._shared.stain import (
 )
 from langslice.engines._spomialign.api import spomialign
 from langslice.engines._stalign.api import stalign, stalign_3d, stalign_plane
-from langslice.engines.registration import register
+from langslice.engines.registration import matched_fraction, planes_near, register
 from langslice.library.proposal import Proposal
 from langslice.library.proposals import Proposals
 
@@ -94,6 +102,8 @@ __all__ = [
     "deepslice",
     "emlddmm",
     "emlddmm_plane",
+    "matched_fraction",
+    "planes_near",
     "register",
     "spomialign",
     "stalign",

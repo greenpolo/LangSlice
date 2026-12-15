@@ -8,7 +8,7 @@ import contextvars
 import sys
 import threading
 import time
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -106,15 +106,16 @@ def candidate_planes(at: Any) -> list[Plane]:
 
 def fit_each(
     sections: Any,
-    planes: list[Plane],
+    planes: list[Plane] | Callable[[Section], list[Plane]],
     fit: Any,
     *,
     at_once: int = 1,
     engine: str | None = None,
 ) -> Proposals:
-    """``fit(section, position_mm, angles)`` for every section at every plane:
-    the proposals made, and each candidate refused with its refusal, in the
-    order of the sections and planes.
+    """``fit(section, position_mm, angles)`` for every section at every plane
+    (*planes*, or a callable giving each section its own): the proposals
+    made, and each candidate refused with its refusal, in the order of the
+    sections and planes.
 
     *at_once* candidates run together on threads (an engine whose fit waits
     on the engine service, so the service's GPU slots fit a stack's sections
@@ -125,7 +126,11 @@ def fit_each(
     while the rest still run. *engine* names the work in those lines (the
     name of *fit* by default)."""
     held = sections_of(sections)
-    work = [(section, position, angles) for section in held for position, angles in planes]
+    work = [
+        (section, position, angles)
+        for section in held
+        for position, angles in (planes(section) if callable(planes) else planes)
+    ]
     progress = Progress.start(held, len(work), fit, engine)
     told = Work.start(progress.engine, "fit", held, len(work))
 
