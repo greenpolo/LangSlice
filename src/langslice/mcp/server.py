@@ -31,6 +31,7 @@ from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.job.folder.layout import JOB_DIRNAME
 from langslice.job.job import Job
+from langslice.job.project import safe_name
 from langslice.job.settings.spec import JobSpec
 from langslice.job.settings.tool_table import TOOLS, enabled
 from langslice.mcp.pages import opening_pages, result_blocks, save_page
@@ -122,9 +123,11 @@ class Session:
 
 
 def brain_name(session: Session) -> str:
-    """The name a session's brain goes by: its folder's name, or its images' folder's."""
+    """The name a session's brain goes by: its folder's name, or its images' folder's, made safe
+    as a project names a brain (:func:`~langslice.job.project.safe_name`)."""
     folder = Path(session.job.folder)
-    return Path(session.ctx.image_folder).name if folder.name == JOB_DIRNAME else folder.name
+    named = Path(session.ctx.image_folder) if folder.name == JOB_DIRNAME else folder
+    return safe_name(named.name)
 
 
 def open_job(opened: Opened) -> Session:
