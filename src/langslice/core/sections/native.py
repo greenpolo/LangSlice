@@ -38,12 +38,11 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.geometry.affine import orientation_fractions
-from langslice.core.geometry.pixel_frames import Rendered
+from langslice.core.geometry.affine import orientation_fractions, pixel_fraction_map, turned
 from langslice.core.geometry.transforms import AffineTransform
+from langslice.core.pictures.frame import Frame, Rendered, section_view
 from langslice.core.sections.images import Look
 from langslice.core.sections.reading import IntensityRange, read_pages
-from langslice.core.sections.renders import file_fraction_map
 from langslice.core.stack.section import Section
 from langslice.core.workspace import Workspace
 
@@ -432,9 +431,18 @@ def framed_window(
     on_file = to_file.transform_points(np.stack([grid_x, grid_y], axis=-1))
     ux, uy = on_file[..., 0], on_file[..., 1]
     found = section_pixels(ws, record, look, ux * width - 0.5, uy * height - 0.5)
+    render = turned(source.size, record.rotation_deg)
+    to_render = np.array(
+        [[render[0], 0.0, -0.5], [0.0, render[1], -0.5], [0.0, 0.0, 1.0]]
+    ) @ pixel_fraction_map((cols, rows), (x0, y0, x1, y1))
     image = Rendered(
         Image.fromarray(found.rgb),
-        pixel_to_file_fraction=file_fraction_map(record, (cols, rows), (x0, y0, x1, y1)),
+        Frame(
+            (cols, rows),
+            section=section_view(
+                record.id, record.rotation_deg, record.flip, (cols, rows), to_render, render
+            ),
+        ),
     )
     return image, found.enlarged
 

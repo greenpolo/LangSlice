@@ -33,17 +33,21 @@ from langslice.core.atlas.levels import OVERLAY_DEPTH
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.fits.affine import calibrate
 from langslice.core.fits.landmarks import context as landmark_context
-from langslice.core.fits.landmarks import draw_landmarks, section_panel
-from langslice.core.geometry.pixel_frames import Rendered
+from langslice.core.fits.landmarks import draw_landmarks
 from langslice.core.jsonable import JsonObject, to_jsonable
 from langslice.core.pictures.atlas_plane import atlas_section
-from langslice.core.pictures.canvas import AUTO_BORDER_COLOR, PlacementLayers
+from langslice.core.pictures.canvas import (
+    PlacementLayers,
+    compose_canvas,
+    placement_layers,
+)
 from langslice.core.pictures.captions import (
     angles_label,
     caption,
     view_angles_label,
 )
-from langslice.core.pictures.layers import picture_to_native, section_to_picture
+from langslice.core.pictures.frame import Rendered
+from langslice.core.pictures.lines import AUTO_BORDER_COLOR
 from langslice.core.pictures.modes import LOOK_MODES
 from langslice.core.pictures.options import (
     DEFAULT_ATLAS_OPACITY,
@@ -58,7 +62,6 @@ from langslice.core.pictures.panels import (
     framed_section,
 )
 from langslice.core.pictures.picture import Picture
-from langslice.core.pictures.placement import placement_layers, placement_pictures
 from langslice.core.pictures.positioning import (
     ATLAS_UPSAMPLE,
     POSITIONING_MAX_WIDTH,
@@ -434,13 +437,6 @@ def _zoom_tag(window: Sequence[float], base: Sequence[float], shown: Sequence[fl
     return f"zoom x{max(shown) / extent:.1f}  "
 
 
-def _matrix(matrix: np.ndarray | None) -> list[Any]:
-    """*matrix* as nested lists, for a recipe's panels."""
-    if matrix is None:
-        raise ValueError("the picture carries no pixel map")
-    return matrix.tolist()
-
-
 def _recipe(
     request: LookRequest,
     held: dict[str, Any],
@@ -521,17 +517,10 @@ def _section_picture(
         f"{_where(record)}; {um:.1f} um/px{UNCALIBRATED if source == 'uncalibrated' else ''}; "
         f"{full}" + (f";{FROM_FILE}" if enlarged.startswith(FROM_FILE) else "")
     )
-    panel = {
-        "role": "section",
-        "section": record.id,
-        "bounds": [0, 0, *picture.size],
-        "pixel_to_file_fraction": _matrix(picture.pixel_to_file_fraction),
-    }
-    panels = [panel]
     drawn = picture.image.copy()
-    draw_landmarks(drawn, panels, state, record)
+    draw_landmarks(drawn, [picture.frame], state, record)
     drawn_layers = (
-        draw_layers(drawn, panels, state, record, request.layers, workspace=ws)
+        draw_layers(drawn, picture.frame, state, record, request.layers, workspace=ws)
         if request.layers
         else []
     )
@@ -539,7 +528,7 @@ def _section_picture(
     held = snapshot(state, [record.id])
     one = replace(request, sections=(record.id,))
     recipe = _recipe(one, held, base=base, shown=picture.size, um_per_px=um)
-    recipe["endpoint_panels"] = panels
+    recipe["frames"] = [picture.frame.to_json()]
     recipe["registration_context"] = landmark_context(state, record)
     return Picture(
         image=image,
@@ -547,6 +536,7 @@ def _section_picture(
         recipe=recipe,
         sections=(record.id,),
         mode="section",
+        frame=picture.frame,
         um_per_px=um,
         facts={
             **({"layers": drawn_layers} if drawn_layers else {}),
@@ -565,7 +555,7 @@ def overlay_layers(
     """The layers of *record*'s ``overlay`` picture under *request*, before
     anything is burned into them: the section on the canvas, the atlas
     borders' coverage, the frame and the scale bar's place
-    (:func:`langslice.core.pictures.placement.placement_layers`), from the
+    (:func:`langslice.core.pictures.canvas.placement_layers`), from the
     options :func:`look` draws the same overlay with (its images, atlas
     layers, highlighted regions, warp and long edge; no zoom)."""
     names, picked = _images_for(ws, record, request.images)
@@ -577,13 +567,12 @@ def overlay_layers(
         long_edge=int(request.long_edge or picture_edge(ws)),
         regions=_highlighted(ws, request),
     )
-    layers, _frame, _row = placement_layers(
+    layers, _row = placement_layers(
         ws,
         state,
         record,
         record.position_mm,
         options,
-        {},
         store=store,
         label_note=_registration_words(request, record),
     )
@@ -623,28 +612,24 @@ def _overlay_picture(
     )
     position = record.position_mm
     if request.zoom and base is None:
-        whole = placement_pictures(ws, state, record, position, options, {}, store=store)
-        assert whole.panel is not None
-        x0, y0, x1, y1 = whole.panel.content_box
-        base = (x1 - x0, y1 - y0)
+        whole, _row = placement_layers(ws, state, record, position, options, store=store)
+        base = whole.frame.size
     if request.zoom and base is not None:
         options = replace(options, zoom=_zoom_pixels(request.zoom, base))
-    placed = placement_pictures(
+    canvas, row = placement_layers(
         ws,
         state,
         record,
         position,
         options,
-        {},
         store=store,
         label_note=_registration_words(request, record),
     )
+    placed = compose_canvas(canvas, "overlay", **row)
     image = placed.image
-    frame, panel = placed.frame, placed.panel
-    assert frame is not None and panel is not None
-    x0, y0, x1, y1 = panel.content_box
-    shown = (x1 - x0, y1 - y0)
-    um = frame.um_per_px / panel.factor
+    frame = canvas.frame
+    shown = frame.size
+    um = canvas.um_per_px
     base = base or shown
     short, full = image_words(ws, record, names, picked)
     drawn = placed.facts.get("deformation_drawn")
@@ -660,12 +645,12 @@ def _overlay_picture(
     atlas_words = " + ".join(layers) or "none"
     if options.atlas_images and options.atlas_opacity > 0:
         atlas_words += f" (images at {options.atlas_opacity:g})"
-    if panel.border_word:
-        atlas_words += f"; borders {panel.border_word}"
+    if canvas.border_word:
+        atlas_words += f"; borders {canvas.border_word}"
     if options.regions:
         emphasis = "only" if request.region_only else "drawn thick, the other borders faint"
         atlas_words += f"; regions {', '.join(options.regions.names)} {emphasis}"
-    read = panel.from_file
+    read = canvas.from_file
     calibration = placed.facts.get("calibration") or {}
     uncalibrated = UNCALIBRATED if calibration.get("source") == "uncalibrated" else ""
     text = (
@@ -678,37 +663,15 @@ def _overlay_picture(
     held = snapshot(state, [record.id])
     one = replace(request, sections=(record.id,))
     recipe = _recipe(one, held, base=base, shown=shown, um_per_px=um)
-    swap = np.array([[0, 1, 0], [1, 0, 0], [0, 0, 1]])
-    to_section = np.linalg.inv(swap @ section_to_picture(panel) @ swap)
-    warp_key = None
-    if drawn:
-        applied = record.deformation
-        warp_key = "" if applied is None else applied.key or ""
-    panels = [
-        section_panel(
-            record,
-            frame.section.size,
-            pixel_to_render=to_section,
-            bounds=panel.content_box,
-            warp_key=warp_key,
-        ),
-        {
-            "role": "atlas",
-            "section": record.id,
-            "bounds": list(panel.content_box),
-            "pixel_to_native": (swap @ picture_to_native(panel) @ swap).tolist(),
-            "native_size": list(panel.geometry.annotation.shape[::-1]),
-        },
-    ]
-    draw_landmarks(image, panels, state, record, warp=frame.warp)
+    draw_landmarks(image, [frame], state, record, warp=canvas.warp)
     drawn_layers = (
         draw_layers(
-            image, panels, state, record, request.layers, workspace=ws, warp_record=frame.warp
+            image, frame, state, record, request.layers, workspace=ws, warp_record=canvas.warp
         )
         if request.layers
         else []
     )
-    recipe["endpoint_panels"] = panels
+    recipe["frames"] = [frame.to_json()]
     recipe["registration_context"] = landmark_context(state, record)
     return Picture(
         image=image,
@@ -722,8 +685,8 @@ def _overlay_picture(
             **({"layers": drawn_layers} if drawn_layers else {}),
         },
         frame=frame,
-        panel=panel,
-        deformation=frame.deformation,
+        parts=placed.parts,
+        deformation=placed.deformation,
     )
 
 
@@ -753,11 +716,11 @@ def overlay_region_window(
             "draw that section's overlay alone and give its "
             "picture.",
         )
-    panel = overlay_layers(ws, drawn, records[0], request, store=store).frame
-    if not panel.highlighted:
+    layers = overlay_layers(ws, drawn, records[0], request, store=store)
+    if not layers.highlighted_lines:
         raise RefusedError(RefusalCode.NOT_FOUND, f"Region {region!r} is absent from this overlay.")
-    points = np.concatenate(panel.highlighted)
-    geometry = panel.geometry
+    points = np.concatenate(layers.highlighted_lines)
+    geometry = layers.geometry
     points = points * geometry.atlas_scale + np.asarray(geometry.atlas_offset)
     lower, upper = points.min(axis=0), points.max(axis=0)
     margin = np.maximum((upper - lower) * 0.05, 2 * geometry.atlas_scale)
@@ -837,27 +800,19 @@ def _atlas_picture(
     text = f"atlas at {position_mm:.2f} mm{plane}; {um:.1f} um/px; layers {layers_words}" + (
         f"; borders {picture.border_word}" if picture.border_word else ""
     )
-    panels = []
-    section = state.by_id(request.sections[0]) if len(request.sections) == 1 else None
+    frame = picture.frame
     if section is not None:
-        panel = {
-            "role": "atlas",
-            "section": section.id,
-            "bounds": [0, 0, *picture.size],
-            "pixel_to_native": _matrix(picture.pixel_to_native),
-            "native_size": list(atlas_section(ws, state, position_mm, angles=angles).size),
-        }
-        panels = [panel]
+        frame = frame.of_section(section.id)
         drawn = picture.image.copy()
-        draw_landmarks(drawn, panels, state, section)
+        draw_landmarks(drawn, [frame], state, section)
     else:
         drawn = picture.image
     image = caption(drawn, label)
     held = snapshot(state, [section.id] if section else [], view_angles=True)
     one = replace(request, positions_mm=(float(position_mm),))
     recipe = _recipe(one, held, base=base, shown=picture.size, um_per_px=um)
-    recipe["endpoint_panels"] = panels
     if section:
+        recipe["frames"] = [frame.to_json()]
         recipe["registration_context"] = landmark_context(state, section)
     return Picture(
         image=image,
@@ -865,6 +820,7 @@ def _atlas_picture(
         recipe=recipe,
         sections=(section.id,) if section else (),
         mode="atlas",
+        frame=frame,
         um_per_px=um,
         facts={"position_mm": float(position_mm)},
         noted={"position_mm": float(position_mm)},

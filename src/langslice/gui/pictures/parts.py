@@ -196,7 +196,4 @@ def _marked(
     height, width = layers.borders.shape[:2]
     if not section.damaged:
         return np.zeros((height, width), dtype=bool)
-    panel = layers.frame
-    area = marked_area(opened.workspace, state, section, panel)
-    x0, y0, _x1, _y1 = panel.content_box
-    return area[y0 : y0 + height, x0 : x0 + width]
+    return marked_area(opened.workspace, section, layers.frame, (width, height))

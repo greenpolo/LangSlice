@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from mcp.types import ContentBlock, ImageContent, TextContent
 from PIL import Image
 
-from langslice.core.geometry.pixel_frames import resized_recipe
+from langslice.core.pictures.frame import resized_recipe
 from langslice.core.pictures.jpeg import encode_jpeg
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.opening import (

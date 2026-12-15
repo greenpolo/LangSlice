@@ -169,20 +169,6 @@ def _keep(path: Path, image: Image.Image, scale: float) -> None:
     write_whole(path, held.getvalue())
 
 
-def file_fraction_map(
-    record: Section,
-    size: tuple[int, int],
-    box: tuple[float, float, float, float] = (0.0, 0.0, 1.0, 1.0),
-) -> np.ndarray:
-    """3x3 from the pixel centres of a *size* picture of *record*'s section
-    (turned and flipped as the renders are) showing the *box* of the whole
-    picture, to fractions of the section's image file."""
-    from langslice.core.geometry.affine import orientation_fractions, pixel_fraction_map
-
-    to_file = np.linalg.inv(orientation_fractions(record.rotation_deg, record.flip))
-    return to_file @ pixel_fraction_map(size, box)
-
-
 def _gray(plane: Any) -> Image.Image:
     held = np.asarray(plane, dtype=np.uint8)
     return Image.fromarray(np.stack([held, held, held], axis=-1))

@@ -16,7 +16,7 @@ picture    ``.png``                                      a finished picture
 The job layer decides where the files go and keeps the manifest; this module
 writes and reads one file, and draws layers on the pictures ``look`` makes of
 a section (mode ``section`` or ``overlay``). A ``section_px`` layer is placed
-through the section's panel (with the applied deformation when the overlay
+through the picture's frame (with the applied deformation when the overlay
 draws it), an ``atlas_um`` one through the overlay's atlas plane or, in a
 section picture, the section's linear placement. Layers are drawn as outlines
 and marks with a dark halo, never as translucent fills.
@@ -27,7 +27,7 @@ from __future__ import annotations
 import csv
 import json
 import logging
-from collections.abc import Mapping, Sequence
+from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -35,7 +35,6 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from PIL import Image, ImageDraw
 
-from langslice.core.fits.landmarks import transform
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.images import LayerRef
 from langslice.core.stack.section import Section
@@ -43,6 +42,7 @@ from langslice.core.stack.stack import Stack
 
 if TYPE_CHECKING:
     from langslice.core.fits.deformable.record import DeformableRecord
+    from langslice.core.pictures.frame import Frame
     from langslice.core.workspace import Workspace
 
 LAYER_KINDS: tuple[str, ...] = ("points", "lines", "labels", "scalar", "picture")
@@ -357,70 +357,15 @@ def _colour(index: int) -> tuple[int, int, int]:
     return int(value[0:2], 16), int(value[2:4], 16), int(value[4:6], 16)
 
 
-def fractions_to_picture(
-    panel: Mapping[str, Any], fractions: np.ndarray, warp: Any = None
-) -> np.ndarray:
-    """Section-file edge fractions ``(N, 2)`` to picture pixels ``(N, 2)``
-    through a section *panel* (the inverse of
-    :func:`langslice.core.fits.landmarks.section_point`)."""
-    fractions = np.asarray(fractions, dtype=np.float64).reshape(-1, 2)
-    if "pixel_to_file_fraction" in panel:
-        return transform(np.linalg.inv(panel["pixel_to_file_fraction"]), fractions)
-    oriented = transform(np.linalg.inv(np.asarray(panel["orientation"])), fractions)
-    size = np.asarray(panel["render_size"], dtype=np.float64)
-    point = oriented * size - 0.5
-    if warp is not None:
-        from langslice.core.fits.deformable.fields import sample_field
+class _Placer:
+    """Places one section's layers on one picture through its frame: file
+    pixels and atlas micrometres to picture pixels."""
 
-        scaled = (point + 0.5) * np.asarray(warp.section_size) / size - 0.5
-        shift = sample_field(warp.field_mm, scaled)
-        point = point + shift / warp.mm_per_px * size / np.asarray(warp.section_size)
-    return transform(np.linalg.inv(np.asarray(panel["pixel_to_render"])), point)
-
-
-def picture_to_fractions(panel: Mapping[str, Any], xy: np.ndarray, warp: Any = None) -> np.ndarray:
-    """Picture pixels ``(N, 2)`` to section-file edge fractions ``(N, 2)``
-    (:func:`langslice.core.fits.landmarks.section_point`, for many points)."""
-    xy = np.asarray(xy, dtype=np.float64).reshape(-1, 2)
-    if "pixel_to_file_fraction" in panel:
-        return transform(np.asarray(panel["pixel_to_file_fraction"]), xy)
-    point = transform(np.asarray(panel["pixel_to_render"]), xy)
-    width, height = panel["render_size"]
-    if warp is not None:
-        from langslice.core.fits.deformable.render import warp_source_points
-
-        count = len(point)
-        padded = np.zeros((-(-count // 1024) * 1024, 2))
-        padded[:count] = point
-        x, y = warp_source_points(
-            warp, (width, height), padded[:, 0].reshape(-1, 1024), padded[:, 1].reshape(-1, 1024)
-        )
-        point = np.stack([x.ravel()[:count], y.ravel()[:count]], axis=1)
-    return transform(
-        np.asarray(panel["orientation"]),
-        (point + 0.5) / np.array([width, height], dtype=np.float64),
-    )
-
-
-class _Mapper:
-    """Places one section's layers on one picture: file fractions and atlas
-    micrometres to picture pixels."""
-
-    def __init__(
-        self, state: Stack, record: Section, panels: Sequence[Mapping[str, Any]], ws: Any, warp: Any
-    ) -> None:
-        self.state, self.record, self.ws, self.warp = state, record, ws, warp
-        self.section = next((p for p in panels if p["role"] == "section"), None)
-        self.atlas = next((p for p in panels if p["role"] == "atlas"), None)
+    def __init__(self, state: Stack, record: Section, frame: Frame, ws: Any, warp: Any) -> None:
+        self.state, self.record, self.frame, self.ws = state, record, frame, ws
+        self.warp = warp if frame.section is not None and frame.section.warp_key else None
         self._file_size: tuple[int, int] | None = None
-        self._frame: Any = None
-
-    @property
-    def bounds(self) -> tuple[float, float, float, float]:
-        panel = self.section or self.atlas
-        assert panel is not None
-        x0, y0, x1, y1 = panel["bounds"]
-        return float(x0), float(y0), float(x1), float(y1)
+        self._section_frame: Any = None
 
     def file_size(self) -> tuple[int, int]:
         if self._file_size is None:
@@ -429,64 +374,58 @@ class _Mapper:
             self._file_size = render_sizes(self.ws, self.record.id).file_size
         return self._file_size
 
-    def frame(self) -> Any:
-        if self._frame is None:
+    def section_frame(self) -> Any:
+        if self._section_frame is None:
             from langslice.core.maps.section_maps import section_frame
 
-            self._frame = section_frame(self.state, self.ws, self.record)
-        return self._frame
-
-    def section_warp(self) -> Any:
-        return self.warp if self.section is not None and self.section.get("warp_key") else None
+            self._section_frame = section_frame(self.state, self.ws, self.record)
+        return self._section_frame
 
     def from_section_px(self, xy: np.ndarray) -> np.ndarray:
-        if self.section is None:
+        if self.frame.section is None:
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 "this picture has no section to place a section layer on",
             )
         width, height = self.file_size()
         fractions = (np.asarray(xy, dtype=np.float64) + 0.5) / np.array([width, height])
-        return fractions_to_picture(self.section, fractions, self.section_warp())
+        return self.frame.from_section(fractions, self.warp)
 
     def from_atlas_um(self, xyz: np.ndarray) -> np.ndarray:
-        frame = self.frame()
+        held = self.section_frame()
         xyz = np.asarray(xyz, dtype=np.float64)
-        if self.atlas is not None:
-            matrix = np.asarray(frame.native_to_um, dtype=np.float64)
+        if self.frame.atlas is not None:
+            matrix = np.asarray(held.native_to_um, dtype=np.float64)
             linear, offset = matrix[:, :2], matrix[:, 2]
             rowcol = np.linalg.lstsq(linear, (xyz - offset).T, rcond=None)[0].T
-            native_xy = rowcol[:, ::-1]
-            return transform(np.linalg.inv(np.asarray(self.atlas["pixel_to_native"])), native_xy)
-        if self.section is None:
+            return self.frame.from_native(rowcol[:, ::-1])
+        if self.frame.section is None:
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 "this picture shows no plane to place an atlas layer on",
             )
-        width, height = frame.file_size
-        matrix = np.asarray(frame.pixel_to_atlas_um(), dtype=np.float64)
+        width, height = held.file_size
+        matrix = np.asarray(held.pixel_to_atlas_um(), dtype=np.float64)
         linear, offset = matrix[:, :2], matrix[:, 2]
         rowcol = np.linalg.lstsq(linear, (xyz - offset).T, rcond=None)[0].T
         fractions = (rowcol[:, ::-1] + 0.5) / np.array([width, height])
-        return fractions_to_picture(self.section, fractions, None)
+        return self.frame.from_section(fractions, None)
 
     def to_picture(self, frame: str, coords: np.ndarray) -> np.ndarray:
         return self.from_section_px(coords) if frame == "section_px" else self.from_atlas_um(coords)
 
     def sample_raster(self, shape: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
-        """For every picture pixel in the section panel's bounds: its row and
-        column in a raster of *shape* covering the section file, and whether
-        it lies on the section (``inside``), as ``(rows, cols, inside)``."""
-        if self.section is None:
+        """For every picture pixel of the frame's content: its row and column
+        in a raster of *shape* covering the section file, and whether it lies
+        on the section (``inside``), as ``(rows, cols, inside)``."""
+        if self.frame.section is None:
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 "this picture has no section to place a raster layer on",
             )
-        x0, y0, x1, y1 = self.bounds
-        xs, ys = np.meshgrid(np.arange(int(x0), int(x1)), np.arange(int(y0), int(y1)))
-        fractions = picture_to_fractions(
-            self.section, np.stack([xs.ravel(), ys.ravel()], 1), self.section_warp()
-        )
+        x0, y0, x1, y1 = self.frame.bounds
+        xs, ys = np.meshgrid(np.arange(x0, x1), np.arange(y0, y1))
+        fractions = self.frame.to_section(np.stack([xs.ravel(), ys.ravel()], 1), self.warp)
         rows = np.rint(fractions[:, 1] * shape[0] - 0.5).astype(int)
         cols = np.rint(fractions[:, 0] * shape[1] - 0.5).astype(int)
         inside = (rows >= 0) & (rows < shape[0]) & (cols >= 0) & (cols < shape[1])
@@ -502,11 +441,11 @@ def _halo_line(
 
 
 def _draw_points(
-    image: Image.Image, mapper: _Mapper, layer: Layer, colour: tuple[int, int, int]
+    image: Image.Image, mapper: _Placer, layer: Layer, colour: tuple[int, int, int]
 ) -> int:
     assert layer.xy is not None
     xy = mapper.to_picture(layer.frame, layer.xy)
-    x0, y0, x1, y1 = mapper.bounds
+    x0, y0, x1, y1 = mapper.frame.bounds
     draw = ImageDraw.Draw(image)
     shown = 0
     for index, (x, y) in enumerate(xy):
@@ -524,7 +463,7 @@ def _draw_points(
 
 
 def _draw_lines(
-    image: Image.Image, mapper: _Mapper, layer: Layer, colour: tuple[int, int, int]
+    image: Image.Image, mapper: _Placer, layer: Layer, colour: tuple[int, int, int]
 ) -> int:
     draw = ImageDraw.Draw(image)
     for index, (coordinates, closed) in enumerate(layer.paths):
@@ -545,10 +484,10 @@ def _outline(mask: np.ndarray) -> np.ndarray:
     return mask & ~inner
 
 
-def _paint(image: Image.Image, mapper: _Mapper, boundary: np.ndarray, colour: np.ndarray) -> None:
+def _paint(image: Image.Image, mapper: _Placer, boundary: np.ndarray, colour: np.ndarray) -> None:
     """Paint *boundary* (a mask over the panel bounds) in *colour* (a colour,
     or one per pixel) with a one-pixel dark halo."""
-    x0, y0 = int(mapper.bounds[0]), int(mapper.bounds[1])
+    x0, y0 = mapper.frame.origin
     height, width = boundary.shape
     halo = np.pad(boundary, 1, constant_values=False)
     thick = np.zeros_like(boundary)
@@ -562,7 +501,7 @@ def _paint(image: Image.Image, mapper: _Mapper, boundary: np.ndarray, colour: np
     image.paste(Image.fromarray(array))
 
 
-def _draw_labels(image: Image.Image, mapper: _Mapper, layer: Layer, index: int) -> int:
+def _draw_labels(image: Image.Image, mapper: _Placer, layer: Layer, index: int) -> int:
     assert layer.raster is not None
     (rows, cols), inside = mapper.sample_raster(layer.raster.shape)
     ids = np.where(inside, layer.raster[rows, cols], 0)
@@ -581,7 +520,7 @@ def _draw_labels(image: Image.Image, mapper: _Mapper, layer: Layer, index: int) 
 
 
 def _draw_scalar(
-    image: Image.Image, mapper: _Mapper, layer: Layer, colour: tuple[int, int, int]
+    image: Image.Image, mapper: _Placer, layer: Layer, colour: tuple[int, int, int]
 ) -> int:
     assert layer.raster is not None
     (rows, cols), inside = mapper.sample_raster(layer.raster.shape)
@@ -592,7 +531,7 @@ def _draw_scalar(
 
 def draw_layers(
     image: Image.Image,
-    panels: Sequence[Mapping[str, Any]],
+    frame: Frame,
     state: Stack,
     record: Section,
     wanted: Sequence[str],
@@ -601,7 +540,7 @@ def draw_layers(
     warp_record: DeformableRecord | None = None,
 ) -> list[dict[str, Any]]:
     """Draw the layers of *record* that *wanted* names (``"all"``: every one)
-    on *image* in place. Returns one note per layer asked for: ``{"name",
+    on *image* in place, through *frame*. Returns one note per layer asked for: ``{"name",
     "tool", "kind", "drawn"}`` and, for a layer that could not be drawn,
     ``"reason"``."""
     folder = workspace.job_folder
@@ -609,7 +548,7 @@ def draw_layers(
     refs = visible(record, wanted)
     if not refs:
         return notes
-    mapper = _Mapper(state, record, panels, workspace, warp_record)
+    mapper = _Placer(state, record, frame, workspace, warp_record)
     for index, ref in enumerate(refs):
         note: dict[str, Any] = {"name": ref.name, "tool": ref.tool, "kind": ref.kind}
         notes.append(note)

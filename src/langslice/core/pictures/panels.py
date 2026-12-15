@@ -15,12 +15,12 @@ from langslice.core.atlas.borders import (
     region_outlines,
 )
 from langslice.core.atlas.images import TEMPLATE
-from langslice.core.atlas.planes import AtlasPlanes
+from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.geometry.pixel_frames import Rendered
 from langslice.core.pictures.atlas_plane import template_picture
-from langslice.core.pictures.canvas import (
+from langslice.core.pictures.frame import Rendered, atlas_frame, section_frame
+from langslice.core.pictures.lines import (
     REGION_CONTEXT_ALPHA,
     border_words,
     draw_polys,
@@ -33,7 +33,7 @@ from langslice.core.pictures.options import BORDERS, DisplayOptions
 from langslice.core.sections.channels import channel_colors
 from langslice.core.sections.images import Look
 from langslice.core.sections.reading import mask_box
-from langslice.core.sections.renders import file_fraction_map, render_slice
+from langslice.core.sections.renders import render_slice
 from langslice.core.stack.section import Angles, Section
 from langslice.core.stack.stack import Stack, plane_angles
 from langslice.core.workspace import Workspace
@@ -141,7 +141,9 @@ def framed_section(
     drawn: Look = options.look(state, record) if look == "options" else cast(Look, look)
     whole = render_slice(ctx, record, long_edge=long_edge, look=drawn)
     if options.full_view:
-        return Rendered(whole, pixel_to_file_fraction=file_fraction_map(record, whole.size))
+        return Rendered(
+            whole, section_frame(record.id, record.rotation_deg, record.flip, whole.size)
+        )
     window = options.window(whole.size)
     x0, y0, x1, y1 = window
     extent = max(abs(x1 - x0), abs(y1 - y0), 1e-3)
@@ -152,7 +154,7 @@ def framed_section(
         look=drawn,
     )
     return _crop_fraction(
-        Rendered(larger, pixel_to_file_fraction=file_fraction_map(record, larger.size)),
+        Rendered(larger, section_frame(record.id, record.rotation_deg, record.flip, larger.size)),
         tuple(window),
     )
 
@@ -221,7 +223,10 @@ def framed_atlas(
         inner = zoom_box(options.window(whole), (box[2] - box[0], box[3] - box[1]))
         box = (box[0] + inner[0], box[1] + inner[1], box[0] + inner[2], box[1] + inner[3])
     cropped = picture.crop(box)
-    shown = Rendered(picture, pixel_to_native=np.eye(3)).cropped(sized(cropped).convert("RGB"), box)
+    whole_plane = Rendered(
+        picture, atlas_frame(plane, SlicePlane(float(position_mm), pitch, yaw), picture.size)
+    )
+    shown = whole_plane.cropped(sized(cropped).convert("RGB"), box)
     if not options.lines:
         return shown
     factor = shown.image.width / float(cropped.width)

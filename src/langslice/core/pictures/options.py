@@ -35,9 +35,7 @@ from dataclasses import dataclass
 from langslice.core.atlas.images import atlas_images
 from langslice.core.atlas.levels import OVERLAY_DEPTH
 from langslice.core.atlas.regions import RegionSet
-from langslice.core.pictures.canvas import (
-    AUTO_BORDER_COLOR,
-)
+from langslice.core.pictures.lines import AUTO_BORDER_COLOR
 from langslice.core.pictures.sizes import PICTURE_EDGES
 from langslice.core.sections.channels import channel_colors, colour_words
 from langslice.core.sections.images import PREPROCESSED, Look

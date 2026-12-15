@@ -3,8 +3,9 @@
 Every picture the core draws, a door sends, a script holds or the job folder
 keeps is a :class:`Picture`: the image (caption bands burned in), the words of
 its caption, the sections and mode it shows, the recipe it can be drawn again
-from and, for a placement picture, the frame and panel it was drawn in (what
-the job's picture store computes its saved layers from). Once saved it has a
+from, the :class:`~langslice.core.pictures.frame.Frame` its content's pixels
+are in and its drawn parts (``borders``: the atlas lines' coverage), from
+which the job's picture store computes its saved layers. Once saved it has a
 ``number`` and a ``path``; drawn again, the same type comes back.
 """
 
@@ -21,8 +22,7 @@ from PIL import Image, ImageDraw
 from langslice.core.refusal import RefusalCode, RefusedError
 
 if TYPE_CHECKING:
-    from langslice.core.pictures.canvas import PanelFrame
-    from langslice.core.pictures.placement import CanvasFrame
+    from langslice.core.pictures.frame import Frame
 
 VIEW_FILE = "view.json"
 GRID_INK = (0, 200, 255)
@@ -36,8 +36,10 @@ class Picture:
 
     ``image`` is the picture with its caption bands, ``caption`` what it says
     in words. ``sections``, ``mode``, ``recipe`` (``{"renderer", "args", ...}``,
-    enough to draw it again), ``frame``/``panel``/``deformation`` (a placement
-    picture's canvas) and ``um_per_px`` say what it shows. ``facts`` is what a
+    enough to draw it again), ``frame`` (where its content's pixels are),
+    ``parts`` (its drawn layers on the frame's grid, ``borders`` the atlas
+    lines' coverage), ``deformation`` (the record drawn) and ``um_per_px`` say
+    what it shows. ``facts`` is what a
     reply tells of it, ``noted`` what the job's picture index records of it
     besides. ``jpeg``: the exact bytes a door sent, saved as they are.
     ``stale``: drawn from the stack as it was, which has changed since;
@@ -52,8 +54,8 @@ class Picture:
     sections: tuple[str, ...] = ()
     mode: str | None = None
     recipe: dict[str, Any] | None = None
-    frame: CanvasFrame | None = field(default=None, repr=False)
-    panel: PanelFrame | None = field(default=None, repr=False)
+    frame: Frame | None = field(default=None, repr=False)
+    parts: dict[str, np.ndarray] = field(default_factory=dict, repr=False)
     deformation: str | None = None
     um_per_px: float = 0.0
     facts: dict[str, Any] = field(default_factory=dict, repr=False)
@@ -74,8 +76,8 @@ class Picture:
 
     @property
     def placed(self) -> bool:
-        """Whether it carries the canvas its atlas layers are drawn from."""
-        return self.frame is not None and self.panel is not None
+        """Whether it shows an atlas plane its saved layers are drawn from."""
+        return self.frame is not None and self.frame.atlas is not None and "borders" in self.parts
 
     def unsaved(self, image: Image.Image | None = None) -> Picture:
         """This picture (with *image* in place of its own) as one not saved yet."""
