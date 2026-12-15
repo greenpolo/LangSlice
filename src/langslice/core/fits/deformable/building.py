@@ -34,7 +34,6 @@ from langslice.core.fits.deformable.fields import (
     sample_field,
 )
 from langslice.core.fits.deformable.geometry import (
-    Placement,
     WorkingGrid,
     sample_native,
 )
@@ -52,14 +51,16 @@ from langslice.core.fits.deformable.settings import (
     DETAIL,
     FitSettings,
 )
+from langslice.core.geometry.placement import Placement
 from langslice.core.sections.mask_shapes import grown
 from langslice.core.space import atlas_space_context
 
 
 @dataclass
 class PreparedFit:
-    """Everything a fit needs, with the engine's part as plain arrays. A warp no
-    engine computes (:func:`prepare_warp`) has no *settings*.
+    """Everything a fit needs, with the engine's part as plain arrays: the
+    section grid is ``grid.section_size`` pixels at ``grid.section_mm_per_px``.
+    A warp no engine computes (:func:`prepare_warp`) has no *settings*.
     *working_native_xy* is the native atlas ``[x, y]`` under each working-grid
     pixel, where the moving image was read (None for a warp)."""
 
@@ -94,16 +95,15 @@ def remap(image: np.ndarray, offset_px: np.ndarray, *, nearest: bool = False) ->
 
 
 def _native_coords(
-    matrix: np.ndarray, offset_px: np.ndarray | None, shape: tuple[int, int]
+    to_plane: np.ndarray, offset_px: np.ndarray | None, shape: tuple[int, int]
 ) -> np.ndarray:
-    """Native atlas coords of every pixel q (+ offset) through inverse(*matrix*)."""
+    """Native atlas coords of every pixel q (+ offset) through *to_plane* (3x3)."""
     yy, xx = np.indices(shape, dtype=np.float64)
     if offset_px is not None:
         xx = xx + offset_px[..., 0]
         yy = yy + offset_px[..., 1]
-    inverse = np.linalg.inv(matrix)
     return np.stack(
-        [inverse[k, 0] * xx + inverse[k, 1] * yy + inverse[k, 2] for k in range(2)], axis=-1
+        [to_plane[k, 0] * xx + to_plane[k, 1] * yy + to_plane[k, 2] for k in range(2)], axis=-1
     )
 
 
@@ -114,7 +114,7 @@ def _atlas_meta(atlas: Any, placement: Placement, native: np.ndarray) -> dict[st
     matrix = plane.pixel_to_index()
     context = atlas_space_context(atlas)
     return {
-        "atlas_name": str(getattr(atlas, "atlas_name", placement.atlas_name)),
+        "atlas_name": str(atlas.atlas_name),
         "orientation": context.orientation,
         "resolution_um": list(context.resolution_um),
         "native_size": [int(native.shape[1]), int(native.shape[0])],
@@ -130,6 +130,7 @@ def prepare_warp(
     atlas: Any,
     placement: Placement,
     size: tuple[int, int],
+    mm_per_px: float,
     detail: str,
     *,
     previous: DeformableRecord | None = None,
@@ -140,7 +141,7 @@ def prepare_warp(
     facts. No images, masks or settings: nothing excluded, no details."""
     scale = brain_scale(atlas)
     grid, native, _coords, _current, footprint = placed_atlas(
-        atlas, placement, size, detail, previous, scale
+        atlas, placement, size, mm_per_px, detail, previous, scale
     )
     return PreparedFit(
         settings=None,
@@ -159,6 +160,7 @@ def prepare_warp(
 def warp_from_native_map(
     atlas: Any,
     placement: Placement,
+    mm_per_px: float,
     native_xy: np.ndarray,
     detail: str,
     *,
@@ -168,12 +170,12 @@ def warp_from_native_map(
     runtime_s: float = 0.0,
 ) -> DeformableRecord:
     """The record of a full map made elsewhere: *native_xy* ``(H, W, 2)``
-    gives, for each pixel centre ``(x, y)`` of the section grid *placement*
-    refers to, the native atlas-plane pixel ``(x, y)`` it corresponds to.
+    gives, for each pixel centre ``(x, y)`` of the section grid at
+    *mm_per_px*, the native atlas-plane pixel ``(x, y)`` it corresponds to.
 
     Stored as every record is, a residual over *placement*: ``field_mm =
-    (atlas_to_section @ native - pixel) * mm_per_px``, so ``native =
-    inverse(atlas_to_section) @ (pixel + field_mm / mm_per_px)`` gives the map
+    (plane_to_pixels @ native - pixel) * mm_per_px``, so ``native =
+    pixels_to_plane @ (pixel + field_mm / mm_per_px)`` gives the map
     back. The inverse field is the fixed-point inversion
     :func:`~langslice.core.fits.deformable.inversion.invert_px` makes of a
     tapered step (its error is the record's
@@ -183,8 +185,8 @@ def warp_from_native_map(
     native = np.asarray(native_xy, dtype=np.float64)
     height, width = native.shape[:2]
     size = (width, height)
-    mm = placement.section_mm_per_px
-    matrix = placement.atlas_to_section
+    mm = float(mm_per_px)
+    matrix = placement.plane_to_pixels(mm)
     yy, xx = np.indices((height, width), dtype=np.float64)
     nx, ny = native[..., 0], native[..., 1]
     forward_px = np.stack(
@@ -195,7 +197,7 @@ def warp_from_native_map(
         axis=-1,
     )
     inverse_px = invert_px(forward_px, -forward_px)
-    prepared = prepare_warp(atlas, placement, size, detail)
+    prepared = prepare_warp(atlas, placement, size, mm, detail)
     prepared.grid = WorkingGrid(size, mm, size)
     record = finish_fit(
         prepared,
@@ -226,26 +228,27 @@ def placed_atlas(
     atlas: Any,
     placement: Placement,
     size: tuple[int, int],
+    mm_per_px: float,
     detail: str,
     previous: DeformableRecord | None,
     scale: float,
 ) -> tuple[WorkingGrid, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """``(grid, native labels, working-grid native coordinates, labels there,
     footprint)``: the atlas's current frame on the working grid of *detail*
+    over the section grid of *size* at *mm_per_px*
     times the brain *scale* (placed, or where *previous* left it) and its
     footprint widened by :data:`MASK_MARGIN_MM` times *scale*, on that grid."""
     if previous is not None and (
         tuple(previous.section_size) != tuple(size)
-        or previous.placement.to_dict() != placement.to_dict()
+        or previous.mm_per_px != mm_per_px
+        or not previous.placement.same(placement)
     ):
         raise ValueError("A sequential step must use its previous record's section and placement")
-    grid = WorkingGrid.for_section(
-        size, placement.section_mm_per_px, DETAIL[detail].working_um * scale / 1000
-    )
+    grid = WorkingGrid.for_section(size, mm_per_px, DETAIL[detail].working_um * scale / 1000)
     native = placement.on(atlas).sample(ANNOTATION)
-    atlas_to_working = grid.section_to_working @ placement.atlas_to_section
+    working_to_plane = placement.pixels_to_plane(mm_per_px) @ np.linalg.inv(grid.section_to_working)
     working_coords = _native_coords(
-        atlas_to_working, previous_offset(grid, previous), (grid.size[1], grid.size[0])
+        working_to_plane, previous_offset(grid, previous), (grid.size[1], grid.size[0])
     )
     current = sample_native(native, working_coords)
     footprint = grown(current != 0, MASK_MARGIN_MM * scale / float(np.mean(grid.spacing_mm))) > 0
@@ -276,8 +279,9 @@ def finish_fit(
     (nothing added, so it never raises the flag); otherwise a chain holding a
     landmark application is measured from the latest one."""
     grid = prepared.grid
-    mm = prepared.placement.section_mm_per_px
+    mm = grid.section_mm_per_px
     width, height = grid.section_size
+    to_plane = prepared.placement.pixels_to_plane(mm)
     step = EngineStep(grid, result.field_mm, result.inverse_field_mm)
     step_field, step_inverse = carry_to_section(step)
     if prepared.step_weight is not None:
@@ -299,22 +303,18 @@ def finish_fit(
     offset = np.stack([total[..., 0] / mm, total[..., 1] / mm], axis=-1)
     warped = sample_native(
         prepared.native,
-        _native_coords(prepared.placement.atlas_to_section, offset, (height, width)),
+        _native_coords(to_plane, offset, (height, width)),
     )
-    placed = sample_native(
-        prepared.native, _native_coords(prepared.placement.atlas_to_section, None, (height, width))
-    )
+    placed = sample_native(prepared.native, _native_coords(to_plane, None, (height, width)))
     acronyms = {int(k): v for k, v in prepared.atlas_meta["acronyms"].items()}
     diag_warped, diag_placed = warped, placed
     if prepared.excluded_mask is not None and prepared.excluded_mask.any():
         kept_native = np.where(prepared.excluded_mask, 0, prepared.native)
         diag_warped = sample_native(
             kept_native,
-            _native_coords(prepared.placement.atlas_to_section, offset, (height, width)),
+            _native_coords(to_plane, offset, (height, width)),
         )
-        diag_placed = sample_native(
-            kept_native, _native_coords(prepared.placement.atlas_to_section, None, (height, width))
-        )
+        diag_placed = sample_native(kept_native, _native_coords(to_plane, None, (height, width)))
     diagnostics = diagnose(
         total,
         mm,
@@ -360,6 +360,7 @@ def finish_fit(
         left_out = on_section(result.left_out, (width, height))
     return DeformableRecord(
         placement=prepared.placement,
+        mm_per_px=mm,
         section_size=(width, height),
         settings=prepared.settings,
         field_mm=total.astype(np.float32),

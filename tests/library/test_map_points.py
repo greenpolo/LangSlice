@@ -77,7 +77,7 @@ def test_a_proposal_carries_the_points_at_its_own_plane() -> None:
         frame = section.frame()
         width, height = section.fit_size
         fit = _fit_points(width, height)
-        moved = frame.linear_section_to_atlas.copy()
+        moved = frame.fit_to_native()[:2].copy()
         moved[0, 2] += 3.0
         proposal = section.transform_from(moved, digest=frame.digest)
         shifted = section.map_points(fit, src="fit", dst="native", proposal=proposal)

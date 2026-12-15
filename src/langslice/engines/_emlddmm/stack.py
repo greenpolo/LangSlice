@@ -215,7 +215,7 @@ def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) 
         view=view,
         digest=frame.digest,
         placed=placed,
-        has_transform=frame.placed_atlas_to_section is not None,
+        has_transform=frame.placement is not None,
         applied=None if frame.applied_map is None else np.asarray(frame.applied_map, np.float32),
         size=(gw, gh),
         white_slide=slide / unit > GEOMETRY.white_slide,

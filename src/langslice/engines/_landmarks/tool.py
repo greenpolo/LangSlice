@@ -295,7 +295,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
             - 0.5
         )
         target = geometry.transform(
-            grid.placement.atlas_to_section, [p.atlas_native_xy for p in pairs]
+            grid.placement.plane_to_pixels(grid.mm_per_px), [p.atlas_native_xy for p in pairs]
         )
         if previous is not None:
             assert previous.inverse_field_mm is not None
@@ -305,13 +305,14 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
             workspace.atlas,
             grid.placement,
             size,
+            grid.mm_per_px,
             deformation.DETAIL_LEVEL,
             previous=previous,
         )
         mesh = _mesh(names, source, target, size)
         yy, xx = np.indices((size[1], size[0]), dtype=float)
         points = np.stack([xx, yy], -1)
-        mm = grid.placement.section_mm_per_px
+        mm = grid.mm_per_px
         step = MeshStep(mesh.source, mesh.target, mesh.simplices)
         forward_mm, inverse_mm = mesh_fields(step, size, mm)
         folds = _folds(mesh, points, names)

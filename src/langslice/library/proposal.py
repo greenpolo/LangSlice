@@ -307,8 +307,7 @@ def placement_matrix(
         )
     except ValueError as exc:
         raise RefusedError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
-    placed = np.asarray(grid.placement.atlas_to_section, dtype=np.float64)
-    return np.linalg.inv(placed)[:2]
+    return grid.placement.pixels_to_plane(grid.mm_per_px)[:2]
 
 
 def matrix_proposal(
@@ -353,7 +352,7 @@ def matrix_proposal(
         )
     if not is_invertible(m):
         raise RefusedError(RefusalCode.BAD_ARGUMENT, "the map is degenerate or not finite")
-    step = np.asarray(grid.placement.atlas_to_section, dtype=np.float64) @ m
+    step = cast("Grid", grid).placement.plane_to_pixels(grid.mm_per_px) @ m
     params = cast("Grid", grid).params_after(IDENTITY_PARAMS, step)
     made = params_proposal(reach, record, params, note=note, images=images, digest=digest, fit=fit)
     if position_mm is None and angles is None:

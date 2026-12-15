@@ -123,7 +123,7 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> No
         section = job.section(SECTION)
         frame = section.frame()
         height, width = frame.image.shape[:2]
-        stored = np.linalg.inv(frame.placed_atlas_to_section)
+        stored = frame.fit_to_native()
         here = frame.native_xy()
         assert here.shape == (height, width, 2)
         corner = stored @ np.array([width - 1.0, height - 1.0, 1.0])
@@ -143,8 +143,7 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> No
         inside = frame.atlas["annotation"] > 0
         assert (
             abs(
-                int((on_section > 0).sum())
-                - int(inside.sum()) * abs(np.linalg.det(frame.placed_atlas_to_section[:2, :2]))
+                int((on_section > 0).sum()) - int(inside.sum()) / abs(np.linalg.det(stored[:2, :2]))
             )
             < 0.05 * (on_section > 0).sum()
         )
@@ -244,15 +243,11 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
         assert section.fit_um_per_px == pytest.approx(frame.fit_um_per_px)
         assert frame.fit_um_per_px > 0.0
 
-        assert np.allclose(frame.linear_atlas_to_section, frame.placed_atlas_to_section)
+        assert frame.placement is not None and frame.linear is frame.placement
+        mm_per_px = frame.fit_um_per_px / 1000.0
+        assert np.array_equal(frame.fit_to_native(), frame.placement.pixels_to_plane(mm_per_px))
         assert np.allclose(
-            np.vstack([frame.linear_section_to_atlas, [0.0, 0.0, 1.0]])
-            @ frame.linear_atlas_to_section,
-            np.eye(3),
-            atol=1e-9,
-        )
-        assert np.allclose(
-            np.vstack([frame.identity_section_to_atlas, [0.0, 0.0, 1.0]]) @ frame.atlas_to_section,
+            frame.fit_to_native(frame.identity) @ frame.identity.plane_to_pixels(mm_per_px),
             np.eye(3),
             atol=1e-9,
         )
@@ -311,7 +306,7 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
             section.tissue_mask(grid="invalid")
         assert bad_grid.value.code == RefusalCode.BAD_ARGUMENT
 
-        moved = frame.linear_section_to_atlas.copy()
+        moved = frame.fit_to_native()[:2].copy()
         moved[0, 2] += 2.5
         moved_3 = np.vstack([moved, [0.0, 0.0, 1.0]])
         for raster in (r_small, r_raw):

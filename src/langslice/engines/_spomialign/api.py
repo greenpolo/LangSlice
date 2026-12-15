@@ -110,7 +110,7 @@ def _full_map(frame: FitFrame, pair: Pair, matrix: np.ndarray, residual: np.ndar
 
 def _refusal(section: Section, frame: FitFrame, mode: str) -> RefusedError | None:
     """Why the engine *mode* cannot start on this section, before the engine runs."""
-    if frame.placed_atlas_to_section is None:
+    if frame.placement is None:
         return RefusedError(
             RefusalCode.PRECONDITION,
             "SPOmiAlign starts from the section's placement: give it a transform first",

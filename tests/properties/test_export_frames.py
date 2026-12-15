@@ -708,7 +708,7 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
         height, width = fit.image.shape[:2]
         cols, rows = np.meshgrid(np.arange(width, dtype=float), np.arange(height, dtype=float))
         points = np.stack([cols, rows, np.ones_like(cols)], axis=-1)
-        native = (points @ np.linalg.inv(fit.placed_atlas_to_section).T)[..., :2]
+        native = (points @ fit.fit_to_native().T)[..., :2]
         away = (cols - where * width) ** 2 + (rows - where * height) ** 2
         native[..., 0] += push_px * np.exp(-away / (2.0 * (width / 6.0) ** 2))
         stored = job.write(

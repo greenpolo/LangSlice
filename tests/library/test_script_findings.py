@@ -133,12 +133,12 @@ def test_one_opening_page_is_not_a_range() -> None:
 
 
 def identity_map(frame: object) -> np.ndarray:
-    placed = frame.placed_atlas_to_section
-    assert placed is not None
+    assert frame.placement is not None
+    to_native = frame.fit_to_native()
     height, width = frame.image.shape[:2]
     cols, rows = np.meshgrid(np.arange(width, dtype=float), np.arange(height, dtype=float))
     points = np.stack([cols, rows, np.ones_like(cols)], axis=-1)
-    native = points @ np.linalg.inv(placed).T
+    native = points @ to_native.T
     return native[..., :2].astype(np.float32)
 
 
