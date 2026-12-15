@@ -2,8 +2,11 @@
 
 Registration is five public stages (:mod:`.registration`): the fixed image
 (``section.image(name)``), the moving image (``job.atlas.reslice(plane,
-image=...)``), the caller's preprocessing (none by default;
-:class:`StainPreparation` is LangSlice's stain-fit preparation), the fit
+image=...)``), the caller's preprocessing (none by default; the steps
+:class:`Regrid`, :class:`RescaleMovingIntensity`, :class:`MaskMovingImage`,
+:class:`FootprintMasks`, :class:`WindowFixedIntensity` and
+:class:`EdgeChannel`, each usable alone, and :class:`StainPreparation`,
+LangSlice's stain-fit preparation, those six in order), the fit
 (``method.register(fixed, moving, ...)``, a
 :class:`~langslice.core.geometry.registration.RegistrationResult`) and the
 proposal (``section.proposal_from(result, plane)``). :func:`register` orders
@@ -54,7 +57,15 @@ from langslice.engines._fireants.engine import (
     FireantsSyNRegistration,
 )
 from langslice.engines._lddmm.engine import LDDMMRegistration
-from langslice.engines._shared.stain import StainPreparation
+from langslice.engines._shared.stain import (
+    EdgeChannel,
+    FootprintMasks,
+    MaskMovingImage,
+    Regrid,
+    RescaleMovingIntensity,
+    StainPreparation,
+    WindowFixedIntensity,
+)
 from langslice.engines._spomialign.api import spomialign
 from langslice.engines._stalign.api import stalign, stalign_3d, stalign_plane
 from langslice.engines.registration import register
@@ -73,6 +84,12 @@ __all__ = [
     "RegistrationInputs",
     "RegistrationResult",
     "SlicePlane",
+    "EdgeChannel",
+    "FootprintMasks",
+    "MaskMovingImage",
+    "Regrid",
+    "RescaleMovingIntensity",
+    "WindowFixedIntensity",
     "StainPreparation",
     "deepslice",
     "emlddmm",

@@ -6,12 +6,12 @@ or one a script made with ``c.writes.add_image``) with one of the atlas's (its
 own or one added with ``job.atlas.add_image``); both are placed on the fit's
 grid as its first pair is, with its masks, and the method adds a loss term
 for the pair, weighted *weight* and compared by *metric* (None: the fit's
-own). With *normalize* (the default) a preparation that stretches
-(``StainPreparation``) stretches each image as the first pair's (the
-section's 1st to 99th percentile in the footprint, the atlas image's range
-in the brain, to 0 to 1); without it each keeps its own values
-(the section image's 0 to 255 read as 0 to 1, the atlas image as painted), as
-a mask or a painted map needs.
+own). With *normalize* (the default) the steps that rescale intensities
+(``WindowFixedIntensity``, ``RescaleMovingIntensity``) rescale each image as
+the first pair's (the section's 1st to 99th percentile in the fixed mask,
+the atlas image's high percentile in the brain, to 0 to 1); without it each
+keeps its own values (the section image's 0 to 255 read as 0 to 1, the atlas
+image as painted), as a mask or a painted map needs.
 """
 
 from __future__ import annotations

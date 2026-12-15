@@ -1,11 +1,27 @@
-"""The stain-fit preparation, an explicit preprocessing step, and the engines'
-shared numbers.
+"""Preprocessing steps a caller names, and the engines' shared numbers.
 
-:class:`StainPreparation` is what LangSlice's Elastix and FireANTs fits read
-before they were open: it is never run unless a caller names it
-(``preprocess=(StainPreparation(),)``). The engines' shared numbers are here
-too: :data:`FIT_THREADS` (the CPU threads of a fit, fixed so a fit is the same
-on every machine), :data:`RANDOM_SEED` and :data:`MUTUAL_INFORMATION_BINS`.
+Each step is a callable of a
+:class:`~langslice.core.geometry.registration.RegistrationInputs` that
+returns one (``register``'s *preprocess*), usable alone and in any order;
+none runs unless a caller names it:
+
+- :class:`RescaleMovingIntensity`: each moving channel scaled to 0..1 by a
+  high percentile inside the atlas brain;
+- :class:`MaskMovingImage`: the moving pixels the moving mask leaves out
+  set to 0;
+- :class:`Regrid`: both images, the labels and the masks on one working
+  grid of about ``spacing_um``;
+- :class:`FootprintMasks`: the placed atlas footprint, widened, as the
+  masks;
+- :class:`WindowFixedIntensity`: each fixed channel stretched to 0..1
+  between two percentiles inside the fixed mask;
+- :class:`EdgeChannel`: a gradient-magnitude channel added after the first
+  on both sides, at a weight of its own.
+
+:class:`StainPreparation` is these six in that order, LangSlice's stain-fit
+preparation, kept as one name. The engines' shared numbers are here too:
+:data:`FIT_THREADS` (the CPU threads of a fit, fixed so a fit is the same on
+every machine), :data:`RANDOM_SEED` and :data:`MUTUAL_INFORMATION_BINS`.
 """
 
 from __future__ import annotations
@@ -18,7 +34,13 @@ import numpy as np
 from langslice.core.atlas.images import normalize_intensity
 from langslice.core.fits.deformable.geometry import WorkingGrid, sample_native, warp_affine
 from langslice.core.geometry.image import Image
-from langslice.core.geometry.registration import RegistrationInputs, channels, index_map
+from langslice.core.geometry.registration import (
+    MASK_THRESHOLD,
+    Preprocess,
+    RegistrationInputs,
+    channels,
+    index_map,
+)
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.sections.mask_shapes import grown
 
@@ -29,9 +51,6 @@ FIT_THREADS = 8
 
 
 RANDOM_SEED = 20261002
-
-
-MATCH_THRESHOLD = 0.5
 
 
 def edge_image(image: np.ndarray, region: np.ndarray, sigma_px: float) -> np.ndarray:
@@ -74,46 +93,274 @@ def _on_grid(mask: Image | np.ndarray, shape: tuple[int, ...], name: str) -> np.
     return held
 
 
+def _kept(inputs: RegistrationInputs, count: int) -> list[bool]:
+    """``keep_values`` for *count* channels, False past its end."""
+    return list((*inputs.keep_values, *(False,) * count)[:count])
+
+
+def _compared(mask: Image | np.ndarray, shape: tuple[int, ...], name: str) -> np.ndarray:
+    """Bool: where *mask* (on an image of *shape*) is compared."""
+    return np.asarray(_on_grid(mask, shape, name), dtype=np.float32) >= MASK_THRESHOLD
+
+
+def _one_grid(inputs: RegistrationInputs, step: str) -> tuple[np.ndarray, np.ndarray]:
+    """Both images' channels, which *step* reads on one pixel grid."""
+    fixed, moving = channels(inputs.fixed), channels(inputs.moving)
+    if fixed.shape[:2] != moving.shape[:2]:
+        raise ValueError(
+            f"{step} reads both images on one pixel grid; the fixed image is "
+            f"{fixed.shape[:2]}, the moving {moving.shape[:2]} (Regrid them first)"
+        )
+    return fixed, moving
+
+
+@dataclass(frozen=True)
+class RescaleMovingIntensity:
+    """Each moving channel scaled to 0..1 by a high percentile of its
+    nonzero pixels (:func:`~langslice.core.atlas.images.normalize_intensity`)
+    inside the atlas brain (``labels`` above 0, on the moving grid) and the
+    moving mask; every pixel counts where neither is given, and a channel
+    ``keep_values`` keeps is left as it is."""
+
+    def __call__(self, inputs: RegistrationInputs) -> RegistrationInputs:
+        """*inputs* with the moving image rescaled."""
+        values = channels(inputs.moving)
+        region = np.ones(values.shape[:2], dtype=bool)
+        if inputs.labels is not None:
+            region &= _on_grid(inputs.labels, values.shape, "labels") > 0
+        if inputs.moving_mask is not None:
+            region &= _compared(inputs.moving_mask, values.shape, "moving_mask")
+        kept = _kept(inputs, values.shape[-1])
+        layers = [
+            values[..., k] if kept[k] else normalize_intensity(values[..., k], region)
+            for k in range(values.shape[-1])
+        ]
+        return replace(inputs, moving=inputs.moving.with_array(_stacked(layers)))
+
+
+@dataclass(frozen=True)
+class MaskMovingImage:
+    """The moving pixels the moving mask leaves out set to 0, every channel
+    (nothing without a moving mask)."""
+
+    def __call__(self, inputs: RegistrationInputs) -> RegistrationInputs:
+        """*inputs* with the moving image masked."""
+        if inputs.moving_mask is None:
+            return inputs
+        values = channels(inputs.moving)
+        keep = _compared(inputs.moving_mask, values.shape, "moving_mask")
+        layers = [
+            np.where(keep, values[..., k], 0.0).astype(np.float32) for k in range(values.shape[-1])
+        ]
+        return replace(inputs, moving=inputs.moving.with_array(_stacked(layers)))
+
+
+@dataclass(frozen=True)
+class Regrid:
+    """Both images on one working grid of about *spacing_um* over the fixed
+    image (never finer than it): the fixed image area-averaged onto it, the
+    moving image read there through the initial transform (an affine;
+    bilinear), the labels and the moving mask by the nearest pixel, the
+    fixed mask's weights area-averaged. The moving image's grid is the
+    working grid placed in the moving space, so the initial transform still
+    maps fixed points to moving points and a method reads the moving image
+    there unresampled. The fixed image is 2-D on a square-pixel grid."""
+
+    spacing_um: float = 20.0
+
+    def __call__(self, inputs: RegistrationInputs) -> RegistrationInputs:
+        """*inputs* on the working grid (``ValueError`` for inputs it cannot place)."""
+        fixed, moving = inputs.fixed, inputs.moving
+        spacing = fixed.spacing
+        if fixed.dimension != 2 or abs(spacing[0] - spacing[1]) > (1e-9 * spacing[0]):
+            raise ValueError("Regrid takes a 2-D fixed image on a square-pixel grid")
+        fixed_values, moving_values = channels(fixed), channels(moving)
+        size = fixed.size
+        grid = WorkingGrid.for_section(
+            (size[0], size[1]), float(spacing[0]), self.spacing_um / 1000.0
+        )
+        origin = np.asarray(grid.origin_mm) + fixed.origin
+        working = Image.grid((grid.size[1], grid.size[0]), _grid_affine(grid, origin))
+        initial = inputs.initial_transform or AffineTransform.identity(2)
+        to_native = index_map(moving, initial, working)
+        if to_native is None:
+            raise ValueError("Regrid reads the moving image through an affine")
+        height, width = grid.size[1], grid.size[0]
+        yy, xx = np.indices((height, width), dtype=np.float64)
+        coords = np.stack(
+            [to_native[k, 0] * xx + to_native[k, 1] * yy + to_native[k, 2] for k in range(2)], -1
+        )
+        to_working = np.linalg.inv(to_native)
+        on_moving = moving.affine @ to_native
+        fixed_layers = [
+            grid.to_working(np.ascontiguousarray(fixed_values[..., k]))
+            for k in range(fixed_values.shape[-1])
+        ]
+        moving_layers = [
+            warp_affine(np.ascontiguousarray(moving_values[..., k]), to_working, grid.size)
+            for k in range(moving_values.shape[-1])
+        ]
+        labels = None
+        if inputs.labels is not None:
+            native_labels = _on_grid(inputs.labels, moving.shape, "labels")
+            labels = Image(sample_native(native_labels, coords), on_moving)
+        fixed_mask = None
+        if inputs.fixed_mask is not None:
+            weights = _on_grid(inputs.fixed_mask, fixed.shape, "fixed_mask").astype(np.float32)
+            fixed_mask = grid.to_working(weights)
+        moving_mask = None
+        if inputs.moving_mask is not None:
+            left_out = ~_compared(inputs.moving_mask, moving.shape, "moving_mask")
+            moving_mask = ~sample_native(left_out, coords)
+        return replace(
+            inputs,
+            fixed=working.with_array(_stacked(fixed_layers)),
+            moving=Image(_stacked(moving_layers), on_moving),
+            fixed_mask=fixed_mask,
+            moving_mask=moving_mask,
+            labels=labels,
+        )
+
+
+@dataclass(frozen=True)
+class FootprintMasks:
+    """The masks from the atlas footprint (``labels`` not 0) on the images'
+    one pixel grid (as :class:`Regrid` leaves them): the fixed mask is the
+    footprint widened by *margin_um* (narrowed by a given fixed mask); the
+    moving mask is that footprint less the pixels a given moving mask leaves
+    out, widened by *damage_margin_um*. ``ValueError`` when either is empty."""
+
+    margin_um: float = 200.0
+    damage_margin_um: float = 100.0
+
+    def __call__(self, inputs: RegistrationInputs) -> RegistrationInputs:
+        """*inputs* with the footprint masks."""
+        fixed_values, _ = _one_grid(inputs, "FootprintMasks")
+        if inputs.labels is None:
+            raise ValueError("FootprintMasks needs the atlas's labels on the images' grid")
+        shape = fixed_values.shape
+        labels = _on_grid(inputs.labels, shape, "labels")
+        step = float(np.mean(inputs.fixed.spacing))
+        footprint = grown(labels != 0, self.margin_um / 1000.0 / step) > 0
+        left_out = np.zeros(shape[:2], dtype=bool)
+        if inputs.moving_mask is not None:
+            left_out = ~_compared(inputs.moving_mask, shape, "moving_mask")
+        damage = grown(left_out, self.damage_margin_um / 1000.0 / step) > 0
+        fixed_mask, moving_mask = footprint.copy(), footprint & ~damage
+        if inputs.fixed_mask is not None:
+            fixed_mask &= _compared(inputs.fixed_mask, shape, "fixed_mask")
+        if not fixed_mask.any() or not moving_mask.any():
+            raise ValueError("The fit masks are empty")
+        return replace(inputs, fixed_mask=fixed_mask, moving_mask=moving_mask)
+
+
+@dataclass(frozen=True)
+class WindowFixedIntensity:
+    """Each fixed channel stretched to 0..1 between its *percentiles* inside
+    the fixed mask (every pixel without one), clipped; a channel
+    ``keep_values`` keeps is read as 0..255 to 0..1 instead."""
+
+    percentiles: tuple[float, float] = (1.0, 99.0)
+
+    def __call__(self, inputs: RegistrationInputs) -> RegistrationInputs:
+        """*inputs* with the fixed image windowed."""
+        values = channels(inputs.fixed)
+        region = np.ones(values.shape[:2], dtype=bool)
+        if inputs.fixed_mask is not None:
+            region = _compared(inputs.fixed_mask, values.shape, "fixed_mask")
+        kept = _kept(inputs, values.shape[-1])
+        layers = [
+            (values[..., k] / 255.0).astype(np.float32)
+            if kept[k]
+            else _stretch(values[..., k], region, self.percentiles)
+            for k in range(values.shape[-1])
+        ]
+        return replace(inputs, fixed=inputs.fixed.with_array(_stacked(layers)))
+
+
+@dataclass(frozen=True)
+class EdgeChannel:
+    """A second channel on each side after the first: the gradient
+    magnitude of the first after a Gaussian of *sigma_um*
+    (:func:`edge_image`, scaled inside each side's mask), both images on one
+    pixel grid (*sigma_um* in the fixed grid's spacing). Before the moving
+    side's, the pixels the moving mask leaves out inside the atlas brain
+    (``labels`` not 0, where given) are filled from their surroundings, so
+    a masked-out patch draws no edge of its own. The channel is compared at
+    *weight* by the first channel's metric; a caller's ``weights`` name the
+    channels before it is added."""
+
+    sigma_um: float = 30.0
+    weight: float = 1.0
+
+    def __call__(self, inputs: RegistrationInputs) -> RegistrationInputs:
+        """*inputs* with the edge channel."""
+        fixed_values, moving_values = _one_grid(inputs, "EdgeChannel")
+        shape = fixed_values.shape
+        count = shape[-1]
+        everywhere = np.ones(shape[:2], dtype=bool)
+        fixed_region = (
+            everywhere
+            if inputs.fixed_mask is None
+            else _compared(inputs.fixed_mask, shape, "fixed_mask")
+        )
+        moving_region = (
+            everywhere
+            if inputs.moving_mask is None
+            else _compared(inputs.moving_mask, shape, "moving_mask")
+        )
+        sigma_px = self.sigma_um / 1000.0 / float(np.mean(inputs.fixed.spacing))
+        source = np.ascontiguousarray(moving_values[..., 0])
+        hole = ~moving_region
+        if inputs.labels is not None:
+            hole &= _on_grid(inputs.labels, shape, "labels") != 0
+        if hole.any():
+            source = _fill_from_surroundings(source, grown(hole, 1.0) > 0)
+        fixed_layers = [fixed_values[..., k] for k in range(count)]
+        moving_layers = [moving_values[..., k] for k in range(count)]
+        first = np.ascontiguousarray(fixed_values[..., 0])
+        fixed_layers.insert(1, edge_image(first, fixed_region, sigma_px))
+        moving_layers.insert(1, edge_image(source, moving_region, sigma_px))
+        weights = list(inputs.weights or (1.0,) * count)
+        metric = list(inputs.metric or (None,) * count)
+        kept = _kept(inputs, count)
+        weights.insert(1, float(self.weight))
+        metric.insert(1, metric[0])
+        kept.insert(1, False)
+        return replace(
+            inputs,
+            fixed=inputs.fixed.with_array(_stacked(fixed_layers)),
+            moving=inputs.moving.with_array(_stacked(moving_layers)),
+            weights=tuple(weights),
+            metric=tuple(metric),
+            keep_values=tuple(kept),
+        )
+
+
 @dataclass(frozen=True)
 class StainPreparation:
-    """The stain-fit preparation as one step: a single-channel fixed image on
-    an axis-aligned grid in millimetres (a section image), the moving image
-    on the atlas plane, the atlas's region ids there (``labels``) and an
-    affine initial transform in; out, both on one working grid of about
-    *spacing_um* (never finer than the fixed image), ready for a method:
-
-    - the fixed image area-averaged onto the working grid and stretched to
-      0..1 between the *percentiles* of the placed atlas footprint;
-    - the moving image scaled to 0..1 by a high percentile inside the atlas,
-      the moving mask's left-out pixels blanked, then placed on the grid;
-    - the masks: the fixed mask is the placed atlas footprint widened by
-      *margin_um* (narrowed by a given fixed mask's weights of 0.5 and over,
-      a section mask on the fixed image's grid); the moving mask is that
-      footprint less the moving mask's left-out pixels widened by
-      *damage_margin_um*;
-    - with *edges*, a second channel on each side after the first: the
-      gradient magnitude after a Gaussian of *edge_sigma_um*
-      (:func:`edge_image`), the left-out atlas filled from its surroundings
-      first, at weight 1 and the first channel's metric;
-    - every further channel (``register``'s *channels*) placed and stretched
-      as the first, or, where ``keep_values`` says so, the section's 0..255
-      read as 0..1 and the atlas image's own values kept.
-
-    The distances are the adult mouse brain's; :meth:`scaled` gives them for
-    a brain of another size. The output's moving image lies on the working
-    grid placed in the moving space, so a method reads it there unresampled.
-    """
+    """LangSlice's stain-fit preparation: :attr:`steps`, run in order,
+    the same as ``preprocess=StainPreparation().steps``:
+    :class:`RescaleMovingIntensity`, :class:`MaskMovingImage`,
+    :class:`Regrid` (*spacing_um*), :class:`FootprintMasks` (*margin_um*,
+    *damage_margin_um*), :class:`WindowFixedIntensity` (*percentiles*) and,
+    with *edges*, :class:`EdgeChannel` (*edge_sigma_um*, *edge_weight*). It
+    takes a section image as the fixed image, the atlas plane as the moving
+    one, the atlas's region ids there (``labels``) and an affine initial
+    transform. The distances are the adult mouse brain's; :meth:`scaled`
+    gives them for a brain of another size."""
 
     spacing_um: float = 20.0
     margin_um: float = 200.0
     damage_margin_um: float = 100.0
     edges: bool = True
     edge_sigma_um: float = 30.0
+    edge_weight: float = 1.0
     percentiles: tuple[float, float] = (1.0, 99.0)
 
     def scaled(self, scale: float) -> StainPreparation:
-        """The same step with every anatomy-sized distance times *scale* (the
-        atlas's brain size against the adult mouse brain's)."""
+        """The same preparation with every anatomy-sized distance times
+        *scale* (the atlas's brain size against the adult mouse brain's)."""
         return replace(
             self,
             spacing_um=self.spacing_um * scale,
@@ -122,98 +369,26 @@ class StainPreparation:
             edge_sigma_um=self.edge_sigma_um * scale,
         )
 
-    def __call__(self, inputs: RegistrationInputs) -> RegistrationInputs:
-        """*inputs* prepared (``ValueError`` for inputs it cannot prepare)."""
-        fixed, moving, labels = inputs.fixed, inputs.moving, inputs.labels
-        if labels is None:
-            raise ValueError("StainPreparation needs the atlas's labels on the moving grid")
-        spacing = fixed.spacing
-        if fixed.dimension != 2 or abs(spacing[0] - spacing[1]) > (1e-9 * spacing[0]):
-            raise ValueError("StainPreparation takes a 2-D image on a square-pixel grid")
-        fixed_values, moving_values = channels(fixed), channels(moving)
-        count = fixed_values.shape[-1]
-        if moving_values.shape[-1] != count:
-            raise ValueError("the fixed and moving images have different channel counts")
-        kept = (*inputs.keep_values, *(False,) * count)[:count]
-        mm_per_px = float(spacing[0])
-        size = fixed.size
-        grid = WorkingGrid.for_section((size[0], size[1]), mm_per_px, self.spacing_um / 1000.0)
-        origin = np.asarray(grid.origin_mm) + fixed.origin
-        working = Image.grid((grid.size[1], grid.size[0]), _grid_affine(grid, origin))
-        initial = inputs.initial_transform or AffineTransform.identity(2)
-        to_native = index_map(moving, initial, working)
-        if to_native is None:
-            raise ValueError("StainPreparation reads the moving image through an affine")
-        native_labels = _on_grid(labels, moving.shape, "labels")
-        height, width = grid.size[1], grid.size[0]
-        yy, xx = np.indices((height, width), dtype=np.float64)
-        coords = np.stack(
-            [to_native[k, 0] * xx + to_native[k, 1] * yy + to_native[k, 2] for k in range(2)], -1
+    @property
+    def steps(self) -> tuple[Preprocess, ...]:
+        """The steps, in the order they run."""
+        steps: tuple[Preprocess, ...] = (
+            RescaleMovingIntensity(),
+            MaskMovingImage(),
+            Regrid(self.spacing_um),
+            FootprintMasks(self.margin_um, self.damage_margin_um),
+            WindowFixedIntensity(self.percentiles),
         )
-        current = sample_native(native_labels, coords)
-        step = float(np.mean(grid.spacing_mm))
-        left_out = None
-        if inputs.moving_mask is not None:
-            left_out = ~_on_grid(inputs.moving_mask, moving.shape, "moving_mask").astype(bool)
-        left_out_w = (
-            np.zeros(current.shape, dtype=bool)
-            if left_out is None
-            else sample_native(left_out, coords)
-        )
-        keep = np.ones(native_labels.shape, bool) if left_out is None else ~left_out
-        to_working = np.linalg.inv(to_native)
-
-        def placed_channel(k: int) -> np.ndarray:
-            native = moving_values[..., k]
-            if not kept[k]:
-                native = normalize_intensity(native, (native_labels > 0) & keep)
-            native = np.where(keep, native, 0.0).astype(np.float32)
-            return warp_affine(native, to_working, grid.size)
-
-        placed = placed_channel(0)
-        footprint = grown(current != 0, self.margin_um / 1000.0 / step) > 0
-        damage = grown(left_out_w, self.damage_margin_um / 1000.0 / step) > 0
-        fixed_mask, moving_mask = footprint.copy(), footprint & ~damage
-
-        def fixed_channel(k: int) -> np.ndarray:
-            gray = grid.to_working(np.ascontiguousarray(fixed_values[..., k]))
-            if kept[k]:
-                return (gray / 255.0).astype(np.float32)
-            return _stretch(gray, footprint, self.percentiles)
-
-        stretched = fixed_channel(0)
-        if inputs.fixed_mask is not None:
-            mask_weights = _on_grid(inputs.fixed_mask, fixed.shape, "fixed_mask").astype(np.float32)
-            fixed_mask &= grid.to_working(mask_weights) >= MATCH_THRESHOLD
-        if not fixed_mask.any() or not moving_mask.any():
-            raise ValueError("The fit masks are empty")
-        fixed_layers, moving_layers = [stretched], [placed]
-        weights = list(inputs.weights or (1.0,) * count)
-        metric = list(inputs.metric or (None,) * count)
         if self.edges:
-            sigma_px = self.edge_sigma_um / 1000.0 / step
-            source = placed
-            if left_out_w.any():
-                source = _fill_from_surroundings(placed, grown(left_out_w, 1.0) > 0)
-            fixed_layers.append(edge_image(stretched, fixed_mask, sigma_px))
-            moving_layers.append(edge_image(source, moving_mask, sigma_px))
-            weights.insert(1, 1.0)
-            metric.insert(1, metric[0])
-        for k in range(1, count):
-            fixed_layers.append(fixed_channel(k))
-            moving_layers.append(placed_channel(k))
-        on_moving = moving.affine @ to_native
-        return RegistrationInputs(
-            fixed=working.with_array(_stacked(fixed_layers)),
-            moving=Image(_stacked(moving_layers), on_moving),
-            initial_transform=inputs.initial_transform,
-            fixed_mask=fixed_mask,
-            moving_mask=moving_mask,
-            labels=Image(current, on_moving),
-            weights=tuple(weights),
-            metric=tuple(metric),
-            keep_values=(),
-        )
+            return (*steps, EdgeChannel(self.edge_sigma_um, self.edge_weight))
+        return steps
+
+    def __call__(self, inputs: RegistrationInputs) -> RegistrationInputs:
+        """*inputs* through :attr:`steps` (``ValueError`` from a step that
+        cannot take them)."""
+        for step in self.steps:
+            inputs = step(inputs)
+        return inputs
 
 
 def _grid_affine(grid: WorkingGrid, origin: np.ndarray) -> np.ndarray:

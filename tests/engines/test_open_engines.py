@@ -13,7 +13,11 @@ import pytest
 
 from langslice import engines
 from langslice.core.geometry.image import Image
-from langslice.core.geometry.registration import RegistrationResult, on_fixed_grid
+from langslice.core.geometry.registration import (
+    RegistrationResult,
+    after_initial,
+    on_fixed_grid,
+)
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
 from langslice.library.masks import AtlasMask
 from tests.deformable_synthetic import STR
@@ -59,7 +63,7 @@ class Shift:
             step: Transform = DisplacementField(grid.field_image(displacement))
         else:
             step = AffineTransform(np.array([[1.0, 0.0, self.shift_mm], [0, 1, 0], [0, 0, 1]]))
-        return RegistrationResult(grid.result(step), "Shift")
+        return RegistrationResult(after_initial(initial_transform, step), "Shift")
 
 
 def test_a_method_of_your_own_gives_a_deformation_and_an_affine() -> None:

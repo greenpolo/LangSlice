@@ -133,12 +133,15 @@ def test_fireants_affine_agrees_with_elastix_and_writes_nothing() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         before = section.affine
+        truth, inside = truth_and_tissue(job)
         fitted = elastix(section)
         made = fireants_affine(section, at=[POSITIONS[SECTION]])
         assert len(made) == 1 and not made.failed
         assert job.section(SECTION).affine == before
         assert np.allclose(made[0].matrix[:, :2], fitted[0].matrix[:, :2], atol=0.02)
-        assert np.allclose(made[0].matrix[:, 2], fitted[0].matrix[:, 2], atol=0.5)
+        assert np.allclose(made[0].matrix[:, 2], fitted[0].matrix[:, 2], atol=1.0)
+        elastix_error = mean_error_px(fitted[0].map, truth, inside[SECTION])
+        assert mean_error_px(made[0].map, truth, inside[SECTION]) < elastix_error + 0.1
         assert job.write(made).ok
 
 

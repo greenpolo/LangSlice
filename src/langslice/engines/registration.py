@@ -5,7 +5,8 @@ them for each section at each plane:
 
 1. the fixed image, ``section.image(name)`` (or the caller's ``Image``);
 2. the moving image, ``job.atlas.reslice(plane, image=...)``;
-3. the caller's preprocessing steps, in order (none by default);
+3. the caller's preprocessing steps, in order (none by default; the
+   steps of :mod:`langslice.engines._shared.stain` are LangSlice's);
 4. ``method.register(fixed, moving, ...)``, a
    :class:`~langslice.core.geometry.registration.RegistrationResult`;
 5. ``section.proposal_from(result, plane)``, a proposal not written
@@ -16,7 +17,7 @@ Nothing is masked, stretched or filtered unless the caller says so.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Iterable, Sequence
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -25,7 +26,11 @@ from langslice.core.atlas.planes import SlicePlane
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.fits.engine_log import engine_output, failure_message
 from langslice.core.geometry.image import Image
-from langslice.core.geometry.registration import RegistrationInputs, RegistrationMethod
+from langslice.core.geometry.registration import (
+    Preprocess,
+    RegistrationInputs,
+    RegistrationMethod,
+)
 from langslice.core.geometry.transforms import Transform
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
@@ -38,8 +43,6 @@ if TYPE_CHECKING:
     from langslice.library.proposal import Proposal
     from langslice.library.proposals import Proposals
     from langslice.library.section import Section
-
-Preprocess = Callable[[RegistrationInputs], RegistrationInputs]
 
 
 def _named(value: Any) -> Any:
@@ -104,15 +107,31 @@ def _with_channels(
     return fixed.with_array(stack_fixed), moving.with_array(stack_moving)
 
 
-def _metrics(given: Any, inputs: RegistrationInputs) -> Any:
-    """The metric a method is called with: the caller's sequence as it is; a
-    single metric (or None) for every channel the call's channels left to
-    the fit's own, each channel's own metric kept."""
-    if given is not None and not isinstance(given, str) and not callable(given):
-        return given
+def _single(metric: Any) -> bool:
+    """Whether *metric* is one metric (or None) rather than one per pair."""
+    return metric is None or isinstance(metric, str) or callable(metric)
+
+
+def _per_pair(given: Any, pairs: int, name: str) -> tuple[Any, ...]:
+    """*given* as one entry per pair of images (``BAD_ARGUMENT`` for another count)."""
+    held = tuple(given)
+    if len(held) != pairs:
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            f"{name} has {len(held)} entries for {pairs} pairs of images: one for the "
+            "first pair and one for each of channels=; a channel a preprocessing step "
+            "adds carries its own (EdgeChannel's weight, the first pair's metric)",
+        )
+    return held
+
+
+def _metrics(single: Any, inputs: RegistrationInputs) -> Any:
+    """The metric a method is called with: *single* (the caller's one
+    metric, or None) for every channel the inputs leave to the method's own,
+    each channel's own metric kept."""
     if inputs.metric is None:
-        return given
-    return tuple(given if one is None else one for one in inputs.metric)
+        return single
+    return tuple(single if one is None else one for one in inputs.metric)
 
 
 def _initial(value: Any, section: Section, plane: SlicePlane) -> Transform:
@@ -196,15 +215,22 @@ def register(
     ``metric`` and ``normalize`` too; :mod:`langslice.engines._shared.channels`),
     each at its weight and metric; *preprocess* runs the caller's steps in order, each a
     callable of a :class:`~langslice.core.geometry.registration.RegistrationInputs`
-    that returns one (``StainPreparation()`` is LangSlice's stain-fit
-    preparation; none runs by default); ``method.register(...)`` fits with
+    that returns one (``Regrid``, ``RescaleMovingIntensity``,
+    ``MaskMovingImage``, ``FootprintMasks``, ``WindowFixedIntensity``,
+    ``EdgeChannel``; ``StainPreparation()`` is LangSlice's stain-fit
+    preparation, those six in order; none runs by default);
+    ``method.register(...)`` fits with
     *initial_transform* (the section's placement at the plane by default,
     ``section.transform(plane)``; a ``Transform``, a transform proposal or a
     fit-grid-to-native matrix, or ``"current"`` for its placement and
     deformation), *fixed_mask* (a ``SectionMask``, a fit-grid array or an
     ``Image``), *moving_mask* (an ``AtlasMask``, a native-plane array or an
     ``Image``), *metric*, *regularizer* and *weights*, each as the method
-    takes it (no mask by default: every pixel is compared); and
+    takes it (no mask by default: every pixel is compared). *weights*, and
+    a *metric* given as a sequence, hold one entry for the first pair and
+    one for each of *channels*, in order (``BAD_ARGUMENT`` for another
+    count); a channel a preprocessing step adds carries its own
+    (``EdgeChannel``'s weight, the first pair's metric). Then
     ``section.proposal_from(result, plane, taper=)`` makes the proposal
     (*taper* weighs a deformation the method added, ``SectionMask.taper``;
     a restricted fit is ``fixed_mask=SectionMask.from_regions(s, r).grow(300)``,
@@ -217,7 +243,9 @@ def register(
     several, ``(position_mm, (pitch_deg, yaw_deg))`` pairs, ``SlicePlane`` s
     or ``job.atlas.planes(...)``. *at_once* fits run together on threads
     (the method's ``parallel_fits`` by default, else one). A candidate that
-    fails is in ``.failed`` with its refusal."""
+    fails is in ``.failed`` with its refusal: ``BAD_ARGUMENT`` when its
+    inputs cannot be made, ``FIT_FAILED`` when a step, the method or the
+    proposal fails. Each slot's callable is called once per candidate."""
     planes = _planes(at)
     held_channels = channels_of(channels)
     together = int(getattr(method, "parallel_fits", 1) if at_once is None else at_once)
@@ -233,29 +261,52 @@ def register(
     def _registered(section: Section, plane: SlicePlane, explicit: SlicePlane | None) -> Proposal:
         reach = section.reach
         digest = digest_now(reach, reach.records.get(section.id))
-        fixed_image = _fixed_image(_picked(fixed, section, plane), section)
-        moving_image = _moving_image(_picked(moving, section, plane), section, plane)
-        if held_channels:
-            fixed_image, moving_image = _with_channels(
-                fixed_image, moving_image, held_channels, section, plane
-            )
-        inputs = RegistrationInputs(
-            fixed=fixed_image,
-            moving=moving_image,
-            initial_transform=_initial(_picked(initial_transform, section, plane), section, plane),
-            fixed_mask=_fixed_mask(_picked(fixed_mask, section, plane), section),
-            moving_mask=_moving_mask(_picked(moving_mask, section, plane), section, plane),
-            labels=_atlas(section).reslice(plane, "annotation") if preprocess else None,
-            weights=(1.0, *(channel.weight for channel in held_channels))
-            if held_channels
-            else None,
-            metric=(None, *(channel.metric for channel in held_channels))
-            if held_channels
-            else None,
-            keep_values=(False, *(not channel.normalize for channel in held_channels)),
-        )
         label = f"{type(method).__name__} of {section.id}"
         log = reach.run.job.engine_log
+        pairs = 1 + len(held_channels)
+        try:
+            fixed_value = _picked(fixed, section, plane)
+            moving_value = _picked(moving, section, plane)
+            fixed_image = _fixed_image(fixed_value, section)
+            moving_image = _moving_image(moving_value, section, plane)
+            if held_channels:
+                fixed_image, moving_image = _with_channels(
+                    fixed_image, moving_image, held_channels, section, plane
+                )
+            given_weights = for_section(weights, section)
+            given_metric = for_section(metric, section)
+            single = given_metric if _single(given_metric) else None
+            inputs = RegistrationInputs(
+                fixed=fixed_image,
+                moving=moving_image,
+                initial_transform=_initial(
+                    _picked(initial_transform, section, plane), section, plane
+                ),
+                fixed_mask=_fixed_mask(_picked(fixed_mask, section, plane), section),
+                moving_mask=_moving_mask(_picked(moving_mask, section, plane), section, plane),
+                labels=_atlas(section).reslice(plane, "annotation") if preprocess else None,
+                weights=_per_pair(given_weights, pairs, "weights")
+                if given_weights is not None
+                else (1.0, *(channel.weight for channel in held_channels))
+                if held_channels
+                else None,
+                metric=_per_pair(given_metric, pairs, "metric")
+                if not _single(given_metric)
+                else (None, *(channel.metric for channel in held_channels))
+                if held_channels
+                else None,
+                keep_values=(False, *(not channel.normalize for channel in held_channels)),
+            )
+            taper_value = _picked(taper, section, plane)
+        except RefusedError:
+            raise
+        except ENGINE_FAILURES as exc:
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT,
+                f"{section.id}: the registration's inputs could not be made "
+                f"({type(exc).__name__}: {exc}); check that fixed, moving, channels= and "
+                "the masks are images this section and the atlas have, one size per side",
+            ) from exc
         try:
             with engine_output(log, label):
                 for step in preprocess:
@@ -266,9 +317,9 @@ def register(
                     initial_transform=inputs.initial_transform,
                     fixed_mask=inputs.fixed_mask,
                     moving_mask=inputs.moving_mask,
-                    metric=_metrics(for_section(metric, section), inputs),
+                    metric=_metrics(single, inputs),
                     regularizer=for_section(regularizer, section),
-                    weights=for_section(weights, section) or inputs.weights,
+                    weights=inputs.weights,
                 )
         except RefusedError:
             raise
@@ -278,22 +329,32 @@ def register(
                 message=f"{section.id}: "
                 + failure_message(f"{type(exc).__name__}: {exc}", log, f"the {label} failed"),
             ) from exc
-        return section.proposal_from(
-            result,
-            None if explicit is None else plane,
-            digest=digest,
-            taper=_picked(taper, section, plane),
-            record={
-                "fixed": _named(_picked(fixed, section, plane)),
-                "moving": _named(_picked(moving, section, plane)),
-                "channels": [channel.payload() for channel in held_channels],
-                "preprocess": [_named(step) for step in preprocess],
-                "metric": _named(for_section(metric, section)),
-                "weights": None if inputs.weights is None else list(inputs.weights),
-                "masks": [fixed_mask is not None, moving_mask is not None],
-                "position_mm": plane.position_mm,
-                "angles": list(plane.angles),
-            },
-        )
+        try:
+            return section.proposal_from(
+                result,
+                None if explicit is None else plane,
+                digest=digest,
+                taper=taper_value,
+                record={
+                    "fixed": _named(fixed_value),
+                    "moving": _named(moving_value),
+                    "channels": [channel.payload() for channel in held_channels],
+                    "preprocess": [_named(step) for step in preprocess],
+                    "metric": _named(given_metric),
+                    "weights": None if inputs.weights is None else list(inputs.weights),
+                    "masks": [fixed_mask is not None, moving_mask is not None],
+                    "position_mm": plane.position_mm,
+                    "angles": list(plane.angles),
+                },
+            )
+        except RefusedError:
+            raise
+        except ENGINE_FAILURES as exc:
+            raise RefusedError(
+                RefusalCode.FIT_FAILED,
+                f"{section.id}: the {label}'s result did not become a proposal "
+                f"({type(exc).__name__}: {exc}); a method returns a RegistrationResult "
+                "whose transform maps the section's millimetres to the atlas's",
+            ) from exc
 
     return fit_each(sections, planes, fit, at_once=together, engine=type(method).__name__)

@@ -31,6 +31,7 @@ from langslice.core.geometry.registration import (
     FixedGrid,
     Metric,
     RegistrationResult,
+    after_initial,
     on_fixed_grid,
     per_channel,
 )
@@ -278,7 +279,7 @@ class ElastixAffineRegistration:
         names = elastix_metrics(metric, grid.channels)
         matrix, parameters, runtime_s, version = _in_workers(self, grid, names)
         return RegistrationResult(
-            transform=grid.result(AffineTransform(matrix)),
+            transform=after_initial(initial_transform, AffineTransform(matrix)),
             method=type(self).__name__,
             version=version,
             runtime_s=runtime_s,
@@ -487,7 +488,7 @@ class ElastixBSplineRegistration:
             grid.field_image(np.ascontiguousarray(inverse, dtype=np.float32)),
         )
         return RegistrationResult(
-            transform=grid.result(step),
+            transform=after_initial(initial_transform, step),
             method=type(self).__name__,
             version=f"itk-elastix (itk {itk.__version__})",
             runtime_s=time.perf_counter() - began,

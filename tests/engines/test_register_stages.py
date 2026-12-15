@@ -1,0 +1,97 @@
+"""``langslice.register``'s stages over a batch: each slot's callable is
+called once per candidate, weights name the caller's pairs whatever a
+preprocessing step adds, and a candidate whose stage fails lands in
+``.failed`` while the rest of the batch goes on."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import Any
+
+import numpy as np
+
+from langslice import engines
+from langslice.core.geometry.image import Image
+from langslice.core.geometry.registration import RegistrationResult, after_initial
+from langslice.core.geometry.transforms import AffineTransform
+from langslice.core.refusal import RefusalCode
+from tests.registration_calls import stain
+from tests.synthetic_job import POSITIONS, synthetic_job
+
+SECTIONS = list(POSITIONS)
+
+
+@dataclass
+class Still:
+    """A method that records what it is handed and moves nothing."""
+
+    seen: list[dict[str, Any]] = field(default_factory=list)
+    answer: Any = None
+
+    def register(self, fixed: Image, moving: Image, **slots: Any) -> RegistrationResult:
+        self.seen.append({"fixed": fixed, "moving": moving, **slots})
+        if self.answer is not None:
+            return RegistrationResult(self.answer, "Still")
+        step = AffineTransform.identity(2)
+        return RegistrationResult(after_initial(slots["initial_transform"], step), "Still")
+
+
+def test_weights_name_the_callers_pairs_and_the_edge_channel_carries_its_own() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        section = job.section(SECTIONS[0])
+        still = Still()
+        made = engines.register(section, still, preprocess=(stain(section),), weights=[2.0])
+        assert len(made) == 1 and not made.failed, made.failed
+        assert tuple(still.seen[0]["weights"]) == (2.0, 1.0)
+        assert np.asarray(still.seen[0]["fixed"].array).shape[-1] == 2
+        lighter = engines.EdgeChannel(sigma_um=30.0, weight=0.25)
+        steps = (*stain(section, edges=False).steps, lighter)
+        still = Still()
+        engines.register(section, still, preprocess=steps, weights=[2.0])
+        assert tuple(still.seen[0]["weights"]) == (2.0, 0.25)
+        miscounted = engines.register(section, Still(), weights=[2.0, 1.0])
+        assert not miscounted and len(miscounted.failed) == 1
+        assert miscounted.failed[0].refusal.code == RefusalCode.BAD_ARGUMENT
+        assert "channels=" in miscounted.failed[0].refusal.message
+
+
+def test_a_callable_slot_is_called_once_per_candidate() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        calls: list[str] = []
+
+        def fixed(section: Any, _plane: Any) -> Image:
+            calls.append(section.id)
+            return section.image("preprocessed")
+
+        sections = [job.section(name) for name in SECTIONS]
+        made = engines.register(sections, Still(), fixed=fixed)
+        assert len(made) == len(SECTIONS) and not made.failed, made.failed
+        assert sorted(calls) == sorted(SECTIONS)
+
+
+def test_a_candidate_whose_inputs_cannot_be_made_fails_alone() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        sections = [job.section(name) for name in SECTIONS]
+
+        def fixed(section: Any, _plane: Any) -> Image:
+            if section.id == SECTIONS[0]:
+                return Image.from_spacing(np.zeros((5, 7), np.float32), (0.1, 0.1))
+            return section.image("preprocessed")
+
+        made = engines.register(
+            sections, Still(), fixed=fixed, channels=[("preprocessed", "nissl")]
+        )
+        assert len(made) == len(SECTIONS) - 1
+        assert [failed.section for failed in made.failed] == [SECTIONS[0]]
+        refusal = made.failed[0].refusal
+        assert refusal.code == RefusalCode.BAD_ARGUMENT
+        assert "inputs could not be made" in refusal.message
+
+
+def test_a_result_that_cannot_become_a_proposal_fails_alone() -> None:
+    with synthetic_job(positions=POSITIONS) as job:
+        sections = [job.section(name) for name in SECTIONS[:2]]
+        made = engines.register(sections, Still(answer=object()))
+        assert not made and len(made.failed) == 2
+        assert {failed.refusal.code for failed in made.failed} == {RefusalCode.FIT_FAILED}
+        assert "did not become a proposal" in made.failed[0].refusal.message

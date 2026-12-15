@@ -1,7 +1,10 @@
-"""A FireANTs loss of its own still leaves out what the masks exclude."""
+"""FireANTs' losses: one of FireANTs' own still leaves out what the masks
+exclude, and LangSlice's mutual information sees alignment whatever the
+images' ranges."""
 
 from __future__ import annotations
 
+import cv2
 import numpy as np
 import pytest
 
@@ -9,7 +12,7 @@ from langslice.core.geometry.image import Image, homogeneous
 from langslice.core.geometry.registration import FixedGrid, RegistrationInputs
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.engines import FireantsSyNRegistration, StainPreparation
-from langslice.engines._fireants.engine import _batched, import_fireants
+from langslice.engines._fireants.engine import _batched, _channel_loss, import_fireants
 from tests.deformable_synthetic import (
     ATLAS_TO_SECTION,
     SECTION_MM_PER_PX,
@@ -33,7 +36,6 @@ def test_a_loss_of_fireants_own_sees_the_masked_pixels_as_zero() -> None:
         weights=(1.0,),
         spacing=(0.1, 0.1),
         origin=(0.0, 0.0),
-        initial=AffineTransform.identity(2),
     )
     ours = _batched(torch, grid, image, mask, "cpu")
     theirs = _batched(torch, grid, image, mask, "cpu", mask_channel=False)
@@ -42,6 +44,31 @@ def test_a_loss_of_fireants_own_sees_the_masked_pixels_as_zero() -> None:
     assert theirs().shape[1] == 1
     assert np.allclose(seen[:, :4], 0.5)
     assert np.allclose(seen[:, 4:], 0.0)
+
+
+def _information_loss(moving: np.ndarray, fixed: np.ndarray) -> float:
+    """LangSlice's mutual information term of *moving* against *fixed*, every
+    pixel compared."""
+    torch = import_fireants()
+    loss = _channel_loss(torch, [("mutual_information", 1.0)], 5)
+    mask = torch.ones((1, 1, *fixed.shape))
+    pred = torch.cat([torch.from_numpy(moving[None, None].astype(np.float32)), mask], 1)
+    target = torch.cat([torch.from_numpy(fixed[None, None].astype(np.float32)), mask], 1)
+    return float(loss(pred, target))
+
+
+def test_mutual_information_sees_alignment_when_the_images_have_different_ranges() -> None:
+    """A section of 0..255 beside an atlas image of 0..25666: FireANTs' own
+    loss divided both by 25666 and measured -0.0005 aligned, -0.00005 shifted."""
+    noise = np.random.default_rng(0).uniform(0.0, 1.0, (64, 64)).astype(np.float32)
+    smooth = cv2.GaussianBlur(noise, (0, 0), 3.0)
+    fixed = (smooth - smooth.min()) / (smooth.max() - smooth.min()) * 255.0
+    moving = 25666.0 * (1.0 - fixed / 255.0) ** 2
+    aligned = _information_loss(moving, fixed)
+    shifted = _information_loss(np.roll(moving, 9, axis=1), fixed)
+    assert aligned < -1.0
+    assert shifted - aligned > 1.0
+    assert _information_loss(moving / 25666.0, fixed / 255.0) == pytest.approx(aligned, abs=1e-4)
 
 
 def _prepared() -> RegistrationInputs:

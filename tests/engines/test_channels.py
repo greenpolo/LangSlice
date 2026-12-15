@@ -15,6 +15,7 @@ from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import (
     FixedGrid,
     RegistrationResult,
+    after_initial,
     on_fixed_grid,
 )
 from langslice.core.geometry.transforms import AffineTransform
@@ -97,7 +98,9 @@ class Still:
             weights=weights,
         )
         self.seen.append((grid, metric, weights))
-        return RegistrationResult(grid.result(AffineTransform.identity(2)), "Still")
+        return RegistrationResult(
+            after_initial(initial_transform, AffineTransform.identity(2)), "Still"
+        )
 
 
 @pytest.mark.slow

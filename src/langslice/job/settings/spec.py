@@ -381,7 +381,7 @@ class Inputs(Strict):
         Field(
             description="Damage marks: JSON file or inline mapping of filenames to "
             'atlas region entries ("CTX", "root:right": a hemisphere of the '
-            "animal), which every fit leaves out, as mark_damage takes them"
+            "animal), as mark_damage takes them"
         ),
         Cli(kind="json", metavar="JSON"),
     ] = None
