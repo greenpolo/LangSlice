@@ -103,10 +103,10 @@ class Declared:
 
     def entry(self, name: str) -> dict[str, Any]:
         """One verb as this call declares it."""
-        from langslice.verbs.catalog import VERBS
+        from langslice.job.settings.tool_table import TOOLS
 
         declared = declaration(name, self.variant)
-        verb = VERBS[name]
+        verb = TOOLS[name]
         return {
             "summary": declared.summary,
             "description": declared.doc,
@@ -180,7 +180,7 @@ def argument_lines(name: str, variant: Any) -> list[str]:
 def tools_text(folder: str, names: list[str], variant: Any) -> str:
     """``TOOLS.md``: every verb of *names* as declared in *variant*, with its summary line, kind,
     group, description and arguments, the same words ``schema`` gives as JSON."""
-    from langslice.verbs.catalog import VERBS
+    from langslice.job.settings.tool_table import TOOLS
 
     lines = [
         "# LangSlice tools",
@@ -193,10 +193,10 @@ def tools_text(folder: str, names: list[str], variant: Any) -> str:
         "",
     ]
     for name in names:
-        if name not in VERBS:
+        if name not in TOOLS:
             continue
         declared = declaration(name, variant)
-        verb = VERBS[name]
+        verb = TOOLS[name]
         lines += [
             f"## {name}",
             "",
@@ -218,7 +218,7 @@ def _names(given: list[str]) -> list[str]:
 
 def schema(folder: str, given: list[str]) -> Envelope:
     """``langslice job FOLDER schema [VERB ...]``: one verb's entry, several, or every verb's."""
-    from langslice.verbs.catalog import VERBS
+    from langslice.job.settings.tool_table import TOOLS
     from langslice.verbs.jobs import NoJob
 
     names = _names(given)
@@ -231,14 +231,14 @@ def schema(folder: str, given: list[str]) -> Envelope:
         )
     try:
         declared = Declared(_job_of(folder))
-        unknown = [name for name in names if name not in VERBS and name not in commands]
+        unknown = [name for name in names if name not in TOOLS and name not in commands]
         if unknown:
             message = f"No verb {', '.join(repr(name) for name in unknown)}."
             return Envelope.failure(
                 RefusalCode.BAD_ARGUMENT,
                 f"{message} `langslice job FOLDER schema` lists them.",
             )
-        off = [name for name in names if name in VERBS and not declared.has(name)]
+        off = [name for name in names if name in TOOLS and not declared.has(name)]
         if off:
             return Envelope.failure(
                 RefusalCode.TOOL_OFF,
@@ -260,7 +260,7 @@ def schema(folder: str, given: list[str]) -> Envelope:
             if name in CLI_VERBS:
                 nexts = [usage(verb_parser(name))]
         else:
-            chosen = names or [name for name in VERBS if declared.has(name)]
+            chosen = names or [name for name in TOOLS if declared.has(name)]
             result = {
                 "schema_version": SCHEMA_VERSION,
                 **declared.facts(),

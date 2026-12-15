@@ -16,7 +16,7 @@ _UNQUOTED = r"[^\s\"';|&]+" if sys.platform == "win32" else r"[^\s\"'\\;|&]+"
 FOLDER_PATTERNS = (
     re.compile(r"""langslice\s+job\s+(?:"([^"]+)"|'([^']+)'|(""" + _UNQUOTED + "))"),
     re.compile(r"""open_job\(\s*(?:r?"([^"]+)"|r?'([^']+)')"""),
-    re.compile(r"Register the brain in job folder (.+?)\. Call start_job"),
+    re.compile(r"Register the brain .*?in job folder (.+?)\. Call start_job"),
 )
 START_JOB = re.compile(r"(?:^|__)start_job$")
 START_JOB_KEYS = ("image_folder",)

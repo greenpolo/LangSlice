@@ -3,19 +3,33 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from langslice.cli.job import environment
 from langslice.job.folder.layout import JobLayout
 from langslice.runtime.machine import machine_words
 from langslice.runtime.slots import gpu_slots
 from langslice.verbs.descriptions.door_text import (
-    SCRIPTING,
+    BRAIN_NOTES,
+    BRAIN_STATUS,
+    BRAINS_ROLE,
+    MCP_SERVED,
+    ONE_ROLE,
+    PERSON_INSTRUCTIONS,
+    opening_line,
+    review_lines,
+    scripting,
+    status_and_notes,
+    untouched,
 )
+from langslice.verbs.descriptions.statement import StatementFacts, statement
 from langslice.verbs.library_reference import write_library
+
+if TYPE_CHECKING:
+    from langslice.mcp.server import Session
 
 ROLE = "register"
 
@@ -53,62 +67,101 @@ def facts(opened: Any) -> dict[str, Any]:
     }
 
 
-def role_line(folder: str) -> str:
-    """The launch prompt's first line."""
-    return (
-        f"Register the brain in job folder {folder}. Call "
-        f'start_job(image_folder="{folder}") first: it opens the job and gives you '
-        "its tools."
+def start_folder(session: Session) -> str:
+    """The folder a brain's ``start_job`` names: its image folder, or its job folder when the job
+    sits elsewhere (``--job-dir``) or the image folder finds another job."""
+    from langslice.verbs.jobs import find
+
+    try:
+        if Path(find(str(session.ctx.image_folder))) == Path(session.job.folder):
+            return str(session.ctx.image_folder)
+    except (LookupError, OSError, ValueError):
+        pass
+    return str(session.job.folder)
+
+
+def statement_facts(session: Session) -> StatementFacts:
+    """The facts of a brain's job statement as the MCP door states them."""
+    return StatementFacts.from_run(
+        session.spec,
+        session.state,
+        session.ctx,
+        tool_names=session.tools,
+        max_resolution=session.box.max_view_edge,
     )
 
 
-def register_prompt(
-    job_folder: Path,
+def launch_prompt(
+    folders: Sequence[str | Path],
+    own: JobLayout,
     *,
-    atlas_loader: Callable[[str], object] | None = None,
+    project: str = "",
+    notes: Mapping[str, str] | None = None,
+    instructions: str = "",
+    atlas_loader: Any = None,
 ) -> str:
-    """The prompt that launches the registering agent on a job.
+    """The prompt that launches a registering agent on its brains, one or several: the role line,
+    the statement, each brain's opening pages, notes, open review comments and status, the MCP
+    tools, the paragraph on scripts and the person's *instructions*.
 
-    It is the MCP job statement with the paragraph on scripts after its opening's. The job's own
-    Python environment is made first when missing. ``ImportError`` when the MCP package is missing;
-    ``OSError`` or ``subprocess.SubprocessError`` when the environment cannot be made.
+    *folders* are the brains' job folders; each goes by the name the MCP server gives it when
+    opened in this order. *own* is the agent's own folder: its Python environment (made first when
+    missing), scripts and scratch; for one brain its job folder. *notes* adds to each brain's
+    notes, by name. ``ImportError`` when the MCP package is missing; ``OSError`` or
+    ``subprocess.SubprocessError`` when the environment cannot be made; ``ValueError`` for a
+    folder without a job.
     """
-    layout = JobLayout(job_folder)
-    environment.ensure(layout)
-    write_library(layout.folder)
-    python = environment.python_of(environment.env_dir(layout))
-    paragraph = SCRIPTING.format(
-        folder=layout.folder,
-        python=python,
-        install=environment.install_command(layout),
-        machine=machine_words(),
-        slots=gpu_slots(),
-    )
-    return mcp_prompt(job_folder, atlas_loader, scripting=paragraph)
-
-
-def mcp_prompt(job_folder: Path, atlas_loader: Any = None, *, scripting: str = "") -> str:
-    """The MCP part of the prompt for the job in *job_folder*, with the *scripting* paragraph."""
-    from langslice.mcp.server import mcp_statement, open_folder
+    from langslice.mcp.server import Brains, open_folder, opening_pages
 
     def no_job(path: str) -> Any:
         raise ValueError(f"No LangSlice job in {path}")
 
-    session = open_folder(str(job_folder), no_job, atlas_loader)
+    for part in (Path(own.folder) / "scripts", Path(own.folder) / "scratch"):
+        part.mkdir(parents=True, exist_ok=True)
+    environment.ensure(own)
+    write_library(own.folder)
+    brains = Brains({})
     try:
-        image_folder = str(session.ctx.image_folder)
-        folder = image_folder
-        try:
-            from langslice.verbs.jobs import find
-
-            if Path(find(image_folder)) != Path(session.job.folder):
-                folder = str(session.job.folder)
-        except (LookupError, OSError, ValueError):
-            folder = str(session.job.folder)
-        statement = mcp_statement(session, scripting=scripting)
-        return role_line(folder) + "\n\n" + statement
+        for folder in folders:
+            write_library(Path(folder))
+            brains.add(open_folder(str(folder), no_job, atlas_loader))
+        named = list(brains.held.items())
+        first = named[0][1]
+        several = len(named) > 1
+        paragraph = scripting(several=several).format(
+            folder=own.folder,
+            brain=first.job.folder,
+            python=environment.python_of(environment.env_dir(own)),
+            install=environment.install_command(own),
+            machine=machine_words(),
+            slots=gpu_slots(),
+        )
+        if several:
+            listed = ", ".join(f"{name} ({start_folder(held)})" for name, held in named)
+            role = BRAINS_ROLE.format(project=project, listed=listed)
+        else:
+            role = ONE_ROLE.format(name=named[0][0], folder=start_folder(first))
+        lines = [role, "", statement([(name, statement_facts(held)) for name, held in named]), ""]
+        for name, session in named:
+            session.pages = session.pages or opening_pages(session)
+            lines.append(opening_line(name, len(session.pages)))
+            said = " ".join(
+                part for part in (session.notes, (notes or {}).get(name, "")) if part.strip()
+            )
+            if said:
+                lines.append(BRAIN_NOTES.format(name=name, notes=said))
+            lines += review_lines(name, session.job.layout, session.state)
+            if not untouched(session.state):
+                lines += [BRAIN_STATUS.format(name=name), status_and_notes(session.state), ""]
+        served = ["start_job", "show_stack", *first.box.names]
+        lines += [MCP_SERVED.format(served=f"{', '.join(served[:-1])} and {served[-1]}")]
+        lines += ["", paragraph]
+        if instructions.strip():
+            lines += ["", PERSON_INSTRUCTIONS, instructions.strip()]
+        return "\n".join(lines)
     finally:
-        session.close()
+        for session in brains.held.values():
+            session.close()
 
 
 def save(layout: Any, role: str, prompt: str) -> Path:
