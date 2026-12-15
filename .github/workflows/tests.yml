@@ -68,4 +68,4 @@ jobs:
       - name: pytest
         if: matrix.check == 'pytest'
         shell: bash
-        run: uv run --no-sync python -m pytest -n auto --durations=10
+        run: uv run --no-sync python -m pytest -n auto --durations=10 -o faulthandler_timeout=240
