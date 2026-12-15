@@ -19,6 +19,7 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._lddmm.engine import LDDMMRegistration
 from langslice.engines._shared import blocks
 from langslice.engines._shared.pixels import placed_outline
+from langslice.engines._shared.sorting import Sorting
 from langslice.engines._stalign import engine
 from langslice.engines._stalign.prepare import (
     LddmmCall,
@@ -26,7 +27,7 @@ from langslice.engines._stalign.prepare import (
     grid_query,
     native_map,
     prepare_section,
-    sorting_settings,
+    sorting_classes,
 )
 from langslice.engines._stalign.settings import (
     ENGINE_VERSION,
@@ -184,7 +185,9 @@ def lddmm_call(
     kernel_um: float,
     fit: str,
     displacement_um: float,
-    sorting: dict[str, Any],
+    sorting: str,
+    artifact: bool,
+    spreads: Sorting,
     iterations: int,
     view: bool,
     folder: Path,
@@ -196,7 +199,7 @@ def lddmm_call(
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}"
         )
-    spreads, classes = sorting_settings(sorting)
+    classes = sorting_classes(sorting, artifact)
     extra = blocks.extra_tuple(section_image, extra_images)
     settings = {
         "section_image": section_image,
@@ -206,7 +209,11 @@ def lddmm_call(
         "kernel_um": kernel_um,
         "fit": fit,
         "displacement_um": displacement_um,
-        "sorting": sorting or {"method": "classic"},
+        "sorting": {
+            "method": sorting,
+            **spreads.given(),
+            **({"artifact": True} if artifact else {}),
+        },
         "iterations": iterations,
         "device": machine.device,
         **({"landmarks": True, "landmark_sd_um": landmark_sd_um} if landmarks else {}),
@@ -228,7 +235,7 @@ def lddmm_call(
         extra_images=extra,
         folder=folder,
         view=view,
-        sorts=sorting.get("method", "classic") != "none",
+        sorts=sorting != "none",
         landmarks=bool(landmarks),
     )
 
