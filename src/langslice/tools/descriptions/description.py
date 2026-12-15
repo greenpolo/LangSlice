@@ -1,22 +1,13 @@
 """The shape of a tool's description, and the facts of a run that word it.
 
 Each tool's description is data, one :class:`ToolDescription` per tool, in
-the module of its family (``looking``, ``changing``, ``fitting``,
-``landmarks``, ``bookkeeping``); ``render`` lays it out for each door.
-
-=================  ===================================================
-field              what the model reads
-=================  ===================================================
-``summary``        the first line
-``body``           the paragraphs under it; one that renders empty goes
-``arguments``      ``Args:``, one entry per argument the run offers
-``returns``        ``Returns:`` and its text
-``slots``          passages a fact of the run words: ``${name}``
-=================  ===================================================
-
-A text is prose at no indentation, broken into lines as the model reads
-it; a line too long for the source ends in a backslash, which joins it to
-the next. A slot is ``${name}``, filled in the text.
+the module of its family (``looking``, ``changing``, ``landmarks``,
+``bookkeeping``): its ``text`` (the first line is the summary; the
+paragraphs under it follow a blank line), its ``arguments`` and what it
+``returns``, as the model reads them; ``render`` lays them out for each door.
+What a door words its own way is a :class:`PerCap` passage (a door that caps a
+call's pictures or not), and which arguments a run offers is each argument's
+:class:`Offered` fact.
 """
 
 from __future__ import annotations
@@ -30,31 +21,32 @@ from langslice.job.settings.spec import JobSpec
 
 REQUIRED = inspect.Parameter.empty
 
-Text = str
-
 AGENT_DOOR = "agent"
 
 CLI_DOOR = "cli"
 
 
 class Offered(Enum):
-    """The fact of a run an argument exists in, beside what it needs on."""
+    """The fact of a run an argument exists in."""
 
     ALWAYS = auto()
     SIZE_CHOSEN = auto()
     VIEW_CHOSEN = auto()
-    POSITIONING = auto()
     UNCAPPED = auto()
 
 
 @dataclass(frozen=True)
 class DescriptionFacts:
-    """What of a run changes its tools' descriptions and arguments."""
+    """What of a run changes its tools' descriptions and arguments.
+
+    ``door`` names the door the run is declared for and ``brain_scale`` the
+    job's atlas brain's size next to the adult mouse's; neither changes a
+    description's words.
+    """
 
     auto: bool = False
     door: str = AGENT_DOOR
     forced_view: bool = False
-    positions: bool = True
     uncapped: bool = False
     brain_scale: float = 1.0
 
@@ -94,7 +86,6 @@ class DescriptionFacts:
             auto=auto,
             door=door,
             forced_view=spec.force_view,
-            positions=spec.has("position"),
             uncapped=uncapped,
             brain_scale=brain_scale,
         )
@@ -108,29 +99,7 @@ class PerCap:
     uncapped: str
 
 
-@dataclass(frozen=True)
-class PerDoor:
-    """A passage the agent CLI words its own way (how a long call answers)."""
-
-    agent: str
-    cli: str
-
-
-@dataclass(frozen=True)
-class Distance:
-    """A distance stated for the adult mouse, scaled to the job's brain.
-
-    ``words`` holds ``{}`` where the number of micrometres goes;
-    ``mouse_words``, when given, is the passage at the mouse's own scale,
-    whose line breaks there.
-    """
-
-    um: float
-    words: str
-    mouse_words: str = ""
-
-
-Slot = PerCap | PerDoor | Distance
+Text = str | PerCap
 
 
 @dataclass(frozen=True)
@@ -158,8 +127,6 @@ PICTURE_SIZE = Argument(
 class ToolDescription:
     """One tool's description as data (see the module text)."""
 
-    summary: Text
-    body: tuple[Text, ...] = ()
+    text: str
     arguments: Mapping[str, Argument] = field(default_factory=dict[str, Argument])
     returns: Text = ""
-    slots: Mapping[str, Slot] = field(default_factory=dict[str, Slot])

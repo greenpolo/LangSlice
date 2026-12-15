@@ -45,26 +45,6 @@ TRIM_PERCENT = 10
 
 
 @dataclass(frozen=True)
-class Spacing:
-    """Hold the spacing DeepSlice used along the cutting order.
-
-    Parameters
-    ----------
-    thickness_voxels
-        The signed interval it spaced by, in voxels.
-    estimated
-        Whether DeepSlice estimated it.
-    direction
-        Its reading of the reordered depths, ``rostro-caudal`` or
-        ``caudal-rostro``.
-    """
-
-    thickness_voxels: float
-    estimated: bool
-    direction: str
-
-
-@dataclass(frozen=True)
 class _Plane:
     """A plane as DeepSlice writes it: normal over 9, and constant ``k``."""
 
@@ -74,9 +54,7 @@ class _Plane:
     k: np.float64
 
 
-def propagated(
-    anchorings: Anchorings, bad: npt.NDArray[np.bool_]
-) -> tuple[Anchorings, list[tuple[float, float]]]:
+def propagated(anchorings: Anchorings, bad: npt.NDArray[np.bool_]) -> Anchorings:
     """Turn every section to the angles its good sections vote, twice.
 
     Parameters
@@ -90,22 +68,18 @@ def propagated(
     -------
     Anchorings
         The anchorings, turned.
-    list of tuple
-        The (DV, ML) pair each of the two passes voted.
     """
-    votes: list[tuple[float, float]] = []
     for _ in range(2):
         good = _rows(anchorings[~bad])
         depths = [_center_depth(row) for row in good]
         dv_angle = _mean_angle([_angle(row, DORSOVENTRAL) for row in good], depths)
         ml_angle = _mean_angle([_angle(row, MEDIOLATERAL) for row in good], depths)
-        votes.append((dv_angle, ml_angle))
         turned = [
             _turned(_turned(row, DORSOVENTRAL, dv_angle), MEDIOLATERAL, ml_angle)
             for row in _rows(anchorings)
         ]
         anchorings = np.array(turned)
-    return anchorings, votes
+    return anchorings
 
 
 def spaced(
@@ -114,7 +88,7 @@ def spaced(
     bad: npt.NDArray[np.bool_],
     *,
     thickness_um: float | None,
-) -> tuple[Anchorings, Spacing]:
+) -> Anchorings:
     """Space the sections evenly along their cutting index.
 
     Parameters
@@ -132,12 +106,9 @@ def spaced(
     -------
     Anchorings
         The anchorings, their depths spaced.
-    Spacing
-        The interval used and DeepSlice's reading of the direction.
     """
     anchorings = _ordered(anchorings, bad)
     depths = _depths(anchorings)
-    direction = _direction(depths)
     if thickness_um:
         thickness = thickness_um / VOXEL_UM
     else:
@@ -148,12 +119,7 @@ def spaced(
     offset = _average(depths - index_depths, weights)
     anchorings = anchorings.copy()
     anchorings[:, 1] = anchorings[:, 1] + (index_depths + offset - depths)
-    spacing = Spacing(
-        thickness_voxels=thickness,
-        estimated=not thickness_um,
-        direction=direction,
-    )
-    return anchorings, spacing
+    return anchorings
 
 
 def _at(values: npt.NDArray[np.float64], index: int) -> np.float64:

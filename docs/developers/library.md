@@ -58,8 +58,10 @@ never waits for another process's write lock.
 Registration requirements still apply. See [tools](../reference/tools.md).
 
 Leaving the `with` block or calling `close()` waits for the picture writes.
-`submit(...)` checks the job and writes
-the QuickNII and VisuAlign exports, not the per-section maps.
+`submit(summary=..., notes=[...], interval_breaks=[...])` takes the submit
+tool's three arguments, all three required (`notes` and `interval_breaks` may
+be empty lists); it checks the job and writes the QuickNII and VisuAlign
+exports, not the per-section maps.
 `export_maps(full_resolution=False)` writes the maps of placed sections at
 any point, submitted or not; `True` uses the source pixels.
 
@@ -528,11 +530,12 @@ it; `min_area_ratio`, `max_area_ratio`). The engine calls and a section's
 `raster`, `tissue_mask`, `native_xy`, `adjusted` and `placed_at` take numpy
 numbers as plain ones, and `gpu_turn` takes a `torch.device`.
 `langslice.engines.spomialign(sections, fit="transform", rigid=False,
-mask=None, smoothness_um=150, matches=5000, ...)` matches each section with
-its atlas plane (RoMa, one model load for all of them) and proposes a
-transform (`fit="transform"`, rigid with `rigid=True`) or a deformation
-(`fit="warp"`); `fit="both"` is refused, since its warp holds on the
-transform it fits: propose the transform, write it, then propose the warp.
+mask=None, smoothness_um=150, matches=5000, atlas_window=(0.5, 99.5),
+device="auto", ...)` matches each section with its atlas plane (RoMa, one
+model load for all of them) and proposes a transform (`fit="transform"`,
+rigid with `rigid=True`) or a deformation (`fit="warp"`), which holds on the
+transform the section already has: propose the transform, write it, then
+propose the warp.
 `langslice.engines.stalign(sections, kernel_um=500, displacement_um=94,
 sorting=None, iterations=2000, fit="warp", landmarks=False,
 landmark_sd_um=20, ...)` proposes STalign's LDDMM deformation of each section
@@ -574,7 +577,8 @@ with that plane's angles (`job.write(made, angles=made[0].at_angles)`).
 `langslice.engines.emlddmm_plane(sections, slot_um, iterations=100)` runs
 emlddmm's joint fit of one 3-D affine and each section's rigid motion, with no
 warp, and proposes each section's position held at the stack's one plane.
-`langslice.engines.deepslice(sections, order=(), bad_sections=None)` runs
+`langslice.engines.deepslice(sections, order=(), bad_sections=None, ensemble=True,
+long_edge=3072, weights_folder="")` runs
 DeepSlice once over the sections (Allen mouse coronal jobs) and proposes, at
 DeepSlice's plane (`at_position_mm`, the stack's voted `at_angles`), each
 section's in-plane transform read there; keep a plane by writing
@@ -931,8 +935,19 @@ metric=None, regularizer=None, weights=None, channels=(), at=None,
 at_once=None)` orders the stages over sections and candidate planes and
 returns `Proposals`. Each slot takes your own value (an `Image`, an array, a
 `Transform`, a `SectionMask` or `AtlasMask`), a dict of them by section id,
-or a callable `f(section, plane)`; `channels` adds `(section image, atlas
-image[, weight])` pairs as further channels; `initial_transform="current"`
+or a callable `f(section, plane)`. `channels=[...]` adds pairs of images the
+fit compares besides `fixed` and `moving`: each `(section_image,
+atlas_image)`, `(section_image, atlas_image, weight)` or a dict with `metric`
+(the call's own when left out) and `normalize` too. The section image is one
+of the section's (a raw channel, `preprocessed`, or one made with
+`c.writes.add_image`), the atlas image one of the atlas's (`job.atlas.add_image`
+adds one); each pair is one more channel of both images, at its weight and
+metric (FireANTs a loss term, Elastix a metric with its image pair).
+`StainPreparation` places and stretches them as the first pair, unless the
+dict says `"normalize": False`: then the section image's 0 to 255 is read as 0
+to 1 and the atlas image keeps the values it was painted with, as a mask or a
+painted map needs. A section without one of the images is in `failed`,
+`NOT_FOUND`. `initial_transform="current"`
 starts from the held deformation. With `preprocess=(StainPreparation(),)` a
 call fits on the inputs LangSlice's fits read before they were opened.
 
@@ -1031,25 +1046,36 @@ grid pixels over the whole grid (None without a deformation),
 `grid_size` (`(width, height)`), `um_per_px` and `full_resolution`. The grid
 is the section's working copy, or with `full_resolution=True` the image
 file's own pixels. A section without a placement raises `ValueError` saying
-why. `job.export_stack()` writes what `submit` writes after its step, without
-submitting (the QuickNII and VisuAlign exports, `registration.json`;
-no per-section maps) and returns the files
-written. `job.export_dmc_brainmap(channel="dapi",
-section_image="preprocessed")` writes the job as a DMC-BrainMap animal folder,
-`exports/dmc_brainmap/<animal>/`, linear placements only (each applied
-deformation is left out and listed in its `langslice_export.json`), and
-returns a `langslice.tools.bookkeeping.dmc_export.DmcExported`: `folder`, `files`,
-`registered`, `skipped` (each section written without a registration and
-why) and `warps_left_out`. `job.export_abba(warps=True, landmarks=1089)` writes the job
-as an ABBA 0.25 project, `exports/<image folder>.abba` (File ‣ Load State in
-ABBA, on its Allen CCFv3 atlas), each section with its affine registration
-and its applied deformation as a BigWarp landmark registration
-(`warps=False`: linear only; `landmarks`, 16 to 1089, the most landmark
-pairs per warp: 1089 for about 2.5 um from the deformation, 100 for
-about 45 um), and returns a
-`langslice.tools.bookkeeping.abba_export.AbbaExported`: `path`, `sections`, `warped`,
-`skipped` and `warp_error_um`; the warps are converted in LangSlice's worker
-processes, which never run the calling script again.
+why.
+
+`job.export(format, **options)` writes the job in one format of
+`langslice.job.exports.formats.EXPORTERS`, from the stack as it stands, and
+returns a `langslice.job.exports.exporter.Written`: `path` (the file or
+folder to open), `message`, `files` (`(path, kind)`), `sections` (written),
+`skipped` (`{"id", "reason"}` per section left out), `written`, `seconds`
+and `facts`, the format's own. The formats:
+
+- `"abba"`: an ABBA 0.25 project, `exports/<image folder>.abba` (File ‣ Load
+  State in ABBA, on its Allen CCFv3 atlas), each section with its affine
+  registration and its applied deformation as a BigWarp landmark
+  registration; `landmarks=1089`, 16 to 1089, the most landmark pairs per
+  warp: 1089 for about 2.5 um from the deformation, 100 for about 45 um.
+  `facts`: `warped`, `landmarks` and `warp_error_um`. The warps are converted
+  in LangSlice's worker processes, which never run the calling script
+  again. `"abba_linear"`: the same, linear only.
+- `"quicknii"`, `"visualign"`: both QUINT files and the PNG copies they
+  name, in `exports/`.
+- `"dmc_brainmap"`: a DMC-BrainMap animal folder,
+  `exports/dmc_brainmap/<animal>/`, linear placements only (`channel="dapi"`,
+  `section_image="preprocessed"`); `facts["warps_left_out"]` names each
+  section whose applied deformation was left out.
+- `"maps"`: each section's maps in `sections/<name>/` (`sections=[...]`,
+  `full_resolution=False`), what `export_maps` writes before the stack's
+  files.
+- `"registration"`: `registration.json` and the layers' copy. `"quicknii"`
+  and `"registration"` are what `submit` writes after its step.
+
+An unknown format or option is refused with `BAD_ARGUMENT`.
 The handle exposes `folder`, `imported` and `verbs`; the job's state is
 read through `job.sections`, `job.status()` and the job folder's files, and
 changed through the tools and `job.context.writes`.

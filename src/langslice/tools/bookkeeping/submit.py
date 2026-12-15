@@ -10,12 +10,12 @@ from typing import TYPE_CHECKING, Any
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.stack import break_ids, normalize_to_atlas_order
 from langslice.job.gates import submit_errors
-from langslice.tools.bookkeeping.exports import Exported
 from langslice.tools.refusal import named_sections
 from langslice.tools.run import as_list
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
+    from langslice.job.exports.exporter import Written
     from langslice.job.job import Job
     from langslice.tools.run import Run
 
@@ -32,7 +32,7 @@ class Submitted:
     notes: list[str] = field(default_factory=list)
     interval_breaks: list[str] = field(default_factory=list)
     reversed: bool = False
-    exported: Exported | None = None
+    exported: list[Written] | None = None
 
 
 def clean_breaks(job: Job, values: Any) -> list[int]:
@@ -73,9 +73,8 @@ def submit(
     every queued picture is written to the job folder before this returns, and,
     with *workspace*, the stack's exports
     (:func:`langslice.tools.bookkeeping.exports.export_stack`: QuickNII,
-    VisuAlign,
-    ``registration.json``, layers; a failure there is logged, the submit
-    stands). The per-section maps are not written: the ``export_maps`` verb
+    VisuAlign, ``registration.json``, layers; a failure there is logged,
+    the submit stands). The per-section maps are not written: the ``export_maps`` verb
     writes them on demand.
     """
     breaks = clean_breaks(job, interval_breaks)

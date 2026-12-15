@@ -154,21 +154,6 @@ def result_blocks(
     return blocks_of(fitted)
 
 
-def describe_blocks(blocks: list[ContentBlock]) -> list[dict[str, Any]]:
-    described: list[dict[str, Any]] = []
-    for block in blocks:
-        if isinstance(block, ImageContent):
-            described.append(
-                {
-                    "image": block.mimeType,
-                    "bytes": len(base64.b64decode(block.data)),
-                }
-            )
-        elif isinstance(block, TextContent):
-            described.append({"text": block.text})
-    return described
-
-
 PAGE_BYTES = REPLY_BYTES
 
 

@@ -166,8 +166,9 @@ def ranked_matches(
     device: torch.device,
     target: npt.NDArray[np.uint8],
     source: npt.NDArray[np.uint8],
-) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64], npt.NDArray[np.float64]]:
-    """Rank every match of the pair by its edge-weighted certainty.
+) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
+    """Rank every match of the pair by its edge-weighted certainty, most
+    confident first.
 
     Parameters
     ----------
@@ -184,8 +185,6 @@ def ranked_matches(
         Each match's atlas end, px of the grid (corner based).
     section_grid : ndarray, shape (n, 2)
         Its section end, px of the grid (corner based).
-    certainty : ndarray, shape (n,)
-        Its weighted certainty after the suppression, most confident first.
     """
     import torch
 
@@ -200,14 +199,13 @@ def ranked_matches(
     weighted[:, :W] = 0
     suppressed = grid_suppression(weighted)
 
-    ranked, order = torch.sort(suppressed.reshape(-1), descending=True)
+    _, order = torch.sort(suppressed.reshape(-1), descending=True)
     ends = warp.reshape(-1, 4)[order]
     atlas_grid = _grid_px(ends[:, :2])
     section_grid = _grid_px(ends[:, 2:])
     return (
         atlas_grid.cpu().numpy().astype(np.float64),
         section_grid.cpu().numpy().astype(np.float64),
-        ranked.float().cpu().numpy().astype(np.float64),
     )
 
 

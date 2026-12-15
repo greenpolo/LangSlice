@@ -10,24 +10,23 @@ mouse network and its weights, the image reading, the prediction and the ensembl
 vote and the spacing along an order. The `deepslice` package is not a dependency (it pins
 `urllib3==1.26.6`).
 
-- `api.py`: the call.
-- `proposing.py`: the run over a job's sections and its answer as proposals; `Options`.
-- `engine.py`: one run in DeepSlice's own order, the QUINT files, `EngineRun`.
+- `api.py`: the call, the run over a job's sections and its answer as proposals, read through
+  LangSlice's registration reader; the stack's angle pair.
+- `engine.py`: one run in DeepSlice's own order, from images to each section's anchoring.
 - `network.py` (vendored): the weights (fetched and checked), the Keras model, the images,
   the prediction and the ensemble.
 - `alignment.py` (vendored): the angle vote and the spacing, DeepSlice's pandas steps
   ported to numpy operation for operation.
-- `proposal.py`: the run's answer as per-section rows, read through LangSlice's
-  registration reader; the stack's angle pair.
 
 ## Install
 
 TensorFlow 2.21 and tf-keras 2.21 are dependencies of LangSlice. TensorFlow 2.21 has no
 wheels for Intel Macs. TensorFlow caps `h5py` below 3.15, so LangSlice installs h5py 3.14.
-DeepSlice runs with `Options`' defaults: `ensemble` true (the paper's two-network model,
-DeepSlice's own default for mouse), `long_edge` 3072 (the long edge in pixels of the image
-written for DeepSlice; a file of that size or smaller goes in with its delivered pixels,
-DeepSlice shrinks to 299 itself), the weights in `~/.cache/langslice/deepslice`.
+`deepslice` takes `ensemble` (default true: the paper's two-network model, DeepSlice's own
+default for mouse), `long_edge` (default 3072: the long edge in pixels of the image written
+for DeepSlice; a file of that size or smaller goes in with its delivered pixels, DeepSlice
+shrinks to 299 itself) and `weights_folder` (default empty: `~/.cache/langslice/deepslice`)
+as plain keyword arguments.
 
 **In the process.** Nothing of TensorFlow is imported until a call runs. A call is refused
 `ENGINE_UNAVAILABLE` when the weights cannot be fetched; a TensorFlow that fails to import
@@ -37,7 +36,7 @@ and `TF_CPP_MIN_LOG_LEVEL=2` are set unless the environment sets them. One DeepS
 a time per process, each in a fresh Keras session: without the reset, a second model in the
 same process answered differently from the first by up to 32 atlas voxels on a test stack,
 with no error (Keras renames a rebuilt model's layers, and the weights are loaded by layer
-name). A run has no time limit; its files go in a temporary folder deleted after.
+name). A run has no time limit; the images written for it go in a temporary folder deleted after.
 
 **Weights.** Fetched once, on the first call, from the EBRAINS bucket DeepSlice's metadata
 names (`data-proxy.ebrains.eu/api/v1/buckets/deepslice/weights/`):
@@ -48,7 +47,8 @@ checked, so a broken download leaves nothing. Checked on Windows.
 
 ## The call
 
-`deepslice(sections, order=(), bad_sections=None)` returns `Proposals`. It is refused
+`deepslice(sections, order=(), bad_sections=None, ensemble=True, long_edge=3072,
+weights_folder="")` returns `Proposals`. It is refused
 `PRECONDITION` unless the job's atlas is `allen_mouse_*um` or `ccfv3augmented_mouse_25um`
 and its plane is coronal.
 
@@ -59,8 +59,8 @@ and its plane is coronal.
 | `bad_sections` | filenames left out of DeepSlice's angle vote and spacing fit; `[]`: none | every section with marked damage |
 
 - **Input**: each section as oriented (quarter turn, then flip), the delivered pixels, no
-  preprocessing. The answer is read back with `read_registration(registered_on="oriented")`,
-  so the six in-plane numbers are for the oriented render.
+  preprocessing. The anchorings go to `read_registration(registered_on="oriented")` in memory
+  (no QUINT file is written), so the six in-plane numbers are for the oriented render.
 - **Interval sign**. With `order` anterior first, DeepSlice's depth falls along the index,
   so the interval it is given is NEGATIVE: the call passes `-interval` (the job's positive
   micrometres) and a script never chooses a sign. A job without an interval passes none and
@@ -80,15 +80,14 @@ and its plane is coronal.
 In DeepSlice's own order: each image's anchoring (`DSModel.predict`: Keras's generator at
 299 x 299, grey, divided by its standard deviation, one image a batch; the primary network,
 and with the ensemble the mean of both), the table sorted by cutting index when an order is
-given and by predicted depth otherwise, a copy (`own`), the angle vote over the good
+given and by predicted depth otherwise, the angle vote over the good
 sections applied to every section, twice (`propagate_angles`), with an order the spacing
 (`enforce_index_spacing`: the good sections' depths reordered along the index, then even
 steps of the interval given or DeepSlice's weighted estimate, fitted to the predicted
 depths). A table without an order is numbered in its final order, as DeepSlice's
-`save_predictions` numbers it. The spacing reported is the interval passed, or the estimate
-in micrometres, and DeepSlice's reading of the reordered depths' direction. DeepSlice's own
+`save_predictions` numbers it. DeepSlice's own
 vote fails (`FIT_FAILED`, an `IndexError`) when two sections or fewer are left to vote, and
-so does this one. The rows (`proposal.py`) round position to 4 decimals (mm) and angles to
+so does this one. The reader rounds position to 4 decimals (mm) and angles to
 3, as the importer does; the stack pair is the median over the placed rows.
 
 ## Checked (2026-11-15, Windows, CPU; no model quota)

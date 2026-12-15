@@ -14,12 +14,13 @@ from langslice.tools.descriptions.description import (
 )
 
 MARK_DAMAGE = ToolDescription(
-    summary="Mark atlas regions missing or folded over other tissue so fits exclude them.",
-    body=(
+    text=(
+        "Mark atlas regions missing or folded over other tissue so fits exclude them."
+        "\n\n"
         "Marks move with registration and take effect on the next fit (leaving current transform "
         "and deformation unchanged). Mark only large missing or folded regions (never fitted); "
         "not small tears, holes, low contrast, or intact shifted tissue (use landmarks for "
-        "displaced pieces). One undoable write.",
+        "displaced pieces). One undoable write."
     ),
     arguments={
         "section": Argument(

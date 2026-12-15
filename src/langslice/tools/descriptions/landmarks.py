@@ -16,10 +16,9 @@ from langslice.tools.descriptions.description import (
 )
 
 SET_LANDMARKS = ToolDescription(
-    summary=(
+    text=(
         "Add, update, or delete corresponding landmark pairs for a section. Does not apply a warp."
-    ),
-    body=(
+        "\n\n"
         "Endpoints are x,y px from whole-picture top-left (including panel offsets; no "
         "fractions/atlas coords). On a zoom, use grid numbers (whole-picture px), naming zoom "
         "or whole picture. Warped overlay points map back to the section. Refuses "
@@ -27,7 +26,7 @@ SET_LANDMARKS = ToolDescription(
         'Atlas-only pictures require look(mode="atlas", sections=[section]). Plane changes flag '
         "atlas endpoints stale. Equal endpoints on an overlay anchor tissue in place. Omit both "
         "pairs and delete to list current pairs without writing. One undoable write; run "
-        "landmark_triangulation to apply.",
+        "landmark_triangulation to apply."
     ),
     arguments={
         "section": Argument(
@@ -56,14 +55,15 @@ SET_LANDMARKS = ToolDescription(
 )
 
 LANDMARK_TRIANGULATION = ToolDescription(
-    summary="Apply a section's saved landmark pairs as a piecewise affine warp.",
-    body=(
+    text=(
+        "Apply a section's saved landmark pairs as a piecewise affine warp."
+        "\n\n"
         "VisuAlign Delaunay mesh over section points + 4 fixed corners 10% outside image; "
         "composes onto current deformation (re-running replaces this landmark step). Needs >=3 "
         "pairs and linear placement; refuses repeated section points, zero-area triangles, and "
         "stale atlas planes. Anchor aligned tissue with equal-endpoint pairs so moves stay "
         "local. Folded triangles are applied and outlined in magenta. Editing pairs never warps "
-        "until re-run. Undoable.",
+        "until re-run. Undoable."
     ),
     arguments={
         "section": Argument(

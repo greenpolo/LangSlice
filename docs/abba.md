@@ -3,7 +3,7 @@
 A registration made in LangSlice opens in ABBA as a project of its own.
 
 1. In the LangSlice window choose **Export ‣ ABBA project (.abba)**. From
-   Python, `job.export_abba()` writes the same file.
+   Python, `job.export("abba")` writes the same file.
 2. In ABBA (Allen Brain Adult Mouse Brain CCF 2017, coronal) choose
    **File ‣ Load State** and pick
    `<images>/langslice/exports/<images>.abba`.

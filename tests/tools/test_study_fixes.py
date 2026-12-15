@@ -2,11 +2,6 @@
 
 from __future__ import annotations
 
-import json
-import subprocess
-import sys
-from pathlib import Path
-
 import numpy as np
 import pytest
 import torch
@@ -140,32 +135,3 @@ def test_a_point_read_off_a_picture_lands_on_the_section_it_was_drawn_from() -> 
         assert np.abs(found - sought).max() < 2.0
         caption_band = shown.to_section([[0, atlas.shape[0] - 1]], section)
         assert np.isfinite(caption_band).all() == bool(np.isfinite(atlas[-1, 0]).all())
-
-
-def test_a_background_script_is_waited_for_in_one_call(tmp_path: Path) -> None:
-    with synthetic_job(positions=POSITIONS) as job:
-        script = tmp_path / "slow.py"
-        script.write_text(
-            "import time\nprint('started', flush=True)\ntime.sleep(2)\nraise SystemExit(3)\n"
-        )
-        folder = str(job.folder)
-        command = [sys.executable, "-m", "langslice", "job", folder]
-        started = json.loads(
-            subprocess.run(
-                [*command, "python", "--background", str(script)],
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout
-        )
-        run = started["result"]["run"]
-        waited = json.loads(
-            subprocess.run(
-                [*command, "wait", run, "--timeout", "60"],
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout
-        )
-        assert waited["result"]["exit"] == 3
-        assert waited["result"]["log_tail"] == ["started"]

@@ -6,22 +6,19 @@ commit c7f8b7a) matches points between two images with RoMa
 carries no licence, so none of its code is copied here: each step is
 written from what its ``align_and_process_images`` does. The transform the
 mode names: ``rigid`` a least-squares rotation and shift (Kabsch),
-``affine`` least squares, ``warp`` the displacement field alone,
-``affine_warp`` an affine and the field on top of it. The field is
+``affine`` least squares, ``warp`` the displacement field alone. The field is
 SPOmiAlign's ``bspline`` mode: each pair's displacement on the grid (pairs
 that share a pixel averaged), filled in between the pairs by TELEA
 inpainting and smoothed by a Gaussian of ``smoothing_px``.
 
-Damage and the section mask are the call's: matches whose atlas end lies
-in the damage zone (``keep`` False), or whose section end lies where the
-section mask is below one half (``section_keep`` False), are dropped before
-the ``top_k`` most confident are taken. Coordinates on the way in and out
+Matches whose atlas end lies in the damage zone (``keep`` False), or whose
+section end lies where the section mask is below one half (``section_keep``
+False), are dropped before the ``top_k`` most confident are taken. Coordinates on the way in and out
 are canvas pixels (pixel centres); RoMa's grid is corner based.
 """
 
 from __future__ import annotations
 
-import dataclasses
 import functools
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -51,9 +48,10 @@ if TYPE_CHECKING:
 
 
 CORNER = np.array([[1.0, 0.0, 0.5], [0.0, 1.0, 0.5], [0.0, 0.0, 1.0]])
-MODES = ("rigid", "affine", "warp", "affine_warp")
-RIGID, AFFINE, WARP, AFFINE_WARP = MODES
+MODES = ("rigid", "affine", "warp")
+RIGID, AFFINE, WARP = MODES
 INPAINT_RADIUS = 3
+MIN_MATCHES = 3
 
 Result = TypeVar("Result")
 
@@ -82,39 +80,20 @@ class EngineAnswer:
 
     ``matrix`` (2 x 3) takes source canvas px to target canvas px: the
     linear part, the identity for ``warp``; ``residual`` (h x w x 2, the
-    warp modes) is the full map minus the linear part at every source
-    canvas pixel, target canvas px. ``used`` and ``dropped_pairs`` are rows
-    atlas x, y, section x, y in canvas px and confidence: the pairs fitted,
-    and those passed over to reach them. ``error`` says why the section failed, empty when it did
-    not; ``oom_retries`` counts the runs again after the GPU ran out of
-    memory.
+    warp mode) is the full map minus the linear part at every source
+    canvas pixel, target canvas px. ``pairs`` counts the pairs fitted.
+    ``error`` says why the section failed, empty when it did not.
     """
 
     pairs: int = 0
-    dropped: int = 0
-    dropped_by_mask: int = 0
-    used: npt.NDArray[np.float32] | None = None
-    dropped_pairs: npt.NDArray[np.float32] | None = None
     matrix: npt.NDArray[np.float64] | None = None
     residual: npt.NDArray[np.float32] | None = None
     error: str = ""
-    oom_retries: int = 0
-
-
-@dataclass(frozen=True)
-class EngineRun:
-    """Hold one call's answers, in the order of its pairs.
-
-    ``gpu_wait_s`` is how long the call waited for the GPU's queue.
-    """
-
-    answers: list[EngineAnswer]
-    gpu_wait_s: float
 
 
 def fit_pairs(
     pairs: list[EnginePair], *, mode: str, top_k: int, device_name: str = AUTO
-) -> EngineRun:
+) -> list[EngineAnswer]:
     """Match and fit every section's pair with one load of the matcher.
 
     The whole call, the matcher's loading included, holds the machine's
@@ -126,7 +105,7 @@ def fit_pairs(
     ----------
     pairs
         Each section's two canvases and what may match on them.
-    mode : {"rigid", "affine", "warp", "affine_warp"}
+    mode : {"rigid", "affine", "warp"}
         The transform each section is fitted with.
     top_k
         How many of the most confident pairs each fit uses.
@@ -136,7 +115,7 @@ def fit_pairs(
 
     Returns
     -------
-    EngineRun
+    list of EngineAnswer
         One answer per pair; a section that failed carries its error and
         leaves the others.
     """
@@ -144,7 +123,7 @@ def fit_pairs(
 
     device = torch_device(device_name)
 
-    with gpu_turn(str(device)) as turn:
+    with gpu_turn(str(device)):
         try:
             build = functools.partial(load_matcher, device)
             kept_matcher = functools.partial(executor.kept, ("roma", str(device)), build)
@@ -153,7 +132,7 @@ def fit_pairs(
         finally:
             if device.type == GPU_DEVICE:
                 torch.cuda.empty_cache()
-    return EngineRun(answers=answers, gpu_wait_s=turn.waited_s)
+    return answers
 
 
 def _fit_one(
@@ -167,10 +146,9 @@ def _fit_one(
     """Fit one section, its failure kept as its answer's error."""
     fit = functools.partial(fit_pair, model, device, pair, mode=mode, top_k=top_k)
     try:
-        answer, retries = retried_on_oom(device.type == GPU_DEVICE, fit)
+        return retried_on_oom(device.type == GPU_DEVICE, fit)[0]
     except ENGINE_FAILURES as error:
         return EngineAnswer(error=f"{type(error).__name__}: {error}")
-    return dataclasses.replace(answer, oom_retries=retries)
 
 
 def fit_pair(
@@ -191,7 +169,7 @@ def fit_pair(
         The torch device the matcher runs on.
     pair
         The section's two canvases and what may match on them.
-    mode : {"rigid", "affine", "warp", "affine_warp"}
+    mode : {"rigid", "affine", "warp"}
         The transform fitted.
     top_k
         How many of the most confident pairs the fit uses.
@@ -199,29 +177,29 @@ def fit_pair(
     Returns
     -------
     EngineAnswer
-        The fit, or an error when fewer than three pairs are left.
+        The fit, or an error when fewer than :data:`MIN_MATCHES` pairs are left.
     """
     h, w = cast("tuple[int, int]", pair.target.shape[:2])
     to_grid = CORNER @ resize_map((w, h), (W, H))
     from_grid = np.linalg.inv(resize_map((w, h), (W, H))) @ np.linalg.inv(CORNER)
-    atlas_grid, section_grid, certainty = ranked_matches(model, device, pair.target, pair.source)
-    chosen = choose_pairs(pair, atlas_grid, section_grid, certainty, from_grid, top_k=top_k)
-    if chosen.n_pairs < 3:
-        return chosen.answer(error=f"only {chosen.n_pairs} matches outside the marked damage")
+    atlas_grid, section_grid = ranked_matches(model, device, pair.target, pair.source)
+    fitted = choose_pairs(pair, atlas_grid, section_grid, from_grid, top_k=top_k)
+    if len(fitted) < MIN_MATCHES:
+        return EngineAnswer(error=f"only {len(fitted)} matches outside the marked damage")
 
-    atlas_grid = atlas_grid[chosen.fitted]
-    section_grid = section_grid[chosen.fitted]
+    atlas_grid = atlas_grid[fitted]
+    section_grid = section_grid[fitted]
     linear_raw = linear_fit(atlas_grid, section_grid, mode)
     matrix = (from_grid @ homogeneous(linear_raw) @ to_grid)[:2]
     if mode in (RIGID, AFFINE):
-        return chosen.answer(matrix=matrix)
+        return EngineAnswer(pairs=len(fitted), matrix=matrix)
 
     ones = np.ones((len(section_grid), 1))
     moved = (linear_raw @ np.hstack([section_grid, ones]).T).T
     displacement = smoothed_field(moved, atlas_grid, pair.smoothing_px)
     affine_raw = homogeneous(linear_raw) @ to_grid
     residual = field_on_canvas(displacement, affine_raw, from_grid, matrix, (w, h))
-    return chosen.answer(matrix=matrix, residual=residual)
+    return EngineAnswer(pairs=len(fitted), matrix=matrix, residual=residual)
 
 
 def resize_map(size_from: tuple[int, int], size_to: tuple[int, int]) -> npt.NDArray[np.float64]:
@@ -258,70 +236,14 @@ def homogeneous(matrix: npt.ArrayLike) -> npt.NDArray[np.float64]:
     return np.vstack([rows, [0.0, 0.0, 1.0]])
 
 
-@dataclass(frozen=True)
-class ChosenPairs:
-    """Hold which ranked matches a fit uses and which it passed over.
-
-    ``fitted`` indexes the ranked matches the fit uses, at most ``top_k``;
-    ``used`` and ``passed`` are their rows (atlas x, y, section x, y in
-    canvas px, confidence) and those of the matches dropped to reach them;
-    ``by_mask`` counts the drops by the section mask alone.
-    """
-
-    fitted: npt.NDArray[np.intp]
-    used: npt.NDArray[np.float32]
-    passed: npt.NDArray[np.float32]
-    by_mask: int
-
-    @property
-    def n_pairs(self) -> int:
-        """Count the pairs the fit uses."""
-        return len(self.fitted)
-
-    def answer(
-        self,
-        *,
-        matrix: npt.NDArray[np.float64] | None = None,
-        residual: npt.NDArray[np.float32] | None = None,
-        error: str = "",
-    ) -> EngineAnswer:
-        """Make the section's answer from these pairs and what was fitted.
-
-        Parameters
-        ----------
-        matrix
-            The linear part, source canvas px to target canvas px.
-        residual
-            The warp's field minus the linear part, target canvas px.
-        error
-            Why the section failed; empty when it did not.
-
-        Returns
-        -------
-        EngineAnswer
-            The answer, the pairs counted and listed.
-        """
-        return EngineAnswer(
-            pairs=self.n_pairs,
-            dropped=len(self.passed),
-            dropped_by_mask=self.by_mask,
-            used=self.used,
-            dropped_pairs=self.passed,
-            matrix=matrix,
-            residual=residual,
-            error=error,
-        )
-
-
 def choose_pairs(
     pair: EnginePair,
     atlas_grid: npt.NDArray[np.float64],
     section_grid: npt.NDArray[np.float64],
-    certainty: npt.NDArray[np.float64],
     from_grid: npt.NDArray[np.float64],
     *,
     top_k: int,
-) -> ChosenPairs:
+) -> npt.NDArray[np.intp]:
     """Drop the matches in the damage zone or off the mask, then take top_k.
 
     Parameters
@@ -329,9 +251,7 @@ def choose_pairs(
     pair
         The section's canvases, damage zone and section mask.
     atlas_grid, section_grid : ndarray, shape (n, 2)
-        The ranked matches' two ends, px of the grid.
-    certainty : ndarray, shape (n,)
-        Their weighted certainty, most confident first.
+        The ranked matches' two ends, px of the grid, most confident first.
     from_grid : ndarray, shape (3, 3)
         The map from grid px to canvas px.
     top_k
@@ -339,29 +259,16 @@ def choose_pairs(
 
     Returns
     -------
-    ChosenPairs
-        The matches taken and those passed over to reach them.
+    ndarray
+        The indices of the matches taken, most confident first.
     """
     h, w = cast("tuple[int, int]", pair.keep.shape)
     atlas_at = atlas_grid @ from_grid[:2, :2].T + from_grid[:2, 2]
     section_at = section_grid @ from_grid[:2, :2].T + from_grid[:2, 2]
-    outside_damage = pair.keep[_rows(atlas_at, h), _cols(atlas_at, w)]
-    inside_mask = np.ones_like(outside_damage)
+    kept = pair.keep[_rows(atlas_at, h), _cols(atlas_at, w)]
     if pair.section_keep is not None:
-        inside_mask = pair.section_keep[_rows(section_at, h), _cols(section_at, w)]
-
-    kept = outside_damage & inside_mask
-    reach = int(np.searchsorted(np.cumsum(kept), top_k)) + 1
-    passed = ~kept[:reach]
-    by_mask = int(np.count_nonzero(outside_damage[:reach] & ~inside_mask[:reach]))
-    fitted = np.flatnonzero(kept)[:top_k]
-    table = np.column_stack((atlas_at, section_at, certainty)).astype(np.float32)
-    return ChosenPairs(
-        fitted=fitted,
-        used=table[fitted],
-        passed=table[np.flatnonzero(passed)],
-        by_mask=by_mask,
-    )
+        kept &= pair.section_keep[_rows(section_at, h), _cols(section_at, w)]
+    return np.flatnonzero(kept)[:top_k]
 
 
 def _rows(points: npt.NDArray[np.float64], h: int) -> npt.NDArray[np.intp]:
@@ -383,7 +290,7 @@ def linear_fit(
     ----------
     atlas_grid, section_grid : ndarray, shape (n, 2)
         The pairs' two ends, px of the grid.
-    mode : {"rigid", "affine", "warp", "affine_warp"}
+    mode : {"rigid", "affine", "warp"}
         ``rigid``: a least-squares rotation and shift; ``warp``: the
         identity (SPOmiAlign's ``bspline`` mode has no linear step);
         otherwise an affine by least squares.

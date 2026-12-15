@@ -33,16 +33,15 @@ The files most readers use are the exports (`exports/quicknii.json`,
   review.json           the review comments drawn in the LangSlice window
   exports/              linear_results.json, spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request)
   layers/               the layers a script left through job.context (layers.json and the files)
-  logs/                 the agent CLI's calls (calls.jsonl, one line per call, and
-                        calls/<n>_<verb>.json, each call's whole envelope as printed),
+  logs/                 events.jsonl (the job's one record: opens, every tool call on every
+                        door, every agent CLI command, the built-in agent's session and model
+                        turns, a script_write line per write a script's job.context landed),
+                        calls/<n>_<verb>.json (each agent CLI command's whole envelope as printed),
                         launches/<n>_<role>.md (the exact launch prompts of `langslice job FOLDER launch`),
-                        runs/<id>.json and <id>.log (background runs), events.jsonl (job events: opens,
-                        every tool call on every door, a script_write line per write
-                        a script's job.context landed);
                         engine.log (what the registration engines printed while they fit);
                         env.lock, held while env/ is made
   cache/renders/        the sections' renders up to 2048 px, named by what they show and their image file's size and time, read by later processes instead of decoding the image again (safe to delete)
-  trace/                agent transcripts: the built-in agent's trace (also when it is sent elsewhere), a coding agent's session copied in by its harness plugin, and its launch check (<harness>_<session>.launch.json)
+  trace/                a coding agent's session copied in by its harness plugin, and its launch check (<harness>_<session>.launch.json)
   env/                  the job's own Python environment (`langslice job FOLDER env`), removed when the harness session that submitted the job ends
   scripts/, scratch/    a coding agent's own files; scripts/requirements.txt lists the packages env/ holds
   AGENTS.md, CLAUDE.md  the reference card for coding agents
@@ -414,6 +413,12 @@ follow the job through it.
 | `script_write` | a script's `job.context` write landed | `property`, `sections`, `notes`, `argv0`, `call` |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
 | `tool_end` | that call ends | the same, plus `step`, `views`, `failed`, `status` |
+| `call` | an agent CLI command, or a script the built-in agent runs, was called | `door`, `tool` (the verb), `args` (as given), `outcome` (`ok`, `exit`, `error`, `message`, `warnings`, `artifacts`, `seconds`, `run`), `reply` (the command's envelope in `logs/calls/`) |
+| `session` | the built-in agent's session starts | `door`, `agent`, `model` |
+| `model` | one of its model turns | `door`, `turn`, `text`, `thought`, `function_calls`, `usage` |
+| `spend` | its spend estimate passed another step | `door`, `turn`, `text`, `usd`, `threshold` |
+| `error` | the model answered with an error; the session stops | `door`, `message` |
+| `summary` | its session ends | `door`, `tool_calls`, `turns`, `submitted`, `tokens`, `spend` |
 | `work_start` | an engine call or a stack search starts, from a script or a tool (`langslice.library.activity`) | `call`, `engine`, `work` (`fit`, `search`, `refine`), `sections` (this brain's), `total` (candidates), `argv0`; a search also `positions`, `from_mm`, `to_mm`, `angles` |
 | `work_step` | an engine call finishes one candidate | `call`, `engine`, `section`, `outcome`, `done`, `total` |
 | `work_end` | that call ends | `call`, `engine`, `done`, `total`, `failed` |
@@ -571,10 +576,10 @@ the image file's pixels.
 ### `<image folder>.abba` and `abba_export.json`
 
 Written only on request, by the window's **Export ‣ ABBA project** (or
-**ABBA project, linear only**, without warps) or the library's `job.export_abba(warps=, landmarks=)` (`tools/bookkeeping/abba_export.py`): an ABBA 0.25
+**ABBA project, linear only**, without warps) or the library's `job.export("abba", landmarks=)` (`job/exports/abba.py`): an ABBA 0.25
 state file, which ABBA's File ‣ Load State opens on its Allen Brain Adult
 Mouse Brain CCF 2017 (v3p1) atlas, started coronal (x RL, y SI, z AP). It is
-a zip of the three files ABBA's own save writes (`job/exports/abba_project.py`):
+a zip of the three files ABBA's own save writes:
 
 | File | Holds |
 |---|---|
@@ -584,7 +589,7 @@ a zip of the three files ABBA's own save writes (`job/exports/abba_project.py`):
 
 The frame. ABBA's world is `A(rx, ry) (atlas_mm - (5.69, 4.0, 0)) + (0, 0,
 0.985)`, `atlas_mm` the atlas point in (ML, DV, AP) millimetres (BrainGlobe
-`asr` reversed) and `A` ABBA's reslicing (`job/exports/abba_world.py`); every
+`asr` reversed) and `A` ABBA's reslicing; every
 section, cut at the stack's angles, lies in one world plane, its location. A
 file pixel `(x, y)` is first ABBA's centred source point `((x - (W - 1)/2)
 v, (y - (H - 1)/2) v)`, then the affine registration takes it to world `x,
@@ -606,7 +611,7 @@ than coronal is refused (`BAD_ARGUMENT`).
 ### `dmc_brainmap/<animal>/`
 
 Written only on request, by the window's **Export ‣ DMC-BrainMap (folder)**
-or the library's `job.export_dmc_brainmap(channel="dapi",
+or the library's `job.export("dmc_brainmap", channel="dapi",
 section_image="preprocessed")`; neither `submit` nor `export_maps` writes it. A
 DMC-BrainMap animal folder (written against napari-dmc-brainmap 0.2.0b2),
 `<animal>` the image folder's name, which DMC-BrainMap reads as the animal id:
@@ -790,7 +795,9 @@ channel). An image made from cell maps has `cells` (`{channel: weight}`) and
 `cell_kernel_um` in its recipe, `weights` `"auto"`, and no `weights_used`. A section's stored transform records the section
 images its fit read under `fit_images` when they were other than
 `preprocessed` alone (an Elastix fit's `section_image`, an engine's
-`section_image` and `extra_images`). The
+`section_image` and `extra_images`); a fit with `channels` records each pair
+(`section_image`, `atlas_image`, `weight`, `metric`, `normalize`) under its `fit` and in
+its `inputs` block. The
 opening `preprocessed` file is the automatic path run on the working copy;
 like every made image, each reader reads the file, resized to its own size.
 

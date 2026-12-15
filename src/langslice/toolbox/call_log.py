@@ -1,20 +1,17 @@
-"""What a host-owned door records of its calls: the trace and the call log.
+"""What a door records of a call that is not a toolbox call: the call log.
 
-The MCP door and the agent CLI cannot see the model's words (the host owns the
-conversation), so their trace records what the host was shown and what it
-called, one JSON line per record (:class:`HostTrace`; images as descriptors,
-never bytes), written only when ``LANGSLICE_TRACE_DIR`` is set
-(:data:`TRACE_DIR_ENV`, the one switch LangSlice's own agent's full trace uses
-too, :mod:`langslice.agent.trace`). The MCP door keeps one file per
-session (``mcp_<folder>_<id>.jsonl``); the agent CLI runs a process per call,
-so it appends to one file per job folder (``cli_<folder>_<digest>.jsonl``,
-:func:`cli_trace`).
+Every tool call on every door is a ``tool_start`` / ``tool_end`` pair in the
+job folder's ``logs/events.jsonl`` (:class:`langslice.tools.events.EventLog`).
+A command of the agent CLI, and a script the agent runs, is one ``call`` line
+there too (:func:`log_call`): the door, the ``tool`` (the verb), its ``args``
+as given, its ``outcome`` (the envelope's: ``ok``, ``exit``, the error's
+``error`` code and ``message``, ``warnings``, ``seconds``, ``artifacts``) and
+``reply``, the call's whole envelope as it was printed, kept in
+``logs/calls/<n>_<verb>.json`` (:func:`save_reply`).
 
-The agent CLI also logs every call in the job folder, whatever the
-environment says (:func:`log_call`: ``logs/calls.jsonl``): the verb, its
-arguments as given, the envelope's outcome and the artifacts' paths; and it
-keeps each call's whole envelope as it was printed (:func:`save_reply`:
-``logs/calls/<n>_<verb>.json``), which the call's line names under ``reply``.
+The agent CLI's opt-in trace (:class:`HostTrace`, :func:`cli_trace`: one
+JSONL file per job folder in ``LANGSLICE_TRACE_DIR``, images as descriptors)
+is written by ``langslice job`` alone.
 """
 
 from __future__ import annotations
@@ -22,34 +19,25 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+from langslice.job.folder.layout import JobLayout
 
 logger = logging.getLogger(__name__)
 
 TRACE_DIR_ENV = "LANGSLICE_TRACE_DIR"
 
-CALLS_FILE = "calls.jsonl"
 REPLIES_DIR = "calls"
 
 
 class HostTrace:
-    """JSONL record of what a host was shown and what it called.
+    """JSONL record of what the agent CLI's host was shown and what it called,
+    in the file *name* of *trace_dir*. Images are descriptors, never bytes."""
 
-    The host's own words between calls never reach LangSlice, so unlike
-    :class:`langslice.agent.trace.SessionTrace` there is no model record.
-    Images are descriptors, never bytes. *name* fixes the file name (the agent
-    CLI's one file per job); otherwise each trace is a new file,
-    ``<prefix>_<folder name>_<id>.jsonl``.
-    """
-
-    def __init__(
-        self, trace_dir: str | Path, folder: str, *, prefix: str = "mcp", name: str | None = None
-    ) -> None:
-        stem = Path(folder).name or "stack"
-        self.path = Path(trace_dir) / (name or f"{prefix}_{stem}_{uuid.uuid4().hex[:8]}.jsonl")
+    def __init__(self, trace_dir: str | Path, name: str) -> None:
+        self.path = Path(trace_dir) / name
 
     def write(self, kind: str, **fields: Any) -> None:
         record = {"kind": kind, **fields, "at": datetime.now().isoformat(timespec="seconds")}
@@ -64,14 +52,24 @@ def cli_trace(job_folder: str | Path, trace_dir: str | None) -> HostTrace | None
     folder = Path(job_folder)
     digest = hashlib.sha256(str(folder.resolve()).encode()).hexdigest()[:8]
     images = folder.parent.name if folder.name == "langslice" else folder.name
-    return HostTrace(trace_dir, str(folder), name=f"cli_{images or 'stack'}_{digest}.jsonl")
+    return HostTrace(trace_dir, f"cli_{images or 'stack'}_{digest}.jsonl")
 
 
-def log_call(logs_folder: Path, record: dict[str, Any]) -> None:
-    """Append one agent-CLI call to ``logs/calls.jsonl`` (never raises)."""
-    _append(
-        Path(logs_folder) / CALLS_FILE,
-        {"at": datetime.now().isoformat(timespec="seconds"), **record},
+def log_call(logs_folder: Path, record: dict[str, Any], *, door: str = "cli") -> None:
+    """Write one call of *door* as a ``call`` line of ``logs/events.jsonl``
+    (never raises). *record* is the call as the agent CLI words it: ``verb``,
+    ``arguments``, ``reply`` and the rest its outcome."""
+    outcome = dict(record)
+    tool = outcome.pop("verb", None)
+    args = outcome.pop("arguments", [])
+    reply = outcome.pop("reply", None)
+    JobLayout(Path(logs_folder).parent).log_event(
+        "call",
+        door=door,
+        tool=tool,
+        args=args,
+        **({"outcome": outcome} if outcome else {}),
+        **({"reply": reply} if reply else {}),
     )
 
 
@@ -108,7 +106,6 @@ def _append(path: Path, record: dict[str, Any]) -> None:
 
 
 __all__ = [
-    "CALLS_FILE",
     "REPLIES_DIR",
     "TRACE_DIR_ENV",
     "HostTrace",

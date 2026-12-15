@@ -107,9 +107,11 @@ installation.
 - The connectors' skills (`register-brain`, `setup`) are for the main
   session and exist per connector. The registration agent loads no skill:
   what it needs is in the launch prompt (`tools/descriptions/`).
-- Debug output: `langslice linear run` writes a JSONL trace of the agent
-  session to `<job folder>/trace`; every tool call on every door is a
-  `tool_start` / `tool_end` line in `<job folder>/logs/events.jsonl`.
+- Debug output: `<job folder>/logs/events.jsonl` is the one record of a run:
+  every tool call on every door is a `tool_start` / `tool_end` line, every
+  agent CLI command a `call` line, and the built-in agent's turns `model`
+  lines; `langslice linear run --trace-dir` adds a full JSONL trace of the
+  agent session.
 
 ## Docs
 
