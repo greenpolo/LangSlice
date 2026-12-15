@@ -22,8 +22,8 @@ Where everything is:
   ``job.pictures`` (several pictures on one sheet, a picture saved). The
   tools, grouped, each a method with the agent tool's
   name and arguments (``help(job.look)``). The handle's own methods:
-  ``wait``, ``close``, ``section_maps``, ``export_stack``, ``export_abba``,
-  ``export_dmc_brainmap``.
+  ``close``, ``section_maps``, ``export`` (ABBA, QuickNII, VisuAlign,
+  DMC-BrainMap, the maps, ``registration.json``).
 - ``help(job.context)``: the rest a method of your own uses, in its parts:
   ``exchange`` (an outside engine's ITK files, a registration file made
   elsewhere) and ``writes`` (a section image, a layer or damage marks of

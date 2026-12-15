@@ -4,8 +4,10 @@ Tools mutate the stack state as they are called, so a session that never
 submits still leaves its writes behind; a post-submit debrief, when asked
 for, runs on the same loop.
 
-With ``LANGSLICE_TRACE_DIR`` set, everything the agent is shown, says, calls
-and gets back is appended to a JSONL trace
+The session's start, each model turn, each spend warning, a model error and
+its end are lines of the job folder's ``logs/events.jsonl`` (door ``agent``),
+beside its tool calls. With ``LANGSLICE_TRACE_DIR`` set, everything the agent
+is shown, says, calls and gets back is also appended to a JSONL trace
 (:mod:`langslice.agent.trace`).
 """
 
@@ -14,7 +16,6 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable
 from contextlib import aclosing
-from pathlib import Path
 from typing import Any, cast
 
 from google.adk.agents import LlmAgent
@@ -33,7 +34,6 @@ from langslice.agent.adk_plugins import (
     StrictArgumentsPlugin,
     WorkingSetImages,
 )
-from langslice.agent.live import LiveEvents
 from langslice.agent.models import (
     default_http_options,
     env_float,
@@ -41,8 +41,7 @@ from langslice.agent.models import (
     resolve_adk_model,
 )
 from langslice.agent.spend import UsageMeter
-from langslice.agent.trace import open_trace
-from langslice.tools.events import LiveCallback
+from langslice.agent.trace import model_name, model_record, open_trace
 
 logger = logging.getLogger(__name__)
 
@@ -126,10 +125,9 @@ async def run_agent_session(
     debrief: str | None = None,
     debrief_sink: list[str] | None = None,
     progress: Callable[[str], None] | None = None,
-    on_event: LiveCallback | None = None,
+    log_event: Callable[..., None] | None = None,
     spend: UsageMeter | None = None,
     on_spend: Callable[[UsageMeter], None] | None = None,
-    trace_mirror: str | Path | None = None,
 ) -> tuple[int, int]:
     """Drive one agent pass; return ``(tool_calls, turns)``.
 
@@ -137,22 +135,20 @@ async def run_agent_session(
     turn, tool-call, token or time limit, and nothing here stops a run for what
     it has spent: *spend* (a
     :class:`~langslice.agent.spend.UsageMeter`, made from the agent's
-    model when not given) only warns the operator, through *progress*, the live
-    ``spend`` event and the trace, never the model. *on_spend* is called with
+    model when not given) only warns the operator, through *progress*, the
+    ``spend`` line and the trace, never the model. *on_spend* is called with
     it after every model call it counted (the engine keeps
-    ``exports/spend.json`` current through it).
-
-    *trace_mirror* is the job folder's ``trace/``: the trace is written there
-    too when it goes to another folder
-    (:func:`~langslice.agent.trace.open_trace`).
-
+    ``exports/spend.json`` current through it). *log_event* writes one line of
+    the job folder's ``logs/events.jsonl``
+    (:meth:`langslice.job.folder.layout.JobLayout.log_event`).
     """
-    live = LiveEvents(on_event) if on_event is not None else None
-    run_config = RunConfig(
-        max_llm_calls=0,
-        streaming_mode=StreamingMode.SSE if live else StreamingMode.NONE,
-    )
-    trace = open_trace(run_label, agent=agent, mirror_dir=trace_mirror)
+
+    def note(kind: str, **fields: Any) -> None:
+        if log_event is not None:
+            log_event(kind, door="agent", **fields)
+
+    run_config = RunConfig(max_llm_calls=0, streaming_mode=StreamingMode.NONE)
+    trace = open_trace(run_label, agent=agent)
     if trace is not None and hasattr(agent.model, "capture_usage_details"):
         cast(Any, agent.model).capture_usage_details = True
     app = App(
@@ -168,8 +164,7 @@ async def run_agent_session(
     )
 
     message = seed_message
-    if live is not None:
-        live.start(agent, seed_message)
+    note("session", agent=agent.name, model=model_name(agent.model))
     if trace is not None:
         trace.seed(seed_message)
     nudge: str | None = None
@@ -186,12 +181,9 @@ async def run_agent_session(
                 on_spend(spend)
             except Exception:
                 logger.warning("Spend observer failed", exc_info=True)
-        if live is not None:
-            live.emit("usage", tokens=spend.tokens())
         for warning in counted.warnings:
             (progress or logger.warning)(warning.text)
-            if live is not None:
-                live.emit("spend", **warning.record())
+            note("spend", turn=turn, **warning.record())
             if trace is not None:
                 trace.spend(warning, turn=turn)
 
@@ -208,11 +200,11 @@ async def run_agent_session(
             async for event in events:
                 if trace is not None:
                     trace.event(event, turn=turns)
-                if live is not None:
-                    live.event(event)
+                said = model_record(event)
+                if said is not None:
+                    note("model", turn=turns, **said)
                 if getattr(event, "error_message", None):
-                    if live is not None:
-                        live.emit("error", text=str(event.error_message))
+                    note("error", message=str(event.error_message))
                     raise RuntimeError(
                         f"{run_label}: model error on turn {turns} "
                         f"({getattr(event, 'error_code', None)}): {event.error_message}"
@@ -258,8 +250,9 @@ async def run_agent_session(
                 async for event in events:
                     if trace is not None:
                         trace.event(event, turn=turns + 1)
-                    if live is not None:
-                        live.event(event)
+                    said = model_record(event)
+                    if said is not None:
+                        note("model", turn=turns + 1, **said)
                     if getattr(event, "partial", False):
                         continue
                     usage = getattr(event, "usage_metadata", None)
@@ -284,6 +277,12 @@ async def run_agent_session(
             tokens=spend.tokens(),
             spend=spend.summary(),
         )
-    if live is not None:
-        live.emit("complete", submitted=done(), tokens=spend.tokens(), spend=spend.summary())
+    note(
+        "summary",
+        tool_calls=tool_calls,
+        turns=turns,
+        submitted=done(),
+        tokens=spend.tokens(),
+        spend=spend.summary(),
+    )
     return tool_calls, turns

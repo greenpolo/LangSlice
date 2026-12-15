@@ -81,7 +81,7 @@ def run_script(
     log_folder = layout.logs_dir / "scripts"
     log_folder.mkdir(parents=True, exist_ok=True)
     log = log_folder / f"{script.stem}.log"
-    log_call(layout.logs_dir, {"verb": SCRIPT_TOOL, "arguments": [str(script)]})
+    log_call(layout.logs_dir, {"verb": SCRIPT_TOOL, "arguments": [str(script)]}, door="agent")
     views = ViewStore(layout)
     before = max((record.seq for record in views.records()), default=0)
     timed_out = False

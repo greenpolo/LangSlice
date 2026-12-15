@@ -34,17 +34,55 @@ map exactly (an affine is a projective transform), each placed half a voxel
 LangSlice's nearest voxel is. The shifts are the nearest whole voxels to
 LangSlice's slopes, the centre voxel the one that agrees best with
 LangSlice's depth over the section. DMC holds no deformation.
+
+:class:`DmcBrainmap` is the exporter: from the stack as it stands, under
+``exports/dmc_brainmap/<animal>/`` (``<animal>`` the image folder's name,
+which DMC-BrainMap reads as the animal id):
+
+- ``params.json``: the atlas and its section frame as DMC's params widget
+  writes them;
+- ``sharpy_track/<channel>/<name>_downsampled.tif``: each section image,
+  8-bit gray, resized to the atlas plane (``<name>`` the section folder's
+  name);
+- ``sharpy_track/<channel>/registration.json``: each placed section's plane
+  and point pairs (:func:`dmc_placement`);
+- ``langslice_export.json``: what was written, the sections left
+  unregistered and why, and the sections whose deformation was left out.
+
+DMC-BrainMap holds a linear registration only, so a section's deformation
+is never written: it is listed under ``warps_left_out``.
 """
 
 from __future__ import annotations
 
+import logging
 import math
 import re
+import time
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import cast
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
+import tifffile
+from PIL import Image
+
+import langslice
+from langslice.core.maps.section_maps import placement_problem, section_frame
+from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.sections.images import image_plane
+from langslice.core.space import atlas_space_context
+from langslice.job.exports.exporter import Placed, Written, applied_deformation
+from langslice.job.folder.layout import section_dirname
+from langslice.runtime.files import write_json_atomic
+
+if TYPE_CHECKING:
+    from langslice.core.stack.section import Section
+    from langslice.core.stack.stack import Stack
+    from langslice.core.workspace import Workspace
+
+logger = logging.getLogger(__name__)
 
 DMC_CHANNELS = ("dapi", "green", "n3", "cy3", "cy5")
 DMC_BREGMA: dict[str, tuple[int, int, int]] = {
@@ -497,3 +535,247 @@ def natural_key(name: str) -> tuple[str | int, ...]:
         else:
             key.append(part)
     return tuple(key)
+
+
+DMC_FOLDER = "dmc_brainmap"
+EXPORT_RECORD = "langslice_export.json"
+IMAGE_SUFFIX = "_downsampled.tif"
+LINEAR_ONLY_NOTE = (
+    "DMC-BrainMap holds a linear registration only. Each section is "
+    "written with its linear placement (position, cutting angles, in-plane "
+    "affine); a deformation (a warp) applied in LangSlice is left out, so "
+    "the atlas regions DMC-BrainMap assigns on the sections listed under "
+    "warps_left_out differ from LangSlice's own maps."
+)
+
+
+@dataclass(frozen=True)
+class _Row:
+    """One section's image file and registration."""
+
+    section: str
+    filename: str
+    image: np.ndarray | None
+    placement: DmcPlacement | None
+    reason: str | None
+
+
+def _warped(state: Stack) -> list[str]:
+    """List the sections that hold an applied deformation."""
+    return [
+        section.id
+        for section in state.in_order()
+        if applied_deformation(state, section) is not None
+    ]
+
+
+def _frame(state: Stack, workspace: Workspace) -> DmcFrame:
+    """Give DMC's frame of the job's atlas and plane.
+
+    ``BAD_ARGUMENT`` when DMC cannot read the atlas.
+    """
+    context = atlas_space_context(cast("object", workspace.atlas))
+    try:
+        return dmc_frame(
+            context.atlas_name,
+            context.orientation,
+            context.shape,
+            context.resolution_um,
+            state.plane,
+        )
+    except ValueError as error:
+        raise RefusedError(RefusalCode.BAD_ARGUMENT, str(error)) from error
+
+
+def _row(
+    state: Stack,
+    workspace: Workspace,
+    section: Section,
+    frame: DmcFrame,
+    section_image: str,
+) -> _Row:
+    """Read a section's resized image and registration, or why it has none."""
+    siblings = [other.id for other in state.slices]
+    filename = section_dirname(section.id, siblings) + IMAGE_SUFFIX
+    try:
+        plane = image_plane(workspace, section, section_image)
+    except (OSError, ValueError) as error:
+        reason = f"image not written: {error}"
+        return _Row(section.id, filename, None, None, reason)
+    resized = Image.fromarray(plane).resize((frame.x.size, frame.y.size), Image.Resampling.BILINEAR)
+    image = np.asarray(resized, dtype=np.uint8)
+
+    problem = placement_problem(state, section)
+    if problem is not None:
+        return _Row(section.id, filename, image, None, problem)
+    try:
+        linear = section_frame(state, workspace, section)
+        placement = dmc_placement(linear.pixel_to_atlas_um(), linear.file_size, frame)
+    except (OSError, ValueError) as error:
+        return _Row(section.id, filename, image, None, str(error))
+    return _Row(section.id, filename, image, placement, None)
+
+
+def _remove_stale_images(channel_folder: Path, names: set[str]) -> None:
+    """Remove the images an earlier export left that this one does not write.
+
+    DMC numbers a section by its place among the folder's images.
+    """
+    for path in channel_folder.glob("*.tif"):
+        if path.name not in names:
+            path.unlink()
+
+
+def _write_registration(path: Path, rows: list[_Row], names: list[str]) -> None:
+    """Write SHARPy-track's ``registration.json``.
+
+    Every image is named, and each placed section has its plane and pairs,
+    keyed by the image's place in the folder.
+    """
+    location: dict[str, list[float]] = {}
+    atlas_dots: dict[str, list[list[float]]] = {}
+    sample_dots: dict[str, list[list[float]]] = {}
+    image_names: dict[str, str] = {}
+    for row in rows:
+        if row.image is None:
+            continue
+        key = str(names.index(row.filename))
+        image_names[key] = row.filename
+        if row.placement is None:
+            continue
+        location[key] = row.placement.location()
+        atlas_dots[key] = row.placement.atlas_dots
+        sample_dots[key] = row.placement.sample_dots
+    document = {
+        "atlasLocation": location,
+        "atlasDots": atlas_dots,
+        "sampleDots": sample_dots,
+        "imgName": image_names,
+    }
+    write_json_atomic(str(path), document, indent=None)
+
+
+def _write_params(path: Path, frame: DmcFrame, animal: str, channel: str) -> None:
+    """Write DMC's ``params.json``: the animal, channel and atlas frame."""
+    xyz = {
+        key: [axis.name, axis.size, axis.resolution_um]
+        for key, axis in (("x", frame.x), ("y", frame.y), ("z", frame.z))
+    }
+    document = {
+        "general": {"animal_id": animal, "chans_imaged": [channel]},
+        "atlas_info": {
+            "atlas": frame.atlas,
+            "orientation": frame.plane,
+            "resolution": [frame.x.size, frame.y.size],
+            "xyz_dict": xyz,
+        },
+    }
+    write_json_atomic(str(path), document)
+
+
+@dataclass(frozen=True)
+class DmcBrainmap:
+    """The DMC-BrainMap animal folder (see the module text).
+
+    Attributes
+    ----------
+    channel : {"dapi", "green", "n3", "cy3", "cy5"}
+        The channel folder DMC-BrainMap reads the registration from
+        (``sharpy_track/<channel>/``).
+    section_image
+        The section image written for each section: ``preprocessed`` (the
+        image LangSlice registered on), a raw channel's name or a made
+        image's.
+    """
+
+    name: str = "dmc_brainmap"
+    label: str = "DMC-BrainMap (folder)"
+    about: str = "An animal folder DMC-BrainMap reads, each section with its registration."
+    menu: bool = True
+    slow: str = ""
+    channel: str = "dapi"
+    section_image: str = "preprocessed"
+
+    def write(self, placed: Placed, out: Path) -> Written:
+        """Write the animal folder under *out*. ``BAD_ARGUMENT`` for a
+        channel DMC-BrainMap does not offer, or an atlas whose axes it
+        cannot read."""
+        if self.channel not in DMC_CHANNELS:
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT,
+                f"channel {self.channel!r} is not a DMC-BrainMap channel; "
+                f"use one of {', '.join(DMC_CHANNELS)}",
+            )
+        started = time.perf_counter()
+        state, workspace = placed.state, placed.workspace
+        frame = _frame(state, workspace)
+        animal = Path(state.image_folder).name or "animal"
+        folder = out / DMC_FOLDER / animal
+        channel_folder = folder / "sharpy_track" / self.channel
+        logger.info("Writing %d sections for DMC-BrainMap", len(state.slices))
+        rows = [
+            _row(state, workspace, section, frame, self.section_image)
+            for section in state.in_order()
+        ]
+        names = sorted([row.filename for row in rows if row.image is not None], key=natural_key)
+        files = [
+            folder / "params.json",
+            *(channel_folder / name for name in names),
+            channel_folder / "registration.json",
+            folder / EXPORT_RECORD,
+        ]
+        registered = [row.section for row in rows if row.placement is not None]
+        skipped = [{"id": row.section, "reason": row.reason} for row in rows if row.reason]
+        facts = {
+            "warps_left_out": _warped(state),
+            "channel": self.channel,
+            "section_image": self.section_image,
+        }
+        if placed.persist:
+            channel_folder.mkdir(parents=True, exist_ok=True)
+            _remove_stale_images(channel_folder, set(names))
+            for row in rows:
+                if row.image is not None:
+                    tifffile.imwrite(channel_folder / row.filename, row.image)
+            _write_registration(channel_folder / "registration.json", rows, names)
+            _write_params(folder / "params.json", frame, folder.name, self.channel)
+            _write_record(folder / EXPORT_RECORD, placed, facts, rows)
+        return Written(
+            path=str(folder),
+            message=f"{len(registered)} sections",
+            files=[(str(path), "dmc_brainmap") for path in files],
+            sections=registered,
+            skipped=skipped,
+            written=placed.persist,
+            seconds=time.perf_counter() - started,
+            facts=facts,
+        )
+
+
+def _write_record(path: Path, placed: Placed, facts: dict[str, Any], rows: list[_Row]) -> None:
+    """Write ``langslice_export.json``: what the export holds and left out."""
+    sections = [
+        {
+            "section": row.section,
+            "file": row.filename,
+            "registered": row.placement is not None,
+        }
+        for row in rows
+        if row.image is not None
+    ]
+    document = {
+        "written_by": f"LangSlice {langslice.__version__}",
+        "job_folder": str(placed.job.layout.folder),
+        "linear_only": True,
+        "note": LINEAR_ONLY_NOTE,
+        "warps_left_out": facts["warps_left_out"],
+        "channel": facts["channel"],
+        "section_image": facts["section_image"],
+        "sections": sections,
+        "not_registered": [
+            {"section": row.section, "reason": row.reason or ""}
+            for row in rows
+            if row.reason is not None
+        ],
+    }
+    write_json_atomic(str(path), document)

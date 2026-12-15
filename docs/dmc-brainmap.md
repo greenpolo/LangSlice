@@ -24,7 +24,7 @@ LangSlice's Python:
 import langslice
 
 job = langslice.open_job("/data/brains/M04")
-job.export_dmc_brainmap()
+job.export("dmc_brainmap")
 ```
 
 This writes `langslice/exports/dmc_brainmap/M04/`, named after your image

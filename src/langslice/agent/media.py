@@ -29,7 +29,7 @@ from langslice.core.stack.stack import Stack
 from langslice.toolbox.view_options import image_limit
 
 if TYPE_CHECKING:
-    from langslice.agent.engine import EngineContext
+    from langslice.core.workspace import Workspace
 
 
 def image_to_part(img: Image.Image, *, quality: int = JPEG_QUALITY) -> types.Part:
@@ -82,13 +82,8 @@ def packaged_tools(tools: Sequence[Callable[..., Any]]) -> list[Callable[..., An
     return [packaged(tool) for tool in tools]
 
 
-def opening_parts(
-    state: Stack,
-    ctx: EngineContext,
-    *,
-    limit: tuple[int, int] | None = None,
-) -> list[types.Part]:
+def opening_parts(state: Stack, ctx: Workspace, model: str) -> list[types.Part]:
     """The opening strips
     (:func:`langslice.core.pictures.opening.opening_items`) as
-    message parts; *limit* None is this run's model lane (:func:`image_limit`)."""
-    return items_to_parts(opening_items(state, ctx, limit=limit or image_limit(ctx)))
+    message parts, sized for *model*'s lane (:func:`image_limit`)."""
+    return items_to_parts(opening_items(state, ctx, limit=image_limit(model)))
