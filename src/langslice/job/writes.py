@@ -90,7 +90,7 @@ class WriteResult:
 
 
 class Writes:
-    """Write proposals, damage marks, made images and layers, each one undo step: ``ctx.writes``."""
+    """Write proposals, damage marks, made images and layers, each one write: ``ctx.writes``."""
 
     def __init__(self, reach: Reach) -> None:
         self._reach = reach
@@ -192,7 +192,7 @@ class Writes:
 
         Each proposal is one section's position, in-plane transform or deformation (a
         section makes them: ``placed_at``, ``transform_from``, ``deformation_from``,
-        ``fit``). The positions are written first (clamped into the atlas range and
+        ``proposal_from``). The positions are written first (clamped into the atlas range and
         reported; the stack then runs in the order of the positions), then the transforms,
         then the deformations (each replaces the section's deformation, or, made on top of
         it with ``start="current"``, keeps its steps before its own; a later change to the

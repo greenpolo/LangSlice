@@ -40,8 +40,8 @@ sections go by their short names (`s28` for
 without pictures says what it wrote and that nobody has looked at it, and none
 of its numbers: a transform cannot tell a fit that landed from one millimetres
 off. `settings` keep only what LangSlice chose for the call (`nissl` resolved
-to `template`). `status` names each section's transform and warp by their kind
-(`elastix`, `fireants_syn`), and says a position's source only while it is
+to `template`). `status` names each section's transform by its `kind` and its warp by its
+`method`, and says a position's source only while it is
 still `initial`. The full answer is saved in the job folder's `logs/replies/`,
 for scripts and people. An MCP host reads files with its own tools.
 
@@ -50,7 +50,6 @@ alone, a long fit computing beside the other calls and saving under the job's
 lock.
 
 Opening an existing job keeps its saved settings and checkpoint. For a
-folder without a job, the server's job flags set the defaults. Use one
-conversation per job. The MCP host controls the conversation, model budget
+folder without a job, the server's job flags set the defaults. The MCP host controls the conversation, model budget
 and image history; LangSlice supplies the tools and submit checks.
 

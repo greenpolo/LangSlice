@@ -28,7 +28,7 @@ as JSON. `langslice job FOLDER schema init` lists the initialization flags.
 |---|---|
 | `init` | Create the job for a folder of section images, or continue the one there |
 | `launch` | The message that launches the registration agent |
-| `status` | The job's sections, their positions, transforms and deformations, and whether it is submitted |
+| `status` | The job's sections, their positions transforms and deformations |
 | `machine` | What the computer is busy with: GPU, processors, memory, disks and the processes using them, each with its job, now and per minute of the last 15 |
 | `review-comments` | The comments left in the LangSlice window, with their pictures saved as files |
 | `export-maps [--sections NAME ...] [--full-resolution]` | Write the job's maps (and `cells_ccf.csv` when the job has cell maps), the QuickNII and VisuAlign files and their PNGs, from its present state |
@@ -210,10 +210,10 @@ fails the session and prints `{}`.
 [Claude Code](https://github.com/greenpolo/LangSlice/blob/main/connectors/claude-code/README.md),
 [Antigravity](https://github.com/greenpolo/LangSlice/blob/main/connectors/antigravity/README.md)
 and [Codex](https://github.com/greenpolo/LangSlice/blob/main/connectors/codex/README.md).
-Each gives the coding agent two registration roles, each an agent file in the
+Each gives the coding agent one registration role, an agent file in the
 connector:
 
 | Role | Tools |
 |---|---|
-| `register` | LangSlice's MCP tools, and a shell and file tools for scripts of its own with the [Python library](../developers/library.md), run with the job's own Python. The Claude Code and Antigravity plugins ship the MCP server; for Codex the plugin's `setup` skill writes it into Codex's `config.toml` with `[features] mcp_tool_list_changed = true`, so the job's tools appear after `start_job`. The server holds one job at a time: one `register` per session |
+| `register` | LangSlice's MCP tools, and a shell and file tools for scripts of its own with the [Python library](../developers/library.md), run with the job's own Python. The Claude Code and Antigravity plugins ship the MCP server; for Codex the plugin's `setup` skill writes it into Codex's `config.toml` with `[features] mcp_tool_list_changed = true`, so the job's tools appear after `start_job`. The server holds every brain the agent was given |
 

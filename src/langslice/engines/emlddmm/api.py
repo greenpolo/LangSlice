@@ -49,8 +49,8 @@ def emlddmm(
     ``SectionMask`` or a fit-grid array, bool or 0..1; a dict ``{section id: mask}`` gives each
     section its own); None weights every pixel alike. *match_sd*, *background_sd*, *artifact_sd*,
     *background_mean* and *artifact_mean* set emlddmm's pixel classes (``sigmaM``, ``sigmaB``,
-    ``sigmaA``, ``muB``, ``muA``; None is its own). One fit over the whole stack, in this
-    process; a section left out of the stack is in ``.failed``.
+    ``sigmaA``, ``muB``, ``muA``; None is its own). One fit over the whole stack, in the
+    engine service; a section left out of the stack is in ``.failed``.
     """
     from langslice.engines import blocks
     from langslice.engines.emlddmm.call import stack_call
@@ -133,8 +133,8 @@ def emlddmm_plane(
     stack's pair as ``proposal.at_angles``; ``proposal.picture()`` draws the section there);
     ``job.write(proposals, angles=proposals[0].at_angles)`` keeps it. *slot_um* is as for
     :func:`emlddmm`. A gradient descent that ends where it began measured nothing: fits from
-    angles either side that end together are the answer. One fit over the whole stack, in this
-    process; a section left out of the stack is in ``.failed``.
+    angles either side that end together are the answer. One fit over the whole stack, in the
+    engine service; a section left out of the stack is in ``.failed``.
     """
     from langslice.engines.emlddmm.plane import plane_proposals
     from langslice.engines.emlddmm.stack import Ask

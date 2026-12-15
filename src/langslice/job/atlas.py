@@ -298,8 +298,9 @@ class Atlas:
         outside: float = 0.0,
     ) -> str:
         """Add an atlas image of your own under *name*: from then on every fit
-        (``atlas_image=name``), plane (``planes.sample(name)``), frame, sampler and
-        picture of this process reads it as one of the atlas's images. Give either
+        (``moving=name`` in ``register``, ``atlas_image=name`` in the other engines), plane
+        (``planes.sample(name)``), frame, sampler and picture of this process reads it as one of
+        the atlas's images. Give either
         *volume*, a whole volume on the atlas grid (:meth:`volume`'s shape), or *regions*,
         a value per region (``{"CTX": 0.8, "fiber tracts": 0.1, 1089: 0.5}``: acronyms,
         names or ids, each with its descendants, a later entry over an earlier one;

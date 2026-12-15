@@ -25,7 +25,7 @@ SET_LANDMARKS = ToolDescription(
         "gutter/out-of-image/off-atlas points (off-atlas refusal gives nearest valid point). "
         'Atlas-only pictures require look(mode="atlas", sections=[section]). Plane changes flag '
         "atlas endpoints stale. Equal endpoints on an overlay anchor tissue in place. Omit both "
-        "pairs and delete to list current pairs without writing. One undoable write; run "
+        "pairs and delete to list current pairs without writing. One write; run "
         "landmark_triangulation to apply."
     ),
     arguments={
@@ -63,7 +63,7 @@ LANDMARK_TRIANGULATION = ToolDescription(
         "pairs and linear placement; refuses repeated section points, zero-area triangles, and "
         "stale atlas planes. Anchor aligned tissue with equal-endpoint pairs so moves stay "
         "local. Folded triangles are applied and outlined in magenta. Editing pairs never warps "
-        "until re-run. Undoable."
+        "until re-run."
     ),
     arguments={
         "section": Argument(

@@ -167,7 +167,7 @@ MAKE_IMAGE = ToolDescription(
         "\n\n"
         "Order: N4, CLAHE, weighted blend (mid-gray mean), contrast, gamma, invert; "
         "a fit reads the exact image look draws. With cells, rasterizes Gaussian cell density "
-        "instead of section images. Undoable."
+        "instead of section images."
     ),
     arguments={
         "name": Argument(
