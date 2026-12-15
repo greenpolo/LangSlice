@@ -13,9 +13,11 @@ import pytest
 from PIL import Image
 
 import langslice
+from langslice.core.geometry.image import Image as GridImage
 from langslice.core.refusal import RefusalCode
 from langslice.core.sections.cells import (
     cell_channels,
+    cell_density,
     density_plane,
     fitting_channels,
     mask_centroids,
@@ -26,6 +28,7 @@ from langslice.engines import emlddmm, stalign
 from langslice.handle.job import opened_behind
 from tests.refusals import refused
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS, fit_affine
+from tests.vendored import recorded
 
 CELLS_PER_SECTION = 60
 
@@ -107,6 +110,22 @@ def test_a_density_image_is_brightest_where_the_cells_are() -> None:
     assert plane[20, 25] == plane.max()
     assert 0 < plane[60, 75] < plane[20, 25]
     assert plane[0, 99] == 0
+
+
+@pytest.mark.parametrize("name", ["stalign_rasterize_30um", "stalign_rasterize_15um"])
+def test_a_cell_density_is_stalign_s_rasterized_cells(name: str) -> None:
+    """STalign's ``rasterize`` recorded on clustered and scattered cells
+    (``tests/vendored.py``), its kernel 2 x blur pixels wide, on its own grid."""
+    case = recorded(name)
+    step = float(case["dx_um"])
+    grid = GridImage.grid(
+        case["density"].shape,
+        np.array([[step, 0.0, case["cols_um"][0]], [0.0, step, case["rows_um"][0]], [0, 0, 1.0]]),
+    )
+    points = np.stack([case["x_um"], case["y_um"]], 1)
+    ours = cell_density(points, grid, 2.0 * float(case["blur"]) * step)
+    assert float(np.abs(ours - case["density"]).max()) < 1e-9
+    assert float(ours.sum()) == pytest.approx(len(points))
 
 
 def test_every_file_shape_reads_to_the_same_pixels(images: Path) -> None:
