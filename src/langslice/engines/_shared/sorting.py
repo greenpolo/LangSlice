@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass, fields
 
 
@@ -33,10 +32,13 @@ class Sorting:
     background_mean: float | None = None
     artifact_mean: float | None = None
 
-    @classmethod
-    def from_given(cls, given: Mapping[str, object]) -> Sorting:
-        """Read the tool's ``sorting`` argument (keys already checked) as numbers."""
-        return cls(**{key: float(str(value)) for key, value in given.items()})
+    def given(self) -> dict[str, float]:
+        """The values that are set, by their own names (as a call's record keeps them)."""
+        return {
+            field.name: value
+            for field in fields(self)
+            if (value := getattr(self, field.name)) is not None
+        }
 
     def keywords(self) -> dict[str, float]:
         """Return the engines' keywords for the values that are set."""
@@ -54,4 +56,3 @@ KEYWORDS = {
     "background_mean": "muB",
     "artifact_mean": "muA",
 }
-SORTING_KEYS = tuple(KEYWORDS)

@@ -1,7 +1,7 @@
 """The layers a script leaves on sections: their files, and how ``look`` draws them.
 
-A layer (:class:`Layer`) is stored as one file with a
-fixed format per kind (``docs/reference/file_formats.md``):
+A layer (:class:`Layer`) is stored as one file with a fixed format per kind
+(``docs/reference/file_formats.md``):
 
 =========  ============================================  =====================
 kind       file                                          content
@@ -15,12 +15,11 @@ picture    ``.png``                                      a finished picture
 
 The job layer decides where the files go and keeps the manifest; this module
 writes and reads one file, and draws layers on the pictures ``look`` makes of
-a section (mode ``section`` or ``overlay``), over the panel geometry the
-pictures already carry for the landmark markers: a layer in ``section_px`` is
-placed through the section's panel (with the applied deformation when the
-overlay draws it), a layer in ``atlas_um`` through the atlas plane of the
-overlay or, in a section picture, the section's linear placement. Layers are
-drawn as outlines and marks with a dark halo, never as translucent fills.
+a section (mode ``section`` or ``overlay``). A ``section_px`` layer is placed
+through the section's panel (with the applied deformation when the overlay
+draws it), an ``atlas_um`` one through the overlay's atlas plane or, in a
+section picture, the section's linear placement. Layers are drawn as outlines
+and marks with a dark halo, never as translucent fills.
 """
 
 from __future__ import annotations
@@ -68,9 +67,10 @@ class Layer:
     are: ``section_px`` (pixels of the section's image file, ``[x, y]``,
     pixel centres at integers, ``(0, 0)`` the centre of the first pixel; a
     raster covers the whole file whatever its size; a raster computed on a
-    ``section_image`` array is in frame ``oriented``, which ``ctx.writes.add_layer``
-    turns back to the file's orientation) or ``atlas_um``
-    (``[x, y, z]`` in BrainGlobe atlas micrometres, the atlas's axis order).
+    ``section_image`` array is in frame ``oriented``, which
+    ``ctx.writes.add_layer`` turns back to the file's orientation) or
+    ``atlas_um`` (``[x, y, z]`` in BrainGlobe atlas micrometres, the atlas's
+    axis order).
     """
 
     kind: str
@@ -362,7 +362,7 @@ def fractions_to_picture(
 ) -> np.ndarray:
     """Section-file edge fractions ``(N, 2)`` to picture pixels ``(N, 2)``
     through a section *panel* (the inverse of
-    :func:`langslice.core.fits.landmarks.section_point`, for many points)."""
+    :func:`langslice.core.fits.landmarks.section_point`)."""
     fractions = np.asarray(fractions, dtype=np.float64).reshape(-1, 2)
     if "pixel_to_file_fraction" in panel:
         return transform(np.linalg.inv(panel["pixel_to_file_fraction"]), fractions)
@@ -476,8 +476,7 @@ class _Mapper:
     def sample_raster(self, shape: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
         """For every picture pixel in the section panel's bounds: its row and
         column in a raster of *shape* covering the section file, and whether
-        it lies on the section (``inside``). ``(rows, cols, inside)`` stacked as
-        two arrays of the bounds' shape plus the mask."""
+        it lies on the section (``inside``), as ``(rows, cols, inside)``."""
         if self.section is None:
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
@@ -602,10 +601,9 @@ def draw_layers(
     warp_record: DeformableRecord | None = None,
 ) -> list[dict[str, Any]]:
     """Draw the layers of *record* that *wanted* names (``"all"``: every one)
-    on *image* in place, over the panels of the picture. Returns one note per
-    layer asked for: ``{"name", "tool", "kind", "drawn"}`` and, for a layer
-    that could not be drawn, ``"reason"``. A layer is never drawn
-    translucently: points and lines with a dark halo, rasters as outlines."""
+    on *image* in place. Returns one note per layer asked for: ``{"name",
+    "tool", "kind", "drawn"}`` and, for a layer that could not be drawn,
+    ``"reason"``."""
     folder = workspace.job_folder
     notes: list[dict[str, Any]] = []
     refs = visible(record, wanted)

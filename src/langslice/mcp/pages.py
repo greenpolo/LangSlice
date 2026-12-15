@@ -12,13 +12,13 @@ from mcp.types import ContentBlock, ImageContent, TextContent
 from PIL import Image
 
 from langslice.core.geometry.pixel_frames import resized_recipe
-from langslice.core.pictures.drawn import PictureNote, image_of
 from langslice.core.pictures.jpeg import encode_jpeg
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.opening import (
     CLAUDE_IMAGE_LIMIT,
     opening_items,
 )
+from langslice.core.pictures.picture import Picture, picture_of
 from langslice.job.job import Job
 from langslice.job.pictures import view_number
 from langslice.toolbox.call_log import save_reply
@@ -69,7 +69,7 @@ def result_blocks(
     the agent there, so a fit's numbers do not stand in for its picture.
 
     The tools return pictures (PIL images or
-    :class:`~langslice.core.pictures.drawn.Drawn`, captions burned in) and
+    :class:`~langslice.core.pictures.picture.Picture`, captions burned in) and
     lines of text under ``TOOL_MEDIA_PARTS_KEY``; each picture becomes an image block
     in the doors' JPEG encoding (:func:`image_block`), each non-empty text a
     text block. ``images_attached`` counts both. The whole reply stays within
@@ -82,11 +82,10 @@ def result_blocks(
         body = dict(result)
         listed = body.pop(TOOL_MEDIA_PARTS_KEY, None)
         if isinstance(listed, list):
-            media = [
-                item if isinstance(item, str) else image_of(item)
-                for item in listed
-                if isinstance(item, str) or image_of(item) is not None
-            ]
+            for item in listed:
+                held = item if isinstance(item, str) else picture_of(item)
+                if held is not None:
+                    media.append(held if isinstance(held, str) else held.image)
             body["images_attached"] = len(media)
         elif listed is not None:
             body[TOOL_MEDIA_PARTS_KEY] = listed
@@ -120,16 +119,17 @@ def result_blocks(
                     Image.open(BytesIO(delivered)) as target,
                 ):
                     recipe = resized_recipe(old.recipe, source.size, target.size)
-                held = PictureNote(
+                held = Picture.from_jpeg(
+                    delivered,
                     sections=old.sections,
                     mode=old.mode,
                     recipe=recipe,
-                    caption=old.caption,
-                    extra={"transport_source_picture": old.seq},
+                    caption=old.caption or "",
+                    noted={"transport_source_picture": old.seq},
                 )
                 names = job.views.save(
                     tool=old.tool,
-                    pictures=[(delivered, held)],
+                    pictures=[held],
                     arguments={"transport_source_picture": old.seq},
                 )
                 replacements[old.seq] = view_number(names[0])
@@ -186,7 +186,7 @@ def save_page(session: Session, page: int, blocks: list[ContentBlock]) -> list[s
             session.job.views.save(
                 tool="show_stack",
                 arguments={"page": page},
-                pictures=[(data, None) for data in pictures],
+                pictures=[Picture.from_jpeg(data) for data in pictures],
             )
         return [str(item.folder / PICTURE_FILE) for item in saved]
     except Exception:

@@ -14,6 +14,7 @@ from langslice.core.fits.landmarks import (
     transform,
 )
 from langslice.core.pictures import look
+from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.sizes import picture_edge
 from langslice.core.stack.landmarks import Pair
 from langslice.core.stack.section import Section
@@ -31,7 +32,7 @@ def pair_picture(
     pair: Pair,
     *,
     store: RecordStore | None = None,
-) -> look.LookPicture:
+) -> Picture:
     """One crop per endpoint, retaining at least half the full anatomical extent."""
     pictures = []
     for role, mode in (("atlas", "atlas"), ("section", "section")):
@@ -43,13 +44,13 @@ def pair_picture(
             long_edge=picture_edge(ws),
         )
         whole = look.look(ws, state, request, store=store)[0]
-        panel = whole.recipe["endpoint_panels"][0]
+        panel = (whole.recipe or {})["endpoint_panels"][0]
         point = (
             transform(np.linalg.inv(panel["pixel_to_native"]), pair.atlas_native_xy)
             if role == "atlas"
             else section_picture_point(panel, pair.section_fraction_xy)
         )
-        width, height = whole.recipe["shown"]
+        width, height = (whole.recipe or {})["shown"]
         centre = point / np.array([width, height])
         lower = np.clip(centre - 0.3, 0, 0.4)
         upper = lower + 0.6
@@ -99,7 +100,7 @@ def pair_picture(
     from langslice.core.pictures.captions import caption
 
     image = caption(image, text)
-    return look.LookPicture(
+    return Picture(
         image=image,
         caption=text,
         recipe=recipe,

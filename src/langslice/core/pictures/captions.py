@@ -28,10 +28,8 @@ MEDIAN_ANGLES_LABEL = " at the median of the sections' cutting angles, pitch {:.
 
 def view_angles_label(angles: tuple[float, float], *, median: bool) -> str:
     """The angles of an atlas picture without a section: *median* (the
-    sections' angles differ,
-    :meth:`langslice.core.stack.stack.Stack.drawn_at_median`)
-    says they are the median, even for the flat plane; else
-    :func:`angles_label`."""
+    sections' angles differ) says they are the median, even for the flat
+    plane; else :func:`angles_label`."""
     if median:
         return MEDIAN_ANGLES_LABEL.format(*angles)
     return angles_label(angles)
@@ -58,16 +56,13 @@ def caption_font() -> ImageFont.FreeTypeFont | ImageFont.ImageFont:
 def caption(image: Image.Image, text: str, *, min_width: int = 0) -> Image.Image:
     """A COPY of *image* with *text* burned into a dark strip below it.
 
-    Tool images reach the model as bare attachments, so the text that binds an
-    image to its section or its position has to ride in the pixels. Caption
-    only what is SHOWN: an image a fit measures must never be captioned, since
-    the strip changes the pixels the fit reads.
-
-    Text wider than the picture wraps (:func:`wrap_caption`) instead of
-    running off its right edge, so a small picture keeps its whole label.
-    *min_width* lays the strip out at least that wide: a narrow picture
-    (a zoom on a tall region) then sits at the top left of a dark band of
-    that width, its pixels still the content's own.
+    Tool images reach the model as bare attachments, so the text that binds
+    an image to its section rides in the pixels. Caption only what is SHOWN:
+    an image a fit measures must never be captioned, since the strip changes
+    the pixels the fit reads. Text wider than the picture wraps
+    (:func:`wrap_caption`). *min_width* lays the strip out at least that
+    wide: a narrow picture then sits at the top left of a dark band of that
+    width, its pixels still the content's own.
     """
     source = image.convert("RGB")
     width = max(source.width, int(min_width))
@@ -130,11 +125,11 @@ class ScaleBar:
     """Where a picture's scale bar is drawn, and what it measures.
 
     *bar* is the filled rectangle ``(x0, y0, x1, y1)`` in picture pixels (the
-    ends exclusive), *label* the box of the ``1 mm`` text above it, *length_um*
-    the micrometres the bar spans, *color* its ink and *thickness* its height
-    in pixels. :func:`scale_bar` makes it for a picture of a given shape and
-    :func:`draw_scale_bar` draws exactly that, so a caller that composes its
-    own picture reads the same place.
+    ends exclusive), *label* the box of the ``1 mm`` text above it,
+    *length_um* the micrometres the bar spans, *color* its ink and
+    *thickness* its height in pixels. :func:`scale_bar` makes it and
+    :func:`draw_scale_bar` draws exactly that, so a caller composing its own
+    picture reads the same place.
     """
 
     bar: tuple[int, int, int, int]
@@ -166,10 +161,10 @@ BAR_STYLE = BarStyle()
 
 
 def scale_bar(shape: tuple[int, ...], um_per_px: float, dark: bool) -> ScaleBar | None:
-    """The 1 mm bar on a picture of *shape* (rows, columns,
-    ...) at *um_per_px*, in the bottom-left corner; None when it would be
-    shorter than a few pixels or wider than the picture. *dark*: the picture
-    is dark, the ink pale."""
+    """The 1 mm bar on a picture of *shape* (rows, columns, ...) at
+    *um_per_px*, in the bottom-left corner; None when it would be shorter
+    than a few pixels or wider than the picture. *dark*: the picture is dark,
+    the ink pale."""
     height, width = int(shape[0]), int(shape[1])
     length = scale_bar_px(um_per_px)
     if length < BAR_STYLE.min_px or length > width:

@@ -1,16 +1,14 @@
 """A sheet: several saved pictures tiled into one, each tile one picture.
 
-``look`` with ``sheet`` (:func:`langslice.tools.looking.look.look`) draws its
-pictures
-as usual, saves each with its number, and tiles them into one picture of at
-most a given long edge, for a viewer that pays per image: :func:`tile` lays the
-pictures out in a grid, each scaled down whole (its own caption band included),
-under a header band naming its number and what it shows, and captions the
-sheet. A tile is one picture as it was drawn: nothing is drawn over it. The
-sheet's recipe (:func:`recipe`) lists each tile's picture and its box on the
-sheet, so a zoom on the sheet is a zoom on the picture under the box
-(:func:`tile_under`, :func:`to_tile`): no detail is read from the sheet's
-shrunken pixels.
+``look`` with ``sheet`` (:func:`langslice.tools.looking.look.look`) saves
+each picture with its number and tiles them into one picture of at most a
+given long edge, for a viewer that pays per image: :func:`tile` lays them out
+in a grid, each scaled down whole (its own caption band included), under a
+header band naming its number and what it shows, and captions the sheet.
+Nothing is drawn over a tile. The sheet's recipe (:func:`recipe`) lists each
+tile's picture and its box on the sheet, so a zoom on the sheet is a zoom on
+the picture under the box (:func:`tile_under`, :func:`to_tile`): no detail is
+read from the sheet's shrunken pixels.
 """
 
 from __future__ import annotations

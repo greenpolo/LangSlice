@@ -18,7 +18,7 @@ import numpy as np
 
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.library.context import ToolContext
-from langslice.library.section import FitFrame
+from langslice.library.section import FitFrame, Section
 
 NISSL = "nissl"
 BORROWED_NISSL = "ccfv3augmented_nissl"
@@ -57,6 +57,22 @@ def atlas_plane(frame: FitFrame, asked: str) -> tuple[np.ndarray, str]:
     return planes[key], frame.atlas_resolved.get(asked) or key
 
 
+def fixed_image(section: Section, name: str) -> np.ndarray:
+    """A section image as a registration's fixed image reads it
+    (``section.image(name)``): grey 0..255 on the fit grid, float64."""
+    return np.asarray(section.image(name).array, np.float64)
+
+
+def moving_image(
+    ctx: ToolContext, section: Section, frame: FitFrame, asked: str
+) -> tuple[np.ndarray, str]:
+    """The atlas image *asked* as a registration's moving image reads it
+    (``ctx.atlas.reslice(section.slice_plane, asked)``), on the native plane,
+    and the name it resolved to."""
+    _plane, resolved = atlas_plane(frame, asked)
+    return np.asarray(ctx.atlas.reslice(section.slice_plane, asked).array), resolved
+
+
 def section_pixels(frame: FitFrame) -> np.ndarray:
     """The section image the frame was asked for, on the fit grid (RGB, uint8)."""
     return np.asarray(frame.section_image, np.uint8)
@@ -92,11 +108,12 @@ def extra_tuple(section_image: str, given: Sequence[str] | None) -> tuple[str, .
     return names
 
 
-def extra_channels(frame: FitFrame, inside: np.ndarray) -> list[np.ndarray]:
-    """The frame's further section images (``FitFrame.channels``) on the fit grid, each about 0
+def extra_channels(section: Section, names: Sequence[str], inside: np.ndarray) -> list[np.ndarray]:
+    """The further section images *names* (:func:`fixed_image`), each about 0
     where it holds nothing and 1 at its top inside *inside* (float32, ``(H, W)``)."""
     planes: list[np.ndarray] = []
-    for name, plane in frame.channels.items():
+    for name in names:
+        plane = fixed_image(section, name)
         values = np.asarray(plane, np.float32)
         held = values[np.asarray(inside, bool)] if np.any(inside) else values.ravel()
         top = float(np.percentile(held, CHANNEL_SCALE.top_percentile))

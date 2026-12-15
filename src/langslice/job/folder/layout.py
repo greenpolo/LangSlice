@@ -63,11 +63,14 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
+from filelock import FileLock, Timeout
+
 JOB_DIRNAME = "langslice"
 JOB_FILE = "job.json"
 STATE_FILE = "state.json"
 HISTORY_DIR = "history"
 SECTION_HISTORY_FILE = "history.jsonl"
+_BINARY = getattr(os, "O_BINARY", 0)
 SECTIONS_DIR = "sections"
 VIEWS_DIR = "views"
 VIEWS_INDEX = "views.jsonl"
@@ -554,9 +557,15 @@ class JobLayout:
         try:
             self.logs_dir.mkdir(parents=True, exist_ok=True)
             record = {"kind": kind, **fields, "at": datetime.now(UTC).isoformat(timespec="seconds")}
-            with (self.logs_dir / EVENTS_FILE).open("a", encoding="utf-8", newline="\n") as handle:
-                handle.write(json.dumps(record, default=str) + "\n")
-        except OSError:
+            line = (json.dumps(record, default=str) + "\n").encode("utf-8")
+            events = self.logs_dir / EVENTS_FILE
+            with FileLock(str(events) + ".lock", timeout=30):
+                descriptor = os.open(events, os.O_WRONLY | os.O_APPEND | os.O_CREAT | _BINARY)
+                try:
+                    os.write(descriptor, line)
+                finally:
+                    os.close(descriptor)
+        except (OSError, Timeout):
             pass
 
 

@@ -181,6 +181,23 @@ def test_stalign_proposes_a_deformation_nearer_the_truth_without_writing() -> No
 
 
 @pytest.mark.slow
+def test_lddmm_through_the_stages_bends_nearer_the_truth_and_a_zero_taper_keeps_the_placement() -> (
+    None
+):
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, [SECTION])
+        truth, inside = truth_and_tissue(job)
+        linear = affine_error(job, SECTION, truth, inside)
+        method = engines.LDDMMRegistration(kernel_um=300.0, iterations=40, device="cpu")
+        made = engines.register(job.section(SECTION), method)
+        assert len(made) == 1 and made[0].deformation is not None
+        assert mean_error_px(made[0].map, truth, inside[SECTION]) < 0.6 * linear
+        still = np.zeros(job.section(SECTION).fit_size[::-1])
+        held = engines.register(job.section(SECTION), method, taper=still)
+        assert mean_error_px(held[0].map, truth, inside[SECTION]) == pytest.approx(linear, abs=1e-6)
+
+
+@pytest.mark.slow
 def test_stalign_both_proposes_the_whole_map_and_refuses_a_bent_section() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])

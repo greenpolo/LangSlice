@@ -13,7 +13,6 @@ from __future__ import annotations
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
 import numpy as np
 
@@ -33,7 +32,6 @@ from langslice.engines._emlddmm.settings import (
     EXAMPLE,
     Options,
     check_iterations,
-    check_sorting,
 )
 from langslice.engines._emlddmm.stack import Ask, Stack, build_stack
 from langslice.engines._shared.sorting import Sorting
@@ -122,7 +120,7 @@ def free_plane_proposals(
     kernel_um: float,
     warp_freedom: float,
     iterations: int,
-    sorting: dict[str, Any],
+    sorting: Sorting,
     out_of_plane: bool,
 ) -> tuple[list[Proposal], list[tuple[str, RefusedError]]]:
     """emlddmm's whole slice-matching fit with the plane free: the stack's 3-D
@@ -132,7 +130,6 @@ def free_plane_proposals(
     there, which moves the section to that plane's position when written; how
     far the map lies off that plane travels with it."""
     steps = check_iterations(iterations)
-    sort = check_sorting(sorting)
     options = Options().resolved()
     stack = build_stack(ctx, options, ask)
     schedule = schedule_of(
@@ -150,7 +147,7 @@ def free_plane_proposals(
         ctx.atlas.name,
         stack,
         schedule,
-        sorting=Sorting.from_given(sort),
+        sorting=sorting,
         mode="plane",
         read_warp=True,
         points=tuple(lattice.points for lattice in lattices),
@@ -170,7 +167,7 @@ def free_plane_proposals(
         "slot_um": ask.slot_um,
         "warp_freedom": warp_freedom,
         "iterations": int(iterations),
-        "sorting": sort,
+        "sorting": sorting.given(),
         **({"out_of_plane": True} if out_of_plane else {}),
     }
     chosen = chosen_settings(stack, options, schedule)

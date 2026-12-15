@@ -16,15 +16,16 @@ Content-Security-Policy and ``no-store``. GET endpoints:
 - ``jobs/<n>/strip``: the positioning strip's facts (``JobRenderer.strip``);
 - ``jobs/<n>/space`` and ``jobs/<n>/shell``: the 3D view's sections and
   atlas brain (``JobRenderer.space``, ``JobRenderer.shell``);
-- ``jobs/<n>/render/overlay/<section>?edge=&key=``,
+- ``jobs/<n>/render/overlay/<section>?edge=&key=&part=``,
   ``jobs/<n>/render/thumb/<section>?edge=&key=`` and
-  ``jobs/<n>/render/cutout/<section>?edge=&key=``: a section under its
-  current registration, its thumbnail, or its thumbnail cut to its tissue
-  (an image with an alpha channel, the 3D view's), drawn now (``render.py``); the
-  section is its filename, URL-encoded, and must be one of the job's;
-  ``key`` is the page's own (the current state is drawn whatever it says);
-  ``style=calm`` or ``style=paper`` draws it in the dark or the light
-  look (``calm.py``, ``paper.py``);
+  ``jobs/<n>/render/cutout/<section>?edge=&key=&style=``: one part of a
+  section under its current registration (``part`` ``tissue``, ``borders``,
+  ``marks`` or ``regions``; ``image=`` a made image for the tissue,
+  ``regions=`` the names outlined), its raw thumbnail, or its thumbnail cut
+  to its tissue in the dark look or, with ``style=paper``, the light one (the
+  3D view's), drawn now (``render.py``); the section is its filename,
+  URL-encoded, and must be one of the job's; ``key`` is the page's own (the
+  current state is drawn whatever it says);
 - ``jobs/<n>/render/atlas/<k>?edge=``: the strip's *k*-th atlas thumbnail;
 - ``settings``: the Settings tab's state (``Settings.state``);
 - ``jobs/<n>/export``: the job's last export (``export.Exports.state``);
@@ -78,7 +79,6 @@ from urllib.parse import parse_qs, unquote, urlsplit
 from langslice.gui.forms.export import ExportError, Exports, export_menu, reveal
 from langslice.gui.forms.projects import EditError, choices, edit, preview_add
 from langslice.gui.forms.settings import POSTS, Settings, SettingsError
-from langslice.gui.pictures.drawing import Style
 from langslice.gui.pictures.files import FileThumbs, ThumbError, edge_of
 from langslice.gui.pictures.parts import Part
 from langslice.gui.pictures.render import (
@@ -118,6 +118,7 @@ _SNAPSHOT = re.compile(r"jobs/(\d+)/snapshot")
 _COMMENTS = re.compile(r"jobs/(\d+)/comments")
 NO_SECTIONS = "This job has no sections to comment on yet."
 NOT_SAVED = "The comment could not be saved in the job folder."
+PARTS_ONLY = "A section's overlay is served in parts: part= tissue, borders, marks or regions."
 _PICTURE = re.compile(r"jobs/(\d+)/picture/(\d+)")
 _STRIP = re.compile(r"jobs/(\d+)/strip")
 _SPACE = re.compile(r"jobs/(\d+)/space")
@@ -131,11 +132,6 @@ PROJECT_POSTS = frozenset({"projects/new", "projects/open"})
 THUMB_EDGE = 200
 Answer = int | tuple[bytes, str] | tuple[bytes, str, int]
 _Route = Callable[[JobWatcher, re.Match[str], dict[str, list[str]]], Answer]
-_SECTION_PICTURES = {
-    "overlay": (JobRenderer.overlay, "image/jpeg"),
-    "thumb": (JobRenderer.thumb, "image/jpeg"),
-    "cutout": (JobRenderer.cutout, CUTOUT_TYPE),
-}
 HEADERS = {
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
@@ -149,12 +145,6 @@ HEADERS = {
 
 def _int(query: dict[str, list[str]], key: str, default: int) -> int:
     return int(query.get(key, [str(default)])[0])
-
-
-def _style(query: dict[str, list[str]]) -> Style:
-    """Read a picture's ``style`` (``calm``, ``paper``), else raw."""
-    named = query.get("style", [""])[0]
-    return Style(named) if named in set(Style) else Style.RAW
 
 
 def _exports(exports: Exports | None) -> Exports:
@@ -443,31 +433,27 @@ class GuiServer:
     def _render(
         self, watcher: JobWatcher, match: re.Match[str], query: dict[str, list[str]]
     ) -> Answer:
-        """Draw a section's overlay (or one of its parts, ``part``), thumbnail or
-        cutout, named by its filename."""
-        draw, kind = _SECTION_PICTURES[match[2]]
+        """Draw a section's overlay part, thumbnail or cut-out, named by its filename."""
+        renderer = self._renderer(watcher)
+        section = unquote(match[3])
         edge = edge_px(_int(query, "edge", DEFAULT_EDGE_PX))
+        if match[2] == "thumb":
+            return self._drawn(partial(renderer.thumb, section, edge))
+        if match[2] == "cutout":
+            paper = query.get("style", [""])[0] == "paper"
+            return self._drawn(partial(renderer.cutout, section, edge, paper=paper), CUTOUT_TYPE)
         asked = query.get("part", [""])[0]
-        if match[2] == "overlay" and asked:
-            part = Part(asked)
-            kind = CUTOUT_TYPE
-            renderer = self._renderer(watcher)
-            return self._drawn(
-                partial(
-                    renderer.part,
-                    unquote(match[3]),
-                    edge,
-                    style=_style(query),
-                    part=part,
-                    image=query.get("image", [""])[0],
-                    regions=tuple(r for r in query.get("regions", [""])[0].split(",") if r),
-                ),
-                kind,
-            )
-        return self._drawn(
-            partial(draw, self._renderer(watcher), unquote(match[3]), edge, style=_style(query)),
-            kind,
+        if asked not in set(Part):
+            return self._error(RenderError(PARTS_ONLY), 409)
+        draw = partial(
+            renderer.part,
+            section,
+            edge,
+            part=Part(asked),
+            image=query.get("image", [""])[0],
+            regions=tuple(r for r in query.get("regions", [""])[0].split(",") if r),
         )
+        return self._drawn(draw, CUTOUT_TYPE)
 
     def _atlas(
         self, watcher: JobWatcher, match: re.Match[str], query: dict[str, list[str]]

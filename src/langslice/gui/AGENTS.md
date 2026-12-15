@@ -18,9 +18,9 @@ Node. The user's page is `docs/developers/gui.md`.
   they point at (`pointing.py`), what it is doing in plain words (`doing.py`),
   the review comments).
 - `pictures/`: the pictures the window shows, drawn from the core's layers
-  (`render.py` queues and keeps them; the looks `drawing`, `calm`, `paper` with
-  their shared ink `inks.py`, and the overlay as three parts `parts.py`),
-  the 3D view's cut-outs and numbers (`cutout.py`, `space.py`), and the
+  (`render.py` queues and keeps them; the overlay as parts `parts.py`; the
+  thumbnails and the 3D view's cut-outs in the calm and paper tones
+  `drawing.py`), the 3D view's numbers (`space.py`), and the
   thumbnails of a project's image files (`files.py`).
 - `forms/`: the Setup page's edits and choices (`projects.py`), the Settings
   tab and the Export menu.

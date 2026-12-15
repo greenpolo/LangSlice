@@ -36,8 +36,9 @@ nothing: fits from angles either side that end together are the answer.
 ## The call
 
 `emlddmm(sections, slot_um, section_image="preprocessed", extra_images=(), atlas_image="nissl", mask=None,
-kernel_um=500.0, warp_freedom=10000.0, iterations=100, sorting=None, fit="warp",
-out_of_plane=False, plane="held")`:
+kernel_um=500.0, warp_freedom=10000.0, iterations=100, match_sd=None, background_sd=None,
+artifact_sd=None, background_mean=None, artifact_mean=None, fit="warp", out_of_plane=False,
+plane="held")`:
 the joint fit of the placed sections at their written transforms, on the stack's current plane
 (`lock_slice_axis`, `out_of_plane=False`, slice matching), one fit over the whole stack. With
 `fit="warp"` each section's proposal is its cut of the one 3-D warp; with `fit="transform"` the
@@ -52,7 +53,8 @@ there, a deformation held at the plane with the section's position; write them w
 `angles=proposals[0].at_angles`. A section left out of the stack or whose answer
 is frozen is in the answer's `.failed`. `kernel_um` is emlddmm's `a`; `iterations` are
 the 200 um scale's steps (the 100 and 50 um scales take half and a quarter, the published
-[100, 50, 25]); `sorting` sets the five starting points. It needs nothing beyond LangSlice's own
+[100, 50, 25]); `match_sd`, `background_sd`, `artifact_sd`, `background_mean` and
+`artifact_mean` set the five starting points (None: emlddmm's own). It needs nothing beyond LangSlice's own
 dependencies. `Options` (its defaults): `device` `auto` (the GPU when torch sees one, else the
 CPU), `dtype` `float32` (a GeForce GPU runs `float64` many times slower), `section_um` 58.88 (the example's pixel), `section_weight` `gap`,
 `memory_limit_gb` 24. A fit runs on torch's own thread count; on the GPU it takes a slot of the
