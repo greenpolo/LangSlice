@@ -1391,10 +1391,12 @@ class Section:
         linear = factor * np.array([[cos, -sin], [sin, cos]])
         offset = atlas.centre - linear @ tissue.centre
         matrix = np.hstack([linear, offset[:, None]])
-        proposal = self.transform_from(matrix, note=note or "start from the tissue's shape")
-        if position_mm is None and angles is None:
-            return proposal
-        return proposal.at(position_mm=position_mm, angles=angles)
+        return self.transform_from(
+            matrix,
+            note=note or "start from the tissue's shape",
+            position_mm=position_mm,
+            angles=angles,
+        )
 
     @plain_numbers
     def adjusted(
