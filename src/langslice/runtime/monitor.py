@@ -1,18 +1,4 @@
-"""What the machine is doing, sampled in the background: :func:`machine_now`.
-
-One monitor process per user (``python -m langslice.runtime.monitor``)
-samples the machine every :data:`MONITOR` ``period_s``: each GPU's use, memory
-and power and the processes holding it (``nvidia-smi``), the processors, the
-memory and page file, each fixed drive's free space, and the processes using
-the most memory, processor or GPU, each with the LangSlice job it works in
-(the job folder its working folder is in). It keeps the last ``history_s`` in
-``samples.json`` beside its lock (``~/.cache/langslice/monitor``), written
-whole at every sample, and ends itself after ``idle_exit_s`` with no reader.
-:func:`machine_now` starts it when none runs and answers the newest sample
-with a minute-by-minute history, so an agent asks once instead of polling
-(the ``machine`` tool). ``LANGSLICE_MONITOR=off`` samples once in the
-caller instead.
-"""
+"""What the machine is doing, sampled in the background: :func:`machine_now`."""
 
 from __future__ import annotations
 
@@ -41,14 +27,11 @@ GIB = 2**30
 class Monitor:
     """How the monitor samples and how long it keeps going.
 
-    *period_s* between samples; *history_s* of samples kept; *idle_exit_s*
-    without a reader before it ends; *processes* listed per sample (the
-    most memory, the most processor, and every GPU holder among them);
-    *command_chars* of each one's command line; *job_depth* folders above a
-    process's working folder searched for a job's ``job.json``; *start_wait_s*
-    a reader waits for a monitor it started to write its first sample, whose
-    processor shares are measured over *first_share_s*; *query_s* an
-    ``nvidia-smi`` call may take."""
+    *period_s* between samples; *history_s* of samples kept; *idle_exit_s* without a reader before
+    it ends; *processes* listed per sample; *command_chars* of each one's command line; *job_depth*
+    folders above a process's working folder searched for a job's ``job.json``; *start_wait_s* a
+    reader waits for a monitor it started to write its first sample, whose processor shares are
+    measured over *first_share_s*; *query_s* an ``nvidia-smi`` call may take."""
 
     period_s: float = 5.0
     history_s: float = 1800.0
@@ -132,8 +115,7 @@ def _gpu_rows() -> list[dict[str, Any]]:
 
 
 def gpus() -> tuple[list[dict[str, Any]], dict[int, float | None]]:
-    """Each GPU's facts and the GPU memory (GiB, None where the driver does
-    not say, as Windows' WDDM does not) of each process holding one."""
+    """Each GPU's facts and the GPU memory (GiB, None where unsaid) of each process holding one."""
     found = _gpu_rows()
     holders: dict[int, float | None] = {}
     for row in _nvidia("compute-apps", "pid,used_memory"):
@@ -147,13 +129,9 @@ def gpus() -> tuple[list[dict[str, Any]], dict[int, float | None]]:
 
 @dataclass(frozen=True)
 class BusyGpu:
-    """When a GPU turn warns: the first GPU's memory, every process's, is over
-    *memory_share* taken, or its use over *use_share* (``nvidia-smi``),
-    looked at most once per *check_s* (a turn is often a short fit); a
-    process warns at most once per *every_s*. The warning says which work
-    runs well on the processor (*cpu_steps*): Elastix does; the torch fits
-    do not (a stack fit of 903 pairs at 100 um took 143 s on 24 cores,
-    against seconds on the GPU)."""
+    """When a GPU turn warns: the first GPU's memory, every process's, is over *memory_share* taken,
+    or its use over *use_share*, looked at most once per *check_s*; a process warns at most once per
+    *every_s*. The warning says which work runs well on the processor (*cpu_steps*)."""
 
     memory_share: float = 0.85
     use_share: float = 0.9
@@ -173,8 +151,7 @@ _LAST_CHECK = [-float("inf")]
 
 
 def gpu_use() -> tuple[float, float, float | None] | None:
-    """``(taken GiB, total GiB, use share or None)`` of the first GPU, across
-    every process on it; None without ``nvidia-smi`` or a GPU it reads."""
+    """``(taken GiB, total GiB, use share or None)`` of the first GPU; None without a reading."""
     rows = _gpu_rows()
     if not rows:
         return None
@@ -187,8 +164,7 @@ def gpu_use() -> tuple[float, float, float | None] | None:
 
 
 def busy_note() -> str:
-    """What a GPU turn warns when the GPU is busy (:class:`BusyGpu`), empty
-    when it is not, or when this process looked or warned lately."""
+    """What a GPU turn warns when the GPU is busy; empty when it is not or it warned lately."""
     now = time.monotonic()
     if now - _LAST_NOTE[0] < BUSY_GPU.every_s or now - _LAST_CHECK[0] < BUSY_GPU.check_s:
         return ""
@@ -223,8 +199,7 @@ def _job_of(working: str | None) -> str | None:
 
 @dataclass(frozen=True)
 class _WindowsTable:
-    """``NtQuerySystemInformation``'s process class, the status it answers
-    for a buffer too small, and the buffer's first size and growth."""
+    """``NtQuerySystemInformation``'s process class, the not-enough-buffer status, buffer sizes."""
 
     process_information: int = 5
     too_small: int = 0xC0000004
@@ -236,10 +211,7 @@ WINDOWS_TABLE = _WindowsTable()
 
 
 def _windows_table() -> list[tuple[int, str, int, float]]:
-    """``(pid, name, working set bytes, processor seconds)`` of every
-    process, from one ``NtQuerySystemInformation`` snapshot: asking each
-    process in turn takes most of a second per sixty processes on Windows,
-    where every protected one falls back to a snapshot of its own."""
+    """``(pid, name, working set bytes, processor seconds)`` of every process, from one snapshot."""
     import ctypes
 
     ntdll = ctypes.WinDLL("ntdll")
@@ -276,8 +248,7 @@ def _windows_table() -> list[tuple[int, str, int, float]]:
 
 
 class Sampler:
-    """The monitor's sampling: keeps each process's processor time between
-    samples, so its share is measured over the period."""
+    """The monitor's sampling: keeps each process's processor time between samples."""
 
     def __init__(self) -> None:
         import psutil
@@ -290,9 +261,7 @@ class Sampler:
         time.sleep(MONITOR.first_share_s)
 
     def _table(self) -> list[tuple[int, str, int, float]]:
-        """``(pid, name, memory bytes, processor share)`` of every process
-        but the idle one, the share in percent of one core over the time
-        since the last call."""
+        """``(pid, name, memory bytes, processor share)`` of every process but the idle one."""
         if sys.platform == "win32":
             listed = _windows_table()
         else:
@@ -394,8 +363,7 @@ def _write(samples: list[dict[str, Any]]) -> None:
 
 
 def run(clock: Callable[[], float] = time.monotonic) -> None:
-    """The monitor's loop: sample, keep the history, write it, until no one
-    has read it for ``idle_exit_s``. A second monitor ends at once."""
+    """The monitor's loop: sample, keep the history, write it, until unread for ``idle_exit_s``."""
     folder().mkdir(parents=True, exist_ok=True)
     lock = _lock()
     try:
@@ -440,11 +408,10 @@ def _running() -> bool:
 
 
 def machine_now(minutes: float = 15.0) -> dict[str, Any]:
-    """The newest sample of the machine and, per minute of the last
-    *minutes*, the means of the GPU's use and memory, the processors' share
-    and the memory used. Starts the monitor when none runs (the first answer
-    then holds one sample). ``LANGSLICE_MONITOR=off`` starts none and
-    answers one sample taken here."""
+    """The newest sample of the machine and, per minute of the last *minutes*, the means of the
+    GPU's use and memory, the processors' share and the memory used.
+
+    Starts the monitor when none runs; ``LANGSLICE_MONITOR=off`` answers one sample taken here."""
     if os.environ.get(SWITCH_VARIABLE, "on").strip().lower() in ("off", "0", "false"):
         return {"now": Sampler().sample(), "per_minute": [], "monitor": "off: one sample"}
     folder().mkdir(parents=True, exist_ok=True)
