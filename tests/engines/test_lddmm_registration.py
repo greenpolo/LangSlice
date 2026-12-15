@@ -191,3 +191,23 @@ def test_candidate_planes_are_stalign_s_grid_about_a_plane() -> None:
     assert explained_variance(np.arange(6.0)[:, None], 3.0 * np.arange(6.0)[:, None] + 1.0) == (
         pytest.approx(1.0)
     )
+
+
+def test_a_fixed_image_in_millimetres_takes_the_same_step_and_bend_as_in_micrometres() -> None:
+    case = recorded("stalign_lddmm_blobs_warp_none")
+    moving = _image(case["moving"], case["moving_rows_um"], case["moving_cols_um"])
+    method = LDDMMRegistration(kernel_um=200.0, displacement_um=60.0, iterations=6, device="cpu")
+    rows, cols = case["fixed_rows_um"], case["fixed_cols_um"]
+    in_um = method.register(_image(case["fixed"], rows, cols), moving)
+    in_mm = method.register(
+        _image(case["fixed"], rows / 1000.0, cols / 1000.0),
+        moving,
+        initial_transform=AffineTransform(np.diag([1000.0, 1000.0, 1.0])),
+    )
+    steps = [result.parameters["LDDMMRegistration"]["learning_rate"] for result in (in_um, in_mm)]
+    assert steps[1] == pytest.approx(steps[0], rel=1e-3)
+    points = _pixels(case)
+    bent = in_um.transform.transform_points(points)
+    assert float(np.abs(bent - points).max()) > 1.0
+    again = in_mm.transform.transform_points(points / 1000.0)
+    assert float(np.abs(again - bent).max()) < 1e-3
