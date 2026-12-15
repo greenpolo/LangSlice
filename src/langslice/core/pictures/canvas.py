@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -18,9 +18,7 @@ from langslice.core.atlas.borders import (
     is_dark_background,
     region_outlines,
 )
-from langslice.core.atlas.levels import OVERLAY_DEPTH
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
-from langslice.core.atlas.regions import RegionSet
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.geometry.affine import (
     denormalized_affine,
@@ -37,7 +35,6 @@ from langslice.core.pictures.captions import ScaleBar, caption, scale_bar
 from langslice.core.pictures.frame import AtlasView, Frame, section_view
 from langslice.core.pictures.layer import CasedLines, Layer, painted
 from langslice.core.pictures.lines import (
-    AUTO_BORDER_COLOR,
     REGION_CONTEXT_ALPHA,
     border_words,
     cased_coverage,
@@ -237,9 +234,6 @@ def placement_matrices(
     um_per_px: float,
     section_offset: tuple[int, int],
     params: dict[str, float] | np.ndarray,
-    *,
-    pivot: tuple[float, float] | None = None,
-    pivot_in_section: tuple[float, float] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """``(section matrix, canvas matrix)`` of one placement on its canvas."""
     ox, oy = (float(v) for v in section_offset)
@@ -249,11 +243,7 @@ def placement_matrices(
         section_matrix = physical_affine_matrix(
             size=section_size,
             um_per_px=um_per_px,
-            pivot=pivot_in_section
-            if pivot_in_section is not None
-            else None
-            if pivot is None
-            else (pivot[0] - ox, pivot[1] - oy),
+            pivot=None,
             **params,
         )
     matrix = (_shift((ox, oy)) @ _as_3x3(section_matrix) @ _shift((-ox, -oy)))[:2]
@@ -331,282 +321,6 @@ def unzoomed_content_size(canvas_size: tuple[int, int], long_edge: int) -> tuple
     """The content size of the whole canvas of *canvas_size* at *long_edge*, computed, not drawn."""
     whole = (0, 0, canvas_size[0], canvas_size[1])
     return content_size(whole, content_edge(long_edge, whole, False))
-
-
-def physical_layers(
-    section: Image.Image,
-    section_um_per_px: float,
-    atlas: Any,
-    position_mm: float,
-    plane: Plane,
-    pitch_deg: float,
-    yaw_deg: float,
-    params: dict[str, float] | np.ndarray,
-    *,
-    mode: str = "overlay",
-    zoom: list[float] | None = None,
-    zoom_pixels: Sequence[float] = (),
-    atlas_opacity: float = 0.0,
-    border_color: str = AUTO_BORDER_COLOR,
-    border_thickness: float,
-    outlines: str = "all",
-    depth: int = OVERLAY_DEPTH,
-    pivot: tuple[float, float] | None = None,
-    label: str = "",
-    long_edge: int | None = None,
-    pivot_in_section: tuple[float, float] | None = None,
-    atlas_picture: Image.Image | None = None,
-    atlas_name: str = "template",
-    regions: RegionSet | None = None,
-    matrix_label: str = "fitted matrix",
-    template_lines: bool = False,
-    detail: SectionDetail | None = None,
-    oriented: tuple[str, int, bool] | None = None,
-) -> PlacementLayers:
-    """The alignment screen in one of :data:`VIEW_MODES`, as layers.
-
-    Every view is built on the same millimetre-true canvas and crop, so a number read off one is the
-    number on the others:
-
-    * ``overlay``: the warped section with the atlas region outlines, and the atlas image blended
-      under them at *atlas_opacity*.
-    * ``section``: the warped section alone, no lines.
-    * ``template``: the atlas image alone; *template_lines* adds *outlines*.
-
-    *zoom* is ``[x0, y0, x1, y1]`` in fractions of the canvas. The crop happens before sizing, so it
-    is real magnification up to the canvas's own pixels: the long edge is *long_edge*, or the
-    crop's when smaller (``None`` is canvas pixels one to one). The scale bar is for the magnified
-    micrometres per pixel. *zoom_pixels* is the zoom as the caller gave it, for the caption.
-
-    *outlines* picks which atlas lines are drawn: every boundary between regions at ontology *depth*
-    (``all``) or none (``none``). *border_color* is the core colour of the cased line: "black",
-    "white" or :data:`AUTO_BORDER_COLOR` (from the lightness under the lines). *border_thickness*
-    is 0.25..8 output pixels, unchanged by zoom or canvas resolution.
-
-    *pivot* is the rotation/scale centre in canvas pixels (``None``: the centre).
-    *pivot_in_section* gives it on the section's frame instead and wins.
-
-    *atlas_picture* is the atlas image on the native plane grid (None: the reference template),
-    named *atlas_name* in captions. *regions* (``[(name, ids)]``) are drawn at full strength and
-    :data:`~langslice.core.atlas.borders.HIGHLIGHT_WIDTH` times as thick in every mode, the
-    *outlines* layer then at :data:`REGION_CONTEXT_ALPHA`. *matrix_label* names a ready matrix in
-    the caption.
-
-    *detail*, for a zoom of the ``overlay`` or ``section`` view, gives the section's pixels at
-    points of *section*; it answers ``(rgb, inside, enlarged)`` or None. *oriented* is
-    ``(section id, quarter turn, flip)``.
-    """
-    geometry = canvas_geometry(
-        section.size,
-        section_um_per_px,
-        atlas,
-        position_mm,
-        plane,
-        pitch_deg,
-        yaw_deg,
-    )
-    fill = _background_color(section)
-    canvas = Image.new("RGB", geometry.size, fill)
-    canvas.paste(section.convert("RGB"), geometry.section_offset)
-
-    section_matrix, matrix = placement_matrices(
-        section.size,
-        geometry.um_per_px,
-        geometry.section_offset,
-        params,
-        pivot=pivot,
-        pivot_in_section=pivot_in_section,
-    )
-    warped = cv2.warpAffine(
-        np.asarray(canvas, dtype=np.uint8),
-        matrix,
-        geometry.size,
-        flags=cv2.INTER_LINEAR,
-        borderValue=fill,
-    )
-
-    dark = is_dark_background(section)
-    layer = str(outlines or "all").strip().lower()
-    atlas_lines = (
-        []
-        if layer == "none"
-        else region_outlines(
-            atlas, position_mm, depth=depth, plane=plane, pitch_deg=pitch_deg, yaw_deg=yaw_deg
-        )
-    )
-
-    highlighted: list[np.ndarray] = []
-    sides_note = ""
-    if regions:
-        linear = _as_3x3(section_matrix)[:2, :2]
-        sides = regions.sides_on(
-            AtlasPlanes.at(atlas, plane, position_mm, pitch_deg, yaw_deg),
-            np.linalg.inv(linear) * geometry.atlas_scale,
-        )
-        highlighted = region_polys(geometry.annotation, regions, sides)
-        if sides is not None and sides.shown_names is not None and np.linalg.det(linear) < 0:
-            sides_note = " (the picture's halves; this placement mirrors the section)"
-    atlas_head = f"atlas {atlas_name}"
-
-    def _template_canvas() -> np.ndarray:
-        plate = np.zeros_like(warped)
-        _blend_template(
-            plate,
-            atlas,
-            position_mm,
-            plane,
-            pitch_deg,
-            yaw_deg,
-            geometry,
-            opacity=1.0,
-            picture=atlas_picture,
-        )
-        return plate
-
-    lines = True
-    if mode not in VIEW_MODES:
-        raise ValueError(f"mode must be one of {VIEW_MODES}; got {mode!r}")
-    box = zoom_box(zoom, geometry.size)
-    zoomed = box != (0, 0, geometry.size[0], geometry.size[1])
-    bare = warped.copy() if detail is not None and zoomed and mode != "template" else None
-    opacity = float(np.clip(atlas_opacity, 0.0, 1.0))
-    if mode == "section":
-        drawn = warped
-        head = label or "section"
-        lines = False
-    elif mode == "template":
-        drawn = _template_canvas()
-        head = atlas_head
-        lines = template_lines
-    else:
-        if atlas_opacity > 0.0:
-            _blend_template(
-                warped,
-                atlas,
-                position_mm,
-                plane,
-                pitch_deg,
-                yaw_deg,
-                geometry,
-                opacity=opacity,
-                picture=atlas_picture,
-            )
-        drawn = warped
-        head = label or "section"
-
-    drawn_polys = (list(atlas_lines) if lines else []) + list(highlighted)
-    coverage = (
-        line_coverage(
-            drawn.shape[:2],
-            drawn_polys,
-            thickness=max(float(border_thickness), 1.0),
-            scale=geometry.atlas_scale,
-            offset=geometry.atlas_offset,
-        )
-        if drawn_polys
-        else None
-    )
-    line_color, line_width = resolve_border_color(
-        border_color,
-        border_thickness,
-        rgb=np.asarray(drawn),
-        coverage=coverage,
-    )
-
-    knobs = matrix_label if isinstance(params, np.ndarray) else knob_words(params)
-
-    edge = content_edge(long_edge, box, zoomed)
-    screen, factor = _to_screen(drawn, box, edge)
-    from_file: float | None = None
-    if bare is not None and detail is not None:
-        found = _detailed_screen(bare, box, edge, matrix, geometry.section_offset, detail)
-        if found is not None:
-            screen, from_file = found
-            if mode == "overlay" and opacity > 0.0:
-                _blend_screen(screen, _template_canvas(), box, edge, opacity)
-    shape = screen.shape[:2]
-    reach = {
-        "scale": geometry.atlas_scale,
-        "offset": geometry.atlas_offset,
-        "origin": box[:2],
-        "factor": factor,
-    }
-    borders, borders_casing = cased_coverage(
-        shape, atlas_lines if lines else [], thickness=line_width, **reach
-    )
-    emphasised, emphasised_casing = cased_coverage(
-        shape, highlighted, thickness=line_width * HIGHLIGHT_WIDTH, **reach
-    )
-    text = (
-        f"{head} @ {position_mm:.3f} mm  pitch {pitch_deg:.2f} yaw {yaw_deg:.2f}\n"
-        f"{knobs}  canvas {geometry.um_per_px:.2f} um/px"
-    ).strip()
-    if mode != "overlay" or zoomed or abs(float(factor) - 1.0) > 0.02:
-        where = f"  zoom {[round(float(v)) for v in zoom_pixels]} px" if zoom_pixels else ""
-        text += f"\n{mode}{where}  view {geometry.um_per_px / factor:.2f} um/px"
-        if from_file is not None:
-            text += "  section from its image file" + (
-                f" (file pixels enlarged x{from_file:.1f})" if from_file > 1.05 else ""
-            )
-        elif factor > 1.05:
-            text += f" (canvas pixels enlarged x{factor:.1f})"
-    if regions:
-        text += "  regions " + ",".join(regions.names) + sides_note
-    width, height = shape[1], shape[0]
-    bx, by = box[0], box[1]
-    ox, oy = geometry.atlas_offset
-    scale = geometry.atlas_scale
-    step = 1.0 / (factor * scale)
-    to_native = np.array(
-        [
-            [step, 0.0, (bx - ox) / scale],
-            [0.0, step, (by - oy) / scale],
-            [0.0, 0.0, 1.0],
-        ]
-    )
-    rows, cols = geometry.annotation.shape[:2]
-    atlas_view = AtlasView(
-        plane,
-        SlicePlane(position_mm, pitch_deg, yaw_deg),
-        Grid.grid((height, width), to_native),
-        (int(cols), int(rows)),
-        None if oriented is None else oriented[0],
-    )
-    canvas_to_content = np.array(
-        [[factor, 0.0, -bx * factor], [0.0, factor, -by * factor], [0.0, 0.0, 1.0]]
-    )
-    placed = canvas_to_content @ (_shift(geometry.section_offset) @ _as_3x3(section_matrix))
-    section_part = (
-        None
-        if oriented is None
-        else section_view(
-            oriented[0],
-            oriented[1],
-            oriented[2],
-            (width, height),
-            np.linalg.inv(placed),
-            section.size,
-        )
-    )
-    return PlacementLayers(
-        section=Image.fromarray(screen, mode="RGB"),
-        borders=borders,
-        borders_casing=borders_casing,
-        highlighted=emphasised,
-        highlighted_casing=emphasised_casing,
-        context_alpha=REGION_CONTEXT_ALPHA if regions else 1.0,
-        frame=Frame((width, height), (0, 0), atlas_view, section_part),
-        geometry=geometry,
-        lines=tuple(atlas_lines) if lines else (),
-        highlighted_lines=tuple(highlighted),
-        line_width=float(line_width),
-        border_color=line_color if drawn_polys else None,
-        um_per_px=geometry.um_per_px / factor,
-        from_file=from_file,
-        scale_bar=scale_bar(shape, geometry.um_per_px / factor, dark),
-        caption=text,
-        caption_width=edge if zoomed and edge is not None else 0,
-    )
 
 
 def compose_view(layers: PlacementLayers) -> Image.Image:
@@ -739,13 +453,28 @@ def canvas_layers(
     matrix_label: str = "fitted matrix",
     warp_record: DeformableRecord | None = None,
 ) -> PlacementLayers:
-    """The physical canvas layers of one section at one placement.
+    """The alignment screen of one section at one placement, in a mode of :data:`VIEW_MODES`.
 
     *section* is the working frame a transform is computed on; the picture is drawn in physical
     *mode* from the render *look* asks for, large enough that the picture, zoom included, comes out
     at its long edge unless the working copy has fewer pixels. *zoom_px* is the window in pixels of
     the unzoomed picture (empty: the whole). *warp_record* resamples the section into its
     placed-atlas frame first, so the picture shows linear placement plus deformation.
+
+    Every view is built on the same millimetre-true canvas and crop, so a number read off one is the
+    number on the others:
+
+    * ``overlay``: the warped section with the atlas region outlines, and the atlas image blended
+      under them at *look*'s atlas opacity.
+    * ``section``: the warped section alone, no lines.
+    * ``template``: the atlas image alone; the atlas lines are drawn when *look* has borders.
+
+    The crop happens before sizing, so a zoom is real magnification up to the canvas's own pixels.
+    *look*'s outlines (``all`` or ``none``) pick which atlas lines are drawn, at its ontology depth;
+    its border colour is "black", "white" or :data:`AUTO_BORDER_COLOR`, its thickness 0.25..8 output
+    pixels, unchanged by zoom or resolution. *look*'s regions are drawn at full strength and
+    :data:`~langslice.core.atlas.borders.HIGHLIGHT_WIDTH` times as thick in every mode, the outlines
+    then at :data:`REGION_CONTEXT_ALPHA`. *matrix_label* names a ready matrix in the caption.
     """
     edge = look.edge(ws)
     window: list[float] = []
@@ -780,36 +509,232 @@ def canvas_layers(
         from langslice.core.geometry.warp_render import warp_section_image
 
         shown = warp_section_image(shown, warp_record)
-    layers = physical_layers(
-        shown,
-        shown_um,
-        ws.atlas,
-        position,
-        state.plane,
-        record.pitch_deg,
-        record.yaw_deg,
-        params,
-        mode=mode,
-        zoom=window,
-        zoom_pixels=zoom_px,
-        atlas_opacity=look.opacity(ws),
-        outlines=look.outlines if look.borders(ws) else "none",
-        depth=look.depth,
-        border_color=look.border_color,
-        border_thickness=look.border_thickness,
-        label=canvas_label(label or record.id, look, ws, record)
-        + ("  uncalibrated" if ws.calibration(record.id)[0] is None else ""),
-        long_edge=edge,
-        atlas_picture=atlas_image_picture(
-            ws, state, look.atlas_channels(ws), position, angles=record.angles
-        ),
-        atlas_name=look.atlas_name(ws),
-        regions=look.regions(ws),
-        matrix_label=matrix_label,
-        template_lines=look.borders(ws),
-        detail=detail,
-        oriented=(record.id, record.rotation_deg, record.flip),
+    atlas = ws.atlas
+    position_mm = position
+    plane = state.plane
+    pitch_deg, yaw_deg = record.pitch_deg, record.yaw_deg
+    outlines = look.outlines if look.borders(ws) else "none"
+    border_color = look.border_color
+    border_thickness = look.border_thickness
+    label = canvas_label(label or record.id, look, ws, record) + (
+        "  uncalibrated" if ws.calibration(record.id)[0] is None else ""
     )
+    atlas_picture = atlas_image_picture(
+        ws, state, look.atlas_channels(ws), position, angles=record.angles
+    )
+    regions = look.regions(ws)
+    template_lines = look.borders(ws)
+    oriented = (record.id, record.rotation_deg, record.flip)
+    geometry = canvas_geometry(
+        shown.size,
+        shown_um,
+        atlas,
+        position_mm,
+        plane,
+        pitch_deg,
+        yaw_deg,
+    )
+    fill = _background_color(shown)
+    canvas = Image.new("RGB", geometry.size, fill)
+    canvas.paste(shown.convert("RGB"), geometry.section_offset)
+
+    section_matrix, matrix = placement_matrices(
+        shown.size,
+        geometry.um_per_px,
+        geometry.section_offset,
+        params,
+    )
+    warped = cv2.warpAffine(
+        np.asarray(canvas, dtype=np.uint8),
+        matrix,
+        geometry.size,
+        flags=cv2.INTER_LINEAR,
+        borderValue=fill,
+    )
+
+    dark = is_dark_background(shown)
+    layer = str(outlines or "all").strip().lower()
+    atlas_lines = (
+        []
+        if layer == "none"
+        else region_outlines(
+            atlas, position_mm, depth=look.depth, plane=plane, pitch_deg=pitch_deg, yaw_deg=yaw_deg
+        )
+    )
+
+    highlighted: list[np.ndarray] = []
+    sides_note = ""
+    if regions:
+        linear = _as_3x3(section_matrix)[:2, :2]
+        sides = regions.sides_on(
+            AtlasPlanes.at(atlas, plane, position_mm, pitch_deg, yaw_deg),
+            np.linalg.inv(linear) * geometry.atlas_scale,
+        )
+        highlighted = region_polys(geometry.annotation, regions, sides)
+        if sides is not None and sides.shown_names is not None and np.linalg.det(linear) < 0:
+            sides_note = " (the picture's halves; this placement mirrors the section)"
+    atlas_head = f"atlas {look.atlas_name(ws)}"
+
+    def _template_canvas() -> np.ndarray:
+        plate = np.zeros_like(warped)
+        _blend_template(
+            plate,
+            atlas,
+            position_mm,
+            plane,
+            pitch_deg,
+            yaw_deg,
+            geometry,
+            opacity=1.0,
+            picture=atlas_picture,
+        )
+        return plate
+
+    lines = True
+    if mode not in VIEW_MODES:
+        raise ValueError(f"mode must be one of {VIEW_MODES}; got {mode!r}")
+    box = zoom_box(window, geometry.size)
+    zoomed = box != (0, 0, geometry.size[0], geometry.size[1])
+    bare = warped.copy() if detail is not None and zoomed and mode != "template" else None
+    opacity = float(np.clip(look.opacity(ws), 0.0, 1.0))
+    if mode == "section":
+        drawn = warped
+        head = label or "section"
+        lines = False
+    elif mode == "template":
+        drawn = _template_canvas()
+        head = atlas_head
+        lines = template_lines
+    else:
+        if opacity > 0.0:
+            _blend_template(
+                warped,
+                atlas,
+                position_mm,
+                plane,
+                pitch_deg,
+                yaw_deg,
+                geometry,
+                opacity=opacity,
+                picture=atlas_picture,
+            )
+        drawn = warped
+        head = label or "section"
+
+    drawn_polys = (list(atlas_lines) if lines else []) + list(highlighted)
+    coverage = (
+        line_coverage(
+            drawn.shape[:2],
+            drawn_polys,
+            thickness=max(float(border_thickness), 1.0),
+            scale=geometry.atlas_scale,
+            offset=geometry.atlas_offset,
+        )
+        if drawn_polys
+        else None
+    )
+    line_color, line_width = resolve_border_color(
+        border_color,
+        border_thickness,
+        rgb=np.asarray(drawn),
+        coverage=coverage,
+    )
+
+    knobs = matrix_label if isinstance(params, np.ndarray) else knob_words(params)
+
+    content = content_edge(edge, box, zoomed)
+    screen, factor = _to_screen(drawn, box, content)
+    from_file: float | None = None
+    if bare is not None and detail is not None:
+        found = _detailed_screen(bare, box, content, matrix, geometry.section_offset, detail)
+        if found is not None:
+            screen, from_file = found
+            if mode == "overlay" and opacity > 0.0:
+                _blend_screen(screen, _template_canvas(), box, content, opacity)
+    shape = screen.shape[:2]
+    reach = {
+        "scale": geometry.atlas_scale,
+        "offset": geometry.atlas_offset,
+        "origin": box[:2],
+        "factor": factor,
+    }
+    borders, borders_casing = cased_coverage(
+        shape, atlas_lines if lines else [], thickness=line_width, **reach
+    )
+    emphasised, emphasised_casing = cased_coverage(
+        shape, highlighted, thickness=line_width * HIGHLIGHT_WIDTH, **reach
+    )
+    text = (
+        f"{head} @ {position_mm:.3f} mm  pitch {pitch_deg:.2f} yaw {yaw_deg:.2f}\n"
+        f"{knobs}  canvas {geometry.um_per_px:.2f} um/px"
+    ).strip()
+    if mode != "overlay" or zoomed or abs(float(factor) - 1.0) > 0.02:
+        where = f"  zoom {[round(float(v)) for v in zoom_px]} px" if zoom_px else ""
+        text += f"\n{mode}{where}  view {geometry.um_per_px / factor:.2f} um/px"
+        if from_file is not None:
+            text += "  section from its image file" + (
+                f" (file pixels enlarged x{from_file:.1f})" if from_file > 1.05 else ""
+            )
+        elif factor > 1.05:
+            text += f" (canvas pixels enlarged x{factor:.1f})"
+    if regions:
+        text += "  regions " + ",".join(regions.names) + sides_note
+    width, height = shape[1], shape[0]
+    bx, by = box[0], box[1]
+    ox, oy = geometry.atlas_offset
+    scale = geometry.atlas_scale
+    step = 1.0 / (factor * scale)
+    to_native = np.array(
+        [
+            [step, 0.0, (bx - ox) / scale],
+            [0.0, step, (by - oy) / scale],
+            [0.0, 0.0, 1.0],
+        ]
+    )
+    rows, cols = geometry.annotation.shape[:2]
+    atlas_view = AtlasView(
+        plane,
+        SlicePlane(position_mm, pitch_deg, yaw_deg),
+        Grid.grid((height, width), to_native),
+        (int(cols), int(rows)),
+        None if oriented is None else oriented[0],
+    )
+    canvas_to_content = np.array(
+        [[factor, 0.0, -bx * factor], [0.0, factor, -by * factor], [0.0, 0.0, 1.0]]
+    )
+    placed = canvas_to_content @ (_shift(geometry.section_offset) @ _as_3x3(section_matrix))
+    section_part = (
+        None
+        if oriented is None
+        else section_view(
+            oriented[0],
+            oriented[1],
+            oriented[2],
+            (width, height),
+            np.linalg.inv(placed),
+            shown.size,
+        )
+    )
+    layers = PlacementLayers(
+        section=Image.fromarray(screen, mode="RGB"),
+        borders=borders,
+        borders_casing=borders_casing,
+        highlighted=emphasised,
+        highlighted_casing=emphasised_casing,
+        context_alpha=REGION_CONTEXT_ALPHA if regions else 1.0,
+        frame=Frame((width, height), (0, 0), atlas_view, section_part),
+        geometry=geometry,
+        lines=tuple(atlas_lines) if lines else (),
+        highlighted_lines=tuple(highlighted),
+        line_width=float(line_width),
+        border_color=line_color if drawn_polys else None,
+        um_per_px=geometry.um_per_px / factor,
+        from_file=from_file,
+        scale_bar=scale_bar(shape, geometry.um_per_px / factor, dark),
+        caption=text,
+        caption_width=content if zoomed and content is not None else 0,
+    )
+
     if warp_record is None or record.deformation is None:
         return layers
     view = layers.frame.section

@@ -6,34 +6,18 @@
 import { useEffect, useState } from 'react';
 import { useRun, type Call } from './run';
 
-export type Family = 'fit' | 'look' | 'prep' | 'damage' | 'landmarks' | 'place' | 'lookup' | 'rewind' | 'books';
+export type Family = 'fit' | 'look' | 'prep' | 'damage' | 'landmarks' | 'place' | 'books';
 
 type Kind = { family: Family; engine: string; what: string };
 
 // Each tool's family, the engine or tool named on the tile's chip, and what it does.
 const TOOLS: Record<string, Kind> = {
-  elastix_affine: { family: 'fit', engine: 'elastix', what: 'affine fit' },
-  interactive_transform: { family: 'fit', engine: 'by hand', what: 'in-plane transform' },
-  fireants_syn: { family: 'fit', engine: 'FireANTs', what: 'SyN warp' },
-  stalign_lddmm: { family: 'fit', engine: 'STalign', what: 'LDDMM warp' },
-  spomialign: { family: 'fit', engine: 'SPOmiAlign', what: 'warp' },
-  emlddmm_stack: { family: 'fit', engine: 'emlddmm', what: 'stack warp' },
   landmark_triangulation: { family: 'landmarks', engine: 'landmarks', what: 'triangulation warp' },
   set_landmarks: { family: 'landmarks', engine: 'landmarks', what: 'pairs set' },
   look: { family: 'look', engine: 'look', what: 'looking' },
   zoom: { family: 'look', engine: 'zoom', what: 'looking closer' },
   make_image: { family: 'prep', engine: 'image', what: 'preprocessing' },
-  make_mask: { family: 'prep', engine: 'mask', what: 'what a fit compares' },
   mark_damage: { family: 'damage', engine: 'damage', what: 'marked' },
-  position_sections: { family: 'place', engine: 'position', what: 'placing' },
-  stalign_plane_search: { family: 'place', engine: 'STalign', what: 'plane search' },
-  emlddmm_plane: { family: 'place', engine: 'emlddmm', what: 'plane search' },
-  deepslice_place: { family: 'place', engine: 'DeepSlice', what: 'placing' },
-  grep_atlas: { family: 'lookup', engine: 'atlas', what: 'lookup' },
-  grep_atlas_view: { family: 'lookup', engine: 'atlas', what: 'regions' },
-  undo: { family: 'rewind', engine: 'undo', what: 'last step undone' },
-  redo: { family: 'rewind', engine: 'redo', what: 'step redone' },
-  restore_registration: { family: 'rewind', engine: 'restore', what: 'earlier registration' },
 };
 
 export const LINGER_MS = 1600;
@@ -41,10 +25,10 @@ export const LINGER_MS = 1600;
 // swept, a damage mark to be drawn in.
 const LINGER: Partial<Record<Family, number>> = { prep: 3600, damage: 2600, fit: 1800, look: 1500 };
 const ZOOM_LINGER_MS = 3200;
-const lingerOf = (call: Call) => (call.name === 'zoom' ? ZOOM_LINGER_MS : LINGER[kindOf(call.name).family] ?? LINGER_MS);
+const lingerOf = (call: Call) => (call.name === 'zoom' ? ZOOM_LINGER_MS : LINGER[kindOf(call).family] ?? LINGER_MS);
 
-// The few words a call's own arguments add to its title (regions marked, a recipe, the
-// regions looked up), for the line under the bubble.
+// The few words a call's own arguments add to its title (regions marked, a recipe), for the
+// line under the bubble.
 export function callDetail(call: Call): string {
   const args = (call.args && typeof call.args === 'object' ? call.args : {}) as Record<string, unknown>;
   return detail(call.name, args);
@@ -68,12 +52,14 @@ export type Act = {
 // The sections a call acts on: those it named, else those its pictures show.
 const targets = (call: Call) => (call.sections.length ? call.sections : call.seen ?? []);
 
-export function kindOf(tool: string): Kind {
-  return TOOLS[tool] ?? { family: 'books', engine: tool.replace(/_/g, ' '), what: '' };
+const ENGINE_FAMILY: Record<string, Family> = { fit: 'fit', warp: 'fit', search: 'place' };
+
+function kindOf(call: Call): Kind {
+  return TOOLS[call.name] ?? { family: ENGINE_FAMILY[call.activity ?? ''] ?? 'books', engine: call.name.replace(/_/g, ' '), what: '' };
 }
 
 function actOf(call: Call, hold = false): Act {
-  const kind = kindOf(call.name);
+  const kind = kindOf(call);
   const args = (call.args && typeof call.args === 'object' ? call.args : {}) as Record<string, unknown>;
   return {
     key: call.key, family: kind.family, tool: call.name, engine: kind.engine, what: detail(call.name, args) || kind.what,
@@ -91,7 +77,7 @@ function actOf(call: Call, hold = false): Act {
 // is known only when it ends, to push in beside the others before they all let go.
 const BATCH_GAP_MS = 1000;
 const HOLD_AFTER_MS = 2600;
-const isRead = (call: Call) => kindOf(call.name).family === 'look';
+const isRead = (call: Call) => kindOf(call).family === 'look';
 function batches(calls: Call[]): Map<string, { running: boolean; endedAt: number }> {
   const out = new Map<string, { running: boolean; endedAt: number }>();
   let members: Call[] = [];
@@ -117,8 +103,6 @@ function detail(tool: string, args: Record<string, unknown>): string {
   const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
   if (tool === 'mark_damage') return list(args.regions).join(', ') || 'cleared';
   if (tool === 'make_image') return recipe(args);
-  if (tool === 'grep_atlas_view') return list(args.regions).join(', ');
-  if (tool === 'grep_atlas') return String(args.query ?? '');
   if (tool === 'set_landmarks') {
     const pairs = Array.isArray(args.pairs) ? args.pairs.length : 0;
     return pairs ? `${pairs} pair${pairs === 1 ? '' : 's'}` : 'pairs changed';
