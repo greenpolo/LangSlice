@@ -15,12 +15,12 @@ agent tools, MCP    ``doc`` and ``signature``, through :func:`declare`
 reference card      ``summary``
 ==================  =================================================
 
-ADK and FastMCP send a function's ``__doc__`` as it is, so ``doc`` is laid
-out flush left without docstring padding: the summary, blank line, body
-paragraphs, ``Args:`` with entries indented two spaces, and ``Returns:``.
-A run's declaration fills each text's slots and leaves out the arguments
-the run does not offer. Door-only parameters (ADK's ``tool_context``) are the
-tool body's, never declared.
+ADK and MCP send a tool's description as it is, so ``doc`` is laid out
+flush left without docstring padding: the description's text, ``Args:`` with
+entries indented two spaces, and ``Returns:``. A run's declaration words each
+:class:`~langslice.tools.descriptions.description.PerCap` passage for its door
+and leaves out the arguments the run does not offer. Door-only parameters
+(ADK's ``tool_context``) are the tool body's, never declared.
 """
 
 from __future__ import annotations
@@ -29,7 +29,6 @@ import functools
 import inspect
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
-from string import Template
 from typing import Any
 
 from langslice.job.settings.tool_table import TOOLS
@@ -40,15 +39,11 @@ from langslice.tools.descriptions import (
     looking,
 )
 from langslice.tools.descriptions.description import (
-    CLI_DOOR,
     PICTURE_SIZE_NAME,
     Argument,
     DescriptionFacts,
-    Distance,
     Offered,
     PerCap,
-    PerDoor,
-    Slot,
     Text,
     ToolDescription,
 )
@@ -107,21 +102,18 @@ def declaration(name: str, facts: DescriptionFacts = FULL) -> Declaration:
         for argument, entry in description.arguments.items()
         if is_offered(entry, facts)
     }
-    slots = {key: _slot_text(slot, facts) for key, slot in description.slots.items()}
-
-    blocks = [_worded(paragraph, slots) for paragraph in description.body]
-    blocks = [block for block in blocks if block]
-    texts = {argument: _worded(entry.text, slots) for argument, entry in offered.items()}
+    summary, _, body = description.text.partition("\n\n")
+    blocks = [body] if body else []
+    texts = {argument: _worded(entry.text, facts) for argument, entry in offered.items()}
     if texts:
         blocks.append(_arguments_block(texts))
-    returns = _worded(description.returns, slots)
+    returns = _worded(description.returns, facts)
     if returns:
         if "\n" in returns:
             blocks.append(f"Returns:\n{_indented(returns, ENTRY_INDENT)}")
         else:
             blocks.append(f"Returns: {returns}")
     below = "\n\n".join(blocks)
-    summary = _worded(description.summary, slots)
     doc = f"{summary}\n\n{below}" if below else summary
 
     annotations: dict[str, object] = {
@@ -147,8 +139,10 @@ def declaration(name: str, facts: DescriptionFacts = FULL) -> Declaration:
     )
 
 
-def _worded(text: Text, slots: Mapping[str, str]) -> str:
-    return Template(text).substitute(slots).rstrip(" ")
+def _worded(text: Text, facts: DescriptionFacts) -> str:
+    if isinstance(text, PerCap):
+        return text.uncapped if facts.uncapped else text.capped
+    return text
 
 
 def is_offered(argument: Argument, facts: DescriptionFacts) -> bool:
@@ -177,22 +171,8 @@ def _has(facts: DescriptionFacts, offered: Offered) -> bool:
             return facts.auto
         case Offered.VIEW_CHOSEN:
             return not facts.forced_view
-        case Offered.POSITIONING:
-            return facts.positions
         case Offered.UNCAPPED:
             return facts.uncapped
-
-
-def _slot_text(slot: Slot, facts: DescriptionFacts) -> str:
-    match slot:
-        case PerCap():
-            return slot.uncapped if facts.uncapped else slot.capped
-        case PerDoor():
-            return slot.cli if facts.door == CLI_DOOR else slot.agent
-        case Distance():
-            if slot.mouse_words and facts.brain_scale == 1.0:
-                return slot.mouse_words
-            return slot.words.format(f"{slot.um * facts.brain_scale:.0f}")
 
 
 def _arguments_block(texts: Mapping[str, str]) -> str:
@@ -273,7 +253,7 @@ def declare(
     """Return a tool body as the tool is declared in a run.
 
     The returned function carries the declaration's name, description and
-    signature (what ADK and FastMCP read); a call binds its arguments to that
+    signature (what ADK reads); a call binds its arguments to that
     signature, fills the declared defaults and hands every argument to
     ``body`` by name. The picture size (``resolution``) is the pipeline's:
     a body that does not take it is not handed it, and the pictures it draws
@@ -347,7 +327,7 @@ def signed(function: Callable[..., Any], signature: inspect.Signature) -> Callab
 def arguments_schema(name: str, facts: DescriptionFacts = FULL) -> dict[str, Any]:
     """Return the JSON schema of a tool's arguments.
 
-    It is built by pydantic from the declaration, the way FastMCP builds its
+    It is built by pydantic from the declaration, as the MCP door builds its
     input schemas: an object whose unknown keys are refused, as every door
     refuses them.
 
