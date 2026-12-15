@@ -58,8 +58,8 @@ Windows.
 
 ### Old job folders
 
-A job folder of `state.json` format 5, 6, 7 or 8 opens as the current format
-(9), unless it is of format 7 or older and its stack is horizontal: format 8
+A job folder of `state.json` format 5, 6, 7, 8 or 9 opens as the current format
+(10), unless it is of format 7 or older and its stack is horizontal: format 8
 lays a horizontal plane with the
 midline down the picture (anterior up, the hemispheres left and right), and a
 horizontal registration written in the older layout, with the
@@ -79,8 +79,8 @@ to format 8 `left`, `right`, `top` and `bottom` named halves of the section's
 picture, and from format 9 `left` and `right` are the animal's hemispheres, so
 a stored `"CTX:left"` becomes `"CTX:shown_left"` (and so `shown_right`,
 `shown_top`, `shown_bottom`) in every section's `damaged_regions` and in
-`inputs.damaged_regions`. An open that writes (the agent CLI, the library, MCP,
-`Job.open`) writes `state.json` again at format 9 once, and logs a `migrated`
+`inputs.damaged_regions`. From format 10 a section's named `masks` and the settings `plugins` and `plugin_config` are left out. An open that writes (the agent CLI, the library, MCP,
+`Job.open`) writes `state.json` again at format 10 once, and logs a `migrated`
 event; a dry run (`--dry-run`) changes nothing on disk. A `job.json` of
 format 1 or 2 is read as format 3, by the same rules for its settings and
 without a format 1's `image_model` entry. One of format 3 or 4 is read as format 5: without `enabled` and
@@ -89,7 +89,8 @@ without a format 1's `image_model` entry. One of format 3 or 4 is read as format
 One of format 5 is read as format 6: without `disabled`, as every run has every
 tool, and with each entry of `frozen` read as a fact of the job ("Keep the
 cutting angles of every section as the job gave them: the person checked
-them."), as nothing in a run is frozen. It is at format 6 the next time
+them."), as nothing in a run is frozen. One of format 6 is read as format 7:
+without `plugins` and `plugin_config`. It is at format 7 the next time
 `job.json` is written.
 
 A job folder of an older format was made by a pre-release LangSlice and
@@ -410,7 +411,7 @@ follow the job through it.
 | `kind` | When | Other fields |
 |---|---|---|
 | `open` | the job is opened (`Job.open`: created or resumed) | `resumed` |
-| `migrated` | a job folder of state format 5, 6, 7 or 8 was written again at format 9 ([old job folders](#old-job-folders)) | `migrations` (the steps that ran: `state_5_to_6`, `state_6_to_7`, `state_7_to_8`, `state_8_to_9`) |
+| `migrated` | a job folder of state format 5, 6, 7, 8 or 9 was written again at format 10 ([old job folders](#old-job-folders)) | `migrations` (the steps that ran: `state_5_to_6`, `state_6_to_7`, `state_7_to_8`, `state_8_to_9`, `state_9_to_10`) |
 | `script_write` | a script's `job.context` write landed | `property`, `sections`, `notes`, `argv0`, `call` |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
 | `tool_end` | that call ends | the same, plus `step`, `views`, `failed`, `status` |

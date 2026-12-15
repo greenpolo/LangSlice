@@ -15,7 +15,8 @@ to the state's own fields. A checkpoint of format 5 is read as format 6
 format 6 as format 7 (:func:`state_6_to_7`: no section holds a border trace,
 the settings name no image model). Format 8 lays a horizontal plane with the
 midline down the picture: an older coronal or sagittal checkpoint is read
-unchanged and an older horizontal one is refused (:func:`state_7_to_8`). An
+unchanged and an older horizontal one is refused (:func:`state_7_to_8`). Format 10 has no
+named masks: :func:`state_9_to_10` drops the ``masks`` of every section. An
 older
 one was made by a pre-release LangSlice and is refused, as is a newer one,
 which asks for a newer LangSlice.
@@ -36,13 +37,15 @@ from langslice.job.folder.layout import (
     image_model_named,
     settings_1_to_2,
     settings_2_to_3,
+    settings_6_to_7,
 )
 from langslice.runtime.files import write_json_atomic
 
 FORMAT_KEY = "format_version"
-STATE_FORMAT_VERSION = 9
+STATE_FORMAT_VERSION = 10
 OLDEST_FORMAT = 5
 BORDER_TRACE_KEY = "border_trace"
+MASKS_KEY = "masks"
 ANGLES_KEY = "cutting_angles_deg"
 OPTIONAL_ROW_KEYS = ("layers", "images")
 
@@ -332,6 +335,37 @@ def state_8_to_9(data: Mapping[str, Any]) -> dict[str, Any]:
     return fields
 
 
+def state_9_to_10(data: Mapping[str, Any]) -> dict[str, Any]:
+    """Return a format-9 state's fields (or a history line's ``slices``) as format 10.
+
+    From format 10 a section holds no named masks: every section row's
+    ``masks`` is dropped, as is ``plugins`` and ``plugin_config`` from the
+    settings the state keeps (:func:`langslice.job.folder.layout.settings_6_to_7`).
+
+    Parameters
+    ----------
+    data
+        The fields at format 9; not changed.
+
+    Returns
+    -------
+    dict
+    """
+    fields = dict(data)
+    rows = fields.get("slices")
+    if isinstance(rows, list):
+        fields["slices"] = [
+            {key: value for key, value in row.items() if key != MASKS_KEY}
+            if isinstance(row, Mapping)
+            else row
+            for row in cast("list[object]", rows)
+        ]
+    spec = fields.get("spec")
+    if isinstance(spec, Mapping):
+        fields["spec"] = settings_6_to_7(cast("Mapping[str, Any]", spec))
+    return fields
+
+
 def dropped_from_6(data: Mapping[str, Any]) -> str:
     """Return what :func:`state_6_to_7` drops of a state that used an image model.
 
@@ -436,6 +470,9 @@ def checkpoint_of(data: Mapping[str, Any]) -> Checkpoint:
     if version < 9:
         fields = state_8_to_9(fields)
         migrations.append(state_8_to_9.__name__)
+    if version < 10:
+        fields = state_9_to_10(fields)
+        migrations.append(state_9_to_10.__name__)
     return Checkpoint(fields, tuple(migrations), notice)
 
 
