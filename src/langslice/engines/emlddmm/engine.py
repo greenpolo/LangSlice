@@ -11,7 +11,7 @@ import numpy as np
 
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.transforms import AffineTransform, Transform
-from langslice.engines.atlas_average import averaged_image
+from langslice.engines.atlas_average import AveragedImage
 from langslice.engines.devices import on_gpu, resolve_device
 from langslice.engines.lddmm.stack import SliceAffineTransform, StackLDDMMRegistration
 from langslice.engines.sorting import Sorting
@@ -94,7 +94,8 @@ class StackFrame:
 
 @dataclass(frozen=True)
 class FitRequest:
-    """One stack fit: the ``atlas`` and ``atlas_image`` fitted to, the ``stack`` on its grid, its
+    """One stack fit: the ``atlas`` image fitted to (the job's atlas image averaged in the calling
+    process), the ``stack`` on its grid, its
     ``frame`` in the atlas, emlddmm's per-scale ``schedule``, the ``sorting`` values set for the
     pixel classes (the rest are emlddmm's own), ``white_slide`` (the background mean is 1 and the
     artifact mean 0; else the background mean is 0), ``mode`` (``stack``: the slots' planes locked;
@@ -104,8 +105,7 @@ class FitRequest:
     ``out_of_plane`` (the warp may move points along the slicing axis).
     """
 
-    atlas: str
-    atlas_image: str
+    atlas: AveragedImage
     stack: StackImages
     frame: StackFrame
     schedule: Schedule
@@ -297,7 +297,7 @@ def _atlas_um(transform: Transform, depth_um: float, points: Array) -> Array:
 
 def _atlas_stack(request: FitRequest) -> _AtlasStack:
     """Read the atlas image and place the stack on it."""
-    atlas = averaged_image(request.atlas, request.atlas_image)
+    atlas = request.atlas
     image = atlas.image[None].astype(np.float64)
     image /= max(float(np.mean(np.abs(image))), 1e-12)
     centre = np.asarray(atlas.centre, np.float64)

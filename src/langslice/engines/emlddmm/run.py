@@ -10,6 +10,7 @@ import numpy as np
 
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.engines.atlas_average import averaged_image
 from langslice.engines.emlddmm import engine
 from langslice.engines.emlddmm.settings import (
     EXAMPLE,
@@ -64,7 +65,7 @@ def run_engine(request: engine.FitRequest) -> engine.FitResult:
 
 def build_request(
     options: Options,
-    atlas: str,
+    ctx: ToolContext,
     stack: Stack,
     schedule: engine.Schedule,
     *,
@@ -74,10 +75,9 @@ def build_request(
     points: tuple[Array, ...],
     out_of_plane: bool = False,
 ) -> engine.FitRequest:
-    """Build the engine's request for a stack."""
+    """Build the engine's request for a stack, with the job's atlas image averaged here."""
     return engine.FitRequest(
-        atlas=atlas,
-        atlas_image=stack.resolved,
+        atlas=averaged_image(ctx.atlas.brainglobe, stack.resolved),
         stack=stack.images_for_engine(),
         frame=engine.StackFrame(
             rotation=stack.rotation,

@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
 from langslice.core.atlas.averaged import averaged_volume, block_factors
-from langslice.core.atlas.load import load_atlas
 
 ATLAS_UM = 50.0
 
@@ -26,13 +26,13 @@ class AveragedImage:
     resolution: np.ndarray
 
 
-def averaged_image(atlas: str, image: str) -> AveragedImage:
-    """Read one image of an atlas (``template``, one of its images or ``nissl``) at
-    :data:`ATLAS_UM`.
+def averaged_image(source: Any, image: str) -> AveragedImage:
+    """Read one image of the atlas object *source* (the job's, ``ctx.atlas.brainglobe``: its
+    ``template``, one of its images, one added with ``add_image``, or ``nissl``) at
+    :data:`ATLAS_UM`, in the calling process, so the fit gets the volume and not a name.
 
     Blocks of whole voxels are averaged; a partial block at an axis's far edge is dropped.
     """
-    source = load_atlas(atlas)
     steps = [float(step) for step in source.resolution]
     factors = block_factors(source, ATLAS_UM)
     shape = np.asarray(source.annotation.shape, np.float64)

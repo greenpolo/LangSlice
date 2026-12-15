@@ -9,6 +9,12 @@ made them before its placement holders were merged into one
 again from the one placement and asks for equality: matrices and points to
 1e-9, exports number for number (the folder the job was made in read
 as ``<root>``). Regenerating the file is not a fix for a failure here.
+
+The file's ``made_by`` names the commit each entry was made by (both d036e582, the last code
+before the merge; the slab entry from a source archive of it with the slab job's files laid in,
+checked equal to the file). :func:`record` writes an entry: the tests call it when
+``LANGSLICE_RECORD_GUARD`` holds the commit of the code they run on, and only that code may
+make the file.
 """
 
 from __future__ import annotations
@@ -16,6 +22,7 @@ from __future__ import annotations
 import gzip
 import io
 import json
+import os
 import zipfile
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -23,7 +30,6 @@ from pathlib import Path
 from typing import Any
 
 import numpy as np
-import pytest
 
 from langslice.core.geometry.affine import IDENTITY_PARAMS
 from langslice.core.maps.section_maps import section_frame
@@ -33,6 +39,7 @@ from tests.allen_plates import allen_job, allen_positions, plates
 from tests.slab_job import POSITIONS, slab_job
 
 GOLDEN = Path(__file__).resolve().parents[1] / "data" / "placement_guard.json.gz"
+RECORD_FLAG = "LANGSLICE_RECORD_GUARD"
 TOLERANCE = 1e-9
 OTHER_LONG_EDGE = 1000
 SLAB_ORIENTATION = {
@@ -282,17 +289,40 @@ def golden() -> dict[str, Any]:
     return json.loads(gzip.decompress(GOLDEN.read_bytes()))
 
 
+def entry(which: str) -> dict[str, Any]:
+    """What the guard holds of the job *which* (``slab`` or ``allen``), as the code at hand
+    makes it."""
+    if which == "slab":
+        with slab() as job:
+            return plain(observed(job, ("quicknii", "visualign")))
+    assert plates()
+    with allen() as job:
+        return plain(observed(job, ("quicknii", "visualign", "abba")))
+
+
+def record(which: str, found: dict[str, Any], commit: str) -> None:
+    """Write *found* as the guard's entry for *which*, made by the code of *commit*."""
+    held = golden()
+    held[which] = found
+    held.setdefault("made_by", {})[which] = commit
+    GOLDEN.write_bytes(gzip.compress(json.dumps(held).encode("utf-8"), mtime=0))
+
+
+def checked(which: str) -> list[str]:
+    """Where the code at hand puts *which*'s sections apart from the guard; with
+    ``LANGSLICE_RECORD_GUARD`` set to a commit, the entry is written first."""
+    found = entry(which)
+    commit = os.environ.get(RECORD_FLAG, "")
+    if commit:
+        record(which, found, commit)
+    held = golden()
+    assert len(held["made_by"][which]) == 40
+    return differences(comparable(found), comparable(held[which]))
+
+
 def test_the_slab_job_sits_where_it_sat() -> None:
-    with slab() as job:
-        found = plain(observed(job, ("quicknii", "visualign")))
-    assert differences(comparable(found), comparable(golden()["slab"])) == []
+    assert checked("slab") == []
 
 
 def test_the_allen_plates_sit_where_they_sat() -> None:
-    assert plates()
-    with allen() as job:
-        found = plain(observed(job, ("quicknii", "visualign", "abba")))
-    expected = golden().get("allen")
-    if expected is None:
-        pytest.skip("the guard file holds no Allen plates")
-    assert differences(comparable(found), comparable(expected)) == []
+    assert checked("allen") == []

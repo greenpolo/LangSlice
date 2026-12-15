@@ -31,7 +31,7 @@ def test_a_refinement_brings_shifted_sections_back_and_writes() -> None:
         truth = np.array([s.position_mm for s in sections])
         sampler = job.atlas.sampler(images=("template",), device="cpu")
         images = stackfit.StackImages.read(sections, um_per_px=50.0)
-        shifted = truth + 0.03
+        shifted = truth + 0.1
         found = stackfit.refine_stack(
             sections,
             images,
