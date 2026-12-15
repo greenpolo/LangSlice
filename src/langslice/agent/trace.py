@@ -66,11 +66,10 @@ from langslice.agent.adk_plugins import part_summary
 from langslice.agent.models import env_value
 from langslice.agent.spend import SpendWarning
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
-from langslice.toolbox.call_log import TRACE_DIR_ENV as _TRACE_DIR_ENV
 
 logger = logging.getLogger(__name__)
 
-TRACE_DIR_ENV = _TRACE_DIR_ENV
+TRACE_DIR_ENV = "LANGSLICE_TRACE_DIR"
 
 
 def model_name(model: Any) -> str:

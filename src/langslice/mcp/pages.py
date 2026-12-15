@@ -21,7 +21,8 @@ from langslice.core.pictures.opening import (
 )
 from langslice.job.job import Job
 from langslice.job.pictures import view_number
-from langslice.toolbox.lean import lean_reply, save_full_reply
+from langslice.toolbox.call_log import save_reply
+from langslice.toolbox.lean import lean_reply
 from langslice.tools.reply import (
     REPLY_BYTES,
     Item,
@@ -92,7 +93,7 @@ def result_blocks(
     else:
         body = result
     if job is not None and tool is not None and isinstance(body, dict):
-        save_full_reply(job.folder / "logs" / "replies", tool, body)
+        save_reply(job.layout, tool, json.dumps(body, default=str, indent=1))
         body = lean_reply(body, tool=tool, names=job.state.short_names())
     else:
         body = lean_reply(body)

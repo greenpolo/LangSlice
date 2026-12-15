@@ -487,8 +487,8 @@ class Writes:
     def add_layer(self, section: object, layer: Layer) -> LayerRef:
         """Leave *layer* on the section so ``look`` can draw it (``layers=``)
         and ``status`` lists it. The layer's file goes under the job's
-        ``layers/`` folder; the reference joins the section's state, so
-        undoing the write that made it hides it. A layer of the same name on
+        ``layers/`` folder; the reference joins the section's state, and putting
+        an earlier registration back leaves it. A layer of the same name on
         the section replaces the earlier one."""
         outer = self._call.depth == 0
         self._call.begin()

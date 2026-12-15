@@ -27,8 +27,9 @@ without an id. Inside::
                          and the files; langslice.job.layer_store)
     logs/                events.jsonl (the job's one record: opens, every tool
                          call's tool_start / tool_end on every door, every
-                         agent CLI call, the built-in agent's turns), calls/
-                         (each CLI call's envelope), launches/ (the exact
+                         agent CLI call, the built-in agent's turns), replies/
+                         (each CLI call's envelope and each MCP tool's full
+                         answer), launches/ (the exact
                          launch prompts of `langslice job FOLDER launch`)
     trace/               a coding agent's session copied in by its harness
                          plugin (langslice.cli.transcripts)

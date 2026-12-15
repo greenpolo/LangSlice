@@ -643,6 +643,21 @@ def test_the_export_menu_writes_every_format_it_offers() -> None:
             assert written.sections == SECTIONS and not written.skipped, name
 
 
+def test_one_format_written_alone_refreshes_the_registration_files_exports() -> None:
+    """``registration.json`` lists the QUINT files, so writing them alone
+    (the menu's QuickNII, ``job.export("visualign")``) lists them there."""
+    from langslice.gui.forms.export import run_export
+
+    with placed_job(tasks=["position", "transform"]) as job:
+        place(job, [4.0, 6.0, 8.0], (0.0, 0.0), [{}, {}, {}])
+        registration = Path(job.folder) / "registration.json"
+        assert json.loads(registration.read_text(encoding="utf-8"))["exports"] == {}
+        written = run_export(Path(job.folder), "quicknii", 100)
+        assert str(registration) in {path for path, _kind in written.files}
+        exports = json.loads(registration.read_text(encoding="utf-8"))["exports"]
+        assert set(exports) == {"quicknii", "visualign"}
+
+
 @FEW
 @given(stack_places, cuts, stack_knobs)
 def test_a_mirrored_section_exports_as_mirrored(

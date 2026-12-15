@@ -99,10 +99,9 @@ turns, spend warnings, a model error and its end are `session`, `model`,
 the built-in agent runs is a `call` line (the verb, its arguments as given,
 the outcome, an error's code and message, the artifacts, the seconds), whose
 `reply` names the command's whole envelope, as printed, kept in
-`logs/calls/<n>_<verb>.json`, so a reply the harness cut short or the agent
+`logs/replies/<n>_<verb>.json`, so a reply the harness cut short or the agent
 did not keep is still in the job. `--trace-dir`, else `LANGSLICE_TRACE_DIR`,
-names a folder for the built-in agent's full JSONL trace (and the agent CLI's
-tool trace): everything the model was shown, said, called and got back, images
+names a folder for the built-in agent's full JSONL trace: everything the model was shown, said, called and got back, images
 described by type, size and byte count rather than embedded. The Claude Code and
 Antigravity plugins copy a registration agent's own transcript into the
 job's `trace/` folder when its session ends ([transcripts](../agents/cli.md#transcripts)).

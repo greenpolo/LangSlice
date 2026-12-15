@@ -41,6 +41,10 @@ EXPORTERS: tuple[Exporter, ...] = (
 STACK_FORMATS = ("quicknii", "registration")
 """What ``submit`` and ``export_maps`` write of the stack: both QUINT files
 with their images, ``registration.json`` and the layers' copy."""
+LISTED_IN_REGISTRATION = frozenset({"quicknii", "visualign", "maps"})
+"""The formats whose files ``registration.json`` lists or describes (its
+``exports`` and each section's maps): writing one of them alone writes
+``registration.json`` again."""
 
 
 def exporter(name: str, **options: Any) -> Exporter:

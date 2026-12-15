@@ -13,7 +13,7 @@ prints one JSON envelope.
 
 ```bash
 langslice job sections/ init --tasks position,transform,nonlinear
-langslice job sections/ launch --role register
+langslice job sections/ launch
 langslice job sections/ status
 langslice job sections/ export_maps
 ```

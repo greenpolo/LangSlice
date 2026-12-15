@@ -29,6 +29,7 @@ import shutil
 import site
 import subprocess
 import sys
+import time
 from email.parser import HeaderParser
 from pathlib import Path
 from typing import Any
@@ -293,8 +294,9 @@ def python(folder: str, rest: list[str]) -> int:
     the working folder does not hold is read from the job folder
     (:func:`script_path`). Its stdout, stderr
     and exit code are the script's, as ``env/bin/python SCRIPT ARGS``
-    (``env/Scripts/python.exe`` on Windows) gives them: this process becomes that
-    python. A call that cannot start the script prints the envelope of its
+    (``env/Scripts/python.exe`` on Windows) gives them, and the call is logged
+    with that exit code and its duration once it ends. A call that cannot
+    start the script prints the envelope of its
     refusal (``NOT_FOUND``, ``BAD_ARGUMENT``, ``IO_ERROR``) and returns its exit
     code."""
     from langslice.cli.job.envelope import emit
@@ -318,10 +320,15 @@ def python(folder: str, rest: list[str]) -> int:
     except (OSError, subprocess.SubprocessError) as exc:
         return emit(Envelope.failure(RefusalCode.IO_ERROR, str(exc)))
     rest = [script_path(layout, rest[0]), *rest[1:]]
-    log_call(layout.logs_dir, {"verb": "python", "arguments": list(rest)})
     interpreter = python_of(env_dir(layout))
     sys.stdout.flush()
     sys.stderr.flush()
-    if os.name == "nt":
-        return subprocess.call([str(interpreter), *rest], stdin=None)
-    os.execv(interpreter, [str(interpreter), *rest])
+    started = time.perf_counter()
+    code = subprocess.call([str(interpreter), *rest], stdin=None)
+    log_call(
+        layout,
+        "python",
+        rest,
+        outcome={"exit": code, "seconds": round(time.perf_counter() - started, 3)},
+    )
+    return code

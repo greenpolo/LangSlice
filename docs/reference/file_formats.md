@@ -36,7 +36,7 @@ The files most readers use are the exports (`exports/quicknii.json`,
   logs/                 events.jsonl (the job's one record: opens, every tool call on every
                         door, every agent CLI command, the built-in agent's session and model
                         turns, a script_write line per write a script's job.context landed),
-                        calls/<n>_<verb>.json (each agent CLI command's whole envelope as printed),
+                        replies/<n>_<verb>.json (each agent CLI command's whole envelope as printed and each MCP tool's full answer),
                         launches/<n>_<role>.md (the exact launch prompts of `langslice job FOLDER launch`),
                         engine.log (what the registration engines printed while they fit);
                         env.lock, held while env/ is made
@@ -415,7 +415,7 @@ follow the job through it.
 | `script_write` | a script's `job.context` write landed | `property`, `sections`, `notes`, `argv0`, `call` |
 | `tool_start` | a tool call begins, on any door | `name`, `execution_id`, `door`, `target_ids`, `args` |
 | `tool_end` | that call ends | the same, plus `step`, `views`, `failed`, `status` |
-| `call` | an agent CLI command, or a script the built-in agent runs, was called | `door`, `tool` (the verb), `args` (as given), `outcome` (`ok`, `exit`, `error`, `message`, `warnings`, `artifacts`, `seconds`, `run`), `reply` (the command's envelope in `logs/calls/`) |
+| `call` | an agent CLI command, a script run with `langslice job FOLDER python`, or a script the built-in agent runs, ended | `door`, `tool` (the verb), `args` (as given), `outcome` (`exit` and `seconds`; a command's envelope adds `ok`, `error`, `message`, `warnings`, `artifacts`), `reply` (the command's envelope in `logs/replies/`) |
 | `session` | the built-in agent's session starts | `door`, `agent`, `model` |
 | `model` | one of its model turns | `door`, `turn`, `text`, `thought`, `function_calls`, `usage` |
 | `spend` | its spend estimate passed another step | `door`, `turn`, `text`, `usd`, `threshold` |
@@ -425,7 +425,7 @@ follow the job through it.
 | `work_step` | an engine call finishes one candidate | `call`, `engine`, `section`, `outcome`, `done`, `total` |
 | `work_end` | that call ends | `call`, `engine`, `done`, `total`, `failed` |
 
-The tool lines are written for every door: `door` is `agent` (the built-in
+The tool lines are written for every door (the MCP door's own `start_job` and `show_stack`, and a call it refuses before a tool runs, too): `door` is `agent` (the built-in
 agent and `langslice linear run`), `mcp`, `cli` (the agent
 CLI) or `library` (a script). `execution_id` pairs a call's two lines.
 `target_ids` are the sections the call names (every section for `status`,

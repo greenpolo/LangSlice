@@ -16,12 +16,13 @@ writes nothing and reports what would be written.
 from __future__ import annotations
 
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.exports import public_files
 from langslice.job.exports.exporter import Written, placed
-from langslice.job.exports.formats import STACK_FORMATS, exporter
+from langslice.job.exports.formats import LISTED_IN_REGISTRATION, STACK_FORMATS, exporter
 from langslice.tools.refusal import named_section, named_sections
 from langslice.tools.run import Run, as_list
 
@@ -31,15 +32,27 @@ if TYPE_CHECKING:
     from langslice.job.job import Job
 
 
-def export(name: str, job: Job, workspace: Workspace, **options: Any) -> Written:
-    """Write *job*'s registration in the format *name*, with the format's own
-    *options* (``BAD_ARGUMENT`` for an unknown name or option, ``NOT_FOUND``
-    for a section name that is no section's, and the format's refusals)."""
+def _write(name: str, job: Job, workspace: Workspace, **options: Any) -> Written:
+    """One format, written, without ``registration.json`` after it."""
     stack = placed(job, workspace)
     if "sections" in options:
         named = named_sections(stack.state, as_list(options["sections"]))
         options = {**options, "sections": tuple(record.id for record in named)}
     return exporter(name, **options).write(stack, job.layout.exports_dir)
+
+
+def export(name: str, job: Job, workspace: Workspace, **options: Any) -> Written:
+    """Write *job*'s registration in the format *name*, with the format's own
+    *options* (``BAD_ARGUMENT`` for an unknown name or option, ``NOT_FOUND``
+    for a section name that is no section's, and the format's refusals).
+    A format ``registration.json`` lists
+    (:data:`~langslice.job.exports.formats.LISTED_IN_REGISTRATION`) writes
+    ``registration.json`` again, whose files are among the ones answered."""
+    written = _write(name, job, workspace, **options)
+    if name not in LISTED_IN_REGISTRATION:
+        return written
+    refreshed = _write("registration", job, workspace)
+    return replace(written, files=[*written.files, *refreshed.files])
 
 
 def export_stack(job: Job, workspace: Workspace) -> list[Written]:
@@ -48,7 +61,7 @@ def export_stack(job: Job, workspace: Workspace) -> list[Written]:
     written: list[Written] = []
     for name in STACK_FORMATS:
         try:
-            written.append(export(name, job, workspace))
+            written.append(_write(name, job, workspace))
         except RefusedError as refusal:
             if refusal.code != RefusalCode.PRECONDITION:
                 raise
@@ -92,7 +105,7 @@ def export_maps_tool(run: Run, sections: Sequence[str], full_resolution: bool) -
         section named was skipped), the sections written and skipped, the
         files written, and the time it took.
     """
-    maps = export(
+    maps = _write(
         "maps",
         run.job,
         run.workspace,
