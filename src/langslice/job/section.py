@@ -14,6 +14,7 @@ import PIL.Image
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.atlas.sampling import ANNOTATION
+from langslice.core.geometry.affine import IDENTITY_PARAMS
 from langslice.core.geometry.frames import ATLAS_FRAMES, Frame
 from langslice.core.geometry.image import Image, homogeneous
 from langslice.core.geometry.placement import Placement
@@ -362,48 +363,50 @@ class Records:
         return record
 
 
-class Grids:
-    """The fit grid of a section, made once per state of its inputs, per context."""
+def linear_frame(
+    reach: Reach,
+    record: SectionRecord,
+    params: Sequence[float] | None = None,
+    *,
+    position_mm: float | None = None,
+    angles: Sequence[float] | None = None,
+) -> SectionFrame:
+    """*record*'s linear frame (:class:`~langslice.core.maps.section_maps.SectionFrame`): at its
+    written transform (the identity before it has one), or with the six numbers *params* in its
+    place, at its own plane or the candidate *position_mm* and *angles*. ``PRECONDITION`` when it
+    cannot be placed there.
+    """
+    from langslice.core.maps.section_maps import section_frame
+    from langslice.core.stack.affine import StoredAffine
 
-    def __init__(self, run: Run, records: Records) -> None:
-        self._run = run
-        self._records = records
-        self._made: dict[tuple[str, str], Any] = {}
-
-    def of(self, record: SectionRecord) -> Any:
-        """The fit grid of *record* with no in-plane transform; ``PRECONDITION`` if it has none."""
-        from langslice.core.geometry.affine import IDENTITY_PARAMS
-        from langslice.core.stack import record_store
-
-        key = (record.id, section_inputs(self._run.state, record))
-        if key not in self._made:
-            try:
-                self._made[key] = record_store.fit_grid(
-                    self._run.state, self._run.workspace, record, params=list(IDENTITY_PARAMS)
-                )
-            except ValueError as exc:
-                raise RefusedError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
-        return self._made[key]
-
-    def placed(self, record: SectionRecord) -> Any:
-        """The fit grid of *record* under its current placement; ``PRECONDITION`` if it has none."""
-        from langslice.core.stack import record_store
-
-        if not record.transform:
-            return self.of(record)
-        try:
-            return record_store.fit_grid(self._run.state, self._run.workspace, record)
-        except ValueError as exc:
-            raise RefusedError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
+    update: dict[str, Any] = {"deformation": None}
+    held = record.transform
+    if params is not None:
+        update["transform"] = StoredAffine(params=tuple(float(v) for v in params))
+    elif held is not None and held.orientation is not None:
+        expected = {"flip": record.flip, "rotation_deg": record.rotation_deg}
+        if any(held.orientation.get(key, value) != value for key, value in expected.items()):
+            raise RefusedError(
+                RefusalCode.PRECONDITION,
+                f"{record.id}: the written affine has a different section orientation; "
+                "write the section's transform again",
+            )
+    if position_mm is not None:
+        update["position_mm"] = float(position_mm)
+    if angles is not None:
+        update["angles"] = (float(angles[0]), float(angles[1]))
+    try:
+        return section_frame(reach.run.state, reach.run.workspace, record.model_copy(update=update))
+    except ValueError as exc:
+        raise RefusedError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
 
 
 @dataclass(frozen=True)
 class Reach:
-    """How a :class:`Section` reaches the job: its run, records, grids and call."""
+    """How a :class:`Section` reaches the job: its run, records and call."""
 
     run: Run
     records: Records
-    grids: Grids
     call: Call
 
 
@@ -587,8 +590,7 @@ class Section:
     def fit_um_per_px(self) -> float:
         """Micrometres of one pixel on the section's fit grid
         (:attr:`FitFrame.fit_um_per_px`)."""
-        grid = self._at.grids.of(self._record())
-        return float(grid.handoff["section_um_per_px"])
+        return self.mm_per_px * 1000.0
 
     @plain_numbers
     def tissue_mask(
@@ -884,13 +886,15 @@ class Section:
         )
         from langslice.core.sections.damage import exclusions
         from langslice.core.sections.mask_shapes import grown
+        from langslice.core.sections.renders import render_slice
         from langslice.core.stack import record_store
+        from langslice.core.stack.record_store import FIT_LONG_EDGE
 
         record = self._record()
-        grid = self._at.grids.of(record)
-        oriented = grid.image.convert("RGB")
-        placement = grid.placement
+        grid = linear_frame(self._at, record, IDENTITY_PARAMS)
         workspace = self._at.run.workspace
+        oriented = render_slice(workspace, record, long_edge=FIT_LONG_EDGE).convert("RGB")
+        placement = grid.placement
         plane = placement.on(workspace.atlas)
         planes: dict[str, np.ndarray] = {}
         if "annotation" in atlas:
@@ -910,7 +914,7 @@ class Section:
                 planes[kind] = np.asarray(plane.sample(kind), dtype=np.float32)
             planes[asked] = planes[kind]
             resolved_names[asked] = kind
-        placed = self._at.grids.placed(record).placement if record.transform else None
+        placed = linear_frame(self._at, record).placement if record.transform else None
         margin_mm = float(EXCLUSION_MARGIN_MM * brain_scale(workspace.atlas))
         applied = None
         if record.deformation:
@@ -929,7 +933,7 @@ class Section:
                 labels = np.asarray(plane.sample(ANNOTATION))
             lost = RegionSet.of(workspace.atlas, marked)
             excluded = lost.mask(
-                labels, lost.sides_on(plane, placement.plane_to_pixels(grid.mm_per_px))
+                labels, lost.sides_on(plane, placement.plane_to_pixels(grid.fit_mm_per_px))
             )
             spacing_mm = float(np.mean(plane.px_um)) / 1000.0
             zone = grown(excluded, margin_mm / spacing_mm) > 0
@@ -945,7 +949,7 @@ class Section:
                     f"{record.id} has no section image {name!r}; its images: {', '.join(known)}",
                     images=list(known),
                 )
-            drawn = record_store.section_image(workspace, self._at.run.state, grid, name)[0]
+            drawn = record_store.section_image(workspace, record, name, oriented.size)[0]
             return np.asarray(drawn.convert("RGB")), read_image(workspace, record, name).payload()
 
         picture: np.ndarray | None = None
@@ -965,7 +969,7 @@ class Section:
             plane=plane,
             position_mm=float(placement.plane.position_mm),
             angles=placement.plane.angles,
-            fit_um_per_px=float(grid.handoff["section_um_per_px"]),
+            fit_um_per_px=grid.fit_mm_per_px * 1000.0,
             placement=placed,
             applied_map=applied,
             excluded=excluded,
@@ -1423,7 +1427,6 @@ class Section:
         deformation.
         """
         from langslice.core.geometry.affine import (
-            IDENTITY_PARAMS,
             denormalized_affine,
             normalized_affine,
             physical_affine_matrix,
@@ -1452,7 +1455,7 @@ class Section:
         shift = tuple(float(v) for v in shift_mm)
         if len(scales) != 2 or len(shift) != 2 or not all(np.isfinite([*scales, *shift])):
             raise RefusedError(RefusalCode.BAD_ARGUMENT, "shift_mm and scale are (x, y) numbers")
-        size = self._at.grids.of(record).image.size
+        size = self.fit_size
         knobs = physical_affine_matrix(
             rotation_deg=float(rotate_deg),
             scale_x=scales[0],
@@ -1477,7 +1480,7 @@ class Section:
     @property
     def mm_per_px(self) -> float:
         """Millimetres of one fit-grid pixel: the step of :meth:`image`."""
-        return float(self._at.grids.of(self._record()).mm_per_px)
+        return float(linear_frame(self._at, self._record(), IDENTITY_PARAMS).fit_mm_per_px)
 
     def image(self, name: str = "preprocessed") -> Image:
         """The section image *name* (:attr:`image_names`) on its fit grid, grey levels
@@ -1489,10 +1492,9 @@ class Section:
         from langslice.core.stack import record_store
 
         record = self._record()
-        grid = self._at.grids.of(record)
         try:
             picture, _identity = record_store.section_image(
-                self._at.run.workspace, self._at.run.state, grid, str(name)
+                self._at.run.workspace, record, str(name), self.fit_size
             )
         except ValueError as exc:
             raise RefusedError(RefusalCode.NOT_FOUND, str(exc)) from exc
@@ -1515,7 +1517,6 @@ class Section:
         native atlas pixels. *deformation* adds the deformation the section holds (its own
         plane only). ``PRECONDITION`` when the section cannot be placed there.
         """
-        from langslice.core.geometry.affine import IDENTITY_PARAMS
         from langslice.job.proposal import Proposal, placement_matrix
 
         record = self._record()

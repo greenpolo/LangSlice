@@ -24,6 +24,7 @@ from langslice.core.geometry.triangulation import (
 )
 from langslice.core.geometry.warp_building import EngineResult, finish_fit, prepare_warp
 from langslice.core.jsonable import JsonObject, to_jsonable
+from langslice.core.maps.section_maps import section_frame
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack import record_store
 from langslice.core.stack.deformable_record import DeformableRecord
@@ -242,7 +243,9 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         return _unchanged(record, pairs)
     started = time.monotonic()
     try:
-        grid = record_store.fit_grid(job.state, workspace, record)
+        if record.transform is None:
+            raise ValueError(workspace.settings.missing_transform)
+        frame = section_frame(job.state, workspace, record)
         try:
             current = job.deformations.current(job.state, record)
         except ValueError:
@@ -266,7 +269,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
             baseline_steps = applied_warp.baseline_steps
         elif held is not None:
             baseline_key, baseline_steps = held.key, held.steps
-        size = grid.image.size
+        size = frame.fit_size
         source = (
             geometry.transform(
                 orientation_fractions(record.rotation_deg, record.flip),
@@ -276,7 +279,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
             - 0.5
         )
         target = geometry.transform(
-            grid.placement.plane_to_pixels(grid.mm_per_px), [p.atlas_native_xy for p in pairs]
+            frame.placement.plane_to_pixels(frame.fit_mm_per_px), [p.atlas_native_xy for p in pairs]
         )
         if previous is not None:
             assert previous.inverse_field_mm is not None
@@ -284,16 +287,16 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         names = [p.id for p in pairs]
         prepared = prepare_warp(
             workspace.atlas,
-            grid.placement,
+            frame.placement,
             size,
-            grid.mm_per_px,
+            frame.fit_mm_per_px,
             record_store.DETAIL_LEVEL,
             previous=previous,
         )
         mesh = _mesh(names, source, target, size)
         yy, xx = np.indices((size[1], size[0]), dtype=float)
         points = np.stack([xx, yy], -1)
-        mm = grid.mm_per_px
+        mm = frame.fit_mm_per_px
         step = MeshStep(mesh.source, mesh.target, mesh.simplices)
         forward_mm, inverse_mm = mesh_fields(step, size, mm)
         folds = _folds(mesh, points, names)

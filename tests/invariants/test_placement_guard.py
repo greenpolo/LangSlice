@@ -31,9 +31,7 @@ from typing import Any
 
 import numpy as np
 
-from langslice.core.geometry.affine import IDENTITY_PARAMS
 from langslice.core.maps.section_maps import section_frame
-from langslice.core.stack.record_store import fit_grid
 from langslice.verbs.handle import opened_behind
 from tests.allen_plates import allen_job, allen_positions, plates
 from tests.slab_job import POSITIONS, slab_job
@@ -41,7 +39,6 @@ from tests.slab_job import POSITIONS, slab_job
 GOLDEN = Path(__file__).resolve().parents[1] / "data" / "placement_guard.json.gz"
 RECORD_FLAG = "LANGSLICE_RECORD_GUARD"
 TOLERANCE = 1e-9
-OTHER_LONG_EDGE = 1000
 SLAB_ORIENTATION = {
     "s0.png": {"flip": True, "rotation_deg": 0},
     "s1.png": {"flip": False, "rotation_deg": 90},
@@ -134,19 +131,12 @@ def matrices(job: Any, name: str) -> dict[str, Any]:
     state, workspace = behind.state, behind.workspace
     record = state.by_id(name)
     frame = section_frame(state, workspace, record)
-    params = None if record.transform is not None else list(IDENTITY_PARAMS)
-    grid = fit_grid(state, workspace, record, params=params)
-    other = fit_grid(state, workspace, record, params=params, long_edge=OTHER_LONG_EDGE)
     fit = job.section(name).frame()
     placed = None if fit.placement is None else np.linalg.inv(fit.fit_to_native(fit.placement))
     return {
         "section_frame.atlas_to_fit": frame.placement.plane_to_pixels(frame.fit_mm_per_px),
         "section_frame.mm_to_native": frame.placement.section_to_plane.matrix,
         "section_frame.fit_mm_per_px": frame.fit_mm_per_px,
-        "fit_grid.atlas_to_section": grid.placement.plane_to_pixels(grid.mm_per_px),
-        "fit_grid.section_mm_per_px": grid.mm_per_px,
-        "other_grid.atlas_to_slice": other.placement.plane_to_pixels(other.mm_per_px),
-        "other_grid.section_um_per_px": other.handoff["section_um_per_px"],
         "fit_frame.atlas_to_section": np.linalg.inv(fit.fit_to_native(fit.identity)),
         "fit_frame.placed_atlas_to_section": placed,
     }

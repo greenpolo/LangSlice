@@ -17,7 +17,7 @@ from PIL import Image
 from langslice.core.geometry.grids import warp_affine
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.proposal import Proposal, is_invertible, matrix_proposal
-from langslice.job.section import Reach, Section
+from langslice.job.section import Reach, Section, linear_frame
 
 if TYPE_CHECKING:
     from langslice.job.imports.readers import RegistrationFile
@@ -30,7 +30,6 @@ class Exchange:
         self._reach = reach
         self._run = reach.run
         self._records = reach.records
-        self._grids = reach.grids
         self._section = section
 
     def write_frame(
@@ -153,7 +152,7 @@ class Exchange:
                 "register against placed_template (atlas='placed')",
             )
         record = self._records.get(section)
-        width, height = self._grids.of(record).image.size
+        width, height = self._section(record.id).fit_size
         try:
             points = mapped_points(source, (width, height), spacing=float(spacing))
             if fixed == "atlas":
@@ -162,8 +161,8 @@ class Exchange:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, f"{record.id}: {exc}") from exc
         if atlas == "native":
             return points
-        placed = self._grids.placed(record)
-        to_native = placed.placement.pixels_to_plane(placed.mm_per_px)
+        placed = linear_frame(self._reach, record)
+        to_native = placed.placement.pixels_to_plane(placed.fit_mm_per_px)
         return np.stack(
             [
                 to_native[0, 0] * points[..., 0]
@@ -195,7 +194,7 @@ class Exchange:
 
         _check_images(fixed, atlas)
         record = self._records.get(section)
-        size = self._grids.of(record).image.size
+        size = self._section(record.id).fit_size
         try:
             matrix = linear_matrix(source, (int(size[0]), int(size[1])), spacing=float(spacing))
         except (ValueError, RuntimeError) as exc:
@@ -205,8 +204,8 @@ class Exchange:
                 raise RefusedError(RefusalCode.BAD_ARGUMENT, f"{record.id}: the map is degenerate")
             matrix = np.linalg.inv(matrix)
         if atlas == "placed":
-            placed = self._grids.placed(record)
-            matrix = placed.placement.pixels_to_plane(placed.mm_per_px) @ matrix
+            placed = linear_frame(self._reach, record)
+            matrix = placed.placement.pixels_to_plane(placed.fit_mm_per_px) @ matrix
         return matrix_proposal(self._reach, record, matrix[:2], note=note)
 
     def read_registration(
