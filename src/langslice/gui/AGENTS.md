@@ -42,13 +42,12 @@ Node. The user's page is `docs/developers/gui.md`.
   import of a run. It
   reads a job as the agent CLI does, never opens it, and nothing imports it but
   `cli/gui.py`.
-- It changes no registration. Its only writes: the Settings tab's three POSTs
+- It changes no registration. Its only writes: the Settings tab's two POSTs
   (the user's settings file, a saved key), the review
   comments (`review.json`, through `job.review`) and the Export menu (a job's
   `exports/` folder and its `registration.json`, never its state;
   `export/reveal` opens that folder) and a project's file. Every other
-  endpoint is GET. Sign-in runs in the window's process, never inside an
-  agent tool call. A key is never sent back to the page.
+  endpoint is GET. A key is never sent back to the page.
 - A project's file is written only through `langslice.job.project`, the
   functions `langslice project` and the main agent use, each write checked
   against the revision it was read at (`ProjectWatch.write` applies the edit

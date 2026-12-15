@@ -56,7 +56,6 @@ def build_tools(
     level: str | None = None,
     scripting: bool = False,
     door: str = "agent",
-    event_door: str | None = None,
     only: Collection[str] | None = None,
 ) -> ToolBox:
     """Build the tools *job*'s spec switches on, closed over its state.
@@ -72,9 +71,8 @@ def build_tools(
     ``image_resolution``; the CLI passes "auto": its caller sizes every
     picture). *scripting* adds the verbs only scripts get (``Verb.scripting``:
     ``export_maps``), for the CLI and the library. *door* is who reads the
-    declarations (``agent``, ``mcp``, ``cli``). *event_door*
-    is the door the job folder's ``logs/events.jsonl`` names for every call
-    (None: *door*; the library's is ``library``). *only* names the tools to
+    declarations and the one the job folder's ``logs/events.jsonl`` names for
+    every call (``agent``, ``mcp``, ``cli``, ``library``). *only* names the tools to
     build of those the run has (None: all of them; MCP builds the ones it
     serves).
 
@@ -100,8 +98,8 @@ def build_tools(
         variant,
         max_view_edge=max_view_edge,
         verbs=VERBS,
-        door=event_door or door,
-        observers=(EventLog(job, event_door or door),),
+        door=door,
+        observers=(EventLog(job, door),),
     )
     run = Run(
         job=job,

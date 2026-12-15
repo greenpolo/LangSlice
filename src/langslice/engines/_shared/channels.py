@@ -19,12 +19,9 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from langslice.core.refusal import RefusalCode, RefusedError
-
-if TYPE_CHECKING:
-    pass
 
 METRICS = ("mutual_information", "local_correlation", "mean_squares")
 FORM = (

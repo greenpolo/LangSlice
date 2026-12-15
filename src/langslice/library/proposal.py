@@ -25,6 +25,7 @@ from langslice.core.stack.affine import (
     fit_images_read,
 )
 from langslice.core.stack.deformation import DeformationRef
+from langslice.library.caller import SCRIPT_CALLER, script_provenance
 from langslice.library.section import AffineView, Section, affine_view, section_of
 from langslice.tools.stale import section_inputs
 
@@ -439,7 +440,7 @@ def params_proposal(
     )
     scale = round(float(um_per_px), 4)
     affine = StoredAffine(
-        kind=reach.call.caller.label,
+        kind=SCRIPT_CALLER,
         params=tuple(values),
         physical=PhysicalAffine(
             rotation_deg=knobs["rotation_deg"],
@@ -508,10 +509,10 @@ def map_proposal(
         reach.run.workspace,
         record.id,
         native_xy,
-        method=call.caller.label,
+        method=SCRIPT_CALLER,
         step={"note": text} if text else {},
         provenance={
-            **call.caller.provenance(call.id, text, plain_meta),
+            **script_provenance(call.id, text, plain_meta),
             "input": "full map: fit-grid pixel centres to native atlas pixels",
             **given,
         },

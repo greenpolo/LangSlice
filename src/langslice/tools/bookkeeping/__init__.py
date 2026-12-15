@@ -1,1 +1,1 @@
-"""The bookkeeping tools: notes, history, submit, exports."""
+"""The bookkeeping tools: submit and the exports."""

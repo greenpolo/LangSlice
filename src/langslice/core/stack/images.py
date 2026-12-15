@@ -1,8 +1,8 @@
 """A section's references to its files: made images and layers.
 
 Each names a file under the job folder by its path relative to it. The
-files are never deleted, so undoing the write that made one only hides
-its reference.
+files are never deleted; a reference leaves the section only when a write
+takes it off.
 """
 
 from __future__ import annotations

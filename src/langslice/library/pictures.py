@@ -25,6 +25,7 @@ from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.jsonable import to_jsonable
 from langslice.core.pictures.drawn import Drawn, PictureNote
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.library.caller import SCRIPT_CALLER
 from langslice.library.picture import (
     Picture,
     as_picture,
@@ -603,7 +604,7 @@ class Pictures:
             arguments["proposal"] = proposals[0]
         job, workspace = self._run.job, self._run.workspace
         with captured() as queued:
-            with job.views.shown(self._call.caller.name, atlas_of=lambda: workspace.atlas) as shown:
+            with job.views.shown(SCRIPT_CALLER, atlas_of=lambda: workspace.atlas) as shown:
                 images = [handed_over(picture) for picture in fresh]
                 shown.show(images, arguments=to_jsonable(arguments), call_id=self._call.id)
         job.views.flush()

@@ -757,8 +757,8 @@ nothing else of the job is written by it.
 (`script/<number>`), `section`, `name`, `kind`, `frame`, `file` (relative to the
 job folder), `tool`, `call` (the call that made it) and `created`. The layers a
 section shows now are its `layers` in `state.json` (the same fields, without
-`section`; the key is absent while a section has none), so undoing the write that
-made a layer hides it and the files stay.
+`section`; the key is absent while a section has none), and putting an earlier
+registration back does not change them.
 
 The files are `layers/<stem>_<NNNN>_<name>.<ext>` (NNNN the layer number, four digits):
 
