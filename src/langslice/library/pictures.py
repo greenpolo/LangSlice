@@ -30,9 +30,9 @@ from langslice.library.picture import as_picture, reply_pictures, saved, saved_p
 from langslice.library.proposal import drawn_reference
 
 if TYPE_CHECKING:
+    from langslice.job.changing.warps import MappedWarp
     from langslice.library.proposal import Proposal
     from langslice.library.section import Reach
-    from langslice.tools.changing.warps import MappedWarp
 
 PROPOSAL_CAPTION = "proposal: {what} drawn as proposed, NOT written"
 NOT_WRITTEN = "NOT written"
@@ -244,7 +244,7 @@ class Pictures:
         part: int | None,
     ) -> list[Picture]:
         from langslice.core.pictures import look as looks
-        from langslice.tools.changing.positions import distinct_positions
+        from langslice.job.changing.positions import distinct_positions
 
         names = [self._records.get(ref).id for ref in ids]
         state = self._run.state
@@ -483,7 +483,7 @@ class Pictures:
         as it was then; a picture with nothing to redraw from is cropped from
         its saved image. ``RefusedError`` as ``zoom`` is."""
         from langslice.core.pictures.sizes import picture_edge
-        from langslice.tools.looking.zoom import zoom_picture
+        from langslice.job.looking.zoom import zoom_picture
 
         if not box and not region:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, "give a box or a region to zoom on")

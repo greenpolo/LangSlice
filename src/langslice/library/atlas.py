@@ -25,7 +25,7 @@ from langslice.library.section import Records
 
 if TYPE_CHECKING:
     from langslice.core.atlas.extent import RegionExtent
-    from langslice.tools.run import Run
+    from langslice.job.run import Run
 
 
 class Atlas:

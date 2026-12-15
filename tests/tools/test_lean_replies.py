@@ -8,8 +8,8 @@ from pathlib import Path
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 from langslice.job.folder.layout import JobLayout
-from langslice.toolbox.call_log import save_reply
-from langslice.toolbox.lean import lean_reply
+from langslice.verbs.call_log import save_reply
+from langslice.verbs.lean import lean_reply
 
 FIT = {
     "status": "ok",

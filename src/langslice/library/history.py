@@ -59,7 +59,7 @@ class Registration:
 def history(job: Job, section: str) -> tuple[Registration, ...]:
     """The registrations *section* held, oldest first; the one it holds now
     is numbered when it never was (which writes no state)."""
-    from langslice.tools.changing.registrations import listing
+    from langslice.job.changing.registrations import listing
 
     listed = listing(job, section)
     return tuple(
@@ -88,7 +88,7 @@ def previous(entries: tuple[Registration, ...]) -> Registration | None:
 
 def written_back(job: Job, entries: list[Registration]) -> list[dict[str, Any]]:
     """Put *entries* back (the caller holds the write); one row per entry."""
-    from langslice.tools.changing.registrations import restore
+    from langslice.job.changing.registrations import restore
 
     done = restore(job, [{"id": entry.id, "registration": entry.number} for entry in entries])
     rows: list[dict[str, Any]] = []

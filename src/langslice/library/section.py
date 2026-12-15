@@ -43,20 +43,20 @@ from langslice.core.pictures.sizes import PICTURE_EDGES
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.section import Section as SectionRecord
+from langslice.job.refusal import unknown_sections
+from langslice.job.stale import section_inputs
 from langslice.library.caller import Call
-from langslice.tools.refusal import unknown_sections
-from langslice.tools.stale import section_inputs
 
 if TYPE_CHECKING:
     from langslice.core.geometry.registration import RegistrationResult
     from langslice.core.maps.section_maps import SectionFrame
     from langslice.core.stack.affine import StoredAffine
+    from langslice.job.run import Run
     from langslice.library.context import ToolContext
     from langslice.library.history import Registration
     from langslice.library.picture import Picture
     from langslice.library.proposal import Proposal
     from langslice.library.writes import WriteResult
-    from langslice.tools.run import Run
 
 
 GRIDS = ("file", "fit")
@@ -1158,7 +1158,7 @@ class Section:
         native plane, its applied deformation included; ``IO_ERROR`` when
         that deformation cannot be read."""
         from langslice.job.exports.exporter import applied_warp
-        from langslice.tools.refusal import PUT_BACK
+        from langslice.job.refusal import PUT_BACK
 
         frame = self._frame()
         run = self._at.run
@@ -1196,7 +1196,7 @@ class Section:
     def _inverse(self, to_native: Transform, proposal: Proposal | None) -> Transform:
         """*to_native*'s inverse: ``PRECONDITION`` for a proposal's
         deformation, ``IO_ERROR`` for a section's deformation without one."""
-        from langslice.tools.refusal import PUT_BACK
+        from langslice.job.refusal import PUT_BACK
 
         try:
             return to_native.inverse()

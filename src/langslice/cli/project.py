@@ -184,7 +184,7 @@ def _assign(project: Project, args: argparse.Namespace) -> Project:
 def prepare(folder: Path, project: Project, *, atlas_loader: Any = None) -> dict[str, Any]:
     """Make or continue each brain's job folder from *project*; each brain's
     folder and section count, and the brains that failed with why."""
-    from langslice.toolbox.jobs import create, with_registration
+    from langslice.verbs.jobs import create, with_registration
 
     made: dict[str, Any] = {}
     failed: dict[str, str] = {}
@@ -223,7 +223,7 @@ def agent_prompt(folder: Path, project: Project, agent: str, *, atlas_loader: An
     from langslice.mcp.server import Session, brains_mcp_statement, open_folder
     from langslice.runtime.machine import machine_words
     from langslice.runtime.slots import gpu_slots
-    from langslice.tools.descriptions.door_text import BRAINS_ROLE, BRAINS_SCRIPTING
+    from langslice.verbs.descriptions.door_text import BRAINS_ROLE, BRAINS_SCRIPTING
 
     def no_job(path: str) -> Any:
         raise ValueError(f"No LangSlice job in {path}: run `langslice project {folder} prepare`")

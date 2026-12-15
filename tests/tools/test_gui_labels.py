@@ -42,7 +42,7 @@ def test_only_the_window_imports_the_labels() -> None:
 
 
 def test_a_relative_import_of_the_labels_is_seen_for_what_it_is() -> None:
-    elsewhere = SOURCE / "toolbox" / "build.py"
+    elsewhere = SOURCE / "verbs" / "build.py"
     inside = SOURCE / "gui" / "pages.py"
     relative = ast.parse("from ..gui.labels import TOOL_LABELS").body[0]
     same_package = ast.parse("from .labels import TOOL_LABELS").body[0]

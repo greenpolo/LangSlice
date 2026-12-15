@@ -15,7 +15,7 @@ on it; a script can drive it directly.
 
 What a Job never holds: the model-delivery bookkeeping (which pictures a
 model has received). That is the tool doors'
-(:class:`langslice.tools.pipeline.ToolBox`).
+(:class:`langslice.verbs.pipeline.ToolBox`).
 
 A :class:`Job` holds its collaborators as named attributes, each a plain class
 with its own state: ``checkpoints`` (:class:`~langslice.job.checkpoint.Checkpoints`:

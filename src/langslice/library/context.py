@@ -39,7 +39,7 @@ from langslice.library.section import Grids, Reach, Records, Section, section_of
 from langslice.library.writes import Writes
 
 if TYPE_CHECKING:
-    from langslice.tools.run import Run
+    from langslice.job.run import Run
 
 
 class ToolContext:

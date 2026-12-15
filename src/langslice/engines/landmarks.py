@@ -1,7 +1,7 @@
 """Apply a section's landmark pairs: their VisuAlign triangulation, applied.
 
 :func:`landmark_triangulation` builds the warp of the section's saved pairs
-(:mod:`langslice.tools.landmarking.landmarks`) and the four fixed corners, as
+(:mod:`langslice.job.landmarks`) and the four fixed corners, as
 VisuAlign
 builds it, and applies it as one write: composed onto the section's
 deformation at the first application, replacing the preceding landmark
@@ -37,9 +37,7 @@ from langslice.core.stack import record_store
 from langslice.core.stack.deformable_record import DeformableRecord
 from langslice.core.stack.deformation import DeformationRef, LandmarkWarp
 from langslice.core.stack.landmarks import Pair
-from langslice.tools.landmarking.landmarks import landmark_section
-from langslice.tools.looking.look import requested_edge, show_result
-from langslice.tools.run import Run, pictured
+from langslice.job.landmarks import landmark_section
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import Section
@@ -385,40 +383,3 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         composed=previous is not None,
         replaced=replacing,
     )
-
-
-def landmark_triangulation_tool(
-    run: Run, section: str, *, view: bool = True, resolution: int = 0
-) -> dict[str, Any]:
-    """Run the ``landmark_triangulation`` tool: apply, answer, picture.
-
-    Parameters
-    ----------
-    run
-        The run the tool is called in.
-    section, view, resolution
-        The declared arguments as the model sent them
-        (``tools/descriptions/landmarks.py``).
-
-    Returns
-    -------
-    dict
-        The reply (:meth:`LandmarksApplied.reply`), with a
-        ``resolution_note`` when the edge was clamped, and its picture.
-    """
-    edge, note = requested_edge(run, resolution)
-    applied = landmark_triangulation(run.job, run.workspace, section)
-    result = applied.reply()
-    if note:
-        result["resolution_note"] = note
-    if not run.shows(view):
-        return result
-    shown = show_result(
-        run.job,
-        run.workspace,
-        "landmark_triangulation",
-        "overlay",
-        [applied.section],
-        resolution=edge,
-    )
-    return pictured(result, shown)

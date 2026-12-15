@@ -10,7 +10,7 @@ import pytest
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
-from langslice.tools.changing.positions import position_sections
+from langslice.job.changing.positions import position_sections
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace

@@ -3,12 +3,12 @@
 The core (:mod:`langslice.core`, :mod:`langslice.core.pictures.atlas_plane`,
 :mod:`langslice.core.pictures.opening`) draws plain PIL images, captions burned
 in, and the opening as a sequence of texts and strips. The tools
-(:mod:`langslice.tools.pipeline`) return those plain pictures and texts
+(:mod:`langslice.verbs.pipeline`) return those plain pictures and texts
 under ``TOOL_MEDIA_PARTS_KEY``. The doors turn them into what their host reads:
 the ADK agent through this module (:func:`packaged` wraps each tool; JPEG
 ``types.Part``), the MCP server through
 :func:`langslice.core.pictures.jpeg.encode_jpeg` straight into MCP image blocks
-(within :mod:`langslice.tools.reply`'s byte budget). ``google.genai`` is ADK's
+(within :mod:`langslice.verbs.reply`'s byte budget). ``google.genai`` is ADK's
 message format, so nothing else in the core or the doors imports it.
 """
 
@@ -26,7 +26,7 @@ from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.opening import opening_items
 from langslice.core.pictures.picture import picture_of
 from langslice.core.stack.stack import Stack
-from langslice.toolbox.view_options import image_limit
+from langslice.verbs.view_options import image_limit
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
@@ -55,7 +55,7 @@ def package_result(result: Any) -> Any:
     texts under ``TOOL_MEDIA_PARTS_KEY``) as message parts, in order.
 
     ADK moves image parts into the function response and drops the key from
-    the JSON the model reads (:mod:`langslice.toolbox`). Everything else is
+    the JSON the model reads (:mod:`langslice.verbs`). Everything else is
     returned as it is; a result without a media list is returned unchanged.
     """
     if not isinstance(result, dict):

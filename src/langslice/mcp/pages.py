@@ -21,9 +21,9 @@ from langslice.core.pictures.opening import (
 from langslice.core.pictures.picture import Picture, picture_of
 from langslice.job.job import Job
 from langslice.job.pictures import view_number
-from langslice.toolbox.call_log import save_reply
-from langslice.toolbox.lean import lean_reply
-from langslice.tools.reply import (
+from langslice.verbs.call_log import save_reply
+from langslice.verbs.lean import lean_reply
+from langslice.verbs.reply import (
     REPLY_BYTES,
     Item,
     fit_reply,
@@ -63,7 +63,7 @@ def result_blocks(
     """A toolbox result as MCP content: its lean JSON, then its media in order.
 
     The JSON is the result as an agent reads it
-    (:func:`langslice.toolbox.lean.lean_reply`); with a *job* and a *tool*
+    (:func:`langslice.verbs.lean.lean_reply`); with a *job* and a *tool*
     its sections go by their short names and the full result is saved in the
     job's ``logs/replies``, for scripts and people; the reply does not point
     the agent there, so a fit's numbers do not stand in for its picture.
@@ -73,7 +73,7 @@ def result_blocks(
     lines of text under ``TOOL_MEDIA_PARTS_KEY``; each picture becomes an image block
     in the doors' JPEG encoding (:func:`image_block`), each non-empty text a
     text block. ``images_attached`` counts both. The whole reply stays within
-    the host's reply budget (:func:`langslice.tools.reply.fit_reply`): past it
+    the host's reply budget (:func:`langslice.verbs.reply.fit_reply`): past it
     every picture is shrunk together and a last text says so and how to get
     full-size ones.
     """
@@ -162,8 +162,8 @@ def opening_pages(session: Session) -> list[list[ContentBlock]]:
     """The opening strips (:mod:`langslice.core.pictures.opening`) at Claude's
     image
     size, each strip composed within a page's byte budget (fewer sections per
-    strip, never a shrunk strip: :func:`langslice.tools.reply.strip_bytes`),
-    paged under :data:`PAGE_BYTES` (:func:`langslice.tools.reply.paged`);
+    strip, never a shrunk strip: :func:`langslice.verbs.reply.strip_bytes`),
+    paged under :data:`PAGE_BYTES` (:func:`langslice.verbs.reply.paged`);
     a strip and its text stay together."""
     items = opening_items(
         session.state,

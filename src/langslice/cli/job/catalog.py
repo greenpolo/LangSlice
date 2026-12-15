@@ -1,7 +1,7 @@
 """``langslice job FOLDER schema [VERB ...]``: what the job commands and tools offer.
 
-It reads the registry (:data:`langslice.toolbox.catalog.VERBS`) and the
-tools' declarations (:mod:`langslice.tools.descriptions.render`), the same
+It reads the registry (:data:`langslice.verbs.catalog.VERBS`) and the
+tools' declarations (:mod:`langslice.verbs.descriptions.render`), the same
 ones the agent and MCP tools are built from. ``schema`` gives per tool what a
 model reads of it: the whole declared description, the one-line summary and
 the argument schema; one verb's entry as the result, several verbs' (separate
@@ -29,8 +29,8 @@ from langslice.cli.job.envelope import (
 )
 from langslice.cli.job.parsers import FLAG_GROUPS, flag_rows_of, usage, verb_parser
 from langslice.core.refusal import RefusalCode
-from langslice.tools.descriptions.description import DescriptionFacts
-from langslice.tools.descriptions.render import (
+from langslice.verbs.descriptions.description import DescriptionFacts
+from langslice.verbs.descriptions.render import (
     arguments_schema,
     declaration,
 )
@@ -100,7 +100,7 @@ class Declared:
             self._open(job)
 
     def _open(self, folder: str) -> None:
-        from langslice.toolbox.jobs import open_folder
+        from langslice.verbs.jobs import open_folder
 
         opened = open_folder(folder, persist=False, door="cli")
         try:
@@ -121,7 +121,7 @@ class Declared:
 
     def entry(self, name: str) -> dict[str, Any]:
         """One verb as this call declares it."""
-        from langslice.toolbox.catalog import VERBS
+        from langslice.verbs.catalog import VERBS
 
         declared = declaration(name, self.variant)
         verb = VERBS[name]
@@ -146,7 +146,7 @@ class Declared:
 
 def _job_of(folder: str) -> str | None:
     """The job *folder* names, or None when it holds none."""
-    from langslice.toolbox.jobs import NoJob, find
+    from langslice.verbs.jobs import NoJob, find
 
     try:
         return str(find(folder))
@@ -202,7 +202,7 @@ def tools_text(folder: str, names: list[str], variant: Any) -> str:
     in *variant*, the run's declarations: its summary line, kind and group,
     its description and its arguments, the same words ``langslice job FOLDER
     schema`` gives as JSON."""
-    from langslice.toolbox.catalog import VERBS
+    from langslice.verbs.catalog import VERBS
 
     lines = [
         "# LangSlice tools",
@@ -242,8 +242,8 @@ def schema(folder: str, given: list[str]) -> Envelope:
     """``langslice job FOLDER schema [VERB ...]``: one verb's entry, several
     verbs' under ``verbs``, or every verb's; declared for the folder's job,
     or with every argument when it holds none."""
-    from langslice.toolbox.catalog import VERBS
-    from langslice.toolbox.jobs import NoJob
+    from langslice.verbs.catalog import VERBS
+    from langslice.verbs.jobs import NoJob
 
     names = _names(given)
     commands = command_names()

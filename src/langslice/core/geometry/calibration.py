@@ -2,7 +2,7 @@
 
 A transform comes from the Elastix affine (:mod:`langslice.engines.elastix`)
 or a script's own knobs (``section.adjusted``,
-:mod:`langslice.tools.changing.transforms`); its calibration and the
+:mod:`langslice.job.changing.transforms`); its calibration and the
 decomposition it reports live here.
 
 Parameters are ABBA's: rotation about the canvas centre (or a chosen pivot),

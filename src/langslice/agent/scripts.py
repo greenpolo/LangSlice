@@ -26,7 +26,7 @@ from PIL import Image
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.job.folder.layout import JobLayout
 from langslice.job.pictures import PICTURE_FILE, ViewStore
-from langslice.toolbox.call_log import log_call
+from langslice.verbs.call_log import log_call
 
 
 @dataclass(frozen=True)

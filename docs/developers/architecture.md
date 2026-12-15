@@ -57,8 +57,8 @@ an `ImageSettings` value on the workspace (atlas, plane, preprocessing, the
 host's pixel sizes and channel names, the picture level).
 
 `job/settings/tool_table.py` lists the tools and what each writes, and
-`toolbox/catalog.py` binds them to the operations; each tool's description is
-data in `tools/descriptions/` (one module per tool family), which `render.py`
+`verbs/catalog.py` binds them to the operations; each tool's description is
+data in `verbs/descriptions/` (one module per tool family), which `render.py`
 lays out for every door. Every run has every tool: the tasks say what is
 asked, and what the person wants left alone reaches the agent as an
 instruction in the job statement, never as a tool taken away or a write

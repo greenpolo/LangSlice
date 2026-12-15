@@ -8,7 +8,7 @@ from langslice.library.caller import SCRIPT_CALLER
 from langslice.library.context import ToolContext
 
 if TYPE_CHECKING:
-    from langslice.tools.run import Run
+    from langslice.job.run import Run
 
 
 class ScriptContext(ToolContext):

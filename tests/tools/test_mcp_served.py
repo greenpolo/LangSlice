@@ -12,7 +12,7 @@ import anyio
 
 from langslice.job.settings.spec import JobSpec
 from langslice.mcp.server import Session, build_server, mcp_statement
-from langslice.toolbox.served import SERVED
+from langslice.verbs.served import SERVED
 from tests.deformable_synthetic import SyntheticAtlas
 from tests.synthetic_job import PIXEL_SIZE_UM
 

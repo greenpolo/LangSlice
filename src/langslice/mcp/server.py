@@ -41,13 +41,11 @@ from langslice.job.job import Job
 from langslice.job.settings.spec import JobSpec
 from langslice.mcp.pages import opening_pages, result_blocks, save_page
 from langslice.mcp.stdio import protocol_input
-from langslice.toolbox.build import build_tools
-from langslice.toolbox.catalog import VERBS, enabled
-from langslice.toolbox.jobs import NoJob, Opened, create, find, read_spec
-from langslice.toolbox.served import SERVED
-from langslice.tools.arguments import normalize_arguments
-from langslice.tools.descriptions.description import DescriptionFacts
-from langslice.tools.descriptions.door_text import (
+from langslice.verbs.arguments import normalize_arguments
+from langslice.verbs.build import build_tools
+from langslice.verbs.catalog import VERBS, enabled
+from langslice.verbs.descriptions.description import DescriptionFacts
+from langslice.verbs.descriptions.door_text import (
     BRAIN_NOTES,
     BRAINS_SERVED,
     OPENING_BRAIN,
@@ -57,14 +55,16 @@ from langslice.tools.descriptions.door_text import (
     read_notes,
     review_lines,
 )
-from langslice.tools.descriptions.render import declaration
-from langslice.tools.descriptions.statement import (
+from langslice.verbs.descriptions.render import declaration
+from langslice.verbs.descriptions.statement import (
     StatementFacts,
     brains_statement,
     job_statement,
 )
-from langslice.tools.events import EventLog, plain
-from langslice.tools.pipeline import ToolBox
+from langslice.verbs.events import EventLog, plain
+from langslice.verbs.jobs import NoJob, Opened, create, find, read_spec
+from langslice.verbs.pipeline import ToolBox
+from langslice.verbs.served import SERVED
 
 logger = logging.getLogger(__name__)
 
@@ -111,7 +111,7 @@ class Session:
     """One open job as this door holds it.
 
     ``opened`` is the job as every door opens it
-    (:mod:`langslice.toolbox.jobs`); ``box`` is the tools this door
+    (:mod:`langslice.verbs.jobs`); ``box`` is the tools this door
     serves over it (:data:`SERVED`), whose gates and delivery bookkeeping it
     shares with the ADK agent's; ``tools`` names every tool the job has, the
     ones a script calls as methods included.
@@ -157,7 +157,7 @@ def brain_name(session: Session) -> str:
 
 
 def open_job(opened: Opened) -> Session:
-    """The session of a job opened for this door (:mod:`langslice.toolbox.jobs`):
+    """The session of a job opened for this door (:mod:`langslice.verbs.jobs`):
     the tools of :data:`SERVED` over it, its pictures at Claude's size."""
     box = build_tools(
         opened.job,
@@ -213,7 +213,7 @@ def brains_mcp_statement(
 ) -> str:
     """The statement for an agent given several brains, as the MCP door words it:
     what to do and how once, each brain's facts and constraints
-    (:func:`~langslice.tools.descriptions.statement.brains_statement`), each
+    (:func:`~langslice.verbs.descriptions.statement.brains_statement`), each
     brain's opening pages and notes, the MCP tools, the paragraph on scripts
     (*scripting*, filled) and the person's *instructions*."""
     lines = [brains_statement([(name, statement_facts(held)) for name, held in named]), ""]
@@ -238,7 +238,7 @@ def brains_mcp_statement(
 
 def arm_opening(session: Session) -> int:
     """Require the opening pages to be read before any write (the toolbox's
-    opening-read gate, :meth:`langslice.tools.pipeline.ToolBox.require_opening`);
+    opening-read gate, :meth:`langslice.verbs.pipeline.ToolBox.require_opening`);
     the number of pages."""
     if not session.pages:
         session.pages = opening_pages(session)
@@ -432,7 +432,7 @@ def log_door_call(
 
 def served_listing(name: str, facts: DescriptionFacts) -> Listed:
     """The toolbox tool *name* as this door lists it: its declaration for a
-    run of *facts* (:func:`~langslice.tools.descriptions.render.declaration`)
+    run of *facts* (:func:`~langslice.verbs.descriptions.render.declaration`)
     and ``brain``."""
     declared = declaration(name, facts)
     parameters: dict[str, tuple[object, object]] = {
@@ -458,7 +458,7 @@ def checked(
 
     A JSON text where an object, list or number belongs is read as JSON; with
     the toolbox *tool*, a number where a section's filename belongs becomes
-    its text (:func:`~langslice.tools.arguments.normalize_arguments`). Then the
+    its text (:func:`~langslice.verbs.arguments.normalize_arguments`). Then the
     tool's argument model checks and converts them, every argument given
     (defaults filled). When some argument is not the tool's, they are given
     back as they are, unchecked, for the toolbox to refuse with every one it

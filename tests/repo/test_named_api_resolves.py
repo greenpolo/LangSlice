@@ -2,7 +2,7 @@
 
 An agent that reads a name the library no longer has writes its own code
 instead. This reads the text a model is given (the launch prompt and tool
-declarations of ``tools/descriptions``, the reference card, the job folder's
+declarations of ``verbs/descriptions``, the reference card, the job folder's
 ``LIBRARY.md``, the connectors' skills and agents and the agent and reference
 docs) and resolves against the live package and classes each
 ``langslice.<dotted.name>``, each ``from langslice... import ...``, each
@@ -52,8 +52,8 @@ from langslice.library.section import FitFrame, Section
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "src" / "langslice"
 PYTHON_TEXT = (
-    *sorted((SOURCE / "tools" / "descriptions").glob("*.py")),
-    SOURCE / "toolbox" / "reference_card.py",
+    *sorted((SOURCE / "verbs" / "descriptions").glob("*.py")),
+    SOURCE / "verbs" / "reference_card.py",
     SOURCE / "handle" / "reference.py",
 )
 MARKDOWN_TEXT = (

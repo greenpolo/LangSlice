@@ -26,7 +26,7 @@ from langslice.core.stack.part import Shape
 from langslice.library.picture import Picture
 from langslice.library.proposal import Proposal
 from langslice.library.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
-from langslice.tools.descriptions.door_text import opening_for_mcp
+from langslice.verbs.descriptions.door_text import opening_for_mcp
 from tests.registration_calls import elastix
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS, synthetic_job
 
@@ -217,7 +217,7 @@ def test_planes_draws_one_section_beside_the_atlas_at_each_position(images: Path
 
 def test_the_registering_agent_is_told_it_may_use_any_method() -> None:
     from langslice.mcp.server import INSTRUCTIONS
-    from langslice.tools.descriptions.door_text import SCRIPTING
+    from langslice.verbs.descriptions.door_text import SCRIPTING
 
     connectors = Path(__file__).resolve().parents[2] / "connectors"
     agents = [
@@ -253,7 +253,7 @@ def test_an_affine_fit_at_a_candidate_plane_writes_nothing(images: Path) -> None
 
 
 def test_the_tool_texts_say_what_the_agent_had_to_guess() -> None:
-    from langslice.tools.descriptions.render import declaration
+    from langslice.verbs.descriptions.render import declaration
 
     looked = declaration("look")
     assert "pictures are numbered" in looked.doc

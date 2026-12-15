@@ -17,13 +17,13 @@ import langslice
 from langslice.core.pictures.sizes import PICTURE_EDGES, asked_edge, picture_edge
 from langslice.handle.replies import Reply
 from langslice.job.settings.spec import JobSpec
-from langslice.toolbox.build import enabled
-from langslice.tools.descriptions.description import (
+from langslice.verbs.build import enabled
+from langslice.verbs.descriptions.description import (
     PICTURE_SIZE,
     PICTURE_SIZE_NAME,
     DescriptionFacts,
 )
-from langslice.tools.descriptions.render import declaration
+from langslice.verbs.descriptions.render import declaration
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
 
 FIRST = next(iter(POSITIONS))

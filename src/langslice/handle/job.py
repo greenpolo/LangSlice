@@ -2,7 +2,7 @@
 
 A script (or a coding agent's Python) opens a job folder and calls the same
 verbs the agent tools and the CLI offer, by the same names and arguments
-(:mod:`langslice.tools.descriptions.render`)::
+(:mod:`langslice.verbs.descriptions.render`)::
 
     import langslice
 
@@ -65,7 +65,7 @@ from langslice.library.pictures import Pictures
 from langslice.library.proposal import Proposal
 from langslice.library.section import Section
 from langslice.library.writes import WriteResult, Writes
-from langslice.toolbox.jobs import Opened, open_folder
+from langslice.verbs.jobs import Opened, open_folder
 
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionMaps
@@ -182,7 +182,7 @@ class JobHandle:
         return self._opened.listed_verbs()
 
     def __getattr__(self, name: str) -> Any:
-        from langslice.toolbox.catalog import VERBS
+        from langslice.verbs.catalog import VERBS
 
         opened = self.__dict__.get("_opened")
         if opened is not None and name in VERBS:
@@ -281,7 +281,7 @@ class JobHandle:
         placement, or whose deformation record or file cannot be read, raises
         ``ValueError``; an unknown name, ``NOT_FOUND``
         (:class:`langslice.core.refusal.RefusedError`)."""
-        from langslice.tools.bookkeeping.exports import section_maps
+        from langslice.job.exports.export import section_maps
 
         return section_maps(
             self._opened.job, self._opened.ctx, section, full_resolution=full_resolution
@@ -319,7 +319,7 @@ class JobHandle:
         deformation, ``warp_error_um``). An unknown format or option is
         ``BAD_ARGUMENT`` (:class:`langslice.core.refusal.RefusedError`).
         """
-        from langslice.tools.bookkeeping.exports import export
+        from langslice.job.exports.export import export
 
         return export(format, self._opened.job, self._opened.ctx, **options)
 
@@ -445,7 +445,7 @@ def job_handle(opened: Opened, imported: dict[str, Any] | None = None) -> JobHan
     """A :class:`JobHandle` of a class made for this job, whose tools are its
     own methods and whose docstring lists them, so ``help(job)``, ``dir(job)``
     and an editor show every tool with its arguments."""
-    from langslice.toolbox.catalog import VERBS
+    from langslice.verbs.catalog import VERBS
 
     tools = {tool.__name__: _method(opened, tool) for tool in opened.tools().tools}
     groups = {name: verb.group for name, verb in VERBS.items()}
@@ -530,7 +530,7 @@ def create_job(
     Or *registration*: a linear registration made elsewhere (a QuickNII or
     VisuAlign JSON/XML, a DeepSlice CSV/JSON/XML, a LangSlice
     ``registration.json``), imported as every section's position, cutting
-    angles, orientation and transform (``langslice.toolbox.jobs.with_registration``; not
+    angles, orientation and transform (``langslice.verbs.jobs.with_registration``; not
     with *positions*, *transforms*, *angles* or *orientation*; VisuAlign
     markers are not imported). *tasks* None is then ``["nonlinear"]``: the
     imported placement kept as it is. The handle's :attr:`JobHandle.imported`
@@ -541,7 +541,7 @@ def create_job(
     any :class:`JobSpec` fields (``atlas``, ``plane``, ``preprocess``,
     ``position={"interval_um": 40}``...), checked by it.
     """
-    from langslice.toolbox.jobs import create, with_registration
+    from langslice.verbs.jobs import create, with_registration
 
     resume = True if resume is None else resume
     if isinstance(images, JobSpec):

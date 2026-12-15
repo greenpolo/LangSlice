@@ -21,15 +21,15 @@ from langslice.core.jsonable import to_jsonable
 from langslice.core.pictures.section_layers import Layer
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.part import Written
+from langslice.job.refusal import refused_row, unknown_sections
+from langslice.job.stale import stale_refusal
 from langslice.library.caller import SCRIPT_CALLER
 from langslice.library.history import Registration
 from langslice.library.proposal import Proposal, is_stale
 from langslice.library.section import LayerRef, Reach, unorient_raster
-from langslice.tools.refusal import refused_row, unknown_sections
-from langslice.tools.stale import stale_refusal
 
 if TYPE_CHECKING:
-    from langslice.tools.changing.warps import MappedWarp, WarpApplied
+    from langslice.job.changing.warps import MappedWarp, WarpApplied
 
 
 @dataclass
@@ -131,7 +131,7 @@ class Writes:
         ``look`` can then read it by name. Returns its entry (``source``,
         ``file``, ``digest``). ``RefusedError`` ``BAD_ARGUMENT`` for a raw channel's
         name, another shape or values."""
-        from langslice.tools.changing import images as ops_images
+        from langslice.job.changing import images as ops_images
 
         record = self._records.get(section)
         with self.writing():
@@ -335,7 +335,7 @@ class Writes:
         """The whole-call refusal the placement part of a write would meet
         once the sections in *restored* are put back (their proposals are
         stale by then), or None."""
-        from langslice.tools.changing import positions
+        from langslice.job.changing import positions
 
         _, placed = self._open_rows(proposals, [{"id": p.id} for p in proposals], angles)
         todo = [
@@ -358,7 +358,7 @@ class Writes:
         angles: tuple[float, float] | None,
         properties: Sequence[str],
     ) -> WriteResult:
-        from langslice.tools.changing import positions, transforms, warps
+        from langslice.job.changing import positions, transforms, warps
 
         job, workspace = self._run.job, self._run.workspace
         rows: list[dict[str, Any]] = [{"id": p.id} for p in proposals]
@@ -447,7 +447,7 @@ class Writes:
         )
 
     def _mark_damage(self, rows: Sequence[Mapping[str, Any]]) -> WriteResult:
-        from langslice.tools.changing import damage
+        from langslice.job.changing import damage
 
         job, workspace = self._run.job, self._run.workspace
         with self.writing():

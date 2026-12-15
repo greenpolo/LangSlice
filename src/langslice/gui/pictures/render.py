@@ -52,7 +52,7 @@ from langslice.gui.pictures.space import (
     job_space,
 )
 from langslice.job.folder.layout import JOB_FILE
-from langslice.toolbox.jobs import NoJob, open_folder
+from langslice.verbs.jobs import NoJob, open_folder
 
 logger = logging.getLogger(__name__)
 
@@ -551,7 +551,7 @@ def _open_job(
     atlas_loader: Callable[[str], object] | None,
 ) -> _Opened:
     """Read *folder*'s job for drawing, opened read-only as every door opens
-    it (:func:`langslice.toolbox.jobs.open_folder`); :class:`RenderError` with
+    it (:func:`langslice.verbs.jobs.open_folder`); :class:`RenderError` with
     the reason when its spec, state, images or atlas cannot be read.
     """
     try:

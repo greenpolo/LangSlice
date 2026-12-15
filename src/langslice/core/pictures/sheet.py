@@ -1,6 +1,6 @@
 """A sheet: several saved pictures tiled into one, each tile one picture.
 
-``look`` with ``sheet`` (:func:`langslice.tools.looking.look.look`) saves
+``look`` with ``sheet`` (:func:`langslice.job.looking.look.look`) saves
 each picture with its number and tiles them into one picture of at most a
 given long edge, for a viewer that pays per image: :func:`tile` lays them out
 in a grid, each scaled down whole (its own caption band included), under a

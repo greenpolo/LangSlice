@@ -25,16 +25,16 @@ from langslice.core.stack.affine import (
     fit_images_read,
 )
 from langslice.core.stack.deformation import DeformationRef
+from langslice.job.stale import section_inputs
 from langslice.library.caller import SCRIPT_CALLER, script_provenance
 from langslice.library.section import AffineView, Section, affine_view, section_of
-from langslice.tools.stale import section_inputs
 
 if TYPE_CHECKING:
     from langslice.core.stack.record_store import Grid
     from langslice.core.stack.section import Section as SectionRecord
+    from langslice.job.changing.warps import MappedWarp
     from langslice.library.picture import Picture
     from langslice.library.section import Reach
-    from langslice.tools.changing.warps import MappedWarp
 
 
 @dataclass(frozen=True)
@@ -253,7 +253,7 @@ def is_invertible(matrix: Any) -> bool:
 
 def digest_now(reach: Reach, record: SectionRecord) -> str:
     """The digest of *record* as it stands: its placement, images, damage
-    marks and deformation (:func:`langslice.tools.stale.section_inputs`)."""
+    marks and deformation (:func:`langslice.job.stale.section_inputs`)."""
     return section_inputs(reach.run.state, record, deformation=True)
 
 
@@ -489,7 +489,7 @@ def map_proposal(
     computes (``Section.deformation_from`` says what each argument is)."""
     import json
 
-    from langslice.tools.changing import warps
+    from langslice.job.changing import warps
 
     call = reach.call
     call.begin()

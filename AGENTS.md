@@ -105,7 +105,7 @@ installation.
   `out/` or `archive/`.
 - The connectors' skills (`register-brain`, `setup`) are for the main
   session and exist per connector. The registration agent loads no skill:
-  what it needs is in the launch prompt (`tools/descriptions/`).
+  what it needs is in the launch prompt (`verbs/descriptions/`).
 - Debug output: `<job folder>/logs/events.jsonl` is the one record of a run:
   every tool call on every door is a `tool_start` / `tool_end` line, every
   agent CLI command a `call` line, and the built-in agent's turns `model`

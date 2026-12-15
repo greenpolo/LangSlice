@@ -130,7 +130,7 @@ def test_the_agents_own_calls_and_their_ends_are_read(tmp_path: Path) -> None:
 def test_the_built_in_agents_session_is_read_from_the_one_event_log(tmp_path: Path) -> None:
     from langslice.gui.watch.jobs import JobWatcher
     from langslice.job.folder.layout import JobLayout
-    from langslice.toolbox.call_log import log_call
+    from langslice.verbs.call_log import log_call
 
     job = tmp_path / "brain"
     (job / "logs").mkdir(parents=True)
@@ -169,7 +169,7 @@ def test_the_built_in_agents_session_is_read_from_the_one_event_log(tmp_path: Pa
 def test_a_resumed_run_is_no_longer_failed_and_a_script_run_is_read(tmp_path: Path) -> None:
     from langslice.gui.watch.jobs import JobWatcher
     from langslice.job.folder.layout import JobLayout
-    from langslice.toolbox.call_log import log_call
+    from langslice.verbs.call_log import log_call
 
     job = tmp_path / "brain"
     (job / "logs").mkdir(parents=True)

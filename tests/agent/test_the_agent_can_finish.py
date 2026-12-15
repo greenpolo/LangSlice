@@ -11,9 +11,9 @@ import langslice
 from langslice.agent.engine import agent_tools
 from langslice.core.refusal import RefusalCode
 from langslice.job.job import Job
-from langslice.toolbox.build import build_tools
-from langslice.toolbox.jobs import create, read_spec
-from langslice.toolbox.view_options import view_edge_limit
+from langslice.verbs.build import build_tools
+from langslice.verbs.jobs import create, read_spec
+from langslice.verbs.view_options import view_edge_limit
 from tests.deformable_synthetic import SyntheticAtlas
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
 

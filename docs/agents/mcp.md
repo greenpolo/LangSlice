@@ -2,7 +2,7 @@
 
 `langslice mcp` serves a registration agent the tools it looks with over MCP
 (stdio): `start_job`, `show_stack`, and of the job's tools `look`, `zoom`,
-`set_landmarks`, `status`, `machine` and `submit` (`langslice.toolbox.served`). The
+`set_landmarks`, `status`, `machine` and `submit` (`langslice.verbs.served`). The
 agent does the rest of the work in Python scripts on the library (`langslice.open_job(FOLDER)`, `job.section(name).placed_at(...)`,
 `langslice.register(...)`, `job.write(...)`), so a host needs a shell as well as MCP: Claude Code, Antigravity and Codex.
 
