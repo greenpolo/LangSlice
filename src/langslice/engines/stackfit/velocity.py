@@ -1,40 +1,14 @@
 """LDDMM's transform, the flow of time-varying velocity fields: :class:`VelocityField`.
 
-LDDMM carries every point along a velocity field for a unit of time, in a
-few steps, each step's field its own. A field that is smooth moves
-neighbours together, so the transform the steps compose is one to one (a
-diffeomorphism): it bends without folding or tearing where the same bend
-made in one step, or a displacement field
-(:class:`~langslice.engines.stackfit.warp.WarpField`), folds. A bend many
-kernel widths large needs more steps: no single step may carry a point past
-its neighbour.
-
-The transform maps points of the fixed image (the section) to points of the
-moving image (the atlas), as ITK's and ANTs's do: the atlas is sampled at
-the transformed points.
-
-The parameters are not the velocities but what a smoothing kernel turns
-into them (``whitened_velocity``; ``velocity()`` is the kernel applied):
-every value of the parameters is a smooth field, and a plain gradient step
-on them is the smoothed gradient step LDDMM takes on the velocities, so any
-torch optimizer fits it. The kernel is the inverse of
-``(1 - kernel_um^2 * Laplacian)^power``, STalign's and emlddmm's
-regularizer: ``kernel_um`` is the width below which the transform does not
-bend. :meth:`VelocityField.regularization` is what the regularizer charges,
-in square micrometres: a shift of ``d`` micrometres of everything costs
-``d * d``, and a bend costs more the finer it is.
-
-The same transform bends each section in its plane
-(:meth:`VelocityField.per_section`: one field per section over the atlas
-plane, read as :class:`WarpField` is) or the whole atlas in three dimensions
-(:meth:`VelocityField.whole_stack`: one field over the volume, every
-section's points carried through it, so neighbouring sections bend
-together). The metric, its weights and the loop are the script's.
-
-:meth:`VelocityField.transform` hands one fitted field on as a
-:class:`VelocityTransform`, a :class:`~langslice.core.geometry.transforms.Transform`
-like any other: ``initial @ field.transform(frame=...)`` is a registration's
-result, and ``section.proposal_from`` takes it.
+Every point is carried along a velocity field for a unit of time, in a few
+steps; a smooth field moves neighbours together, so the composed transform
+bends without folding or tearing, and a bend many kernel widths large needs
+more steps. It maps points of the fixed image (the section) to points of the
+moving image (the atlas), as ITK's do. The parameters are not the velocities
+but what a smoothing kernel turns into them (``whitened_velocity``), so a
+plain gradient step is LDDMM's smoothed one; the kernel is the inverse of
+``(1 - kernel_um^2 * Laplacian)^power``, and the regularizer charges square
+micrometres: a shift of ``d`` micrometres of everything costs ``d * d``.
 """
 
 from __future__ import annotations
@@ -56,16 +30,6 @@ from langslice.engines.stackfit.model import StackPlacement
 
 @dataclass(frozen=True)
 class _Flow:
-    """The numbers of a velocity field left at their defaults.
-
-    ``steps`` fields are flowed through one after another; ``power`` is the
-    regularizer's (2, as STalign and emlddmm run it); the velocity grid's
-    nodes stand ``spacing_kernels`` kernel widths apart (half a width, as
-    STalign's) and reach ``margin_kernels`` widths past the box, because the
-    kernel is applied in Fourier space, where one edge of the grid is the
-    other's neighbour.
-    """
-
     steps: int = 5
     power: float = 2.0
     spacing_kernels: float = 0.5
@@ -92,8 +56,9 @@ def flow(
 
     Each step moves a point against its field, the last field first: the map
     is ``(id - v[0] / steps)`` of ``(id - v[1] / steps)`` of ... , the
-    position field STalign's ``v_to_phii`` integrates (the tests hold the
-    two equal). A point off the grid moves as the nearest node does."""
+    position field STalign's ``v_to_phii`` integrates. A point off the grid
+    moves as the nearest node does.
+    """
     steps, dims = int(velocity_um.shape[1]), int(points_um.shape[-1])
     span = (high_um - low_um).clamp_min(1e-9)
     lead = (points_um.shape[0],) + (1,) * (dims - 1)
@@ -130,8 +95,6 @@ class VelocityField(torch.nn.Module):
         The regularizer's power.
     margin_um
         How far the grid reaches past the box; None is two kernel widths.
-    device
-        The torch device.
     dtype
         The torch dtype of the parameters (torch's default when None).
 
@@ -202,7 +165,8 @@ class VelocityField(torch.nn.Module):
         """One in-plane transform per section of *placement*, over the atlas
         plane's native pixels: ``field.native(placement.native(fit_xy))`` is
         each pixel's bent native position, as ``WarpField.native`` gives it,
-        and ``warp_proposals`` proposes it. *options* are the class's."""
+        and ``warp_proposals`` proposes it. *options* are the class's.
+        """
         frame = placement.frame
         along_x, along_y = (frame.row, frame.col) if frame.transposed else (frame.col, frame.row)
         return cls(
@@ -223,7 +187,8 @@ class VelocityField(torch.nn.Module):
         ``field.transform_points(placement.points(fit_xy))`` is where each
         section pixel reads the atlas, in micrometres, on its plane or off it
         (``placement.in_plane`` gives the part on the plane and how far off
-        the rest lies). *options* are the class's."""
+        the rest lies). *options* are the class's.
+        """
         frame = placement.frame
         extent = [(n - 1.0) * r for n, r in zip(frame.shape, frame.resolution_um, strict=True)]
         return cls(
@@ -235,8 +200,7 @@ class VelocityField(torch.nn.Module):
         )
 
     def velocity(self) -> torch.Tensor:
-        """``(fields, steps, d, *grid)``: the velocity fields, micrometres
-        per unit of time, the kernel applied to :attr:`whitened_velocity`."""
+        """``(fields, steps, d, *grid)``: the velocity fields, micrometres per unit of time."""
         axes = tuple(range(-self.dims, 0))
         size = tuple(self.whitened_velocity.shape[-self.dims :])
         spectrum = torch.fft.rfftn(self.whitened_velocity, dim=axes) * self.root_kernel
@@ -246,8 +210,8 @@ class VelocityField(torch.nn.Module):
         """*points* ``(fields, ..., d)`` of the fixed image carried to the
         moving image, in their own units and shape; with one field, points
         of any shape. *on_grid* reads the flow composed on the velocity
-        grid (:func:`composed_on_grid`, emlddmm's) at the points rather than
-        flowing each point."""
+        grid (:func:`composed_on_grid`) at the points rather than flowing each point.
+        """
         shape = points.shape
         if self.fields > 1 and shape[0] != self.fields:
             raise ValueError(
@@ -262,22 +226,16 @@ class VelocityField(torch.nn.Module):
         return points + (carried / self.unit_um).reshape(shape)
 
     def native(self, linear_native: torch.Tensor) -> torch.Tensor:
-        """``(n, H, W, 2)``: *linear_native* (``StackPlacement.native``) bent
-        by a :meth:`per_section` transform."""
+        """``(n, H, W, 2)``: *linear_native* bent by :meth:`per_section`."""
         return self.transform_points(linear_native)
 
     def regularization(self) -> torch.Tensor:
-        """``(fields,)``: what the regularizer charges each transform,
-        square micrometres (module text): the mean square of
-        :attr:`whitened_velocity` over the steps and the grid."""
+        """``(fields,)``: what the regularizer charges each transform, square micrometres."""
         squared = self.whitened_velocity.square().sum(dim=2)
         return squared.mean(dim=tuple(range(1, squared.dim())))
 
     def grid_transform(self, index: int = 0, *, frame: AffineTransform | None = None) -> Transform:
-        """Transform *index* as :meth:`transform_points` reads it ``on_grid``:
-        a :class:`~langslice.core.geometry.transforms.DisplacementField` on
-        the velocity grid whose inverse is the reverse flow composed on the
-        same grid, between *frame* and its inverse as :meth:`transform`."""
+        """Transform *index* as :meth:`transform_points` reads it ``on_grid``."""
         with torch.no_grad():
             velocity = self.velocity()[index : index + 1]
             forward = composed_on_grid(velocity, self.low_um, self.high_um)[0]
@@ -300,9 +258,9 @@ class VelocityField(torch.nn.Module):
         self, index: int = 0, *, frame: AffineTransform | None = None
     ) -> VelocityTransform:
         """Transform *index* (one of :attr:`fields`) as it stands, a
-        :class:`VelocityTransform` of the field's own points
-        (:meth:`transform_points`'), or of the points the affine *frame*
-        takes to them and brings back."""
+        :class:`VelocityTransform` of the field's own points, or of the points the
+        affine *frame* takes to them and brings back.
+        """
         unit = self.unit_um.detach().double().cpu().numpy()
         to_um = AffineTransform(np.diag([*unit, 1.0]))
         held = to_um if frame is None else to_um @ frame
@@ -325,8 +283,8 @@ class VelocityTransform(Transform):
     carries a point there, the flow moves it, and *frame*'s inverse brings
     it back: a transform of the fixed space, so a registration's result is
     ``initial @ transform``. :meth:`inverse` flows the other way, each step
-    solved by fixed-point sweeps (the backward step ``x - v(x) / steps``
-    undone exactly where the field is smooth)."""
+    solved by fixed-point sweeps.
+    """
 
     def __init__(
         self,
@@ -377,9 +335,7 @@ class VelocityTransform(Transform):
 def _read(
     field: torch.Tensor, points: torch.Tensor, low: torch.Tensor, high: torch.Tensor
 ) -> torch.Tensor:
-    """``(fields, m, d)``: *field* ``(fields, d, *grid)`` read linearly at
-    *points* ``(fields, m, d)`` over the box *low* to *high*, the edge's
-    value carried on past it."""
+    """``(fields, m, d)``: *field* read linearly at *points* over the box *low* to *high*."""
     dims = int(points.shape[-1])
     lead = (points.shape[0],) + (1,) * (dims - 1)
     unit = ((points - low) / (high - low).clamp_min(1e-9) * 2.0 - 1.0).reshape(*lead, -1, dims)
@@ -394,13 +350,7 @@ def composed_on_grid(
     *,
     inverse: bool = False,
 ) -> torch.Tensor:
-    """``(fields, d, *grid)``: the displacement of :func:`flow` at the
-    velocity grid's nodes, the steps composed on the grid (emlddmm's
-    ``v_to_phii``, the method of characteristics): each step moves the nodes
-    against its field and reads the steps before at the moved nodes,
-    linearly. Between nodes it differs from :func:`flow` by the linear
-    reading. *inverse* composes the reverse flow (``x + v / steps``, the
-    first field first): the inverse transform on the same grid."""
+    """``(fields, d, *grid)``: :func:`flow`'s displacement at the grid's nodes, composed on it."""
     steps, dims = int(velocity_um.shape[1]), int(velocity_um.shape[2])
     grid = velocity_um.shape[3:]
     axes = [
@@ -428,7 +378,8 @@ def inverse_flow(
     high_um: torch.Tensor,
 ) -> torch.Tensor:
     """The inverse of :func:`flow`: each step ``p = q + v_t(p) / steps``,
-    first field first, solved by fixed-point sweeps from ``q``."""
+    first field first, solved by fixed-point sweeps from ``q``.
+    """
     steps, dims = int(velocity_um.shape[1]), int(points_um.shape[-1])
     span = (high_um - low_um).clamp_min(1e-9)
     lead = (points_um.shape[0],) + (1,) * (dims - 1)
@@ -460,7 +411,8 @@ def kernel_spectrum(
     of *grid* (``a`` is *kernel_um*):
     ``(1 + 2 a^2 sum((1 - cos(2 pi k / n)) / spacing^2))^(-power)``. At the
     regularizer's power it is the square root of the smoothing kernel
-    (STalign's ``K`` is its square); at twice a power, a kernel itself."""
+    (STalign's ``K`` is its square).
+    """
     symbol = torch.ones((), dtype=torch.float64)
     last = len(grid) - 1
     for axis, (count, spacing) in enumerate(zip(grid, spacing_um, strict=True)):

@@ -1,21 +1,14 @@
 """Every section fitted at many candidate planes at once: :func:`fit_at_planes`.
 
-Where a section was cut is found by trying planes: for each section and each
-candidate ``(position, pitch, yaw)`` the section's in-plane map is fitted
-there, and the loss it reaches says how well that plane explains the
-section. :func:`fit_at_planes` runs every (section, candidate) pair as one
-batched gradient descent on the GPU (or the CPU) and returns the losses and
-maps as :class:`CandidateFits`, nothing written: which candidate to keep, how
-to combine the stack's sections and which angles to try are the script's.
-
-The in-plane map of a pair is the section's current one followed by a move
-about the tissue's centre: a rotation, a scale, a stretch along one axis
-against the other, an optional shear, and a shift, starting with the tissue's
-centre on the centre of the brain's cut at that plane. The default loss is
-:func:`default_loss` (the outline, the inner contrast against the atlas
-template); any function of the same arguments replaces it, such as one built
-on :func:`~langslice.engines.stackfit.losses.unexplained` with a sampler made
-with ``classes=``.
+For each section and candidate ``(position, pitch, yaw)`` the section's
+in-plane map is fitted there, and the loss it reaches says how well that plane
+explains the section; every (section, candidate) pair runs as one batched
+gradient descent on the GPU (or the CPU), nothing written. A pair's in-plane
+map is the section's current one followed by a move about the tissue's centre
+(rotation, scale, stretch, optional shear, shift), starting with the tissue's
+centre on the centre of the brain's cut at that plane. Any function of
+:func:`default_loss`'s arguments replaces it, such as one built on
+:func:`~langslice.engines.stackfit.losses.unexplained`.
 """
 
 from __future__ import annotations
@@ -60,9 +53,7 @@ class PairImages:
     kept: dict[str, Any] = field(default_factory=dict[str, Any], compare=False, repr=False)
 
     def once(self, name: str, make: Callable[[], Made]) -> Made:
-        """``make()``, computed on the batch's first step and kept under *name*
-        for the rest: the section's side of a loss, which the descent never
-        changes."""
+        """``make()``, computed on the batch's first step and kept under *name* for the rest."""
         if name not in self.kept:
             self.kept[name] = make()
         return self.kept[name]
@@ -78,47 +69,40 @@ class SearchSettings:
 
     *iterations* Adam steps at *rate_shift_px* (fit pixels) for the shift and
     *rate_shape* for the rotation (radians), log scale, stretch and shear,
-    each rate falling on a cosine to *final_rate_share* of itself by the last
-    step, with Adam's *adam_eps* (a gradient near zero takes a step in
-    proportion, not one of the whole rate in either direction); each pair
+    each rate falling on a cosine to *final_rate_share* of itself, with Adam's
+    *adam_eps* (a gradient near zero takes a step in proportion); each pair
     answers its best step, not its last. A constant rate with a tiny eps let
-    float noise of one part in ten million (a reduction summed in another
-    order in a batch of another size) grow into different answers for 9% of
-    pairs by step 120.
+    float noise grow into different answers for 9% of pairs by step 120.
     *keep_shape* weighs the squared rotation, stretch and shear, so a section
     does not twist onto a plane it does not belong to. *scale* is the size the
     section is held near, relative to its physical size (tissue that shrank in
     processing is below 1); *keep_scale* weighs the squared log of the fitted
-    scale over it, so a section is not shrunk onto a smaller plane. *turns_deg*
-    are the rotations each pair starts from, the lowest loss kept.
-    *centre_step_px* is the native-pixel step of the
-    grid the brain's centre at a plane is measured on. A batch takes as many
-    pairs as fit in one GPU fit's share of memory
-    (:data:`~langslice.runtime.slots.GIB_PER_GPU_FIT`) at *bytes_per_pair_pixel*
-    (measured: the default loss peaks near 115 bytes per pixel of a pair),
-    at most *max_pairs_per_batch*.
+    scale over it. *turns_deg* are the rotations each pair starts from, the
+    lowest loss kept. *centre_step_px* is the native-pixel step of the grid the
+    brain's centre at a plane is measured on. A batch takes as many pairs as fit
+    in one GPU fit's share of memory (:data:`~langslice.runtime.slots.GIB_PER_GPU_FIT`)
+    at *bytes_per_pair_pixel* (the default loss peaks near 115), at most
+    *max_pairs_per_batch*.
 
-    The first *smooth_share* of the steps read every image averaged over
-    pixel squares as near *smooth_um* across as whole pixels make them (the
-    loss sees a smoother picture with wider blurs, so a pair slides across
-    a millimetre or a few degrees of misfit without catching on pixel-scale
-    ripples); the rest read the images as given, and each pair's best step
-    is taken from those alone. Images already that coarse, or a
+    The first *smooth_share* of the steps read every image averaged over pixel
+    squares as near *smooth_um* across as whole pixels make them, so a pair
+    slides across a millimetre or a few degrees of misfit without catching on
+    pixel-scale ripples; the rest read the images as given, and each pair's best
+    step is taken from those alone. Images already that coarse, or a
     *smooth_share* of 0 (the default), are read as given throughout. On four
-    truth brains (2026-12-13, 50 um images) a *smooth_share* of 0.4 ran a
-    depth search a quarter to a half faster; around an eye-like placement
-    its depths were as good or better, and over the whole axis three brains
-    were as good or better while on the fourth a near-tie between two sizes
-    went the other way (0.14 to 0.46 mm), so it is off unless asked for.
+    truth brains (50 um images) 0.4 ran a depth search a quarter to a half
+    faster, as good or better around an eye-like placement; over the whole axis
+    one brain's near-tie between two sizes went the other way (0.14 to 0.46 mm),
+    so it is off unless asked for.
 
     *start_from* is where each pair's tissue starts: ``"brain"`` puts the
     tissue's centre on the centre of the brain's cut at the pair's plane;
-    ``"held"`` keeps the section's own in-plane placement, moved by how far
-    the brain's centre moves between the section's own plane and the pair's.
-    A half brain, a patch or a section an agent has already lined up keeps
-    where it lies with ``"held"``; ``"brain"`` would put a hemisphere's
-    centre on the midline. A section with no position yet starts on the
-    brain's centre either way."""
+    ``"held"`` keeps the section's own in-plane placement, moved by how far the
+    brain's centre moves between the section's own plane and the pair's. A half
+    brain, a patch or a section an agent has already lined up keeps where it lies
+    with ``"held"``; ``"brain"`` would put a hemisphere's centre on the midline.
+    A section with no position yet starts on the brain's centre either way.
+    """
 
     iterations: int = 120
     rate_shift_px: float = 1.5
@@ -143,10 +127,7 @@ SEARCH = SearchSettings()
 
 @dataclass(frozen=True)
 class WholeSection:
-    """The term :func:`default_loss` reads with no mask given: *weight* times
-    one minus the stain's correlation with the template over every observed
-    pixel, the mean over Gaussian-box *blurs* (pixels) so the brain's edge on
-    its ground and its larger parts count beside the fine contrast."""
+    """The term :func:`default_loss` reads with no mask: one minus the stain's correlation."""
 
     weight: float = 1.0
     blurs: tuple[int, ...] = (1, 3, 9)
@@ -161,10 +142,11 @@ def default_loss(sample: AtlasSample, images: PairImages) -> torch.Tensor:
     :func:`~losses.correlation` of the stain with the template (the inner
     contrast). With no mask given (``images.masked`` False) the first term is
     one minus the stain's :func:`~losses.correlation` with the template over
-    every observed pixel, whose brain-on-ground edge carries the outline, and
-    no tissue is cut; with the caller's tissue it is :func:`~losses.outline`
-    on that tissue, and the inner contrast is read inside it. Needs a sampler
-    made with ``images=("template",)``."""
+    every observed pixel, whose brain-on-ground edge carries the outline; with
+    the caller's tissue it is :func:`~losses.outline` on that tissue, and the
+    inner contrast is read inside it. Needs a sampler made with
+    ``images=("template",)``.
+    """
     template = sample["template"][:, None]
     compared = images.tissue * images.valid
     contrast = images.once(
@@ -184,8 +166,7 @@ def default_loss(sample: AtlasSample, images: PairImages) -> torch.Tensor:
 
 @dataclass
 class CandidateFits:
-    """What :func:`fit_at_planes` found, for ``n`` sections and ``D``
-    candidates each.
+    """What :func:`fit_at_planes` found, for ``n`` sections and ``D`` candidates each.
 
     Attributes
     ----------
@@ -219,10 +200,10 @@ class CandidateFits:
     def proposals(self, choice: Any = None, *, note: str = "") -> list[Proposal]:
         """Two proposals per section, its position then its in-plane
         transform, at candidate ``choice[i]`` (default :meth:`best`), the
-        transform held at its plane:
-        write them with ``job.write(fits.proposals(choice), angles=...)``
-        where the angles are the chosen candidates' (one pitch and yaw for the
-        stack)."""
+        transform held at its plane: write them with
+        ``job.write(fits.proposals(choice), angles=...)`` where the angles are the
+        chosen candidates' (one pitch and yaw for the stack).
+        """
         picked = self.best() if choice is None else np.asarray(choice, dtype=np.int64)
         label = note or "candidate-plane fit"
         made: list[Proposal] = []
@@ -244,7 +225,6 @@ class CandidateFits:
 
 
 def _grid(values: Any, n: int, device: Any) -> torch.Tensor:
-    """*values* (a number, ``(D,)`` or ``(n, D)``) as an ``(n, D)`` float tensor."""
     held = torch.as_tensor(np.asarray(values, dtype=np.float32), device=device)
     if held.ndim == 0:
         held = held[None, None]
@@ -255,8 +235,6 @@ def _grid(values: Any, n: int, device: Any) -> torch.Tensor:
 
 @dataclass(frozen=True)
 class _Centres:
-    """``planes`` is how many planes' brain centres one pass measures."""
-
     planes: int = 256
 
 
@@ -266,8 +244,7 @@ CENTRES = _Centres()
 def _brain_centres(
     frame: PlaneFrame, sampler: AtlasSampler, to_um: torch.Tensor, step: int
 ) -> torch.Tensor:
-    """``(m, 2)``: the centre of the brain's cut, native pixels, at each of
-    the ``m`` planes *to_um*, measured on a grid of *step* native pixels."""
+    """``(m, 2)``: the centre of the brain's cut, native pixels, at each plane of *to_um*."""
     rows, cols = frame.shape[frame.row], frame.shape[frame.col]
     height, width = (cols, rows) if frame.transposed else (rows, cols)
     y, x = torch.meshgrid(
@@ -288,11 +265,7 @@ def _brain_centres(
 
 @dataclass(frozen=True)
 class _Plan:
-    """One set of candidates of a batched search: ``(n, D)`` planes, the
-    size the sections are held near there, when not all of them the
-    ``(n, D)`` pairs to fit (the rest keep an infinite loss) and, for a pass
-    that refines another, the ``(n, D, 2, 3)`` maps each pair starts from
-    (an earlier pass's fits) in place of the tissue's centre on the brain's."""
+    """One set of candidates of a batched search: planes, sizes, pairs to fit and start maps."""
 
     position: torch.Tensor
     pitch: torch.Tensor
@@ -312,9 +285,6 @@ def _plan(
     kept: np.ndarray | None = None,
     start: np.ndarray | None = None,
 ) -> _Plan:
-    """The candidates *positions_mm*, *pitch_deg*, *yaw_deg* (as
-    :func:`fit_at_planes` takes them) for *n* sections at *scale*, only the
-    pairs *kept* when given, each from its map in *start* when given."""
     position, pitch, yaw = torch.broadcast_tensors(
         _grid(positions_mm, n, device), _grid(pitch_deg, n, device), _grid(yaw_deg, n, device)
     )
@@ -352,17 +322,14 @@ def fit_at_planes(
     shear
         Also fit a shear (an affine instead of a stretched similarity).
     pairs_per_batch
-        How many pairs one descent runs at once; None fits as many as one
-        GPU fit's share of memory holds (:class:`SearchSettings`).
-    settings
-        The descent and its priors (:class:`SearchSettings`): the size the
-        sections are held near, how hard, and the rotations tried.
+        Pairs per descent; None fits as many as one GPU fit's share of memory
+        holds.
     start
         ``(n, D, 2, 3)`` maps each pair starts from (the ``linear`` of an
         earlier :class:`CandidateFits` on the same candidates, at coarser
-        images, say), where they lie in place of the tissue's centre on the
-        brain's, sized to the prior as every pair is; a pair whose map is all
-        zero starts on the centre.
+        images, say) in place of the tissue's centre on the brain's, sized to
+        the prior as every pair is; a pair whose map is all zero starts on the
+        centre.
     """
     plan = _plan(
         len(sections),
@@ -388,10 +355,7 @@ def _fit(
     settings: SearchSettings,
     label: str = "fit_at_planes",
 ) -> list[CandidateFits]:
-    """Every section at every candidate of every plan, as one queue of
-    batches: the plans' planes side by side along the candidates, each
-    plane's brain centre measured once for all the sections; its progress
-    told under *label* (:class:`_Teller`)."""
+    """Every section at every candidate of every plan, as one queue of batches."""
     device = sampler.device
     n = len(sections)
     frame = PlaneFrame.of(sections[0].plane.atlas, sections[0].plane.plane)
@@ -557,11 +521,7 @@ def _held_offsets(
     centres: torch.Tensor,
     settings: SearchSettings,
 ) -> torch.Tensor:
-    """``(n, 2)`` native pixels added to the brain's centre at a pair's plane
-    to get where the pair's tissue centre starts: zero with ``start_from``
-    ``"brain"``; with ``"held"``, where the section's own map puts its tissue
-    centre less the brain's centre at its own plane (zero for a section with
-    no position)."""
+    """``(n, 2)`` native pixels added to the brain's centre to start a pair's tissue."""
     device = sampler.device
     n = len(sections)
     if settings.start_from == "brain":
@@ -591,12 +551,7 @@ def _held_offsets(
 
 @dataclass(frozen=True)
 class _Telling:
-    """A search tells its progress on standard error (flushed at once, so a
-    log or a waiting agent sees it): a first line for a fit of more than one
-    batch or of more than *quiet_s*, then a line at most every *every_s*,
-    with the batch and step and the time left at the pace so far, and a
-    last line. A search that says nothing for many minutes reads as stuck,
-    and round 3's agents killed searches that were only slow."""
+    """Progress on standard error: a first line, then one at most every *every_s*, then a last."""
 
     every_s: float = 20.0
     quiet_s: float = 20.0
@@ -607,8 +562,6 @@ TELLING = _Telling()
 
 @dataclass
 class _Teller:
-    """The progress of one :func:`_fit` (:class:`_Telling`)."""
-
     label: str
     batches: int
     steps: int
@@ -622,8 +575,7 @@ class _Teller:
     def start(
         cls, label: str, pairs: int, sections: int, um: float, batches: int, steps: int
     ) -> _Teller:
-        """A teller for *pairs* pairs of *sections* sections at *um* per
-        pixel in *batches* batches of *steps* steps."""
+        """A teller for *pairs* pairs at *um* per pixel in *batches* batches of *steps* steps."""
         now = time.monotonic()
         heading = (
             f"[stackfit] {label}: {pairs} pairs of {sections} sections at {um:g} um per "
@@ -635,14 +587,12 @@ class _Teller:
         return teller
 
     def say(self, line: str) -> None:
-        """Write *line* and note that this fit has spoken."""
         sys.stderr.write(line + "\n")
         sys.stderr.flush()
         self.spoke = True
         self.last = time.monotonic()
 
     def step(self, k: int) -> None:
-        """Step *k* of the batch under way is about to run."""
         now = time.monotonic()
         if now - self.last < (TELLING.quiet_s if not self.spoke else TELLING.every_s):
             return
@@ -657,11 +607,9 @@ class _Teller:
         )
 
     def batch_done(self) -> None:
-        """A batch has ended."""
         self.done += 1
 
     def end(self) -> None:
-        """The fit has ended: a last line when it spoke before."""
         if self.spoke:
             self.say(
                 f"[stackfit] {self.label}: done, {self.batches} batch"
@@ -671,15 +619,9 @@ class _Teller:
 
 @dataclass(frozen=True)
 class _Probe:
-    """Before its batches, a search runs one step of its descent on *pairs*
-    pairs and on the first of them alone. A loss whose value for a pair is
-    not that pair's own (not ``(m,)``, or changed by the batch it is in, as an
-    ``(m, H, W)`` channel times an ``(m, 1, H, W)`` image is, which also
-    takes the batch's size times the memory) is refused there, before a
-    full batch. On a GPU the step's peak memory, *margin* times, sizes the
-    batches: a loss of the script's own may need far more than
-    :func:`default_loss`. *rtol* and *atol* are how near the lone pair's value
-    must come."""
+    """One descent step on *pairs* pairs and on the first alone: a loss that is not per pair is
+    refused, and the step's peak memory (*margin* times) sizes the batches.
+    """
 
     pairs: int = 16
     margin: float = 1.25
@@ -693,10 +635,7 @@ PROBE = _Probe()
 def _probe(
     batch: _Pairs, alone: _Pairs, loss: Loss, shear: bool, settings: SearchSettings
 ) -> int | None:
-    """The bytes each pair beyond the first of *batch*'s descent adds on the
-    GPU (None off it); ``RefusedError`` ``BAD_ARGUMENT`` when *loss* does not give
-    each pair a value of its own (*alone* is *batch*'s first pair by
-    itself)."""
+    """The bytes each pair beyond the first adds on the GPU (None off it); refuses a bad loss."""
     m = int(batch.held.shape[0])
     one_step = replace(settings, iterations=1)
     together, many = _peak(batch, loss, shear, one_step)
@@ -723,8 +662,7 @@ def _probe(
 def _peak(
     batch: _Pairs, loss: Loss, shear: bool, settings: SearchSettings
 ) -> tuple[np.ndarray, int]:
-    """*batch*'s losses after its descent and, on a GPU, the most memory
-    the descent added at once (0 off it)."""
+    """*batch*'s losses after its descent and the most memory the descent added (0 off a GPU)."""
     device = batch.sampler.device
     if device.type != "cuda":
         return _descend(batch, loss, shear, settings)[1], 0
@@ -744,14 +682,7 @@ PROBE_HINT = (
 
 @dataclass(frozen=True)
 class _Pairs:
-    """One batch of (section, candidate) pairs and where their descent starts:
-    the sections' images, fit-grid positions, held maps and tissue centres,
-    the brain's centre at each pair's plane (native pixels), which pairs
-    start warm (from their held map where it lies, not moved onto the brain's
-    centre; sized to the prior like every pair, which on four brains fitted
-    better than keeping the earlier pass's size), the planes, the log scale
-    each starts at and is held near (from its held size) and the rotation
-    (radians)."""
+    """One batch of (section, candidate) pairs and where their descent starts."""
 
     frame: PlaneFrame
     sampler: AtlasSampler
@@ -768,8 +699,6 @@ class _Pairs:
 
 
 def _smoothed(batch: _Pairs, factor: int) -> tuple[PairImages, torch.Tensor]:
-    """*batch*'s images and fit-grid positions averaged over *factor* pixel
-    squares."""
     images = batch.images
 
     def pooled(image: torch.Tensor) -> torch.Tensor:
@@ -796,13 +725,6 @@ def _descend(
     settings: SearchSettings,
     told: Callable[[int], None] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """``(m, 2, 3)`` fitted maps and ``(m,)`` losses of one batch of pairs.
-
-    A pair's fit-grid pixel goes through its move, its held map, its plane and
-    the sampler's normalization: one affine per pair, composed on the
-    ``(m, 3, 2)`` matrices each step, so each pixel's grid point costs two
-    multiply-adds. The first ``smooth_share`` of the steps read the images
-    smoothed (:class:`SearchSettings`)."""
     sampler, held, centre = batch.sampler, batch.held, batch.centre
     device = sampler.device
     m = int(held.shape[0])
@@ -913,14 +835,9 @@ def _descend(
 
 @dataclass(frozen=True)
 class _Graphing:
-    """A descent with :func:`default_loss` on a GPU runs its first
-    *warmup_steps* steps one kernel at a time (what a CUDA graph needs before
-    capture), then the rest as one captured graph per step: a step is some
-    hundreds of small kernels, and on a GPU that other processes share each
-    launch waits its turn, so one launch per step is most of the speed there.
-    A script's own loss runs one kernel at a time: a loss that reads a value
-    back to the host cannot be captured, and a failed capture leaves the
-    device in error."""
+    """Default-loss descents on a GPU run *warmup_steps* eagerly, then one CUDA graph per step;
+    a script's own loss never graphs.
+    """
 
     warmup_steps: int = 3
 
@@ -935,10 +852,7 @@ def _run_steps(
     graphed: bool,
     before: Callable[[int], None],
 ) -> None:
-    """Run *step* *count* times, ``before(k)`` ahead of step ``k``; *graphed*
-    on a GPU, as a replayed CUDA graph after the warmup (:class:`_Graphing`):
-    what ``before`` changes in place (a rate held as a tensor) the replays
-    read."""
+    """Run *step* *count* times, ``before(k)`` ahead of step ``k``, graphed when asked."""
     if device.type != "cuda" or not graphed:
         for k in range(count):
             before(k)
@@ -964,8 +878,7 @@ def _run_steps(
 
 
 def _cosine(k: int, count: int, floor: float) -> float:
-    """The share of its rate step *k* of *count* takes: 1 at the first, a
-    cosine down to *floor* at the last."""
+    """The share of its rate step *k* of *count* takes: 1 at the first, *floor* at the last."""
     if count <= 1:
         return 1.0
     return floor + (1.0 - floor) * 0.5 * (1.0 + float(np.cos(np.pi * k / (count - 1))))
@@ -974,7 +887,6 @@ def _cosine(k: int, count: int, floor: float) -> float:
 def _move(
     turn: torch.Tensor, scale: torch.Tensor, stretch: torch.Tensor, skew: torch.Tensor
 ) -> torch.Tensor:
-    """``(m, 2, 2)``: rotation times scale, stretch and shear."""
     cos, sin = torch.cos(turn), torch.sin(turn)
     rotation = torch.stack([torch.stack([cos, -sin], -1), torch.stack([sin, cos], -1)], -2)
     across, down = torch.exp(scale + stretch), torch.exp(scale - stretch)
@@ -999,7 +911,8 @@ def ordered_choice(
     rise along the sections (fall with *descending*); a pair of candidates
     that breaks the order is never taken. Exact (dynamic programming over all
     candidates). Whether the sections are in cutting order, and their spacing,
-    are the caller's to know."""
+    are the caller's to know.
+    """
     table, links = _ordered_links(cost, positions_mm, spacing_mm, spacing_weight, descending)
     n, count = table.shape
     total = table[0].copy()
@@ -1028,8 +941,8 @@ def ordered_cost(
 ) -> float:
     """What :func:`ordered_choice` (same arguments) weighs a path by: each
     section's ``cost[i, choice[i]]`` plus the spacing prior's cost of each
-    step (infinite out of order). Sizes and angles compare by it, so a size
-    that bends the stack's spacing to fit its outlines pays for it."""
+    step (infinite out of order).
+    """
     table, links = _ordered_links(cost, positions_mm, spacing_mm, spacing_weight, descending)
     picked = np.asarray(choice, dtype=np.int64)
     total = float(table[np.arange(len(picked)), picked].sum())
@@ -1041,9 +954,7 @@ def ordered_cost(
 def _ordered_links(
     cost: Any, positions_mm: Any, spacing_mm: Any, spacing_weight: float, descending: bool
 ) -> tuple[np.ndarray, Callable[[int], np.ndarray]]:
-    """The cost table of :func:`ordered_choice` and, for each section ``i``
-    from 1, the ``(D, D)`` cost of stepping from candidate ``k`` of section
-    ``i - 1`` to candidate ``k'`` of section ``i`` (infinite out of order)."""
+    """The cost table of :func:`ordered_choice` and each ``(D, D)`` step cost into section ``i``."""
     table = np.asarray(cost, dtype=np.float64)
     n, count = table.shape
     places = np.broadcast_to(np.asarray(positions_mm, dtype=np.float64), (n, count))
@@ -1076,9 +987,8 @@ def ordered_slack(
     """``(n, D)``: how much more than the best ordered path
     (:func:`ordered_choice`, same arguments) the best ordered path through
     candidate ``k`` of section ``i`` costs: 0 on the best path, infinite
-    where no ordered path passes. A candidate whose slack is small is one the
-    stack's order could still pick when its cost changes a little, however
-    it ranks among its own section's candidates."""
+    where no ordered path passes.
+    """
     table, links = _ordered_links(cost, positions_mm, spacing_mm, spacing_weight, descending)
     n, count = table.shape
     forward = np.empty((n, count))
@@ -1103,16 +1013,14 @@ class OrderedPool:
     free_energy
         ``-tau * log(sum over ordered paths of exp(-cost / tau))``: the least
         path cost when one path stands alone, lower when many paths near it
-        cost nearly as little (a broad valley of depths), so a size or angle
-        whose sections sit in broad valleys beats one held up by a single
-        sharp minimum. At ``tau`` 0 it is the least cost itself.
+        cost nearly as little (a broad valley of depths). At ``tau`` 0 it is
+        the least cost itself.
     marginals
         ``(n, D)``: each candidate's share of the paths' weight, each row
         summing to 1 (one-hot on the least path at ``tau`` 0).
     expected_mm, spread_mm
         ``(n,)``: each section's position averaged over the marginals, and
-        how far the marginals spread around it (the depth's uncertainty under
-        the loss, 0 at ``tau`` 0).
+        how far they spread around it (the depth's uncertainty; 0 at ``tau`` 0).
     """
 
     free_energy: float
@@ -1133,7 +1041,8 @@ def ordered_pool(
     """Every ordered path of :func:`ordered_choice` (same arguments) weighed
     by ``exp(-cost / tau)``, summed exactly by dynamic programming in log
     space (:class:`OrderedPool`). *tau* is in the cost's units: a path that
-    costs *tau* more than another weighs ``1/e`` of it."""
+    costs *tau* more than another weighs ``1/e`` of it.
+    """
     table, links = _ordered_links(cost, positions_mm, spacing_mm, spacing_weight, descending)
     n, count = table.shape
     places = np.broadcast_to(np.asarray(positions_mm, dtype=np.float64), (n, count))
@@ -1178,8 +1087,6 @@ def ordered_pool(
 
 
 def _soft_min(values: np.ndarray, tau: float, axis: int) -> np.ndarray:
-    """``-tau * log(sum(exp(-values / tau)))`` along *axis*, infinite where
-    every value is."""
     low = np.min(values, axis=axis, keepdims=True)
     safe = np.where(np.isfinite(low), low, 0.0)
     summed = np.exp(-(values - safe) / tau).sum(axis=axis, keepdims=True)
@@ -1195,40 +1102,35 @@ class DepthSearchSettings:
 
     Every section is fitted at every candidate at the sizes *scales*, held
     hard (*keep_scale*), with the images read at *coarse_um* per pixel; when
-    the best size is the first or last, the sizes go on one grid step
-    further that way, up to *extend* times within *scale_limits*; then
-    *refine_step* either side of the best. One candidate per section is kept
-    in cutting order (:func:`ordered_choice`, *spacing_weight* on the spacing
-    prior). Then, at the caller's own pixel size, the best size and the one
-    *refine_step* either side are fitted again, each only at the candidates
-    its coarse ordered path could still take: those within *window_mm* of the
-    path and those whose :func:`ordered_slack` is under *slack* per section
-    (at least *slack_floor*), at most *most_kept* per section. The size whose
-    ordered choice costs least at the caller's pixel size is the stack's
-    (sections of one brain shrank or swelled together, so a single size tells
-    planes apart that a free size per section does not). With *coarse_um*
-    None, or images already that coarse, the first pass is the only one.
+    the best size is the first or last, the sizes go on one grid step further
+    that way, up to *extend* times within *scale_limits*; then *refine_step*
+    either side of the best. One candidate per section is kept in cutting order
+    (:func:`ordered_choice`, *spacing_weight* on the spacing prior). Then, at
+    the caller's own pixel size, the best size and the one *refine_step* either
+    side are fitted again, each only at the candidates its coarse ordered path
+    could still take: those within *window_mm* of the path and those whose
+    :func:`ordered_slack` is under *slack* per section (at least *slack_floor*),
+    at most *most_kept* per section. The size whose ordered choice costs least
+    at the caller's pixel size is the stack's (sections of one brain shrank or
+    swelled together, so a single size tells planes apart that a free size per
+    section does not). With *coarse_um* None, or images already that coarse, the
+    first pass is the only one.
 
-    Every other coarse size whose total comes within *size_slack* per
-    section (at least *size_slack_floor*) of the best goes on to the fine
-    pass too, beside the best and its two neighbours, at most
-    *most_close_sizes* of them, least total first: where two sizes tie on coarse images,
-    where the inner anatomy is washed out, the fine pass decides between
-    them instead of the coarse pass's noise. With *pool_tau* above 0, sizes
-    (and :func:`search_angles`'s angles) compare by the free energy of all
-    their ordered paths (:func:`ordered_pool`) instead of the cost of the
-    least one, so a stack whose sections sit in broad valleys of depth beats
-    one held up by single sharp minima; the chosen path stays the least one.
-    A size or angle whose total comes within *tie_per_section* per section
-    of the kept one and whose sections' paired differences from it stand
-    less than *tie_z* standard errors from 0, either way, is reported as a tie
-    (:class:`Tie`): one to settle by looking at both.
+    Every other coarse size whose total comes within *size_slack* per section
+    (at least *size_slack_floor*) of the best goes on to the fine pass too, at
+    most *most_close_sizes* of them, least total first. With *pool_tau* above 0,
+    sizes (and :func:`search_angles`'s angles) compare by the free energy of all
+    their ordered paths (:func:`ordered_pool`) instead of the cost of the least
+    one; the chosen path stays the least one. A size or angle whose total comes
+    within *tie_per_section* per section of the kept one and whose sections'
+    paired differences from it stand less than *tie_z* standard errors from 0,
+    either way, is reported as a tie (:class:`Tie`): one to settle by looking at
+    both.
 
-    :func:`search_angles` runs that search at one angle, then fits every
-    other angle at its size, at the candidates within *angle_window_mm* of
-    its path: a few degrees of tilt moves a section's best depth by much less
-    than that, so the stack's depths and size need not be found again per
-    angle."""
+    :func:`search_angles` runs that search at one angle, then fits every other
+    angle at its size, at the candidates within *angle_window_mm* of its path: a
+    few degrees of tilt moves a section's best depth by much less than that.
+    """
 
     scales: tuple[float, ...] = (0.9, 1.0, 1.1, 1.2, 1.3)
     refine_step: float = 0.05
@@ -1255,8 +1157,6 @@ DEPTH_SEARCH = DepthSearchSettings()
 
 @dataclass(frozen=True)
 class _CoarseRead:
-    """Images finer than *share* of ``coarse_um`` get a coarse first pass."""
-
     share: float = 0.85
 
 
@@ -1272,10 +1172,10 @@ class Tie:
     its total is (*extra_per_section* per section); *paired_z* the mean of
     its sections' loss differences from the kept one's over their standard
     error (within 2 of 0 the sections do not tell the two apart; below -2
-    its sections fit better and the spacing prior or the pooling decided); *better_share*
-    the share of sections it fits better; *depth_shift_mm* the median
-    distance between the two paths' positions. A tie with paths a few
-    tenths of a millimetre apart is one to settle by looking at both."""
+    its sections fit better and the spacing prior or the pooling decided);
+    *better_share* the share of sections it fits better; *depth_shift_mm* the
+    median distance between the two paths' positions.
+    """
 
     label: Any
     extra: float
@@ -1323,18 +1223,14 @@ class DepthSearch:
 
     @property
     def kept(self) -> CandidateFits:
-        """The :class:`CandidateFits` at the kept size."""
         return self.fits[self.scales.index(self.scale)]
 
     @property
     def positions_mm(self) -> np.ndarray:
-        """``(n,)``: each section's chosen position."""
         fits = self.kept
         return fits.positions_mm[np.arange(len(self.choice)), self.choice]
 
     def proposals(self, *, note: str = "") -> list[Proposal]:
-        """Each section's position and transform at the chosen candidate
-        (:meth:`CandidateFits.proposals`)."""
         return self.kept.proposals(self.choice, note=note or "depth search")
 
 
@@ -1362,15 +1258,13 @@ def search_depths(
     choice costs least kept (:class:`DepthSearchSettings`). *sections* are in
     cutting order (rising positions, falling with *descending*). The angles
     are the caller's; to compare several pitch and yaw pairs,
-    :func:`search_angles` runs them all in one batched search. On the four
-    thesis brains of 2026-12-11 (three rats and a P21 mouse, coronal,
-    candidates over the whole atlas) it put the median section 0.11 to 0.54
-    mm from the curators' depth, where one free size per section put it 0.7
-    to 2 mm off. *positions_mm* may be each section's own, ``(n, D)``: on the
-    four brains of round 4 (2026-12-13, four agents sharing one GPU),
-    candidates around a placement the agent read from the anatomy took a
-    minute or two, where candidates over the whole axis took half an hour or
-    more."""
+    :func:`search_angles` runs them all in one batched search. On four thesis
+    brains (three rats and a P21 mouse, coronal, candidates over the whole
+    atlas) it put the median section 0.11 to 0.54 mm from the curators' depth,
+    where one free size per section put it 0.7 to 2 mm off. *positions_mm* may
+    be each section's own, ``(n, D)``: candidates around a placement read from
+    the anatomy took a minute or two, over the whole axis half an hour or more.
+    """
     found = _search_each(
         sections,
         images,
@@ -1417,7 +1311,6 @@ class AngleSearch:
 
     @property
     def kept(self) -> DepthSearch:
-        """The :class:`DepthSearch` of the best pair."""
         return self.searches[self.best]
 
 
@@ -1445,12 +1338,13 @@ def search_angles(
     *angles* (:attr:`AngleSearch.reference`); then every pair, that one too,
     is fitted in one batched pass at the images' own pixel size, only at the
     candidates within ``search.angle_window_mm`` of that path, each starting
-    from the map found there, at the size found there and one
-    ``refine_step`` either side, and a pair's size goes on outward while its
-    best is the last one tried (:class:`DepthSearchSettings`): every pair is
-    fitted the same way, so their totals compare. A sweep of angles so costs about
-    one depth search, not one per angle; to search each pair's depths over
-    every candidate, call :func:`search_depths` at it."""
+    from the map found there, at the size found there and one ``refine_step``
+    either side, and a pair's size goes on outward while its best is the last
+    one tried: every pair is fitted the same way, so their totals compare. A
+    sweep of angles so costs about one depth search, not one per angle; to
+    search each pair's depths over every candidate, call :func:`search_depths`
+    at it.
+    """
     if not angles:
         raise ValueError("search_angles needs at least one (pitch, yaw) pair")
     middle = _middle(angles)
@@ -1509,7 +1403,6 @@ def search_angles(
 
 
 def _middle(angles: Sequence[tuple[Any, Any]]) -> int:
-    """The index of the pair nearest the mean pitch and yaw of *angles*."""
     held = np.array([[float(np.mean(pitch)), float(np.mean(yaw))] for pitch, yaw in angles])
     return int(np.argmin(np.square(held - held.mean(axis=0)).sum(axis=1)))
 
@@ -1527,8 +1420,7 @@ def _search_each(
     settings: SearchSettings,
     search: DepthSearchSettings,
 ) -> AngleSearch:
-    """:func:`search_depths` at every pair of *angles*, as one batched search:
-    each pass runs every angle's sizes in one queue of batches."""
+    """``search_depths`` at every pair of *angles*, as one batched search."""
     n = len(sections)
     device = sampler.device
     held = replace(settings, keep_scale=search.keep_scale)
@@ -1626,8 +1518,7 @@ def _search_each(
 def _judge(
     fits: CandidateFits, order: dict[str, Any], search: DepthSearchSettings
 ) -> tuple[float, np.ndarray]:
-    """A size's (or angle's) total and its ordered choice: the cost of the
-    least ordered path, or with ``pool_tau`` the free energy of them all."""
+    """A size's (or angle's) total and ordered choice: least path cost, or its free energy."""
     choice = ordered_choice(fits.loss, fits.positions_mm, **order)
     if search.pool_tau > 0:
         pooled = ordered_pool(fits.loss, fits.positions_mm, tau=search.pool_tau, **order)
@@ -1636,9 +1527,7 @@ def _judge(
 
 
 def _contenders(table: _Tried, n: int, search: DepthSearchSettings) -> list[float]:
-    """The sizes the fine pass refits from a coarse *table*: the best and one
-    ``refine_step`` either side, then up to ``most_close_sizes`` other sizes
-    within the size slack of the best, least total first."""
+    """The sizes the fine pass refits from a coarse *table*: the best, its neighbours, close."""
     best = _least(table)
     margin = max(search.size_slack_floor, search.size_slack * n)
     wanted = [best, *_around(best, search.refine_step)]
@@ -1654,7 +1543,6 @@ def _tie(
     kept: tuple[float, CandidateFits, np.ndarray],
     other: tuple[float, CandidateFits, np.ndarray],
 ) -> Tie:
-    """*other* (a total, its fits and its choice) measured against *kept*."""
     rows = np.arange(len(kept[2]))
     mine = kept[1].loss[rows, kept[2]]
     theirs = other[1].loss[rows, other[2]]
@@ -1676,13 +1564,11 @@ def _tie(
 
 
 def _is_tie(tie: Tie, search: DepthSearchSettings) -> bool:
-    """Whether *tie* comes close enough to report (:class:`DepthSearchSettings`)."""
     return tie.extra_per_section < search.tie_per_section and abs(tie.paired_z) < search.tie_z
 
 
 def _depth_search(table: _Tried, coarse: _Tried, search: DepthSearchSettings) -> DepthSearch:
-    """One angle's :class:`DepthSearch` from its final *table* (and its
-    *coarse* one, when there were two passes), its ties measured."""
+    """One angle's :class:`DepthSearch` from its final *table* (and *coarse* one), ties measured."""
     sizes = sorted(table)
     kept = _least(table)
     ties = [_tie(key, table[kept], table[key]) for key in sizes if key != kept]
@@ -1706,7 +1592,6 @@ def _angle_ties(
     best: int,
     search: DepthSearchSettings,
 ) -> list[Tie]:
-    """The angle pairs that come close to pair *best*."""
 
     def entry(found: DepthSearch) -> tuple[float, CandidateFits, np.ndarray]:
         return min(found.totals), found.kept, found.choice
@@ -1717,18 +1602,15 @@ def _angle_ties(
 
 
 def _least(table: _Tried) -> float:
-    """The size whose ordered total is least."""
     return min(table, key=lambda key: table[key][0])
 
 
 def _around(scale: float, step: float) -> tuple[float, float]:
-    """The sizes *step* either side of *scale*."""
     return (scale - step, scale + step)
 
 
 def _outward(table: _Tried, grid: Sequence[float], step: float) -> list[float]:
-    """The next size past the first or last of *table*'s sizes when the best
-    is there: one grid step of *grid* (or *step*) further that way."""
+    """The next size past the first or last of *table*'s sizes when the best is there."""
     tried = sorted(table)
     best = _least(table)
     if len(tried) < 2 or best not in (tried[0], tried[-1]):
@@ -1742,10 +1624,7 @@ def _near_path(
     order: dict[str, Any],
     search: DepthSearchSettings,
 ) -> np.ndarray:
-    """``(n, D)``: the candidates a coarse fit leaves for the fine one: within
-    ``window_mm`` of its ordered path, or with an ordered slack under
-    ``slack`` per section (at least ``slack_floor``), the ``most_kept`` of
-    least slack per section."""
+    """``(n, D)``: the candidates a coarse fit leaves for the fine one."""
     _, fits, choice = tried
     n = len(choice)
     slack = ordered_slack(fits.loss, fits.positions_mm, **order)
@@ -1766,8 +1645,6 @@ def _angle_search(
     coarse: list[_Tried],
     search: DepthSearchSettings,
 ) -> AngleSearch:
-    """Each angle's :class:`DepthSearch` from its *final* pass (and its
-    *coarse* one, when there were two)."""
     searches = [
         _depth_search(table, first, search) for table, first in zip(final, coarse, strict=True)
     ]

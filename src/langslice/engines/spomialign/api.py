@@ -33,9 +33,9 @@ FITS = ("transform", "warp")
 
 @dataclass(frozen=True)
 class _Ready:
-    """Hold one section ready to match: the section, its fit frame (whose digest is
-    its registration when the call began), the pair SPOmiAlign sees, the ``inputs``
-    block of its record and the atlas image that was used."""
+    """One section ready to match: it, its fit frame, the pair SPOmiAlign sees, its ``inputs`` block
+    and the atlas image used.
+    """
 
     section: Section
     frame: FitFrame
@@ -45,9 +45,7 @@ class _Ready:
 
 
 def _run(mode: str, matches: int, device: str, pairs: list[Pair]) -> list[engine.EngineAnswer]:
-    """Run the engine on every section's pair in the machine's engine service
-    (:func:`langslice.runtime.executor.run`), or in this process without one: one
-    matcher, kept loaded between calls."""
+    """Run the engine on every section's pair in the engine service, or here without one."""
     absent = matching.weights_missing()
     try:
         return executor.run(
@@ -83,11 +81,7 @@ def _to_native(pair: Pair, canvas_xy: np.ndarray) -> np.ndarray:
 
 
 def _full_map(frame: FitFrame, pair: Pair, matrix: np.ndarray, residual: np.ndarray) -> np.ndarray:
-    """Native atlas px of every fit-grid pixel under SPOmiAlign's full map.
-
-    A fit-grid pixel u sits at canvas px c = to_canvas u; SPOmiAlign takes c to
-    M c + R(c) on the target canvas (R zero off the canvas, as ITK's field is), which
-    :func:`_to_native` reads as native atlas px."""
+    """Native atlas px of every fit-grid pixel under SPOmiAlign's full map."""
     gh, gw = blocks.section_pixels(frame).shape[:2]
     ys, xs = np.mgrid[0:gh, 0:gw]
     u = np.stack([xs.ravel(), ys.ravel(), np.ones(xs.size)]).astype(np.float64)
@@ -177,17 +171,16 @@ def spomialign(
     atlas_window: tuple[float, float] = (0.5, 99.5),
     device: str = AUTO,
 ) -> Proposals:
-    """SPOmiAlign (feature matching with RoMa) on each section at its written
-    placement, every section in one model load, as proposals not written:
-    *fit* ``transform`` (an affine, or a rigid one with *rigid*) or ``warp``
-    (a deformation on the section's linear placement, or on the deformation it
-    holds). *mask* is a ``SectionMask`` or a fit-grid array (1 compared), or
-    a dict of them by section id; matches outside it are dropped. *matches*
-    is how many of the most confident matches are fitted; *smoothness_um*
-    the warp's Gaussian sigma; *atlas_window* the percentiles of the atlas
-    image inside the brain that map to black ink and to white; *device*
-    ``auto`` (the first GPU when torch sees one, else the CPU), ``cpu``,
-    ``cuda`` or a numbered GPU."""
+    """SPOmiAlign (feature matching with RoMa) on each section at its written placement, every
+    section in one model load, as proposals not written: *fit* ``transform`` (an affine, or a rigid
+    one with *rigid*) or ``warp`` (a deformation on the section's linear placement, or on the
+    deformation it holds). *mask* is a ``SectionMask`` or a fit-grid array (1 compared), or a dict
+    of them by section id; matches outside it are dropped. *matches* is how many of the most
+    confident matches are fitted; *smoothness_um* the warp's Gaussian sigma; *atlas_window* the
+    percentiles of the atlas image inside the brain that map to black ink and to white; *device*
+    ``auto`` (the first GPU when torch sees one, else the CPU), ``cpu``, ``cuda`` or a numbered
+    GPU.
+    """
     held = sections_of(sections)
     if fit not in FITS:
         raise RefusedError(

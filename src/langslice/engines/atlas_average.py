@@ -1,11 +1,4 @@
-"""Read an atlas image as STalign's and emlddmm's 3-D fits take it: at 50 um.
-
-Both engines fit against the whole atlas volume, averaged down to 50 um (the
-atlas voxel of their published examples). The volume is the core's
-(:func:`langslice.core.atlas.images.atlas_volume`, the borrowed Nissl of an
-Allen CCFv3 atlas included) averaged in blocks of whole voxels, and kept on
-disk by the core's atlas cache for the next call.
-"""
+"""Read an atlas image as STalign's and emlddmm's 3-D fits take it: at 50 um."""
 
 from __future__ import annotations
 
@@ -21,19 +14,10 @@ ATLAS_UM = 50.0
 
 @dataclass(frozen=True)
 class AveragedImage:
-    """Hold an atlas image averaged down to :data:`ATLAS_UM`.
+    """An atlas image averaged down to :data:`ATLAS_UM`.
 
-    Parameters
-    ----------
-    image
-        The block-averaged image, float32, in the atlas's axis order.
-    axes
-        The centre of each averaged voxel along each axis, in atlas um
-        (voxel ``i`` of the atlas has its centre at ``i * resolution``).
-    centre
-        The centre of the full-resolution volume, in atlas um.
-    resolution
-        The atlas's voxel size along each axis, in um.
+    *axes* is the centre of each averaged voxel along each axis, *centre* the centre of the
+    full-resolution volume and *resolution* its voxel size per axis, all in atlas um.
     """
 
     image: np.ndarray
@@ -43,22 +27,10 @@ class AveragedImage:
 
 
 def averaged_image(atlas: str, image: str) -> AveragedImage:
-    """Read one image of an atlas at :data:`ATLAS_UM`.
+    """Read one image of an atlas (``template``, one of its images or ``nissl``) at
+    :data:`ATLAS_UM`.
 
-    Parameters
-    ----------
-    atlas
-        The BrainGlobe atlas's name, as the job names it.
-    image
-        ``template``, one of the atlas's images (the borrowed Nissl
-        included) or ``nissl``.
-
-    Returns
-    -------
-    AveragedImage
-        The image averaged in blocks of whole voxels (a partial block at an
-        axis's far edge is dropped), its axes, the volume's centre and the
-        atlas's resolution.
+    Blocks of whole voxels are averaged; a partial block at an axis's far edge is dropped.
     """
     source = load_atlas(atlas)
     steps = [float(step) for step in source.resolution]

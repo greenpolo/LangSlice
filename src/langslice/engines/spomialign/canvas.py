@@ -25,9 +25,10 @@ def _canvas_scale(shape: tuple[int, int]) -> int:
 def _atlas_picture(
     image: np.ndarray, labels: np.ndarray, window: tuple[float, float]
 ) -> np.ndarray:
-    """The atlas image as SPOmiAlign's published reference looks, a brightfield Nissl
-    plate: white background, dense tissue dark (the *window* percentiles of the
-    image inside the brain map to black ink and to white), uint8 RGB."""
+    """The atlas image as SPOmiAlign's reference looks, a brightfield Nissl plate (white background,
+    dense tissue dark; the *window* percentiles inside the brain map to black ink and to white),
+    uint8 RGB.
+    """
     inside = labels > 0
     values = image[inside] if inside.any() else image.ravel()
     lo, hi = np.percentile(values.astype(np.float32), list(window))
@@ -38,28 +39,14 @@ def _atlas_picture(
 
 @dataclass(frozen=True)
 class Pair:
-    """Hold the pair SPOmiAlign sees on one canvas and how the canvas maps back.
+    """The pair SPOmiAlign sees on one canvas and how the canvas maps back.
 
-    Parameters
-    ----------
-    target
-        The atlas image, ``(h, w, 3)`` uint8.
-    source
-        The section, the same shape.
-    keep
-        False in the damage zone.
-    section_keep
-        False where the section mask is below one half; None without a mask.
-    to_canvas
-        Fit-grid px to canvas px (3 x 3).
-    from_canvas
-        Canvas px to the grid of the lookup (native atlas px, or with a
-        deformation the fit grid, read through ``applied``).
-    applied
-        The deformation as native atlas px at every fit-grid pixel, when the
-        canvas is the fit grid.
-    smoothing_px
-        The field's Gaussian sigma, px of the working grid.
+    ``target`` is the atlas image and ``source`` the section, both ``(h, w, 3)`` uint8; ``keep`` is
+    False in the damage zone and ``section_keep`` where the section mask is below one half (None
+    without a mask); ``to_canvas`` maps fit-grid px to canvas px (3 x 3) and ``from_canvas`` canvas
+    px to the grid of the lookup (native atlas px, or with a deformation the fit grid, read through
+    ``applied``, the deformation as native atlas px at every fit-grid pixel); ``smoothing_px`` is
+    the field's Gaussian sigma.
     """
 
     target: np.ndarray
@@ -89,25 +76,7 @@ class Pair:
 
 @dataclass(frozen=True)
 class _Canvas:
-    """Hold one section's canvas before the pair is made.
-
-    Parameters
-    ----------
-    plate
-        The atlas plate on the canvas's source grid.
-    damage
-        The damage zone on the same grid.
-    source
-        The section on the canvas.
-    section_keep
-        Where the section mask is at least one half; None without a mask.
-    scale
-        The fit grid's or the atlas plane's px to canvas px (3 x 3).
-    to_canvas
-        Fit-grid px to canvas px (3 x 3).
-    um_per_px
-        The atlas micrometres one canvas pixel spans.
-    """
+    """Hold one section's canvas before the pair is made."""
 
     plate: np.ndarray
     damage: np.ndarray
@@ -125,8 +94,9 @@ def _grid_canvas(
     zone: np.ndarray,
     weights: np.ndarray | None,
 ) -> _Canvas:
-    """The canvas on the fit grid, through the section's deformation: the atlas plate and damage
-    zone resampled through it and the section resized to it."""
+    """The canvas on the fit grid, through the section's deformation (atlas plate and damage zone
+    resampled through it, the section resized to it).
+    """
     stain = blocks.section_pixels(frame)
     gh, gw = applied.shape[:2]
     k = _canvas_scale((gh, gw))
@@ -172,8 +142,7 @@ def _plane_canvas(
     zone: np.ndarray,
     weights: np.ndarray | None,
 ) -> _Canvas:
-    """The canvas on the atlas plane's grid, the section resampled onto it through its linear
-    placement."""
+    """The canvas on the atlas plane's grid, the section resampled through its linear placement."""
     stain = blocks.section_pixels(frame)
     h, w = frame.atlas["annotation"].shape
     k = _canvas_scale((h, w))
@@ -221,10 +190,10 @@ def pair_inputs(
     smoothness_um: float,
     atlas_window: tuple[float, float],
 ) -> Pair:
-    """The pair SPOmiAlign sees, on one canvas: over the atlas plane through the linear
-    placement, or (``on_grid``) over the fit grid through the section's deformation. *weights*
-    (a section mask on the fit grid) becomes ``section_keep`` on the section's canvas, True where
-    the weight is at least one half."""
+    """The pair SPOmiAlign sees, on one canvas: over the atlas plane through the linear placement,
+    or (``on_grid``) over the fit grid through the section's deformation. *weights* (a section mask
+    on the fit grid) becomes ``section_keep``, True where the weight is at least one half.
+    """
     labels = frame.atlas["annotation"]
     picture = _atlas_picture(plane_image, labels, atlas_window)
     if frame.excluded is not None:

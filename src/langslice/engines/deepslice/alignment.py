@@ -1,28 +1,4 @@
-"""DeepSlice's batch steps on its anchorings: the angle vote and the spacing.
-
-Vendored from DeepSlice 1.2.8 (Carey et al. 2023, Nature Communications;
-https://github.com/PolarBean/DeepSlice, commit
-b0d6965ee1861403bc5686eccab4f226c8b15c8b), its
-``coord_post_processing`` package, mouse only. Copyright (c) 2023 Harry
-Carey; MIT License, in ``LICENSE`` beside this file. Ported from its pandas
-tables to numpy arrays operation for operation, so the numbers are
-DeepSlice's own.
-
-An anchoring is QuickNII's nine numbers ``(ox, oy, oz, ux, uy, uz, vx, vy,
-vz)``: the plane's corner and its two edge vectors in the 25 um Allen
-volume's voxels (528 x 320 x 456), ``oy`` the depth along the cutting axis.
-
-- :func:`propagated` is ``DSModel.propagate_angles``: two passes, each a
-  vote of the good sections' own dorsoventral and mediolateral angles,
-  weighted by a Gaussian of each one's depth at the brain's centre (the
-  middle of the brain counts most), then every section turned to the voted
-  pair. DeepSlice's own vote fails on two voting sections or fewer (its
-  weight list is then too short to index), and so does this one.
-- :func:`spaced` is ``DSModel.enforce_index_spacing``: the good sections'
-  depths reordered to follow the cutting index, then every section moved to
-  an even spacing along it (the interval given, else DeepSlice's weighted
-  estimate), fitted to the predicted depths.
-"""
+"""DeepSlice's batch steps on its anchorings: the angle vote and the spacing."""
 
 from __future__ import annotations
 
@@ -55,20 +31,7 @@ class _Plane:
 
 
 def propagated(anchorings: Anchorings, bad: npt.NDArray[np.bool_]) -> Anchorings:
-    """Turn every section to the angles its good sections vote, twice.
-
-    Parameters
-    ----------
-    anchorings
-        The sections' anchorings, one row each.
-    bad
-        Which sections are left out of the vote.
-
-    Returns
-    -------
-    Anchorings
-        The anchorings, turned.
-    """
+    """Turn every section to the angles its good sections vote, twice (*bad* are left out)."""
     for _ in range(2):
         good = _rows(anchorings[~bad])
         depths = [_center_depth(row) for row in good]
@@ -89,23 +52,9 @@ def spaced(
     *,
     thickness_um: float | None,
 ) -> Anchorings:
-    """Space the sections evenly along their cutting index.
-
-    Parameters
-    ----------
-    anchorings
-        The sections' anchorings, in index order.
-    numbers
-        Each section's index, ascending.
-    bad
-        Which sections are left out of the reordering and the fit.
-    thickness_um
-        DeepSlice's signed ``section_thickness``; None to estimate it.
-
-    Returns
-    -------
-    Anchorings
-        The anchorings, their depths spaced.
+    """Space the sections evenly along their cutting index (*numbers*, ascending; *bad* are left
+    out of the reordering and the fit; *thickness_um* is DeepSlice's signed ``section_thickness``,
+    None to estimate it).
     """
     anchorings = _ordered(anchorings, bad)
     depths = _depths(anchorings)
@@ -248,10 +197,7 @@ def _rotated(section: Anchorings, degrees: float, direction: str) -> Anchorings:
 
 
 def _section_plane(plane: _Plane) -> tuple[int, tuple[float, float, float]]:
-    """Return the plane a section is nearest and its point mid-volume.
-
-    The plane is 0 coronal, 1 sagittal or 2 horizontal.
-    """
+    """Return the plane a section is nearest and its point mid-volume."""
     vx, vy, vz = VOLUME
     cor_linear = ((vx / 2) * plane.nx) + ((vz / 2) * plane.nz) + plane.k
     cor_y = -(cor_linear / plane.ny)
@@ -326,12 +272,7 @@ def _direction(depths: npt.NDArray[np.float64]) -> str:
 
 
 def _ordered(anchorings: Anchorings, bad: npt.NDArray[np.bool_]) -> Anchorings:
-    """Give the good sections their depths in index order.
-
-    The good sections' ``oy`` are sorted by depth at the brain's centre, in
-    the direction the depths run, and handed out along the index; the bad
-    sections keep theirs.
-    """
+    """Give the good sections their depths in index order."""
     depths = _depths(anchorings)
     good = np.flatnonzero(~bad)
     order = np.argsort(depths[good], kind="stable")

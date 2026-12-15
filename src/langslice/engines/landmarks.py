@@ -1,12 +1,4 @@
-"""Apply a section's landmark pairs: their VisuAlign triangulation, applied.
-
-:func:`landmark_triangulation` builds the warp of the section's saved pairs
-(:mod:`langslice.job.landmarks`) and the four fixed corners, as
-VisuAlign
-builds it, and applies it as one write: composed onto the section's
-deformation at the first application, replacing the preceding landmark
-application after that. It returns :class:`LandmarksApplied`.
-"""
+"""Apply a section's landmark pairs: their VisuAlign triangulation, applied."""
 
 from __future__ import annotations
 
@@ -71,14 +63,9 @@ class LandmarksApplied:
     replaced: bool = False
 
     def reply(self) -> dict[str, Any]:
-        """Return the tool's reply: what was applied and its numbers.
-
-        Returns
-        -------
-        dict
-            ``status``, ``section``, ``written``, ``landmark_count``,
-            ``built_from``, ``composed`` and ``replaced`` when written, the
-            numbers, the note on the displacement figures, and ``folds``.
+        """The tool's reply: ``status``, ``section``, ``written``, ``landmark_count``,
+        ``built_from``, ``composed`` and ``replaced`` when written, the numbers, the note on the
+        displacement figures, and ``folds``.
         """
         reply: dict[str, Any] = {
             "status": "ok",
@@ -113,9 +100,9 @@ def _degenerate_words(exc: DegenerateMesh, names: Sequence[str]) -> str:
 
 
 def _folds(mesh: Any, points: np.ndarray, names: Sequence[str]) -> dict[str, Any]:
-    """The warp's folded triangles: the share of the section frame they cover
-    and their vertices' pair ids (a fixed corner vertex has none, so a
-    triangle at the frame's edge lists fewer than three)."""
+    """The warp's folded triangles: the share of the section frame they cover and their vertices'
+    pair ids.
+    """
     triangles = [[names[i - 4] for i in sorted(tri) if i >= 4] for tri in mesh.folded_triangles()]
     if not triangles:
         return {}
@@ -175,8 +162,7 @@ def _mesh(
     target: np.ndarray,
     size: tuple[int, int],
 ) -> PiecewiseAffine:
-    """The VisuAlign mesh of the pairs and the four fixed corners, as VisuAlign
-    builds it; invalid geometry is refused naming the pairs."""
+    """The VisuAlign mesh of the pairs and the four fixed corners; invalid geometry is refused."""
     try:
         return visualign_mesh(source, target, size=size)
     except DegenerateMesh as exc:
@@ -228,10 +214,7 @@ def _landmark_reference(
 
 
 def _unchanged(record: Section, pairs: Sequence[Pair]) -> LandmarksApplied:
-    """Return the answer when the section's warp is the one these pairs make.
-
-    Nothing is written; the numbers are the applied deformation's.
-    """
+    """Return the answer when the section's warp is the one these pairs make."""
     applied = record.deformation
     summary: JsonObject = {}
     if applied is not None and applied.summary is not None:

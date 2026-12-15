@@ -1,27 +1,4 @@
-"""DeepSlice's mouse network: its weights, its model and its prediction.
-
-Vendored from DeepSlice 1.2.8 (Carey et al. 2023, Nature Communications;
-https://github.com/PolarBean/DeepSlice, commit
-b0d6965ee1861403bc5686eccab4f226c8b15c8b), its ``neural_network`` and
-``metadata`` packages and ``DSModel.predict``, mouse only. Copyright (c)
-2023 Harry Carey; MIT License, in ``LICENSE`` beside this file.
-
-The network is Keras's Xception (with its ImageNet top, as DeepSlice builds
-it) followed by a 256-256-9 dense head that answers a QuickNII anchoring.
-Its weights come in three files, fetched once from the EBRAINS bucket
-DeepSlice's own metadata names, checked by SHA-256 and kept in a cache
-folder (:func:`fetch_weights`): the ImageNet Xception it is built from, and
-the two trained networks of the ensemble (``Allen_Mixed_Best.h5``, the
-primary, and ``Synthetic_data_final.hdf5``), whose layers are read by name
-into the model (:func:`_load_weights`). An image is read by Keras's own
-generator at 299 x 299 (nearest neighbour), made grey with scikit-image's
-weights in the image's precision and divided by its standard deviation,
-one image a batch; with the ensemble the two networks' answers are
-averaged.
-
-TensorFlow, ``tf_keras`` and ``h5py`` (dependencies of LangSlice) are imported
-when a model is built, never when this module loads.
-"""
+"""DeepSlice's mouse network: its weights, its model and its prediction."""
 
 from __future__ import annotations
 
@@ -58,16 +35,9 @@ GREY_WEIGHTS = (0.2125, 0.7154, 0.0721)
 
 @dataclass(frozen=True)
 class Weights:
-    """Hold the paths of DeepSlice's three weight files.
-
-    Parameters
-    ----------
-    xception
-        The ImageNet Xception the model is built from.
-    primary
-        The ensemble's first network, ``Allen_Mixed_Best.h5``.
-    secondary
-        Its second, ``Synthetic_data_final.hdf5``.
+    """The paths of DeepSlice's three weight files: ``xception`` (the ImageNet Xception the model is
+    built from), ``primary`` (``Allen_Mixed_Best.h5``) and ``secondary``
+    (``Synthetic_data_final.hdf5``).
     """
 
     xception: Path
@@ -77,14 +47,8 @@ class Weights:
 
 @dataclass(frozen=True)
 class Prediction:
-    """Hold DeepSlice's answer for a list of images.
-
-    Parameters
-    ----------
-    anchorings
-        One QuickNII anchoring per image, in the order given.
-    widths, heights
-        Each image's size in pixels.
+    """DeepSlice's answer for a list of images: one QuickNII anchoring per image, in the order
+    given, and each image's ``widths`` and ``heights`` in pixels.
     """
 
     anchorings: npt.NDArray[np.float64]
@@ -153,25 +117,10 @@ class _Keras:
 
 
 def fetch_weights(cache_folder: Path) -> Weights:
-    """Fetch DeepSlice's three weight files into a folder, once.
+    """Fetch DeepSlice's three weight files into *cache_folder*, once, each checked by its SHA-256.
 
-    Parameters
-    ----------
-    cache_folder
-        The folder that keeps them; a download that fails leaves nothing
-        there.
-
-    Returns
-    -------
-    Weights
-        The three files, each checked by its SHA-256.
-
-    Raises
-    ------
-    ValueError
-        When a file fetched is not DeepSlice's (its digest differs).
-    OSError
-        When a file cannot be fetched or written.
+    ``ValueError`` when a file is not DeepSlice's; ``OSError`` when one cannot be fetched or written
+    (a failed download leaves nothing there).
     """
     folder = cache_folder.expanduser()
     return Weights(
@@ -188,24 +137,10 @@ def _fetched(folder: Path, file: tuple[str, str]) -> Path:
 
 
 def predict(images: Sequence[Path], weights: Weights, *, ensemble: bool) -> Prediction:
-    """Answer one QuickNII anchoring per image with DeepSlice's network.
+    """One QuickNII anchoring (float64) per image (PNG or JPEG) from DeepSlice's network.
 
-    The model is built anew for the call, in Keras's current session
-    (the caller clears it first: see ``engine.fresh_keras_session``).
-
-    Parameters
-    ----------
-    images
-        The images, PNG or JPEG.
-    weights
-        DeepSlice's weight files.
-    ensemble
-        Whether to average the two networks' answers.
-
-    Returns
-    -------
-    Prediction
-        The anchorings (float64) and the images' sizes.
+    The model is built anew for the call in Keras's current session (the caller clears it first:
+    ``engine.fresh_keras_session``); *ensemble* averages the two networks' answers.
     """
     keras = _load_keras()
     model = _built(keras, weights)
@@ -259,11 +194,7 @@ def _built(keras: _Keras, weights: Weights) -> _Model:
 
 
 def _load_weights(keras: _Keras, model: _Model, path: Path) -> None:
-    """Set the model's layers from one of DeepSlice's weight files.
-
-    The three dense layers by position; the Xception's layers by name,
-    each of its weights by the name after the layer's.
-    """
+    """Set the model's layers from one of DeepSlice's weight files."""
     with keras.open_h5(str(path), "r") as file:
         for index, name in enumerate(("dense", "dense_1", "dense_2")):
             group = file[name][name]

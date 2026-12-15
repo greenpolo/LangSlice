@@ -1,26 +1,8 @@
 """The numbers an LDDMM fit takes from its images: the regularizer's weight and the step.
 
-STalign 2.0 chooses both from the data (Clifton et al. 2023; its
-``_prefit.py``), and :class:`~langslice.engines.lddmm.engine.LDDMMRegistration`
-takes them the same way when it is not given them:
-
-- :func:`regularizer_sd` turns the expected displacement into the
-  regularizer's standard deviation (STalign's ``sigmaR``), so the prior allows
-  displacements of about that many micrometres whatever the pixel size, the
-  intensity scale of the fixed image, the kernel and the steps;
-- :func:`stable_step` is the gradient step on the velocity: the step of
-  earlier STalign versions scaled to the curvature of the matching term, then
-  lowered to what keeps gradient descent stable (the largest eigenvalue of
-  the kernel-smoothed Gauss-Newton curvature, by subspace iteration);
-- :func:`affine_steps` are the steps on the affine's linear part and shift,
-  when the fit refits it: the earlier versions' steps at the same curvature
-  scale, lowered together until the affine's Gauss-Newton curvature scaled
-  by them is stable.
-
-Landmark pairs add their own curvature to both (:class:`Landmarks`).
-
-Every array is in (row, column) order here; the points are the fixed
-image's pixels read in the moving image's frame, micrometres.
+STalign 2.0 chooses both from the data (Clifton et al. 2023; its ``_prefit.py``), and
+:class:`~langslice.engines.lddmm.engine.LDDMMRegistration` takes them the same way when it is
+not given them.
 """
 
 from __future__ import annotations
@@ -33,20 +15,7 @@ import numpy as np
 
 @dataclass(frozen=True)
 class _Steps:
-    """STalign's constants for these choices.
-
-    ``prior_constant`` is ``C_2`` of the prior variance ``sigmaR^2 / (C_2 pi a^2)``
-    of the regularizer at power 2; ``pixel_size_um`` the pixel at which the
-    regularizer's weight was first tuned; ``velocity_step``, ``linear_step``
-    and ``translation_step`` the steps of earlier versions on the velocity
-    and on the affine's linear part and shift, kept at the curvature
-    ``curvature_reference`` times the matching variance; ``step_limit`` the
-    largest velocity step times curvature allowed, ``affine_step_limit`` the
-    largest eigenvalue of the affine's curvature scaled by its steps, those
-    steps taken ``affine_slowdown`` times smaller while the velocity moves;
-    ``eigen_block`` vectors, ``eigen_iterations`` and ``eigen_tolerance``
-    the subspace iteration's; ``histogram_bins`` find the background level.
-    """
+    """STalign's constants for these choices."""
 
     prior_constant: float = 12.0
     pixel_size_um: float = 30.0
@@ -68,14 +37,13 @@ STEPS = _Steps()
 
 @dataclass(frozen=True)
 class _VolumeSteps:
-    """STalign's fixed steps for a 3-D moving image (no step is chosen from
-    the images in 3-D): ``velocity_step`` (lowered to what the regularizer
-    alone keeps stable), ``linear_step`` and ``translation_step`` on the
-    affine, and ``prior_constant``, ``C_3`` of the prior variance
-    ``sigmaR^2 / (C_3 pi a^3)``. The affine step control (each affine
-    parameter's step times a multiplier, halved, at least ``step_floor``,
-    when its gradient turns, grown by ``step_growth``, at most 1, while it
-    keeps its sign) is STalign's sign rule for its 3-D fit."""
+    """STalign's fixed steps for a 3-D moving image: ``velocity_step`` (lowered to what the
+    regularizer alone keeps stable), ``linear_step`` and ``translation_step`` on the affine, and
+    ``prior_constant``, ``C_3`` of the prior variance ``sigmaR^2 / (C_3 pi a^3)``. The affine step
+    control (each parameter's step times a multiplier, halved, at least ``step_floor``, when its
+    gradient turns, grown by ``step_growth``, at most 1, while it keeps its sign) is STalign's sign
+    rule for its 3-D fit.
+    """
 
     velocity_step: float = 1e3
     linear_step: float = 1e-6
@@ -90,8 +58,7 @@ VOLUME = _VolumeSteps()
 
 
 def volume_steps(regularizer_sd: float, cell: float) -> float:
-    """The velocity's step for a 3-D moving image: :attr:`_VolumeSteps.velocity_step`,
-    at most ``sigmaR^2 / DV`` (*cell* the velocity grid's cell volume ``DV``)."""
+    """The velocity's step for a 3-D moving image: ``velocity_step``, at most ``sigmaR^2 / DV``."""
     limit = STEPS.step_limit * regularizer_sd**2 / cell
     return min(VOLUME.velocity_step, limit)
 
@@ -107,9 +74,9 @@ def _background_level(values: np.ndarray) -> float:
 
 
 def intensity_scale(fixed: np.ndarray) -> float:
-    """The typical tissue intensity of *fixed* ``(C, H, W)``: the rms over
-    channels of ``sum (J - b)^2 / sum |J - b|``, ``b`` the background level;
-    1 for a constant image."""
+    """The typical tissue intensity of *fixed* ``(C, H, W)``: the rms over channels of
+    ``sum (J - b)^2 / sum |J - b|``, ``b`` the background level; 1 for a constant image.
+    """
     squares = []
     for channel in np.asarray(fixed, np.float64).reshape(fixed.shape[0], -1):
         offset = channel - _background_level(channel)
@@ -129,10 +96,10 @@ def regularizer_sd(
     tissue_intensity: float,
     dimension: int = 2,
 ) -> float:
-    """``sigmaR`` for an expected displacement of *displacement_um*:
-    ``d sqrt(C pi) a^(n/2) sqrt(nt) (dx / 30) sigmaM / s_J`` for a velocity of
-    *dimension* ``n`` axes (``C`` 12 in 2-D, 64 in 3-D), with *pixel_um* the
-    fixed image's pixel in the moving image's micrometres (``dx``)."""
+    """``sigmaR`` for an expected displacement of *displacement_um*: ``d sqrt(C pi) a^(n/2) sqrt(nt)
+    (dx / 30) sigmaM / s_J`` for a velocity of *dimension* ``n`` axes (``C`` 12 in 2-D, 64 in 3-D),
+    with *pixel_um* the fixed pixel in the moving image's micrometres (``dx``).
+    """
     constant = STEPS.prior_constant if dimension == 2 else VOLUME.prior_constant
     return (
         float(displacement_um)
@@ -147,8 +114,9 @@ def regularizer_sd(
 
 @dataclass(frozen=True)
 class SourceGrid:
-    """The image a fit samples: ``values`` ``(K, h, w)`` whose pixel
-    ``(i, j)`` sits at ``origin_um + (i, j) * spacing_um`` (row, column)."""
+    """The image a fit samples: ``values`` ``(K, h, w)`` whose pixel ``(i, j)`` sits at
+    ``origin_um + (i, j) * spacing_um`` (row, column).
+    """
 
     values: np.ndarray
     origin_um: tuple[float, float]
@@ -156,9 +124,7 @@ class SourceGrid:
 
 
 def _sampled(source: SourceGrid, points: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-    """The source and its gradient at *points* ``(n, 2)``: ``(K, n)`` and
-    ``(K, n, 2)``, bilinear with the border carried on (the gradient 0 along
-    an axis a point lies past)."""
+    """The source and its gradient at *points* ``(n, 2)``, bilinear with the border carried on."""
     picked = []
     for axis in range(2):
         count = source.values.shape[1 + axis]
@@ -188,9 +154,9 @@ def _gradient_energy(image: np.ndarray, spacing_um: tuple[float, float]) -> floa
 def curvature_factor(
     fixed: np.ndarray, source: SourceGrid, points: np.ndarray, pixel_um: tuple[float, float]
 ) -> float:
-    """``1.1 / G`` (``G`` the matching term's curvature scale, :func:`_matching_curvature`):
-    the factor that scales the earlier versions' steps; 1 without curvature. The
-    caller multiplies by the matching variance."""
+    """``1.1 / G`` (``G`` the matching term's curvature scale): the factor that scales the earlier
+    versions' steps; 1 without curvature. The caller multiplies by the matching variance.
+    """
     scale = _matching_curvature(fixed, source, points, pixel_um)
     return STEPS.curvature_reference / scale if np.isfinite(scale) and scale > 0 else 0.0
 
@@ -198,9 +164,9 @@ def curvature_factor(
 def _matching_curvature(
     fixed: np.ndarray, source: SourceGrid, points: np.ndarray, pixel_um: tuple[float, float]
 ) -> float:
-    """STalign's curvature scale of the matching term: the fixed image's
-    variance times the mean over source channels of the moved source's
-    gradient energy over its variance."""
+    """STalign's curvature scale of the matching term: the fixed image's variance times the mean
+    over source channels of the moved source's gradient energy over its variance.
+    """
     height, width = fixed.shape[1:]
     values, _gradient = _sampled(source, points)
     variance = float(sum(np.var(c) for c in fixed.reshape(fixed.shape[0], -1) if np.ptp(c) > 0))
@@ -216,10 +182,9 @@ def _matching_curvature(
 
 @dataclass(frozen=True)
 class Landmarks:
-    """Landmark pairs as the step choices see them: the moving points in the
-    source's micrometres ``(n, 2)`` (row, column), and ``(S00, S01, S11)``
-    of the curvature ``L^T L / sigmaP^2`` each adds there (``L`` the
-    linear map from the source's micrometres to the fixed space)."""
+    """Landmark pairs as the step choices see them: the moving points in the source's micrometres
+    ``(n, 2)``, and ``(S00, S01, S11)`` of the curvature ``L^T L / sigmaP^2`` each adds there.
+    """
 
     points: np.ndarray
     tensor: tuple[float, float, float]
@@ -228,9 +193,9 @@ class Landmarks:
 def _matching_tensors(
     fixed: np.ndarray, source: SourceGrid, points: np.ndarray, matching_sd: float
 ) -> np.ndarray | None:
-    """``(n, 3)``: ``(S00, S01, S11)`` of the matching term's Gauss-Newton
-    curvature at each point, with every matching weight 1 and the contrast of
-    a perfectly correlated source; None without curvature."""
+    """``(n, 3)``: ``(S00, S01, S11)`` of the matching term's Gauss-Newton curvature at each point
+    (every matching weight 1, a perfectly correlated source); None without curvature.
+    """
     values, gradient = _sampled(source, points)
     variance = float(sum(np.var(c) for c in fixed.reshape(fixed.shape[0], -1) if np.ptp(c) > 0))
     spread = values.var(axis=1)
@@ -262,10 +227,9 @@ def _cells(nodes: list[np.ndarray], points: np.ndarray) -> tuple[list[np.ndarray
 
 
 class _Curvature:
-    """The Gauss-Newton curvature of the matching and landmark terms in the
-    velocity grid's node displacements at the identity, with every matching
-    weight 1 and the contrast of a perfectly correlated source (STalign's
-    ``_Curvature``)."""
+    """The Gauss-Newton curvature of the matching and landmark terms in the velocity grid's node
+    displacements at the identity (STalign's ``_Curvature``).
+    """
 
     def __init__(
         self,
@@ -333,8 +297,9 @@ class _Curvature:
 
 
 def smoothing_kernel(nodes: list[np.ndarray], kernel_um: float, power: float) -> np.ndarray:
-    """``(1 + 2 a^2 sum((1 - cos(2 pi k / n)) / spacing^2))^(-2 power)`` on the
-    full FFT grid of *nodes*: the kernel that smooths the velocity's gradient."""
+    """``(1 + 2 a^2 sum((1 - cos(2 pi k / n)) / spacing^2))^(-2 power)`` on the full FFT grid of
+    *nodes*: the kernel that smooths the velocity's gradient.
+    """
     symbol = np.ones(())
     for axis, axis_nodes in enumerate(nodes):
         count, step = len(axis_nodes), float(axis_nodes[1] - axis_nodes[0])
@@ -348,8 +313,9 @@ def smoothing_kernel(nodes: list[np.ndarray], kernel_um: float, power: float) ->
 
 
 def _largest_eigenvalue(curvature: _Curvature, kernel: np.ndarray, time_steps: int) -> float:
-    """The largest eigenvalue of ``K^1/2 H K^1/2`` over the velocity, by
-    subspace iteration with Rayleigh-Ritz from a fixed start, over the time steps."""
+    """The largest eigenvalue of ``K^1/2 H K^1/2`` over the velocity, by subspace iteration with
+    Rayleigh-Ritz from a fixed start.
+    """
     if curvature.moments is None or not np.any(curvature.moments):
         return 0.0
     count = 2 * kernel.size
@@ -388,13 +354,11 @@ def stable_step(
     time_steps: int,
     landmarks: Landmarks | None = None,
 ) -> float:
-    """The velocity's gradient step: :attr:`_Steps.velocity_step` times
-    ``sigmaM^2 * 1.1 / G`` (``G`` the matching term's curvature scale), at
-    most ``1 / (lambda + DV / sigmaR^2)``. *points* ``(H * W, 2)`` are the
-    fixed pixels in the source's micrometres, *pixel_um* the fixed pixel
-    in the fixed image's units, *nodes* the velocity grid's and *kernel* its smoothing kernel
-    (``(1 - a^2 Laplacian)^(-2p)`` on the full FFT grid); *landmarks* add
-    their curvature."""
+    """The velocity's gradient step: ``velocity_step`` times ``sigmaM^2 * 1.1 / G``, at most
+    ``1 / (lambda + DV / sigmaR^2)``. *points* are the fixed pixels in the source's micrometres,
+    *pixel_um* the fixed pixel, *nodes* the velocity grid's and *kernel* its smoothing kernel;
+    *landmarks* add their curvature.
+    """
     factor = curvature_factor(fixed, source, points, pixel_um)
     step = STEPS.velocity_step * (matching_sd**2 * factor if factor > 0 else 1.0)
     cell = float(np.prod([axis[1] - axis[0] for axis in nodes]))
@@ -417,17 +381,13 @@ def affine_steps(
     landmarks: np.ndarray | None = None,
     landmark_sd_um: float = 20.0,
 ) -> tuple[float, float]:
-    """The steps on the affine's linear part and on its shift (STalign's
-    ``epL`` and ``epT``): :attr:`_Steps.linear_step` and
-    :attr:`_Steps.translation_step` times ``sigmaM^2 * 1.1 / G``, both
-    lowered by one factor until the largest eigenvalue of the affine's
-    Gauss-Newton curvature, scaled by the steps over
-    :attr:`_Steps.affine_slowdown`, is at most
-    :attr:`_Steps.affine_step_limit`. The affine takes moving points to fixed
-    ones, ``y = L x + T`` in (row, column) order: *to_moving* ``(3, 3)``
-    takes *points* (the source's micrometres) to the moving space, *linear*
-    is ``L``, and *landmarks* are the moving points of landmark pairs, each
-    held ``landmark_sd_um`` apart."""
+    """The steps on the affine's linear part and on its shift (STalign's ``epL`` and ``epT``):
+    ``linear_step`` and ``translation_step`` times ``sigmaM^2 * 1.1 / G``, both lowered by one
+    factor until the largest eigenvalue of the affine's Gauss-Newton curvature is at most
+    ``affine_step_limit``. The affine takes moving points to fixed ones, ``y = L x + T`` in (row,
+    column) order: *to_moving* takes *points* to the moving space, *linear* is ``L``, and
+    *landmarks* are the moving points of landmark pairs.
+    """
     factor = curvature_factor(fixed, source, points, pixel_um)
     scale = matching_sd**2 * factor if factor > 0 else 1.0
     steps = np.array([STEPS.linear_step * scale, STEPS.translation_step * scale])

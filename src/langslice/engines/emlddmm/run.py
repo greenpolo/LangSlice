@@ -36,9 +36,9 @@ def schedule_of(
     warp: bool,
     atlas_extent: tuple[float, float, float],
 ) -> engine.Schedule:
-    """emlddmm's arguments per scale: the published mouse serial-section example, with each
-    section weighed as the gap it stands for, and the affine step scaled to the atlas's size
-    (:func:`~langslice.engines.emlddmm.settings.atlas_step_scale`)."""
+    """emlddmm's arguments per scale: the published mouse serial-section example, each section
+    weighed as the gap it stands for, the affine step scaled to the atlas's size.
+    """
     k = stack.weight_um / stack.spacing_um
     return engine.Schedule(
         iterations=tuple(int(i) for i in iterations),
@@ -53,8 +53,7 @@ def schedule_of(
 
 
 def run_engine(request: engine.FitRequest) -> engine.FitResult:
-    """Run the stack fit in the machine's engine service
-    (:func:`langslice.runtime.executor.run`), or in this process without one."""
+    """Run the stack fit in the machine's engine service, or in this process without one."""
     try:
         result = executor.run(engine.run, request, cost=executor.Cost(cpu=0))
     except ENGINE_FAILURES as exc:
@@ -109,19 +108,9 @@ def expand(native: Array, w: int, h: int) -> Array:
 
 @dataclass(frozen=True)
 class Lattice:
-    """Where the map is read on one section: a lattice of fit-grid pixels, each carried through
-    the section's current registration to its place in the stack frame.
-
-    Parameters
-    ----------
-    shape
-        The lattice, ``(rows, cols)``.
-    pixels
-        Its fit-grid pixels ``(rows, cols, 2)`` as (x, y).
-    native
-        The native atlas pixels the current registration sends them to.
-    points
-        Their places in the stack frame, ``(n, 2)`` (row, col) um.
+    """Where the map is read on one section: a ``shape`` ``(rows, cols)`` lattice of fit-grid
+    ``pixels`` (x, y), carried through the section's current registration to ``native`` atlas pixels
+    and to ``points`` in the stack frame, ``(n, 2)`` (row, col) um.
     """
 
     shape: tuple[int, int]
@@ -143,8 +132,7 @@ def lattice_of(placed: Placed) -> Lattice:
 
 
 def share_set_aside(result: engine.FitResult, placed: Placed) -> dict[str, float]:
-    """The share of the section's tissue (the placed atlas outline, where it holds data) the
-    EM sorting set aside as background (WB) and as artifact (WA)."""
+    """The share of the section's tissue the EM sorting set aside as background and artifact."""
     inside = placed.tissue
     maps = {"WB": result.background_weights, "WA": result.artifact_weights}
     return {
@@ -156,8 +144,7 @@ def share_set_aside(result: engine.FitResult, placed: Placed) -> dict[str, float
 
 
 def weights_on_grid(stack: Stack, placed: Placed, stack_weights: np.ndarray) -> np.ndarray:
-    """emlddmm's final sorting of one section (its slot of ``WM``, on the stack grid) as a
-    float16 weight map on the section's fit grid, read through its current registration."""
+    """emlddmm's final sorting of one section as a float16 weight map on its fit grid."""
     section = placed.section
     w, h = section.size
     gxy = np.stack(np.meshgrid(np.arange(w), np.arange(h)), -1).astype(np.float64)
@@ -169,8 +156,7 @@ def weights_on_grid(stack: Stack, placed: Placed, stack_weights: np.ndarray) -> 
 
 
 def route_of(view: Section, *, rigid: bool, warp: bool) -> str:
-    """How one section's result is written: ``transform`` (its transform, then the warp on top),
-    ``deformation`` (the rigid change folded into its deformation) or ``none``."""
+    """How one section's result is written: ``transform``, ``deformation`` or ``none``."""
     if rigid and not view.deformation:
         return "transform"
     return "deformation" if (warp or rigid) else "none"

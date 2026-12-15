@@ -1,19 +1,4 @@
-"""What the registration engines print, kept in a log file instead of the caller's stderr.
-
-FireANTs' first fit in a process compiles a GPU helper (Triton calls the C
-compiler, whose warnings go to the process's standard error), torch's
-allocator prints its warnings there, and ITK's Elastix and SciPy print
-theirs. A tool reply is the caller's answer, and an agent reads standard
-error with it: :func:`engine_output` points file descriptor 2 at a log file
-while an engine runs, so what the engine and the programs it starts print
-lands in the log (the job folder's ``logs/engine.log``, chosen by the
-caller) and not in the reply.
-
-Descriptor 2 belongs to the whole process: while one engine run holds it,
-anything another thread prints to standard error goes to that log too. Runs
-that overlap share the first one's log; the last to finish puts standard
-error back.
-"""
+"""What the registration engines print, kept in a log file instead of the caller's stderr."""
 
 from __future__ import annotations
 
@@ -39,9 +24,11 @@ def _flush() -> None:
 
 @contextlib.contextmanager
 def engine_output(path: str | Path | None, label: str = "") -> Iterator[None]:
-    """Inside the block, file descriptor 2 writes to *path* (appended; its
-    folder made when missing), headed by a line naming *label*. None, or a
-    log that cannot be opened, leaves standard error as it is."""
+    """Inside the block, file descriptor 2 writes to *path* (appended, folder made), headed by
+    *label*.
+
+    None, or a log that cannot be opened, leaves standard error as it is.
+    """
     if path is None:
         yield
         return
@@ -81,11 +68,11 @@ FAILURE_CHARS = 240
 
 
 def failure_message(text: str, path: str | Path | None, label: str = "") -> str:
-    """What a reply says of an engine that failed: the first line of its
-    error *text* (at most :data:`FAILURE_CHARS` characters), and, when the
-    whole error was appended to *path* (the job's ``logs/engine.log``, headed
-    by *label*), that the log holds it. A GPU that ran out of memory is said
-    in words: another fit held it, and the call can run again."""
+    """What a reply says of an engine that failed: the first line of its error *text* (at most
+    :data:`FAILURE_CHARS` characters), and, when the whole error was appended to *path* (headed by
+    *label*), that the log holds it. A GPU out of memory is said in words: another fit held it,
+    and the call can run again.
+    """
     whole = str(text or "").strip() or "no error text"
     first = whole.splitlines()[0].strip()
     if len(first) > FAILURE_CHARS:

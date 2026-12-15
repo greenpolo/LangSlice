@@ -1,17 +1,12 @@
 """The placement of a whole stack as torch parameters: :class:`StackPlacement`.
 
-One model holds where every section of a stack is cut and how it lies in its
-plane, as the job stores them: a position along the slicing axis per section
-(a straight depth line, ``start_mm + spacing_mm * k``, plus a small offset of
-each section from it), the stack's cutting angles ``(pitch_deg, yaw_deg)``,
-and each section's in-plane map from its fit-grid pixels to native atlas
-pixels (2x3). It starts from the job's current placement.
-:meth:`StackPlacement.points` gives each section pixel's point in atlas
-micrometres, differentiable in all of them, for
-:class:`~langslice.core.atlas.sampler.AtlasSampler` to read; the loss
-and the loop are the script's own. :meth:`StackPlacement.proposals` turns the
-result into what ``job.write`` takes, nothing written:
-``job.write(model.proposals(), angles=model.angles)``.
+One model holds where every section is cut and how it lies in its plane, as
+the job stores them: a position along the slicing axis per section (a straight
+depth line, ``start_mm + spacing_mm * k``, plus an offset of each section from
+it), the stack's cutting angles ``(pitch_deg, yaw_deg)`` and each section's
+in-plane map from its fit-grid pixels to native atlas pixels (2x3). It starts
+from the job's placement; the loss and the loop are the script's, and nothing
+is written until ``job.write(model.proposals(), angles=model.angles)``.
 """
 
 from __future__ import annotations
@@ -34,8 +29,6 @@ class StackPlacement(torch.nn.Module):
     ----------
     sections
         The sections, in cutting order (the line's ``k`` is the index here).
-    device
-        The torch device.
 
     Attributes
     ----------
@@ -76,7 +69,8 @@ class StackPlacement(torch.nn.Module):
         """``(n,)``: how far each section's in-plane matrix has moved from
         where it started, relative to its scale (squared): a loss that lets
         the matrices free without it lets a damaged or partial section
-        stretch over the atlas."""
+        stretch over the atlas.
+        """
         scale = self.start_matrix.abs().amax(dim=(1, 2), keepdim=True).clamp_min(1e-6)
         return ((self.matrix - self.start_matrix) / scale).square().sum(dim=(1, 2))
 
@@ -95,8 +89,7 @@ class StackPlacement(torch.nn.Module):
         return plane_to_um(self.frame, self.positions_mm, self.angles_deg[0], self.angles_deg[1])
 
     def native(self, fit_xy: torch.Tensor) -> torch.Tensor:
-        """``(n, ..., 2)``: fit-grid pixels *fit_xy* ``(n, ..., 2)`` in native
-        atlas pixels under each section's in-plane map."""
+        """``(n, ..., 2)``: fit-grid pixels *fit_xy* in native atlas pixels."""
         flat = fit_xy.reshape(fit_xy.shape[0], -1, 2)
         moved = flat @ self.matrix.transpose(1, 2) + self.shift[:, None, :]
         return moved.reshape(fit_xy.shape)
@@ -104,7 +97,8 @@ class StackPlacement(torch.nn.Module):
     def points(self, fit_xy: torch.Tensor, native: torch.Tensor | None = None) -> torch.Tensor:
         """``(n, ..., 3)``: fit-grid pixels *fit_xy* (``StackImages.fit_xy``)
         in atlas micrometres. *native* replaces the in-plane map with native
-        pixels of the script's own (a warp added to :meth:`native`)."""
+        pixels of the script's own (a warp added to :meth:`native`).
+        """
         at = self.native(fit_xy) if native is None else native
         flat = at.reshape(at.shape[0], -1, 2)
         to_um = self.to_um()
@@ -116,7 +110,8 @@ class StackPlacement(torch.nn.Module):
         nearest point of each section's plane to *points_um* ``(n, ..., 3)``,
         and how far off the plane each point lies, micrometres. A 3-D warp
         moves a section's points off its plane; a section's deformation is
-        the part on it (``warp_proposals`` takes the pixels)."""
+        the part on it (``warp_proposals`` takes the pixels).
+        """
         to_um = self.to_um()
         axes = to_um[:, :, :2]
         flat = points_um.reshape(points_um.shape[0], -1, 3) - to_um[:, None, :, 2]
@@ -134,8 +129,8 @@ class StackPlacement(torch.nn.Module):
     def proposals(self, *, note: str = "stack fit") -> list[Proposal]:
         """Each section's position and in-plane transform as proposals, the
         transform held at the section's new plane (its picture draws there):
-        ``job.write(model.proposals(), angles=model.angles)`` writes them as one
-        write."""
+        ``job.write(model.proposals(), angles=model.angles)``.
+        """
         positions = self.positions_mm.detach().cpu().numpy().astype(np.float64)
         linear = self.linear.detach().cpu().numpy().astype(np.float64)
         angles = self.angles
@@ -152,7 +147,6 @@ class StackPlacement(torch.nn.Module):
 
 
 def _parameter(values: Any, device: Any) -> torch.nn.Parameter:
-    """*values* as a float32 parameter on *device*."""
     return torch.nn.Parameter(
         torch.as_tensor(np.asarray(values), dtype=torch.float32, device=device)
     )

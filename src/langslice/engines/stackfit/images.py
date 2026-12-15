@@ -2,29 +2,6 @@
 
 Every section is read at one pixel size (``section.raster(um_per_px=...)``)
 and padded to the largest, so a stack-wide loss is one batched expression.
-Per section, ``(n, 1, H, W)``:
-
-- ``stain``: the section image in ``[0, 1]``, tissue bright (a white slide's
-  image is inverted, as the atlas's images are bright in tissue);
-- ``tissue``: the pixels a loss compares, soft: the caller's tissue
-  (*tissue*: a ``SectionMask`` or a fit-grid array per section, or a function
-  of the section and its raster), or with none given every observed pixel of
-  the section. No tissue is cut unless the caller cuts it (``masked`` says
-  whether one was given);
-- ``background``: background the caller's tissue leaves in view, zero with
-  none given. A pixel within ``edge_px`` of the image's border is unobserved,
-  not background: a crop edge, or a cut medial edge, says nothing about where
-  the brain ends, so an outline loss counts neither tissue nor background
-  there;
-- ``valid``: 1 on the section's own pixels, 0 on the padding.
-
-``digests`` holds each section as it was read, which the search's proposals
-carry, so a write refuses a section that changed while the search ran.
-
-``fit_xy`` ``(n, H, W, 2)`` is each pixel's fit-grid position, what a
-section's in-plane map (:class:`~langslice.engines.stackfit.model.StackPlacement`)
-starts from, and ``rasters`` the :class:`SectionRaster` of each, the grid a
-deformation is proposed on.
 """
 
 from __future__ import annotations
@@ -42,8 +19,7 @@ from langslice.job.section import Section, SectionRaster
 
 @dataclass(frozen=True)
 class _Reading:
-    """``white_border`` is the border median over which a slide is white
-    (brightfield); ``edge_px`` the default unobserved margin."""
+    """``white_border`` is the border median of a white slide; ``edge_px`` the unobserved margin."""
 
     white_border: float = 0.5
     edge_px: int = 3
@@ -54,7 +30,22 @@ READING = _Reading()
 
 @dataclass
 class StackImages:
-    """The stack's sections as tensors (module text)."""
+    """The stack's sections as tensors, each ``(n, 1, H, W)`` per section:
+
+    ``stain`` is the image in ``[0, 1]``, tissue bright (a white slide's image
+    is inverted, as the atlas's are bright in tissue); ``tissue`` the pixels a
+    loss compares, soft: the caller's tissue, or with none every observed pixel
+    (no tissue is cut unless the caller cuts it; ``masked`` says whether one was
+    given); ``background`` the background the caller's tissue leaves in view
+    (zero with none); ``valid`` 1 on the section's own pixels, 0 on the padding.
+    A pixel within ``edge_px`` of the image's border is unobserved, not
+    background: a crop edge says nothing about where the brain ends, so an
+    outline loss counts neither there. ``digests`` holds each section as read,
+    which the search's proposals carry, so a write refuses a section that
+    changed while the search ran. ``fit_xy`` ``(n, H, W, 2)`` is each pixel's
+    fit-grid position and ``rasters`` the :class:`SectionRaster` of each, the
+    grid a deformation is proposed on.
+    """
 
     ids: list[str]
     stain: torch.Tensor
@@ -89,8 +80,8 @@ class StackImages:
         ``(section, raster) -> (H, W)`` weights on the raster, or None: no
         mask, every observed pixel compared, and the default loss then reads
         the whole section (:func:`~langslice.engines.stackfit.search.default_loss`).
-        A stack read some other way is built directly: every field is a
-        tensor of the shapes above."""
+        A stack read some other way is built directly with a tensor per field.
+        """
         rasters = [section.raster(image, um_per_px=um_per_px) for section in sections]
         height = max(int(r.array.shape[0]) for r in rasters)
         width = max(int(r.array.shape[1]) for r in rasters)
@@ -138,9 +129,7 @@ class StackImages:
         )
 
     def at(self, sections: Sequence[Section], um_per_px: float) -> StackImages:
-        """*sections* (the ones these images were read from) read again at
-        *um_per_px*, from the same image with the same margin, on the same
-        device."""
+        """*sections* read again at *um_per_px*, from the same image, margin and device."""
         return StackImages.read(
             sections,
             um_per_px=um_per_px,
@@ -152,9 +141,7 @@ class StackImages:
 
 
 def _tissue(section: Section, raster: SectionRaster, given: Any) -> np.ndarray | None:
-    """The section's tissue on *raster*, soft, from *given* (as
-    :meth:`StackImages.read` takes it), or None where *given* holds none for
-    it."""
+    """The section's tissue on *raster*, soft, from *given*, or None where *given* has none."""
     from langslice.job.masks import as_section_mask
 
     if callable(given):

@@ -1,22 +1,4 @@
-"""Run emlddmm's stack fit on LangSlice's own LDDMM, for ``langslice.engines.emlddmm``.
-
-The fit is :class:`~langslice.engines.lddmm.stack.StackLDDMMRegistration`
-(emlddmm's slice-matching energy and steps, Tward et al., Front Neurosci
-14:52, 2020), given the stack and the atlas image as 3-D images and the
-published example's schedule. The call prepares every image and the stack's
-frame; this module builds the method, runs it and reads its result at the
-points the call asks for.
-
-:func:`run` takes a :class:`FitRequest` and gives a :class:`FitResult`. The
-request holds the stack (:class:`StackImages`: the sections on the stack
-grid, in [0, 1], and the weight, 1 where a section holds data, 0 on empty
-slots, outside the image and on marked damage), the stack's frame
-(:class:`StackFrame`), the atlas image (``atlas`` and ``atlas_image``: a
-BrainGlobe atlas and its ``template``, one of its additional references or the
-borrowed Nissl), the per-scale schedule (:class:`Schedule`), the sorting, and
-the points where each section's map is read. The mode is ``stack`` (the slots'
-planes locked) or ``plane`` (the plane free, kept upright).
-"""
+"""Run emlddmm's stack fit on LangSlice's own LDDMM, for ``langslice.engines.emlddmm``."""
 
 from __future__ import annotations
 
@@ -41,28 +23,12 @@ Array = np.ndarray
 
 @dataclass(frozen=True)
 class Schedule:
-    """Hold emlddmm's keyword arguments per scale (the coarse, middle and fine).
-
-    Parameters
-    ----------
-    iterations
-        The steps at each scale.
-    kernel_um
-        The width of the kernel that smooths the warp's velocity (``a``), um.
-    velocity_size_um
-        The velocity field's grid spacing (``dv``), um.
-    warp_start
-        The iteration the warp starts at (``v_start``); a number past the
-        steps leaves it off.
-    warp_step, affine_step, slice_step
-        The gradient-descent steps of the warp (``ev``), the stack's affine
-        (``eA``) and each slice's in-plane affine (``eA2d``).
-    warp_sigma
-        The warp's freedom (``sigmaR``).
-    down_atlas, down_stack
-        How much each scale downsamples the atlas and the stack, per axis.
-    local_contrast
-        The block of the contrast fit, in pixels per axis.
+    """emlddmm's keyword arguments per scale (coarse, middle, fine): ``iterations`` steps, the
+    velocity kernel ``kernel_um`` (``a``) and ``velocity_size_um`` (``dv``), ``warp_start``
+    (``v_start``; past the steps leaves the warp off), the descent steps ``warp_step`` (``ev``),
+    ``affine_step`` (``eA``) and ``slice_step`` (``eA2d``), ``warp_sigma`` (``sigmaR``), how much
+    each scale downsamples (``down_atlas``, ``down_stack``, per axis) and ``local_contrast`` (the
+    contrast fit's block, pixels per axis).
     """
 
     iterations: tuple[int, ...]
@@ -96,19 +62,10 @@ class Schedule:
 
 @dataclass(frozen=True)
 class StackImages:
-    """Hold the sections on the stack grid.
-
-    Parameters
-    ----------
-    images
-        The sections, ``(channels, slots, rows, cols)``: the section image in [0, 1], then
-        each further section image.
-    weights
-        The weight of each pixel, ``(slots, rows, cols)``.
-    depths_um
-        Each slot's coordinate along the slicing axis, um.
-    rows_um, cols_um
-        The grid's row and column coordinates, um (the stack frame).
+    """The sections on the stack grid: ``images`` ``(channels, slots, rows, cols)`` (the section
+    image in [0, 1], then each further one), ``weights`` per pixel ``(slots, rows, cols)``,
+    ``depths_um`` per slot along the slicing axis and the grid's ``rows_um`` and ``cols_um`` (the
+    stack frame).
     """
 
     images: np.ndarray
@@ -126,17 +83,8 @@ class StackImages:
 
 @dataclass(frozen=True)
 class StackFrame:
-    """Hold where the stack stands in the atlas.
-
-    Parameters
-    ----------
-    rotation
-        ``(3, 3)``, rows: the stack's slot axis, row axis, column axis in
-        atlas um.
-    origin_um
-        The atlas point at the stack's origin, um.
-    slots
-        The slot index of each section.
+    """Where the stack stands in the atlas: ``rotation`` ``(3, 3)`` (rows: the slot, row and column
+    axes in atlas um), ``origin_um`` and the ``slots`` index of each section.
     """
 
     rotation: Array
@@ -146,39 +94,14 @@ class StackFrame:
 
 @dataclass(frozen=True)
 class FitRequest:
-    """Hold one stack fit.
-
-    Parameters
-    ----------
-    atlas, atlas_image
-        The BrainGlobe atlas and the image of it fitted to.
-    stack
-        The sections on the stack grid.
-    frame
-        The stack's place in the atlas.
-    schedule
-        emlddmm's per-scale arguments.
-    sorting
-        The values set for the pixel classes (the rest are emlddmm's own).
-    white_slide
-        Whether the slide is white: the background mean is 1 and the artifact
-        mean 0; else the background mean is 0.
-    mode
-        ``stack`` (the slots' planes locked) or ``plane`` (the plane free).
-    up_vector
-        The plane's up direction, for ``plane``.
-    read_warp
-        Whether the 3-D warp is read as well as the affine.
-    points
-        Where each section's map is read, one ``(n, 2)`` array of stack
-        (row, col) um per section.
-    device
-        ``auto``, ``cpu``, ``cuda`` or a numbered GPU.
-    single_precision
-        Whether the fit runs at float32 rather than float64.
-    out_of_plane
-        Whether the warp may move points along the slicing axis (emlddmm's
-        ``out_of_plane``; its default), not only within each section's plane.
+    """One stack fit: the ``atlas`` and ``atlas_image`` fitted to, the ``stack`` on its grid, its
+    ``frame`` in the atlas, emlddmm's per-scale ``schedule``, the ``sorting`` values set for the
+    pixel classes (the rest are emlddmm's own), ``white_slide`` (the background mean is 1 and the
+    artifact mean 0; else the background mean is 0), ``mode`` (``stack``: the slots' planes locked;
+    ``plane``: free), ``up_vector`` (the plane's up direction, for ``plane``), ``read_warp``
+    (whether the 3-D warp is read as well as the affine), ``points`` (one ``(n, 2)`` array of
+    stack (row, col) um per section where its map is read), ``device``, ``single_precision`` and
+    ``out_of_plane`` (the warp may move points along the slicing axis).
     """
 
     atlas: str
@@ -199,40 +122,14 @@ class FitRequest:
 
 @dataclass(frozen=True)
 class FitResult:
-    """Hold what a stack fit gives back.
-
-    Parameters
-    ----------
-    affine, start_affine
-        The fitted and the starting affine of the stack (4 x 4), from atlas um
-        about ``centre_um``.
-    centre_um
-        The atlas volume's centre the affines are about, um.
-    slice_affines
-        Each slot's in-plane affine (slots x 3 x 3).
-    match_weights, background_weights, artifact_weights
-        The final sorting, ``(slots, rows, cols)``, half precision.
-    atlas_cut
-        The atlas image under every stack pixel of each section, through the
-        whole fit, ``(sections, rows, cols)``.
-    warped_um, linear_um
-        Per section, the atlas um at its points with and without the warp,
-        ``(n, 3)``.
-    energy
-        The fit's record, ``(iterations, 5)``: scale, iteration, total,
-        mismatch, regularization.
-    energy_captured
-        Whether the record has one row per iteration run.
-    chosen
-        The means and spreads the fit took and the schedule it ran.
-    device
-        The device and precision the fit ran at.
-    peak_gpu_gb
-        The most GPU memory the fit held.
-    seconds
-        How long the call took.
-    gpu_wait_s
-        How long it waited for the GPU queue.
+    """What a stack fit gives back: the fitted and starting ``affine`` of the stack (4 x 4, from
+    atlas um about ``centre_um``), each slot's in-plane ``slice_affines`` (slots x 3 x 3), the
+    final sorting ``match_weights``, ``background_weights``, ``artifact_weights`` (half
+    precision), ``atlas_cut`` (the atlas image under every stack pixel of each section),
+    ``warped_um`` and ``linear_um`` (per section, atlas um at its points with and without the warp,
+    ``(n, 3)``), ``energy`` (``(iterations, 5)``: scale, iteration, total, mismatch,
+    regularization; ``energy_captured``: one row per iteration run), ``chosen`` (the means,
+    spreads and schedule it ran), the ``device``, ``peak_gpu_gb``, ``seconds`` and ``gpu_wait_s``.
     """
 
     affine: Array
@@ -256,20 +153,7 @@ class FitResult:
 
 @dataclass(frozen=True)
 class _AtlasStack:
-    """Hold the atlas image and the stack's starting affine.
-
-    Parameters
-    ----------
-    start
-        The stack's starting affine (4 x 4, atlas um about the volume's
-        centre to stack um).
-    centre
-        The atlas volume's centre, um.
-    axes
-        The atlas image's axes about its centre, um.
-    image
-        The atlas image over its mean, with a leading channel axis.
-    """
+    """Hold the atlas image and the stack's starting affine."""
 
     start: Array
     centre: Array
@@ -278,9 +162,7 @@ class _AtlasStack:
 
 
 def method_of(request: FitRequest) -> StackLDDMMRegistration:
-    """The stack fit a request asks for: its schedule, its sorting, the
-    slide's background, and the plane locked (``stack``) or free and upright
-    (``plane``)."""
+    """The stack fit a request asks for: its schedule, sorting, background and plane mode."""
     schedule, sorting = request.schedule, request.sorting
     channels = int(np.shape(request.stack.images)[0])
     blank = (0.0,) * (channels - 1)
@@ -313,18 +195,7 @@ def method_of(request: FitRequest) -> StackLDDMMRegistration:
 
 
 def run(request: FitRequest) -> FitResult:
-    """Run one stack fit on the stack the call prepared.
-
-    Parameters
-    ----------
-    request
-        The stack, the schedule and the points to read.
-
-    Returns
-    -------
-    FitResult
-        The fit's results.
-    """
+    """Run one stack fit on the stack the call prepared."""
     import torch
 
     started = time.monotonic()
@@ -401,8 +272,7 @@ def _triple(values: tuple[float, ...]) -> tuple[float, float, float]:
 
 
 def _image(values: np.ndarray, axes: list[Array]) -> Image:
-    """A 3-D image over *axes* (one per array axis, evenly spaced), physical
-    axis ``k`` along array axis ``k``."""
+    """A 3-D image over *axes* (one per array axis, evenly spaced)."""
     affine = np.zeros((4, 4))
     affine[3, 3] = 1.0
     for k, axis in enumerate(axes):
@@ -420,8 +290,7 @@ def _read(request: FitRequest) -> list[tuple[int, Array]]:
 
 
 def _atlas_um(transform: Transform, depth_um: float, points: Array) -> Array:
-    """``(n, 3)``: stack ``(row, col)`` um on the plane at *depth_um* carried
-    to the atlas, um about its centre."""
+    """``(n, 3)``: stack ``(row, col)`` um on the plane at *depth_um* carried to the atlas."""
     lifted = np.concatenate([np.full((len(points), 1), depth_um), points], axis=1)
     return transform.transform_points(lifted) if len(points) else np.zeros((0, 3))
 

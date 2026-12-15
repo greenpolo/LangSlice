@@ -52,14 +52,12 @@ def run_engine(call: Callable[[], Result], folder: Path) -> Result:
 
 
 def fitted(call: LddmmCall, section: Prepared) -> engine.LddmmResult:
-    """The LDDMM of one prepared section: :func:`registered` (LangSlice's
-    :class:`~langslice.engines.lddmm.engine.LDDMMRegistration`), in this process."""
+    """The LDDMM of one prepared section: :func:`registered`, in this process."""
     return run_engine(partial(registered, call, section), call.folder / section.sid)
 
 
 def _image(values: np.ndarray, rows_um: np.ndarray, cols_um: np.ndarray) -> Image:
-    """A ``(C, h, w)`` image on pixel centres *rows_um*, *cols_um* as an
-    :class:`Image` in (x, y) micrometres."""
+    """A ``(C, h, w)`` image on pixel centres *rows_um*, *cols_um* as an :class:`Image` in um."""
     affine = np.array(
         [
             [cols_um[1] - cols_um[0], 0.0, cols_um[0]],
@@ -71,13 +69,11 @@ def _image(values: np.ndarray, rows_um: np.ndarray, cols_um: np.ndarray) -> Imag
 
 
 def registered(call: LddmmCall, section: Prepared) -> engine.LddmmResult:
-    """STalign's 2-D LDDMM of one prepared section as
-    :class:`~langslice.engines.lddmm.engine.LDDMMRegistration` fits it:
-    the target image fixed, the atlas image moving, the start affine the
-    initial transform (refitted with the warp for ``fit`` ``both``), the
-    section's landmark pairs when asked, STalign's sorting as the mixture
-    (:class:`~langslice.engines.stalign.sorting.StalignSorting`); the map
-    read at every fit-grid pixel."""
+    """STalign's 2-D LDDMM of one prepared section as ``LDDMMRegistration`` fits it: the target
+    image fixed, the atlas image moving, the start affine the initial transform (refitted with the
+    warp for ``fit`` ``both``), the section's landmark pairs when asked, STalign's sorting as the
+    mixture; the map read at every fit-grid pixel.
+    """
     started = time.monotonic()
     settings, target, source = call.fit, section.target, section.source
     sorting = settings.sorting
@@ -234,11 +230,11 @@ def proposals(
     sections: list[str],
     **settings: Any,
 ) -> tuple[list[Proposal], list[tuple[str, RefusedError]]]:
-    """STalign's LDDMM of *sections* as deformation proposals not written, one
-    section after another, and each section that gave none with its refusal:
-    what ``langslice.engines.stalign`` returns. With ``fit`` ``both`` the
-    affine is refitted with the warp, and the whole map, affine and warp
-    together, is the deformation proposed over the section's linear placement."""
+    """STalign's LDDMM of *sections* as deformation proposals not written, one section after
+    another, and each section that gave none with its refusal. With ``fit`` ``both`` the affine is
+    refitted with the warp, and the whole map is the deformation proposed over the section's linear
+    placement.
+    """
     with TemporaryDirectory(prefix="langslice-stalign-") as scratch:
         call = lddmm_call(ctx, machine, view=False, folder=Path(scratch), **settings)
         return _proposed(ctx, call, sections)

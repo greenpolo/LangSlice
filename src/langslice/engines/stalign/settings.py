@@ -35,15 +35,7 @@ MIN_SCALE = 1e-12
 
 @dataclass(frozen=True)
 class Resolutions:
-    """Hold the micrometres the two images are averaged to.
-
-    Parameters
-    ----------
-    target_um
-        The section image's pixel, um.
-    source_um
-        The atlas image's pixel, um (the published atlas voxel).
-    """
+    """The micrometres the two images are averaged to: ``target_um`` and ``source_um``."""
 
     target_um: float = 10.0
     source_um: float = 50.0
@@ -51,15 +43,7 @@ class Resolutions:
 
 @dataclass(frozen=True)
 class Pictures:
-    """Hold the sizes of the sorting picture.
-
-    Parameters
-    ----------
-    gap_px
-        The white strip between the section and the sorting.
-    long_edge
-        The longest side of the picture sent.
-    """
+    """The sizes of the sorting picture: the white ``gap_px`` and the ``long_edge``."""
 
     gap_px: int = 8
     long_edge: int = 1600
@@ -70,14 +54,8 @@ RESOLUTIONS = Resolutions()
 
 @dataclass(frozen=True)
 class Options:
-    """Hold how the engine runs on this machine.
-
-    Parameters
-    ----------
-    device
-        ``auto``, ``cpu``, ``cuda`` or a numbered GPU such as ``cuda:1``.
-    threads
-        The threads STalign may use, and the sections searched at once.
+    """How the engine runs on this machine: ``device`` (``auto``, ``cpu``, ``cuda`` or a numbered
+    GPU such as ``cuda:1``) and the ``threads`` STalign may use, and the sections searched at once.
     """
 
     device: str = "auto"

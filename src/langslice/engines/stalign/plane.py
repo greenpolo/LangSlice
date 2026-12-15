@@ -1,16 +1,4 @@
-"""STalign's plane search as a script calls it: what ``langslice.engines.stalign_plane`` returns.
-
-Each section's plane is searched alone, as STalign 2.0's ``LDDMM_3D_to_slice``
-pre-fit searches it (Clifton et al. 2023), on LangSlice's registration
-stages: the section is registered in plane (Elastix's affine from its written
-placement) at each of STalign's 27 candidate planes about its own (tilts of
--6, 0 and 6 degrees in pitch and yaw, shifts of -300, 0 and 300 um along the
-slicing axis; :func:`~langslice.engines.registration.planes_near`), each fit
-is scored by the share of the section image's variance the atlas image
-explains under it (:func:`~langslice.engines.registration.matched_fraction`),
-and the best plane is searched again on grids three and nine times finer
-about the winner of the round before (:class:`SearchFit`).
-"""
+"""STalign's plane search as a script calls it: what ``langslice.engines.stalign_plane`` returns."""
 
 from __future__ import annotations
 
@@ -26,12 +14,12 @@ from langslice.job.section import Section
 
 @dataclass(frozen=True)
 class SearchFit:
-    """The plane search: the in-plane fit at each candidate plane, Elastix's
-    affine at ``resolutions`` levels of ``iterations`` steps (lighter than
-    its defaults: a candidate is ranked, not kept as is), and the rounds of
-    candidates, each ``(shift_mm, tilt_deg)``: shifts of minus that, 0 and
-    that, and tilts likewise in pitch and yaw, about the winner of the round
-    before (the first about the written placement, STalign's grid)."""
+    """The plane search: the in-plane fit at each candidate plane, Elastix's affine at
+    ``resolutions`` levels of ``iterations`` steps (lighter than its defaults: a candidate is
+    ranked, not kept), and the rounds of candidates, each ``(shift_mm, tilt_deg)``: shifts of minus
+    that, 0 and that, and tilts likewise in pitch and yaw, about the winner of the round before (the
+    first about the written placement, STalign's grid).
+    """
 
     resolutions: int = 2
     iterations: int = 150
@@ -42,9 +30,9 @@ SEARCH_FIT = SearchFit()
 
 
 def plane_proposals(sections: list[Section], section_image: str, atlas_image: str) -> Proposals:
-    """Each section's searched plane as a proposal not written (its in-plane
-    transform held at that plane), and each section the search failed on
-    (its first refused candidate)."""
+    """Each section's searched plane as a proposal not written, and each section the search failed
+    on (its first refused candidate).
+    """
     method = ElastixAffineRegistration(
         resolutions=SEARCH_FIT.resolutions, iterations=SEARCH_FIT.iterations
     )

@@ -1,14 +1,5 @@
-"""What a fit was given and what it estimated itself: the two blocks every fit
-tool's reply and every deformation record's provenance carry.
-
-``inputs`` names what the engine read: the section image (``{name, kind, file,
-digest}``, :meth:`langslice.core.sections.images.ImageView.payload`), the atlas
-image as asked and as resolved, the section mask (``"none"``, or ``"script"``
-for one the caller passed), the atlas-side damage marks,
-the regions the fit was restricted to and the engine's own brightness scaling
-in words. ``estimated`` names what the engine worked out by itself (its own
-sorting of the section and the fraction it left out), or is null. Both name
-what was used and nothing about quality.
+"""What a fit was given and what it estimated itself: the two blocks every fit tool's reply and
+every deformation record's provenance carry.
 """
 
 from __future__ import annotations

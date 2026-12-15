@@ -1,19 +1,4 @@
-"""STalign's 3-D-to-slice fit as a script calls it: what ``langslice.engines.stalign_3d`` returns.
-
-Each section is fitted alone as STalign 2.0's ``LDDMM_3D_to_slice`` fits it
-(Clifton et al. 2023), with LangSlice's
-:class:`~langslice.engines.lddmm.engine.LDDMMRegistration`: from the
-section's written placement, the 3-D affine and the 3-D warp together,
-against the atlas image read at 50 um (the plane search is
-``stalign_plane``, a call of its own). The warp may carry the section off
-any one plane; LangSlice keeps a section on one plane cut at the stack's
-cutting angles, so the fitted map is read back on the plane at the stack's
-angles through the tissue's fitted centre: that plane's position, and each
-fit-grid pixel's point projected onto it along its normal (the in-plane
-deformation). How far the tissue lies off that plane, and the angles of the
-plane that fits the tissue best, travel with each proposal. Sections run
-one after another, on the GPU when there is one.
-"""
+"""STalign's 3-D-to-slice fit as a script calls it: ``langslice.engines.stalign_3d``."""
 
 from __future__ import annotations
 
@@ -48,10 +33,10 @@ from langslice.job.section import FitFrame
 
 @dataclass(frozen=True)
 class SliceSettings:
-    """STalign's settings of its 3-D-to-slice fit as ``stalign_3d`` runs it:
-    the three pixel classes' spreads (``sigmaM``, ``sigmaB``, ``sigmaA``),
-    the artifact and background brightnesses (``muA``, ``muB``), the time
-    steps and how far the velocity grid reaches past the atlas (``expand``)."""
+    """STalign's settings of its 3-D-to-slice fit as ``stalign_3d`` runs it: the three classes'
+    spreads (``sigmaM``, ``sigmaB``, ``sigmaA``), the artifact and background brightnesses (``muA``,
+    ``muB``), the time steps and how far the velocity grid reaches past the atlas (``expand``).
+    """
 
     spread: float = 2.0
     artifact_mean: float = 3.0
@@ -64,8 +49,7 @@ SLICE = SliceSettings()
 
 
 def target_to_atlas(frame: FitFrame, um: float) -> np.ndarray:
-    """4 x 4: target (z, row um, col um) -> atlas um, through the section's
-    linear placement and its plane (z along the unit normal)."""
+    """4 x 4: target (z, row um, col um) -> atlas um, through the section's placement and plane."""
     to_um = frame.plane.pixel_to_um()
     from_grid = np.linalg.inv(placed_matrix(frame))
     m = to_um @ from_grid
@@ -78,9 +62,9 @@ def target_to_atlas(frame: FitFrame, um: float) -> np.ndarray:
 
 
 def volume_image(atlas: str, image: str) -> Image:
-    """The atlas image at 50 um as STalign's 3-D fit reads it: over its mean
-    absolute value, then its squared deviation as a second channel, on the
-    atlas's micrometres."""
+    """The atlas image at 50 um as STalign's 3-D fit reads it: over its mean absolute value, then
+    its squared deviation as a second channel.
+    """
     averaged = averaged_image(atlas, image)
     values = averaged.image / np.mean(np.abs(averaged.image))
     stacked = np.stack([values, (values - values.mean()) ** 2], -1)
@@ -96,9 +80,9 @@ def volume_image(atlas: str, image: str) -> Image:
 def fitted_points(
     call: _SliceCall, target: _Target, start: np.ndarray, atlas: Image
 ) -> tuple[np.ndarray, dict[str, Any], str]:
-    """Every fit-grid pixel's atlas point (atlas um) under the 3-D-to-slice
-    fit from *start* (target (z, row um, col um) to atlas um), the fit's
-    record and its device."""
+    """Every fit-grid pixel's atlas point (atlas um) under the 3-D-to-slice fit from *start*, the
+    fit's record and its device.
+    """
     rows, cols = target.rows_um, target.cols_um
     fixed = Image(
         np.ascontiguousarray(np.moveaxis(target.image, 0, -1)),
@@ -254,8 +238,7 @@ def slice_proposals(
     displacement_um: float,
     iterations: int,
 ) -> tuple[list[Proposal], list[tuple[str, RefusedError]]]:
-    """Each section's 3-D-to-slice fit as a deformation proposal held at its
-    plane, not written, and each section that gave none with its refusal."""
+    """Each section's 3-D-to-slice fit as a deformation proposal at its plane, or its refusal."""
     if not sections:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, "name at least one section")
     if int(iterations) < 0:

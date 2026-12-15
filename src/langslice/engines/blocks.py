@@ -1,10 +1,8 @@
-"""What the in-tree engines share: the atlas image a call used, the section mask it was
-given, and the ``inputs`` / ``estimated`` blocks every fit reply carries.
+"""What the in-tree engines share: the atlas image a call used, the section mask it was given,
+and the ``inputs`` / ``estimated`` blocks every fit reply carries.
 
-The blocks are plain dicts of the shape ``langslice.engines.fit_inputs`` gives
-the native fits; this module reaches the job through
-:class:`~langslice.job.context.ToolContext`. A reply names what the fit used and
-nothing about how well it did.
+The blocks are plain dicts of the shape ``langslice.engines.fit_inputs`` gives the native
+fits. A reply names what the fit used and nothing about how well it did.
 """
 
 from __future__ import annotations
@@ -32,8 +30,7 @@ def frame_for(
     section_image: str,
     extra_images: Sequence[str] = (),
 ) -> FitFrame:
-    """The section's fit frame with *section_image* (a section image by name), the further
-    section images *extra_images* (``FitFrame.channels``) and *atlas_image*."""
+    """The section's fit frame with *section_image*, *extra_images* and *atlas_image*."""
     frame = ctx.section(sid).frame(
         atlas=(atlas_image, "annotation"), image=section_image, channels=extra_images
     )
@@ -42,8 +39,7 @@ def frame_for(
 
 
 def atlas_plane(frame: FitFrame, asked: str) -> tuple[np.ndarray, str]:
-    """The atlas image *asked* on *frame* and the name it resolved to ("nissl" is the atlas's
-    Nissl, else its template)."""
+    """The atlas image *asked* on *frame* and the name it resolved to."""
     planes = frame.atlas
     key = asked if asked in planes else None
     if key is None and asked == NISSL:
@@ -58,17 +54,14 @@ def atlas_plane(frame: FitFrame, asked: str) -> tuple[np.ndarray, str]:
 
 
 def fixed_image(section: Section, name: str) -> np.ndarray:
-    """A section image as a registration's fixed image reads it
-    (``section.image(name)``): grey 0..255 on the fit grid, float64."""
+    """A section image as a registration's fixed image reads it: grey 0..255 on the fit grid."""
     return np.asarray(section.image(name).array, np.float64)
 
 
 def moving_image(
     ctx: ToolContext, section: Section, frame: FitFrame, asked: str
 ) -> tuple[np.ndarray, str]:
-    """The atlas image *asked* as a registration's moving image reads it
-    (``ctx.atlas.reslice(section.slice_plane, asked)``), on the native plane,
-    and the name it resolved to."""
+    """The atlas image *asked* as a registration's moving image reads it, and its resolved name."""
     _plane, resolved = atlas_plane(frame, asked)
     return np.asarray(ctx.atlas.reslice(section.slice_plane, asked).array), resolved
 
@@ -80,13 +73,11 @@ def section_pixels(frame: FitFrame) -> np.ndarray:
 
 @dataclass(frozen=True)
 class ChannelScale:
-    """How a further section image (a cell density, a marker) is scaled beside the section
-    image for a multi-channel fit.
+    """How a further section image (a cell density, a marker) is scaled beside the section image.
 
-    The section image is scaled by its own slide and tissue levels; a further image may be
-    sparse (a marker whose cells fill a small part of the tissue), so it is divided by its
-    ``top_percentile`` inside the section's tissue outline instead, and an image whose
-    percentile is under ``min_level`` (nothing there) is refused.
+    The section image is scaled by its own slide and tissue levels; a further image may be sparse,
+    so it is divided by its ``top_percentile`` inside the section's tissue outline instead, and an
+    image whose percentile is under ``min_level`` (nothing there) is refused.
     """
 
     top_percentile: float = 99.0
@@ -97,8 +88,7 @@ CHANNEL_SCALE = ChannelScale()
 
 
 def extra_tuple(section_image: str, given: Sequence[str] | None) -> tuple[str, ...]:
-    """A fit's ``extra_images`` as given, each once; ``BAD_ARGUMENT`` when it names the
-    section image itself."""
+    """A fit's ``extra_images``, each once; ``BAD_ARGUMENT`` if one is the section image."""
     names = tuple(dict.fromkeys(given or ()))
     if section_image in names:
         raise RefusedError(
@@ -109,8 +99,7 @@ def extra_tuple(section_image: str, given: Sequence[str] | None) -> tuple[str, .
 
 
 def extra_channels(section: Section, names: Sequence[str], inside: np.ndarray) -> list[np.ndarray]:
-    """The further section images *names* (:func:`fixed_image`), each about 0
-    where it holds nothing and 1 at its top inside *inside* (float32, ``(H, W)``)."""
+    """The further section images *names*, each about 0 where empty and 1 at its top in *inside*."""
     planes: list[np.ndarray] = []
     for name in names:
         plane = fixed_image(section, name)
@@ -137,9 +126,9 @@ def inputs_block(
     brightness: str,
 ) -> dict[str, Any]:
     """The ``inputs`` block of one section: the section image (name, kind, file, digest), the
-    further section images fitted with it (``extra_images``, when there are any), the atlas
-    image (as asked and as resolved), the section mask (``"none"`` or ``"script"``), the
-    atlas-side damage and what the engine does to brightness."""
+    further images fitted with it, the atlas image (as asked and as resolved), the section mask
+    (``"none"`` or ``"script"``), the atlas-side damage and what the engine does to brightness.
+    """
     reference = frame.section_image_ref
     extra = (
         {"extra_images": [dict(held) for held in frame.channel_refs.values()]}
@@ -175,8 +164,9 @@ def left_out_fraction(weights: np.ndarray, inside: np.ndarray) -> float | None:
 
 
 def estimated_block(weights: np.ndarray | None, inside: np.ndarray) -> dict[str, Any] | None:
-    """The ``estimated`` block: the engine's own sorting, which is saved with the deformation,
-    and the share of the tissue it left out; None when the engine estimated nothing."""
+    """The ``estimated`` block: the engine's own sorting (saved with the deformation) and the
+    share of the tissue it left out; None when it estimated nothing.
+    """
     if weights is None:
         return None
     return {"sorting": SORTING_SAVED, "left_out_fraction": left_out_fraction(weights, inside)}

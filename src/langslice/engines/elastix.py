@@ -1,15 +1,4 @@
-"""Elastix (itk-elastix) as registration methods: an affine and a B-spline.
-
-:class:`ElastixAffineRegistration` and :class:`ElastixBSplineRegistration`
-register a moving image to a fixed one (:mod:`langslice.core.geometry.registration`):
-the moving image is read onto the fixed grid through the initial transform,
-Elastix fits from the identity there, and the result is the initial
-transform after Elastix's. Images are in millimetres (a section's are). Every
-channel is one more Elastix image pair and metric. Elastix runs on
-:data:`~langslice.engines.stain.FIT_THREADS` threads with a fixed
-seed for its random sampler, so identical inputs give identical results; the
-affine runs in kept worker processes when the cores hold more than one.
-"""
+"""Elastix (itk-elastix) as registration methods: an affine and a B-spline."""
 
 from __future__ import annotations
 
@@ -66,16 +55,7 @@ ELASTIX_WORKERS = "elastix"
 
 @dataclass(frozen=True)
 class _Stopped:
-    """How a failed Elastix run is told. ITK's exception says only "Internal
-    elastix error: See elastix log", so every run keeps Elastix's log
-    (*log_name*, in a folder of its own, removed after) and a failure is
-    told by the log's last ``Description:``, without ITK's prefix and the
-    object's address. *outside* is the one Elastix raises when fewer of the
-    points it sampled in the fixed mask land inside the moving mask than
-    ``RequiredRatioOfValidSamples`` (*required*, Elastix's default) asks;
-    it is told with what a caller can change (*way_out*): two thin masks,
-    a cortex-only piece fitted to the atlas cortex, lose that much overlap
-    while a fit moves."""
+    """How a failed Elastix run is told."""
 
     log_name: str = "elastix.log"
     description: str = r"^\s*Description:\s*(?:ITK ERROR:\s*)?(?:\w+\([0-9A-Fa-fx]+\):\s*)?(.+)$"
@@ -92,8 +72,7 @@ STOPPED = _Stopped()
 
 
 def stopped_message(log: str, raised: str) -> str:
-    """What a failed Elastix run says: its log's last error description
-    (:class:`_Stopped`), or ITK's own text *raised* when the log has none."""
+    """A failed Elastix run's last log error description, or ITK's own text *raised*."""
     found = re.findall(STOPPED.description, log, flags=re.MULTILINE)
     if not found:
         return raised
@@ -111,9 +90,7 @@ def stopped_message(log: str, raised: str) -> str:
 
 
 def registered(method: Any) -> ParameterObject:
-    """Run *method* (an ``ElastixRegistrationMethod`` with its images, masks
-    and parameters set) and return its transform parameters; a run that fails
-    raises ``RuntimeError`` with Elastix's own reason (:func:`stopped_message`)."""
+    """Run *method* and return its transform parameters; a failed run raises ``RuntimeError``."""
     with TemporaryDirectory(prefix="langslice-elastix-") as scratch:
         method.SetLogToConsole(False)
         method.SetLogToFile(True)
@@ -133,8 +110,7 @@ def registered(method: Any) -> ParameterObject:
 
 
 def parameter_values(value: Any) -> tuple[str, ...]:
-    """One Elastix parameter's value as its map holds it: a string per
-    entry, ``true``/``false`` for a bool, a list or tuple one entry each."""
+    """One Elastix parameter's value as its map holds it (strings, ``true``/``false``, lists)."""
     entries = value if isinstance(value, (list, tuple)) else [value]
     return tuple(
         ("true" if entry else "false") if isinstance(entry, bool) else str(entry)
@@ -178,9 +154,7 @@ def _image(array: np.ndarray, grid: FixedGrid, pixel: type[np.generic] = np.floa
 
 
 def _method(grid: FixedGrid, parameter_object: Any, pairs: int) -> tuple[Any, Any]:
-    """An ``ElastixRegistrationMethod`` of *grid*'s first channel pair, its
-    masks and *pairs* image pairs in all (the channels in order, the first
-    again past the last); and the moving ITK image."""
+    """An ``ElastixRegistrationMethod`` of *grid*'s first pair of *pairs*, and the moving image."""
     import itk
 
     def channel(images: np.ndarray, k: int) -> Any:
@@ -218,8 +192,7 @@ def _parameter_maps(transform: Any) -> list[dict[str, list[str]]]:
 
 
 def _weighted(pm: Any, names: Sequence[str], weights: Sequence[float]) -> None:
-    """Set *pm*'s metrics, one per channel with its weight (a multi-metric
-    registration past one), each pyramid, interpolator and sampler repeated."""
+    """Set *pm*'s metrics, one per channel with its weight, each pyramid and sampler repeated."""
     count = len(names)
     pm["Metric"] = tuple(names)
     if count > 1:
@@ -288,16 +261,14 @@ class ElastixAffineRegistration:
 
 
 def elastix_in_workers() -> bool:
-    """Whether Elastix affines run in worker processes: the cores hold more
-    than one worker of :data:`FIT_THREADS` threads."""
+    """Whether Elastix affines run in worker processes (the cores hold more than one worker)."""
     return cpu_cores() // FIT_THREADS > 1
 
 
 def _in_workers(
     method: ElastixAffineRegistration, grid: FixedGrid, names: tuple[str, ...]
 ) -> tuple[np.ndarray, dict[str, Any], float, str]:
-    """:func:`run_affine` in a kept worker process (here when there would be
-    one, or the worker died), holding :data:`FIT_THREADS` CPU slots."""
+    """:func:`run_affine` in a kept worker process holding :data:`FIT_THREADS` CPU slots."""
     if elastix_in_workers():
         try:
             return executor.run(
@@ -317,10 +288,10 @@ def _in_workers(
 def run_affine(
     method: ElastixAffineRegistration, grid: FixedGrid, names: tuple[str, ...]
 ) -> tuple[np.ndarray, dict[str, Any], float, str]:
-    """Elastix's affine on *grid* from the identity: the 3x3 matrix taking a
-    fixed point to the moving image's point on the grid, the parameters it
-    ran, its runtime and Elastix's version. Raises when Elastix fails or
-    returns a non-finite or singular matrix."""
+    """Elastix's affine on *grid* from the identity: the 3x3 matrix taking a fixed point to the
+    moving image's point, the parameters it ran, its runtime and Elastix's version; raises on a
+    failed, non-finite or singular run.
+    """
     import itk
 
     start = time.perf_counter()
@@ -374,9 +345,7 @@ def run_affine(
 
 
 def _linear_part(kind: str, values: list[float]) -> tuple[np.ndarray, np.ndarray]:
-    """The 2x2 linear part and the translation of an Elastix 2-D transform's
-    parameters (``AffineTransform``: a b c d tx ty; ``SimilarityTransform``:
-    scale angle tx ty; ``EulerTransform``: angle tx ty)."""
+    """The 2x2 linear part and translation of an Elastix 2-D transform's parameters."""
     if kind == "AffineTransform" and len(values) == 6:
         return np.array(values[:4], dtype=np.float64).reshape(2, 2), np.array(values[4:])
     if kind == "SimilarityTransform" and len(values) == 4:

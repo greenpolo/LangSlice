@@ -41,37 +41,15 @@ MIN_ITERATIONS = 4
 
 @dataclass(frozen=True)
 class PublishedExample:
-    """Hold the constants of emlddmm's published mouse serial-section example.
+    """The constants of emlddmm's published mouse serial-section example.
 
-    Each section is weighed as the gap it stands for: the warp's sigma times
-    sqrt(k), the warp's and the affine's steps times k, with k the section's
-    thickness over the slot spacing, and the slice step times the example's
-    slice thickness over the slot spacing.
-
-    Parameters
-    ----------
-    iterations
-        The steps at its three scales.
-    kernel_um
-        The warp's kernel width, um.
-    warp_freedom
-        The warp's freedom (``sigmaR`` before the weighing).
-    velocity_size_um
-        The velocity field's grid spacing (``dv``), um.
-    warp_step
-        The warp's gradient step (``ev``).
-    affine_step
-        The stack affine's gradient step (``eA``).
-    slice_step
-        Each slice's in-plane gradient step (``eA2d``), at ``slice_um``.
-    slice_um
-        The example's slice spacing, um.
-    no_warp
-        A warp start past every step: the warp stays off.
-    atlas_extent_um
-        The extent of the example's atlas, the Allen CCFv3 mouse volume, um per axis. The
-        affine step is tuned to it: emlddmm divides the step by a metric summed over the atlas
-        grid's voxel positions, which grows with the atlas's size (:func:`atlas_spread`).
+    Each section is weighed as the gap it stands for: the warp's sigma times sqrt(k), the warp's
+    and the affine's steps times k, with k the section's thickness over the slot spacing, and the
+    slice step times the example's slice thickness over the slot spacing. ``warp_freedom`` is
+    ``sigmaR`` before the weighing, ``slice_um`` the example's slice spacing, ``no_warp`` a warp
+    start past every step, ``atlas_extent_um`` the Allen CCFv3 mouse volume's extent, to which the
+    affine step is tuned (emlddmm divides it by a metric summed over the atlas grid's voxel
+    positions, which grows with the atlas's size: :func:`atlas_spread`).
     """
 
     iterations: tuple[int, int, int] = (100, 50, 25)
@@ -88,14 +66,8 @@ class PublishedExample:
 
 @dataclass(frozen=True)
 class Memory:
-    """Hold the memory model of the stack's arrays and the slot search.
-
-    Parameters
-    ----------
-    gb_per_megavoxel
-        The memory one million voxels of the stack take at float64.
-    search_max_um, search_step_um
-        The slot spacings tried, to say which one would fit.
+    """The memory model of the stack's arrays: ``gb_per_megavoxel`` at float64, and the slot
+    spacings tried (``search_max_um``, ``search_step_um``) to say which one would fit.
     """
 
     gb_per_megavoxel: float = 0.4
@@ -105,22 +77,11 @@ class Memory:
 
 @dataclass(frozen=True)
 class Geometry:
-    """Hold the numbers of the stack grid and of reading a section onto it.
-
-    Parameters
-    ----------
-    edge_samples
-        The points sampled along each side of a section's fit grid to find
-        the stack's footprint.
-    fixed_point_steps
-        The iterations that invert a deformation's map.
-    margin_pixels
-        The empty margin around the sections' footprints, in grid pixels.
-    byte_range
-        A section image whose maximum is above this is read as 0-255, else
-        as 0-1.
-    white_slide
-        The slide's level over its range above which it is white.
+    """The numbers of the stack grid and of reading a section onto it: ``edge_samples`` per side of
+    a fit grid to find the footprint, ``fixed_point_steps`` that invert a deformation's map,
+    ``margin_pixels`` around the footprints, ``byte_range`` (an image whose maximum is above it is
+    read as 0-255, else 0-1) and ``white_slide`` (the slide's level over its range above which it is
+    white).
     """
 
     edge_samples: int = 24
@@ -134,14 +95,7 @@ EXAMPLE = PublishedExample()
 
 
 def atlas_spread(extent_um: tuple[float, float, float]) -> float:
-    """The second moment of an atlas box's voxel positions about its centre, um^5.
-
-    emlddmm's affine metric is the sum, over every atlas voxel, of the voxel's position times
-    itself, times the voxel's volume; for a box that is its volume times the sum of its squared
-    extents over 12. The affine step is divided by this metric, so the same step moves a larger
-    atlas less: the published step, tuned on the mouse atlas, barely turns the plane on the rat
-    atlas, whose box has about 87 times the spread.
-    """
+    """The second moment of an atlas box's voxel positions about its centre, um^5."""
     return math.prod(extent_um) * sum(e * e for e in extent_um) / 12.0
 
 
@@ -159,24 +113,13 @@ GEOMETRY = Geometry()
 
 @dataclass(frozen=True)
 class Options:
-    """Hold how the engine runs on this machine.
+    """How the engine runs on this machine.
 
-    Parameters
-    ----------
-    device
-        ``auto``, ``cpu``, ``cuda`` or a numbered GPU such as ``cuda:1``.
-    dtype
-        ``float32`` or ``float64``. Single precision by default: a GeForce
-        GPU runs double precision at a small fraction of its speed (the F25
-        rat plane fit took 332 s in double and 53 s in single, its positions
-        within 0.02 mm of each other).
-    section_um
-        The pixel of the stack grid, um.
-    section_weight
-        The thickness one section stands for, um; None is the gap between
-        neighbouring slots.
-    memory_limit_gb
-        The most memory a stack may need.
+    ``device`` is ``auto``, ``cpu``, ``cuda`` or a numbered GPU such as ``cuda:1``; ``dtype``
+    ``float32`` (the default: a GeForce GPU runs double precision at a small fraction of its speed,
+    with positions within 0.02 mm) or ``float64``; ``section_um`` the stack grid's pixel;
+    ``section_weight`` the thickness one section stands for, um (None: the gap between neighbouring
+    slots); ``memory_limit_gb`` the most memory a stack may need.
     """
 
     device: str = "auto"
@@ -201,8 +144,7 @@ class Options:
 
 
 def scale_iterations(iterations: int) -> list[int]:
-    """Return emlddmm's steps at its three scales (200, 100, 50 um) from the first scale's: that,
-    half of it and a quarter, as the published example's [100, 50, 25] runs."""
+    """emlddmm's steps at its three scales (200, 100, 50 um): the first, half and a quarter."""
     first = int(iterations)
     return [first, max(1, first // 2), max(1, first // 4)]
 

@@ -1,18 +1,4 @@
-"""STalign's two pixel sortings as an LDDMM mixture: :class:`StalignSorting`.
-
-STalign 2.0 weighs each section pixel as matching, artifact or background
-every few steps (Clifton et al. 2023). ``classic`` (its default) keeps the
-three classes' spreads fixed, re-estimates their brightnesses from the last
-weights and starts every pixel at matching weight 0.5; ``em`` measures the
-matching variance from the residual (the others follow it in ratio), keeps
-its priors from one weighing to the next with the matching prior at least
-``pi_min``, starts every pixel at 1, and takes the background brightness
-from the image border. Each weighing is one round of
-:func:`~langslice.engines.stackfit.mixture.mixture_weights` at the
-sorting's priors, variance and brightnesses; this class keeps STalign's
-bookkeeping between the rounds, so ``LDDMMRegistration(mixture=sorting)``
-sorts as STalign does.
-"""
+"""STalign's two pixel sortings as an LDDMM mixture: :class:`StalignSorting`."""
 
 from __future__ import annotations
 
@@ -24,10 +10,10 @@ import numpy as np
 
 @dataclass(frozen=True)
 class _Em:
-    """STalign's EM constants: the starting priors (matching, artifact,
-    background), the least matching prior, the least prior, the variance
-    floor and the share of rows and columns on each side that is the
-    border."""
+    """STalign's EM constants: the starting priors (matching, artifact, background), the least
+    matching prior, the least prior, the variance floor and the border's share of rows and columns
+    per side.
+    """
 
     priors: tuple[float, float, float] = (0.9, 0.05, 0.05)
     least_matching: float = 0.5
@@ -41,8 +27,7 @@ EM = _Em()
 
 @dataclass(frozen=True)
 class _Classic:
-    """STalign's classic starting weights (matching, artifact, background)
-    and the share of the largest sum added to each prior."""
+    """STalign's classic starting weights (matching, artifact, background) and prior share."""
 
     weights: tuple[float, float, float] = (0.5, 0.1, 0.4)
     prior_floor: float = 1e-6
@@ -52,14 +37,14 @@ CLASSIC = _Classic()
 
 
 class StalignSorting:
-    """STalign's ``classic`` or ``em`` sorting of a fixed image ``(C, H, W)``,
-    called as a mixture (``mixture(residual, fixed, observed)``).
+    """STalign's ``classic`` or ``em`` sorting of a fixed image ``(C, H, W)``, called as a mixture
+    (``mixture(residual, fixed, observed)``).
 
-    *spreads* are the classes' standard deviations (matching, background,
-    artifact); *artifact* adds the artifact class to ``em`` (``classic``
-    always has it); *background_mean* and *artifact_mean* fix a class's
-    brightness (one per channel or one for all; None estimates it).
-    :attr:`matching` is each pixel's last matching weight, ``(H, W)``."""
+    *spreads* are the classes' standard deviations (matching, background, artifact); *artifact* adds
+    the artifact class to ``em`` (``classic`` always has it); *background_mean* and *artifact_mean*
+    fix a class's brightness (one per channel or one for all; None estimates it). :attr:`matching`
+    is each pixel's last matching weight, ``(H, W)``.
+    """
 
     def __init__(
         self,
@@ -105,7 +90,7 @@ class StalignSorting:
         return self.weights[0]
 
     def __call__(self, residual: Any, fixed: Any, observed: Any) -> Any:
-        """One weighing (module text) of the fit's *residual* ``(1, C, H, W)``."""
+        """One weighing of the fit's *residual* ``(1, C, H, W)``."""
         import torch
 
         from langslice.engines.stackfit.mixture import mixture_weights
@@ -152,8 +137,7 @@ class StalignSorting:
     def _em_update(
         self, values: Any, miss: Any, matching: Any, artifact: Any, background: Any
     ) -> None:
-        """STalign's M-step: the priors (the matching one at least its least),
-        the artifact brightness when estimated, the matching variance."""
+        """STalign's M-step: the priors, the artifact brightness if estimated, the variance."""
         import torch
 
         sums = torch.stack([matching.sum(), artifact.sum(), background.sum()])
@@ -176,9 +160,7 @@ def _mean_under(values: Any, weight: Any) -> np.ndarray:
 
 
 def _border_median(values: np.ndarray) -> np.ndarray:
-    """Each channel's lower median over the image's border: the outer
-    twentieth of the rows and of the columns on each side (STalign's
-    background brightness)."""
+    """Each channel's lower median over the image's border (outer twentieth of rows, columns)."""
     channels, height, width = values.shape
     rows, cols = max(1, height // EM.border_share), max(1, width // EM.border_share)
     border = np.zeros((height, width), dtype=bool)

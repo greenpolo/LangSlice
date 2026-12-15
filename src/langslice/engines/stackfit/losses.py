@@ -1,31 +1,15 @@
 """The loss terms a stack fit is built from; each returns one value per section.
 
-A script adds them with its own weights and steps with its own optimizer:
-
-- :func:`outline`: tissue the atlas calls outside the brain, plus background
-  the atlas calls brain, over the section's tissue; unobserved pixels (a crop
-  edge, a cut medial edge) are in neither and count for nothing;
-- :func:`correlation`: masked normalized cross-correlation of two images, at
-  several blurs, optionally of their high-pass bands (the inner contrast,
-  without the outline's);
-- :func:`unexplained`: the share of the stain's variance a least-squares
-  fit of one brightness per atlas class (``sample.classes``) leaves, so any
-  stain whose regions differ in brightness scores without a model of how
-  the stain looks;
-- :func:`intensity_matched` and :func:`mean_squares`: the moving images in
-  the fixed images' intensities (a closed-form gain and offset, or a
-  polynomial) and the mean-squares metric between them, LDDMM's matching
-  term;
-- :func:`anchors`: the mean distance in millimetres of points to the regions
-  they should lie in (``sampler`` distances), for "this point is in the
-  hippocampus" rather than "this point is that point";
-- :func:`folds`: how far a map folds or tears, from its Jacobian determinant
-  against the one it started from.
-
-All take ``(n, 1, H, W)`` images and masks (``StackImages``) except
-:func:`anchors` and :func:`folds`, :func:`unexplained`'s classes
-``(n, H, W, K)``, and :func:`intensity_matched` and :func:`mean_squares`, whose
-images may hold several channels.
+A script adds them with its own weights and steps with its own optimizer.
+:func:`outline` leaves unobserved pixels (a crop edge, a cut medial edge) in
+neither tissue nor background; :func:`unexplained` scores any stain whose
+regions differ in brightness, without a model of how the stain looks;
+:func:`intensity_matched` and :func:`mean_squares` are LDDMM's matching term;
+:func:`anchors` is for "this point is in the hippocampus" rather than "this
+point is that point". All take ``(n, 1, H, W)`` images and masks
+(``StackImages``) except :func:`anchors` and :func:`folds`,
+:func:`unexplained`'s classes ``(n, H, W, K)``, and :func:`intensity_matched`
+and :func:`mean_squares`, whose images may hold several channels.
 """
 
 from __future__ import annotations
@@ -39,16 +23,12 @@ import torch.nn.functional as F
 
 
 def _box(image: torch.Tensor, width: int) -> torch.Tensor:
-    """*image* summed over a *width* square, zero beyond the edge."""
     pooled = F.avg_pool2d(image, width, 1, width // 2, count_include_pad=True)
     return pooled * float(width * width)
 
 
 class _BoxMean(torch.autograd.Function):
-    """The mean over a square, its gradient the same box sum: a sum over a
-    centred odd square with zero padding is its own adjoint, so the backward
-    pass runs the forward kernel instead of ``avg_pool2d``'s much slower
-    backward one."""
+    """The mean over a square; its box sum is self-adjoint, so backward reruns the forward."""
 
     @staticmethod
     def forward(ctx: Any, image: torch.Tensor, width: int) -> torch.Tensor:
@@ -64,8 +44,7 @@ class _BoxMean(torch.autograd.Function):
 
 
 def blur(image: torch.Tensor, width: int) -> torch.Tensor:
-    """*image* ``(n, c, H, W)`` averaged over a *width* square (odd), the edge
-    not counted."""
+    """*image* ``(n, c, H, W)`` averaged over a *width* square (odd), the edge not counted."""
     if width <= 1:
         return image
     return cast(torch.Tensor, _BoxMean.apply(image, width))
@@ -74,7 +53,8 @@ def blur(image: torch.Tensor, width: int) -> torch.Tensor:
 def outline(inside: torch.Tensor, tissue: torch.Tensor, background: torch.Tensor) -> torch.Tensor:
     """``(n,)``: tissue on atlas background plus background on atlas brain,
     each squared, over the section's tissue. *inside* is the sampler's
-    ``inside`` at the section's pixels."""
+    ``inside`` at the section's pixels.
+    """
     off = (tissue * (1.0 - inside).square()).sum(dim=(-1, -2, -3))
     over = (background * inside.square()).sum(dim=(-1, -2, -3))
     return (off + over) / tissue.sum(dim=(-1, -2, -3)).clamp_min(1.0)
@@ -84,8 +64,8 @@ class CorrelationReference:
     """One side of :func:`correlation` made once: the *section* image's
     centred, high-passed and blurred bands inside *weight*, so a loss that
     compares one section with many atlas readings (every step of a descent)
-    computes the section's side a single time. :meth:`correlation` gives
-    what :func:`correlation` gives for the same arguments."""
+    computes the section's side a single time.
+    """
 
     def __init__(
         self,
@@ -122,7 +102,6 @@ class CorrelationReference:
         return image - blur(image * self.weight, self.high_pass) / self.kept_weight
 
     def correlation(self, atlas: torch.Tensor) -> torch.Tensor:
-        """``(n,)``: :func:`correlation` of the section with *atlas*."""
         axes = (-1, -2, -3)
         band = self._band(atlas)
         scores = []
@@ -153,15 +132,15 @@ def correlation(
     better). With *high_pass* (a width), each image first loses its blur of
     that width, inside *weight*: the inner contrast is compared without the
     outline's. A loss that reads one section against many atlas images makes
-    a :class:`CorrelationReference` once instead."""
+    a :class:`CorrelationReference` once instead.
+    """
     reference = CorrelationReference(section, weight, blurs=blurs, high_pass=high_pass)
     return reference.correlation(atlas)
 
 
 @dataclass(frozen=True)
 class _Explained:
-    """``ridge`` keeps the least-squares system of :func:`unexplained` solvable
-    when a class is absent from a section (its column all zero)."""
+    """``ridge`` keeps the least-squares system solvable when a class is absent."""
 
     ridge: float = 1e-3
 
@@ -181,7 +160,8 @@ def unexplained(
     the class shares *classes* ``(n, H, W, K)`` (``sample.classes`` at the
     section's pixels), the rest of the brain (one minus their sum) and *extra*
     images ``(n, 1, H, W)`` (an atlas template, say). The fit is closed form,
-    so the score follows the placement's gradient."""
+    so the score follows the placement's gradient.
+    """
     n = stain.shape[0]
     shares = classes.reshape(n, -1, classes.shape[-1])
     rest = (1.0 - shares.sum(dim=-1, keepdim=True)).clamp_min(0.0)
@@ -204,8 +184,7 @@ def unexplained(
 
 @dataclass(frozen=True)
 class _Matched:
-    """``ridge`` keeps the least-squares system of :func:`intensity_matched`
-    solvable where a moving image is flat inside the weight."""
+    """``ridge`` keeps the least-squares system solvable where a moving image is flat."""
 
     ridge: float = 1e-6
 
@@ -227,13 +206,13 @@ def intensity_matched(
     ``(n, C, H, W)`` (the sections): per section and channel, the weighted
     least-squares sum of a constant and the moving images' powers up to
     *order* (LDDMM's contrast map; 1 is a gain and an offset). The fit is
-    closed form, so the result follows the transform's gradient;
-    ``mean_squares`` compares it with the fixed images. *ridge* is added to
-    the least-squares system as it is (STalign's 0.1), or a callable of the
-    systems ``(n, k, k)`` gives each its own (``(n, 1, 1)``, or ``(n, k, k)``
-    whose diagonal is added); None adds a millionth of its mean diagonal.
-    *hold_map* takes no gradient through the map's coefficients (STalign's),
-    only through the moving images."""
+    closed form, so the result follows the transform's gradient. *ridge* is
+    added to the least-squares system as it is (STalign's 0.1), or a callable
+    of the systems ``(n, k, k)`` gives each its own (``(n, 1, 1)``, or
+    ``(n, k, k)`` whose diagonal is added); None adds a millionth of its mean
+    diagonal. *hold_map* takes no gradient through the map's coefficients
+    (STalign's), only through the moving images.
+    """
     n = moving.shape[0]
     flat = moving.reshape(n, moving.shape[1], -1).transpose(1, 2)
     columns = [torch.ones_like(flat[..., :1])] + [flat**power for power in range(1, order + 1)]
@@ -259,9 +238,9 @@ def intensity_matched(
 def mean_squares(moving: torch.Tensor, fixed: torch.Tensor, weight: torch.Tensor) -> torch.Tensor:
     """``(n,)``: the weighted mean squared difference of *moving* and
     *fixed* ``(n, C, H, W)``, summed over the channels (lower is better):
-    the mean-squares metric, LDDMM's matching term with
-    ``intensity_matched`` as *moving* and, for the EM variant,
-    ``mixture_weights(...).matching`` in *weight*."""
+    LDDMM's matching term with ``intensity_matched`` as *moving* and, for the
+    EM variant, ``mixture_weights(...).matching`` in *weight*.
+    """
     held = weight.clamp_min(0.0)
     squared = (moving - fixed).square().sum(dim=1, keepdim=True)
     return (squared * held).sum(dim=(1, 2, 3)) / held.sum(dim=(1, 2, 3)).clamp_min(1e-6)
@@ -271,7 +250,8 @@ def anchors(distance_mm: torch.Tensor, weight: torch.Tensor | None = None) -> to
     """``(n,)``: the mean distance of each section's anchor points to the
     region each should lie in. *distance_mm* ``(n, k)`` is
     ``sampler(points).distance(region)`` at the points; *weight* ``(n, k)``
-    leaves out a section's unused slots (0)."""
+    leaves out a section's unused slots (0).
+    """
     held = torch.ones_like(distance_mm) if weight is None else weight
     return (distance_mm * held).sum(dim=-1) / held.sum(dim=-1).clamp_min(1.0)
 
@@ -296,7 +276,8 @@ def folds(
     neither folds nor tears; a folded pixel (ratio below 0) costs most.
     *start* may be mirrored (a negative area); with *weight* ``(n, 1, H, W)``
     a pixel counts only where it and its right and lower neighbours are
-    held, so a stack's padding is left out."""
+    held, so a stack's padding is left out.
+    """
     linear = _determinant(start).detach()
     mirrored = torch.where(linear < 0, -torch.ones_like(linear), torch.ones_like(linear))
     ratio = _determinant(xy) / (mirrored * linear.abs().clamp_min(1e-6))

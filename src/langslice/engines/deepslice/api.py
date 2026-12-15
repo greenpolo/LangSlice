@@ -1,17 +1,4 @@
-"""DeepSlice as a script calls it: ``langslice.engines.deepslice``.
-
-Runs DeepSlice 1.2.8 (vendored beside this module, on TensorFlow, imported
-only when a call runs; when its weights cannot be fetched a call is refused
-``ENGINE_UNAVAILABLE``) on the sections as they are oriented (quarter turn and
-flip), their delivered pixels, no preprocessing, each written with its long
-edge at most *long_edge* pixels. Its anchorings go straight to LangSlice's
-registration reader, in memory, which gives each section's position, the
-cutting angles and the in-plane transform.
-
-Signs. With ``order`` anterior first, DeepSlice's depth falls along the
-index, so the interval it is given is NEGATIVE: the job's interval is passed
-as ``-interval`` and a script never chooses a sign.
-"""
+"""DeepSlice as a script calls it: ``langslice.engines.deepslice``."""
 
 from __future__ import annotations
 
@@ -56,17 +43,16 @@ def deepslice(
     weights_folder: str = "",
 ) -> Proposals:
     """DeepSlice's answer for *sections*, as proposals not written: each holds at DeepSlice's plane
-    (``proposal.at_position_mm`` and the stack's voted ``at_angles``) and is
-    the section's in-plane transform read there. Keep the plane by writing ``section.placed_at``
-    with that position. One run over all of them; a section
-    DeepSlice placed nowhere is in ``.failed``. *order* lists every section
-    anterior to posterior when the cutting order is known; *bad_sections*
-    are left out of DeepSlice's vote (None: those with marked damage).
-    *ensemble*: DeepSlice averages its two mouse networks (the paper's model,
-    its own default). *long_edge*: the long edge in pixels of the image
-    written for DeepSlice (a file that size or smaller goes in with its
-    delivered pixels; DeepSlice shrinks it to 299 itself). *weights_folder*:
-    where its weights are kept; empty is ``~/.cache/langslice/deepslice``."""
+    (``proposal.at_position_mm`` and the stack's voted ``at_angles``) and is the section's in-plane
+    transform read there. Keep the plane by writing ``section.placed_at`` with that position. One
+    run over all of them; a section DeepSlice placed nowhere is in ``.failed``. *order* lists every
+    section anterior to posterior when the cutting order is known; *bad_sections* are left out of
+    DeepSlice's vote (None: those with marked damage). *ensemble*: DeepSlice averages its two
+    mouse networks (the paper's model, its own default). *long_edge*: the long edge in pixels of
+    the image written for DeepSlice (a file that size or smaller goes in with its delivered pixels;
+    DeepSlice shrinks it to 299 itself). *weights_folder*: where its weights are kept; empty is
+    ``~/.cache/langslice/deepslice``.
+    """
     held = sections_of(sections)
     context = held[0].context()
     _check_atlas(context)
