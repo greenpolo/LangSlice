@@ -6,6 +6,12 @@ no agent, no model calls, no file writes. :func:`affine_matrix` builds the
 is what ``section.adjusted`` proposes; :func:`decompose_affine` reads
 the knobs back.
 
+PIXEL CONVENTION (ITK's, every pixel grid in LangSlice): a pixel's centre
+is its integer index, so a resize maps centre onto centre
+(:func:`pixel_center_map`). Fractions of an image run edge to edge, 0 to 1
+(the six stored numbers, a QuickNII anchoring); :func:`pixel_fraction_map`
+is the one place a pixel becomes a fraction, the half pixel included.
+
 PARAMETER CONVENTION. Matrices are OpenCV 2x3 row-major, in PIXELS of a
 working frame::
 
@@ -59,7 +65,9 @@ def pixel_fraction_map(
 ) -> np.ndarray:
     """3x3 map from the pixel centres of a *size* image onto fractions of the
     *box* (x0, y0, x1, y1) it shows: pixel ``x`` sits at
-    ``x0 + (x + 0.5) * (x1 - x0) / width``."""
+    ``x0 + (x + 0.5) * (x1 - x0) / width``. The one boundary between pixels
+    (centres at integers) and fractions (edge to edge): see the module
+    text."""
     (cols, rows), (x0, y0, x1, y1) = size, box
     sx, sy = (x1 - x0) / cols, (y1 - y0) / rows
     return np.array([[sx, 0.0, x0 + 0.5 * sx], [0.0, sy, y0 + 0.5 * sy], [0.0, 0.0, 1.0]])
