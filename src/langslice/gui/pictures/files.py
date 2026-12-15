@@ -2,12 +2,11 @@
 
 A project lists its images where they are (:mod:`langslice.job.project`), so
 the organizer shows each file as it is on disk, before any registration: read
-small (a whole-slide scan at its smallest pyramid level still long enough, a
-JPEG by draft decode, :func:`langslice.core.sections.reading.read_working_image`),
-its tones stretched for display only (:class:`Display`) and encoded as a JPEG.
-:class:`FileThumbs` keeps the encoded thumbnails in a bounded LRU keyed by the
-file's path, size, modification time and the edge asked for, and reads at most
-:data:`READERS` files at once, so a folder of large scans does not fill memory.
+small (:func:`langslice.core.sections.reading.read_working_image`), its tones
+stretched for display only (:class:`Display`) and encoded as a JPEG.
+:class:`FileThumbs` keeps them in a bounded LRU keyed by the file's path, size,
+modification time and the edge asked for, and reads at most :data:`READERS`
+files at once, so a folder of large scans does not fill memory.
 """
 
 from __future__ import annotations
@@ -54,10 +53,7 @@ class ThumbError(Exception):
 def file_thumb(path: str, edge: int, display: Display = DISPLAY) -> Image.Image:
     """The image file at *path* at most *edge* pixels on its long side.
 
-    Raises
-    ------
-    ThumbError
-        When the file cannot be read as an image.
+    ``ThumbError`` when the file cannot be read as an image.
     """
     try:
         image, _ = read_working_image(path, min_edge=edge, max_edge=max(edge, MIN_EDGE))
@@ -90,10 +86,7 @@ class FileThumbs:
     def jpeg(self, path: str, edge: int) -> bytes:
         """A JPEG of the file at *path*, *edge* pixels on its long side.
 
-        Raises
-        ------
-        ThumbError
-            When the file is missing or cannot be read as an image.
+        ``ThumbError`` when the file is missing or cannot be read as an image.
         """
         try:
             info = os.stat(path)

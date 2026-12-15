@@ -6,7 +6,6 @@ sheet's box on the tile under it) and saves it as a picture of its own.
 
 from __future__ import annotations
 
-import io
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -15,6 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 from PIL import Image
 
 from langslice.core.geometry.pixel_frames import source_frame
+from langslice.core.pictures import look as looks
 from langslice.core.pictures import sheet as sheets
 from langslice.core.pictures import zoom as zooms
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
@@ -49,20 +49,11 @@ def zoom_tool(
 ) -> dict[str, object]:
     """Draw a box of an earlier picture again; return the ``zoom`` reply.
 
-    Parameters
-    ----------
-    run
-        The run the tool is called in.
-    box, picture, region, resolution
-        The declared arguments as the model sent them
-        (``tools/descriptions/looking.py``).
-
-    Returns
-    -------
-    dict
-        The reply: the picture the box was read on, whether it was redrawn,
-        the sheet and the box on its tile for a box given on a sheet,
-        ``stale`` when the stack changed since, and the new picture.
+    The arguments are the declared ones as the model sent them
+    (``tools/descriptions/looking.py``). The reply holds the picture the box
+    was read on, whether it was redrawn, the sheet and the box on its tile for
+    a box given on a sheet, ``stale`` when the stack changed since, and the new
+    picture.
     """
     try:
         number = int(picture or 0) or None
@@ -92,12 +83,9 @@ def zoom_tool(
 def _saved_image(job: Job, record: PictureRecord) -> Image.Image | None:
     """The picture as it was saved: from memory (a dry run's newest), else
     its JPEG in the job folder; None when neither exists."""
-    held = record.image
     try:
-        if isinstance(held, Image.Image):
-            return held.convert("RGB")
-        if isinstance(held, bytes):
-            return Image.open(io.BytesIO(held)).convert("RGB")
+        if record.picture is not None:
+            return record.picture.image.convert("RGB")
         if record.path:
             path = Path(job.layout.resolve(record.path)) / PICTURE_FILE
             if path.is_file():
@@ -181,18 +169,17 @@ def zoom_picture(
 
     *region* replaces *box* with one atlas region on an overlay: its whole
     bounds with a small margin and only that region's border. Other modes
-    are ``BAD_ARGUMENT``, absent anatomy ``NOT_FOUND``.
-    *picture* defaults to the newest picture that is not itself a zoom. The
-    box is redrawn from the picture's recipe, from the stack as it was then
-    (``stale`` when it has changed since). A box on a zoom is read in the
-    numbers its grid prints (the whole picture's pixels), so it maps back onto
-    the picture it came from unchanged. A picture
-    that cannot be redrawn (no recipe, or its sections are gone) is cropped
-    from its saved image and enlarged (``redrawn`` False); a crop's recipe
-    names its ``source`` picture, so a crop of a crop is cut from the
-    original. Refused: ``NOT_FOUND``, ``BAD_ARGUMENT``,
-    ``PRECONDITION`` (nothing to redraw
-    from and no saved image) and the other look refusals.
+    are ``BAD_ARGUMENT``, absent anatomy ``NOT_FOUND``. *picture* defaults to
+    the newest picture that is not itself a zoom. The box is redrawn from the
+    picture's recipe, from the stack as it was then (``stale`` when it has
+    changed since). A box on a zoom is read in the numbers its grid prints
+    (the whole picture's pixels), so it maps back onto the picture it came
+    from unchanged. A picture that cannot be redrawn (no recipe, or its
+    sections are gone) is cropped from its saved image and enlarged
+    (``redrawn`` False); a crop's recipe names its ``source`` picture, so a
+    crop of a crop is cut from the original. Refused: ``NOT_FOUND``,
+    ``BAD_ARGUMENT``, ``PRECONDITION`` (nothing to redraw from and no saved
+    image) and the other look refusals.
     """
     target = _target(job, picture)
     if (target.recipe or {}).get("renderer") == sheets.RENDERER:
@@ -217,7 +204,7 @@ def zoom_picture(
             )
     else:
         saved = _saved_image(job, target)
-        if saved is None and renderer not in zooms.REDRAWERS:
+        if saved is None and renderer != looks.RENDERER:
             raise RefusedError(
                 RefusalCode.PRECONDITION,
                 picture=target.seq,
@@ -251,7 +238,7 @@ def zoom_picture(
             "(the grid's numbers)."
         )
         raise RefusedError(refusal.code, message=text) from refusal
-    if not made.redrawn:
+    if not made.redrawn and made.recipe is not None:
         made.recipe["source"] = source_number
     entries = save_pictures(
         job,
