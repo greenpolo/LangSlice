@@ -3,7 +3,7 @@
 A registering agent's job is the message that launched it. The main session
 (the user's app) runs this command and passes ``result.prompt`` unchanged as
 the registration subagent's whole prompt; the subagent's system prompt is
-:data:`langslice.tools.descriptions.statement.SYSTEM_PROMPT`, the same
+:data:`langslice.verbs.descriptions.statement.SYSTEM_PROMPT`, the same
 for every job.
 
 There is one registering agent, ``register``: the MCP tools and a shell.
@@ -32,13 +32,13 @@ from pathlib import Path
 from typing import Any
 
 from langslice.cli.job import environment
-from langslice.handle.reference import write_library
 from langslice.job.folder.layout import JobLayout
 from langslice.runtime.machine import machine_words
 from langslice.runtime.slots import gpu_slots
-from langslice.tools.descriptions.door_text import (
+from langslice.verbs.descriptions.door_text import (
     SCRIPTING,
 )
+from langslice.verbs.library_reference import write_library
 
 ROLE = "register"
 
@@ -145,7 +145,7 @@ def mcp_prompt(job_folder: Path, atlas_loader: Any = None, *, scripting: str = "
         image_folder = str(session.ctx.image_folder)
         folder = image_folder
         try:
-            from langslice.toolbox.jobs import find
+            from langslice.verbs.jobs import find
 
             if Path(find(image_folder)) != Path(session.job.folder):
                 folder = str(session.job.folder)
@@ -184,7 +184,7 @@ def write_tools(folder: Path, box: Any) -> Path | None:
     import logging
 
     from langslice.cli.job.catalog import tools_text
-    from langslice.toolbox.reference_card import TOOLS_FILE
+    from langslice.verbs.reference_card import TOOLS_FILE
 
     path = Path(folder) / TOOLS_FILE
     try:

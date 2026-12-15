@@ -1,0 +1,188 @@
+"""What the in-tree engines share: the atlas image a call used, the section mask it was
+given, and the ``inputs`` / ``estimated`` blocks every fit reply carries.
+
+The blocks are plain dicts of the shape ``langslice.engines.fit_inputs`` gives
+the native fits; this module reaches the job through
+:class:`~langslice.job.context.ToolContext`. A reply names what the fit used and
+nothing about how well it did.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from typing import Any
+
+import cv2
+import numpy as np
+
+from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.job.context import ToolContext
+from langslice.job.section import FitFrame, Section
+
+NISSL = "nissl"
+BORROWED_NISSL = "ccfv3augmented_nissl"
+SORTING_SAVED = "saved with the deformation"
+
+
+def frame_for(
+    ctx: ToolContext,
+    sid: str,
+    atlas_image: str,
+    section_image: str,
+    extra_images: Sequence[str] = (),
+) -> FitFrame:
+    """The section's fit frame with *section_image* (a section image by name), the further
+    section images *extra_images* (``FitFrame.channels``) and *atlas_image*."""
+    frame = ctx.section(sid).frame(
+        atlas=(atlas_image, "annotation"), image=section_image, channels=extra_images
+    )
+    atlas_plane(frame, atlas_image)
+    return frame
+
+
+def atlas_plane(frame: FitFrame, asked: str) -> tuple[np.ndarray, str]:
+    """The atlas image *asked* on *frame* and the name it resolved to ("nissl" is the atlas's
+    Nissl, else its template)."""
+    planes = frame.atlas
+    key = asked if asked in planes else None
+    if key is None and asked == NISSL:
+        named = sorted(name for name in planes if "nissl" in name)
+        key = next((name for name in (BORROWED_NISSL, *named, "template") if name in planes), None)
+    if key is None:
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            f"the atlas has no image {asked!r}; the job statement lists its images",
+        )
+    return planes[key], frame.atlas_resolved.get(asked) or key
+
+
+def fixed_image(section: Section, name: str) -> np.ndarray:
+    """A section image as a registration's fixed image reads it
+    (``section.image(name)``): grey 0..255 on the fit grid, float64."""
+    return np.asarray(section.image(name).array, np.float64)
+
+
+def moving_image(
+    ctx: ToolContext, section: Section, frame: FitFrame, asked: str
+) -> tuple[np.ndarray, str]:
+    """The atlas image *asked* as a registration's moving image reads it
+    (``ctx.atlas.reslice(section.slice_plane, asked)``), on the native plane,
+    and the name it resolved to."""
+    _plane, resolved = atlas_plane(frame, asked)
+    return np.asarray(ctx.atlas.reslice(section.slice_plane, asked).array), resolved
+
+
+def section_pixels(frame: FitFrame) -> np.ndarray:
+    """The section image the frame was asked for, on the fit grid (RGB, uint8)."""
+    return np.asarray(frame.section_image, np.uint8)
+
+
+@dataclass(frozen=True)
+class ChannelScale:
+    """How a further section image (a cell density, a marker) is scaled beside the section
+    image for a multi-channel fit.
+
+    The section image is scaled by its own slide and tissue levels; a further image may be
+    sparse (a marker whose cells fill a small part of the tissue), so it is divided by its
+    ``top_percentile`` inside the section's tissue outline instead, and an image whose
+    percentile is under ``min_level`` (nothing there) is refused.
+    """
+
+    top_percentile: float = 99.0
+    min_level: float = 1.0
+
+
+CHANNEL_SCALE = ChannelScale()
+
+
+def extra_tuple(section_image: str, given: Sequence[str] | None) -> tuple[str, ...]:
+    """A fit's ``extra_images`` as given, each once; ``BAD_ARGUMENT`` when it names the
+    section image itself."""
+    names = tuple(dict.fromkeys(given or ()))
+    if section_image in names:
+        raise RefusedError(
+            RefusalCode.BAD_ARGUMENT,
+            f"{section_image!r} is the section image; extra_images names the others",
+        )
+    return names
+
+
+def extra_channels(section: Section, names: Sequence[str], inside: np.ndarray) -> list[np.ndarray]:
+    """The further section images *names* (:func:`fixed_image`), each about 0
+    where it holds nothing and 1 at its top inside *inside* (float32, ``(H, W)``)."""
+    planes: list[np.ndarray] = []
+    for name in names:
+        plane = fixed_image(section, name)
+        values = np.asarray(plane, np.float32)
+        held = values[np.asarray(inside, bool)] if np.any(inside) else values.ravel()
+        top = float(np.percentile(held, CHANNEL_SCALE.top_percentile))
+        if top < CHANNEL_SCALE.min_level:
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT,
+                f"the section image {name!r} holds nothing inside the section's tissue",
+            )
+        planes.append(values / top)
+    return planes
+
+
+def inputs_block(
+    ctx: ToolContext,
+    frame: FitFrame,
+    *,
+    section_image: str,
+    atlas_image: str,
+    resolved: str,
+    mask: str,
+    brightness: str,
+) -> dict[str, Any]:
+    """The ``inputs`` block of one section: the section image (name, kind, file, digest), the
+    further section images fitted with it (``extra_images``, when there are any), the atlas
+    image (as asked and as resolved), the section mask (``"none"`` or ``"script"``), the
+    atlas-side damage and what the engine does to brightness."""
+    reference = frame.section_image_ref
+    extra = (
+        {"extra_images": [dict(held) for held in frame.channel_refs.values()]}
+        if frame.channel_refs
+        else {}
+    )
+    return {
+        "section_image": dict(reference) if reference else {"name": section_image},
+        **extra,
+        "atlas_image": atlas_image,
+        "atlas_image_resolved": resolved,
+        **(
+            {"atlas_image_note": note}
+            if atlas_image == NISSL and (note := frame.atlas_image_note)
+            else {}
+        ),
+        "mask": mask,
+        "damage": {
+            "regions": list(ctx.section(frame.id).damaged_regions),
+            "margin_mm": frame.damage_margin_mm,
+            "side": "atlas",
+        },
+        "brightness": brightness,
+    }
+
+
+def left_out_fraction(weights: np.ndarray, inside: np.ndarray) -> float | None:
+    """The share of the tissue (*inside*) whose weight is under one half."""
+    inside = np.asarray(inside, bool)
+    if not inside.any():
+        return None
+    return round(float((np.asarray(weights, np.float32) < 0.5)[inside].mean()), 3)
+
+
+def estimated_block(weights: np.ndarray | None, inside: np.ndarray) -> dict[str, Any] | None:
+    """The ``estimated`` block: the engine's own sorting, which is saved with the deformation,
+    and the share of the tissue it left out; None when the engine estimated nothing."""
+    if weights is None:
+        return None
+    return {"sorting": SORTING_SAVED, "left_out_fraction": left_out_fraction(weights, inside)}
+
+
+def on_fit_grid(weights: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+    """A weight map resized to the fit grid ``(width, height)`` as float16 in [0, 1]."""
+    resized = cv2.resize(np.asarray(weights, np.float32), size, interpolation=cv2.INTER_LINEAR)
+    return np.clip(resized, 0.0, 1.0).astype(np.float16)

@@ -9,7 +9,7 @@ paints on the picture's own pixels, in place, where the picture's
 sized (so lines and marks stay sharp at any zoom), and says what it drew.
 The layers are the atlas borders (:class:`CasedLines`), the scale bar
 (:class:`~langslice.core.pictures.captions.ScaleBar`), landmarks
-(:class:`~langslice.core.fits.landmarks.Landmarks`), a script's layers
+(:class:`~langslice.core.geometry.landmarks.Landmarks`), a script's layers
 (:class:`~langslice.core.pictures.section_layers.ScriptLayers`), damage marks
 (:class:`~langslice.core.sections.damage.DamageHatch`), review boxes
 (:class:`~langslice.core.pictures.review_boxes.ReviewBoxes`), acronyms

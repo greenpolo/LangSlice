@@ -300,8 +300,8 @@ def python(folder: str, rest: list[str]) -> int:
     refusal (``NOT_FOUND``, ``BAD_ARGUMENT``, ``IO_ERROR``) and returns its exit
     code."""
     from langslice.cli.job.envelope import emit
-    from langslice.toolbox.call_log import log_call
-    from langslice.toolbox.jobs import NoJob, find
+    from langslice.verbs.call_log import log_call
+    from langslice.verbs.jobs import NoJob, find
 
     try:
         layout = JobLayout(find(folder))

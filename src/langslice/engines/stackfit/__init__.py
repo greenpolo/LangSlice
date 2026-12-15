@@ -23,6 +23,7 @@ weights and the loop are the script's; the results are proposals for
 
 from __future__ import annotations
 
+from langslice.core.atlas.sampler import AtlasSample, AtlasSampler
 from langslice.engines.stackfit import losses
 from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
 from langslice.engines.stackfit.images import StackImages
@@ -57,7 +58,6 @@ from langslice.engines.stackfit.search import (
 )
 from langslice.engines.stackfit.velocity import VelocityField, VelocityTransform
 from langslice.engines.stackfit.warp import WarpField, warp_proposals
-from langslice.library.sampler import AtlasSample, AtlasSampler
 
 __all__ = [
     "AngleSearch",

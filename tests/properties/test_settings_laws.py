@@ -15,9 +15,9 @@ from hypothesis import strategies as st
 
 from langslice.job.settings.spec import JobSpec
 from langslice.job.settings.tool_table import TOOLS
-from langslice.toolbox.catalog import VERBS, enabled
-from langslice.tools.descriptions.description import DescriptionFacts
-from langslice.tools.descriptions.render import declaration
+from langslice.verbs.catalog import VERBS, enabled
+from langslice.verbs.descriptions.description import DescriptionFacts
+from langslice.verbs.descriptions.render import declaration
 
 TASKS = ("position", "transform", "nonlinear")
 DOORS = ("mcp", "cli")

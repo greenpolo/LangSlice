@@ -20,7 +20,7 @@ from langslice.core.geometry.registration import (
 )
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines._shared.channels import Channel, channels_of
+from langslice.engines.channels import Channel, channels_of
 from tests.registration_calls import elastix, stain
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 

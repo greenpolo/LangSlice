@@ -25,9 +25,9 @@ from hypothesis import strategies as st
 
 import langslice
 import langslice.job.job as job_module
-from langslice.handle.job import opened_behind
 from langslice.job.folder.lock import FolderLock, JobBusy
 from langslice.runtime import slots
+from langslice.verbs.handle import opened_behind
 from tests.synthetic_job import POSITIONS, synthetic_job, written_lines
 
 SECTIONS = list(POSITIONS)

@@ -579,7 +579,7 @@ def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> 
     file it does not name reading its own tags); the steps
     asked for are the project's; its cell maps are the job's
     ``inputs.cells``. A brain's ``registration`` file is imported by the
-    caller (``langslice.toolbox.jobs.with_registration``).
+    caller (``langslice.verbs.jobs.with_registration``).
 
     Raises
     ------

@@ -36,15 +36,15 @@ from langslice.core.atlas.regions import (
     split_side,
 )
 from langslice.core.atlas.sampling import ANNOTATION
-from langslice.core.fits.deformation import fit_grid
 from langslice.core.pictures.lines import AUTO_BORDER_COLOR
 from langslice.core.pictures.picture import Picture
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.space import Plane
+from langslice.core.stack.record_store import fit_grid
 
 if TYPE_CHECKING:
-    from langslice.core.fits.deformation import RecordStore
     from langslice.core.pictures.frame import Frame
+    from langslice.core.stack.record_store import RecordStore
     from langslice.core.stack.section import Section
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
@@ -275,7 +275,7 @@ def damage_picture(
     ``NOT_FOUND`` (unknown regions) and the side refusals (a side the
     placement cannot define) pass through.
     """
-    from langslice.core.fits.affine import calibrate
+    from langslice.core.geometry.calibration import calibrate
     from langslice.core.pictures.canvas import (
         canvas_layers,
         compose_view,

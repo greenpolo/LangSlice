@@ -1,7 +1,7 @@
 """Zoom: a box of an earlier picture, drawn again at more detail.
 
 :func:`redraw` takes the picture's recipe (kept by the picture index,
-:mod:`langslice.job.pictures`) and a box ``[x0, y0, x1, y1]`` in that picture's
+:mod:`langslice.job.views`) and a box ``[x0, y0, x1, y1]`` in that picture's
 pixels (top-left origin; the caption band lies below the content, so a pixel of
 the content is the picture's own). It re-runs the recipe's renderer on that box
 at the picture's own long edge (:mod:`langslice.core.pictures.look`): a
@@ -45,7 +45,7 @@ from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 
 if TYPE_CHECKING:
-    from langslice.core.fits.deformation import RecordStore
+    from langslice.core.stack.record_store import RecordStore
 
 CROP_RENDERER = "crop"
 MAX_CROP_ENLARGE = 4.0

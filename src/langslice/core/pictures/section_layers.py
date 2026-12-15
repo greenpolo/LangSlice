@@ -41,8 +41,8 @@ from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 
 if TYPE_CHECKING:
-    from langslice.core.fits.deformable.record import DeformableRecord
     from langslice.core.pictures.frame import Frame
+    from langslice.core.stack.deformable_record import DeformableRecord
     from langslice.core.workspace import Workspace
 
 LAYER_KINDS: tuple[str, ...] = ("points", "lines", "labels", "scalar", "picture")

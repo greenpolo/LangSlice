@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from langslice.core.fits.deformable.geometry import warp_affine
+from langslice.core.geometry.grids import warp_affine
 
 LARGE_ALLEN_IDS = (614454277, 312782574, 484682508, 2**32 - 1)
 

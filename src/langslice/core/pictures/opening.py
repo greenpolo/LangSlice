@@ -6,7 +6,7 @@ sections along the top row and, directly beneath each, the atlas at that
 section's current position at the stack's cutting angles.
 
 Each strip's long edge is the model lane's largest image
-(:func:`langslice.toolbox.view_options.image_limit`), its tiles the host's
+(:func:`langslice.verbs.view_options.image_limit`), its tiles the host's
 ``image_resolution`` opening size
 (:func:`langslice.core.pictures.sizes.opening_edge`), so a larger level means
 fewer tiles per strip and more strips. A strip also stays inside the lane's

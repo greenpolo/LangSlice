@@ -71,14 +71,14 @@ def build_job_spec(
     """The spec the job flags give every command that opens a stack
     (``linear run``, ``mcp``; :func:`spec_from_args`), with a
     ``--registration`` file imported (its report, None without one:
-    ``langslice.toolbox.jobs.with_registration``; its warnings said through
+    ``langslice.verbs.jobs.with_registration``; its warnings said through
     *emit*). ``ValueError`` for flags that cannot be combined, an unreadable
     or ambiguous registration, or one that places no section."""
     spec = spec_from_args(args, image_folder)
     registration = getattr(args, "registration", None)
     if not registration:
         return spec, None
-    from langslice.toolbox.jobs import with_registration
+    from langslice.verbs.jobs import with_registration
 
     return with_registration(spec, registration, atlas_loader=atlas_loader, emit=emit)
 
@@ -163,7 +163,7 @@ def run_linear(args: argparse.Namespace) -> None:
         print(f"Agent traces: {os.environ[TRACE_DIR_ENV]}")
     print()
 
-    from langslice.handle.reference import write_library
+    from langslice.verbs.library_reference import write_library
 
     state = asyncio.run(run(spec, emit=print, prepare=write_library))
 

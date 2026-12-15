@@ -36,8 +36,8 @@ from typing import Any
 import numpy as np
 import torch
 
-from langslice.library.proposal import digest_now
-from langslice.library.section import Section, SectionRaster
+from langslice.job.proposal import digest_now
+from langslice.job.section import Section, SectionRaster
 
 
 @dataclass(frozen=True)
@@ -155,7 +155,7 @@ def _tissue(section: Section, raster: SectionRaster, given: Any) -> np.ndarray |
     """The section's tissue on *raster*, soft, from *given* (as
     :meth:`StackImages.read` takes it), or None where *given* holds none for
     it."""
-    from langslice.library.masks import as_section_mask
+    from langslice.job.masks import as_section_mask
 
     if callable(given):
         return np.asarray(given(section, raster), dtype=np.float32)

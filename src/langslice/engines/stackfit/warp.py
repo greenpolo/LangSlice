@@ -18,8 +18,8 @@ import numpy as np
 import torch
 import torch.nn.functional as F
 
-from langslice.library.proposal import Proposal
-from langslice.library.section import Section, SectionRaster
+from langslice.job.proposal import Proposal
+from langslice.job.section import Section, SectionRaster
 
 
 class WarpField(torch.nn.Module):

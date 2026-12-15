@@ -166,7 +166,7 @@ def region_boundaries(labels: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.nd
     the right or lower pixel of each such pair, so a boundary two regions share
     is one line one pixel wide. Every pixel boundary picture
     (:func:`placed_border_coverage`, the warped borders of
-    :mod:`langslice.core.fits.deformable.render`) starts here.
+    :mod:`langslice.core.geometry.warp_render`) starts here.
     """
     horizontal = labels[:, 1:] != labels[:, :-1]
     vertical = labels[1:, :] != labels[:-1, :]

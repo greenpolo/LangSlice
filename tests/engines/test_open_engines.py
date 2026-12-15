@@ -19,7 +19,7 @@ from langslice.core.geometry.registration import (
     on_fixed_grid,
 )
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
-from langslice.library.masks import AtlasMask
+from langslice.job.masks import AtlasMask
 from tests.deformable_synthetic import STR
 from tests.registration_calls import elastix, fireants, stain
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
@@ -177,7 +177,7 @@ def test_elastix_and_fireants_recover_the_known_field_and_fireants_takes_its_own
 
 
 def test_a_taper_fades_a_methods_deformation_beyond_the_regions() -> None:
-    from langslice.library.masks import SectionMask
+    from langslice.job.masks import SectionMask
 
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])

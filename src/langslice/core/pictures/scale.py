@@ -6,7 +6,7 @@ both at ONE micrometres per pixel, so the section reads at its true size
 against the atlas, as on the physical canvas:
 
 - the section's scale is the one its placement pictures draw it at: its
-  calibration (:func:`langslice.core.fits.affine.calibrate`) times the
+  calibration (:func:`langslice.core.geometry.calibration.calibrate`) times the
   isotropic scale of its stored transform (:func:`stored_scale`), on the
   :data:`PREVIEW_LONG_EDGE` working frame;
 - the atlas plane is at its voxel size (:func:`atlas_um_per_px`);
@@ -22,7 +22,7 @@ from typing import Any
 from PIL import Image
 
 from langslice.core.atlas.borders import atlas_um_per_px
-from langslice.core.fits.affine import calibrate
+from langslice.core.geometry.calibration import calibrate
 from langslice.core.pictures.atlas_plane import atlas_section
 from langslice.core.sections.images import SectionLook
 from langslice.core.sections.renders import (

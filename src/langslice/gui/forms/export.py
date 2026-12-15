@@ -2,7 +2,7 @@
 
 The formats are the registry's with ``menu`` set
 (:data:`langslice.job.exports.formats.EXPORTERS`), written by
-:meth:`langslice.handle.job.JobHandle.export`; this module holds no
+:meth:`langslice.verbs.handle.JobHandle.export`; this module holds no
 format.
 
 An export runs on a thread of its own (an ABBA file with warps takes

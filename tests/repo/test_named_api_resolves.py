@@ -2,7 +2,7 @@
 
 An agent that reads a name the library no longer has writes its own code
 instead. This reads the text a model is given (the launch prompt and tool
-declarations of ``tools/descriptions``, the reference card, the job folder's
+declarations of ``verbs/descriptions``, the reference card, the job folder's
 ``LIBRARY.md``, the connectors' skills and agents and the agent and reference
 docs) and resolves against the live package and classes each
 ``langslice.<dotted.name>``, each ``from langslice... import ...``, each
@@ -40,21 +40,21 @@ import langslice
 from langslice import engines
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.engines import stackfit
-from langslice.handle.job import JobHandle
-from langslice.handle.script_context import ScriptContext
+from langslice.job.atlas import Atlas
+from langslice.job.picture import Picture
+from langslice.job.proposal import Proposal
+from langslice.job.proposals import Proposals
+from langslice.job.section import FitFrame, Section
 from langslice.job.settings.tool_table import TOOLS
-from langslice.library.atlas import Atlas
-from langslice.library.picture import Picture
-from langslice.library.proposal import Proposal
-from langslice.library.proposals import Proposals
-from langslice.library.section import FitFrame, Section
+from langslice.verbs.handle import JobHandle
+from langslice.verbs.script_context import ScriptContext
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "src" / "langslice"
 PYTHON_TEXT = (
-    *sorted((SOURCE / "tools" / "descriptions").glob("*.py")),
-    SOURCE / "toolbox" / "reference_card.py",
-    SOURCE / "handle" / "reference.py",
+    *sorted((SOURCE / "verbs" / "descriptions").glob("*.py")),
+    SOURCE / "verbs" / "reference_card.py",
+    SOURCE / "verbs" / "library_reference.py",
 )
 MARKDOWN_TEXT = (
     *sorted((ROOT / "connectors").rglob("*.md")),
@@ -279,7 +279,7 @@ def test_the_model_facing_text_is_read() -> None:
 @pytest.mark.parametrize(
     "written",
     [
-        "langslice.engines.elastix(sections)",
+        "langslice.engines.elastix_affine(sections)",
         "engines.fireants_affine(sections)",
         "from langslice.engines import FitPair",
         "job.export_abba()",

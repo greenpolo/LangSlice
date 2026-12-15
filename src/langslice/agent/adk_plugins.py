@@ -113,7 +113,7 @@ class StrictArgumentsPlugin(BasePlugin):
     ADK's ``FunctionTool`` keeps only the arguments its function names and
     drops the rest without a word, so a misplaced argument used to run the tool
     with its default. This answers such a call instead, before it runs, with
-    :func:`langslice.tools.arguments.argument_refusal`: the stray keys named
+    :func:`langslice.verbs.arguments.argument_refusal`: the stray keys named
     and the accepted ones listed. Tools without a Python function are left
     alone.
     """
@@ -132,7 +132,7 @@ class StrictArgumentsPlugin(BasePlugin):
         func = getattr(tool, "func", None)
         if func is None:
             return None
-        from langslice.tools.arguments import argument_refusal
+        from langslice.verbs.arguments import argument_refusal
 
         arguments = dict(tool_args or {})
         try:

@@ -28,21 +28,21 @@ from langslice.providers.table import DEFAULT_REVIEW_MODEL
 from langslice.runtime.files import write_json_atomic
 from langslice.runtime.machine import machine_words
 from langslice.runtime.slots import gpu_slots
-from langslice.toolbox.build import build_tools
-from langslice.toolbox.jobs import create
-from langslice.toolbox.view_options import view_edge_limit
-from langslice.tools.descriptions.description import AGENT_DOOR
-from langslice.tools.descriptions.door_text import (
+from langslice.verbs.build import build_tools
+from langslice.verbs.descriptions.description import AGENT_DOOR
+from langslice.verbs.descriptions.door_text import (
     AGENT_SCRIPTING,
     read_notes,
     status_and_notes,
 )
-from langslice.tools.descriptions.statement import (
+from langslice.verbs.descriptions.statement import (
     SYSTEM_PROMPT,
     StatementFacts,
     job_statement,
 )
-from langslice.tools.pipeline import ToolBox
+from langslice.verbs.jobs import create
+from langslice.verbs.pipeline import ToolBox
+from langslice.verbs.view_options import view_edge_limit
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace

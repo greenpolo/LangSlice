@@ -71,9 +71,9 @@ from langslice.job.folder.layout import (
 from langslice.runtime.files import atomic_file, write_json_atomic
 
 if TYPE_CHECKING:
-    from langslice.core.fits.deformable.record import DeformableRecord
     from langslice.core.maps.section_maps import SectionFrame, SectionMaps
     from langslice.core.sections.cells import SectionCells
+    from langslice.core.stack.deformable_record import DeformableRecord
     from langslice.core.stack.section import Section
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
@@ -629,7 +629,7 @@ def write_section_maps(
 
 def write_landmarks(layout: JobLayout, state: Stack) -> None:
     """Derived readable pairs; always regenerated from state, never read back."""
-    from langslice.core.fits.landmarks import section_pairs, stale
+    from langslice.core.geometry.landmarks import section_pairs, stale
 
     for section in state.slices:
         path = layout.section_dir(section.id) / "landmarks.json"
@@ -701,7 +701,7 @@ def section_maps(placed: Placed, record: Section, *, full_resolution: bool = Fal
 
 def _as_read(placed: Placed, state: Stack, record: Section) -> bool:
     """Whether *record* in *state* (the job's now) is as the export read it."""
-    from langslice.core.fits.deformation import linear_key
+    from langslice.core.stack.record_store import linear_key
 
     before = placed.state.by_id(record.id)
     return before is not None and (

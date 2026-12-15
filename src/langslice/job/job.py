@@ -7,7 +7,7 @@ host's damage notes, the journal of writes (history lines in the
 job folder), the checkpoint and its observers (:meth:`Checkpoints.observe`), the
 submit gates, the stale-deformation rule, the deformation record store, the
 store of the pictures the model was shown
-(:class:`langslice.job.pictures.ViewStore`) and the transform-count cap. ``ingest``,
+(:class:`langslice.job.views.ViewStore`) and the transform-count cap. ``ingest``,
 and ``apply_host_inputs`` open it. It imports the
 core and the job folder package (``langslice.job``) only: no agent framework,
 no message types, no provider. The doors (the ADK toolbox, the MCP server) sit
@@ -15,7 +15,7 @@ on it; a script can drive it directly.
 
 What a Job never holds: the model-delivery bookkeeping (which pictures a
 model has received). That is the tool doors'
-(:class:`langslice.tools.pipeline.ToolBox`).
+(:class:`langslice.verbs.pipeline.ToolBox`).
 
 A :class:`Job` holds its collaborators as named attributes, each a plain class
 with its own state: ``checkpoints`` (:class:`~langslice.job.checkpoint.Checkpoints`:
@@ -39,11 +39,11 @@ from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from langslice.core.fits import deformation
 from langslice.core.jsonable import JsonObject
 from langslice.core.sections import images as section_images
 from langslice.core.sections.discovery import section_files
 from langslice.core.space import as_plane
+from langslice.core.stack import record_store
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack, initial_positions
 from langslice.job.checkpoint import Checkpoints, Stamp, file_stamp, state_from_file
@@ -62,7 +62,6 @@ from langslice.job.host_inputs import (
     host_damaged_ids,
     inputs_changed,
 )
-from langslice.job.pictures import DiscardedViews, ViewStore
 from langslice.job.settings.spec import JobSpec
 from langslice.job.state_file import (
     Checkpoint,
@@ -72,6 +71,7 @@ from langslice.job.state_file import (
 )
 from langslice.job.steps.history import SCRIPT, SectionHistories
 from langslice.job.steps.journal import Journal
+from langslice.job.views import DiscardedViews, ViewStore
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
@@ -188,7 +188,7 @@ class Job:
         self.views: ViewStore = views if views is not None else ViewStore(layout)
         self.views.step_source = lambda: self.journal.last_step
         self.views.registration_source = self._registration_numbers
-        self._deformations: deformation.RecordStore | None = None
+        self._deformations: record_store.RecordStore | None = None
         self._acting = threading.local()
         self._peeked: dict[str, Any] | None = None
         self._peek_stamp: Stamp = None
@@ -376,16 +376,16 @@ class Job:
     @property
     def engine_log(self) -> str | None:
         """Where the registration engines' own output goes while they fit
-        (``logs/engine.log``, :mod:`langslice.core.fits.engine_log`); None for
+        (``logs/engine.log``, :mod:`langslice.engines.engine_log`); None for
         a job that persists nothing."""
         return str(self.layout.logs_dir / "engine.log") if self.persist else None
 
     @property
-    def deformations(self) -> deformation.RecordStore:
+    def deformations(self) -> record_store.RecordStore:
         """Fitted records, saved in each section's folder
         (``sections/<name>/deformable/<key>``; made on first use)."""
         if self._deformations is None:
-            self._deformations = deformation.RecordStore(
+            self._deformations = record_store.RecordStore(
                 root=self.layout.sections_dir, folder_of=self.layout.deformable_dir
             )
         return self._deformations
@@ -566,7 +566,7 @@ class Job:
         """
         with self.writing():
             before = self.snapshot()
-            cleared = deformation.clear_stale(self.state)
+            cleared = record_store.clear_stale(self.state)
             if cleared:
                 self.amend(before)
         return cleared

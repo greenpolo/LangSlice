@@ -119,7 +119,7 @@ def status_rows(state: Stack) -> list[dict[str, Any]]:
     plane) counts. A section a script left layers on carries ``layers``
     (name, kind, frame and tool of each); other sections do not.
     """
-    from langslice.core.fits.landmarks import landmark_counts
+    from langslice.core.geometry.landmarks import landmark_counts
 
     ordered = state.in_order()
     mixed = state.mixed_angles

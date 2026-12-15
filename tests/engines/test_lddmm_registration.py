@@ -15,12 +15,12 @@ import torch
 from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.transforms import AffineTransform, CompositeTransform
-from langslice.engines._lddmm.engine import LDDMMRegistration
-from langslice.engines._stalign.settings import SWAP
-from langslice.engines._stalign.sorting import StalignSorting
+from langslice.engines.lddmm.engine import LDDMMRegistration
 from langslice.engines.registration import explained_variance, planes_near
 from langslice.engines.stackfit import VelocityField
 from langslice.engines.stackfit.velocity import VelocityTransform
+from langslice.engines.stalign.settings import SWAP
+from langslice.engines.stalign.sorting import StalignSorting
 from tests.vendored import recorded
 
 SPREADS = (1.0, 2.0, 5.0)

@@ -160,8 +160,8 @@ from langslice.runtime import executor
 from langslice.runtime.files import atomic_file, write_json_atomic
 
 if TYPE_CHECKING:
-    from langslice.core.fits.deformable.record import DeformableRecord
     from langslice.core.maps.section_maps import SectionFrame
+    from langslice.core.stack.deformable_record import DeformableRecord
     from langslice.core.stack.section import Section
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace

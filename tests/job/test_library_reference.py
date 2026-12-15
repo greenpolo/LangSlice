@@ -1,0 +1,96 @@
+"""LIBRARY.md's worked example stays in step with the library it calls."""
+
+from __future__ import annotations
+
+import ast
+import inspect
+import re
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+import langslice
+from langslice import engines
+from langslice.job.masks import AtlasMask, SectionMask
+from langslice.job.section import Section
+from langslice.verbs.descriptions.door_text import SCRIPTING
+from langslice.verbs.library_reference import PIECE_EXAMPLE, library_text
+
+
+def example_code(text: str) -> str:
+    """The Python of the last fenced block of *text*."""
+    blocks = re.findall(r"```python\n(.*?)```", text, re.S)
+    return blocks[-1]
+
+
+def keywords_and_arity_fit(call: ast.Call, target: Callable[..., object]) -> bool:
+    """Whether *call*'s keywords name parameters of *target* and its positional
+    arguments are not more than *target* takes."""
+    parameters = inspect.signature(target).parameters
+    takes_any = any(p.kind is inspect.Parameter.VAR_KEYWORD for p in parameters.values())
+    named = {keyword.arg for keyword in call.keywords if keyword.arg is not None}
+    positional = [
+        p
+        for name, p in parameters.items()
+        if name not in ("self", "cls")
+        and p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD, p.VAR_POSITIONAL)
+    ]
+    too_many = len(call.args) > len(positional) and not any(
+        p.kind is p.VAR_POSITIONAL for p in positional
+    )
+    return (takes_any or named <= set(parameters)) and not too_many
+
+
+def test_library_ends_with_the_piece_example_for_its_job(tmp_path: Path) -> None:
+    text = library_text(str(tmp_path))
+    example = PIECE_EXAMPLE.format(folder=tmp_path).rstrip()
+    assert text.rstrip().endswith(example)
+    code = example_code(text)
+    assert f'langslice.open_job(r"{tmp_path}")' in code
+    ast.parse(code)
+
+
+@pytest.mark.slow
+def test_every_call_of_the_piece_example_fits_the_library_it_calls() -> None:
+    targets = {
+        "pieces": SectionMask.pieces,
+        "initial_transform": Section.initial_transform,
+        "from_regions": AtlasMask.from_regions,
+        "grow": AtlasMask.grow,
+        "register": engines.register,
+        "ElastixAffineRegistration": engines.ElastixAffineRegistration,
+        "FireantsSyNRegistration": engines.FireantsSyNRegistration,
+        "StainPreparation": engines.StainPreparation,
+        "pieces_deformation": Section.pieces_deformation,
+        "open_job": langslice.open_job,
+    }
+    calls = [
+        node
+        for node in ast.walk(ast.parse(example_code(PIECE_EXAMPLE)))
+        if isinstance(node, ast.Call)
+        and (
+            (isinstance(node.func, ast.Attribute) and node.func.attr in targets)
+            or (isinstance(node.func, ast.Name) and node.func.id in targets)
+        )
+    ]
+    called = {
+        call.func.attr if isinstance(call.func, ast.Attribute) else call.func.id for call in calls
+    }
+    assert called == set(targets)
+    misfits = [
+        ast.unparse(call.func)
+        for call in calls
+        if not keywords_and_arity_fit(
+            call,
+            targets[call.func.attr if isinstance(call.func, ast.Attribute) else call.func.id],
+        )
+    ]
+    assert not misfits, f"the piece example calls {misfits} with arguments they do not take"
+
+
+def test_the_launch_paragraph_names_the_pieces_route_and_leaves_no_blank() -> None:
+    paragraph = SCRIPTING.format(folder="F", python="py", install="pip", machine="a GPU", slots=2)
+    assert "pieces_deformation" in paragraph and hasattr(Section, "pieces_deformation")
+    assert "F/LIBRARY.md` ends with these steps" in paragraph
+    assert not re.search(r"\{[a-z_]+\}", paragraph)

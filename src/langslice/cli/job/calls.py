@@ -14,7 +14,7 @@ A tool's arguments are flags (:func:`langslice.cli.job.parsers.verb_parser`):
 and ``--verbose`` (the whole reply: whole-stack rows, the descriptions written
 for a model). Every verb runs in the foreground of its command.
 
-Each call opens the job as it stands on disk (``langslice.toolbox.jobs.open_folder``), runs
+Each call opens the job as it stands on disk (``langslice.verbs.jobs.open_folder``), runs
 the verb through the same tool a running agent has and closes it, so a call
 sees what a running agent has written (``Job.sync``). The answer is the JSON
 envelope of :mod:`langslice.cli.job.envelope` on stdout; anything a
@@ -57,11 +57,11 @@ from langslice.cli.job.parsers import (
     verb_parser,
 )
 from langslice.core.refusal import FAILED_STATUSES, RefusalCode, ReplyStatus
-from langslice.handle.reference import write_library
 from langslice.job.folder.lock import JobBusy
-from langslice.toolbox.jobs import Opened
-from langslice.toolbox.served import SERVED
-from langslice.tools.descriptions.door_text import NOTES_KEY
+from langslice.verbs.descriptions.door_text import NOTES_KEY
+from langslice.verbs.jobs import Opened
+from langslice.verbs.library_reference import write_library
+from langslice.verbs.served import SERVED
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -158,7 +158,7 @@ def _execute(folder: str, name: str, rest: list[str], *, atlas_loader: Any) -> E
     if name == "env":
         from langslice.cli.job import environment as jobenv
         from langslice.job.folder.layout import JobLayout
-        from langslice.toolbox.jobs import NoJob, find
+        from langslice.verbs.jobs import NoJob, find
 
         try:
             layout = JobLayout(find(folder))
@@ -183,11 +183,11 @@ def record(
     """Log one call in the job folder (a ``call`` line of ``logs/events.jsonl``: the verb, its
     arguments as given, the envelope's outcome and message, the artifacts'
     paths, and ``reply``: the envelope itself as printed, kept in
-    ``logs/replies/``, :func:`langslice.toolbox.call_log.save_reply`). Never
+    ``logs/replies/``, :func:`langslice.verbs.call_log.save_reply`). Never
     raises; a folder without a job logs nothing."""
     from langslice.job.folder.layout import JobLayout
-    from langslice.toolbox.call_log import log_call, save_reply
-    from langslice.toolbox.jobs import NoJob, find
+    from langslice.verbs.call_log import log_call, save_reply
+    from langslice.verbs.jobs import NoJob, find
 
     try:
         layout = JobLayout(find(folder))
@@ -219,7 +219,7 @@ def record(
 
 
 def _open(folder: str, *, persist: bool, atlas_loader: Any) -> Opened:
-    from langslice.toolbox.jobs import NoJob, open_folder
+    from langslice.verbs.jobs import NoJob, open_folder
 
     try:
         return open_folder(
@@ -241,7 +241,7 @@ def call(
 ) -> Envelope:
     """Run the tool *verb* with *arguments* on the job *folder* names (see
     the module text)."""
-    from langslice.toolbox.catalog import VERBS
+    from langslice.verbs.catalog import VERBS
 
     dry_run = bool(options.get("dry_run"))
     opened = _open(folder, persist=not dry_run, atlas_loader=atlas_loader)
@@ -289,7 +289,7 @@ def _unknown_command(folder: str, name: str) -> Refusal:
         ``TOOL_OFF`` for a registration tool, its message saying where the
         tool is; else ``BAD_ARGUMENT``, naming the commands.
     """
-    from langslice.toolbox.catalog import VERBS
+    from langslice.verbs.catalog import VERBS
 
     tools = ", ".join(sorted(name.replace("_", "-") for name in CLI_VERBS))
     if name in VERBS:
@@ -323,9 +323,9 @@ def _command(job_folder: str, verb: str, arguments: dict[str, Any]) -> str:
 def _run(
     opened: Any, verb: str, tool: Any, arguments: dict[str, Any], *, dry_run: bool, verbose: bool
 ) -> Envelope:
-    from langslice.job.pictures import artifacts as picture_artifacts
-    from langslice.job.pictures import captured
-    from langslice.toolbox.catalog import VERBS
+    from langslice.job.views import artifacts as picture_artifacts
+    from langslice.job.views import captured
+    from langslice.verbs.catalog import VERBS
 
     job = opened.job
     with captured() as saved:
@@ -413,14 +413,14 @@ def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
     """Create (or continue) the job for the image folder *folder*: the job
     flags of ``langslice linear run``; ingest as every host does. With
     ``--registration FILE`` the file's linear registration is the job's
-    supplied placement (``langslice.toolbox.jobs.with_registration``): the result's
+    supplied placement (``langslice.verbs.jobs.with_registration``): the result's
     ``registration`` says what was placed and what was not, and its
     warnings are the envelope's (``BAD_ARGUMENT`` when it cannot be
     read, matched one to one, or places no section)."""
     from langslice.cli.linear import spec_from_args
     from langslice.core.sections.discovery import discover_slices
     from langslice.job.host_inputs import InputsChanged
-    from langslice.toolbox.jobs import (
+    from langslice.verbs.jobs import (
         NoJob,
         create,
         find,
@@ -487,7 +487,7 @@ def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
     try:
         from langslice.cli.job import launch as launches
         from langslice.job.folder.layout import write_job_file
-        from langslice.toolbox.jobs import VIEWER_KEY, job_viewer
+        from langslice.verbs.jobs import VIEWER_KEY, job_viewer
 
         layout = opened.job.layout
         state = opened.job.state
@@ -540,7 +540,7 @@ def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelop
     in ``logs/launches/`` (:mod:`langslice.cli.job.launch`)."""
     from langslice.cli.job import launch as launches
     from langslice.job.folder.layout import JobLayout
-    from langslice.toolbox.jobs import NoJob, find
+    from langslice.verbs.jobs import NoJob, find
 
     flag_parser("launch").parse_args(rest)
     try:

@@ -48,11 +48,11 @@ dependencies = [
     "imagecodecs",
     # Windowed and pyramid-level TIFF reads (langslice.core.sections.native) go through
     # tifffile's zarr store; a deformation record's arrays are an OME-Zarr
-    # store (langslice.core.fits.deformable.ome_warp).
+    # store (langslice.core.stack.ome_warp).
     "zarr>=3",
     "python-dotenv",
     "itk-elastix",
-    # The deformable engine (langslice.core.fits.deformable): fireants_syn fits
+    # The deformable engine (langslice.core.stack): fireants_syn fits
     # with FireANTs' SyN on torch (on the GPU when
     # torch sees one). FireANTs 1.5.0 is the newest release on PyPI, and PyPI
     # refuses a package whose dependency is a URL; its SGD optimizer composes
@@ -81,7 +81,7 @@ dependencies = [
     "tensorflow==2.21.*; sys_platform != 'darwin' or platform_machine == 'arm64'",
     "tf-keras==2.21.*; sys_platform != 'darwin' or platform_machine == 'arm64'",
     # SPOmiAlign's matcher, RoMa: the release SPOmiAlign (commit c7f8b7a)
-    # vendors, its own code unchanged (langslice.engines._spomialign).
+    # vendors, its own code unchanged (langslice.engines.spomialign).
     "romatch==0.1.2",
     # The LangSlice window as a desktop app of its own (gui/app.py):
     # pywebview shows the page in the system's web view.
@@ -133,7 +133,7 @@ include = ["langslice*"]
 langslice = [
     "core/atlas/*.json", "core/atlas/partitions/NOTICE", "core/atlas/partitions/*/*.tsv",
     "gui/static/*",
-    "engines/_deepslice/LICENSE",
+    "engines/deepslice/LICENSE",
 ]
 
 # The layered core's dependency rule (docs/developers/architecture.md): each
@@ -148,16 +148,14 @@ include_external_packages = true
 
 [[tool.importlinter.contracts]]
 id = "layers"
-name = "Layers: cli > mcp | agent | gui | handle > toolbox > engines > library > tools > job > core > runtime"
+name = "Layers: cli > mcp | agent | gui > verbs > engines > job > core > runtime"
 type = "layers"
 containers = ["langslice"]
 layers = [
     "cli",
-    "mcp | agent | gui | handle",
-    "toolbox",
+    "mcp | agent | gui",
+    "verbs",
     "engines",
-    "library",
-    "tools",
     "job",
     "core",
     "runtime",
@@ -165,23 +163,21 @@ layers = [
 
 [[tool.importlinter.contracts]]
 id = "no-models-below-the-doors"
-name = "engines, library, tools, job, core and runtime import no provider, agent framework or model client"
+name = "engines, job, core and runtime import no provider, agent framework or model client"
 type = "forbidden"
 source_modules = [
-    "langslice.runtime", "langslice.core", "langslice.job", "langslice.tools",
-    "langslice.library", "langslice.engines",
+    "langslice.runtime", "langslice.core", "langslice.job", "langslice.engines",
 ]
 forbidden_modules = ["langslice.providers", "google", "litellm", "openai", "mcp"]
 
 [[tool.importlinter.contracts]]
 id = "providers-import-core-only"
-name = "providers import nothing of a job, a tool, the library, an engine or a door"
+name = "providers import nothing of a job, an engine, a verb or a door"
 type = "forbidden"
 source_modules = ["langslice.providers"]
 forbidden_modules = [
-    "langslice.job", "langslice.tools", "langslice.library", "langslice.engines",
-    "langslice.toolbox", "langslice.handle", "langslice.mcp", "langslice.agent",
-    "langslice.gui", "langslice.cli",
+    "langslice.job", "langslice.engines", "langslice.verbs", "langslice.mcp",
+    "langslice.agent", "langslice.gui", "langslice.cli",
 ]
 
 [tool.pytest.ini_options]

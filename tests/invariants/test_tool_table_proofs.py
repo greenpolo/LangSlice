@@ -18,10 +18,10 @@ from langslice.core.refusal import RefusalCode
 from langslice.gui import labels
 from langslice.job.settings.spec import JobSpec
 from langslice.job.settings.tool_table import TOOLS
-from langslice.toolbox.build import TOOL_BODIES
-from langslice.toolbox.catalog import VERBS, enabled
-from langslice.tools.descriptions.description import DescriptionFacts
-from langslice.tools.descriptions.render import declaration
+from langslice.verbs.build import TOOL_BODIES
+from langslice.verbs.catalog import VERBS, enabled
+from langslice.verbs.descriptions.description import DescriptionFacts
+from langslice.verbs.descriptions.render import declaration
 
 REPO = Path(__file__).resolve().parents[2]
 PACKAGE = REPO / "src" / "langslice"

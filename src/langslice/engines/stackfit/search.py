@@ -29,14 +29,14 @@ from typing import Any, TypeVar
 import numpy as np
 import torch
 
+from langslice.core.atlas.sampler import AtlasSample, AtlasSampler
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines.stackfit import losses
 from langslice.engines.stackfit.geometry import PlaneFrame, plane_to_um
 from langslice.engines.stackfit.images import StackImages
-from langslice.library.activity import reported
-from langslice.library.proposal import Proposal
-from langslice.library.sampler import AtlasSample, AtlasSampler
-from langslice.library.section import Section
+from langslice.job.activity import reported
+from langslice.job.proposal import Proposal
+from langslice.job.section import Section
 from langslice.runtime.slots import GIB_PER_GPU_FIT, gpu_turn
 
 Made = TypeVar("Made")

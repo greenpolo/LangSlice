@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 from PIL import Image
 
-from langslice.core.fits.landmarks import glyph
+from langslice.core.geometry.landmarks import glyph
 from langslice.core.pictures import look
 from langslice.core.pictures.frame import Frame, frames_of
 from langslice.core.pictures.options import Look
@@ -19,7 +19,7 @@ from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 
 if TYPE_CHECKING:
-    from langslice.core.fits.deformation import RecordStore
+    from langslice.core.stack.record_store import RecordStore
 
 
 def pair_picture(

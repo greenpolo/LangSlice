@@ -9,14 +9,14 @@ blocks, files).
 
 The layer rule (``pyproject.toml`` ``[tool.importlinter]``, run by
 ``tests/repo/test_import_layers.py``): modules here import other core modules and
-:mod:`langslice.runtime` only; never the job, the tools, the library, an
+:mod:`langslice.runtime` only; never the job, the verbs, an
 engine, a door, a provider, or ``google.*``, ``litellm``, ``openai``.
 
 Sub-packages: :mod:`.atlas` (BrainGlobe access, atlas planes and their
 sampling), :mod:`.sections` (section files: channels, images, masks, damage,
-renders), :mod:`.stack` (the stack state and its JSON), :mod:`.geometry`
-(affine maps, triangulation), :mod:`.fits` (a registration's transforms,
-deformations and landmarks as stored, and the arithmetic on them),
+renders), :mod:`.stack` (the stack state and its JSON, the stored
+deformation records and their OME-Zarr store), :mod:`.geometry` (affine maps,
+triangulation, transforms, displacement fields and the arithmetic of fits),
 :mod:`.maps` (section maps and their ITK and imported forms), :mod:`.pictures`
 (every picture drawn and its options). Single modules: :mod:`.workspace` (one
 job's sections and atlas), :mod:`.space`, :mod:`.refusal`,

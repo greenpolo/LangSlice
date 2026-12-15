@@ -6,7 +6,7 @@ them for each section at each plane:
 1. the fixed image, ``section.image(name)`` (or the caller's ``Image``);
 2. the moving image, ``job.atlas.reslice(plane, image=...)``;
 3. the caller's preprocessing steps, in order (none by default; the
-   steps of :mod:`langslice.engines._shared.stain` are LangSlice's);
+   steps of :mod:`langslice.engines.stain` are LangSlice's);
 4. ``method.register(fixed, moving, ...)``, a
    :class:`~langslice.core.geometry.registration.RegistrationResult`;
 5. ``section.proposal_from(result, plane)``, a proposal not written
@@ -24,7 +24,6 @@ import numpy as np
 
 from langslice.core.atlas.planes import SlicePlane
 from langslice.core.failures import ENGINE_FAILURES
-from langslice.core.fits.engine_log import engine_output, failure_message
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import (
     Preprocess,
@@ -34,15 +33,16 @@ from langslice.core.geometry.registration import (
 from langslice.core.geometry.transforms import Transform
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines._shared.candidates import candidate_planes, fit_each, for_section
-from langslice.engines._shared.channels import Channel, channels_of
-from langslice.library.proposal import digest_now
+from langslice.engines.candidates import candidate_planes, fit_each, for_section
+from langslice.engines.channels import Channel, channels_of
+from langslice.engines.engine_log import engine_output, failure_message
+from langslice.job.proposal import digest_now
 
 if TYPE_CHECKING:
-    from langslice.library.atlas import Atlas
-    from langslice.library.proposal import Proposal
-    from langslice.library.proposals import Proposals
-    from langslice.library.section import Section
+    from langslice.job.atlas import Atlas
+    from langslice.job.proposal import Proposal
+    from langslice.job.proposals import Proposals
+    from langslice.job.section import Section
 
 
 def _named(value: Any) -> Any:
@@ -87,7 +87,7 @@ def _moving_image(value: Any, section: Section, plane: SlicePlane) -> Image:
 
 def _atlas(section: Section) -> Atlas:
     """The library atlas of *section*'s job."""
-    from langslice.library.atlas import Atlas
+    from langslice.job.atlas import Atlas
 
     return Atlas(section.reach.run, section.reach.records)
 
@@ -148,7 +148,7 @@ def _fixed_mask(value: Any, section: Section) -> Any:
     """A section mask (a ``SectionMask``, or a fit-grid array) as its weights
     on the fit grid (``BAD_ARGUMENT`` for another section's or another
     shape); an ``Image`` or None as it is."""
-    from langslice.library.masks import as_section_mask
+    from langslice.job.masks import as_section_mask
 
     if value is None or isinstance(value, Image):
         return value
@@ -158,7 +158,7 @@ def _fixed_mask(value: Any, section: Section) -> Any:
 def _moving_mask(value: Any, section: Section, plane: SlicePlane) -> Any:
     """An ``AtlasMask`` as its pixels on the native plane at *plane*; an
     array or an ``Image`` as it is."""
-    from langslice.library.masks import AtlasMask
+    from langslice.job.masks import AtlasMask
 
     if value is None or isinstance(value, (Image, np.ndarray)):
         return value
@@ -287,7 +287,7 @@ def register(
     through ``job.atlas.reslice(plane, image=...)``) or an ``Image``;
     *channels* adds pairs of a section image and an atlas image as further
     channels (``(section_image, atlas_image[, weight])`` or a dict with
-    ``metric`` and ``normalize`` too; :mod:`langslice.engines._shared.channels`),
+    ``metric`` and ``normalize`` too; :mod:`langslice.engines.channels`),
     each at its weight and metric; *preprocess* runs the caller's steps in order, each a
     callable of a :class:`~langslice.core.geometry.registration.RegistrationInputs`
     that returns one (``Regrid``, ``RescaleMovingIntensity``,

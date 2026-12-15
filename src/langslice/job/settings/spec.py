@@ -688,7 +688,7 @@ class JobSpec(Strict):
         *image_folder* and *job_dir* are made absolute. *inputs* are read
         once (:func:`supplied_inputs`). *registration* says a linear
         registration file made elsewhere will be imported
-        (``langslice.toolbox.jobs.with_registration``): it supplies every
+        (``langslice.verbs.jobs.with_registration``): it supplies every
         section's placement, so inputs that do too are refused. *tasks* None
         takes :func:`default_tasks`. *settings* are any other fields, checked
         as :meth:`from_dict` checks them (``ValueError``).
