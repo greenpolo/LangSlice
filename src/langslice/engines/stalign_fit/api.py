@@ -53,9 +53,9 @@ def stalign(
     deformation it holds); ``both`` refits the affine with the warp, as STalign runs by default, and
     proposes the whole map as the deformation (a section holding a deformation is refused: fit
     ``warp`` on it). With *landmarks* the section's landmark pairs on its current plane pull the fit
-    (STalign's point term, *landmark_sd_um* its ``sigmaP``); a section without pairs, or holding a
-    deformation, is refused. One section after another, in this process; a section that cannot be
-    fitted is in ``.failed``.
+    (STalign's point term, *landmark_sd_um* its ``sigmaP``), through the deformation a section
+    holds; a section without pairs is refused. One section after another, in this process; a
+    section that cannot be fitted is in ``.failed``.
     """
     from langslice.engines.lddmm.engine import LDDMMRegistration
     from langslice.engines.registration import register
@@ -141,12 +141,6 @@ def _refusal(section: Section, fit: str, landmarks: bool) -> RefusedError | None
             RefusalCode.PRECONDITION,
             'fit "both" would refit the transform, which clears the section\'s deformation; '
             'fit "warp" to bend on top of it',
-        )
-    if landmarks and section.deformation:
-        return RefusedError(
-            RefusalCode.PRECONDITION,
-            f"{section.id} holds a deformation, and landmarks pull a fit from its placement: "
-            "fit without landmarks, or clear the deformation first",
         )
     if landmarks and not [pair for pair in section_pairs(record) if not pair.stale]:
         return RefusedError(

@@ -285,6 +285,39 @@ def test_stalign_landmarks_pull_each_pair_together() -> None:
 
 
 @pytest.mark.slow
+def test_stalign_landmarks_pull_through_the_deformation_a_section_holds() -> None:
+    """On a section holding a warp the pairs are found through it: 60 steps bring each pair from
+    about 12 atlas pixels apart (the free fit) to a tenth of that, read at the nearest pixel."""
+    ends = [((100.0, 100.0), (112.0, 108.0)), ((200.0, 120.0), (212.0, 128.0))]
+    ends.append(((160.0, 150.0), (172.0, 158.0)))
+    with slab_job(positions=POSITIONS) as job:
+        fit_affine(job, [SECTION])
+        assert job.write(list(engines.stalign(job.section(SECTION), iterations=20))).ok
+        picture = job.look(mode="overlay", sections=[SECTION])["pictures"][0]["id"]
+        placed = job.set_landmarks(
+            section=SECTION,
+            pairs=[
+                {
+                    "atlas": {"picture": picture, "x": atlas[0], "y": atlas[1]},
+                    "section": {"picture": picture, "x": section[0], "y": section[1]},
+                }
+                for atlas, section in ends
+            ],
+            view=False,
+        )
+        assert placed["status"] == "ok", placed
+        section = job.section(SECTION)
+        assert section.deformation is not None
+        record = section.reach.records.get(section.id)
+        free = engines.stalign(section, iterations=60)
+        pulled = engines.stalign(section, iterations=60, landmarks=True, landmark_sd_um=5.0)
+        assert len(pulled) == 1 and not pulled.failed
+        apart = landmark_error(free[0], record).min()
+        assert apart > 5.0
+        assert landmark_error(pulled[0], record).max() < apart / 10
+
+
+@pytest.mark.slow
 def test_emlddmm_proposes_each_sections_cut_of_one_warp_without_writing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

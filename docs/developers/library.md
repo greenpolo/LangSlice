@@ -563,8 +563,8 @@ image, levels or steps to change one stage. `fit="both"` refits the affine with
 the warp (STalign's default) and proposes the whole map as the deformation; a
 section that holds a deformation is refused it. `landmarks=True` adds STalign's
 point term over the section's landmark pairs on its current plane (`sigmaP`
-`landmark_sd_um`); a section without pairs, or holding a deformation, is
-refused.
+`landmark_sd_um`, pulled through the deformation a section holds); a section
+without pairs is refused.
 `langslice.engines.stalign_plane(sections)` runs STalign's plane search on
 the registration stages: the section registered in plane (Elastix's affine)
 at STalign's 27 candidate planes about its written placement
