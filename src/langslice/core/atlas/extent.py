@@ -1,20 +1,4 @@
-"""Where regions begin and end along the slicing axis: :func:`region_extents`.
-
-A plane at cutting angles ``(pitch, yaw)`` holds a voxel at exactly one
-position (the stack's convention, :mod:`langslice.core.atlas.planes`), and
-that position is a linear function of the voxel's place. A region's extent at
-those angles is the least and greatest position over its voxels: the first
-and last plane, in the stack's positions, that cuts it. A region entry with a
-side (``"HF:left"``) counts only that hemisphere's voxels, so the two sides'
-extents differ by what the yaw (or a tilt across the midline) does to them.
-
-An atlas's labels hold stray voxels far from their region (a few cortex
-voxels at the back of the hindbrain), so the extent is read from the planes
-the region really fills: the voxels are counted per plane (one voxel deep),
-and a plane counts when it holds at least :data:`EXTENT_SHARE` of the
-region's fullest plane; the extent runs from the first such plane to the
-last.
-"""
+"""Where regions begin and end along the slicing axis: :func:`region_extents`."""
 
 from __future__ import annotations
 
@@ -35,9 +19,10 @@ counts when it holds at least this share of the fullest plane's voxels."""
 
 @dataclass(frozen=True)
 class RegionExtent:
-    """One region entry's extent: the positions (atlas millimetres along the
-    slicing axis) of the first and last plane that cuts it at the angles
-    asked, ``first_mm <= last_mm``, and how many voxels it has."""
+    """One region entry's extent: the first and last plane positions (atlas mm
+    along the slicing axis) that cut it, ``first_mm <= last_mm``, and its voxel
+    count.
+    """
 
     name: str
     first_mm: float
@@ -54,8 +39,8 @@ def region_extents(
     yaw_deg: float = 0.0,
 ) -> list[RegionExtent]:
     """The extent of each entry of *regions* at cutting angles *pitch_deg* and
-    *yaw_deg* (module text), in entry order. An entry with no voxels has
-    ``nan`` positions."""
+    *yaw_deg*, in entry order. An entry with no voxels has ``nan`` positions.
+    """
     ids, indices = compact_annotation(atlas)
     context = atlas_space_context(atlas)
     resolution = np.asarray(context.resolution_um, dtype=np.float64)
@@ -85,8 +70,7 @@ def region_extents(
 
 
 def _filled(positions: np.ndarray, step_mm: float) -> tuple[float, float]:
-    """The first and last position of the planes (*step_mm* deep) that hold
-    at least :data:`EXTENT_SHARE` of the fullest plane's voxels."""
+    """First and last plane (*step_mm* deep) holding :data:`EXTENT_SHARE` of the fullest plane."""
     low = float(positions.min())
     bins = np.floor((positions - low) / step_mm).astype(np.int64)
     counts = np.bincount(bins)

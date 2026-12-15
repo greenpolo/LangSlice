@@ -1,15 +1,4 @@
-"""Sections as the run sees them: the renders every picture and fit start from.
-
-Every path that shows or measures a section goes through :func:`render_slice`, so the
-pixels the agent judges are the pixels a fit is computed on. Corrections are
-applied in one order everywhere: ROTATE first, then FLIP left-right. Renders
-are cached on the workspace (``render_cache``, ``render_scale``) and shared:
-read them, never mutate them. A job's renders up to :data:`RENDER_FILES`
-``largest_edge`` are also kept as files
-(:class:`~langslice.core.workspace.KeptFiles`), so a script that starts in a
-new process reads a picture-sized PNG instead of decoding and resizing every
-whole section image again.
-"""
+"""Sections as the run sees them: the renders every picture and fit start from."""
 
 from __future__ import annotations
 
@@ -41,9 +30,7 @@ _ROTATE_OPS = {
 
 
 def drawn_look(record: Section, look: SectionLook) -> dict[str, Any]:
-    """*look* with the section image it draws resolved on *record*: None is
-    ``{"image": "preprocessed"}``, and a made image carries its file's digest
-    (``{"image", "digest"}``)."""
+    """*look* resolved on *record*: None is ``preprocessed``, made images add their ``digest``."""
     if look is not None and "image" not in look:
         return look
     name = PREPROCESSED if look is None else str(look["image"])
@@ -54,8 +41,7 @@ def drawn_look(record: Section, look: SectionLook) -> dict[str, Any]:
 
 
 def look_token(ctx: Workspace, record: Section, look: SectionLook) -> str:
-    """The render-cache slot of a look on *record* (a made image's is its
-    file's digest)."""
+    """The render-cache slot of a look on *record*."""
     return json.dumps(drawn_look(record, look), sort_keys=True)
 
 
@@ -79,22 +65,14 @@ def render_slice(
 ) -> Image.Image:
     """One section as the run sees it: one of its section images, sized and oriented.
 
-    *look* None is the section's ``preprocessed`` image
-    (:mod:`langslice.core.sections.images`). ``{"image": name}`` is any section
-    image alone, in gray: a raw channel as the file holds it, a made one (the
-    opening ``preprocessed`` included) its file, each held at the working
-    copy's size and resized here. ``{"overlay": [raw names]}`` is several raw
-    channels in their colours
-    (:func:`langslice.core.sections.channels.composite`); ``{"file": True}``
-    the working copy as read, in colour (a script's raw raster). Every look is
-    drawn at the SAME size, so geometry never depends on the image drawn.
-    Display only: the user's file is never touched. The whole image frame is
-    always drawn.
+    *look* None is the section's ``preprocessed`` image. ``{"image": name}`` is
+    any section image alone, in gray; ``{"overlay": [raw names]}`` is several
+    raw channels in their colours; ``{"file": True}`` the working copy as read,
+    in colour. Every look is drawn at the same size, so geometry never depends
+    on the image drawn, and the whole image frame is always drawn.
 
-    *long_edge* is a ceiling, never a target: a source smaller than it is
-    returned at its own size (nothing is upsampled).
-
-    Renders are cached on *ctx*, so the returned image is shared: read it,
+    *long_edge* is a ceiling, never a target: a smaller source is returned at
+    its own size. Renders are cached on *ctx*, so the returned image is shared:
     never mutate it in place.
     """
     key = render_cache_key(ctx, record, long_edge=long_edge, look=look)
@@ -124,10 +102,7 @@ def render_slice(
 
 @dataclass(frozen=True)
 class _RenderFiles:
-    """Renders up to *largest_edge* pixels are kept as files (bigger ones
-    cost more disk than their decode saves; :class:`KeptFiles` names
-    them); the render's scale (file pixels per render pixel) is the PNG
-    text entry *scale_key*."""
+    """Renders up to *largest_edge* pixels are kept as files, the scale in PNG text *scale_key*."""
 
     largest_edge: int = 2048
     scale_key: str = "langslice_scale"
@@ -139,16 +114,14 @@ RENDER_FILES = _RenderFiles()
 def _render_file(
     ctx: Workspace, key: tuple[str, bool, int, int, str], long_edge: int
 ) -> Path | None:
-    """The file render *key* is kept in, None where none is kept (no job
-    folder, a large render, an image file that cannot be read)."""
+    """The file render *key* is kept in; None for no job folder, a large render or a bad image."""
     if long_edge > RENDER_FILES.largest_edge:
         return None
     return ctx.kept_file(key[0], ["render", *key[1:]], ".png")
 
 
 def _kept_render(path: Path) -> tuple[float, Image.Image] | None:
-    """``(scale, render)`` from the kept file *path*; None when there is
-    none or it cannot be read."""
+    """``(scale, render)`` from the kept file *path*; None when missing or unreadable."""
     try:
         with Image.open(path) as held:
             held.load()
@@ -158,7 +131,6 @@ def _kept_render(path: Path) -> tuple[float, Image.Image] | None:
 
 
 def _keep(path: Path, image: Image.Image, scale: float) -> None:
-    """Write *image* to *path* with its *scale*, whole or not at all."""
     info = PngImagePlugin.PngInfo()
     info.add_text(RENDER_FILES.scale_key, repr(float(scale)))
     held = io.BytesIO()
@@ -180,7 +152,6 @@ def _look_image(
     look: dict[str, Any],
     size: tuple[int, int],
 ) -> Image.Image:
-    """*look* (resolved, :func:`drawn_look`) drawn unoriented at *size*, RGB."""
 
     def framed(image: Image.Image) -> Image.Image:
         if image.size != size:
@@ -207,9 +178,8 @@ def canvas_um_per_px(
 ) -> tuple[float | None, str]:
     """``(micrometres per pixel of the RENDER, source)`` for one section.
 
-    The render is a downsample of the file, so the file's pixel size times
-    the downsample factor is the working canvas's. ``(None, "")`` when
-    neither the file nor the host supplies one.
+    The file's pixel size times the render's downsample factor; ``(None, "")``
+    when neither the file nor the host supplies one.
     """
     from_file, source = ctx.calibration(record.id)
     if from_file is None:
@@ -232,12 +202,11 @@ def shown_section(
     """The render a PICTURE of *section* is drawn from, *long_edge* at most.
 
     *section* is the :data:`PREVIEW_LONG_EDGE` working frame every fit and
-    every written transform is computed on, and *um_per_px* its calibration.
-    At the working frame's own size with the default *look* this returns them
-    unchanged with factors ``(1.0, 1.0)``; otherwise a render of the same
-    section in *look* at *long_edge* (never upsampled past the working copy),
-    its micrometres per pixel, and the ``(fx, fy)`` that carry working-frame
-    pixels onto it. Nothing computed is drawn from here.
+    transform is computed on, *um_per_px* its calibration. At that size with
+    the default *look* they come back with factors ``(1.0, 1.0)``; otherwise a
+    render of the section in *look* at *long_edge* (never upsampled past the
+    working copy), its micrometres per pixel, and the ``(fx, fy)`` carrying
+    working-frame pixels onto it.
     """
     if long_edge == PREVIEW_LONG_EDGE and look is None:
         return section, um_per_px, (1.0, 1.0)

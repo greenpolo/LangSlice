@@ -1,23 +1,5 @@
 """The atlas's region hierarchy as arrays: parents, children, depths, colours,
-which regions the annotation volume holds, and named partitions.
-
-:class:`Ontology` is built once per atlas from BrainGlobe's structure records
-(each record's ``structure_id_path``, root first) and answers every walk a
-:class:`langslice.core.atlas.regions.RegionSet` makes without scanning the
-records again. Nothing in it changes after it is built: there is no selection
-and no blacklist to set, so the same question always has the same answer.
-
-Two reductions are written here from their definitions:
-
-* the minimum tree cover of a set of regions: while some region's children are
-  all in the set, put that region in their place;
-* the partition of label ids by a set: each id goes to the first region of the
-  set on its path to the root (itself included), or to 0.
-
-Partitions an atlas publishes as data (Allen's major divisions and summary
-structures, and the same for the Kim and SilvaLab mouse atlases) are read from
-``partitions/<atlas name>/<partition>.tsv`` (see ``partitions/NOTICE``).
-"""
+which regions the annotation volume holds, and named partitions."""
 
 from __future__ import annotations
 
@@ -45,8 +27,6 @@ class Ontology:
 
     Attributes
     ----------
-    atlas
-        The BrainGlobe atlas it describes.
     parent
         Each region's parent id; the root's is 0.
     depth

@@ -76,14 +76,7 @@ def atlas_image_picture(
     *,
     angles: Angles | None = None,
 ) -> Image.Image | None:
-    """The atlas images *kinds* on the native plane grid; None for the template alone.
-
-    At *angles* (a section's own, or the stack's when None). ``template`` alone
-    is left to the renderers' own reference path. Any other atlas image is
-    stretched inside the atlas anatomy; two images are added in their two
-    colours (:func:`langslice.core.sections.channels.channel_colors`); no
-    image is a black plane (the lines alone).
-    """
+    """The atlas images *kinds* on the native plane grid at *angles*; None is the template alone."""
     images = tuple(kind for kind in kinds if kind != BORDERS)
     if images == (TEMPLATE,):
         return None
@@ -124,10 +117,11 @@ def framed_section(
     long_edge: int,
     zoom_px: tuple[float, ...] = (),
 ) -> Rendered:
-    """One section as corrected, the whole image, in *look* at *long_edge*,
-    with its frame. *zoom_px* (pixels of the unzoomed picture) renders the
-    section larger (never past its working copy) and crops that window, so
-    it magnifies."""
+    """One section as corrected, the whole image, in *look* at *long_edge*, with its frame.
+
+    *zoom_px* (pixels of the unzoomed picture) renders the section larger (never past its working
+    copy) and crops that window.
+    """
     whole = render_slice(ctx, record, long_edge=long_edge, look=look)
     if not zoom_px:
         return Rendered(
@@ -159,16 +153,13 @@ def framed_atlas(
     um_per_px: float | None = None,
     angles: Angles | None = None,
 ) -> Rendered:
-    """The atlas at *position_mm*, framed to its anatomy, with *look*'s
-    atlas layers and lines, and its frame; its ``border_word`` says the lines
-    drawn.
+    """The atlas at *position_mm*, framed to its anatomy, with *look*'s atlas layers and lines, and
+    its frame.
 
-    At *angles*: a section's own for a picture beside that section, the
-    stack's view angles for one without; None, the stack's one angle. At most
-    *long_edge* and never upsampled past the plane's own voxels, unless
-    *um_per_px*: then drawn at exactly that scale, lines included, to sit
-    beside a section drawn at the same scale. *zoom_px* is a window in pixels
-    of the unzoomed picture.
+    At *angles*: a section's own for a picture beside that section, the stack's view angles for one
+    without. At most *long_edge* and never upsampled past the plane's own voxels, unless
+    *um_per_px*: then drawn at exactly that scale. *zoom_px* is a window in pixels of the unzoomed
+    picture.
     """
     from langslice.core.atlas.borders import atlas_um_per_px
     from langslice.core.pictures.atlas_plane import (
@@ -269,9 +260,7 @@ def atlas_caption(
     angles: Angles | None = None,
     median: bool = False,
 ) -> str:
-    """The label burned into an atlas picture drawn at *angles* (the stack's
-    when None); *median*: drawn at the median of differing sections' angles,
-    which the label says."""
+    """The label burned into an atlas picture at *angles*; *median*: median of differing angles."""
     from langslice.core.pictures.captions import view_angles_label
 
     shown = view_angles_label(plane_angles(state, angles), median=median)

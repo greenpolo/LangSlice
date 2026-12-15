@@ -1,18 +1,4 @@
-"""The atlas's own images: its template and every additional reference it ships.
-
-An atlas image is a grayscale volume on the atlas's own grid. BrainGlobe
-atlases carry one ``template`` and may carry any number of additional
-references (another modality or stain on the same grid, e.g.
-``ccfv3augmented_mouse``'s single-animal Nissl, DeMBA's MRI, light-sheet and
-STPT templates). LangSlice offers exactly these, under BrainGlobe's own
-names, to the agent's pictures and fits. One addition: an Allen
-CCFv3 atlas also gets :data:`BORROWED_NISSL` (below).
-
-A script adds images of its own (:func:`add_image`: a volume on the atlas
-grid, such as a stain predicted from the atlas's regions), held by the
-atlas object in this process only and offered beside the atlas's own under
-their names to every fit, picture and sampler.
-"""
+"""The atlas's own images: its template and every additional reference it ships."""
 
 from __future__ import annotations
 
@@ -63,11 +49,7 @@ def _takes_borrowed_nissl(atlas: Any) -> bool:
 
 
 def _borrowed_nissl(atlas: Any) -> np.ndarray:
-    """The augmented atlas's template on *atlas*'s grid, zero outside its brain.
-
-    Kept per atlas grid: every one the disk cache maps (a memory map costs
-    nothing to keep), and of those held in memory (no disk cache, or a
-    volume too large for it) the latest alone."""
+    """The augmented atlas's template on *atlas*'s grid, zero outside its brain."""
     affine_transform = cast("Callable[..., np.ndarray]", ndimage.affine_transform)
 
     from langslice.core.atlas.load import load_atlas
@@ -105,9 +87,7 @@ RESERVED = frozenset({"annotation", "borders", "inside"})
 
 @dataclass(frozen=True)
 class AddedImage:
-    """An image a script added to the atlas: its *volume* (float32 on the
-    atlas grid) and a *token* new with every addition, which keys the
-    caches of what is made from it."""
+    """An image a script added: its float32 *volume* on the atlas grid and a fresh *token*."""
 
     volume: np.ndarray
     token: str
@@ -123,10 +103,12 @@ def added_images(atlas: Any) -> dict[str, AddedImage]:
 
 
 def add_image(atlas: Any, name: str, volume: Any) -> str:
-    """Add *volume* (the atlas grid's shape, any numbers) to *atlas* as the
-    image *name*, replacing one added under that name before; ``ValueError``
-    for a name the atlas's own images or the annotation hold, or a volume of
-    another shape."""
+    """Add *volume* (the atlas grid's shape, any numbers) to *atlas* as the image
+    *name*, replacing one added under that name before.
+
+    ``ValueError`` for a name the atlas's own images or the annotation hold, or
+    a volume of another shape.
+    """
     name = str(name).strip()
     if not name or name in RESERVED or name == NISSL or name in _real_images(atlas):
         raise ValueError(f"{name!r} names one of the atlas's own images; choose another name")
@@ -152,24 +134,25 @@ def _real_images(atlas: Any) -> tuple[str, ...]:
 
 
 def _own_images(atlas: Any) -> tuple[str, ...]:
-    """The atlas's image names, its real ones and those added to it, without
-    the :data:`NISSL` alias."""
+    """The atlas's image names, real and added, without the :data:`NISSL` alias."""
     return (*_real_images(atlas), *added_images(atlas))
 
 
 def atlas_images(atlas: Any) -> tuple[str, ...]:
-    """The atlas's image names: ``template``, then its additional references
-    in BrainGlobe's order, the images added to it (:func:`add_image`), then
-    the alias :data:`NISSL` (always accepted; :func:`default_image` says what
-    it stands for)."""
+    """The atlas's image names: ``template``, its additional references in
+    BrainGlobe's order, the images added to it (:func:`add_image`), then the
+    alias :data:`NISSL` (always accepted; :func:`default_image` says what it
+    stands for).
+    """
     return (*_own_images(atlas), NISSL)
 
 
 def default_image(atlas: Any) -> str:
-    """The real image name :data:`NISSL` stands for on *atlas*: the borrowed
-    Nissl (:data:`BORROWED_NISSL`) where the atlas takes it; the template of
-    ``ccfv3augmented_mouse_25um`` (itself a Nissl); an additional reference
-    whose name contains ``nissl``; else ``template``."""
+    """The real image name :data:`NISSL` stands for on *atlas*: the borrowed Nissl
+    (:data:`BORROWED_NISSL`) where the atlas takes it; the template of
+    ``ccfv3augmented_mouse_25um``; an additional reference whose name contains
+    ``nissl``; else ``template``.
+    """
     if _takes_borrowed_nissl(atlas):
         return BORROWED_NISSL
     if getattr(atlas, "atlas_name", "") == AUGMENTED_ATLAS:
@@ -181,9 +164,10 @@ def default_image(atlas: Any) -> str:
 
 
 def nissl_note(atlas: Any, asked: str) -> str | None:
-    """What the reply says when *asked* is the default :data:`NISSL` and the atlas's template IS
-    a Nissl (``ccfv3augmented_mouse_25um``): the request was honoured, not replaced. None for
-    any other name or atlas."""
+    """What the reply says when *asked* is the default :data:`NISSL` and the
+    atlas's template IS a Nissl (``ccfv3augmented_mouse_25um``): the request
+    was honoured, not replaced. None otherwise.
+    """
     if (
         asked == NISSL
         and default_image(atlas) == TEMPLATE
@@ -198,8 +182,9 @@ def nissl_note(atlas: Any, asked: str) -> str | None:
 
 def resolve_image(atlas: Any, name: str) -> str:
     """*name* as a real image name of *atlas*: :data:`NISSL` becomes
-    :func:`default_image`; any other name must be one of the atlas's images.
-    ``ValueError`` names the images the atlas has."""
+    :func:`default_image`; any other name must be one of the atlas's images
+    (``ValueError`` names them).
+    """
     if name == NISSL:
         return default_image(atlas)
     if name not in _own_images(atlas):

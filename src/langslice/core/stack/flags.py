@@ -1,8 +1,7 @@
 """The flags a fit carries: what about its result a reader should check.
 
-A flag is not a refusal: the fit is written, and its row lists each flag
-as ``{"code": ..., ...}`` with the numbers behind it. The codes are strings
-the agent reads, so a member's value never changes.
+A flag is not a refusal: the fit is written, and its row lists each flag as
+``{"code": ..., ...}`` with the numbers behind it. A member's value never changes.
 """
 
 from __future__ import annotations

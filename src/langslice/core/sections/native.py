@@ -1,29 +1,4 @@
-"""Sections at their image file's own resolution, a window at a time: what a zoom shows.
-
-Every other picture is drawn from the section's working copy (at most
-``image_prep.WORKING_MAX_EDGE`` long). A zoom on a section (``look``'s
-``section`` and ``overlay`` pictures, and every change tool's picture) is
-drawn again from the image file itself: :func:`section_pixels` takes, for
-each pixel of the zoomed picture, the working-copy point it shows (the
-caller's geometry: quarter turn and flip, placement, deformation)
-and returns the file's pixels there, read only around those points
-(:func:`read_region`: a tiled or pyramidal TIFF through tifffile's zarr
-store, never decoded whole; any other file decoded and cut).
-
-The colours are the picture's own. A look (a section image, the raw
-channels together, the working copy as read) is a
-function of the whole section, CLAHE included, so it is not recomputed on a
-window. Instead it is drawn on the whole working copy as every unzoomed
-picture draws it, and carried to the file's pixels by a local linear fit
-(a guided filter, He, Sun and Tang 2013): around each working-copy pixel
-the look is fitted as an offset plus a gain on the raw channels, and the
-fit is applied to the raw channels read from the file. A look that is a
-plain map of the raw channels (a raw channel, or several together) is carried exactly;
-CLAHE's local contrast is carried at the working copy's scale, and the
-file's finer detail comes through at that contrast. Where the working copy
-is too flat to fit, the gain falls back to the one fitted over the whole
-window, never to zero.
-"""
+"""Sections at their image file's own resolution, a window at a time: what a zoom shows."""
 
 from __future__ import annotations
 
@@ -70,10 +45,11 @@ def unorient(image: Image.Image, rotation_deg: int, flip: bool) -> Image.Image:
 
 @dataclass(frozen=True)
 class Region:
-    """A window of an image file as read: its pages (each ``(rows, cols)`` or
-    ``(rows, cols, samples)``, the file's own sample type), and where they
-    sit: read pixel ``(j, i)`` is level pixel ``(origin + (j, i) * stride)``,
-    a level pixel spanning ``downsample`` file pixels."""
+    """A window of an image file as read: its pages (the file's own sample type) and where they sit.
+
+    Read pixel ``(j, i)`` is level pixel ``origin + (j, i) * stride``, a level
+    pixel spanning ``downsample`` file pixels.
+    """
 
     pages: list[np.ndarray]
     file_size: tuple[int, int]
@@ -90,13 +66,11 @@ class Region:
 
 
 def read_region(path: str | Path, box: tuple[int, int, int, int], step: int = 1) -> Region:
-    """The file pixels in *box* ``(x0, y0, x1, y1)``, about one read pixel
-    per *step* file pixels: a TIFF (plain, tiled or pyramidal, one or several
-    pages) through tifffile's zarr store, from the coarsest pyramid level
-    still at least that fine, only the tiles or strips the box touches
-    decoded; any other file (or a TIFF layout this does not read) decoded
-    whole and cut. Pages as :func:`langslice.core.sections.reading.read_pages`
-    gives them."""
+    """The file pixels in *box* ``(x0, y0, x1, y1)``, one read pixel per about *step* file pixels.
+
+    A TIFF decodes only the tiles or strips the box touches, from the coarsest
+    pyramid level still that fine; any other file is decoded whole and cut.
+    """
     step = max(1, int(step))
     if Path(path).suffix.lower() in (".tif", ".tiff"):
         try:
@@ -128,8 +102,7 @@ def _clamped(box: tuple[int, int, int, int], size: tuple[int, int]) -> tuple[int
 
 
 def _stride(pixels: int, step: int) -> int:
-    """A stride for reading *pixels* asked at *step*: half the step (so the
-    caller can average the rest away), more when the read would be too big."""
+    """A stride for reading *pixels* at *step*: half the step, more when the read is too big."""
     stride = max(1, step // 2)
     while pixels / float(stride * stride) > MAX_READ_PIXELS:
         stride += 1
@@ -201,10 +174,7 @@ def window_planes(
     names: tuple[str, ...],
     ranges: dict[str, IntensityRange],
 ) -> list[np.ndarray]:
-    """The raw channels *names* of a window, ``0..1`` float32, read as
-    :func:`langslice.core.sections.reading.channel_planes` reads the working
-    copy
-    (each page through the stretch its working plane was read with)."""
+    """The raw channels *names* of a window, ``0..1`` float32, stretched as the working planes."""
     if len(pages) == 1:
         page = np.asarray(pages[0])
         held = ranges[names[0]]
@@ -238,11 +208,12 @@ def _box(image: np.ndarray, radius: int) -> np.ndarray:
 def fit_look(
     target: np.ndarray, guide: np.ndarray, *, radius: int = FIT_RADIUS, eps: float = FIT_EPS
 ) -> tuple[np.ndarray, np.ndarray]:
-    """``(offset (rows, cols, 3), gain (rows, cols, k, 3))``: *target* (the
-    look, ``0..1``) as an offset plus a gain on *guide* (the k raw channels,
-    ``0..1``) around every pixel, then averaged over the same windows (a
-    colour guided filter). The gain is regularized towards the one fitted
-    over the whole region, so a flat window keeps the region's contrast."""
+    """``(offset (rows, cols, 3), gain (rows, cols, k, 3))`` of a colour guided filter.
+
+    *target* (the look, ``0..1``) is fitted as an offset plus a gain on *guide*
+    (the k raw channels), regularized towards the gain fitted over the whole
+    region, so a flat window keeps the region's contrast.
+    """
     rows, cols, k = guide.shape
     g = guide.reshape(-1, k).astype(np.float64)
     t = target.reshape(-1, target.shape[2]).astype(np.float64)
@@ -280,9 +251,7 @@ def fit_look(
 
 
 def working_look(ws: Workspace, record: Section, look: SectionLook) -> np.ndarray:
-    """The section in *look* on its whole working copy, before its quarter
-    turn and flip: ``(rows, cols, 3)`` ``0..1``, as an unzoomed picture of it
-    shows it (the render is cached)."""
+    """The section in *look* on its unturned working copy: ``(rows, cols, 3)``, 0..1."""
     from langslice.core.sections.renders import render_slice
 
     source, _factor = ws.working_source(record.id)
@@ -295,9 +264,7 @@ def working_look(ws: Workspace, record: Section, look: SectionLook) -> np.ndarra
 
 @dataclass(frozen=True)
 class NativePixels:
-    """:func:`section_pixels`' answer: the RGB pixels (uint8) asked for, which
-    of them lie on the section's image, and how many picture pixels one file
-    pixel spans there (above 1: the file has fewer pixels than the picture)."""
+    """The RGB pixels asked for, those on the image, and the picture pixels one file pixel spans."""
 
     rgb: np.ndarray
     inside: np.ndarray
@@ -311,11 +278,12 @@ def section_pixels(
     x: np.ndarray,
     y: np.ndarray,
 ) -> NativePixels:
-    """The section's pixels at working-copy points ``(x, y)`` (arrays of the
-    picture's shape; the working copy before its quarter turn and flip,
-    pixel centres at integers), read from its image file at the file's own
-    resolution and shown in *look* (see the module text). Raises when the
-    file cannot be read."""
+    """The section's pixels at working-copy points ``(x, y)`` (arrays of the picture's shape).
+
+    Points are on the working copy before turn and flip, pixel centres at
+    integers; the pixels are read from the file at its own resolution, shown
+    in *look*.
+    """
     from langslice.core.sections.channels import intensity_ranges
 
     source, _factor = ws.working_source(record.id)
@@ -405,11 +373,11 @@ def framed_window(
     window: tuple[float, ...],
     long_edge: int,
 ) -> tuple[Rendered, float]:
-    """``(picture, enlarged)``: *window* (``[x0, y0, x1, y1]`` fractions of
-    the section's whole picture, turned and flipped as it is shown)
-    read from the image file, its long side *long_edge* pixels, in *look*
-    (:func:`section_pixels`); *enlarged*, how many picture pixels one file
-    pixel spans (above 1: the file has fewer pixels than the picture)."""
+    """``(picture, enlarged)`` of *window* read from the image file in *look*.
+
+    *window* is ``[x0, y0, x1, y1]`` fractions of the section's whole picture,
+    turned and flipped as shown; the picture's long side is *long_edge*.
+    """
     source, _factor = ws.working_source(record.id)
     width, height = source.size
     x0, y0, x1, y1 = (float(v) for v in window)
@@ -470,8 +438,7 @@ def _file_size(path: str) -> tuple[int, int]:
 
 
 def _spacing(px: np.ndarray, py: np.ndarray, inside: np.ndarray) -> float:
-    """File pixels between neighbouring picture pixels (the median, along
-    both picture axes)."""
+    """File pixels between neighbouring picture pixels (the median, along both picture axes)."""
     steps: list[np.ndarray] = []
     if px.shape[1] > 1:
         keep = inside[:, 1:] & inside[:, :-1]

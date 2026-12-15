@@ -1,24 +1,9 @@
-"""A section's deformation as the job keeps it: grid, records, summary.
+"""A section's deformation as the job keeps it: the fit grid, saved records and their summary.
 
 What every deformable fit and the job share, whichever engine made the field:
-
-- the fit grid (:func:`fit_grid`): the section's oriented render at
-  :data:`FIT_LONG_EDGE` with its linear placement
-  (:class:`~langslice.core.geometry.placement.Placement`), and the
-  image a fit reads on it (:func:`section_image`: one of the section's images,
-  :mod:`langslice.core.sections.images`, a raw channel, ``preprocessed`` or
-  another made image, by name);
-- :class:`RecordStore`: records cached in memory and saved under the section's
-  folder (``deformable/<key>/``, each step's parent a sibling folder it names),
-  loaded back to fit on top of and for placement pictures;
-- :func:`linear_key` and :func:`clear_stale`: a deformation lives on top of
-  the linear placement it was fitted at, and any change to that placement
-  drops it;
-- :func:`summary` and :func:`flag_words`: a record's displacement, folds and
-  flags in a reply's words; :func:`reference`: what ``Section.deformation``
-  holds; :func:`record_from_map`: a map made elsewhere as a record.
-
-The FireANTs fit that fills the store is :mod:`langslice.engines.fireants`.
+the fit grid and the image a fit reads on it, a store of records cached in
+memory and saved under the section's folder, and the linear key that drops a
+deformation when its placement changes.
 """
 
 from __future__ import annotations
@@ -66,7 +51,7 @@ _STORE_LOCK = threading.Lock()
 
 
 def linear_key(state: Stack, section: Section) -> str:
-    """Identity of the section's linear placement: what a warp is fitted on."""
+    """Identity of the section's linear placement, which a warp is fitted on."""
     return digest(
         {
             "atlas": state.atlas,
@@ -102,14 +87,12 @@ class FitStart(StrEnum):
 class Grid:
     """One section's fit grid: its linear placement and the default image.
 
-    ``image`` is the section's oriented render (its ``preprocessed`` image,
-    :mod:`langslice.core.sections.images`, never the acquisition file's
-    pixels), its pixel ``i`` at ``i * mm_per_px`` millimetres of the section;
-    ``placement`` puts the native atlas plane on it. ``working_size`` is the
-    working frame the six stored numbers are normalized against and
-    ``working_to_image`` (3x3 on ``[x, y, 1]``) its pixel centres on the
-    image's. ``handoff`` is what the grid was made from (orientation,
-    calibration, sizes), kept in a record's provenance.
+    ``image`` is the section's oriented ``preprocessed`` render, its pixel
+    ``i`` at ``i * mm_per_px`` millimetres of the section; ``placement`` puts
+    the native atlas plane on it. ``working_size`` is the working frame the six
+    stored numbers are normalized against and ``working_to_image`` (3x3 on
+    ``[x, y, 1]``) its pixel centres on the image's. ``handoff`` is what the
+    grid was made from, kept in a record's provenance.
     """
 
     record: Section
@@ -125,22 +108,10 @@ class Grid:
         start_params: Sequence[float],
         step: np.ndarray,
     ) -> list[float]:
-        """Store the grid placement *step* finds from *start_params*.
+        """The six normalized numbers of the placement *step* finds from *start_params*.
 
-        Parameters
-        ----------
-        start_params : Sequence[float]
-            The six numbers the grid was placed by.
-        step : numpy.ndarray
-            3x3 on the grid's ``[x, y, 1]``: a grid pixel to where it met
-            the atlas under the start.
-
-        Returns
-        -------
-        list[float]
-            The six normalized numbers of the placement the grid's
-            ``@ step``, by
-            :func:`~langslice.core.geometry.linear_placement.params_after_grid_step`.
+        *start_params* are the six numbers the grid was placed by; *step* is
+        3x3 on the grid's ``[x, y, 1]``, a grid pixel to where it met the atlas.
         """
         return params_after_grid_step(start_params, self.working_size, self.working_to_image, step)
 
@@ -153,20 +124,16 @@ def fit_grid(
     *,
     long_edge: int = FIT_LONG_EDGE,
 ) -> Grid:
-    """The section's fit grid at *long_edge*, placed by its written transform
-    (``ValueError`` saying why there is no usable linear placement).
+    """The section's fit grid at *long_edge*, placed by its written transform.
 
-    When the transform carries an ``orientation`` snapshot or a ``stale``
-    flag, it is checked first. The scale is the one every placement picture and
-    ``registration.json`` draw the section at
-    (:func:`langslice.core.geometry.calibration.calibrate` on its working frame,
-    carried to *long_edge*), so the placement puts the atlas here exactly
-    where the pictures show it, also for a section without a pixel size whose
-    position moved after its transform was written.
+    ``ValueError`` says why there is no usable linear placement. A transform's
+    ``orientation`` snapshot or ``stale`` flag is checked first. The scale is
+    the one every placement picture and ``registration.json`` draw the section
+    at, so the placement puts the atlas where the pictures show it.
 
-    *params* stand in for the six numbers of the section's written transform,
-    for a fit that starts from a placement it has not written: an Elastix fit
-    on a section with no transform yet starts from the identity.
+    *params* stand in for the six numbers of the written transform, for a fit
+    that starts from a placement it has not written (an Elastix fit on a
+    section with no transform starts from the identity).
     """
     from langslice.core.sections.images import PREPROCESSED, entry_of, is_opening
     from langslice.core.sections.renders import (
@@ -292,15 +259,11 @@ def section_image(
     grid: Grid,
     name: str,
 ) -> tuple[Image.Image, Any]:
-    """``(image, identity)`` of section image *name* a fit reads, on the fit
-    grid (:mod:`langslice.core.sections.images`: a raw channel,
-    ``preprocessed``
-    or another made image, drawn as
-    :func:`langslice.core.sections.renders.render_slice`
-    draws it at :data:`FIT_LONG_EDGE`). *identity* names it for the record
-    cache: ``{name, kind, digest}``, so a fit is not reused after the image is
-    made again.
-    ``ValueError`` for a name the section lacks.
+    """``(image, identity)`` of section image *name* a fit reads, on the fit grid.
+
+    *identity* is ``{name, kind, digest}``, naming it for the record cache so a
+    fit is not reused after the image is made again. ``ValueError`` for a name
+    the section lacks.
     """
     from langslice.core.sections.renders import render_slice
 
@@ -323,16 +286,11 @@ def folder_name(key: str) -> str:
 class RecordStore:
     """Fitted records by input key (memory, most recent first) and on disk.
 
-    On disk a record is ``<folder>/<key[:24]>``: *folder_of* gives a
-    section's folder (the job's ``sections/<name>/deformable``); without it,
-    ``<root>/<section filename>``. A record's parent is a sibling folder
-    there, named in its ``record.json`` (:meth:`DeformableRecord.save`).
-    Nothing removes a saved record: undo returns to a parent's key, and a
-    child reads its parent from the folder.
-
-    A record put here is rounded to the precision it is saved at
-    (:meth:`DeformableRecord.round_to_storage`), so a record from memory and
-    the same record read back are equal, and a fit built on either is the same.
+    On disk a record is ``<folder>/<key[:24]>``: *folder_of* gives a section's
+    folder; without it, ``<root>/<section filename>``. A record's parent is a
+    sibling folder named in its ``record.json``. Nothing removes a saved
+    record: undo returns to a parent's key. A record put here is rounded to
+    the precision it is saved at, so memory and disk agree.
     """
 
     root: Path
@@ -346,21 +304,10 @@ class RecordStore:
         return self.root / name / folder_name(key)
 
     def get(self, section_id: str, key: str) -> DeformableRecord | None:
-        """Return the record saved under *key*.
+        """Return the record saved under *key* for *section_id*, None when none is saved.
 
-        Parameters
-        ----------
-        section_id
-            The section's filename.
-        key
-            The record's key.
-
-        Returns
-        -------
-        DeformableRecord or None
-            The record; None when none is saved. Refused
-            ``IO_ERROR`` when one is saved that cannot be read
-            (a format this version does not read, its files gone).
+        Refused ``IO_ERROR`` when one is saved that cannot be read (a format
+        this version does not read, its files gone).
         """
         record = self.cache.get(key)
         if record is None:
@@ -392,8 +339,7 @@ class RecordStore:
                 self.cache.popitem(last=False)
 
     def save(self, section_id: str, key: str, record: DeformableRecord) -> Path:
-        """Save *record* under *key* (its parent first, when that is not saved
-        beside it); a record already saved there is kept."""
+        """Save *record* under *key* (parent first); keep one saved."""
         folder = self.directory(section_id, key)
         if not (folder / "record.json").exists():
             record.save(folder)
@@ -459,10 +405,12 @@ def summary(record: DeformableRecord, previous: DeformableRecord | None) -> dict
 
 
 def flag_words(summary: dict[str, Any]) -> str:
-    """A fit's flags (:func:`summary`'s ``flags`` and ``more_flags``) in a
-    line: each code once, in order, a region flag with its regions
-    (``FOLDS, REGION_VANISHED (CA1, DG), REGION_FOLDED (VL)``); "none"
-    when there are none."""
+    """A fit's flags (:func:`summary`'s ``flags`` and ``more_flags``) in a line.
+
+    Each code appears once, in order, a region flag with its regions
+    (``FOLDS, REGION_VANISHED (CA1, DG), REGION_FOLDED (VL)``); "none" when
+    there are none.
+    """
     regions: dict[str, list[str]] = {}
     for flag in summary.get("flags") or []:
         named = regions.setdefault(str(flag.get("code")), [])
@@ -487,10 +435,9 @@ def reference(
 ) -> DeformationRef:
     """What ``Section.deformation`` holds for an applied record.
 
-    *folder* is where the record lives as the job stores it: relative to the
-    job folder (the caller makes it so). *step* describes this step (its
-    ``start`` is ``current`` when it builds on *previous*, whose steps then
-    come first, else ``linear``).
+    *folder* is the record's folder relative to the job folder. *step*
+    describes this step (its ``start`` is ``current`` when it builds on
+    *previous*, whose steps then come first, else ``linear``).
     """
     earlier: tuple[JsonObject, ...] = ()
     if previous is not None and step.get("start") == "current":
@@ -515,14 +462,15 @@ def record_from_map(
     native_parameters: dict[str, Any] | None = None,
     engine_version: str = "",
 ) -> DeformableRecord:
-    """A deformation made elsewhere as an applied record on *grid*: *native_xy*
-    ``(H, W, 2)`` is the full map from the fit grid's pixel centres to native
-    atlas-plane pixels (``(H, W)`` the grid image's size), stored as the residual
-    over the grid's linear placement
-    (:func:`langslice.core.geometry.warp_building.warp_from_native_map`). The record's
+    """A deformation made elsewhere as an applied record on *grid*.
+
+    *native_xy* ``(H, W, 2)`` is the full map from the fit grid's pixel
+    centres to native atlas-plane pixels (``(H, W)`` the grid image's size),
+    stored as the residual over the grid's linear placement. The record's
     engine is *method*, with *native_parameters* (what the engine ran at, in
     its own units) and *engine_version*; its provenance is *provenance* with
-    the section grid's facts."""
+    the section grid's facts.
+    """
     outcome = warp_from_native_map(
         ctx.atlas,
         grid.placement,

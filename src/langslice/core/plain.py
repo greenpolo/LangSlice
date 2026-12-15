@@ -1,9 +1,8 @@
 """Numpy scalars as the Python numbers they hold, at the library's edge.
 
-A script computes a size or a count with numpy (``np.int64(512)``,
-``np.float32(0.25)``) and passes it on; ``isinstance(value, int)`` refuses
-it. :func:`plain_numbers` wraps a public function so every numpy scalar among
-its arguments arrives as a plain ``int``, ``float`` or ``bool``.
+:func:`plain_numbers` wraps a public function so every numpy scalar among its
+arguments (``np.int64(512)``, which ``isinstance(value, int)`` refuses)
+arrives as a plain ``int``, ``float`` or ``bool``.
 """
 
 from __future__ import annotations

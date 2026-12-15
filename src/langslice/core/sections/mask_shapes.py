@@ -1,9 +1,7 @@
-"""Masks drawn from shapes: polygons, brush strokes, growing and shrinking by
-a distance, and the hatch a picture shows a mask with.
+"""Masks drawn from shapes: polygons, brush strokes, growing and shrinking, and hatching.
 
 Everything here is on one pixel grid and knows nothing of sections or atlases:
-the caller carries points onto the grid first and turns micrometres into
-pixels with the grid's own pixel size.
+the caller carries points onto the grid first and turns micrometres into pixels.
 """
 
 from __future__ import annotations
@@ -19,8 +17,7 @@ from PIL import Image
 
 @dataclass(frozen=True)
 class Hatch:
-    """How a picture shows a mask: diagonal lines ``width_px`` wide every
-    ``spacing_px``, in ``colour`` laid over the picture at ``alpha``."""
+    """How a picture shows a mask: diagonal lines of ``width_px``, ``spacing_px`` apart."""
 
     colour: tuple[int, int, int] = (255, 64, 64)
     spacing_px: int = 7
@@ -32,8 +29,7 @@ HATCH = Hatch()
 
 
 def polygon_mask(shape: tuple[int, int], points: np.ndarray) -> np.ndarray:
-    """``(rows, cols)`` bool: inside the polygon of ``(N, 2)`` ``[x, y]``
-    pixel vertices (three at least)."""
+    """``(rows, cols)`` bool: inside the polygon of ``(N, 2)`` ``[x, y]`` pixel vertices."""
     vertices = np.asarray(points, dtype=np.float64).reshape(-1, 2)
     if len(vertices) < 3 or not np.isfinite(vertices).all():
         raise ValueError("a polygon has three finite [x, y] vertices at least")
@@ -43,8 +39,7 @@ def polygon_mask(shape: tuple[int, int], points: np.ndarray) -> np.ndarray:
 
 
 def strokes_of(strokes: Any) -> list[np.ndarray]:
-    """Brush strokes as a list of ``(N, 2)`` ``[x, y]`` arrays: one array of
-    points is one stroke, a list of them several."""
+    """Brush strokes as a list of ``(N, 2)`` ``[x, y]`` arrays: one array is one stroke."""
     held = np.asarray(strokes, dtype=object) if isinstance(strokes, list) else strokes
     if isinstance(held, np.ndarray) and held.dtype != object:
         values = np.asarray(held, dtype=np.float64)
@@ -61,8 +56,7 @@ def strokes_of(strokes: Any) -> list[np.ndarray]:
 def brush_mask(
     shape: tuple[int, int], strokes: Sequence[np.ndarray], radius_px: float
 ) -> np.ndarray:
-    """``(rows, cols)`` bool: every pixel within *radius_px* of a brush stroke
-    (each stroke a polyline of ``[x, y]`` pixels; one point is a dab)."""
+    """``(rows, cols)`` bool: pixels within *radius_px* of a stroke (one point is a dab)."""
     if not np.isfinite(radius_px) or radius_px <= 0:
         raise ValueError("the brush radius is a positive distance")
     canvas = np.zeros(shape, dtype=np.uint8)
@@ -79,16 +73,13 @@ def brush_mask(
 
 
 def disk(radius_px: float) -> np.ndarray:
-    """The disk every mask is widened, narrowed or opened by: ``uint8``, one
-    inside, a square of side ``2 * round(radius_px) + 1``."""
+    """The ``uint8`` disk masks are widened or narrowed by, of side ``2 * round(radius_px) + 1``."""
     side = 2 * int(round(radius_px)) + 1
     return np.asarray(cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (side, side)), dtype=np.uint8)
 
 
 def grown(mask: np.ndarray, radius_px: float) -> np.ndarray:
-    """*mask* (bool or weights in 0..1) widened by a disk of *radius_px*
-    (float32); a negative radius shrinks it, one under half a pixel leaves it
-    as it is."""
+    """*mask* (bool or weights) widened by a disk of *radius_px* (float32); negative shrinks it."""
     values = np.asarray(mask, dtype=np.float32)
     if abs(radius_px) < 0.5:
         return values
@@ -99,8 +90,7 @@ def grown(mask: np.ndarray, radius_px: float) -> np.ndarray:
 
 
 def hatched(image: Image.Image, mask: np.ndarray, hatch: Hatch = HATCH) -> Image.Image:
-    """A copy of *image* with *hatch* lines where *mask* is set (the mask on
-    the image's own grid)."""
+    """A copy of *image* with *hatch* lines where *mask* (on the image's grid) is set."""
     pixels = np.asarray(image.convert("RGB"), dtype=np.float32).copy()
     held = np.asarray(mask, dtype=bool)
     rows, cols = np.indices(held.shape)

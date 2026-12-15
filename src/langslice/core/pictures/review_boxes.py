@@ -1,8 +1,7 @@
 """Review boxes drawn on a picture: the parts of a section a person marked.
 
-:func:`draw_boxes` outlines each box, given as fractions of the picture's
-content, and labels it with its comment's number, so the agent sees the
-very part the person pointed at.
+:func:`draw_boxes` outlines each box (fractions of the picture's content) and labels it with its
+comment's number.
 """
 
 from __future__ import annotations
@@ -31,14 +30,7 @@ def draw_boxes(
     content: tuple[int, int],
     boxes: Sequence[tuple[str, Box]],
 ) -> list[list[int]]:
-    """Outline review boxes on a picture, in place.
-
-    *image* is drawn on in place (its identity kept, so the note the core made
-    while drawing it still finds it); *content* is the content's width and
-    height in pixels at the top left (the caption band below is left alone);
-    *boxes* are ``(label, (x0, y0, x1, y1))`` with corners as fractions of the
-    content. Returns each box in the picture's pixels, ``[x0, y0, x1, y1]``.
-    """
+    """Outline review boxes on a picture, in place."""
     width, height = content
     draw = ImageDraw.Draw(image)
     line = max(2, round(min(width, height) / 250))
@@ -59,10 +51,7 @@ def draw_boxes(
 
 @dataclass(frozen=True)
 class ReviewBoxes:
-    """Review boxes as a picture layer
-    (:class:`~langslice.core.pictures.layer.Layer`): ``(label, box)`` with
-    corners as fractions of the frame's content; painting returns each box
-    in the picture's pixels."""
+    """Review boxes as a picture layer: ``(label, box)`` with corners as content fractions."""
 
     boxes: tuple[tuple[str, Box], ...]
 

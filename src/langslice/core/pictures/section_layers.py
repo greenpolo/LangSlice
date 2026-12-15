@@ -1,25 +1,7 @@
 """The layers a script leaves on sections: their files, and how ``look`` draws them.
 
 A layer (:class:`Layer`) is stored as one file with a fixed format per kind
-(``docs/reference/file_formats.md``):
-
-=========  ============================================  =====================
-kind       file                                          content
-=========  ============================================  =====================
-points     ``.csv``                                      ``x,y[,z],label,value``
-lines      ``.json``                                     GeoJSON-like features
-labels     ``.png`` (16-bit), ``.npz`` past 65535 ids    integer raster
-scalar     ``.npz`` (``values``, ``level``)              float raster
-picture    ``.png``                                      a finished picture
-=========  ============================================  =====================
-
-The job layer decides where the files go and keeps the manifest; this module
-writes and reads one file, and draws layers on the pictures ``look`` makes of
-a section (mode ``section`` or ``overlay``). A ``section_px`` layer is placed
-through the picture's frame (with the applied deformation when the overlay
-draws it), an ``atlas_um`` one through the overlay's atlas plane or, in a
-section picture, the section's linear placement. Layers are drawn as outlines
-and marks with a dark halo, never as translucent fills.
+(``docs/reference/file_formats.md``).
 """
 
 from __future__ import annotations
@@ -59,18 +41,15 @@ MAX_LAYER_NAME = 48
 
 @dataclass(frozen=True)
 class Layer:
-    """Something a script leaves on a section that the agent and the user can
-    see: points, lines, a label or scalar raster, or a finished picture.
+    """Something a script leaves on a section that the agent and the user can see: points, lines, a
+    label or scalar raster, or a finished picture.
 
-    Build one with :meth:`points`, :meth:`lines`, :meth:`labels`,
-    :meth:`scalar` or :meth:`picture`. ``frame`` says what the coordinates
-    are: ``section_px`` (pixels of the section's image file, ``[x, y]``,
-    pixel centres at integers, ``(0, 0)`` the centre of the first pixel; a
-    raster covers the whole file whatever its size; a raster computed on a
-    ``section_image`` array is in frame ``oriented``, which
-    ``ctx.writes.add_layer`` turns back to the file's orientation) or
-    ``atlas_um`` (``[x, y, z]`` in BrainGlobe atlas micrometres, the atlas's
-    axis order).
+    Build one with :meth:`points`, :meth:`lines`, :meth:`labels`, :meth:`scalar` or :meth:`picture`.
+    ``frame`` says what the coordinates are: ``section_px`` (pixels of the section's image file,
+    ``[x, y]``, pixel centres at integers, ``(0, 0)`` the centre of the first pixel; a raster covers
+    the whole file whatever its size; a raster computed on a ``section_image`` array is in frame
+    ``oriented``, which ``ctx.writes.add_layer`` turns back to the file's orientation) or
+    ``atlas_um`` (``[x, y, z]`` in BrainGlobe atlas micrometres, the atlas's axis order).
     """
 
     kind: str
@@ -277,8 +256,7 @@ def save_layer(layer: Layer, stem: Path) -> Path:
 
 
 def load_layer(path: Path, ref: LayerRef) -> Layer:
-    """The layer the file *path* holds; *ref* is its reference (``kind``,
-    ``frame``, ``name``)."""
+    """The layer the file *path* holds; *ref* is its reference (``kind``, ``frame``, ``name``)."""
     kind, frame, name = ref.kind, ref.frame, ref.name
     if kind == "points":
         rows = list(csv.reader(path.open(encoding="utf-8")))
@@ -331,8 +309,7 @@ def layer_path(folder: Path | str, ref: LayerRef) -> Path:
 
 
 def visible(section: Section, wanted: Sequence[str]) -> list[LayerRef]:
-    """The references of *section*'s layers named by *wanted* (``"all"``: every
-    one), in the order the section holds them."""
+    """The references of *section*'s layers named by *wanted* (``"all"``: every one)."""
     held = list(section.layers)
     if "all" in wanted:
         return held
@@ -358,8 +335,7 @@ def _colour(index: int) -> tuple[int, int, int]:
 
 
 class _Placer:
-    """Places one section's layers on one picture through its frame: file
-    pixels and atlas micrometres to picture pixels."""
+    """Places one section's layers on one picture: file pixels and atlas um to picture pixels."""
 
     def __init__(self, state: Stack, record: Section, frame: Frame, ws: Any, warp: Any) -> None:
         self.state, self.record, self.frame, self.ws = state, record, frame, ws
@@ -415,9 +391,7 @@ class _Placer:
         return self.from_section_px(coords) if frame == "section_px" else self.from_atlas_um(coords)
 
     def sample_raster(self, shape: tuple[int, int]) -> tuple[np.ndarray, np.ndarray]:
-        """For every picture pixel of the frame's content: its row and column
-        in a raster of *shape* covering the section file, and whether it lies
-        on the section (``inside``), as ``(rows, cols, inside)``."""
+        """For every content pixel: ``(rows, cols, inside)`` in a raster of *shape*."""
         if self.frame.section is None:
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
@@ -485,8 +459,7 @@ def _outline(mask: np.ndarray) -> np.ndarray:
 
 
 def _paint(image: Image.Image, mapper: _Placer, boundary: np.ndarray, colour: np.ndarray) -> None:
-    """Paint *boundary* (a mask over the panel bounds) in *colour* (a colour,
-    or one per pixel) with a one-pixel dark halo."""
+    """Paint *boundary* in *colour* with a one-pixel dark halo."""
     x0, y0 = mapper.frame.origin
     height, width = boundary.shape
     halo = np.pad(boundary, 1, constant_values=False)
@@ -531,11 +504,7 @@ def _draw_scalar(
 
 @dataclass(frozen=True, eq=False)
 class ScriptLayers:
-    """The layers of *record* that *wanted* names (``"all"``: every one), as a
-    picture layer (:class:`~langslice.core.pictures.layer.Layer`), placed
-    through *warp* where the frame shows the deformation drawn. Painting
-    returns one note per layer asked for: ``{"name", "tool", "kind",
-    "drawn"}`` and, for a layer that could not be drawn, ``"reason"``."""
+    """The layers of *record* that *wanted* names, placed through *warp*; painting notes each."""
 
     state: Stack
     record: Section

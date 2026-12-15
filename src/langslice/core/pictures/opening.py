@@ -1,19 +1,4 @@
-"""The opening images: the stack as ABBA-style strips.
-
-The seed message (and the Claude host's ``show_stack`` pages) shows the stack
-the way ABBA's slice strip does: horizontal strips in corrected order, the
-sections along the top row and, directly beneath each, the atlas at that
-section's current position at the stack's cutting angles.
-
-Each strip's long edge is the model lane's largest image
-(:func:`langslice.verbs.view_options.image_limit`), its tiles the host's
-``image_resolution`` opening size
-(:func:`langslice.core.pictures.sizes.opening_edge`), so a larger level means
-fewer tiles per strip and more strips. A strip also stays inside the lane's
-patch budget (:data:`MAX_IMAGE_PATCHES`): past it the vision encoder would
-shrink the whole strip, labels included. Every section has a position, so
-every column is a pair.
-"""
+"""The opening images: the stack as ABBA-style strips of sections with the atlas beneath each."""
 
 from __future__ import annotations
 
@@ -64,19 +49,14 @@ def patches(size: tuple[int, int]) -> int:
 
 
 def strip_layout(edge: int, tile_edge: int) -> tuple[int, int]:
-    """``(tiles per strip, tile edge)``: as many tiles as fit along *edge*.
-
-    The tile is the level's opening size, shrunk by at most a few pixels so a
-    full strip of separators and tiles fits *edge* exactly.
-    """
+    """``(tiles per strip, tile edge)``: as many tiles as fit along *edge*."""
     count = max(1, int(edge) // int(tile_edge))
     tile = min(int(tile_edge), (int(edge) - (count - 1) * COLUMN_GAP) // count)
     return count, max(16, tile)
 
 
 def tile_label(record: Section) -> str:
-    """The section's filename plus short correction flags (no damage note:
-    the note is in the status table, and a long one would wrap the tile)."""
+    """The section's filename plus short correction flags (no damage note)."""
     flags = []
     if record.rotation_deg:
         flags.append(f"rot {record.rotation_deg}")
@@ -90,12 +70,7 @@ def tile_label(record: Section) -> str:
 def pair_tiles(
     ctx: Workspace, state: Stack, record: Section, position_mm: float, tile: int
 ) -> tuple[Image.Image, Image.Image]:
-    """``(section, atlas)``: *record* and the atlas at *position_mm* at its
-    own angles (the whole section image, the atlas framed to its anatomy), at
-    ONE micrometres per pixel, the larger of the two at most *tile*
-    (:func:`langslice.core.pictures.scale.pair_scale`): the section reads at
-    its true size against the atlas, and a small plane (an olfactory bulb) is
-    drawn large when its section is small too."""
+    """``(section, atlas)`` tiles drawn at ONE micrometres per pixel, the larger at most *tile*."""
     shown, working = pair_scale(ctx, state, record, position_mm, tile)
     return (
         section_at(ctx, record, shown, working_um=working, long_edge=tile),
@@ -155,13 +130,7 @@ def pack_strips(
     budget: int,
     max_bytes: int | None = None,
 ) -> list[tuple[int, Image.Image]]:
-    """Columns into strips of at most *count*, each within *budget* patches
-    and, with *max_bytes*, within that many bytes as the doors encode it.
-
-    Returns ``(first column index, strip)`` per strip. A column that would
-    push a strip past either budget starts the next one (a single column is
-    always one strip), so no strip is shrunk after it is drawn.
-    """
+    """Columns into strips within *count*, *budget* patches and *max_bytes*."""
 
     def over(strip: Image.Image) -> bool:
         return patches(strip.size) > budget or (
@@ -195,13 +164,10 @@ def opening_items(
     limit: tuple[int, int] = DEFAULT_IMAGE_LIMIT,
     max_bytes: int | None = None,
 ) -> list[str | Image.Image]:
-    """The stack's opening as strips, each preceded by a short text: texts and
-    pictures in reading order (a door packages them).
+    """The stack's opening as strips, each preceded by a short text, in reading order.
 
-    *limit* is the model lane's ``(long edge, patch budget)`` of one image
-    (:data:`IMAGE_LIMITS`). Tiles are the run's opening size. *max_bytes* caps
-    each strip's encoded size (:func:`pack_strips`): a strip that would pass
-    it holds fewer sections instead of being shrunk.
+    *limit* is the model lane's ``(long edge, patch budget)`` of one image. *max_bytes* caps each
+    strip's encoded size: a strip that would pass it holds fewer sections instead of being shrunk.
     """
     edge, budget = limit
     count, tile = strip_layout(edge, opening_edge(ctx))

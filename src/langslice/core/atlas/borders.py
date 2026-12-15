@@ -1,12 +1,7 @@
 """Atlas geometry both methods draw from: annotation slices and contours.
 
-Shared on purpose. ``linear`` draws region outlines over a section in physical
-space and ``nonlinear`` draws region lines over its generated maps from the
-same annotation, so the two methods agree about where a boundary is. Regions
-are grouped by ontology depth alone (:mod:`langslice.core.atlas.levels`).
-
-Nothing here loads a model, writes a file, or knows about a run — an atlas, a
-position and (optionally) the block's cutting angles go in, geometry comes out.
+``linear`` and ``nonlinear`` draw their region lines from the same annotation,
+so the two methods agree about where a boundary is.
 """
 
 from __future__ import annotations
@@ -50,19 +45,7 @@ def placed_border_coverage(
     smoothing_px: float = 0.8,
     supersample: int = 3,
 ) -> np.ndarray:
-    """Coverage in [0, 1] of the placed region boundaries on a *size* image.
-
-    *labels* is an atlas-resolution region map and *atlas_to_image* the 3x3
-    (or 2x3) map from its pixel centres to the image's. A nearest-neighbour
-    warp of the label map magnifies the atlas grid into a staircase; instead
-    each region's indicator is blurred by *smoothing_px* atlas pixels and
-    sampled bilinearly on a *supersample*-times finer grid, every fine
-    pixel taking the region that covers it most (:func:`smooth_owner_map`).
-    Boundaries between neighbouring fine pixels are one shared line (tracing
-    each region separately draws a shared edge twice, one atlas pixel apart),
-    widened to *width_px* image pixels and area-averaged back down, so the
-    edges are antialiased.
-    """
+    """Coverage in [0, 1] of the placed region boundaries on a *size* image."""
     s = int(supersample)
     matrix = np.asarray(atlas_to_image, dtype=np.float64)
     if matrix.shape == (2, 3):
@@ -83,9 +66,9 @@ def supersampled_positions(
     size: tuple[int, int],
     supersample: int,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Image-pixel ``(x, y)`` of every pixel centre of the *supersample*-times
-    finer grid over a *size* image, float32: fine pixel ``(i, j)`` sits at
-    ``((i - (s-1)/2) / s, (j - (s-1)/2) / s)``."""
+    """Image-pixel ``(x, y)`` of every centre of the *supersample*-times finer
+    grid over *size*.
+    """
     width, height = size
     s = int(supersample)
     xs = (np.arange(width * s, dtype=np.float32) - (s - 1) / 2) / s
@@ -101,12 +84,7 @@ def smooth_owner_map(
     *,
     smoothing_px: float,
 ) -> np.ndarray:
-    """Region of each fine pixel: the one whose blurred indicator covers it most.
-
-    Each region is sampled only inside its own bounding box (plus the blur's
-    reach) so the cost does not grow with the number of regions times the
-    fine grid.
-    """
+    """Region of each fine pixel: the one whose blurred indicator covers it most."""
     height, width = labels.shape
     owner = np.zeros(native_x.shape, dtype=labels.dtype)
     best = np.full(native_x.shape, -1.0, dtype=np.float32)
@@ -158,16 +136,7 @@ def smooth_owner_map(
 
 
 def region_boundaries(labels: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Where neighbouring pixels of *labels* hold different ids.
-
-    ``(edges, horizontal, vertical)``: *horizontal* ``[r, c]`` is True where
-    pixels ``(r, c)`` and ``(r, c + 1)`` differ, *vertical* ``[r, c]`` where
-    ``(r, c)`` and ``(r + 1, c)`` do, and *edges* (the shape of *labels*) marks
-    the right or lower pixel of each such pair, so a boundary two regions share
-    is one line one pixel wide. Every pixel boundary picture
-    (:func:`placed_border_coverage`, the warped borders of
-    :mod:`langslice.core.geometry.warp_render`) starts here.
-    """
+    """Where neighbouring pixels of *labels* hold different ids."""
     horizontal = labels[:, 1:] != labels[:, :-1]
     vertical = labels[1:, :] != labels[:-1, :]
     edges = np.zeros(labels.shape, dtype=bool)
@@ -182,9 +151,7 @@ def stroke_boundaries(
     supersample: int,
     width_px: float,
 ) -> np.ndarray:
-    """Coverage in [0, 1] on a *size* image of *edges*, a boolean mask on the
-    *supersample*-times finer grid: widened to *width_px* image pixels and
-    area-averaged down, so the lines are antialiased."""
+    """Coverage in [0, 1] of the fine-grid *edges*, widened to *width_px* and antialiased."""
     radius = max(0.5, width_px * supersample / 2.0)
     kernel = cv2.getStructuringElement(
         cv2.MORPH_ELLIPSE,
@@ -196,10 +163,8 @@ def stroke_boundaries(
 
 
 def is_dark_background(image: Any) -> bool:
-    """True for fluorescence-style canvases, False for light brightfield.
-
-    Line and text colors flip on this: the same near-black acronym that reads
-    cleanly on a white slide disappears on a dark-field section.
+    """True for fluorescence-style canvases, False for light brightfield; line and
+    text colors flip on this.
     """
     from PIL import Image
 
@@ -212,14 +177,7 @@ def is_dark_background(image: Any) -> bool:
 
 
 def _smooth_closed(points: np.ndarray, window: int) -> np.ndarray:
-    """Circular moving average over a closed polygon's vertices.
-
-    A traced label boundary is a staircase of unit steps; a short circular
-    box filter erases the steps while leaving anything larger than the window
-    where it was. Cheaper and more stable than resampling to a spline, and it
-    preserves the vertex count so both sides of a shared boundary land on the
-    same curve.
-    """
+    """Circular moving average over a closed polygon's vertices."""
     count = len(points)
     if window < 3 or count < 2 * window:
         return points
@@ -233,17 +191,7 @@ def _smooth_closed(points: np.ndarray, window: int) -> np.ndarray:
 
 
 def _on_pixel_edges(contour: np.ndarray, mask: np.ndarray) -> np.ndarray:
-    """*contour* (the centres of a region's boundary pixels, as OpenCV traces
-    them) moved half a pixel outward, onto the edges the region shares with
-    its neighbours.
-
-    Traced through pixel centres, two adjacent regions' outlines run one
-    pixel apart, one on each side of their common edge, and a zoomed picture
-    shows every border as a double line. Moved out by half a pixel along the
-    outline's normal, both land on the edge itself. The outward side of each
-    outline (an outer boundary or a hole's) is the side where its points'
-    neighbours lie off *mask*.
-    """
+    """*contour* moved half a pixel outward, onto the edges it shares with its neighbours."""
     points = contour.astype(np.float64)
     if len(points) < 3:
         return points
@@ -266,11 +214,11 @@ def region_contours(
     smooth_window: int = 9,
     min_area_px: float = 24.0,
 ) -> dict[int, list[np.ndarray]]:
-    """Smoothed outlines per region id, as float ``(N, 2)`` x/y polygons.
+    """Smoothed outlines per region id, as float ``(N, 2)`` x/y polygons, hole
+    boundaries included.
 
-    Includes hole boundaries (a region wrapping another is traced inside and
-    out). Region id 0 is background and never traced. Components smaller than
-    *min_area_px* are dropped — classification confetti, not anatomy.
+    Region id 0 is background and never traced. Components smaller than
+    *min_area_px* are dropped.
     """
     from scipy import ndimage
 
@@ -308,8 +256,7 @@ def region_outlines(
     smooth_window: int = 9,
     min_area_px: float = 24.0,
 ) -> list[np.ndarray]:
-    """Polylines of every region at ontology *depth*
-    (:func:`~langslice.core.atlas.levels.labels_at`), in atlas-native pixels."""
+    """Polylines of every region at ontology *depth*, in atlas-native pixels."""
     labels = AtlasPlanes.at(atlas, plane, position_mm, pitch_deg, yaw_deg).sample(ANNOTATION)
     contours = region_contours(
         labels_at(labels, atlas, depth), smooth_window=smooth_window, min_area_px=min_area_px

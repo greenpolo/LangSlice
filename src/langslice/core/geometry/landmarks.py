@@ -38,22 +38,8 @@ def plane_context(state: Stack, section: Section) -> dict[str, Any]:
 
 
 def stale(state: Stack, section: Section, pair: Pair) -> bool:
-    """Return whether a pair was placed against another plane than now.
-
-    Parameters
-    ----------
-    state
-        The stack the section is in.
-    section
-        The section the pair is on.
-    pair
-        One of the section's landmark pairs.
-
-    Returns
-    -------
-    bool
-        True when the atlas plane the pair was placed against is not the
-        section's now.
+    """Whether the atlas plane *pair* (of *section* in *state*) was placed against
+    is not the section's now.
     """
     return pair.plane != plane_context(state, section)
 
@@ -66,34 +52,15 @@ def pair_key(pair: Pair) -> str:
 
 
 def section_pairs(section: Section) -> tuple[Pair, ...]:
-    """Return a section's landmark pairs.
-
-    Parameters
-    ----------
-    section
-        The section whose pairs are read.
-
-    Returns
-    -------
-    tuple of Pair
-        Its pairs, in the order they were made; none before its first.
+    """A section's landmark pairs, in the order they were made; none before its
+    first.
     """
     return () if section.landmarks is None else section.landmarks.pairs
 
 
 def landmark_warp(section: Section) -> LandmarkWarp | None:
-    """Return what the landmark warp a section holds was built from.
-
-    Parameters
-    ----------
-    section
-        The section whose deformation is read.
-
-    Returns
-    -------
-    LandmarkWarp or None
-        The pairs and baseline of its warp; None when its deformation is
-        not a landmark warp.
+    """The pairs and baseline of the landmark warp *section* holds; None when its
+    deformation is not a landmark warp.
     """
     if section.deformation is None:
         return None
@@ -101,9 +68,7 @@ def landmark_warp(section: Section) -> LandmarkWarp | None:
 
 
 def applied_pairs(section: Section) -> dict[str, str] | None:
-    """The pairs the landmark warp that is the section's current deformation
-    was built from (pair id -> :func:`pair_key`); None when the current
-    deformation is not a landmark warp."""
+    """Pairs the section's landmark warp was built from (id -> :func:`pair_key`); None if none."""
     warp = landmark_warp(section)
     if warp is None or not warp.revision:
         return None
@@ -111,10 +76,11 @@ def applied_pairs(section: Section) -> dict[str, str] | None:
 
 
 def pair_states(state: Stack, section: Section) -> dict[str, str]:
-    """Each pair's state: ``stale`` (placed against another atlas plane than
-    the section's now), ``applied`` (an endpoint-for-endpoint member of the
+    """Each pair's state: ``stale`` (placed against another atlas plane than the
+    section's now), ``applied`` (an endpoint-for-endpoint member of the
     landmark warp that is the section's current deformation), ``moved`` (in
-    that warp, but with other endpoints now) or ``pending`` (not in it)."""
+    that warp, but with other endpoints now) or ``pending`` (not in it).
+    """
     built = applied_pairs(section) or {}
     out: dict[str, str] = {}
     for pair in section_pairs(section):
@@ -207,8 +173,9 @@ def glyph(
 ) -> None:
     """Open-centre circle (section) / diamond (atlas), dual contrast outlines.
 
-    *taken* lists the label boxes already drawn on the picture: a label that
-    would cover one is moved down until it is free, and its box is added."""
+    *taken* lists the label boxes already drawn: a label that would cover one
+    is moved down until free, and its box is added.
+    """
     x, y = (float(v) for v in xy)
     draw = ImageDraw.Draw(image)
     radius = 7
@@ -263,9 +230,7 @@ def draw_folds(
     *,
     warp: DeformableRecord | None = None,
 ) -> None:
-    """Outline the folded triangles of the applied landmark warp, between the
-    section endpoints of their pairs (a fixed corner vertex has none; a vertex
-    a warp saved by an earlier version names otherwise is skipped)."""
+    """Outline the folded triangles of the applied warp between the pairs' section endpoints."""
     warp_facts = landmark_warp(section)
     folds: JsonObject = {} if warp_facts is None else warp_facts.folds
     triangles = cast("list[list[str]]", folds.get("triangles", []))

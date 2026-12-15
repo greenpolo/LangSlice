@@ -1,11 +1,4 @@
-"""Region levels: every annotation id at one depth of the atlas ontology.
-
-The depth of a structure is its place in BrainGlobe's ``structure_id_path``
-(the root is depth 0). :func:`labels_at` maps each id of a label map to its
-ancestor at *depth*; an id whose path is shorter than that stays itself, as
-does an id the atlas does not list, and 0 (background) stays 0. One rule for
-every atlas.
-"""
+"""Region levels: every annotation id at one depth of the atlas ontology."""
 
 from __future__ import annotations
 
@@ -21,8 +14,7 @@ _LOOKUPS: dict[int, tuple[Any, dict[int, tuple[np.ndarray, np.ndarray]]]] = {}
 
 
 def _lookup(atlas: Any, depth: int) -> tuple[np.ndarray, np.ndarray]:
-    """``(ids, ancestors)``: the atlas's structure ids, sorted, and the
-    ancestor at *depth* of each; cached per structure table and depth."""
+    """``(ids, ancestors)``: sorted structure ids and the ancestor at *depth* of each, cached."""
     structures = getattr(atlas, "structures", None)
     if not structures:
         return np.zeros(0, dtype=np.int64), np.zeros(0, dtype=np.int64)
@@ -44,10 +36,10 @@ def _lookup(atlas: Any, depth: int) -> tuple[np.ndarray, np.ndarray]:
 
 
 def labels_at(labels: np.ndarray, atlas: Any, depth: int) -> np.ndarray:
-    """*labels* with every id replaced by its ancestor at *depth*.
+    """*labels* with every id replaced by its ancestor at *depth* (a whole number,
+    0 = root as in BrainGlobe).
 
-    Same shape and dtype as *labels*. *depth* is a whole number, 0 or more;
-    0 = root, as in BrainGlobe (the index into ``structure_id_path``).
+    Same shape and dtype as *labels*.
     """
     if isinstance(depth, bool) or int(depth) != depth or depth < 0:
         raise ValueError(f"depth is a whole number, 0 or more; got {depth!r}")

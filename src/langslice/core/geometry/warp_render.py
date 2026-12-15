@@ -1,12 +1,6 @@
 """A section's deformation applied: its composed map, its record on a picture's grid.
 
-:func:`composed_native_grid` gives the native atlas-plane position of every
-(supersampled) section position through the whole map, the linear placement
-composed with the residual field; :func:`resampled_record` puts a record on a
-resized or cropped section grid, for drawing at picture size;
-:func:`warp_section_image` resamples the section into its placed-atlas frame
-by the residual warp, and :func:`warp_source_points` gives the section points
-it shows.
+:func:`resampled_record` puts a record on a resized section grid.
 """
 
 from __future__ import annotations
@@ -29,10 +23,9 @@ def composed_native_grid(
 ) -> tuple[np.ndarray, np.ndarray]:
     """Native atlas-plane (x, y) of every supersampled section position, float32.
 
-    Fine pixel centre (i, j) sits at section position ((i - (s-1)/2)/s, ...);
-    the residual field is sampled there bilinearly, then the inverse linear
-    placement maps the displaced position to the native plane (the order of
-    ``core.maps.section_maps.warp_transform``).
+    The residual field is sampled at fine pixel centre (i, j), section position
+    ((i - (s-1)/2)/s, ...), bilinearly; the inverse linear placement then maps
+    the displaced position to the native plane.
     """
     map_x, map_y = supersampled_positions(record.section_size, supersample)
     scale = 1.0 / record.mm_per_px
@@ -50,14 +43,7 @@ def resampled_record(
     size: tuple[int, int],
     box: tuple[int, int, int, int] | None = None,
 ) -> DeformableRecord:
-    """The same deformation on a resized (and optionally cropped) section grid.
-
-    For drawing at picture size: the field is in millimetres, so it is only
-    resampled; the placement is carried onto the new pixel centres (its
-    section millimetres measured from the new grid's pixel 0) and the
-    footprint mask resized. *box* (x0, y0, x1, y1 on the resized grid) crops.
-    Only what drawing reads is carried: no inverse, labels or parent.
-    """
+    """The same deformation on a resized (and optionally cropped) section grid."""
     from dataclasses import replace
 
     from langslice.core.geometry.affine import pixel_center_map
@@ -104,11 +90,9 @@ def resampled_record(
 def warp_section_image(image: Image.Image, record: DeformableRecord) -> Image.Image:
     """The section resampled into its placed-atlas frame by the residual warp.
 
-    *image* is the section on the record's frame at any size (the same
-    oriented render the fit grid is a resize of). Pixel q of the
+    *image* is the section on the record's frame at any size. Pixel q of the
     result shows section point ``q + inverse_field(q)``, so drawing the result
-    under the LINEAR placement shows the full registration: the placement's
-    atlas lines then fall where the warp put them on the tissue.
+    under the LINEAR placement shows the full registration.
     """
     width, height = image.size
     inverse, mm = _inverse_pixels(record, (width, height))
@@ -130,10 +114,10 @@ def warp_source_points(
     x: np.ndarray,
     y: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """The section points that :func:`warp_section_image` shows at points
-    ``(x, y)`` of its result for a render of *size*: ``q + inverse_field(q)``
-    (pixels of that render, centres at integers), the field read between its
-    samples as the image's warp reads it."""
+    """The section points that :func:`warp_section_image` shows at points ``(x,
+    y)`` of its result for a render of *size*: ``q + inverse_field(q)`` (pixels
+    of that render, centres at integers).
+    """
     inverse, mm = _inverse_pixels(record, size)
     mx = np.asarray(x, dtype=np.float32)
     my = np.asarray(y, dtype=np.float32)

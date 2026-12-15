@@ -1,21 +1,4 @@
-"""What is painted on a picture through its frame: the one :class:`Layer` protocol.
-
-A picture is drawn in two stages. The section and atlas images are
-rasterised together on the millimetre-true canvas
-(:func:`langslice.core.pictures.canvas.physical_layers`), then cut and sized
-to the content, so a zoom magnifies them. Everything else is a layer: it
-paints on the picture's own pixels, in place, where the picture's
-:class:`~langslice.core.pictures.frame.Frame` puts it, after the content is
-sized (so lines and marks stay sharp at any zoom), and says what it drew.
-The layers are the atlas borders (:class:`CasedLines`), the scale bar
-(:class:`~langslice.core.pictures.captions.ScaleBar`), landmarks
-(:class:`~langslice.core.geometry.landmarks.Landmarks`), a script's layers
-(:class:`~langslice.core.pictures.section_layers.ScriptLayers`), damage marks
-(:class:`~langslice.core.sections.damage.DamageHatch`), review boxes
-(:class:`~langslice.core.pictures.review_boxes.ReviewBoxes`), acronyms
-(:class:`Acronyms`) and a zoom's grid
-(:class:`~langslice.core.pictures.grid.SourceFrame`).
-"""
+"""What is painted on a picture through its frame: the one :class:`Layer` protocol."""
 
 from __future__ import annotations
 
@@ -34,8 +17,7 @@ class Layer(Protocol):
     """Something painted on a picture through its frame."""
 
     def paint(self, image: Image.Image, frame: Frame) -> Any:
-        """Paint on *image* in place, on the pixels *frame* places; return
-        what a reply tells of it (None: nothing)."""
+        """Paint on *image* in place on the pixels *frame* places; return the reply's notes."""
         ...
 
 
@@ -46,9 +28,7 @@ def painted(image: Image.Image, frame: Frame, layers: Sequence[Layer]) -> list[A
 
 @dataclass(frozen=True, eq=False)
 class CasedLines:
-    """Atlas lines from their coverage on the frame's content (float32 in
-    [0, 1], :func:`~langslice.core.pictures.lines.cased_coverage`): the
-    casing, then the *core* colour, at *alpha*."""
+    """Atlas lines from their coverage on the frame's content: casing, then *core*, at *alpha*."""
 
     line: np.ndarray
     casing: np.ndarray
@@ -68,8 +48,7 @@ class CasedLines:
 
 @dataclass(frozen=True, eq=False)
 class Acronyms:
-    """Each region of *labels* (the picture's size; 0 is none) named by
-    *names* in *style*, with the borders where they meet when *borders*."""
+    """Each region of *labels* named by *names* in *style*, with the borders when *borders*."""
 
     labels: np.ndarray
     names: Mapping[int, str]

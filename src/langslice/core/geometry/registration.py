@@ -1,16 +1,4 @@
-"""Registration, ITK's: a method registers a MOVING image to a FIXED one.
-
-The section is the fixed image and the atlas the moving one. A method is any
-object with :meth:`RegistrationMethod.register`; its answer is a
-:class:`RegistrationResult` whose ``transform`` maps fixed points to moving
-points, the initial transform included. Nothing here masks, stretches or
-filters an image: what a method compares is what it is given.
-
-:func:`on_fixed_grid` is what a method whose engine fits two images on one
-grid (Elastix, FireANTs) reads: the moving image and its mask resampled onto
-the fixed grid through the initial transform, every channel, the masks and
-the channel weights as arrays.
-"""
+"""Registration, ITK's: a method registers a MOVING image to a FIXED one."""
 
 from __future__ import annotations
 
@@ -105,10 +93,9 @@ class FixedGrid:
     through ``initial`` at every fixed pixel; ``fixed_mask`` and
     ``moving_mask`` are ``(H, W)`` bool or None (every pixel compared);
     ``weights`` has one weight per channel; ``spacing`` and ``origin`` are the
-    grid's physical ``(x, y)`` step and the point of pixel ``(0, 0)``. It
-    holds arrays and numbers only, so it travels to a worker process or the
-    engine service whatever the caller's initial transform is; the caller
-    keeps that transform (:func:`after_initial`).
+    grid's physical ``(x, y)`` step and the point of pixel ``(0, 0)``. It holds
+    arrays and numbers only, so it travels to a worker process or the engine
+    service; the caller keeps the initial transform (:func:`after_initial`).
     """
 
     fixed: np.ndarray
@@ -226,8 +213,7 @@ def _reads(transform: Transform) -> int:
 def _per_channel(
     values: np.ndarray, warp: Callable[[np.ndarray], np.ndarray], order: int
 ) -> np.ndarray:
-    """*warp* of each 2-D plane of *values*, nearest warps in float64 so
-    large label ids survive exactly, linear ones in float32."""
+    """*warp* of each 2-D plane of *values*: nearest in float64, linear in float32."""
     kind = np.float64 if order == 0 else np.float32
     if values.ndim == 2:
         return warp(values.astype(kind)).astype(values.dtype if order == 0 else np.float32)
@@ -244,8 +230,7 @@ def _mask(
     reference: Image,
     name: str,
 ) -> np.ndarray | None:
-    """A mask on *reference*'s grid: an array on *own*'s grid, or an
-    :class:`Image` in *own*'s physical space, read through *transform*."""
+    """A mask on *reference*'s grid: an array on *own*'s grid, or an :class:`Image` there."""
     if mask is None:
         return None
     held = mask if isinstance(mask, Image) else own.with_array(np.asarray(mask))
@@ -269,9 +254,9 @@ def on_fixed_grid(
     the space *initial_transform* (default the identity) maps fixed points
     into, with as many channels as *fixed*. *fixed_mask* is an array on the
     fixed grid or an :class:`Image` in fixed space; *moving_mask* an array on
-    the moving grid or an :class:`Image` in moving space, read through the
-    initial transform; True where the images are compared, None for every
-    pixel. *weights* weigh the channels (each 1 by default).
+    the moving grid or an :class:`Image` in moving space; True where the images
+    are compared, None for every pixel. *weights* weigh the channels (each 1 by
+    default).
     """
     linear = fixed.affine[:2, :2]
     if fixed.dimension != 2 or fixed.physical_dimension != 2 or linear[0, 1] or linear[1, 0]:

@@ -1,17 +1,4 @@
-"""Raw channels drawn together, in colours.
-
-A section's raw channels
-(:meth:`langslice.core.workspace.Workspace.section_channels`) are never edited.
-One raw channel alone is a section image and is drawn as the file holds it, in
-gray (:mod:`langslice.core.sections.images`). Several are drawn together here:
-each in its overlay colour (:func:`channel_colors`), between its automatic
-contrast limits (:func:`auto_limits`), per section. On a dark background
-(fluorescence) the section's tissue is found on the mean of its channels and
-each channel is drawn black at its background level and at full colour at its
-:data:`TISSUE_WHITE_PERCENTILE` inside the tissue; on a light background
-(brightfield) between its 1st and 99.5th percentiles (:data:`OVERLAY_STRETCH`).
-Nothing a fit reads comes from here.
-"""
+"""Raw channels drawn together, in colours."""
 
 from __future__ import annotations
 
@@ -63,8 +50,7 @@ def channel_colors(names: Any) -> list[tuple[str, str, tuple[int, int, int]]]:
 
 
 def colour_words(names: Sequence[str]) -> str:
-    """The raw channels of an overlay in words: ``red + green + blue``, or
-    ``DAPI cyan + GFP green`` for a channel not named after its colour."""
+    """The channels of an overlay in words: ``red + green + blue`` or ``DAPI cyan + GFP green``."""
     return " + ".join(
         name if name.lower() == word else f"{name} {word}"
         for name, word, _rgb in channel_colors(list(names))
@@ -72,12 +58,7 @@ def colour_words(names: Sequence[str]) -> str:
 
 
 def intensity_ranges(ctx: Workspace, section_id: str) -> dict[str, IntensityRange]:
-    """Each raw channel's map from file intensities to its working plane (a
-    zoom reads the file's own pixels through it,
-    :mod:`langslice.core.sections.native`).
-
-    Cached on the workspace (a decode of the file the first time).
-    """
+    """Each raw channel's map from file intensities to its working plane (cached)."""
     cached = ctx.intensity_cache.get(section_id)
     if cached is None:
         names, _planes = ctx.section_channels(section_id)
@@ -89,19 +70,7 @@ def intensity_ranges(ctx: Workspace, section_id: str) -> dict[str, IntensityRang
 
 
 def auto_limits(planes: Sequence[np.ndarray]) -> list[tuple[float, float]]:
-    """Each plane's automatic contrast limits, as plane values.
-
-    *planes* are one section's raw channels at working size (0..255
-    values), sampled to about :data:`AUTO_SAMPLES` pixels. A dark
-    background (the median of the planes' mean along the picture's border at
-    most its median everywhere: fluorescence) separates tissue from
-    background by Otsu's threshold on that mean (exact zeros, unscanned
-    tiles or padding, left out of the threshold); each channel's low limit
-    is its median over the background (zeros included, so a padded black
-    background reads as 0), its high one its :data:`TISSUE_WHITE_PERCENTILE`
-    over the tissue. A light background (brightfield), or no usable split, keeps the
-    1st and 99.5th percentiles of each plane (:data:`OVERLAY_STRETCH`).
-    """
+    """Each plane's automatic contrast limits, as plane values."""
     arrays = [np.asarray(plane, dtype=np.float32) for plane in planes]
     if not arrays:
         return []
@@ -142,11 +111,10 @@ def composite(
 ) -> Image.Image:
     """Raw channels drawn together: an RGB picture of *size*.
 
-    *planes* are ``(name, plane)`` at working size (float32, 0..255 values);
-    *framed* sizes a working-size picture as the render does. Each channel is
-    stretched on its whole working plane between its automatic limits
-    (:func:`auto_limits`, measured on all of *planes*), then added in its
-    colour (:func:`channel_colors`).
+    *planes* are ``(name, plane)`` at working size (float32, 0..255); *framed*
+    sizes a working-size picture as the render does. Each channel is stretched
+    between its automatic limits (measured on all of *planes*), then added in
+    its colour.
     """
     names = [name for name, _plane in planes]
     colours = channel_colors(names)

@@ -1,19 +1,4 @@
-"""Where a picture's pixels are: one :class:`Frame`.
-
-A frame is the grid of a picture's content (``size`` pixels whose top-left is
-at ``origin`` of the picture; the caption band lies outside it) seen in the
-two spaces a picture can show. ``atlas`` is the content as an
-:class:`~langslice.core.geometry.image.Image` on the native atlas plane (its
-affine takes a content pixel ``[x, y]`` to a native plane pixel; the plane is
-the :class:`~langslice.core.atlas.planes.SlicePlane` the slicing axis cuts);
-``section`` is the content as an ``Image`` on the section's oriented render
-(its affine takes a content pixel to a pixel of the render of
-``render_size`` the picture was drawn from), the turn and flip back to the
-image file, and the applied deformation drawn, if any. Pixel centres are at
-integers. A point is placed on any picture through its frame: landmark
-endpoints, script layers, damage marks, labels and borders, saved or just
-drawn. A zoom's frame is the frame it was cut from, :meth:`Frame.resampled`.
-"""
+"""Where a picture's pixels are: one :class:`Frame`."""
 
 from __future__ import annotations
 
@@ -44,10 +29,10 @@ def _apply(matrix: np.ndarray, points: Any) -> np.ndarray:
 
 @dataclass(frozen=True, eq=False)
 class AtlasView:
-    """The atlas plane a frame shows: ``grid`` (content pixel -> native plane
-    pixel) on the plane ``plane`` cuts along ``slicing_plane``, whose native
-    grid is ``native_size`` ``(width, height)``; ``section`` the section whose
-    own plane it is (None: a plane of no section's)."""
+    """The atlas plane a frame shows: ``grid`` (content pixel -> native plane pixel) on the plane
+    ``plane`` cuts along ``slicing_plane``, whose native grid is ``native_size``; ``section`` the
+    section whose own plane it is (None: no section's).
+    """
 
     slicing_plane: Plane
     plane: SlicePlane
@@ -62,10 +47,10 @@ class AtlasView:
 
 @dataclass(frozen=True, eq=False)
 class SectionView:
-    """The section a frame shows: ``grid`` (content pixel -> pixel of the
-    section's oriented render of ``render_size``), ``orientation`` (3x3, the
-    oriented render's fractions -> fractions of the image file) and
-    ``warp_key``: the applied deformation drawn on it (None: none drawn)."""
+    """The section a frame shows: ``grid`` (content pixel -> pixel of the oriented render of
+    ``render_size``), ``orientation`` (3x3, render fractions -> file fractions) and ``warp_key``
+    (the deformation drawn, None: none).
+    """
 
     id: str
     grid: Image
@@ -83,9 +68,7 @@ def section_view(
     render_size: tuple[int, int],
     warp_key: str | None = None,
 ) -> SectionView:
-    """The view of a section turned *rotation_deg* and *flip*-ped: content
-    pixels of *size* to pixels of its oriented render of *render_size*
-    through *to_render* (3x3)."""
+    """The view of a section turned *rotation_deg* and *flip*-ped, through *to_render* (3x3)."""
     return SectionView(
         section_id,
         _grid(size, to_render),
@@ -138,8 +121,7 @@ class Frame:
         return local + np.asarray(self.origin, dtype=np.float64)
 
     def to_render(self, xy: Any, warp: Any = None) -> np.ndarray:
-        """Picture pixels ``(N, 2)`` as pixels of the section's oriented
-        render, back through *warp* (the applied deformation drawn)."""
+        """Picture pixels ``(N, 2)`` as pixels of the section's oriented render, through *warp*."""
         view = self._section()
         point = _apply(view.grid.affine, self._local(xy)).reshape(-1, 2)
         if warp is None:
@@ -158,16 +140,14 @@ class Frame:
         return np.stack([x.ravel()[:count], y.ravel()[:count]], axis=1)
 
     def to_section(self, xy: Any, warp: Any = None) -> np.ndarray:
-        """Picture pixels ``(N, 2)`` as fractions of the section's image file
-        (0 to 1 edge to edge, unturned), back through *warp*."""
+        """Picture pixels ``(N, 2)`` as fractions of the section's image file, through *warp*."""
         view = self._section()
         point = self.to_render(xy, warp)
         size = np.asarray(view.render_size, dtype=np.float64)
         return _apply(view.orientation, (point + 0.5) / size)
 
     def from_section(self, fractions: Any, warp: Any = None) -> np.ndarray:
-        """Fractions of the section's image file ``(N, 2)`` as picture pixels,
-        through *warp* (the applied deformation drawn)."""
+        """Fractions of the section's image file ``(N, 2)`` as picture pixels, through *warp*."""
         view = self._section()
         held = np.asarray(fractions, dtype=np.float64).reshape(-1, 2)
         oriented = _apply(np.linalg.inv(view.orientation), held)
@@ -189,30 +169,25 @@ class Frame:
         return replace(self, atlas=replace(self.atlas, section=section_id))
 
     def native_to_render(self) -> np.ndarray:
-        """2x2: a step on the native atlas plane as a step on the section's
-        render (which way the placement turns and mirrors the section)."""
+        """2x2: a native-plane step as a step on the section's render."""
         return self._section().grid.affine[:2, :2] @ np.linalg.inv(
             self._atlas().grid.affine[:2, :2]
         )
 
     def shown(self, role: str) -> str | None:
-        """The section whose ``section`` or own ``atlas`` plane (*role*) the
-        frame shows; None when it shows none."""
+        """The section whose ``section`` or own ``atlas`` plane (*role*) the frame shows."""
         if role == "atlas":
             return None if self.atlas is None else self.atlas.section
         return None if self.section is None else self.section.id
 
     def shifted(self, dx: int, dy: int) -> Frame:
-        """The frame of the same content placed *dx*, *dy* further on a
-        larger picture."""
+        """The frame of the same content placed *dx*, *dy* further on a larger picture."""
         return replace(self, origin=(self.origin[0] + int(dx), self.origin[1] + int(dy)))
 
     def resampled(
         self, to_old: Any, size: tuple[int, int], origin: tuple[int, int] = (0, 0)
     ) -> Frame:
-        """The frame of a new content grid of *size* at *origin* whose pixel
-        ``p`` is this content's pixel ``to_old @ p`` (3x3, content pixels both):
-        a crop, a resize, or both."""
+        """The frame of a new content grid of *size* at *origin* (pixel ``p`` is ``to_old @ p``)."""
         held = np.asarray(to_old, dtype=np.float64)
         atlas = (
             None
@@ -227,14 +202,12 @@ class Frame:
         return Frame((int(size[0]), int(size[1])), origin, atlas, section)
 
     def cropped(self, box: tuple[int, int, int, int], size: tuple[int, int]) -> Frame:
-        """The frame of *box* (content pixels) of this content, resized to
-        *size*, pixel centres kept (as an image crop and resize places them)."""
+        """The frame of *box* (content pixels), resized to *size*, pixel centres kept."""
         x0, y0, x1, y1 = box
         return self.resampled(pixel_center_map(size, (x1 - x0, y1 - y0), (x0, y0)), size)
 
     def pixel_to_atlas_um(self, atlas: Any) -> np.ndarray:
-        """3x3: picture pixel ``[row, col, 1]`` -> atlas micrometres (the
-        atlas's axis order)."""
+        """3x3: picture pixel ``[row, col, 1]`` -> atlas micrometres."""
         view = self._atlas()
         swap = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
         shift = np.eye(3)
@@ -243,9 +216,7 @@ class Frame:
         return view.on(atlas).pixel_to_um("row_col") @ to_native
 
     def native_layer(self, grid: np.ndarray, picture_size: tuple[int, int]) -> np.ndarray:
-        """*grid* (a value per native plane pixel) at every pixel of a picture
-        of *picture_size*, nearest native pixel; zero (False) off the plane
-        and off the content."""
+        """*grid* (a value per native plane pixel) at every pixel of a picture; zero off-plane."""
         width, height = picture_size
         out = np.zeros((height, width), dtype=grid.dtype)
         x0, y0, x1, y1 = self.bounds
@@ -331,9 +302,7 @@ def frames_of(recipe: Any) -> list[Frame]:
 
 @dataclass(frozen=True)
 class Rendered:
-    """A drawn image and its :class:`Frame` (``frame.size`` is the image's);
-    *border_word* is how the atlas lines drawn on it are worded in a caption
-    (``black, white-edged``), empty when none were drawn."""
+    """A drawn image and its :class:`Frame`; *border_word* words the atlas lines drawn on it."""
 
     image: PILImage.Image
     frame: Frame
@@ -346,8 +315,7 @@ class Rendered:
     def cropped(
         self, image: PILImage.Image, box: tuple[int, int, int, int] | None = None
     ) -> Rendered:
-        """*image*, cut from this one at *box* (None: the whole) and possibly
-        resized, with the frame carried onto its pixels."""
+        """*image* cut at *box* (None: whole) and possibly resized, with its frame."""
         held = box or (0, 0, self.image.width, self.image.height)
         return replace(self, image=image, frame=self.frame.cropped(held, image.size))
 
@@ -355,10 +323,11 @@ class Rendered:
 def resized_recipe(
     recipe: dict[str, Any] | None, source: tuple[int, int], target: tuple[int, int]
 ) -> dict[str, Any] | None:
-    """A saved picture's recipe after a door resizes the whole captioned
-    image from *source* to *target*: its frames carried onto the new pixels.
-    ``look`` recipes stay redrawable; any other becomes a snapshot whose next
-    crop starts from the delivered image."""
+    """A saved picture's recipe after a door resizes the captioned image from *source* to *target*.
+
+    ``look`` recipes stay redrawable; any other becomes a snapshot whose next crop starts from the
+    delivered image.
+    """
     if recipe is None:
         return None
     out = dict(recipe)

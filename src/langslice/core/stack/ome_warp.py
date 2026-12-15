@@ -1,53 +1,10 @@
 """A deformable record's arrays as an OME-Zarr 0.6 scene (``warp.ome.zarr``).
 
-The record's folder holds ``record.json`` (its metadata, written last) and
-this Zarr v3 directory store. The store is self-describing for other
-programs through the OME-NGFF 0.6 coordinate transformations (RFC-5):
-
-- the root group's ``ome.scene`` names three coordinate systems, ``section``
-  (the fit grid's pixel centres times its pixel size, ``(y, x)`` in mm),
-  ``placed_atlas`` (the linearly placed atlas plane drawn on that grid, mm)
-  and ``atlas`` (the BrainGlobe volume in micrometres, its own axis order,
-  voxel ``i``'s centre at ``i * resolution``), and the transformations
-  between them: a ``bijection`` ``section`` -> ``placed_atlas`` whose forward
-  is the ``displacements`` of ``field`` and whose inverse is the
-  ``displacements`` of ``inverse_field`` (a record without an inverse has
-  the forward ``displacements`` alone), then a ``sequence`` ``placed_atlas``
-  -> ``atlas``: a ``scale`` from mm to placed pixels, an ``affine`` from
-  placed pixels to native atlas-plane pixels (the placement's
-  ``pixels_to_plane``), an ``affine`` from the native plane to
-  volume indices (``atlas["native_to_volume_index"]``) and a ``scale`` by
-  the atlas resolution; and an ``identity`` from each image group's own
-  ``section`` system to the scene's;
-- the fields as ``record.json``'s ``fields`` says (the ``displacement``
-  axis first, as the spec orders it, ``(dy, dx)`` in mm; the record holds
-  ``(rows, cols, 2)`` ``(dx, dy)`` float32):
-
-  - ``engine_grid``: ``coordinateTransformations/step_field`` and
-    ``.../step_inverse_field``, the engine's own fields of this step on its
-    working grid, float32;
-  - ``landmark_mesh``: none (the mesh is in ``record.json``);
-  - ``section_grid`` (a map made elsewhere, a restricted fit):
-    ``coordinateTransformations/field`` and
-    ``.../inverse_field`` on the section grid, float16;
-
-  each a multiscale group of one level ``s0``;
-- ``warped_labels`` (the leaf ids under the composed warp), ``footprint``
-  ``left_out`` and ``weights`` (the engine's own P(match) sorting of the
-  section, float16; absent when the engine estimated nothing): multiscale
-  images of one level on the section grid, stored losslessly.
-
-Every array is one chunk, Blosc zstd with byte shuffle (bit shuffle for
-one-byte arrays). A record's fields
-are kept at float16 precision (rounding of at most 0.25 µm on a
-displacement under 0.5 mm, 0.5 µm under 1 mm) and read back as float32;
-:func:`at_storage_precision` rounds a field the same way, so a record kept
-in memory equals the one read back. The scene's deformation is the stored
-fields when they are the whole map (fields stored whole, or an engine
-step on the linear placement); a step to compose with its parent and a
-mesh are left out of it. The scene metadata is derived from the
-record for other readers; LangSlice reads only the arrays (the placement
-comes from ``record.json``).
+The record's folder holds ``record.json`` (its metadata, written last) and this
+Zarr v3 store. The root group's ``ome.scene`` names the coordinate systems
+``section``, ``placed_atlas`` and ``atlas`` and the transformations between
+them, so other programs can read the fields; LangSlice reads only the arrays.
+Fields are kept at float16 precision, which :func:`at_storage_precision` applies.
 """
 
 from __future__ import annotations
@@ -175,8 +132,7 @@ def _field_attributes(
 
 
 def scene_attributes(record: DeformableRecord, images: list[str]) -> dict[str, Any]:
-    """The root group's attributes: the ``ome.scene`` of the module text,
-    *images* the image groups written."""
+    """The root group's attributes (the ``ome.scene``); *images* are the image groups written."""
     mm = float(record.mm_per_px)
     groups = _whole_map_groups(record)
     deformation = []
@@ -246,12 +202,6 @@ def scene_attributes(record: DeformableRecord, images: list[str]) -> dict[str, A
 def _whole_map_groups(
     record: DeformableRecord,
 ) -> tuple[str, str | None] | None:
-    """Return the field groups when they hold the whole deformation.
-
-    The forward group and the inverse's (None without one); None when the
-    stored arrays are a step to compose with the parent, or a landmark
-    mesh's (no arrays).
-    """
     step = record.stored_step
     if step is None:
         if record.inverse_field_mm is None:
@@ -286,8 +236,7 @@ def _field_planes(field_mm: np.ndarray) -> np.ndarray:
 
 
 def write(directory: str | Path, record: DeformableRecord) -> Path:
-    """Write *record*'s arrays as ``<directory>/warp.ome.zarr`` (replacing one
-    left there); return its path."""
+    """Write *record*'s arrays as ``<directory>/warp.ome.zarr`` (replacing it); return its path."""
     import zarr
 
     path = Path(directory) / WARP_STORE
@@ -341,10 +290,12 @@ def _field(root: Any, group: str) -> np.ndarray:
 
 
 def read(directory: str | Path) -> dict[str, np.ndarray | None]:
-    """The arrays of ``<directory>/warp.ome.zarr``: the fields of
-    :data:`FIELD_GROUPS` (``(rows, cols, 2)`` float32 ``(dx, dy)``),
-    ``labels``, ``footprint``, ``left_out`` and ``weights``, each None when
-    not stored. ``FileNotFoundError`` without the store."""
+    """The arrays of ``<directory>/warp.ome.zarr``, each None when not stored.
+
+    They are the :data:`FIELD_GROUPS` fields as float32 ``(rows, cols, 2)``,
+    then ``labels``, ``footprint``, ``left_out`` and ``weights``.
+    ``FileNotFoundError`` without the store.
+    """
     import zarr
 
     path = Path(directory) / WARP_STORE

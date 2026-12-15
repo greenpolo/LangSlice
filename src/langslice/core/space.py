@@ -11,44 +11,17 @@ PLANES: tuple[Plane, ...] = ("coronal", "sagittal", "horizontal")
 def shown_transposed(plane: Plane) -> bool:
     """Tell whether a plane is shown with its two in-plane atlas axes exchanged.
 
-    A plane cut flat off the volume has the lower atlas axis down its rows.
-    That shows a coronal plane dorsal up with the midline down the picture,
-    and a horizontal plane nose up with the midline down the picture, the
-    hemispheres mirrored left and right. A sagittal plane would stand on its
-    nose, so its axes are exchanged and it lies with the anterior-posterior
-    axis across. Every reader of a plane's layout asks here.
-
-    Parameters
-    ----------
-    plane
-        The cutting plane.
-
-    Returns
-    -------
-    bool
-        True for a sagittal plane.
+    A plane cut flat off the volume has the lower atlas axis down its rows:
+    a coronal plane shows dorsal up and a horizontal plane nose up, each with
+    the midline down the picture. A sagittal plane would stand on its nose,
+    so its axes are exchanged and it lies with the anterior-posterior axis
+    across. True for a sagittal plane.
     """
     return plane == "sagittal"
 
 
 def as_plane(text: str) -> Plane:
-    """Return *text* as a cutting plane, checked once where it comes in.
-
-    Parameters
-    ----------
-    text
-        The plane as a job file or a caller wrote it.
-
-    Returns
-    -------
-    Plane
-        The same word, now one of :data:`PLANES`.
-
-    Raises
-    ------
-    ValueError
-        When *text* is not a cutting plane; the message names the three.
-    """
+    """Return *text* as a cutting plane; ``ValueError`` names the three when it is none."""
     for plane in PLANES:
         if text == plane:
             return plane
@@ -135,9 +108,7 @@ _AXIS_ENDS = {
 def slice_axis_ends(context: AtlasSpaceContext, plane: Plane) -> tuple[str, str]:
     """(low, high) anatomical ends of the axis normal to *plane*.
 
-    Positions along that axis are measured from index 0, so the first name is
-    what 0 mm sits at and the second is what positions increase toward. A
-    coronal plane on a supported atlas always answers ("anterior",
-    "posterior") — :func:`atlas_space_context` refuses any other AP order.
+    Positions are measured from index 0: the first name is what 0 mm sits at,
+    the second what positions increase toward.
     """
     return _AXIS_ENDS[context.space.origin[slice_axis_index(context, plane)]]

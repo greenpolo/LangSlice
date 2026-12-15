@@ -1,15 +1,4 @@
-"""A sheet: several saved pictures tiled into one, each tile one picture.
-
-``look`` with ``sheet`` (:func:`langslice.job.looking.look.look`) saves
-each picture with its number and tiles them into one picture of at most a
-given long edge, for a viewer that pays per image: :func:`tile` lays them out
-in a grid, each scaled down whole (its own caption band included), under a
-header band naming its number and what it shows, and captions the sheet.
-Nothing is drawn over a tile. The sheet's recipe (:func:`recipe`) lists each
-tile's picture and its box on the sheet, so a zoom on the sheet is a zoom on
-the picture under the box (:func:`tile_under`, :func:`to_tile`): no detail is
-read from the sheet's shrunken pixels.
-"""
+"""A sheet: several saved pictures tiled into one, each tile one picture."""
 
 from __future__ import annotations
 
@@ -35,8 +24,7 @@ BACKGROUND = (24, 24, 24)
 
 @dataclass(frozen=True)
 class Tile:
-    """One picture to tile: its image, its picture number (None for a
-    picture that is not saved) and a short label."""
+    """One picture to tile: image, picture number (None if unsaved) and short label."""
 
     image: Image.Image
     number: int | None
@@ -45,9 +33,7 @@ class Tile:
 
 @dataclass(frozen=True)
 class Sheet:
-    """A tiled sheet: the captioned image and, per tile, its picture number,
-    its box on the sheet (``[x0, y0, x1, y1]`` pixels of the picture's
-    content, the header excluded) and the picture's own size."""
+    """A tiled sheet: the captioned image, and per tile its picture number, sheet box and size."""
 
     image: Image.Image
     tiles: list[dict[str, Any]]
@@ -55,8 +41,7 @@ class Sheet:
 
 
 def grid(count: int, aspect: float) -> tuple[int, int]:
-    """``(columns, rows)`` for *count* tiles of width/height *aspect* that
-    keeps the sheet closest to square."""
+    """``(columns, rows)`` for *count* tiles of *aspect* that keeps the sheet closest to square."""
     best: tuple[float, int, int] | None = None
     for columns in range(1, count + 1):
         rows = math.ceil(count / columns)
@@ -69,9 +54,7 @@ def grid(count: int, aspect: float) -> tuple[int, int]:
 
 
 def tile(tiles: Sequence[Tile], long_edge: int, *, title: str, columns: int | None = None) -> Sheet:
-    """*tiles* in one picture whose long edge is at most *long_edge* (the
-    caption band below it included in the width only), captioned *title*,
-    in *columns* columns (None: the sheet closest to square)."""
+    """*tiles* in one picture of long edge at most *long_edge*, titled, in *columns* columns."""
     if not tiles:
         raise ValueError("a sheet tiles at least one picture")
     cell_w = max(picture.image.width for picture in tiles)
@@ -130,8 +113,7 @@ def recipe(made: Sheet) -> dict[str, Any]:
 
 
 def tile_under(recipe_: dict[str, Any], box: Sequence[float]) -> dict[str, Any] | None:
-    """The tile of a sheet's recipe that holds the larger part of *box*
-    (``[x0, y0, x1, y1]`` sheet pixels), or None when the box covers none."""
+    """The tile of a sheet's recipe that holds the larger part of *box* (sheet pixels), or None."""
     best: tuple[float, dict[str, Any]] | None = None
     for held in recipe_.get("tiles") or []:
         x0, y0, x1, y1 = held["box"]
@@ -145,8 +127,7 @@ def tile_under(recipe_: dict[str, Any], box: Sequence[float]) -> dict[str, Any] 
 
 
 def to_tile(held: dict[str, Any], box: Sequence[float]) -> list[float]:
-    """*box* on the sheet as a box in the pixels of the tile's own picture,
-    clipped to it."""
+    """*box* on the sheet as a box in the tile's own picture pixels, clipped."""
     x0, y0, x1, y1 = held["box"]
     width, height = held["size"]
     sx = width / max(x1 - x0, 1)

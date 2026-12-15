@@ -28,8 +28,7 @@ MAX_IMAGES_PER_CALL = 4
 
 
 def resolution_level(ctx: Workspace) -> str:
-    """The size level of this run's pictures: a key of :data:`PICTURE_EDGES`,
-    the *ctx* settings' level, or ``low`` for one the table lacks."""
+    """The size level of this run's pictures: a key of :data:`PICTURE_EDGES`, else ``low``."""
     level = ctx.settings.picture_level
     return level if level in PICTURE_EDGES else "low"
 
@@ -46,11 +45,7 @@ _ASKED_EDGE: contextvars.ContextVar[int | None] = contextvars.ContextVar(
 
 @contextlib.contextmanager
 def asked_edge(edge: int | None) -> Iterator[None]:
-    """Hold the long edge one call asked for while the call draws its pictures.
-
-    Every picture :func:`picture_edge` sizes inside the block takes *edge*
-    (already clamped by :func:`clamp_resolution`); None holds nothing.
-    """
+    """Hold the long edge one call asked for (already clamped) while it draws; None: none."""
     token = _ASKED_EDGE.set(edge)
     try:
         yield
@@ -59,12 +54,7 @@ def asked_edge(edge: int | None) -> Iterator[None]:
 
 
 def picture_edge(ctx: Workspace, requested: int | None = None) -> int:
-    """Long edge of each later picture: the one the call asked for
-    (:func:`asked_edge`), else the level's, or *requested* at "auto".
-
-    *requested* must already be clamped (:func:`clamp_resolution`); every
-    level but "auto" ignores it.
-    """
+    """Long edge of each later picture: the call's, else the level's, or *requested* at "auto"."""
     held = _ASKED_EDGE.get()
     if held:
         return int(held)
@@ -75,14 +65,11 @@ def picture_edge(ctx: Workspace, requested: int | None = None) -> int:
 
 
 def clamp_resolution(value: float | str, max_edge: int) -> tuple[int | None, str]:
-    """Hold a requested ``resolution`` between the smallest and largest edge.
+    """Hold a requested ``resolution`` (pixels; 0 or empty: default size) between the smallest and
+    *max_edge*.
 
-    *value* is the model's ``resolution`` in pixels (0 or empty: the default
-    size); *max_edge* is the largest image the driver model takes. Returns
-    ``(edge, note)``: the long edge clamped into :data:`MIN_RESOLUTION` ..
-    *max_edge* (None for the default size) and what the reply says when it was
-    clamped (empty otherwise). Raises :class:`ValueError` when *value* is not
-    a finite number.
+    Returns ``(edge, note)``: the clamped edge (None for the default) and what the reply says when
+    it was clamped. Raises :class:`ValueError` when *value* is not a finite number.
     """
     if not value:
         return None, ""

@@ -1,42 +1,4 @@
-"""The canonical per-section result of a deformable fit, and its plausibility report.
-
-Field convention (brainglobe-registration's): ``field_mm[y, x]`` is the
-residual displacement, in millimetres, of section pixel (x, y). The section
-point ``p_mm = (x, y) * mm_per_px`` corresponds to the point
-``p_mm + field_mm[y, x]`` of the LINEARLY PLACED atlas plane (the placed
-plane is drawn on the section's own pixel grid). The full map to the native
-atlas plane composes the linear placement after it::
-
-    native_xy = placement.pixels_to_plane(mm_per_px) @ (pixel + field_mm / mm_per_px)
-
-(residual first, then undo the placement;
-``core.maps.section_maps.warp_transform`` composes it the same way, and
-``atlas["native_to_volume_index"]`` carries a native pixel to the atlas
-volume), so ABBA, VisuAlign and BrainGlobe exports need no atlas object. The
-inverse field lives on the same grid in the placed-atlas frame: placed point q
-corresponds to section point ``q + inverse_field_mm(q)``.
-
-A sequential fit is a chain: each record's field is the TOTAL residual
-(earlier steps composed in), and ``parent`` is the record before this step,
-so undoing a step is ``record.parent``.
-
-On disk (:meth:`DeformableRecord.save`) a record is a folder: its arrays in
-``warp.ome.zarr`` (:mod:`langslice.core.stack.ome_warp`) and
-``record.json`` (the metadata, written last), which names the parent by its
-folder, a sibling in the same parent folder (in a job, the section's
-``deformable/``; the folder name is the record's key's first 24 hex
-digits). A record keeps the step that made its fields where it has one
-(``stored_step``: the engine's own fields on its working grid, or a landmark
-mesh) and loading rebuilds the fields from it, composed with the parent's,
-as the fit made them (the ``fields`` module); a map made elsewhere and a
-restricted fit store their fields whole, as float16.
-
-Plausibility diagnostics are reported, never enforced: a flag says the warp
-folds tissue, drops or turns a region inside out, or moves the tissue further
-than its brain allows, and a person or agent decides what that means. Each
-region's area ratio is reported without a flag: a large change in a region's
-area is as often the warp correcting the placement as distorting the tissue.
-"""
+"""The canonical per-section result of a deformable fit, and its plausibility report."""
 
 from __future__ import annotations
 
@@ -145,12 +107,7 @@ def displacement_report(
     footprint: np.ndarray,
     brain_scale: float = 1.0,
 ) -> dict[str, Any]:
-    """Max and median displacement in *footprint*, their limits, and whether either is passed.
-
-    The maximum's limit is :data:`OUTSIZED_MAX_FRACTION` of the footprint's
-    longest extent (the longer side of its bounding box); the median's is
-    :data:`OUTSIZED_MEDIAN_MM` times the atlas's *brain_scale*.
-    """
+    """Max and median displacement in *footprint*, their limits, and whether either is passed."""
     magnitude = np.linalg.norm(field_mm, axis=-1)[footprint]
     rows, cols = np.nonzero(footprint)
     extent_mm = (
@@ -176,8 +133,7 @@ LANDMARK_ENGINE = "landmark_triangulation"
 
 
 def landmark_base_field(record: DeformableRecord | None) -> np.ndarray | None:
-    """The field of the most recent landmark application in *record*'s chain
-    (itself included), or None when the chain has none."""
+    """The field of the latest landmark application in *record*'s chain (itself included)."""
     while record is not None:
         if record.engine.get("name") == LANDMARK_ENGINE:
             return record.field_mm
@@ -198,22 +154,21 @@ def diagnose(
     brain_scale: float = 1.0,
     base_field_mm: np.ndarray | None = None,
 ) -> dict[str, Any]:
-    """Per-region area ratios from the Jacobian, fold fraction, and flags; the
-    millimetre limits are the adult mouse's times the atlas's *brain_scale*.
+    """Per-region area ratios from the Jacobian, fold fraction, and flags.
 
+    The millimetre limits are the adult mouse's times the atlas's *brain_scale*.
     Folds and area ratios are measured on the whole *field_mm*. With
-    *base_field_mm* (the agent's landmark warp, :func:`landmark_base_field`)
-    DISPLACEMENT_OUTSIZED measures only what *field_mm* adds to it; without,
-    the field's displacement from the linear placement.
+    *base_field_mm* (the landmark warp) DISPLACEMENT_OUTSIZED measures only
+    what *field_mm* adds to it; without, the displacement from the linear
+    placement.
 
-    For region R, the warped region is the set of section pixels whose atlas
-    point lies in R; its placed area follows from the Jacobian J of the
-    section-to-placed map, so ``area_ratio = N_R / sum_{p in R} J(p)``
-    (warped over placed; below 1 the warp compresses the region onto the
-    section). The raster ratio of pixel counts is reported alongside.
-    Area ratios raise no flag (a region whose area changes most under the
-    warp is as often moved closer to its true outline as further from
-    it); a region that vanishes or folds over itself does.
+    For region R, the warped region is the section pixels whose atlas point
+    lies in R; its placed area follows from the Jacobian J of the
+    section-to-placed map, so ``area_ratio = N_R / sum_{p in R} J(p)`` (below 1
+    the warp compresses the region onto the section). The raster ratio of
+    pixel counts is reported alongside. Area ratios raise no flag (a region
+    changing most is as often moved nearer its true outline as further); a
+    region that vanishes or folds over itself does.
     """
     jacobian = jacobian_determinant(field_mm, mm_per_px)
     in_tissue = jacobian[footprint]
@@ -309,9 +264,7 @@ def diagnose(
 
 
 def placement_json(placement: Placement, mm_per_px: float) -> dict[str, Any]:
-    """A record's placement as ``record.json`` holds it: the plane, and the map
-    from native plane pixels to the record's pixels (``atlas_to_section``) at
-    ``section_mm_per_px``."""
+    """A record's placement as ``record.json`` holds it: the plane and ``atlas_to_section``."""
     return {
         "position_mm": float(placement.plane.position_mm),
         "plane": placement.slicing_plane,
@@ -323,8 +276,6 @@ def placement_json(placement: Placement, mm_per_px: float) -> dict[str, Any]:
 
 
 def placement_from_json(value: JsonObject) -> tuple[Placement, float]:
-    """``(placement, mm_per_px)`` of a ``record.json`` placement
-    (:func:`placement_json`; its other keys are not read)."""
     mm_per_px = number_at(value, "section_mm_per_px")
     plane = SlicePlane(
         number_at(value, "position_mm"), number_at(value, "pitch_deg"), number_at(value, "yaw_deg")
@@ -336,8 +287,7 @@ def placement_from_json(value: JsonObject) -> tuple[Placement, float]:
 
 @dataclass
 class DeformableRecord:
-    """One section's linear placement plus its fitted residual deformation,
-    on the section grid of ``section_size`` pixels at ``mm_per_px``."""
+    """One section's linear placement plus its fitted residual deformation, on its section grid."""
 
     placement: Placement
     mm_per_px: float
@@ -361,9 +311,7 @@ class DeformableRecord:
     stored_step: StoredStep | None = field(default=None, repr=False, compare=False)
 
     def round_to_storage(self) -> None:
-        """Round the fields to the precision they are saved at
-        (:func:`~.ome_warp.at_storage_precision`), so this record equals the
-        one read back."""
+        """Round the fields to their saved precision, so this record equals one read back."""
         self.field_mm = at_storage_precision(self.field_mm)
         if self.inverse_field_mm is not None:
             self.inverse_field_mm = at_storage_precision(self.inverse_field_mm)
@@ -400,7 +348,7 @@ class DeformableRecord:
 
     @property
     def fields_kind(self) -> str:
-        """Name how the fields are saved (``record.json``'s ``fields``)."""
+        """How the fields are saved (``record.json``'s ``fields``)."""
         if isinstance(self.stored_step, EngineStep):
             return FIELDS_ENGINE
         if isinstance(self.stored_step, MeshStep):
@@ -408,13 +356,12 @@ class DeformableRecord:
         return FIELDS_WHOLE
 
     def save(self, directory: str | Path) -> Path:
-        """Write the record in *directory*: its arrays (``warp.ome.zarr``), then
-        ``record.json`` last, so an interrupted save leaves no ``record.json``
-        (the store rewrites it). The fields are rounded to the precision they
-        are saved at first (:meth:`round_to_storage`). The parent is named by its folder, a sibling
-        of *directory*; a parent not saved there is saved there first.
-        ``ValueError`` for a parent that has no folder name
-        (:attr:`saved_as`): save it first, beside this one."""
+        """Write the record in *directory*: its arrays, then ``record.json`` last.
+
+        The parent is named by its folder, a sibling of *directory*, and saved
+        there first if not already; ``ValueError`` for one with no folder name
+        (:attr:`saved_as`).
+        """
         out = Path(directory)
         if self.parent is not None:
             name = self.parent.saved_as
@@ -439,10 +386,7 @@ class DeformableRecord:
     def load(
         cls, directory: str | Path, _children: frozenset[str] = frozenset()
     ) -> DeformableRecord:
-        """The record saved in *directory*, its parent chain from the sibling
-        folders ``record.json`` names; ``ValueError`` naming the
-        ``record.json`` that (or whose arrays) cannot be read, or whose chain
-        comes back to itself."""
+        """The record in *directory* and its parent chain; ``ValueError`` for an unreadable one."""
         root = Path(directory)
         meta = cls._metadata(root)
         if root.name in _children:
@@ -486,7 +430,6 @@ class DeformableRecord:
 
     @staticmethod
     def _metadata(root: Path) -> dict[str, Any]:
-        """*root*'s ``record.json``, checked: its keys and its format."""
         try:
             meta = json.loads((root / "record.json").read_text(encoding="utf-8"))
             unknown = sorted(set(meta) - set(_RECORD_KEYS))
@@ -509,12 +452,6 @@ def _read_fields(
     arrays: dict[str, np.ndarray | None],
     parent_record: DeformableRecord | None,
 ) -> tuple[np.ndarray, np.ndarray | None, StoredStep | None]:
-    """Read a record's fields: as stored whole, or rebuilt from its step.
-
-    Returns the forward and inverse fields on the section grid at storage
-    precision (the inverse None for a record saved without one) and the
-    step they were rebuilt from (None for fields saved whole).
-    """
     kind = text_at(meta, "fields")
     if kind == FIELDS_WHOLE:
         return _present(arrays["field_mm"]), arrays["inverse_field_mm"], None
@@ -548,20 +485,7 @@ def _read_fields(
 
 
 def fields_digest(field_mm: np.ndarray, inverse_field_mm: np.ndarray) -> str:
-    """Hash a record's fields as stored: float16, forward then inverse.
-
-    Parameters
-    ----------
-    field_mm
-        The forward field, ``(height, width, 2)``, at storage precision.
-    inverse_field_mm
-        The inverse field, likewise.
-
-    Returns
-    -------
-    str
-        The SHA-256 of both fields' float16 bytes in C order, hex.
-    """
+    """Hash a record's fields as stored: float16, forward then inverse."""
     digest = hashlib.sha256()
     for plane in (field_mm, inverse_field_mm):
         stored = np.ascontiguousarray(plane, dtype=np.float16)
@@ -575,10 +499,7 @@ def _check_rebuilt(
     field_mm: np.ndarray,
     inverse_field_mm: np.ndarray | None,
 ) -> None:
-    """Warn when rebuilt fields differ from the bits the record was made with.
-
-    A record whose ``record.json`` has no ``fields_sha256`` is not checked.
-    """
+    """Warn when rebuilt fields differ from the bits the record was made with."""
     made = optional_at(meta, "fields_sha256", text_at)
     if made is None or inverse_field_mm is None:
         return

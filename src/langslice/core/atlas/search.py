@@ -94,10 +94,9 @@ def suggest_structures(
 ) -> list[dict[str, Any]]:
     """Closest structures to *query* when an exact lookup missed.
 
-    Tries :func:`grep_structures` first (substring/prefix match on acronyms
-    and names), then fuzzy matches on acronyms and full names via
-    :func:`difflib.get_close_matches`, and finally a 2-character prefix
-    fallback for terse acronyms.
+    Tries :func:`grep_structures` first, then fuzzy matches on acronyms and
+    full names via :func:`difflib.get_close_matches`, and finally a 2-character
+    prefix fallback for terse acronyms.
     """
     materialized = list(entries)
     rows, _total = grep_structures(materialized, query, limit=limit)

@@ -1,13 +1,4 @@
-"""An image: pixels on a grid placed in physical space, ITK's ``Image``.
-
-An index runs in ITK's order, the fastest array axis first: a 2-D image's
-index is ``(x, y)`` (column, row), the numpy array is ``[row, col]``. The
-affine maps an index (pixel centres at whole numbers) to a physical point.
-An atlas's physical points are micrometres in the atlas's axis order; a
-section's grids are placed on its fit grid's pixels (the one grid every grid
-of a section shares before it is calibrated). An image may lie in a space of
-more dimensions than its own: an atlas plane is a 2-D image in the 3-D atlas.
-"""
+"""An image: pixels on a grid placed in physical space, ITK's ``Image``."""
 
 from __future__ import annotations
 
@@ -21,11 +12,11 @@ import numpy.typing as npt
 
 @dataclass(frozen=True, eq=False)
 class Image:
-    """``array`` (numpy order, trailing axes for a vector or colour per pixel)
-    and ``affine``, ``(D + 1, d + 1)`` from a ``d``-axis index to a
-    ``D``-axis physical point (``D >= d``); the array has ``d`` spatial axes
-    first. The array is held as given, never copied (an atlas's memory map
-    stays one)."""
+    """``array`` (numpy order, trailing axes for a vector or colour per pixel) and
+    ``affine``, ``(D + 1, d + 1)`` from a ``d``-axis index to a ``D``-axis
+    physical point (``D >= d``); the array has ``d`` spatial axes first. The
+    array is held as given, never copied.
+    """
 
     array: np.ndarray
     affine: np.ndarray
@@ -128,10 +119,9 @@ class Image:
         """The pixels at a continuous index ``(..., d)``, ``(..., *components)``.
 
         *order* 0 is the nearest pixel (``rint``), gathered as stored: label
-        ids keep their integer type and every bit; *order* 1 is linear in
-        every axis, float64. *fill* is the value off the grid (outside
-        ``rint`` in ``[0, n - 1]`` for 0, :meth:`contains_index` for 1); None
-        carries the nearest edge pixel on past the edge instead.
+        ids keep their integer type and every bit; *order* 1 is linear in every
+        axis, float64. *fill* is the value off the grid; None carries the
+        nearest edge pixel on past the edge instead.
         """
         held = np.asarray(index, dtype=np.float64)
         if held.shape[-1:] != (self.dimension,):

@@ -1,13 +1,4 @@
-"""The inverse of a displacement field, by damped fixed-point iteration on torch.
-
-A field ``u`` (pixels of its own grid) has the inverse ``v`` with
-``v(q) = -u(q + v(q))``. Each iteration samples ``u`` at ``q + v`` bilinearly,
-the border value extended past the edge, and moves ``v`` part of the way to
-``-u(q + v)``; it stops once no pixel moves by more than the tolerance. Every
-inversion in LangSlice is this one: the record of a map made elsewhere, a
-tapered engine step (:mod:`~langslice.core.geometry.warp_building`) and
-FireANTs' field (:mod:`langslice.engines.fireants`).
-"""
+"""The inverse of a displacement field, by damped fixed-point iteration on torch."""
 
 from __future__ import annotations
 
