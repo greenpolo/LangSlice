@@ -11,6 +11,7 @@ import numpy as np
 
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import blocks
+from langslice.engines.candidates import NO_MASK, SCRIPT_MASK
 from langslice.engines.emlddmm_fit import engine
 from langslice.engines.emlddmm_fit.settings import (
     ANGLE_TOLERANCE_DEG,
@@ -21,16 +22,15 @@ from langslice.engines.emlddmm_fit.settings import (
     Array,
     Options,
 )
-from langslice.engines.fit_inputs import NO_MASK, SCRIPT_MASK
 from langslice.engines.pixels import (
     area_average,
-    placed_matrix,
     placed_outline,
     sample_pixels,
     slide_level,
 )
 from langslice.job.context import ToolContext
-from langslice.job.section import FitFrame, Section
+from langslice.job.proposal import digest_now
+from langslice.job.section import Section
 
 
 def _unit(v: Array) -> Array:
@@ -120,18 +120,19 @@ class Ask:
 def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) -> _Section:
     """Read one section: registration, plane, image in [0, 1], tissue and damage."""
     sid = view.id
-    frame: FitFrame = blocks.frame_for(
-        ctx, sid, ask.atlas_image, ask.section_image, ask.extra_images
-    )
-    _plane_image, resolved = blocks.atlas_plane(frame, ask.atlas_image)
-    placed = placed_matrix(frame)
+    digest = digest_now(view.reach, view.reach.records.get(sid))
+    resolved = blocks.resolved_name(view, ask.atlas_image)
+    labels = np.asarray(blocks.moving_image(view, "annotation").array)
+    placed = blocks.placed_matrix(view)
     grey = blocks.fixed_image(view, ask.section_image)
     gh, gw = grey.shape
     slide = slide_level(grey)
     unit = 255.0 if grey.max() > GEOMETRY.byte_range else 1.0
-    plane = frame.plane
+    plane = blocks.planes_of(view)
     px_um = float(np.mean(plane.px_um)) / float(np.sqrt(abs(np.linalg.det(placed[:2, :2]))))
-    outline = placed_outline(frame, (gw, gh))
+    outline = placed_outline(labels, placed, (gw, gh))
+    applied = blocks.applied_map(view)
+    zone = blocks.damage(view, labels)[1]
     planes = [
         (grey / unit).astype(np.float32),
         *blocks.extra_channels(view, ask.extra_images, outline),
@@ -149,22 +150,21 @@ def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) 
     to_plane = np.array([[dx @ m[:, 0], dx @ m[:, 1]], [dy @ m[:, 0], dy @ m[:, 1]]])
     return _Section(
         view=view,
-        digest=frame.digest,
+        digest=digest,
         placed=placed,
-        has_transform=frame.placement is not None,
-        applied=None if frame.applied_map is None else np.asarray(frame.applied_map, np.float32),
+        has_transform=view.affine is not None,
+        applied=None if applied is None else np.asarray(applied, np.float32),
         size=(gw, gh),
         white_slide=slide / unit > GEOMETRY.white_slide,
         soft=soft,
         resolved=resolved,
         inputs=blocks.inputs_block(
-            ctx,
-            frame,
+            view,
             section_image=ask.section_image,
             atlas_image=ask.atlas_image,
-            resolved=resolved,
             mask=NO_MASK if given is None else SCRIPT_MASK,
             brightness="as it is, 0-1",
+            extra_images=ask.extra_images,
         ),
         down=down,
         down_scale=scale,
@@ -175,9 +175,9 @@ def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) 
         from_plane=np.linalg.inv(to_plane),
         shift_um=np.array([dx @ (m[:, 2] - centre), dy @ (m[:, 2] - centre)]),
         native_mm=float(np.mean(plane.px_um)) / UM_PER_MM,
-        tissue_native=frame.atlas["annotation"] > 0,
+        tissue_native=labels > 0,
         outline=outline,
-        damage=None if frame.damage_zone is None else np.asarray(frame.damage_zone, bool),
+        damage=None if zone is None else np.asarray(zone, bool),
     )
 
 

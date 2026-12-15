@@ -12,16 +12,16 @@ from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import RegistrationInputs, moving_scale
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.engines import blocks
 from langslice.engines.atlas_average import averaged_image
-from langslice.engines.blocks import atlas_plane, frame_for
 from langslice.engines.lddmm.engine import LDDMMRegistration
-from langslice.engines.pixels import placed_matrix, placed_outline
+from langslice.engines.pixels import placed_outline
 from langslice.engines.stain import AreaAverage, SlideTissueLevels
 from langslice.engines.stalign_fit.settings import ENGINE_VERSION
 from langslice.engines.stalign_fit.sorting import StalignSorting
 from langslice.job.context import ToolContext
-from langslice.job.proposal import Proposal
-from langslice.job.section import FitFrame, Section
+from langslice.job.proposal import Proposal, digest_now
+from langslice.job.section import Section
 
 
 @dataclass(frozen=True)
@@ -41,10 +41,10 @@ class SliceSettings:
 SLICE = SliceSettings()
 
 
-def target_to_atlas(frame: FitFrame, um: float) -> np.ndarray:
+def target_to_atlas(section: Section, um: float) -> np.ndarray:
     """4 x 4: target (z, row um, col um) -> atlas um, through the section's placement and plane."""
-    to_um = frame.plane.pixel_to_um()
-    from_grid = np.linalg.inv(placed_matrix(frame))
+    to_um = blocks.planes_of(section).pixel_to_um()
+    from_grid = np.vstack([section.fit_to_native, [0.0, 0.0, 1.0]])
     m = to_um @ from_grid
     d_row, d_col = m[:, 1] / um, m[:, 0] / um
     n = np.cross(d_col, d_row)
@@ -174,9 +174,9 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
     try:
         section = ctx.section(name)
         sid = section.id
-        frame = frame_for(ctx, sid, call.atlas_image, call.section_image)
-        _plane, resolved = atlas_plane(frame, call.atlas_image)
-        if frame.placement is None:
+        digest = digest_now(section.reach, section.reach.records.get(sid))
+        resolved = blocks.resolved_name(section, call.atlas_image)
+        if section.affine is None:
             raise RefusedError(RefusalCode.PRECONDITION, f"{sid} needs a transform first")
         fixed, um = target(section, call.section_image)
         gw, gh = section.fit_size
@@ -186,7 +186,7 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
                 fixed,
                 (gw, gh),
                 um,
-                target_to_atlas(frame, um),
+                target_to_atlas(section, um),
                 volume_image(ctx.atlas.brainglobe, resolved),
             )
         except ENGINE_FAILURES as exc:
@@ -194,11 +194,15 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
                 RefusalCode.FIT_FAILED, f"STalign failed: {type(exc).__name__}: {exc}"
             ) from exc
         points = found.reshape(gh, gw, 3)
-        tissue = placed_outline(frame, (gw, gh))
+        tissue = placed_outline(
+            blocks.moving_image(section, "annotation").array,
+            blocks.placed_matrix(section),
+            (gw, gh),
+        )
         inside = points[tissue] if tissue.any() else points.reshape(-1, 3)
         centre = inside.mean(axis=0)
         pitch, yaw = (float(value) for value in section.angles)
-        to_um = frame.plane.pixel_to_um().reshape(-1, 3, 3)[0]
+        to_um = blocks.planes_of(section).pixel_to_um().reshape(-1, 3, 3)[0]
         stack_normal = np.cross(to_um[:, 0], to_um[:, 1])
         placed = ctx.atlas.placement_of(stack_normal.tolist(), centre.tolist())
         position = float(placed["position_mm"])
@@ -217,7 +221,7 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
             native,
             position_mm=position,
             angles=(pitch, yaw),
-            digest=frame.digest,
+            digest=digest,
             note=f"STalign 3-D to slice, atlas {resolved}",
             meta={
                 "off_plane_um": {

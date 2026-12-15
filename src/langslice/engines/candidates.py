@@ -18,13 +18,16 @@ import numpy as np
 
 from langslice.core.plain import plain
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines.fit_inputs import NO_MASK, SCRIPT_MASK
 from langslice.job.activity import Work
 from langslice.job.proposals import Failed, Proposals
 
 if TYPE_CHECKING:
     from langslice.job.proposal import Proposal
     from langslice.job.section import Section
+
+
+NO_MASK = "none"
+SCRIPT_MASK = "script"
 
 
 def section_mask(mask: Any, section: Section) -> tuple[str, np.ndarray | None]:

@@ -33,15 +33,25 @@ def cuda_available() -> bool:
 
 
 def resolve_device(option: str) -> str:
-    """Resolve a device option (``auto``, ``cpu``, ``cuda`` or ``cuda:1``) to the device a run
-    takes.
+    """Resolve a device option (``auto``, ``cpu``, ``cuda``, ``cuda:1`` or ``mps``) to the device a
+    run takes; ``RuntimeError`` for one torch does not see.
 
     ``cuda`` is ``cuda:0``, and so is ``auto`` when torch sees a GPU, else ``cpu``.
     """
+    import torch
+
     if option == AUTO:
         option = GPU if cuda_available() else CPU
     if option == GPU:
-        return FIRST_GPU
+        option = FIRST_GPU
+    device = torch.device(option)
+    available = True
+    if device.type == GPU:
+        available = torch.cuda.is_available() and (device.index or 0) < torch.cuda.device_count()
+    elif device.type == "mps":
+        available = torch.backends.mps.is_available()
+    if not available:
+        raise RuntimeError(f"Requested device {option!r} is not available")
     return option
 
 

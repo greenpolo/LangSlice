@@ -12,8 +12,6 @@ import numpy as np
 import numpy.typing as npt
 from PIL import Image
 
-from langslice.engines.devices import resolve_device
-
 if TYPE_CHECKING:
     import torch
 
@@ -65,26 +63,6 @@ def weights_missing() -> list[str]:
 
     checkpoints = Path(torch.hub.get_dir()) / "checkpoints"
     return [name for name in WEIGHTS if not (checkpoints / name).exists()]
-
-
-def torch_device(option: str) -> torch.device:
-    """The torch device a call runs on, as SPOmiAlign resolves it: ``auto`` (the first GPU when
-    torch sees one, else the CPU), ``cpu``, ``cuda``, a numbered GPU or ``mps``; ``RuntimeError`` if
-    not available.
-    """
-    import torch
-
-    device = torch.device(resolve_device(option))
-    available = True
-    if device.type == GPU_DEVICE:
-        index = device.index or 0
-        available = torch.cuda.is_available()
-        available = available and index < torch.cuda.device_count()
-    elif device.type == "mps":
-        available = torch.backends.mps.is_available()
-    if not available:
-        raise RuntimeError(f"Requested device {option!r} is not available")
-    return device
 
 
 def load_matcher(device: torch.device) -> Matcher:

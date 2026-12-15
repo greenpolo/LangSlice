@@ -12,7 +12,7 @@ from langslice.engines.pixels import slide_colour
 from langslice.engines.spomialign_fit import engine
 from langslice.engines.spomialign_fit.matching import H as WORK_H
 from langslice.engines.spomialign_fit.matching import W as WORK_W
-from langslice.job.section import FitFrame
+from langslice.job.section import Section
 
 CANVAS_EDGE = 1536
 
@@ -88,7 +88,8 @@ class _Canvas:
 
 
 def _grid_canvas(
-    frame: FitFrame,
+    section: Section,
+    stain: np.ndarray,
     applied: np.ndarray,
     picture: np.ndarray,
     zone: np.ndarray,
@@ -97,7 +98,6 @@ def _grid_canvas(
     """The canvas on the fit grid, through the section's deformation (atlas plate and damage zone
     resampled through it, the section resized to it).
     """
-    stain = blocks.section_pixels(frame)
     gh, gw = applied.shape[:2]
     k = _canvas_scale((gh, gw))
     size = (gw * k, gh * k)
@@ -122,8 +122,8 @@ def _grid_canvas(
         if weights is None
         else cv2.resize(weights, size, interpolation=cv2.INTER_LINEAR) >= 0.5
     )
-    plane_px = float(np.mean(frame.plane.px_um))
-    placed = np.linalg.inv(frame.fit_to_native())
+    plane_px = float(np.mean(section.plane.px_um))
+    placed = blocks.placed_matrix(section)
     scale = engine.resize_map((gw, gh), size)
     return _Canvas(
         plate=plate,
@@ -137,18 +137,18 @@ def _grid_canvas(
 
 
 def _plane_canvas(
-    frame: FitFrame,
+    section: Section,
+    stain: np.ndarray,
     picture: np.ndarray,
     zone: np.ndarray,
     weights: np.ndarray | None,
 ) -> _Canvas:
     """The canvas on the atlas plane's grid, the section resampled through its linear placement."""
-    stain = blocks.section_pixels(frame)
-    h, w = frame.atlas["annotation"].shape
+    h, w = zone.shape
     k = _canvas_scale((h, w))
     size = (w * k, h * k)
     scale = engine.resize_map((w, h), size)
-    start = np.linalg.inv(frame.fit_to_native())
+    start = blocks.placed_matrix(section)
     to_grid = (start @ np.linalg.inv(scale))[:2]
     source = cv2.warpAffine(
         stain,
@@ -177,34 +177,37 @@ def _plane_canvas(
         section_keep=section_keep,
         scale=scale,
         to_canvas=scale @ np.linalg.inv(start),
-        um_per_px=float(np.mean(frame.plane.px_um)) / k,
+        um_per_px=float(np.mean(section.plane.px_um)) / k,
     )
 
 
 def pair_inputs(
-    frame: FitFrame,
+    section: Section,
+    stain: np.ndarray,
     plane_image: np.ndarray,
+    labels: np.ndarray,
     *,
     weights: np.ndarray | None,
-    on_grid: bool,
+    applied: np.ndarray | None,
     smoothness_um: float,
     atlas_window: tuple[float, float],
 ) -> Pair:
-    """The pair SPOmiAlign sees, on one canvas: over the atlas plane through the linear placement,
-    or (``on_grid``) over the fit grid through the section's deformation. *weights* (a section mask
-    on the fit grid) becomes ``section_keep``, True where the weight is at least one half.
+    """The pair SPOmiAlign sees, on one canvas: the section image *stain* (RGB on the fit grid)
+    and the atlas image *plane_image* (*labels* its annotation, both on the section's native
+    plane), over the atlas plane through the linear placement, or with *applied* (the section's
+    deformation as native pixels of every fit-grid pixel) over the fit grid through it. *weights*
+    (a section mask on the fit grid) becomes ``section_keep``, True where the weight is at least
+    one half.
     """
-    labels = frame.atlas["annotation"]
     picture = _atlas_picture(plane_image, labels, atlas_window)
-    if frame.excluded is not None:
-        picture[frame.excluded] = 255
-    zone = frame.damage_zone if frame.damage_zone is not None else np.zeros(labels.shape, bool)
-    applied = None if frame.applied_map is None else np.asarray(frame.applied_map, np.float32)
-    if on_grid and applied is not None:
-        canvas = _grid_canvas(frame, applied, picture, zone, weights)
+    excluded, marked = blocks.damage(section, labels)
+    if excluded is not None:
+        picture[excluded] = 255
+    zone = marked if marked is not None else np.zeros(labels.shape, bool)
+    if applied is not None:
+        canvas = _grid_canvas(section, stain, applied, picture, zone, weights)
     else:
-        applied = None
-        canvas = _plane_canvas(frame, picture, zone, weights)
+        canvas = _plane_canvas(section, stain, picture, zone, weights)
     size = (canvas.source.shape[1], canvas.source.shape[0])
     keep = ~cv2.resize(canvas.damage, size, interpolation=cv2.INTER_NEAREST).astype(bool)
     work_um = canvas.um_per_px * float(np.mean([size[0] / WORK_W, size[1] / WORK_H]))
