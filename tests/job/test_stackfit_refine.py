@@ -11,7 +11,7 @@ import torch
 
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import stackfit
-from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 pytestmark = pytest.mark.slow
 
@@ -20,7 +20,7 @@ POSITIONS_MM = list(POSITIONS.values())
 
 
 def test_a_refinement_brings_shifted_sections_back_and_writes() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = sorted(job.sections, key=lambda s: s.position_mm)
         truth = np.array([s.position_mm for s in sections])
@@ -45,7 +45,7 @@ def test_a_refinement_brings_shifted_sections_back_and_writes() -> None:
 
 
 def test_seeds_run_side_by_side_and_the_least_total_is_kept() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = sorted(job.sections, key=lambda s: s.position_mm)
         sampler = job.atlas.sampler(images=("template",), device="cpu")
@@ -62,7 +62,7 @@ def test_seeds_run_side_by_side_and_the_least_total_is_kept() -> None:
 
 
 def test_what_is_held_does_not_move() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = sorted(job.sections, key=lambda s: s.position_mm)
         start = np.array([s.position_mm for s in sections])
@@ -94,7 +94,7 @@ def test_what_is_held_does_not_move() -> None:
 
 
 def test_a_refinement_starts_from_a_depth_search() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = sorted(job.sections, key=lambda s: s.position_mm)
         sampler = job.atlas.sampler(images=("template",), device="cpu")
@@ -122,7 +122,7 @@ def test_bad_inputs_are_refused() -> None:
     def broadcast(sample: stackfit.AtlasSample, images: stackfit.PairImages) -> torch.Tensor:
         return stackfit.losses.outline(sample.inside, images.tissue, images.background)
 
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = sorted(job.sections, key=lambda s: s.position_mm)
         sampler = job.atlas.sampler(images=("template",), device="cpu")
@@ -150,7 +150,7 @@ def test_bad_inputs_are_refused() -> None:
 
 
 def test_the_cutting_order_holds_and_spacing_alone_can_move() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = sorted(job.sections, key=lambda s: s.position_mm)
         sampler = job.atlas.sampler(images=("template",), device="cpu")
@@ -174,7 +174,7 @@ def test_the_cutting_order_holds_and_spacing_alone_can_move() -> None:
 
 
 def test_a_stack_cut_from_the_back_refines_with_falling_positions() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = sorted(job.sections, key=lambda s: s.position_mm, reverse=True)
         sampler = job.atlas.sampler(images=("template",), device="cpu")
@@ -185,7 +185,7 @@ def test_a_stack_cut_from_the_back_refines_with_falling_positions() -> None:
 
 
 def test_a_refinement_starts_from_given_maps_and_refuses_sections_with_none() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         unplaced = sorted(job.sections, key=lambda s: s.position_mm)
         sampler = job.atlas.sampler(images=("template",), device="cpu")
         images = stackfit.StackImages.read(unplaced, um_per_px=50.0)

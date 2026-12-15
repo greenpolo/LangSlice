@@ -31,10 +31,10 @@ from langslice.core.geometry.placement import Placement
 from langslice.core.pictures.atlas_plane import atlas_section, brain_mask, template_picture
 from langslice.core.space import PLANES, Plane
 from langslice.verbs.handle import opened_behind
-from tests.deformable_synthetic import SyntheticAtlas
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.allen_slab import AllenSlab
+from tests.slab_job import POSITIONS, slab_job
 
-ATLAS = SyntheticAtlas()
+ATLAS = AllenSlab()
 SECTIONS = list(POSITIONS)
 OK = "ok"
 VANISHING_ANGLE_DEG = 1e-9
@@ -216,25 +216,11 @@ def test_a_flat_plane_outside_the_volume_is_refused(
     assert AtlasPlanes.at(ATLAS, plane, edge).pixel_to_index("row_col").shape == (3, 3)
 
 
-class ChangingAtlas(SyntheticAtlas):
-    """The synthetic atlas with a template that changes from one voxel plane
-    to the next along the slicing axis (the synthetic template is the same on
-    every plane), so two positions never share a picture."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        depth, _height, width = self.template.shape
-        ramp = np.linspace(0.0, 1.0, width, dtype=np.float32)[None, None, :]
-        steps = np.arange(depth, dtype=np.float32)[:, None, None]
-        self.template = (self.template * (1.0 + steps * ramp)).astype(np.float32)
-        self.reference = self.template
-
-
 def test_a_cached_plane_is_the_plane_of_its_own_position() -> None:
     """Two positions between the same voxel planes are two planes: asking for
     one after the other, in either order, gives each its own picture from the
     job's plane cache, and none is the nearest voxel plane's."""
-    with synthetic_job(ChangingAtlas(), tasks=["position", "transform"]) as job:
+    with slab_job(tasks=["position", "transform"]) as job:
         workspace, state = opened_behind(job).ctx, opened_behind(job).job.state
         first = [grey(atlas_section(workspace, state, mm)) for mm in OFF_GRID_MM]
         again = [grey(atlas_section(workspace, state, mm)) for mm in reversed(OFF_GRID_MM)][::-1]
@@ -244,7 +230,7 @@ def test_a_cached_plane_is_the_plane_of_its_own_position() -> None:
         assert not np.array_equal(first[0], grey(atlas_section(workspace, state, 0.1)))
     for mm in OFF_GRID_MM:
         assert np.array_equal(
-            AtlasPlanes.at(ATLAS, "coronal", mm).index_grid()[0], np.full((120, 160), mm / 0.05)
+            AtlasPlanes.at(ATLAS, "coronal", mm).index_grid()[0], np.full((160, 228), mm / 0.05)
         )
 
 
@@ -254,7 +240,7 @@ def test_a_flat_stacks_maps_hold_each_sections_own_position(places: list[float])
     """On a flat stack every pixel of a section's maps is at the section's
     stored position along the slicing axis, in micrometres, for positions
     between voxel planes."""
-    with synthetic_job(tasks=["position", "transform"]) as job:
+    with slab_job(tasks=["position", "transform"]) as job:
         placed = job.write(
             [job.section(name).placed_at(mm) for name, mm in zip(SECTIONS, places, strict=True)]
         )
@@ -273,7 +259,7 @@ def test_an_off_grid_flat_stack_reads_back_at_the_positions_it_was_written_at() 
     """A flat stack at 0.124, 0.126 and 0.137 mm on the 50 um atlas, exported
     to QuickNII and to registration.json and imported into a new job, holds
     0.124, 0.126 and 0.137 mm again, its maps at those micrometres."""
-    with synthetic_job(tasks=["position", "transform"]) as job:
+    with slab_job(tasks=["position", "transform"]) as job:
         placed = job.write(
             [
                 job.section(name).placed_at(mm)
@@ -291,7 +277,7 @@ def test_an_off_grid_flat_stack_reads_back_at_the_positions_it_was_written_at() 
             Path(job.folder, "registration.json"),
         )
         for file in files:
-            with synthetic_job(registration=file, tasks=["nonlinear"]) as again:
+            with slab_job(registration=file, tasks=["nonlinear"]) as again:
                 again.export("quicknii")
                 again.export("registration")
                 held = json.loads(

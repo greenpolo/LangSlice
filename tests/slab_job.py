@@ -1,4 +1,4 @@
-"""Three synthetic sections with known positions: the job the library tests open."""
+"""Three sections cut from the Allen slab at known positions: the job the library tests open."""
 
 from __future__ import annotations
 
@@ -14,11 +14,11 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from tests.deformable_synthetic import SMOOTH_FIELD, SyntheticAtlas, plane_of, render_section
+from tests.allen_slab import SMOOTH_FIELD, AllenSlab, plane_of, render_section
 
-SECTION_SHRINK = 0.8
+SECTION_SHRINK = 0.6
 PIXEL_SIZE_UM = 25.0 / SECTION_SHRINK
-POSITIONS = {"s0.png": 0.1, "s1.png": 0.15, "s2.png": 0.2}
+POSITIONS = {"s0.png": 0.6, "s1.png": 1.0, "s2.png": 1.4}
 
 
 def written_lines(job: Any) -> list[tuple[str, dict[str, Any]]]:
@@ -39,9 +39,9 @@ def write_numbers(job: Any) -> set[int]:
 
 
 def write_sections(folder: Path) -> None:
-    """Three grey sections of the synthetic atlas, each cut at its own plane
+    """Three grey sections of the Allen slab, each cut at its own plane
     (``POSITIONS``), under a smooth known field."""
-    atlas = SyntheticAtlas()
+    atlas = AllenSlab()
     folder.mkdir(parents=True)
     for seed, (name, position_mm) in enumerate(POSITIONS.items()):
         drawn, _ = render_section(atlas, SMOOTH_FIELD(), seed=seed, plane=plane_of(position_mm))
@@ -55,14 +55,13 @@ def write_sections(folder: Path) -> None:
 
 
 @contextmanager
-def synthetic_job(stand_in: Any = None, **kwargs: Any) -> Iterator[Any]:
-    """A job on three synthetic sections in a folder of its own, on the
-    synthetic atlas or on *stand_in*, the atlas object the job's atlas name
-    opens."""
+def slab_job(stand_in: Any = None, **kwargs: Any) -> Iterator[Any]:
+    """A job on three sections of the Allen slab in a folder of its own, on
+    the slab or on *stand_in*, the atlas object the job's atlas name opens."""
     import langslice
     import langslice.verbs.jobs as jobs
 
-    held = SyntheticAtlas() if stand_in is None else stand_in
+    held = AllenSlab() if stand_in is None else stand_in
     make_context = jobs.context
 
     def context_on_held_atlas(*args: object, **more: object) -> object:
@@ -81,12 +80,6 @@ def synthetic_job(stand_in: Any = None, **kwargs: Any) -> Iterator[Any]:
             folder, pixel_size_um=PIXEL_SIZE_UM, preprocess="none", **kwargs
         ) as job:
             yield job
-
-
-def synthetic_atlas(_name: str) -> SyntheticAtlas:
-    """The synthetic atlas for any atlas name: the loader a kernel's child process
-    imports by reference (``tests.synthetic_job:synthetic_atlas``)."""
-    return SyntheticAtlas()
 
 
 def fit_affine(job: Any, names: Iterable[str], **options: Any) -> Any:

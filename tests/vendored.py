@@ -2,8 +2,9 @@
 
 ``tests/data/vendored`` holds what the published STalign (JEFworks-Lab
 8a84bf1f, its pure-torch engine on the CPU at float64) and emlddmm (twardlab
-9c4dc80 with LangSlice's fork's repairs) gave on synthetic images and on a
-real Nissl plate (``tests/data/allen``), with those inputs. LangSlice's own
+9c4dc80 with LangSlice's fork's repairs) gave on synthetic images, on the
+slab job's stack and on a real Nissl plate (``tests/data/allen``), with those
+inputs. LangSlice's own
 LDDMM, plane search, cell images and stack fit are compared against them,
 so the comparison needs neither package.
 """

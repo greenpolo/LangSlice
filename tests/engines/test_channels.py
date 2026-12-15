@@ -22,7 +22,7 @@ from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines.channels import Channel, channels_of
 from tests.registration_calls import elastix, stain
-from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 SECTION = "s0.png"
 BUMP = (96, 104)
@@ -105,7 +105,7 @@ class Still:
 
 @pytest.mark.slow
 def test_a_method_sees_each_channel_prepared_as_the_first_pair_and_an_unknown_image_fails() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         section = job.section(SECTION)
         still = Still()
@@ -157,7 +157,7 @@ def test_a_method_sees_each_channel_prepared_as_the_first_pair_and_an_unknown_im
 
 @pytest.mark.slow
 def test_elastix_and_fireants_fit_a_channel_where_the_first_pair_is_flat() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         _flat_pair(job)
         section = job.section(SECTION)
@@ -196,7 +196,7 @@ def test_elastix_and_fireants_fit_a_channel_where_the_first_pair_is_flat() -> No
 
 @pytest.mark.slow
 def test_the_elastix_affine_fits_a_channel_by_its_own_metric_where_the_first_pair_is_flat() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         _flat_pair(job)
         section = job.section(SECTION)

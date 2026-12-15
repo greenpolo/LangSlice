@@ -8,7 +8,7 @@ import numpy as np
 import pytest
 
 from langslice.core.refusal import RefusalCode, RefusedError
-from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 pytestmark = pytest.mark.slow
 
@@ -16,7 +16,7 @@ SECTION = "s0.png"
 
 
 def test_an_overlay_takes_looks_options_names_regions_and_draws_the_section_unwarped() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         plain = section.overlay(resolution=400)

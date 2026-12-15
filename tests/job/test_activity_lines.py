@@ -9,12 +9,12 @@ import json
 import pytest
 
 from tests.registration_calls import elastix
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.slab_job import POSITIONS, slab_job
 
 
 @pytest.mark.slow
 def test_an_engine_call_logs_its_start_each_section_and_its_end() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         sections = [job.section(name) for name in POSITIONS]
         made = elastix(sections)
         log = job.section(next(iter(POSITIONS))).reach.run.job.layout.logs_dir / "events.jsonl"

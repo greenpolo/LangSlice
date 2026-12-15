@@ -145,7 +145,7 @@ deleted at any time.
 The tests cover the layer contracts (`tests/repo/test_import_layers.py`), the
 import graph, the state records, the rules on comments and Markdown files and
 one registration from start to export on a
-small synthetic brain (`tests/verbs/test_every_tool.py`); it pins no pixel
+slab of the Allen atlas kept in the repository (`tests/verbs/test_every_tool.py`); it pins no pixel
 and no wording. Picture changes are reviewed by looking at them. Image correctness
 requires inspecting raw output and fitted anatomy, not only metrics.
 

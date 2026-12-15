@@ -15,7 +15,7 @@ import pytest
 from langslice.engines.elastix import stopped_message
 from langslice.job.masks import AtlasMask, SectionMask
 from tests.registration_calls import elastix
-from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 ITK_SAID = (
     "D:\\a\\im\\build\\elx-src\\Core\\Main\\itkElastixRegistrationMethod.hxx:389:\n"
@@ -67,7 +67,7 @@ def test_any_other_stop_is_told_in_elastixs_words_and_no_log_in_itks() -> None:
 
 @pytest.mark.slow
 def test_masks_that_do_not_meet_refuse_the_fit_with_elastixs_reason() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, ["s0.png"])
         section = job.section("s0.png")
         width, height = section.fit_size

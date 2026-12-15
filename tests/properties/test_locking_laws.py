@@ -28,7 +28,7 @@ import langslice.job.job as job_module
 from langslice.job.folder.lock import FolderLock, JobBusy
 from langslice.runtime import slots
 from langslice.verbs.handle import opened_behind
-from tests.synthetic_job import POSITIONS, synthetic_job, written_lines
+from tests.slab_job import POSITIONS, slab_job, written_lines
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
@@ -310,13 +310,13 @@ def write(job: Any, step: tuple[Any, ...]) -> dict[str, Any]:
 
 @contextmanager
 def impatient_job(**kwargs: Any) -> Iterator[Any]:
-    """A synthetic job whose writers wait a moment for the folder's lock,
+    """A slab job whose writers wait a moment for the folder's lock,
     not five minutes."""
 
     def lock(folder: Path) -> FolderLock:
         return FolderLock(folder, timeout=SHORT_TIMEOUT_S)
 
-    with mock.patch.object(job_module, "FolderLock", lock), synthetic_job(**kwargs) as job:
+    with mock.patch.object(job_module, "FolderLock", lock), slab_job(**kwargs) as job:
         yield job
 
 
@@ -351,7 +351,7 @@ def test_a_read_answers_while_another_writer_holds_the_lock(
     """b350f13f: a read never waits for another writer of the job folder:
     it answers at once with the job as that writer last saved it."""
     with (
-        synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as first,
+        slab_job(positions=POSITIONS, tasks=["position", "transform"]) as first,
         langslice.open_job(first.folder) as second,
     ):
         for section, place in moves:
@@ -384,9 +384,7 @@ def test_writes_made_together_all_land_each_its_own_history_line(
     as its own thread left it, and every write is its own history line
     in its section."""
     with ExitStack() as opened:
-        job = opened.enter_context(
-            synthetic_job(positions=POSITIONS, tasks=["position", "transform"])
-        )
+        job = opened.enter_context(slab_job(positions=POSITIONS, tasks=["position", "transform"]))
         start = {(folder, line["seq"]) for folder, line in written_lines(job)}
         handles = [
             opened.enter_context(langslice.open_job(job.folder)) if own else job
@@ -436,7 +434,7 @@ def test_a_result_computed_from_a_changed_section_is_refused_stale(
     the section still is what it was read as, whatever else was written
     meanwhile, and refused STALE_INPUT with nothing written when it is not."""
     with (
-        synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as job,
+        slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job,
         langslice.open_job(job.folder) as other,
     ):
         read_as = job.section(section).frame().digest

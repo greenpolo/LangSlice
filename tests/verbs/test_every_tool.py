@@ -1,4 +1,4 @@
-"""Every tool of a job runs once on the small synthetic brain.
+"""Every tool of a job runs once on the job on the Allen slab.
 
 One job with every task on is taken through the tools in the order a
 registration uses them. Each call is checked for its status (``ok``, or the
@@ -21,7 +21,7 @@ import pytest
 import langslice
 from langslice.job.masks import AtlasMask
 from tests.registration_calls import fireants
-from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS, fit_affine
+from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, fit_affine
 
 pytestmark = pytest.mark.slow
 
@@ -190,7 +190,7 @@ def run(job: Any, calls: list[Call], called: set[str]) -> None:
         called.add(tool)
 
 
-def test_every_tool_runs_on_the_synthetic_brain(images: Path) -> None:
+def test_every_tool_runs_on_the_allen_slab(images: Path) -> None:
     called: set[str] = set()
     with langslice.create_job(
         images,

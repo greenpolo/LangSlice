@@ -21,22 +21,22 @@ from langslice.core.pictures.sheet import MAX_TILES
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.picture import Picture, array_tile
 from langslice.job.pictures import NOT_WRITTEN
-from tests.deformable_synthetic import STR, plane_labels
+from tests.allen_slab import in_region, plane_labels
 from tests.refusals import refused
-from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 SECTION = "s0.png"
 
 
 def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         atlas, section = job.atlas, job.section("s0")
         assert section.id == SECTION and [held.id for held in job.sections] == list(POSITIONS)
         assert section.position_mm == POSITIONS[SECTION] and section.affine is None
         assert atlas.name and atlas.slicing == "coronal" and len(atlas.shape) == 3
         assert "template" in atlas.images and atlas.volume("annotation").shape == atlas.shape
         found = atlas.find("ctx")
-        assert isinstance(found, RegionSet) and found.acronyms == ("CTX",)
+        assert isinstance(found, RegionSet) and found.acronyms == ("CTX", "CTXpl", "CTXsp")
         assert found.ids.dtype == np.int64 and found.entries[0].root in found.ids
         assert atlas.regions("ctx").acronyms == ("CTX",)
         assert atlas.regions(found.entries[0].root).acronyms == ("CTX",)
@@ -45,10 +45,14 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         root = atlas.regions("root")
         assert root.depths == (0,) and root.parents().names == ()
         assert "VS" in root.children() and atlas.regions("VL").parents().names == ("VS",)
-        assert atlas.regions("VS").descendants().names == ("VL",)
+        ventricles = atlas.regions("VS").descendants()
+        assert ventricles.names == ("VL", "V3", "AQ", "V4", "c", "SEZ", "chpl", "V4r")
         assert atlas.regions("VL").ancestors().names == ("VS", "root")
-        assert atlas.regions("VL").leaves().names == ("VL",)
-        assert atlas.regions(["VL"]).cover().names == ("VS",)
+        assert atlas.regions("VL").leaves().names == ("SEZ", "chpl")
+        assert atlas.regions(["SEZ", "chpl"]).cover().names == ("VL",)
+        leaves = atlas.regions("VS").leaves()
+        assert leaves.names == ("V3", "AQ", "c", "SEZ", "chpl", "V4r")
+        assert atlas.regions(list(leaves.names)).cover().names == ("VS",)
         assert (root.children() - atlas.regions("VS")).names == tuple(
             name for name in root.children().names if name != "VS"
         )
@@ -65,7 +69,7 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         assert no_partition.value.code == RefusalCode.NOT_FOUND
         assert "allen_mouse_25um" in str(no_partition.value)
         in_sec = atlas.find("ctx", section=SECTION)
-        assert in_sec.names == ("CTX",)
+        assert in_sec.names == ("CTX", "CTXpl", "CTXsp")
         assert atlas.find("ctx", section=section).names == in_sec.names
         assert atlas.placement_of([1.0, 0.0, 0.0], [100.0, 0.0, 0.0])["position_mm"] == 0.1
         assert section.image_names and section.raster().array.ndim == 3
@@ -73,7 +77,8 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         assert not hasattr(section, "working_grid")
         assert not hasattr(section, "raw_plane")
         assert np.array_equal(
-            section.plane.sample("annotation"), atlas.planes(0.1).sample("annotation")
+            section.plane.sample("annotation"),
+            atlas.planes(POSITIONS[SECTION]).sample("annotation"),
         )
         frame = section.frame()
         points = section.to_atlas_um([[10.0, 10.0]])
@@ -91,7 +96,7 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         assert held.batch_shape == (3,)
         assert np.allclose(held.position_mm, list(POSITIONS.values()))
         assert np.array_equal(held[0].sample("annotation"), frame.atlas["annotation"])
-        depths = np.array([0.1, 0.15, 0.2])
+        depths = np.array([0.0, 0.05, 0.1])
         table = atlas.planes(depths[:, None], pitch_deg=np.array([0.0, 3.0])[None, :])
         regions = atlas.regions(["CTX", "CTX:left", "STR"])
         assert isinstance(regions, RegionSet)
@@ -99,9 +104,9 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         assert areas.shape == (3, 2, 3) and (areas[..., 1] < areas[..., 0]).all()
         striatum = atlas.regions(["STR", "STR:left", "STR:right"])
         voxel_mm2 = 0.05**2
-        for depth_mm, expected in ((0.1, (2.905, 0.0, 2.905)), (0.25, (5.2375, 0.155, 5.0825))):
+        for depth_mm, expected in ((0.5, (15.1875, 7.6025, 7.585)), (1.5, (7.67, 3.8325, 3.8375))):
             sided = np.asarray(atlas.planes(depth_mm).areas_mm2(striatum))
-            full = int((plane_labels(round(depth_mm / 0.05)) == STR).sum()) * voxel_mm2
+            full = int(in_region(plane_labels(round(depth_mm / 0.05)), "STR").sum()) * voxel_mm2
             assert sided.tolist() == pytest.approx(list(expected))
             assert sided[0] == pytest.approx(full)
         with pytest.raises(RefusedError) as unknown:
@@ -118,7 +123,7 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
 
 @pytest.mark.slow
 def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         frame = section.frame()
@@ -153,7 +158,7 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> No
 
 @pytest.mark.slow
 def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         pictures = job.pictures
         before = job.status()["rows"]
@@ -231,7 +236,7 @@ def test_a_script_tiles_candidates_and_saves_what_it_shows() -> None:
 
 
 def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
-    with synthetic_job(
+    with slab_job(
         positions=POSITIONS, orientation={SECTION: {"rotation_deg": 90, "flip": True}}
     ) as job:
         turned = job.section(SECTION).adjusted(rotate_deg=5.0, scale=(1.05, 1.0))

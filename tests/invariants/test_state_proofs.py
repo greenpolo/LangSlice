@@ -19,12 +19,12 @@ from hypothesis import strategies as st
 
 import langslice
 from langslice.core.refusal import RefusalCode, RefusedError
-from tests.synthetic_job import POSITIONS, synthetic_job, written_lines
+from tests.slab_job import POSITIONS, slab_job, written_lines
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
 TOLD_APART = ("made", "written_at", "created_at", "updated_at", "langslice")
-PLACES = {"s0.png": (0.1, 0.12), "s1.png": (0.15, 0.17), "s2.png": (0.2, 0.22)}
+PLACES = {"s0.png": (0.6, 0.62), "s1.png": (1.0, 1.02), "s2.png": (1.4, 1.42)}
 TURNS = (0.0, 7.0, -12.0)
 BEYOND_THE_ATLAS_DEG = 200.0
 sections = st.sampled_from(SECTIONS)
@@ -136,7 +136,7 @@ def test_each_write_and_the_derived_file_follow_the_model_on_every_order(
     state always has the same derived file, which states that come back
     check."""
     model = Model()
-    with synthetic_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
+    with slab_job(positions=POSITIONS, tasks=["position", "transform"]) as job:
         derived_of = {all_states(job): derived(job)}
         assert held_on_disk(job) == model.held()
         for kind, name, which in walk:

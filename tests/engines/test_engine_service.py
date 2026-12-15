@@ -23,7 +23,7 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines.emlddmm.settings import check_iterations
 from langslice.runtime import executor, slots
 from langslice.runtime.processes import build, child_environment, start_detached
-from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 
 def test_the_queue_takes_each_callers_line_in_turn() -> None:
@@ -88,7 +88,7 @@ def test_a_task_runs_in_the_service_and_its_refusal_is_raised_here(
 def test_the_engines_answer_the_same_through_the_service(
     running_service: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         held = [job.section(name) for name in POSITIONS]
         served = engines.emlddmm(held, slot_um=50.0, iterations=4)

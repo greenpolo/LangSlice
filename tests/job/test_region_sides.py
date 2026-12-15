@@ -8,8 +8,8 @@ import pytest
 
 from langslice.core.pictures.layers import labels_layer
 from langslice.job.pictures import _picture_sides, region_labels
-from tests.deformable_synthetic import CTX, SyntheticAtlas
-from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+from tests.allen_slab import CTX, AllenSlab
+from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 SECTION = "s0.png"
 
@@ -19,11 +19,11 @@ def midline_um(job: object) -> float:
     atlas's index along that axis grows toward the animal's left, voxel ``i``'s
     centre at ``i`` times the resolution, the midline between the two halves."""
     columns = job.atlas.volume("annotation").shape[2]
-    return (columns / 2.0 - 0.5) * SyntheticAtlas.resolution[2]
+    return (columns / 2.0 - 0.5) * AllenSlab.resolution[2]
 
 
 def test_a_one_sided_region_paints_one_hemisphere_of_an_atlas_image() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         both = job.atlas.volume(job.atlas.add_image("both", regions={"CTX": 1.0}))
         left = job.atlas.volume(job.atlas.add_image("left", regions={"CTX:left": 1.0}))
         right = job.atlas.volume(job.atlas.add_image("right", regions={"CTX:right": 1.0}))
@@ -39,7 +39,7 @@ def test_a_one_sided_region_paints_one_hemisphere_of_an_atlas_image() -> None:
 
 @pytest.mark.slow
 def test_a_labelled_picture_is_a_new_picture_and_a_saved_one_can_be_labelled() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         shown = job.pictures.show(job.section(SECTION).overlay(resolution=300))[0]
         named = job.pictures.labelled(shown, regions=["CTX"])
@@ -64,7 +64,7 @@ def test_a_labelled_picture_is_a_new_picture_and_a_saved_one_can_be_labelled() -
 
 @pytest.mark.slow
 def test_a_one_sided_region_labels_its_side_of_the_picture_alone() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         picture = job.pictures.show(job.section(SECTION).overlay(resolution=300))[0]
         atlas = job.atlas.regions("CTX").atlas

@@ -5,13 +5,13 @@ A tool's reply gives its pictures as saved ``Picture`` objects.
 
 from __future__ import annotations
 
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.slab_job import POSITIONS, slab_job
 
 FIRST, SECOND, THIRD = POSITIONS
 
 
 def test_a_replys_pictures_are_saved_pictures_a_sheet_takes() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         looked = job.look(mode="overlay", sections=[FIRST, SECOND], sheet=False)
         assert len(looked.pictures) == 2
         assert all(

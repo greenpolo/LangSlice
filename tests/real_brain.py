@@ -6,7 +6,7 @@ bent by a known smooth field, and saved at ``PIXEL_SIZE_UM`` with noise. A
 fit is scored against where each pixel really came from, worked out here
 from how the section was drawn, with no LangSlice code in the answer.
 
-The convention is the synthetic sections' (``tests/deformable_synthetic``):
+The convention is the slab job's sections' (``tests/allen_slab``):
 section pixel ``p`` shows the placed-atlas point ``p + u(p)``, ``u`` in
 millimetres, and the placed atlas is the atlas plane carried by
 ``plane_to_section_px``.

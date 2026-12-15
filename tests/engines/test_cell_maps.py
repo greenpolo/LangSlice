@@ -27,7 +27,7 @@ from langslice.core.sections.cells import (
 from langslice.engines import emlddmm, stalign
 from langslice.verbs.handle import opened_behind
 from tests.refusals import refused
-from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS, fit_affine
+from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, fit_affine
 from tests.vendored import recorded
 
 CELLS_PER_SECTION = 60

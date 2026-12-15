@@ -39,7 +39,7 @@ from langslice.job.exports.quint import (
     to_target_grid,
 )
 from langslice.verbs.handle import opened_behind
-from tests.synthetic_job import POSITIONS, synthetic_job
+from tests.slab_job import POSITIONS, slab_job
 
 SECTIONS = list(POSITIONS)
 OK = "ok"
@@ -403,7 +403,7 @@ def test_the_markers_carry_the_shear_the_anchoring_drops(
 
 def placed_job(**kwargs: Any) -> Any:
     """A job of three sections on the stand-in Allen grid."""
-    return synthetic_job(ALLEN, atlas=ALLEN.atlas_name, **kwargs)
+    return slab_job(ALLEN, atlas=ALLEN.atlas_name, **kwargs)
 
 
 @FEW

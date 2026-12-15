@@ -16,14 +16,15 @@ from mcp.types import ImageContent, TextContent
 import langslice
 from langslice.job.settings.spec import JobSpec
 from langslice.mcp.server import Session, build_server
-from tests.deformable_synthetic import SyntheticAtlas
-from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
+from tests.allen_slab import AllenSlab
+from tests.slab_job import PIXEL_SIZE_UM, POSITIONS
 
 WRITES_THE_REGISTRATION = """
 import langslice
-from tests.synthetic_job import POSITIONS, synthetic_atlas
+from tests.allen_slab import allen_slab
+from tests.slab_job import POSITIONS
 
-with langslice.open_job({folder!r}, atlas_loader=synthetic_atlas) as job:
+with langslice.open_job({folder!r}, atlas_loader=allen_slab) as job:
     placed = job.write([job.section(name).placed_at(mm) for name, mm in POSITIONS.items()])
     assert placed.ok, placed
     turned = job.write([job.section(name).adjusted(rotate_deg=1.0) for name in POSITIONS])
@@ -52,7 +53,7 @@ def test_a_host_registers_a_brain_through_the_mcp_door_to_submit(images: Path) -
         pass
     sessions: dict[str, Session] = {}
     server = build_server(
-        no_new_job, str(images), atlas_loader=lambda _name: SyntheticAtlas(), sessions=sessions
+        no_new_job, str(images), atlas_loader=lambda _name: AllenSlab(), sessions=sessions
     )
     try:
         folder = str(next(iter(sessions.values())).job.folder)

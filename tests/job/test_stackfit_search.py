@@ -11,21 +11,22 @@ import numpy as np
 import pytest
 import torch
 
+from langslice.core.atlas.extent import EXTENT_SHARE
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import stackfit
 from langslice.engines.stackfit.search import SEARCH
-from tests.deformable_synthetic import CTX, HY, STR, TH, plane_labels
-from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+from tests.allen_slab import PLANES, VOXEL_MM, in_region, plane_labels, plane_of
+from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 TRUTH_MM = list(POSITIONS.values())
 
 
 def test_class_shares_are_the_regions_under_the_points() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         classes = job.atlas.regions(["STR", "TH"])
         sampler = job.atlas.sampler(device="cpu", classes=classes)
-        plane = job.atlas.planes(0.15)
-        y, x = np.mgrid[20:100:5, 20:140:5]
+        plane = job.atlas.planes(1.0)
+        y, x = np.mgrid[10:150:5, 10:220:5]
         xy = np.stack([x, y], axis=-1).astype(np.float64)
         labels = plane.sample("annotation", xy=xy)
         shares = sampler(torch.as_tensor(plane.points_um(xy), dtype=torch.float32)).classes
@@ -53,7 +54,7 @@ def test_a_stain_made_of_the_classes_is_explained_and_noise_is_not() -> None:
 
 @pytest.mark.slow
 def test_candidate_planes_find_the_plane_and_bring_a_moved_section_back() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = job.sections
         truth = np.stack([section.fit_to_native for section in sections])
@@ -103,36 +104,50 @@ def test_the_ordered_choice_keeps_the_order_and_the_spacing() -> None:
     assert stackfit.ordered_choice(falling, positions, descending=True).tolist() == [3, 0]
 
 
+def plane_counts(acronym: str, columns: slice = slice(None)) -> np.ndarray:
+    """The voxels of *acronym* on each coronal plane of the slab, within *columns*."""
+    return np.array(
+        [int(in_region(plane_labels(i)[:, columns], acronym).sum()) for i in range(PLANES)]
+    )
+
+
+def filled_mm(counts: np.ndarray) -> tuple[float, float]:
+    """The first and last plane holding at least 1% of the fullest plane's voxels."""
+    kept = np.nonzero(counts >= EXTENT_SHARE * counts.max())[0]
+    return kept[0] * VOXEL_MM, kept[-1] * VOXEL_MM
+
+
 def test_region_extents_are_the_first_and_last_planes_that_cut_them() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
-        extents = job.atlas.extents(["STR", "CTX:left", "CTX:right"])
-        striatum = extents[0]
-        assert striatum.voxels == sum(int((plane_labels(i) == STR).sum()) for i in range(6))
-        assert np.isclose(striatum.first_mm, 0.0, atol=1e-6)
-        assert np.isclose(striatum.last_mm, 0.25, atol=1e-6)
-        for extent in extents[1:]:
+    with slab_job(positions=POSITIONS) as job:
+        extents = job.atlas.extents(["STR", "TH", "CTX:left", "CTX:right"])
+        for extent, acronym in zip(extents[:2], ["STR", "TH"], strict=True):
+            counts = plane_counts(acronym)
+            assert extent.voxels == counts.sum()
+            assert (extent.first_mm, extent.last_mm) == pytest.approx(filled_mm(counts), abs=1e-6)
+        assert extents[1].first_mm > 0.4 and extents[1].first_mm - extents[0].first_mm > 0.4
+        for extent in extents[2:]:
             assert extent.voxels > 0
             assert extent.first_mm <= extent.last_mm
-        left_columns = slice(80, 160)
-        reaching = [i for i in range(6) if (plane_labels(i)[:, left_columns] == STR).any()]
-        sided = job.atlas.extents(["STR:left", "STR:right", "TH:right", "TH:left"])
-        assert sided[0].first_mm == pytest.approx(reaching[0] * 0.05)
-        assert sided[0].last_mm == pytest.approx(reaching[-1] * 0.05)
-        assert sided[0].voxels == sum(
-            int((plane_labels(i)[:, left_columns] == STR).sum()) for i in range(6)
-        )
-        assert sided[1].first_mm == pytest.approx(0.0) and sided[1].voxels > sided[0].voxels
-        assert sided[2].voxels == 0 and np.isnan(sided[2].first_mm)
-        assert sided[3].voxels == sum(int((plane_labels(i) == TH).sum()) for i in range(6))
-        tilted = job.atlas.extents("STR", pitch_deg=10.0)[0]
-        assert tilted.last_mm - tilted.first_mm > striatum.last_mm - striatum.first_mm
+        left_columns, right_columns = slice(114, 228), slice(0, 114)
+        sided = job.atlas.extents(["TH:left", "TH:right", "CB:left", "CB"])
+        for extent, columns in zip(sided[:2], [left_columns, right_columns], strict=True):
+            counts = plane_counts("TH", columns)
+            assert extent.voxels == counts.sum()
+            assert (extent.first_mm, extent.last_mm) == pytest.approx(filled_mm(counts), abs=1e-6)
+        assert sided[0].voxels + sided[1].voxels == extents[1].voxels
+        assert sided[0].voxels != sided[1].voxels
+        for absent in sided[2:]:
+            assert absent.voxels == 0 and np.isnan(absent.first_mm) and np.isnan(absent.last_mm)
+        tilted = job.atlas.extents("TH", pitch_deg=10.0)[0]
+        assert tilted.voxels == extents[1].voxels
+        assert tilted.last_mm - tilted.first_mm > extents[1].last_mm - extents[1].first_mm
 
 
 @pytest.mark.slow
 def test_tissue_pieces_and_what_the_tissue_covers_of_each_region() -> None:
     from langslice.job.masks import SectionMask
 
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         section = job.section("s1.png")
         width, height = section.fit_size
@@ -155,7 +170,7 @@ def test_tissue_pieces_and_what_the_tissue_covers_of_each_region() -> None:
 
 @pytest.mark.slow
 def test_each_piece_is_carried_by_its_own_map_and_the_ground_between_is_blended() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         section = job.section("s1.png")
         width, height = section.fit_size
@@ -191,7 +206,7 @@ def test_each_piece_is_carried_by_its_own_map_and_the_ground_between_is_blended(
 
 @pytest.mark.slow
 def test_search_depths_keeps_one_stack_size_and_orders_the_sections() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = sorted(job.sections, key=lambda s: s.position_mm)
         sampler = job.atlas.sampler(images=("template",))
@@ -247,7 +262,7 @@ def turn_deg(matrix: np.ndarray) -> float:
 
 
 def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         section = job.sections[0]
         whole = section.initial_transform()
         sized = section.initial_transform(size=1.1, turn=False)
@@ -260,7 +275,8 @@ def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
 
         flat = ellipse(section.fit_size, (100.0, 90.0), (60.0, 25.0))
         upright = ellipse(section.fit_size, (100.0, 90.0), (25.0, 60.0))
-        cortex = np.isin(plane_labels(2), [CTX])
+        first_plane = plane_of(section.position_mm)
+        cortex = in_region(plane_labels(first_plane), "CTX")
         on_cortex = section.initial_transform(["CTX"], tissue=flat)
         turned = section.initial_transform(["CTX"], tissue=upright)
         held = section.initial_transform(["CTX"], tissue=upright, turn=False)
@@ -271,12 +287,12 @@ def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
         assert abs(abs(turn_deg(turned.matrix)) - 90.0) < 10.0
         assert abs(turn_deg(held.matrix)) < 1e-6
 
-        later = section.initial_transform(["HY"], tissue=flat, position_mm=0.25)
+        later = section.initial_transform(["HY"], tissue=flat, position_mm=1.4)
         earlier = section.initial_transform(["HY"], tissue=flat)
-        for proposal, plane in ((later, 5), (earlier, 2)):
+        for proposal, plane in ((later, plane_of(1.4)), (earlier, first_plane)):
             landed = proposal.matrix @ np.array([100.0, 90.0, 1.0])
-            assert np.allclose(landed[:2], centroid(plane_labels(plane) == HY), atol=0.6)
-        assert later.at_position_mm == 0.25
+            assert np.allclose(landed[:2], centroid(in_region(plane_labels(plane), "HY")), atol=0.6)
+        assert later.at_position_mm == 1.4
         with pytest.raises(RefusedError) as empty:
             section.initial_transform(["CTX"], tissue=np.zeros_like(flat))
         assert empty.value.code == RefusalCode.PRECONDITION
@@ -285,7 +301,7 @@ def test_initial_transform_puts_the_tissue_on_its_regions() -> None:
 
 @pytest.mark.slow
 def test_search_angles_searches_depths_once_and_fits_the_other_angles_near_that_path() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = sorted(job.sections, key=lambda s: s.position_mm)
         sampler = job.atlas.sampler(images=("template",), device="cpu")
@@ -321,7 +337,7 @@ def test_a_loss_that_does_not_give_one_value_per_pair_is_refused() -> None:
     def broadcast(sample: stackfit.AtlasSample, images: stackfit.PairImages) -> torch.Tensor:
         return stackfit.losses.outline(sample.inside, images.tissue, images.background)
 
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = job.sections
         sampler = job.atlas.sampler(images=("template",), device="cpu")
@@ -399,7 +415,7 @@ def test_ordered_slack_is_zero_on_the_best_path_and_the_extra_cost_elsewhere() -
 
 @pytest.mark.slow
 def test_two_pass_search_refits_near_the_coarse_path_and_extends_the_sizes() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = sorted(job.sections, key=lambda s: s.position_mm)
         sampler = job.atlas.sampler(images=("template",), device="cpu")
@@ -448,7 +464,7 @@ def test_the_ordered_cost_counts_the_spacing_the_choice_makes() -> None:
 
 @pytest.mark.slow
 def test_a_fit_started_from_earlier_fits_keeps_them_and_a_zero_map_starts_on_the_centre() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = job.sections
         sampler = job.atlas.sampler(device="cpu", images=("template",))
@@ -474,7 +490,7 @@ def test_a_long_fit_tells_its_progress_on_standard_error(capsys: Any) -> None:
 
     from langslice.engines.stackfit import search
 
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = job.sections
         sampler = job.atlas.sampler(device="cpu", images=("template",))
@@ -499,7 +515,7 @@ def test_a_long_fit_tells_its_progress_on_standard_error(capsys: Any) -> None:
 
 @pytest.mark.slow
 def test_one_depth_with_several_pitches_is_one_candidate_per_pitch() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         sections = job.sections
         sampler = job.atlas.sampler(device="cpu", images=("template",))
         images = stackfit.StackImages.read(sections, um_per_px=50.0)
@@ -553,7 +569,7 @@ def test_the_pooled_paths_weigh_a_broad_valley_over_a_sharp_minimum() -> None:
 
 @pytest.mark.slow
 def test_a_depth_search_reports_its_close_sizes_and_keeps_every_choice() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         sections = sorted(job.sections, key=lambda s: s.position_mm)
         sampler = job.atlas.sampler(images=("template",), device="cpu")
@@ -582,7 +598,7 @@ def test_a_depth_search_reports_its_close_sizes_and_keeps_every_choice() -> None
 
 @pytest.mark.slow
 def test_a_held_start_keeps_where_the_section_lies_and_a_brain_start_recentres() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         section = job.section("s1.png")
         moved = section.fit_to_native.copy()

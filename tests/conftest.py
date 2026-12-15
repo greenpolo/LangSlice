@@ -1,7 +1,7 @@
 """Keep the test jobs off the user's own LangSlice settings, caches and machine
 queues (the CPU queue's slots and the cache sharers live in a folder of the
 run), and
-make the synthetic job they open (``images``).
+make the job on the Allen slab they open (``images``).
 
 The settings are switched off before any test imports LangSlice, so the
 fixture imports LangSlice inside its body.
@@ -39,19 +39,19 @@ settings.load_profile(os.environ.get("LANGSLICE_HYPOTHESIS", "repeatable"))
 
 @pytest.fixture
 def images(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    """Three synthetic sections in a folder, opened on the synthetic atlas."""
+    """Three sections of the Allen slab in a folder, opened on the slab."""
     import langslice.verbs.jobs as jobs
-    from tests.deformable_synthetic import SyntheticAtlas
-    from tests.synthetic_job import write_sections
+    from tests.allen_slab import AllenSlab
+    from tests.slab_job import write_sections
 
-    atlas = SyntheticAtlas()
+    atlas = AllenSlab()
     make_context = jobs.context
 
-    def context_on_synthetic_atlas(*args: object, **kwargs: object) -> object:
+    def context_on_slab(*args: object, **kwargs: object) -> object:
         kwargs["atlas_loader"] = lambda _name: atlas
         return make_context(*args, **kwargs)
 
-    monkeypatch.setattr(jobs, "context", context_on_synthetic_atlas)
+    monkeypatch.setattr(jobs, "context", context_on_slab)
     monkeypatch.setenv("HOME", str(tmp_path / "home"))
     monkeypatch.setenv("USERPROFILE", str(tmp_path / "home"))
     folder = tmp_path / "stack"

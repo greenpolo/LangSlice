@@ -20,9 +20,9 @@ from langslice.core.geometry.registration import (
 )
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
 from langslice.job.masks import AtlasMask
-from tests.deformable_synthetic import STR
+from tests.allen_slab import STR
 from tests.registration_calls import elastix, fireants, stain
-from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 pytestmark = pytest.mark.slow
 
@@ -67,7 +67,7 @@ class Shift:
 
 
 def test_a_method_of_your_own_gives_a_deformation_and_an_affine() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         shifting = Shift(0.1, field=True)
@@ -89,7 +89,7 @@ def test_a_method_of_your_own_gives_a_deformation_and_an_affine() -> None:
 
 
 def test_nothing_is_masked_unless_the_caller_gives_a_mask() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         bare = Shift(0.0, field=True)
@@ -108,7 +108,7 @@ def test_nothing_is_masked_unless_the_caller_gives_a_mask() -> None:
 
 
 def test_an_atlas_image_of_your_own_is_fitted_and_sampled_by_name() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         name = job.atlas.add_image("painted", regions={"root": 0.2, "CTX": 1.0})
@@ -122,7 +122,7 @@ def test_an_atlas_image_of_your_own_is_fitted_and_sampled_by_name() -> None:
 
 
 def test_elastix_takes_a_start_its_parameter_map_and_a_rigid_transform() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         plain = elastix(section)[0]
@@ -148,7 +148,7 @@ def test_elastix_and_fireants_recover_the_known_field_and_fireants_takes_its_own
     working = tmp_path / "working"
     working.mkdir()
     monkeypatch.chdir(working)
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         native = section.frame().native_xy()
@@ -179,7 +179,7 @@ def test_elastix_and_fireants_recover_the_known_field_and_fireants_takes_its_own
 def test_a_taper_fades_a_methods_deformation_beyond_the_regions() -> None:
     from langslice.job.masks import SectionMask
 
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         regions = job.atlas.regions(["STR"])

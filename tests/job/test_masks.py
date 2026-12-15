@@ -10,13 +10,13 @@ import pytest
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.masks import AtlasMask, SectionMask
 from tests.registration_calls import elastix
-from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+from tests.slab_job import POSITIONS, fit_affine, slab_job
 
 SECTION = "s0.png"
 
 
 def test_section_masks_paint_combine_and_carry_from_other_frames() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         width, height = section.fit_size
         empty = SectionMask.empty(section)
@@ -70,7 +70,7 @@ def test_section_masks_paint_combine_and_carry_from_other_frames() -> None:
 
 @pytest.mark.slow
 def test_a_region_mask_on_the_section_and_on_the_atlas_cover_the_same_anatomy() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         regions = job.atlas.regions("CTX")
@@ -113,7 +113,7 @@ def test_a_region_mask_on_the_section_and_on_the_atlas_cover_the_same_anatomy() 
 
 @pytest.mark.slow
 def test_a_fit_takes_a_scripts_section_mask_and_atlas_mask() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         width, height = section.fit_size
@@ -143,7 +143,7 @@ def test_a_fit_takes_a_scripts_section_mask_and_atlas_mask() -> None:
 def test_a_masks_polarity_reaches_the_fit_as_what_is_compared() -> None:
     from langslice.engines.registration import _fixed_mask, _moving_mask
 
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         section = job.section(SECTION)
         width, height = section.fit_size
         left_half = [[0, 0], [width / 2, 0], [width / 2, height], [0, height]]
@@ -161,7 +161,7 @@ def test_a_masks_polarity_reaches_the_fit_as_what_is_compared() -> None:
 
 
 def test_pieces_joined_by_a_thin_bridge_split_with_split_um_and_keep_every_tissue_pixel() -> None:
-    with synthetic_job(positions=POSITIONS) as job:
+    with slab_job(positions=POSITIONS) as job:
         section = job.sections[0]
         width, height = section.fit_size
         y, x = np.mgrid[0:height, 0:width]
