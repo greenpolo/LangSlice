@@ -173,7 +173,7 @@ def test_elastix_and_fireants_recover_the_known_field_and_fireants_takes_its_own
         assert len(full) == 1 and not full.failed, full.failed
         short = (brief[0].map - native)[first_bump]
         long = (full[0].map - native)[first_bump]
-        assert long == pytest.approx([1.8, 0.6], abs=0.6)
+        assert long == pytest.approx([1.8, 0.6], abs=0.5)
         assert long[0] > 0.3 and np.linalg.norm(long) > 3 * np.linalg.norm(short)
 
 
