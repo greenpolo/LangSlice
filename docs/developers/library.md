@@ -953,6 +953,25 @@ transform maps fixed points to moving points (ITK's convention):
      after a `VelocityTransform`. `metric` is `mean_squares` or a callable
      `metric(moving, fixed, weight)`, `regularizer` a callable of the
      velocity field.
+   - `StackLDDMMRegistration(kernel_um=500, velocity_spacing_um=1000,
+     regularizer_sd=10000, iterations=(100, 50, 25),
+     moving_shrink_factors=((4, 4, 4), (2, 2, 2), (1, 1, 1)),
+     fixed_shrink_factors=((1, 4, 4), (1, 2, 2), (1, 1, 1)),
+     learning_rate=0.01, warp_start=0, affine_learning_rate=1e7,
+     slice_learning_rate=1e5, contrast_block=(1, 16, 16), mixture_every=5,
+     matching_sd=1.0, background_sd=2.0, artifact_sd=5.0,
+     background_mean=None, artifact_mean=None, lock_slice_axis=False,
+     out_of_plane=True, up_vector=None, reduce_every=10, reduce_factor=0.9,
+     device="auto", dtype="float64")`, emlddmm's slice-matching fit of a 3-D
+     moving image (the atlas volume) to a fixed stack of sections (both 3-D
+     images, physical axis k along array axis k; the stack's axes are depth,
+     row, column): one 3-D affine, a rigid motion per slice and one 3-D
+     `stackfit.VelocityField` flowed on its grid, the contrast fitted in
+     blocks, `stackfit.mixture_weights` every `mixture_every` steps, emlddmm's
+     metric-raised affine steps, the step reduction and a pyramid of levels;
+     its result's transform is a `SliceAffineTransform`, the affine's inverse
+     and the flow, its parameters the affine, the slice motions, the weights
+     and the energy. `engines.emlddmm` and `emlddmm_plane` run on it.
 
    `metric` is a name (`mutual_information`, the default;
    `local_correlation`, `mean_squares`; Elastix's own names too) or, for

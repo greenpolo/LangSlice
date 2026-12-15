@@ -9,6 +9,7 @@ from typing import Any, TypeVar
 import numpy as np
 
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.engines._lddmm.stack import VERSION
 from langslice.engines._shared.devices import resolve_device
 
 Array = np.ndarray
@@ -20,7 +21,7 @@ Result = TypeVar("Result")
 FITS = ("transform", "warp", "both")
 
 
-ENGINE_VERSION = "emlddmm 9c4dc80 + e426ece + 6ff62b0"
+ENGINE_VERSION = VERSION
 
 
 NEEDS_TRANSFORM = "needs a transform first"

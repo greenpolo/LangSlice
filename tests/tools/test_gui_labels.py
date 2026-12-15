@@ -33,7 +33,7 @@ def imported_modules(path: Path, node: ast.AST) -> list[str]:
 def test_only_the_window_imports_the_labels() -> None:
     readers = []
     for path in SOURCE.rglob("*.py"):
-        if "_vendor" in path.parts or path.relative_to(SOURCE).parts[0] == "gui":
+        if path.relative_to(SOURCE).parts[0] == "gui":
             continue
         for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if "langslice.gui.labels" in imported_modules(path, node):

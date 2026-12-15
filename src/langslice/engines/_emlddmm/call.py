@@ -1,7 +1,8 @@
 """One emlddmm stack fit, checked and built: what ``langslice.engines.emlddmm`` runs.
 
-emlddmm (Apache-2.0, vendored as ``langslice._vendor.emlddmm``) runs in
-LangSlice's process: ``engine.py`` imports it when a call runs. The fit is
+The fit runs on LangSlice's own
+:class:`~langslice.engines._lddmm.stack.StackLDDMMRegistration` (``engine.py``
+builds it), in LangSlice's process or its engine service. It is
 emlddmm's joint fit of the placed sections against the 3-D atlas on the
 stack's current plane (``lock_slice_axis``): one 3-D warp read in each
 section's own plane, proposed per section. The warp moves points within the
@@ -24,8 +25,6 @@ image is read from BrainGlobe at 50 um
 """
 
 from __future__ import annotations
-
-from pathlib import Path
 
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._emlddmm.landing import StackCall
@@ -57,11 +56,10 @@ def stack_call(
     iterations: int,
     sorting: Sorting,
     view: bool,
-    folder: Path,
     out_of_plane: bool = False,
 ) -> StackCall:
     """One stack fit, checked and built: the stack, the engine's request and
-    how each section's result lands; its files go in *folder*."""
+    how each section's result lands."""
     if fit not in FITS:
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}"
@@ -119,7 +117,6 @@ def stack_call(
         rigid=rigid,
         warp=warp,
         view=view,
-        folder=folder,
         note=f"emlddmm stack fit, atlas {stack.resolved}, {len(stack.sections)} sections",
     )
     return call

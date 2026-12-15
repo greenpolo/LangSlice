@@ -2,9 +2,7 @@
 
 from __future__ import annotations
 
-import tempfile
 from collections.abc import Sequence
-from pathlib import Path
 from typing import Any
 
 from langslice.core.plain import plain_numbers
@@ -106,21 +104,19 @@ def emlddmm(
         return Proposals(
             tuple(made), tuple(Failed(name, None, None, refusal) for name, refusal in failed)
         )
-    with tempfile.TemporaryDirectory(prefix="langslice-emlddmm-") as folder:
-        call = stack_call(
-            ctx,
-            Options(),
-            ask,
-            float(kernel_um),
-            fit,
-            float(warp_freedom),
-            iterations,
-            sorting,
-            view=False,
-            folder=Path(folder),
-            out_of_plane=bool(out_of_plane),
-        )
-        made, failed = stack_proposals(ctx, call)
+    call = stack_call(
+        ctx,
+        Options(),
+        ask,
+        float(kernel_um),
+        fit,
+        float(warp_freedom),
+        iterations,
+        sorting,
+        view=False,
+        out_of_plane=bool(out_of_plane),
+    )
+    made, failed = stack_proposals(ctx, call)
     return Proposals(
         tuple(made), tuple(Failed(name, None, None, refusal) for name, refusal in failed)
     )

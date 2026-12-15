@@ -31,7 +31,6 @@ from tests.registration_calls import elastix
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS, synthetic_job
 
 SOURCE = Path(__file__).resolve().parents[2] / "src" / "langslice"
-VENDORED = SOURCE / "_vendor"
 RETURNED_TO_SCRIPTS = (Section, AffineView, LayerRef, SectionRaster, FitFrame)
 COPY_CALLS = {"replace", "dataclasses.replace"}
 
@@ -77,12 +76,7 @@ def shape_copies(path: Path, shapes: set[str], root: Path = SOURCE) -> list[str]
 def test_no_stored_shape_is_copied_as_a_dataclass() -> None:
     shapes = shape_names()
     assert {"Stack", "StoredAffine", "Calibration"} <= shapes, shapes
-    found = [
-        where
-        for path in sorted(SOURCE.rglob("*.py"))
-        if VENDORED not in path.parents
-        for where in shape_copies(path, shapes)
-    ]
+    found = [where for path in sorted(SOURCE.rglob("*.py")) for where in shape_copies(path, shapes)]
     assert not found, (
         "A stored shape is a Pydantic model: copy it with model_copy(update=...), "
         "not dataclasses.replace:\n" + "\n".join(found)

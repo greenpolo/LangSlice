@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -53,17 +52,14 @@ def schedule_of(
     )
 
 
-def run_engine(request: engine.FitRequest, folder: Path) -> engine.FitResult:
-    """Run emlddmm in the machine's engine service (:func:`langslice.runtime.executor.run`),
-    or in this process without one; what it printed is kept in *folder*'s
-    ``log.txt``."""
-    folder.mkdir(parents=True, exist_ok=True)
+def run_engine(request: engine.FitRequest) -> engine.FitResult:
+    """Run the stack fit in the machine's engine service
+    (:func:`langslice.runtime.executor.run`), or in this process without one."""
     try:
         result = executor.run(engine.run, request, cost=executor.Cost(cpu=0))
     except ENGINE_FAILURES as exc:
         failure = f"{type(exc).__name__}: {exc}"
         raise RefusedError(RefusalCode.FIT_FAILED, f"emlddmm failed: {failure}") from exc
-    (folder / "log.txt").write_text(result.log, encoding="utf-8", newline="\n")
     return result
 
 

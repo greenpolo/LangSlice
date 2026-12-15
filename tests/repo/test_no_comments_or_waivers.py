@@ -2,8 +2,7 @@
 
 A name says what a line is and a docstring says why. A ``noqa``, a
 ``type: ignore``, a ``pyright: ignore``, a ``pragma`` and a ``fmt`` switch
-are comments too, so one rule covers them all. This test skips code copied
-from other labs (``src/langslice/_vendor``).
+are comments too, so one rule covers them all.
 """
 
 from __future__ import annotations
@@ -13,7 +12,6 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 CHECKED = (REPO / "src" / "langslice", REPO / "tests")
-VENDORED = REPO / "src" / "langslice" / "_vendor"
 
 
 def comments_of(path: Path) -> list[str]:
@@ -31,7 +29,6 @@ def test_no_file_carries_a_comment_or_a_waiver() -> None:
         comment
         for folder in CHECKED
         for path in sorted(folder.rglob("*.py"))
-        if VENDORED not in path.parents
         for comment in comments_of(path)
     ]
     assert not carried, (

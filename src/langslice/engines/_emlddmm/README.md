@@ -1,31 +1,29 @@
 # emlddmm in LangSlice
 
-emlddmm (Tward et al. 2025, Nat Commun; twardlab/emlddmm @ 9c4dc80 plus our fork's e426ece and
-6ff62b0, Apache-2.0) as a script calls it: `langslice.engines.emlddmm(sections, slot_um, ...)`
-returns one deformation proposal per section, and `langslice.engines.emlddmm_plane(sections,
-slot_um, ...)` the stack's cutting angles and each section's position on them, nothing written;
-`job.write` writes the ones the script keeps.
+emlddmm's slice-matching method (Tward et al. 2020, Front Neurosci 14:52; twardlab/emlddmm @
+9c4dc80 with our fork's `out_of_plane` repair and `lock_slice_axis`), on LangSlice's own code, as a
+script calls it: `langslice.engines.emlddmm(sections, slot_um, ...)` returns one deformation
+proposal per section, and `langslice.engines.emlddmm_plane(sections, slot_um, ...)` the stack's
+cutting angles and each section's position on them, nothing written; `job.write` writes the
+ones the script keeps.
 
 - `api.py`: the calls; `call.py`: one stack fit, checked and built; `plane.py`: the plane fit.
 - `settings.py` (constants, `Options`), `stack.py` (the sections read onto the stack's grid),
-  `run.py` (the engine's request and its answer read onto each section), `files.py` (the fit's
-  readable files and pictures), `landing.py` (each section's proposal).
-- `engine.py`: the emlddmm calls, in LangSlice's process, imported when a call runs.
-- emlddmm itself is vendored: `src/langslice/_vendor/emlddmm/emlddmm.py` is the fork's file
-  (SliceBench's `comparators/src/emlddmm_fix`), with its `LICENSE` and `NOTICE`. Its header
-  names the upstream commit and our two commits, and the changes LangSlice made to import it
-  on numpy 2 and torch 2 in its own process: IPython's `display` is imported only when IPython
-  is installed (it shows figures in a notebook, and the fits draw none), the print at import
-  is gone (it wrote to LangSlice's stdout), `emlddmm(energy_callback=f)` calls `f(iteration, row)`
-  with each row it adds to `Esave`, and `printing_to(lines)` keeps what the module prints on
-  the calling thread in a list. Nothing else of the file is changed.
+  `run.py` (the engine's request and its answer read onto each section), `landing.py` (each
+  section's proposal).
+- `engine.py`: the fit, LangSlice's `StackLDDMMRegistration` (`engines/_lddmm/stack.py`:
+  emlddmm's energy, its stack affine and per-slice rigid motions with their metric-raised steps,
+  `lock_slice_axis`, `out_of_plane` and `up_vector`, its step reduction, block contrast and
+  three-class sorting, over a pyramid, on `stackfit.VelocityField` flowed on its grid), in
+  LangSlice's process or its engine service. The tests hold it to emlddmm's own outputs
+  recorded in `tests/data/vendored`.
 - The atlas image is read from BrainGlobe in LangSlice's process at 50 um
   (`../_shared/atlas_average.py`, kept in the core's atlas cache).
 
 ## The plane fit
 
 `emlddmm_plane(sections, slot_um, section_image="preprocessed", atlas_image="nissl",
-iterations=100)`: emlddmm's own slice-matching fit of the stack with the plane free
+iterations=100)`: emlddmm's slice-matching fit of the stack with the plane free
 (`lock_slice_axis` off) and no warp, from the sections' written placements, at the published
 example's `a` and warp freedom. The 3-D affine it ends at is read as the stack's cutting angles
 and each section's position on them: one position proposal per section, held at that plane
@@ -54,7 +52,7 @@ there, a deformation held at the plane with the section's position; write them w
 is frozen is in the answer's `.failed`. `kernel_um` is emlddmm's `a`; `iterations` are
 the 200 um scale's steps (the 100 and 50 um scales take half and a quarter, the published
 [100, 50, 25]); `match_sd`, `background_sd`, `artifact_sd`, `background_mean` and
-`artifact_mean` set the five starting points (None: emlddmm's own). It needs nothing beyond LangSlice's own
+`artifact_mean` set the five classes' values (None: spreads 1, 2 and 5, the background 1 on a white slide or 0, the artifact 0 on a white slide or the stack's 99.9th percentile). It needs nothing beyond LangSlice's own
 dependencies. `Options` (its defaults): `device` `auto` (the GPU when torch sees one, else the
 CPU), `dtype` `float32` (a GeForce GPU runs `float64` many times slower), `section_um` 58.88 (the example's pixel), `section_weight` `gap`,
 `memory_limit_gb` 24. A fit runs on torch's own thread count; on the GPU it takes a slot of the

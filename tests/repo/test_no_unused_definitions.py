@@ -23,7 +23,7 @@ WORD = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 def package_sources() -> list[Path]:
-    return [path for path in PACKAGE.rglob("*.py") if "_vendor" not in path.parts]
+    return list(PACKAGE.rglob("*.py"))
 
 
 def word_counts() -> Counter[str]:

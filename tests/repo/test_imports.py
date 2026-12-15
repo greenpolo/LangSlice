@@ -3,8 +3,6 @@
 A module that names something deleted fails here, whether or not another
 test reaches it. A module whose own optional third-party library is not
 installed is passed over, and so is a ``__main__`` (importing it runs it).
-A vendored module (``langslice._vendor``) is passed over when anything it
-imports is missing, its optional compiled engine included.
 """
 
 from __future__ import annotations
@@ -14,8 +12,6 @@ import pkgutil
 import sys
 
 import langslice
-
-VENDORED = "langslice._vendor"
 
 
 def fault_is_langslices(error: ImportError) -> bool:
@@ -29,11 +25,7 @@ def test_every_module_imports() -> None:
 
     def package_failed(name: str) -> None:
         error = sys.exc_info()[1]
-        if (
-            isinstance(error, ImportError)
-            and not name.startswith(VENDORED)
-            and fault_is_langslices(error)
-        ):
+        if isinstance(error, ImportError) and fault_is_langslices(error):
             broken.append(f"{name}: {error}")
         elif not isinstance(error, ImportError):
             raise error
@@ -46,7 +38,7 @@ def test_every_module_imports() -> None:
         try:
             importlib.import_module(found.name)
         except ImportError as error:
-            if not found.name.startswith(VENDORED) and fault_is_langslices(error):
+            if fault_is_langslices(error):
                 broken.append(f"{found.name}: {error}")
     assert walked > 100
     assert not broken, "\n".join(broken)

@@ -4,6 +4,7 @@ chooses."""
 
 from __future__ import annotations
 
+import dataclasses
 import gzip
 from pathlib import Path
 from typing import Any
@@ -22,6 +23,7 @@ from tests.deformable_synthetic import plane_of
 from tests.library.fit_truth import mean_error_px, tissue_pixels, true_native_map
 from tests.registration_calls import elastix, fireants, fireants_affine
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
+from tests.vendored import recorded
 
 SECTION = "s0.png"
 
@@ -275,6 +277,57 @@ def test_emlddmm_proposes_each_sections_cut_of_one_warp_without_writing() -> Non
         marks = {proposal.id: proposal.meta["inputs"]["mask"] for proposal in masked}
         assert marks[first] == "script"
         assert all(mark == "none" for name, mark in marks.items() if name != first)
+
+
+@pytest.mark.slow
+def test_emlddmm_calls_on_the_synthetic_stack_are_emlddmm_s(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Each call's stack affine, slice motions, points and maps, on the CPU at
+    float64, are what the vendored emlddmm gave (``tests/vendored.py``)."""
+    from langslice.engines._emlddmm import engine
+    from langslice.runtime import executor
+
+    real = executor.run
+    fits: list[Any] = []
+
+    def at_float64(function: Any, *args: Any, **kwargs: Any) -> Any:
+        if function is engine.run:
+            args = (dataclasses.replace(args[0], device="cpu", single_precision=False),)
+            fits.append(real(function, *args, **kwargs))
+            return fits[-1]
+        return real(function, *args, **kwargs)
+
+    monkeypatch.setattr(executor, "run", at_float64)
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, list(POSITIONS))
+        held = [job.section(name) for name in POSITIONS]
+        calls = {
+            "warp": lambda: engines.emlddmm(held, slot_um=50.0, iterations=4),
+            "transform": lambda: engines.emlddmm(held, slot_um=50.0, iterations=4, fit="transform"),
+            "both": lambda: engines.emlddmm(held, slot_um=50.0, iterations=4, fit="both"),
+            "free": lambda: engines.emlddmm(
+                held, slot_um=50.0, iterations=4, plane="free", fit="both"
+            ),
+            "plane": lambda: engines.emlddmm_plane(held, slot_um=50.0, iterations=4),
+        }
+        for name, call in calls.items():
+            case = recorded(f"emlddmm_wrapper_{name}")
+            made = call()
+            result = fits[-1]
+            assert sorted(proposal.id for proposal in made) == sorted(POSITIONS), name
+            assert np.abs(result.affine - case["A"]).max() < 1e-9, name
+            assert np.abs(result.slice_affines - case["A2d"]).max() < 1e-6, name
+            for index, points in enumerate(result.warped_um):
+                assert np.allclose(points, case[f"warped_um{index}"], rtol=0.0, atol=1e-2), name
+            for proposal in made:
+                ours = np.asarray(proposal.map, np.float32)[::8, ::8]
+                assert np.abs(ours - case[f"map_{proposal.id}"]).max() < 1e-3, name
+                if proposal.at_position_mm is not None:
+                    theirs = float(case[f"position_{proposal.id}"])
+                    assert proposal.at_position_mm == pytest.approx(theirs, abs=1e-9)
+            if made[0].at_angles is not None:
+                assert made[0].at_angles == pytest.approx(tuple(case["angles"]), abs=1e-9)
 
 
 @pytest.mark.slow

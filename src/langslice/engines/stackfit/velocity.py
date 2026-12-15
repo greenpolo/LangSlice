@@ -49,7 +49,8 @@ import numpy.typing as npt
 import torch
 import torch.nn.functional as F
 
-from langslice.core.geometry.transforms import AffineTransform, Transform
+from langslice.core.geometry.image import Image
+from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
 from langslice.engines.stackfit.model import StackPlacement
 
 
@@ -191,7 +192,7 @@ class VelocityField(torch.nn.Module):
         self.register_buffer("high_um", torch.tensor(high_um, device=device, dtype=held))
         self.register_buffer(
             "root_kernel",
-            _root_kernel(grid, tuple(reversed(spacing)), kernel_um, power, device, held),
+            kernel_spectrum(grid, tuple(reversed(spacing)), kernel_um, power, device, held),
         )
 
     @classmethod
@@ -241,17 +242,23 @@ class VelocityField(torch.nn.Module):
         spectrum = torch.fft.rfftn(self.whitened_velocity, dim=axes) * self.root_kernel
         return torch.fft.irfftn(spectrum, s=size, dim=axes)
 
-    def transform_points(self, points: torch.Tensor) -> torch.Tensor:
+    def transform_points(self, points: torch.Tensor, *, on_grid: bool = False) -> torch.Tensor:
         """*points* ``(fields, ..., d)`` of the fixed image carried to the
         moving image, in their own units and shape; with one field, points
-        of any shape."""
+        of any shape. *on_grid* reads the flow composed on the velocity
+        grid (:func:`composed_on_grid`, emlddmm's) at the points rather than
+        flowing each point."""
         shape = points.shape
         if self.fields > 1 and shape[0] != self.fields:
             raise ValueError(
                 f"the transform holds {self.fields} fields; the points' first axis is one each"
             )
         flat = points.reshape(self.fields, -1, self.dims) * self.unit_um
-        carried = flow(flat, self.velocity(), self.low_um, self.high_um) - flat
+        if on_grid:
+            moved = composed_on_grid(self.velocity(), self.low_um, self.high_um)
+            carried = _read(moved, flat, self.low_um, self.high_um)
+        else:
+            carried = flow(flat, self.velocity(), self.low_um, self.high_um) - flat
         return points + (carried / self.unit_um).reshape(shape)
 
     def native(self, linear_native: torch.Tensor) -> torch.Tensor:
@@ -265,6 +272,29 @@ class VelocityField(torch.nn.Module):
         :attr:`whitened_velocity` over the steps and the grid."""
         squared = self.whitened_velocity.square().sum(dim=2)
         return squared.mean(dim=tuple(range(1, squared.dim())))
+
+    def grid_transform(self, index: int = 0, *, frame: AffineTransform | None = None) -> Transform:
+        """Transform *index* as :meth:`transform_points` reads it ``on_grid``:
+        a :class:`~langslice.core.geometry.transforms.DisplacementField` on
+        the velocity grid whose inverse is the reverse flow composed on the
+        same grid, between *frame* and its inverse as :meth:`transform`."""
+        with torch.no_grad():
+            velocity = self.velocity()[index : index + 1]
+            forward = composed_on_grid(velocity, self.low_um, self.high_um)[0]
+            backward = composed_on_grid(velocity, self.low_um, self.high_um, inverse=True)[0]
+        spacing = [float(v) for v in self.spacing_um]
+        origin = [float(v) for v in self.low_um.detach().cpu()]
+
+        def image(displacement: torch.Tensor) -> Image:
+            held = displacement.detach().double().cpu().numpy()
+            return Image.from_spacing(np.moveaxis(held, 0, -1), spacing, origin)
+
+        unit = self.unit_um.detach().double().cpu().numpy()
+        to_um = AffineTransform(np.diag([*unit, 1.0]))
+        held = to_um if frame is None else to_um @ frame
+        assert isinstance(held, AffineTransform)
+        field = DisplacementField(image(forward), image(backward))
+        return held.inverse() @ field @ held
 
     def transform(
         self, index: int = 0, *, frame: AffineTransform | None = None
@@ -344,6 +374,53 @@ class VelocityTransform(Transform):
         )
 
 
+def _read(
+    field: torch.Tensor, points: torch.Tensor, low: torch.Tensor, high: torch.Tensor
+) -> torch.Tensor:
+    """``(fields, m, d)``: *field* ``(fields, d, *grid)`` read linearly at
+    *points* ``(fields, m, d)`` over the box *low* to *high*, the edge's
+    value carried on past it."""
+    dims = int(points.shape[-1])
+    lead = (points.shape[0],) + (1,) * (dims - 1)
+    unit = ((points - low) / (high - low).clamp_min(1e-9) * 2.0 - 1.0).reshape(*lead, -1, dims)
+    read = F.grid_sample(field, unit, mode="bilinear", padding_mode="border", align_corners=True)
+    return read.reshape(read.shape[0], dims, -1).transpose(1, 2)
+
+
+def composed_on_grid(
+    velocity_um: torch.Tensor,
+    low_um: torch.Tensor,
+    high_um: torch.Tensor,
+    *,
+    inverse: bool = False,
+) -> torch.Tensor:
+    """``(fields, d, *grid)``: the displacement of :func:`flow` at the
+    velocity grid's nodes, the steps composed on the grid (emlddmm's
+    ``v_to_phii``, the method of characteristics): each step moves the nodes
+    against its field and reads the steps before at the moved nodes,
+    linearly. Between nodes it differs from :func:`flow` by the linear
+    reading. *inverse* composes the reverse flow (``x + v / steps``, the
+    first field first): the inverse transform on the same grid."""
+    steps, dims = int(velocity_um.shape[1]), int(velocity_um.shape[2])
+    grid = velocity_um.shape[3:]
+    axes = [
+        torch.linspace(float(low_um[k]), float(high_um[k]), int(grid[dims - 1 - k]))
+        for k in range(dims)
+    ]
+    mesh = torch.meshgrid(*reversed(axes), indexing="ij")
+    nodes = torch.stack(list(reversed(mesh)), dim=-1).to(velocity_um)
+    nodes = nodes.reshape(1, -1, dims).expand(velocity_um.shape[0], -1, -1)
+    moved = torch.zeros_like(velocity_um[:, 0])
+    order = reversed(range(steps)) if inverse else range(steps)
+    sign = 1.0 if inverse else -1.0
+    for step in order:
+        shift = velocity_um[:, step].reshape(velocity_um.shape[0], dims, -1).transpose(1, 2)
+        landed = nodes + sign * shift / steps
+        read = _read(moved, landed, low_um, high_um) + landed - nodes
+        moved = read.transpose(1, 2).reshape(moved.shape)
+    return moved
+
+
 def inverse_flow(
     points_um: torch.Tensor,
     velocity_um: torch.Tensor,
@@ -371,7 +448,7 @@ def inverse_flow(
     return held
 
 
-def _root_kernel(
+def kernel_spectrum(
     grid: tuple[int, ...],
     spacing_um: tuple[float, ...],
     kernel_um: float,
@@ -379,10 +456,11 @@ def _root_kernel(
     device: Any,
     dtype: torch.dtype,
 ) -> torch.Tensor:
-    """The square root of the smoothing kernel on a real FFT of *grid*:
-    ``(1 + 2 a^2 sum((1 - cos(2 pi k / n)) / spacing^2))^(-power)``, the
-    finite-difference ``(1 - a^2 Laplacian)^(-power)`` (STalign's ``K`` is
-    its square)."""
+    """The finite-difference ``(1 - a^2 Laplacian)^(-power)`` on a real FFT
+    of *grid* (``a`` is *kernel_um*):
+    ``(1 + 2 a^2 sum((1 - cos(2 pi k / n)) / spacing^2))^(-power)``. At the
+    regularizer's power it is the square root of the smoothing kernel
+    (STalign's ``K`` is its square); at twice a power, a kernel itself."""
     symbol = torch.ones((), dtype=torch.float64)
     last = len(grid) - 1
     for axis, (count, spacing) in enumerate(zip(grid, spacing_um, strict=True)):

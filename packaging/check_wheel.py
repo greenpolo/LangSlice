@@ -23,8 +23,6 @@ def check(path: str) -> None:
             "langslice/gui/static/ui.css", "langslice/gui/static/ui.js",
             # the vendored engines' licences ship with their code
             "langslice/engines/_deepslice/LICENSE",
-            "langslice/_vendor/emlddmm/LICENSE",
-            "langslice/_vendor/emlddmm/NOTICE", "langslice/_vendor/emlddmm/emlddmm.py",
         }
         if not required.issubset(names):
             raise ValueError(f"Missing runtime files: {sorted(required - names)}")

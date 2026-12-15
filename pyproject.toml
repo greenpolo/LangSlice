@@ -134,7 +134,6 @@ langslice = [
     "core/atlas/*.json", "core/atlas/partitions/NOTICE", "core/atlas/partitions/*/*.tsv",
     "gui/static/*",
     "engines/_deepslice/LICENSE",
-    "_vendor/emlddmm/LICENSE", "_vendor/emlddmm/NOTICE",
 ]
 
 # The layered core's dependency rule (docs/developers/architecture.md): each
@@ -198,7 +197,6 @@ pythonpath = ["src", "."]
 target-version = "py311"
 line-length = 100
 include = ["src/langslice/**/*.py", "tests/**/*.py"]
-extend-exclude = ["src/langslice/_vendor"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "BLE001", "ERA001", "SLF001", "T201", "PLW0603", "RUF100"]
@@ -216,7 +214,7 @@ extend-ignore-names = ["sitk"]
 
 [tool.basedpyright]
 include = ["src/langslice"]
-exclude = ["src/langslice/_vendor", "**/__pycache__"]
+exclude = ["**/__pycache__"]
 extraPaths = ["src"]
 pythonVersion = "3.11"
 typeCheckingMode = "standard"
