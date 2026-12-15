@@ -151,7 +151,7 @@ def with_parameters(
     return held
 
 
-def elastix_metrics(metric: Metric | Sequence[Metric] | None, count: int) -> tuple[str, ...]:
+def elastix_metrics(metric: Metric | Sequence[Metric | None] | None, count: int) -> tuple[str, ...]:
     """One Elastix metric name per channel (mutual information by default);
     a callable is refused, since Elastix runs its metrics inside ITK."""
     names: list[str] = []
@@ -257,7 +257,7 @@ class ElastixAffineRegistration:
         initial_transform: Transform | None = None,
         fixed_mask: Image | np.ndarray | None = None,
         moving_mask: Image | np.ndarray | None = None,
-        metric: Metric | Sequence[Metric] | None = None,
+        metric: Metric | Sequence[Metric | None] | None = None,
         regularizer: Any = None,
         weights: Sequence[float] | None = None,
     ) -> RegistrationResult:
@@ -415,7 +415,7 @@ class ElastixBSplineRegistration:
         initial_transform: Transform | None = None,
         fixed_mask: Image | np.ndarray | None = None,
         moving_mask: Image | np.ndarray | None = None,
-        metric: Metric | Sequence[Metric] | None = None,
+        metric: Metric | Sequence[Metric | None] | None = None,
         regularizer: Any = None,
         weights: Sequence[float] | None = None,
     ) -> RegistrationResult:

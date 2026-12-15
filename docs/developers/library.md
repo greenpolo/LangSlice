@@ -919,7 +919,8 @@ transform maps fixed points to moving points (ITK's convention):
    mask (two thin masks that part as the fit moves), it gives the count and
    names `RequiredRatioOfValidSamples` (0.25 unless `parameters` sets it).
 5. `section.proposal_from(result, plane=None, note="", record=None)`: the
-   result as a proposal, not written; an affine as the in-plane transform
+   result as a proposal, not written (`taper=` as in `register` below); an
+   affine as the in-plane transform
    (its record's `fit` holds the method, version, runtime, parameters and
    `record`), anything else as a deformation over the fit grid.
 
@@ -948,7 +949,14 @@ dict says `"normalize": False`: then the section image's 0 to 255 is read as 0
 to 1 and the atlas image keeps the values it was painted with, as a mask or a
 painted map needs. A section without one of the images is in `failed`,
 `NOT_FOUND`. `initial_transform="current"`
-starts from the held deformation. With `preprocess=(StainPreparation(),)` a
+starts from the held deformation. `taper=` (a `SectionMask` or fit-grid
+weights) weighs a deformation the method added over its initial transform,
+1 keeping it and 0 the initial transform: a fit of some regions'
+neighbourhood only, the old `restrict_to`, is `fixed_mask=SectionMask.from_regions(section,
+regions).grow(300)`, `moving_mask=AtlasMask.from_regions(regions).grow(300)`
+and `taper=SectionMask.from_regions(section, regions).grow(300).taper(300)`
+(`mask.taper(um)`: 1 in the mask, a raised cosine to 0 across `um` beyond).
+With `preprocess=(StainPreparation(),)` a
 call fits on the inputs LangSlice's fits read before they were opened.
 
 `job.section(id).image_names` lists the section images a fit can read, and

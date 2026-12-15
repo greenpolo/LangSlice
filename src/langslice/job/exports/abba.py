@@ -267,7 +267,12 @@ class _WorldMap:
         """
         footprint = np.asarray(self.record.footprint, dtype=bool)
         fit_size = (footprint.shape[1], footprint.shape[0])
-        to_footprint = pixel_center_map(self.frame.fit_size, fit_size) @ self.frame.grid().affine
+        to_px = 1.0 / self.frame.fit_mm_per_px
+        to_footprint = (
+            pixel_center_map(self.frame.fit_size, fit_size)
+            @ np.diag([to_px, to_px, 1.0])
+            @ self.frame.grid().affine
+        )
         on_fit = _apply(to_footprint, points_px)
         pixel = np.rint(on_fit).astype(np.int64)
         column, row = pixel[:, 0], pixel[:, 1]

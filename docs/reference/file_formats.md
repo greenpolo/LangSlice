@@ -234,8 +234,9 @@ script gave them (`engine.native_parameters`, `engine.version`), the
 `provenance` `start`, `settings` and the `script` (`call`, `note`, `meta`,
 `argv0`: the path of the running script); a deformation from
 `section.proposal_from` (`langslice.register`) gives the method's name,
-version and runtime with the call's settings under `meta`, and the
-method's own numbers. A transform a script wrote has the `kind` `script`
+version and runtime with the call's settings under `meta` and the step's
+`settings` (`fixed`, `moving`, `channels`, `preprocess`, `metric`, `weights`,
+`masks`, `position_mm`, `angles`), and the method's own numbers. A transform a script wrote has the `kind` `script`
 (and its `note`; from `section.proposal_from`, under `fit` in `state.json`,
 the method's name, version, runtime and parameters and the call's settings).
 A `script_write` line in `logs/events.jsonl` (`property`, `sections`, `notes`,
@@ -794,10 +795,10 @@ weights and no `cells`, `weights_used` (the weights it resolved to, by raw
 channel). An image made from cell maps has `cells` (`{channel: weight}`) and
 `cell_kernel_um` in its recipe, `weights` `"auto"`, and no `weights_used`. A section's stored transform records the section
 images its fit read under `fit_images` when they were other than
-`preprocessed` alone (an Elastix fit's `section_image`, an engine's
-`section_image` and `extra_images`); a fit with `channels` records each pair
-(`section_image`, `atlas_image`, `weight`, `metric`, `normalize`) under its `fit` and in
-its `inputs` block. The
+`preprocessed` alone (an engine's `section_image` and `extra_images`); a
+`langslice.register` fit with `channels` records each pair (`section_image`,
+`atlas_image`, `weight`, `metric`, `normalize`) under its `fit` (a
+deformation: its step's `settings`). The
 opening `preprocessed` file is the automatic path run on the working copy;
 like every made image, each reader reads the file, resized to its own size.
 

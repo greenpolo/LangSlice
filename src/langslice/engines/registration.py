@@ -30,6 +30,7 @@ from langslice.core.geometry.transforms import Transform
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._shared.candidates import candidate_planes, fit_each, for_section
+from langslice.engines._shared.channels import Channel, channels_of
 from langslice.library.proposal import digest_now
 
 if TYPE_CHECKING:
@@ -89,25 +90,29 @@ def _atlas(section: Section) -> Atlas:
 
 
 def _with_channels(
-    fixed: Image, moving: Image, channels: Sequence[Any], section: Section, plane: SlicePlane
-) -> tuple[Image, Image, list[float]]:
-    """*fixed* and *moving* with each of *channels* (``(section image, atlas
-    image)`` or ``(section image, atlas image, weight)``) stacked on as a
-    further channel; the channels' weights, the first pair's 1."""
-    fixed_layers, moving_layers, weights = [fixed.array], [moving.array], [1.0]
-    for entry in channels:
-        held = tuple(entry)
-        if len(held) not in (2, 3):
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
-                "a channel is (section image, atlas image) or (section image, atlas image, weight)",
-            )
-        fixed_layers.append(_fixed_image(held[0], section).array)
-        moving_layers.append(_moving_image(held[1], section, plane).array)
-        weights.append(float(held[2]) if len(held) == 3 else 1.0)
+    fixed: Image, moving: Image, channels: Sequence[Channel], section: Section, plane: SlicePlane
+) -> tuple[Image, Image]:
+    """*fixed* and *moving* with each of *channels* stacked on as a further
+    channel: its section image (``NOT_FOUND`` for one the section lacks) and
+    its atlas image at *plane* (``BAD_ARGUMENT`` for one the atlas lacks)."""
+    fixed_layers, moving_layers = [fixed.array], [moving.array]
+    for channel in channels:
+        fixed_layers.append(section.image(channel.section_image).array)
+        moving_layers.append(_atlas(section).reslice(plane, channel.atlas_image).array)
     stack_fixed = np.stack([np.asarray(layer, np.float32) for layer in fixed_layers], axis=-1)
     stack_moving = np.stack([np.asarray(layer, np.float32) for layer in moving_layers], axis=-1)
-    return fixed.with_array(stack_fixed), moving.with_array(stack_moving), weights
+    return fixed.with_array(stack_fixed), moving.with_array(stack_moving)
+
+
+def _metrics(given: Any, inputs: RegistrationInputs) -> Any:
+    """The metric a method is called with: the caller's sequence as it is; a
+    single metric (or None) for every channel the call's channels left to
+    the fit's own, each channel's own metric kept."""
+    if given is not None and not isinstance(given, str) and not callable(given):
+        return given
+    if inputs.metric is None:
+        return given
+    return tuple(given if one is None else one for one in inputs.metric)
 
 
 def _initial(value: Any, section: Section, plane: SlicePlane) -> Transform:
@@ -174,7 +179,8 @@ def register(
     metric: Any = None,
     regularizer: Any = None,
     weights: Sequence[float] | None = None,
-    channels: Sequence[Any] = (),
+    channels: Any = None,
+    taper: Any = None,
     at: Any = None,
     at_once: int | None = None,
 ) -> Proposals:
@@ -185,8 +191,10 @@ def register(
     (``section.image(name)``), an ``Image`` or a fit-grid array; *moving* an
     atlas image's name, ``annotation``, a volume on the atlas grid (each
     through ``job.atlas.reslice(plane, image=...)``) or an ``Image``;
-    *channels* adds ``(section image, atlas image[, weight])`` pairs as
-    further channels; *preprocess* runs the caller's steps in order, each a
+    *channels* adds pairs of a section image and an atlas image as further
+    channels (``(section_image, atlas_image[, weight])`` or a dict with
+    ``metric`` and ``normalize`` too; :mod:`langslice.engines._shared.channels`),
+    each at its weight and metric; *preprocess* runs the caller's steps in order, each a
     callable of a :class:`~langslice.core.geometry.registration.RegistrationInputs`
     that returns one (``StainPreparation()`` is LangSlice's stain-fit
     preparation; none runs by default); ``method.register(...)`` fits with
@@ -197,7 +205,11 @@ def register(
     ``Image``), *moving_mask* (an ``AtlasMask``, a native-plane array or an
     ``Image``), *metric*, *regularizer* and *weights*, each as the method
     takes it (no mask by default: every pixel is compared); and
-    ``section.proposal_from(result, plane)`` makes the proposal. Every slot
+    ``section.proposal_from(result, plane, taper=)`` makes the proposal
+    (*taper* weighs a deformation the method added, ``SectionMask.taper``;
+    a restricted fit is ``fixed_mask=SectionMask.from_regions(s, r).grow(300)``,
+    ``moving_mask=AtlasMask.from_regions(r).grow(300)``,
+    ``taper=SectionMask.from_regions(s, r).grow(300).taper(300)``). Every slot
     takes a dict ``{section id: value}`` for one per section, and a callable
     ``f(section, plane)`` for one made per section and plane.
 
@@ -207,6 +219,7 @@ def register(
     (the method's ``parallel_fits`` by default, else one). A candidate that
     fails is in ``.failed`` with its refusal."""
     planes = _planes(at)
+    held_channels = channels_of(channels)
     together = int(getattr(method, "parallel_fits", 1) if at_once is None else at_once)
 
     def fit(section: Section, position: float | None, angles: Any) -> Proposal:
@@ -222,12 +235,10 @@ def register(
         digest = digest_now(reach, reach.records.get(section.id))
         fixed_image = _fixed_image(_picked(fixed, section, plane), section)
         moving_image = _moving_image(_picked(moving, section, plane), section, plane)
-        held_weights = for_section(weights, section)
-        if channels:
-            fixed_image, moving_image, channel_weights = _with_channels(
-                fixed_image, moving_image, channels, section, plane
+        if held_channels:
+            fixed_image, moving_image = _with_channels(
+                fixed_image, moving_image, held_channels, section, plane
             )
-            held_weights = channel_weights if held_weights is None else held_weights
         inputs = RegistrationInputs(
             fixed=fixed_image,
             moving=moving_image,
@@ -235,6 +246,13 @@ def register(
             fixed_mask=_fixed_mask(_picked(fixed_mask, section, plane), section),
             moving_mask=_moving_mask(_picked(moving_mask, section, plane), section, plane),
             labels=_atlas(section).reslice(plane, "annotation") if preprocess else None,
+            weights=(1.0, *(channel.weight for channel in held_channels))
+            if held_channels
+            else None,
+            metric=(None, *(channel.metric for channel in held_channels))
+            if held_channels
+            else None,
+            keep_values=(False, *(not channel.normalize for channel in held_channels)),
         )
         label = f"{type(method).__name__} of {section.id}"
         log = reach.run.job.engine_log
@@ -248,9 +266,9 @@ def register(
                     initial_transform=inputs.initial_transform,
                     fixed_mask=inputs.fixed_mask,
                     moving_mask=inputs.moving_mask,
-                    metric=for_section(metric, section),
+                    metric=_metrics(for_section(metric, section), inputs),
                     regularizer=for_section(regularizer, section),
-                    weights=held_weights,
+                    weights=for_section(weights, section) or inputs.weights,
                 )
         except RefusedError:
             raise
@@ -264,13 +282,14 @@ def register(
             result,
             None if explicit is None else plane,
             digest=digest,
+            taper=_picked(taper, section, plane),
             record={
                 "fixed": _named(_picked(fixed, section, plane)),
                 "moving": _named(_picked(moving, section, plane)),
-                "channels": _named(list(channels)),
+                "channels": [channel.payload() for channel in held_channels],
                 "preprocess": [_named(step) for step in preprocess],
                 "metric": _named(for_section(metric, section)),
-                "weights": None if held_weights is None else list(held_weights),
+                "weights": None if inputs.weights is None else list(inputs.weights),
                 "masks": [fixed_mask is not None, moving_mask is not None],
                 "position_mm": plane.position_mm,
                 "angles": list(plane.angles),

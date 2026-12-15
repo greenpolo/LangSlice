@@ -1,15 +1,15 @@
 """The pairs of images a fit compares besides its first: the *channels* of
-:func:`langslice.engines.fireants`, ``fireants_affine``, ``elastix``,
-``elastix_warp`` and ``custom``.
+:func:`langslice.register`.
 
 A channel pairs one of the section's images (a raw channel, ``preprocessed``
 or one a script made with ``c.writes.add_image``) with one of the atlas's (its
 own or one added with ``job.atlas.add_image``); both are placed on the fit's
-grid as its first pair is, with its masks, and the engine adds a loss term
+grid as its first pair is, with its masks, and the method adds a loss term
 for the pair, weighted *weight* and compared by *metric* (None: the fit's
-own). With *normalize* (the default) each image is stretched as the first
-pair's are (the section's 1st to 99th percentile in the footprint, the atlas
-image's range in the brain, to 0 to 1); without it each keeps its own values
+own). With *normalize* (the default) a preparation that stretches
+(``StainPreparation``) stretches each image as the first pair's (the
+section's 1st to 99th percentile in the footprint, the atlas image's range
+in the brain, to 0 to 1); without it each keeps its own values
 (the section image's 0 to 255 read as 0 to 1, the atlas image as painted), as
 a mask or a painted map needs.
 """
@@ -21,17 +21,10 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from langslice.core.atlas.images import resolve_image
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.tools.changing.images import check_image
 
 if TYPE_CHECKING:
-    from PIL import Image
-
-    from langslice.core.stack.section import Section
-    from langslice.core.stack.stack import Stack
-    from langslice.core.workspace import Workspace
-    from langslice.job.job import Job
+    pass
 
 METRICS = ("mutual_information", "local_correlation", "mean_squares")
 FORM = (
@@ -102,34 +95,3 @@ def channels_of(given: Any) -> tuple[Channel, ...]:
     if isinstance(given, (str, Mapping, Channel)) or not isinstance(given, Sequence):
         raise RefusedError(RefusalCode.BAD_ARGUMENT, f"{FORM}; got {given!r}")
     return tuple(_one(item) for item in given)
-
-
-def checked(
-    job: Job, workspace: Workspace, records: Sequence[Section], channels: Sequence[Channel]
-) -> tuple[Channel, ...]:
-    """*channels* once every one of *records* has each section image
-    (``NOT_FOUND`` otherwise) and the atlas has each atlas image
-    (``BAD_ARGUMENT`` otherwise)."""
-    held = []
-    for channel in channels:
-        name = check_image(job, workspace, records, channel.section_image)
-        try:
-            resolve_image(workspace.atlas, channel.atlas_image)
-        except ValueError as exc:
-            raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
-        held.append(
-            Channel(name, channel.atlas_image, channel.weight, channel.metric, channel.normalize)
-        )
-    return tuple(held)
-
-
-def on_grid(
-    workspace: Workspace, state: Stack, grid: Any, channels: Sequence[Channel]
-) -> list[tuple[Channel, Image.Image]]:
-    """Each channel with its section image on the fit grid *grid*."""
-    from langslice.core.fits import deformation
-
-    return [
-        (channel, deformation.section_image(workspace, state, grid, channel.section_image)[0])
-        for channel in channels
-    ]

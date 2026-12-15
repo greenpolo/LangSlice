@@ -316,7 +316,7 @@ def _channel_loss(
     return ChannelLoss()
 
 
-def _metrics(metric: Metric | Sequence[Metric] | None, count: int) -> tuple[Metric, ...]:
+def _metrics(metric: Metric | Sequence[Metric | None] | None, count: int) -> tuple[Metric, ...]:
     """One metric per channel (mutual information by default), each a name of
     :data:`METRICS` or a callable."""
     held = per_channel(metric, count, "mutual_information")
@@ -399,7 +399,7 @@ class FireantsAffineRegistration:
         initial_transform: Transform | None = None,
         fixed_mask: Image | np.ndarray | None = None,
         moving_mask: Image | np.ndarray | None = None,
-        metric: Metric | Sequence[Metric] | None = None,
+        metric: Metric | Sequence[Metric | None] | None = None,
         regularizer: Any = None,
         weights: Sequence[float] | None = None,
     ) -> RegistrationResult:
@@ -521,7 +521,7 @@ class _WarpRegistration:
         initial_transform: Transform | None = None,
         fixed_mask: Image | np.ndarray | None = None,
         moving_mask: Image | np.ndarray | None = None,
-        metric: Metric | Sequence[Metric] | None = None,
+        metric: Metric | Sequence[Metric | None] | None = None,
         regularizer: Callable[[Any], Any] | None = None,
         weights: Sequence[float] | None = None,
     ) -> RegistrationResult:

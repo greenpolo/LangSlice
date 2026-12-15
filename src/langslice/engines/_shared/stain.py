@@ -18,7 +18,7 @@ import numpy as np
 from langslice.core.atlas.images import normalize_intensity
 from langslice.core.fits.deformable.geometry import WorkingGrid, sample_native, warp_affine
 from langslice.core.geometry.image import Image
-from langslice.core.geometry.registration import RegistrationInputs, index_map
+from langslice.core.geometry.registration import RegistrationInputs, channels, index_map
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.sections.mask_shapes import grown
 
@@ -91,9 +91,13 @@ class StainPreparation:
       a section mask on the fixed image's grid); the moving mask is that
       footprint less the moving mask's left-out pixels widened by
       *damage_margin_um*;
-    - with *edges*, a second channel on each side: the gradient magnitude
-      after a Gaussian of *edge_sigma_um* (:func:`edge_image`), the left-out
-      atlas filled from its surroundings first.
+    - with *edges*, a second channel on each side after the first: the
+      gradient magnitude after a Gaussian of *edge_sigma_um*
+      (:func:`edge_image`), the left-out atlas filled from its surroundings
+      first, at weight 1 and the first channel's metric;
+    - every further channel (``register``'s *channels*) placed and stretched
+      as the first, or, where ``keep_values`` says so, the section's 0..255
+      read as 0..1 and the atlas image's own values kept.
 
     The distances are the adult mouse brain's; :meth:`scaled` gives them for
     a brain of another size. The output's moving image lies on the working
@@ -124,12 +128,13 @@ class StainPreparation:
         if labels is None:
             raise ValueError("StainPreparation needs the atlas's labels on the moving grid")
         spacing = fixed.spacing
-        if (
-            fixed.dimension != 2
-            or np.ndim(fixed.array) != 2
-            or abs(spacing[0] - spacing[1]) > (1e-9 * spacing[0])
-        ):
-            raise ValueError("StainPreparation takes one channel on a square-pixel grid")
+        if fixed.dimension != 2 or abs(spacing[0] - spacing[1]) > (1e-9 * spacing[0]):
+            raise ValueError("StainPreparation takes a 2-D image on a square-pixel grid")
+        fixed_values, moving_values = channels(fixed), channels(moving)
+        count = fixed_values.shape[-1]
+        if moving_values.shape[-1] != count:
+            raise ValueError("the fixed and moving images have different channel counts")
+        kept = (*inputs.keep_values, *(False,) * count)[:count]
         mm_per_px = float(spacing[0])
         size = fixed.size
         grid = WorkingGrid.for_section((size[0], size[1]), mm_per_px, self.spacing_um / 1000.0)
@@ -156,20 +161,35 @@ class StainPreparation:
             else sample_native(left_out, coords)
         )
         keep = np.ones(native_labels.shape, bool) if left_out is None else ~left_out
-        native = normalize_intensity(np.asarray(moving.array), (native_labels > 0) & keep)
-        native = np.where(keep, native, 0.0).astype(np.float32)
-        placed = warp_affine(native, np.linalg.inv(to_native), grid.size)
+        to_working = np.linalg.inv(to_native)
+
+        def placed_channel(k: int) -> np.ndarray:
+            native = moving_values[..., k]
+            if not kept[k]:
+                native = normalize_intensity(native, (native_labels > 0) & keep)
+            native = np.where(keep, native, 0.0).astype(np.float32)
+            return warp_affine(native, to_working, grid.size)
+
+        placed = placed_channel(0)
         footprint = grown(current != 0, self.margin_um / 1000.0 / step) > 0
         damage = grown(left_out_w, self.damage_margin_um / 1000.0 / step) > 0
         fixed_mask, moving_mask = footprint.copy(), footprint & ~damage
-        gray = grid.to_working(np.asarray(fixed.array, dtype=np.float32))
-        stretched = _stretch(gray, footprint, self.percentiles)
+
+        def fixed_channel(k: int) -> np.ndarray:
+            gray = grid.to_working(np.ascontiguousarray(fixed_values[..., k]))
+            if kept[k]:
+                return (gray / 255.0).astype(np.float32)
+            return _stretch(gray, footprint, self.percentiles)
+
+        stretched = fixed_channel(0)
         if inputs.fixed_mask is not None:
-            weights = _on_grid(inputs.fixed_mask, fixed.shape, "fixed_mask").astype(np.float32)
-            fixed_mask &= grid.to_working(weights) >= MATCH_THRESHOLD
+            mask_weights = _on_grid(inputs.fixed_mask, fixed.shape, "fixed_mask").astype(np.float32)
+            fixed_mask &= grid.to_working(mask_weights) >= MATCH_THRESHOLD
         if not fixed_mask.any() or not moving_mask.any():
             raise ValueError("The fit masks are empty")
         fixed_layers, moving_layers = [stretched], [placed]
+        weights = list(inputs.weights or (1.0,) * count)
+        metric = list(inputs.metric or (None,) * count)
         if self.edges:
             sigma_px = self.edge_sigma_um / 1000.0 / step
             source = placed
@@ -177,6 +197,11 @@ class StainPreparation:
                 source = _fill_from_surroundings(placed, grown(left_out_w, 1.0) > 0)
             fixed_layers.append(edge_image(stretched, fixed_mask, sigma_px))
             moving_layers.append(edge_image(source, moving_mask, sigma_px))
+            weights.insert(1, 1.0)
+            metric.insert(1, metric[0])
+        for k in range(1, count):
+            fixed_layers.append(fixed_channel(k))
+            moving_layers.append(placed_channel(k))
         on_moving = moving.affine @ to_native
         return RegistrationInputs(
             fixed=working.with_array(_stacked(fixed_layers)),
@@ -185,6 +210,9 @@ class StainPreparation:
             fixed_mask=fixed_mask,
             moving_mask=moving_mask,
             labels=Image(current, on_moving),
+            weights=tuple(weights),
+            metric=tuple(metric),
+            keep_values=(),
         )
 
 

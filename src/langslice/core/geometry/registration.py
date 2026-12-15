@@ -55,9 +55,12 @@ class RegistrationResult:
 class RegistrationInputs:
     """What a registration starts from, as a preprocessing step takes and
     returns it: the ``fixed`` and ``moving`` images, the
-    ``initial_transform`` (None: the identity), the masks (None: every pixel)
-    and ``labels``, the atlas's region ids on the moving image's grid (None
-    when no step needs them)."""
+    ``initial_transform`` (None: the identity), the masks (None: every
+    pixel), ``labels``, the atlas's region ids on the moving image's grid
+    (None when no step needs them), and per channel of the images:
+    ``weights`` (None: each 1), ``metric`` (None, or one per channel, None
+    where the method's own) and ``keep_values`` (True where a preparation
+    keeps the channel's own values rather than stretching them)."""
 
     fixed: Image
     moving: Image
@@ -65,6 +68,9 @@ class RegistrationInputs:
     fixed_mask: Image | np.ndarray | None = None
     moving_mask: Image | np.ndarray | None = None
     labels: Image | None = None
+    weights: tuple[float, ...] | None = None
+    metric: tuple[Metric | None, ...] | None = None
+    keep_values: tuple[bool, ...] = ()
 
 
 class RegistrationMethod(Protocol):
@@ -79,7 +85,7 @@ class RegistrationMethod(Protocol):
         initial_transform: Transform | None = None,
         fixed_mask: Image | np.ndarray | None = None,
         moving_mask: Image | np.ndarray | None = None,
-        metric: Metric | Sequence[Metric] | None = None,
+        metric: Metric | Sequence[Metric | None] | None = None,
         regularizer: Any = None,
         weights: Sequence[float] | None = None,
     ) -> RegistrationResult:
@@ -288,15 +294,15 @@ def on_fixed_grid(
 
 
 def per_channel(
-    metric: Metric | Sequence[Metric] | None, count: int, default: Metric
+    metric: Metric | Sequence[Metric | None] | None, count: int, default: Metric
 ) -> tuple[Metric, ...]:
     """One metric per channel: *metric* for every channel, a sequence of one
-    per channel, or *default* for None."""
+    per channel (None entries *default*), or *default* for None."""
     if metric is None:
         return (default,) * count
     if isinstance(metric, str) or callable(metric):
         return (metric,) * count
-    held = tuple(metric)
+    held = tuple(default if one is None else one for one in metric)
     if len(held) != count:
         raise ValueError(f"metric has {len(held)} entries for {count} channels")
     return held

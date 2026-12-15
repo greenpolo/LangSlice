@@ -170,3 +170,24 @@ def test_elastix_and_fireants_recover_the_known_field_and_fireants_takes_its_own
         short = (brief[0].map - native)[first_bump]
         long = (full[0].map - native)[first_bump]
         assert long[0] > 0.3 and np.linalg.norm(long) > 3 * np.linalg.norm(short)
+
+
+def test_a_taper_fades_a_methods_deformation_beyond_the_regions() -> None:
+    from langslice.library.masks import SectionMask
+
+    with synthetic_job(positions=POSITIONS) as job:
+        fit_affine(job, [SECTION])
+        section = job.section(SECTION)
+        regions = job.atlas.regions(["STR"])
+        near = SectionMask.from_regions(section, regions).grow(100)
+        taper = near.taper(100)
+        assert np.all(taper.weights[near.inside] == 1.0)
+        assert taper.weights.min() == 0.0 and 0.0 < taper.fraction < 1.0
+        native = section.frame().native_xy()
+        whole = engines.register(section, Shift(0.1, field=True))[0].map - native
+        faded = engines.register(section, Shift(0.1, field=True), taper=taper)[0].map - native
+        outside = taper.weights == 0.0
+        assert np.allclose(faded[near.inside], whole[near.inside], atol=1e-6)
+        assert np.allclose(faded[outside], 0.0, atol=1e-6)
+        refused = engines.register(section, Shift(0.1, field=False), taper=taper)
+        assert not refused and refused.failed[0].refusal.code == "BAD_ARGUMENT"

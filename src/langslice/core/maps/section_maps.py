@@ -96,11 +96,13 @@ def section_grid(
     flip: bool,
     *,
     oriented: bool,
+    mm_per_px: float,
 ) -> Image:
-    """A grid of a section's pixels, *size* ``(width, height)``, placed on
-    the fit grid of *fit_size*: the section as stored (*oriented* False) or
-    turned and flipped as the renders are (True), resized either way to the
-    whole section."""
+    """A grid of a section's pixels, *size* ``(width, height)``, placed in
+    the section's millimetres: the fit grid of *fit_size*'s pixel ``i`` at
+    ``i * mm_per_px``. The section as stored (*oriented* False) or turned and
+    flipped as the renders are (True), resized either way to the whole
+    section."""
     width, height = int(size[0]), int(size[1])
     if oriented:
         to_fit = pixel_center_map((width, height), fit_size)
@@ -109,7 +111,7 @@ def section_grid(
         to_fit = pixel_center_map(on_turned, fit_size) @ orientation_matrix(
             (width, height), rotation_deg, flip
         )
-    return Image.grid((height, width), to_fit)
+    return Image.grid((height, width), np.diag([mm_per_px, mm_per_px, 1.0]) @ to_fit)
 
 
 def plane_image(to_um_xy: np.ndarray, labels: np.ndarray) -> Image:
@@ -157,9 +159,11 @@ def warp_transform(warp: DeformableRecord, fit_size: tuple[int, int]) -> Transfo
 class SectionFrame:
     """One placed section's geometry, from its image file to the atlas.
 
-    Its grids (:meth:`grid`: the file, its working copy, any resize) lie on
-    the fit grid's pixels (``fit_size``, the oriented grid the fits and the
-    written transforms work on); ``atlas_to_fit`` takes native atlas-plane
+    Its grids (:meth:`grid`: the file, its working copy, any resize) lie in
+    the section's millimetres, the fit grid's pixel ``i`` (``fit_size``, the
+    oriented grid the fits and the written transforms work on) at ``i *
+    fit_mm_per_px``, as :meth:`langslice.library.section.Section.image` is;
+    ``atlas_to_fit`` (pixels) takes native atlas-plane
     pixel centres onto it under the linear placement
     (:func:`~langslice.core.fits.frame.linear_placement_matrix`, normalized
     on the oriented ``render_size`` render at ``render_um_per_px``);
@@ -172,6 +176,7 @@ class SectionFrame:
     working_size: tuple[int, int]
     working_factor: float
     fit_size: tuple[int, int]
+    fit_mm_per_px: float
     render_size: tuple[int, int]
     render_um_per_px: float
     file_um_per_px: float
@@ -188,19 +193,34 @@ class SectionFrame:
         """The section's pixels at *size* (the file's own by default), as
         stored or *oriented*, on the fit grid (:func:`section_grid`)."""
         held = self.file_size if size is None else size
-        return section_grid(held, self.fit_size, self.rotation_deg, self.flip, oriented=oriented)
+        return section_grid(
+            held,
+            self.fit_size,
+            self.rotation_deg,
+            self.flip,
+            oriented=oriented,
+            mm_per_px=self.fit_mm_per_px,
+        )
+
+    @property
+    def mm_to_native(self) -> np.ndarray:
+        """3x3: the section's millimetres to native atlas-plane pixel centres
+        under the linear placement."""
+        to_px = 1.0 / self.fit_mm_per_px
+        return np.linalg.inv(self.atlas_to_fit) @ np.diag([to_px, to_px, 1.0])
 
     def to_native(self, warp: DeformableRecord | None = None) -> Transform:
-        """Fit-grid pixels to native atlas-plane pixels: the linear
+        """The section's millimetres to native atlas-plane pixels: the linear
         placement, or through *warp*, the applied deformation."""
         if warp is None:
-            return AffineTransform(np.linalg.inv(self.atlas_to_fit))
-        return warp_transform(warp, self.fit_size)
+            return AffineTransform(self.mm_to_native)
+        to_px = 1.0 / self.fit_mm_per_px
+        return warp_transform(warp, self.fit_size) @ AffineTransform(np.diag([to_px, to_px, 1.0]))
 
     def file_to_native(self) -> np.ndarray:
         """3x3 on ``[x, y, 1]``: file pixel centres -> native plane pixel
         centres, the linear placement."""
-        return np.linalg.inv(self.atlas_to_fit) @ self.grid().affine
+        return self.mm_to_native @ self.grid().affine
 
     @property
     def native_to_um(self) -> np.ndarray:
@@ -222,7 +242,7 @@ class SectionFrame:
     def pixel_to_atlas_um(self, size: tuple[int, int] | None = None) -> np.ndarray:
         """3x3: a pixel ``[row, col, 1]`` of the file (or of its resize to
         *size*, width and height) -> atlas micrometres, the linear placement."""
-        to_native = np.linalg.inv(self.atlas_to_fit) @ self.grid(size).affine
+        to_native = self.mm_to_native @ self.grid(size).affine
         return self.native_to_um @ rowcol(to_native)
 
     def grid_um_per_px(self, size: tuple[int, int] | None = None) -> float:
@@ -401,7 +421,8 @@ def _section_frame(state: Stack, workspace: Workspace, record: Section) -> Secti
         raise ValueError(f"{record.id}: the pixel size must be finite and positive")
     rotation = int(record.rotation_deg)
     render_size = turned(unturned_render, rotation)
-    fit_size = turned(prepared_size(working, max_long_edge=FIT_LONG_EDGE), rotation)
+    unturned_fit = prepared_size(working, max_long_edge=FIT_LONG_EDGE)
+    fit_size = turned(unturned_fit, rotation)
     plane = state.plane
     position = record.position_mm
     atlas = workspace.atlas
@@ -423,6 +444,7 @@ def _section_frame(state: Stack, workspace: Workspace, record: Section) -> Secti
         working_size=working,
         working_factor=float(factor),
         fit_size=fit_size,
+        fit_mm_per_px=float(render_um) * unturned_render[0] / unturned_fit[0] / 1000.0,
         render_size=render_size,
         render_um_per_px=float(render_um),
         file_um_per_px=float(file_um),

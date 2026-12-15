@@ -1,6 +1,7 @@
-"""Pairs of images a fit compares besides its first (*channels*): how a call
-names them, what a solver of the caller's sees of them, and that FireANTs and
-Elastix fit on them where the first pair holds nothing to fit."""
+"""Pairs of images a fit compares besides its first (``register``'s
+*channels*): how a call names them, what a method of the caller's sees of
+them, and that FireANTs and Elastix fit on them where the first pair holds
+nothing to fit."""
 
 from __future__ import annotations
 
@@ -10,9 +11,16 @@ import numpy as np
 import pytest
 
 from langslice import engines
+from langslice.core.geometry.image import Image
+from langslice.core.geometry.registration import (
+    FixedGrid,
+    RegistrationResult,
+    on_fixed_grid,
+)
+from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines import FitPair
 from langslice.engines._shared.channels import Channel, channels_of
+from tests.registration_calls import elastix, stain
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 SECTION = "s0.png"
@@ -62,31 +70,64 @@ def _flat_pair(job: Any) -> None:
     job.atlas.add_image("flat", regions={"root": 0.5})
 
 
+class Still:
+    """A method of the test's own that records what it is handed and moves nothing."""
+
+    def __init__(self) -> None:
+        self.seen: list[tuple[FixedGrid, Any, Any]] = []
+
+    def register(
+        self,
+        fixed: Image,
+        moving: Image,
+        *,
+        initial_transform: Any = None,
+        fixed_mask: Any = None,
+        moving_mask: Any = None,
+        metric: Any = None,
+        regularizer: Any = None,
+        weights: Any = None,
+    ) -> RegistrationResult:
+        grid = on_fixed_grid(
+            fixed,
+            moving,
+            initial_transform=initial_transform,
+            fixed_mask=fixed_mask,
+            moving_mask=moving_mask,
+            weights=weights,
+        )
+        self.seen.append((grid, metric, weights))
+        return RegistrationResult(grid.result(AffineTransform.identity(2)), "Still")
+
+
 @pytest.mark.slow
-def test_a_solver_sees_each_channel_prepared_as_the_first_pair_and_an_unknown_image_fails() -> None:
+def test_a_method_sees_each_channel_prepared_as_the_first_pair_and_an_unknown_image_fails() -> None:
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))
         section = job.section(SECTION)
-        seen: list[FitPair] = []
-
-        def still(pair: FitPair) -> np.ndarray:
-            seen.append(pair)
-            return np.zeros((*pair.fixed.shape, 2), dtype=np.float32)
-
-        made = engines.custom(
-            section, still, detail="coarse", channels=[("preprocessed", "nissl", 2)]
+        still = Still()
+        prepared = (stain(section, edges=False),)
+        made = engines.register(
+            section, still, preprocess=prepared, channels=[("preprocessed", "nissl", 2)]
         )
         assert len(made) == 1 and not made.failed
-        (channel,) = seen[0].channels
-        assert np.array_equal(channel.fixed, seen[0].fixed)
-        assert np.array_equal(channel.moving, seen[0].moving)
-        assert (channel.section_image, channel.weight, channel.metric) == (
-            "preprocessed",
-            2.0,
-            None,
-        )
-        together = engines.custom(
-            [job.section(name) for name in POSITIONS], still, detail="coarse", at_once=3
+        grid, metric, weights = still.seen[0]
+        assert grid.channels == 2
+        assert np.array_equal(grid.fixed[..., 1], grid.fixed[..., 0])
+        assert np.array_equal(grid.moving[..., 1], grid.moving[..., 0])
+        assert tuple(weights) == (1.0, 2.0) and tuple(metric) == (None, None)
+        record = made[0].transform.fit if made[0].transform is not None else None
+        assert record is not None and record["channels"] == [
+            {
+                "section_image": "preprocessed",
+                "atlas_image": "nissl",
+                "weight": 2.0,
+                "metric": None,
+                "normalize": True,
+            }
+        ]
+        together = engines.register(
+            [job.section(name) for name in POSITIONS], Still(), preprocess=prepared, at_once=3
         )
         assert len(together) == 3 and not together.failed, together.failed
         rows, cols = np.asarray(section.raster(raw=True, oriented=False).array).shape[:2]
@@ -95,15 +136,18 @@ def test_a_solver_sees_each_channel_prepared_as_the_first_pair_and_an_unknown_im
         job.context.writes.add_image(SECTION, "half", half)
         job.atlas.add_image("painted", regions={"root": 0.5})
         own = {"section_image": "half", "atlas_image": "painted", "normalize": False}
-        seen.clear()
-        engines.custom(section, still, detail="coarse", channels=[own, {**own, "normalize": True}])
-        kept, stretched = seen[0].channels
-        brain = seen[0].moving_mask
-        assert set(np.unique(np.round(kept.fixed, 3))) <= {0.0, 1.0}
-        assert np.median(kept.moving[brain]) == pytest.approx(0.5, abs=0.01)
-        assert kept.moving.max() <= 0.51
-        assert stretched.moving[brain].max() > 0.9
-        unknown = engines.custom(section, still, detail="coarse", channels=[("nope", "nissl")])
+        still = Still()
+        engines.register(
+            section, still, preprocess=prepared, channels=[own, {**own, "normalize": True}]
+        )
+        grid = still.seen[0][0]
+        kept, stretched = grid.fixed[..., 1], grid.moving[..., 1]
+        brain = np.asarray(grid.moving_mask)
+        assert set(np.unique(np.round(kept, 3))) <= {0.0, 1.0}
+        assert np.median(stretched[brain]) == pytest.approx(0.5, abs=0.01)
+        assert stretched.max() <= 0.51
+        assert grid.moving[..., 2][brain].max() > 0.9
+        unknown = engines.register(section, Still(), channels=[("nope", "nissl")])
         assert not unknown and len(unknown.failed) == 1
         assert unknown.failed[0].refusal.code == RefusalCode.NOT_FOUND
 
@@ -115,12 +159,13 @@ def test_elastix_and_fireants_fit_a_channel_where_the_first_pair_is_flat() -> No
         _flat_pair(job)
         section = job.section(SECTION)
         native = section.frame().native_xy()
-        flat: dict[str, Any] = {"section_image": "flat", "atlas_image": "flat", "detail": "coarse"}
-        stain = [("preprocessed", "nissl")]
-        iterations = {"MaximumNumberOfIterations": 20}
+        flat: dict[str, Any] = {"fixed": "flat", "moving": "flat"}
+        pair = [("preprocessed", "nissl")]
+        bspline = engines.ElastixBSplineRegistration(parameters={"MaximumNumberOfIterations": 20})
+        coarse = (stain(section, edges=False, spacing_um=40.0),)
 
-        alone = engines.elastix_warp(section, parameters=iterations, **flat)
-        paired = engines.elastix_warp(section, parameters=iterations, channels=stain, **flat)
+        alone = engines.register(section, bspline, preprocess=coarse, **flat)
+        paired = engines.register(section, bspline, preprocess=coarse, channels=pair, **flat)
         assert not alone.failed and not paired.failed, (alone.failed, paired.failed)
         assert np.allclose((alone[0].map - native)[BUMP], 0.0, atol=0.05)
         assert (paired[0].map - native)[BUMP] == pytest.approx([1.8, 0.6], abs=0.5)
@@ -137,8 +182,10 @@ def test_elastix_and_fireants_fit_a_channel_where_the_first_pair_is_flat() -> No
             }
         ]
 
-        alone = engines.fireants(section, **flat)
-        paired = engines.fireants(section, channels=stain, **flat)
+        syn = engines.FireantsSyNRegistration(iterations=(80, 50, 25))
+        edged = (stain(section, spacing_um=40.0),)
+        alone = engines.register(section, syn, preprocess=edged, **flat)
+        paired = engines.register(section, syn, preprocess=edged, channels=pair, **flat)
         assert not alone.failed and not paired.failed, (alone.failed, paired.failed)
         assert np.allclose((alone[0].map - native)[BUMP], 0.0, atol=0.05)
         assert (paired[0].map - native)[BUMP][0] > 0.3
@@ -153,26 +200,25 @@ def test_the_elastix_affine_fits_a_channel_by_its_own_metric_where_the_first_pai
         moved = section.fit_to_native.copy()
         moved[:, 2] += [3.0, 0.0]
         flat: dict[str, Any] = {
-            "section_image": "flat",
-            "atlas_image": "flat",
+            "fixed": "flat",
+            "moving": "flat",
             "edges": False,
-            "start": moved,
+            "initial_transform": moved,
         }
-        stain = {"section_image": "preprocessed", "atlas_image": "nissl", "weight": 0.5}
+        pair = {"section_image": "preprocessed", "atlas_image": "nissl", "weight": 0.5}
 
         def shift(**options: Any) -> np.ndarray:
-            made = engines.elastix(section, **flat, **options)
+            made = elastix(section, **flat, **options)
             assert len(made) == 1 and not made.failed, made.failed
             return made[0].matrix[:, 2] - section.fit_to_native[:, 2]
 
         assert shift() == pytest.approx([3.0, 0.0], abs=0.05)
-        assert shift(channels=[stain]) == pytest.approx([0.0, 0.0], abs=0.3)
-        squares = engines.elastix(section, **flat, channels=[{**stain, "metric": "mean_squares"}])
+        assert shift(channels=[pair]) == pytest.approx([0.0, 0.0], abs=0.3)
+        squares = elastix(section, **flat, channels=[{**pair, "metric": "mean_squares"}])
         transform = squares[0].transform
         assert transform is not None
         fit = transform.fit
         assert fit is not None
-        held = {**stain, "metric": "mean_squares", "normalize": True}
-        assert fit["channels"] == [held]
-        assert fit["inputs"]["channels"] == [held]
+        assert fit["channels"] == [{**pair, "metric": "mean_squares", "normalize": True}]
+        assert fit["parameters"]["metrics"][1] == "AdvancedMeanSquares"
         assert not np.allclose(squares[0].matrix[:, 2] - section.fit_to_native[:, 2], 0.0, atol=0.3)
