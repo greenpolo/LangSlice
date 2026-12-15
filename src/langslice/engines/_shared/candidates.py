@@ -23,9 +23,8 @@ from langslice.library.activity import Work
 from langslice.library.proposals import Failed, Proposals
 
 if TYPE_CHECKING:
-    from langslice.core.stack.section import Section as SectionRecord
     from langslice.library.proposal import Proposal
-    from langslice.library.section import Reach, Section
+    from langslice.library.section import Section
 
 
 def section_mask(mask: Any, section: Section) -> tuple[str, np.ndarray | None]:
@@ -38,45 +37,6 @@ def section_mask(mask: Any, section: Section) -> tuple[str, np.ndarray | None]:
     if mask is None:
         return NO_MASK, None
     return SCRIPT_MASK, np.asarray(as_section_mask(mask, section).weights, dtype=np.float32)
-
-
-def atlas_left_out(
-    reach: Reach,
-    record: SectionRecord,
-    atlas_mask: Any,
-    position_mm: float | None = None,
-    angles: Any = None,
-) -> np.ndarray | None:
-    """A script's :class:`~langslice.library.masks.AtlasMask` (or a bool
-    array on the section's native atlas plane, True compared) as the native
-    plane pixels a fit leaves out, worked out at the plane the fit runs at
-    (*position_mm*, *angles*; None for the section's own); None for none."""
-    from langslice.library.masks import AtlasMask
-    from langslice.library.section import section_of
-
-    if atlas_mask is None:
-        return None
-    section = section_of(reach, record)
-    if isinstance(atlas_mask, np.ndarray):
-        atlas_mask = AtlasMask.from_array(section, atlas_mask)
-    if not isinstance(atlas_mask, AtlasMask):
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
-            "atlas_mask is an AtlasMask, a bool array on the native atlas plane, or None",
-        )
-    planes = None
-    if position_mm is not None or angles is not None:
-        from langslice.core.atlas.planes import AtlasPlanes
-
-        pitch, yaw = record.angles if angles is None else angles
-        planes = AtlasPlanes.at(
-            reach.run.workspace.atlas,
-            reach.run.state.plane,
-            record.position_mm if position_mm is None else float(position_mm),
-            float(pitch),
-            float(yaw),
-        )
-    return ~atlas_mask.on(section, planes)
 
 
 Plane = tuple[float | None, tuple[float, float] | None]
@@ -150,6 +110,7 @@ def fit_each(
     fit: Any,
     *,
     at_once: int = 1,
+    engine: str | None = None,
 ) -> Proposals:
     """``fit(section, position_mm, angles)`` for every section at every plane:
     the proposals made, and each candidate refused with its refusal, in the
@@ -161,10 +122,11 @@ def fit_each(
     candidate tells how far it is as it goes (:class:`Progress`): a line on
     standard error as each candidate ends, and each candidate's proposal kept
     in a folder it names first, which ``Proposals.load(path, job)`` reads
-    while the rest still run."""
+    while the rest still run. *engine* names the work in those lines (the
+    name of *fit* by default)."""
     held = sections_of(sections)
     work = [(section, position, angles) for section in held for position, angles in planes]
-    progress = Progress.start(held, len(work), fit)
+    progress = Progress.start(held, len(work), fit, engine)
     told = Work.start(progress.engine, "fit", held, len(work))
 
     def one(index: int) -> tuple[Proposal | None, Failed | None]:
@@ -209,10 +171,13 @@ class Progress:
     lock: threading.Lock = field(default_factory=threading.Lock)
 
     @classmethod
-    def start(cls, sections: list[Section], total: int, fit: Any) -> Progress:
-        """The progress of a call of *fit* over *total* candidates; nothing is
-        told or kept for a single candidate."""
-        engine = str(getattr(fit, "__qualname__", "engine")).split(".")[0]
+    def start(
+        cls, sections: list[Section], total: int, fit: Any, name: str | None = None
+    ) -> Progress:
+        """The progress of a call of *fit* (named *name*, else by its own
+        name) over *total* candidates; nothing is told or kept for a single
+        candidate."""
+        engine = name or str(getattr(fit, "__qualname__", "engine")).split(".")[0]
         if total <= 1:
             return cls(engine, total, None)
         stamp = time.strftime("%Y%m%d-%H%M%S")

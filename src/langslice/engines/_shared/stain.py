@@ -1,61 +1,26 @@
-"""The images and masks a stain fit reads, shared by FireANTs and Elastix.
+"""The stain-fit preparation, an explicit preprocessing step, and the engines'
+shared numbers.
 
-:func:`prepare_fit` puts the section's stain image and the placed atlas image
-(:func:`placed_atlas_image`: the atlas image on the native plane, excluded
-regions blanked there, then placed on the section's working grid) on one
-working grid, with their masks, edge channels and a taper around a restricted
-fit's neighbourhood, as a
-:class:`~langslice.core.fits.deformable.building.PreparedFit`. The engines'
-shared numbers are here too: :data:`FIT_THREADS` (the CPU threads of a fit,
-fixed so a fit is the same on every machine), :data:`RANDOM_SEED` and
-:data:`MUTUAL_INFORMATION_BINS`.
+:class:`StainPreparation` is what LangSlice's Elastix and FireANTs fits read
+before they were open: it is never run unless a caller names it
+(``preprocess=(StainPreparation(),)``). The engines' shared numbers are here
+too: :data:`FIT_THREADS` (the CPU threads of a fit, fixed so a fit is the same
+on every machine), :data:`RANDOM_SEED` and :data:`MUTUAL_INFORMATION_BINS`.
 """
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import TYPE_CHECKING, Any
+from dataclasses import dataclass, replace
 
 import cv2
 import numpy as np
-from PIL import Image
-from scipy import ndimage as ndi
 
-from langslice.core.atlas.brain_size import brain_scale
 from langslice.core.atlas.images import normalize_intensity
-from langslice.core.atlas.regions import RegionSet, sides_for, ventricle_ids
-from langslice.core.fits.deformable.building import (
-    EngineInputs,
-    FitChannel,
-    PreparedFit,
-    atlas_record,
-    on_section,
-    placed_atlas,
-    previous_offset,
-    remap,
-)
-from langslice.core.fits.deformable.geometry import (
-    Placement,
-    sample_native,
-    warp_affine,
-)
-from langslice.core.fits.deformable.masks import (
-    EM_MATCH_THRESHOLD,
-    footprint_masks,
-)
-from langslice.core.fits.deformable.record import (
-    DeformableRecord,
-)
-from langslice.core.fits.deformable.settings import (
-    CORRELATION_RADIUS_UM,
-    EDGE_CHANNEL_WEIGHT,
-    EDGE_SIGMA_UM,
-    FitSettings,
-)
+from langslice.core.fits.deformable.geometry import WorkingGrid, sample_native, warp_affine
+from langslice.core.geometry.image import Image
+from langslice.core.geometry.registration import RegistrationInputs, channels, index_map
+from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.sections.mask_shapes import grown
-
-if TYPE_CHECKING:
-    from langslice.engines._shared.channels import Channel
 
 MUTUAL_INFORMATION_BINS = 32
 
@@ -66,40 +31,32 @@ FIT_THREADS = 8
 RANDOM_SEED = 20261002
 
 
-STAIN_PERCENTILES = (1.0, 99.0)
-
-
-RESTRICTED_TAPER_MM = 0.3
-
-
-def _gray(image: Image.Image) -> np.ndarray:
-    return np.asarray(image.convert("L"), dtype=np.float32)
-
-
-def _normalize_stain(gray: np.ndarray, mask: np.ndarray) -> np.ndarray:
-    values = gray[mask] if mask.any() else gray.ravel()
-    lo, hi = np.percentile(values, STAIN_PERCENTILES)
-    return np.clip((gray - lo) / max(float(hi - lo), 1e-6), 0.0, 1.0).astype(np.float32)
+MATCH_THRESHOLD = 0.5
 
 
 def edge_image(image: np.ndarray, region: np.ndarray, sigma_px: float) -> np.ndarray:
     """Gradient magnitude after a light Gaussian, scaled to [0, 1] inside *region*.
 
-    The edge channel of a stain fit. The magnitude ignores which side of an
-    edge is brighter, so a fluorescent section (bright tissue), a brightfield
-    one (dark tissue) and the atlas image all show the same pial surface,
-    ventricle walls, fibre-tract and layer boundaries, whatever their
-    intensities do region by region.
+    The magnitude ignores which side of an edge is brighter, so a fluorescent
+    section (bright tissue), a brightfield one (dark tissue) and the atlas
+    image all show the same pial surface, ventricle walls, fibre-tract and
+    layer boundaries, whatever their intensities do region by region.
     """
     smooth = cv2.GaussianBlur(np.asarray(image, dtype=np.float32), (0, 0), max(sigma_px, 0.5))
     gx = cv2.Sobel(smooth, cv2.CV_32F, 1, 0, ksize=3)
     gy = cv2.Sobel(smooth, cv2.CV_32F, 0, 1, ksize=3)
     magnitude = np.hypot(gx, gy)
     values = magnitude[region] if region.any() else magnitude.ravel()
-    top = float(np.percentile(values, STAIN_PERCENTILES[1])) if values.size else 0.0
+    top = float(np.percentile(values, 99.0)) if values.size else 0.0
     if top <= 0:
         return np.zeros(magnitude.shape, dtype=np.float32)
     return np.clip(magnitude / top, 0.0, 1.0).astype(np.float32)
+
+
+def _stretch(gray: np.ndarray, mask: np.ndarray, percentiles: tuple[float, float]) -> np.ndarray:
+    values = gray[mask] if mask.any() else gray.ravel()
+    lo, hi = np.percentile(values, percentiles)
+    return np.clip((gray - lo) / max(float(hi - lo), 1e-6), 0.0, 1.0).astype(np.float32)
 
 
 def _fill_from_surroundings(image: np.ndarray, hole: np.ndarray) -> np.ndarray:
@@ -110,227 +67,162 @@ def _fill_from_surroundings(image: np.ndarray, hole: np.ndarray) -> np.ndarray:
     return np.where(hole, filled.astype(np.float32) / 255.0 * top, image).astype(np.float32)
 
 
-def prepare_fit(
-    section_image: Image.Image,
-    atlas: Any,
-    placement: Placement,
-    settings: FitSettings,
-    *,
-    previous: DeformableRecord | None = None,
-    section_weights: np.ndarray | None = None,
-    atlas_excluded: np.ndarray | None = None,
-    channels: Sequence[tuple[Channel, Image.Image]] = (),
-) -> PreparedFit:
-    """Build the working-grid images and masks for one candidate.
+def _on_grid(mask: Image | np.ndarray, shape: tuple[int, ...], name: str) -> np.ndarray:
+    held = np.asarray(mask.array if isinstance(mask, Image) else mask)
+    if held.shape[:2] != shape[:2]:
+        raise ValueError(f"{name} is {held.shape}; its image is {shape[:2]}")
+    return held
 
-    *section_image* is the section on the grid *placement* refers to. With
-    *previous*, this is the next step of a sequential fit: the atlas starts where *previous*
-    left it and the result composes onto it. *section_weights* (float, the
-    section grid's ``(H, W)``: a script's section mask's
-    weights) are thresholded at
-    :data:`~langslice.core.fits.deformable.masks.EM_MATCH_THRESHOLD` and ANDed
-    into the fixed mask; None compares every pixel
-    the footprint covers. *atlas_excluded* (bool, the native atlas plane's
-    ``(rows, cols)``: pixels a script painted out of the atlas) is left out
-    as the excluded regions are, their margin and all. *channels* are pairs
-    the fit compares besides its first, each with its section image on the
-    grid *placement* refers to: both prepared as the first pair is.
+
+@dataclass(frozen=True)
+class StainPreparation:
+    """The stain-fit preparation as one step: a single-channel fixed image on
+    an axis-aligned grid in millimetres (a section image), the moving image
+    on the atlas plane, the atlas's region ids there (``labels``) and an
+    affine initial transform in; out, both on one working grid of about
+    *spacing_um* (never finer than the fixed image), ready for a method:
+
+    - the fixed image area-averaged onto the working grid and stretched to
+      0..1 between the *percentiles* of the placed atlas footprint;
+    - the moving image scaled to 0..1 by a high percentile inside the atlas,
+      the moving mask's left-out pixels blanked, then placed on the grid;
+    - the masks: the fixed mask is the placed atlas footprint widened by
+      *margin_um* (narrowed by a given fixed mask's weights of 0.5 and over,
+      a section mask on the fixed image's grid); the moving mask is that
+      footprint less the moving mask's left-out pixels widened by
+      *damage_margin_um*;
+    - with *edges*, a second channel on each side after the first: the
+      gradient magnitude after a Gaussian of *edge_sigma_um*
+      (:func:`edge_image`), the left-out atlas filled from its surroundings
+      first, at weight 1 and the first channel's metric;
+    - every further channel (``register``'s *channels*) placed and stretched
+      as the first, or, where ``keep_values`` says so, the section's 0..255
+      read as 0..1 and the atlas image's own values kept.
+
+    The distances are the adult mouse brain's; :meth:`scaled` gives them for
+    a brain of another size. The output's moving image lies on the working
+    grid placed in the moving space, so a method reads it there unresampled.
     """
-    width, height = section_image.size
-    if settings.section_image != "stain" or settings.labels != "none":
-        raise ValueError("A fit takes the section's stain image and no label channels")
-    scale = brain_scale(atlas)
-    grid, native, working_coords, current, footprint = placed_atlas(
-        atlas, placement, (width, height), settings.detail, previous, scale
-    )
-    spacing = float(np.mean(grid.spacing_mm))
-    atlas_to_working = grid.section_to_working @ placement.atlas_to_section
-    excluding = RegionSet.of(atlas, settings.exclude)
-    choosing = RegionSet.of(atlas, settings.structures)
-    sides = sides_for(
-        (*settings.exclude, *settings.structures), placement.on(atlas), placement.atlas_to_section
-    )
-    excluded = excluding.whole_ids
-    excluded_native = excluding.mask(native, sides) if settings.exclude else None
-    if atlas_excluded is not None:
-        painted = np.asarray(atlas_excluded, dtype=bool)
-        if painted.shape != np.shape(native):
-            raise ValueError(
-                f"the atlas mask is {painted.shape}; the native plane is {np.shape(native)}"
-            )
-        excluded_native = painted if excluded_native is None else excluded_native | painted
-    ventricles = ventricle_ids(atlas)
-    offset = previous_offset(grid, previous)
-    excluded_w = (
-        sample_native(excluded_native, working_coords)
-        if excluded_native is not None
-        else np.zeros(current.shape, dtype=bool)
-    )
-    moving = placed_atlas_image(
-        settings.atlas_image,
-        native,
-        placement.on(atlas),
-        atlas_to_working,
-        grid.size,
-        excluded_native,
-    )
-    if offset is not None:
-        moving = remap(moving, offset)
-    fixed = _normalize_stain(grid.to_working(_gray(section_image)), footprint)
 
-    kept = (current != 0) & ~excluded_w
-    masks = footprint_masks(current, excluded_w, spacing, scale)
-    fixed_mask, moving_mask = masks.fixed.copy(), masks.moving.copy()
+    spacing_um: float = 20.0
+    margin_um: float = 200.0
+    damage_margin_um: float = 100.0
+    edges: bool = True
+    edge_sigma_um: float = 30.0
+    percentiles: tuple[float, float] = (1.0, 99.0)
 
-    details: dict[str, Any] = {}
-    step_weight: np.ndarray | None = None
-    if settings.structures:
-        chosen = choosing.mask(native, sides)
-        in_reach = sample_native(chosen, working_coords) & kept
-        if not in_reach.any():
-            raise ValueError("None of the chosen structures is present at this placement")
-        neighbourhood = grown(in_reach, settings.neighbourhood_um / 1000.0 / spacing) > 0
-        fixed_mask &= neighbourhood
-        moving_mask &= neighbourhood
-        details["structures"] = sorted(choosing.roots)
-        details["neighbourhood_um"] = settings.neighbourhood_um
-        taper_mm = RESTRICTED_TAPER_MM * scale
-        step_weight = _taper_weight(
-            in_reach, spacing, settings.neighbourhood_um / 1000.0, (width, height), taper_mm
+    def scaled(self, scale: float) -> StainPreparation:
+        """The same step with every anatomy-sized distance times *scale* (the
+        atlas's brain size against the adult mouse brain's)."""
+        return replace(
+            self,
+            spacing_um=self.spacing_um * scale,
+            margin_um=self.margin_um * scale,
+            damage_margin_um=self.damage_margin_um * scale,
+            edge_sigma_um=self.edge_sigma_um * scale,
         )
-        details["taper_um"] = [
-            settings.neighbourhood_um,
-            settings.neighbourhood_um + taper_mm * 1000.0,
-        ]
-    if section_weights is not None:
-        weights = np.asarray(section_weights, dtype=np.float32)
-        if weights.shape != (height, width):
-            raise ValueError(
-                f"section_weights is the section grid's (H, W) = ({height}, "
-                f"{width}); got {weights.shape}"
-            )
-        fixed_mask &= grid.to_working(weights) >= EM_MATCH_THRESHOLD
-        details["section_mask"] = "weights thresholded at 0.5"
 
-    if not fixed_mask.any() or not moving_mask.any():
-        raise ValueError("The fit masks are empty")
-
-    fixed_edges = moving_edges = None
-    if settings.stain_edges:
-        sigma_um = EDGE_SIGMA_UM * scale
-        sigma_px = sigma_um / 1000.0 / spacing
-        fixed_edges = edge_image(fixed, fixed_mask, sigma_px)
-        source = moving
-        if excluded_w.any():
-            source = _fill_from_surroundings(moving, grown(excluded_w, 1.0) > 0)
-        moving_edges = edge_image(source, moving_mask, sigma_px)
-        details["edge_channel"] = {"sigma_um": sigma_um, "weight": EDGE_CHANNEL_WEIGHT}
-
-    extra = []
-    for channel, image in channels:
-        if image.size != (width, height):
-            raise ValueError(
-                f"channel {channel.section_image!r} is {image.size}; the section is "
-                f"{(width, height)}"
-            )
-        channel_moving = placed_atlas_image(
-            channel.atlas_image,
-            native,
-            placement.on(atlas),
-            atlas_to_working,
-            grid.size,
-            excluded_native,
-            normalized=channel.normalize,
+    def __call__(self, inputs: RegistrationInputs) -> RegistrationInputs:
+        """*inputs* prepared (``ValueError`` for inputs it cannot prepare)."""
+        fixed, moving, labels = inputs.fixed, inputs.moving, inputs.labels
+        if labels is None:
+            raise ValueError("StainPreparation needs the atlas's labels on the moving grid")
+        spacing = fixed.spacing
+        if fixed.dimension != 2 or abs(spacing[0] - spacing[1]) > (1e-9 * spacing[0]):
+            raise ValueError("StainPreparation takes a 2-D image on a square-pixel grid")
+        fixed_values, moving_values = channels(fixed), channels(moving)
+        count = fixed_values.shape[-1]
+        if moving_values.shape[-1] != count:
+            raise ValueError("the fixed and moving images have different channel counts")
+        kept = (*inputs.keep_values, *(False,) * count)[:count]
+        mm_per_px = float(spacing[0])
+        size = fixed.size
+        grid = WorkingGrid.for_section((size[0], size[1]), mm_per_px, self.spacing_um / 1000.0)
+        origin = np.asarray(grid.origin_mm) + fixed.origin
+        working = Image.grid((grid.size[1], grid.size[0]), _grid_affine(grid, origin))
+        initial = inputs.initial_transform or AffineTransform.identity(2)
+        to_native = index_map(moving, initial, working)
+        if to_native is None:
+            raise ValueError("StainPreparation reads the moving image through an affine")
+        native_labels = _on_grid(labels, moving.shape, "labels")
+        height, width = grid.size[1], grid.size[0]
+        yy, xx = np.indices((height, width), dtype=np.float64)
+        coords = np.stack(
+            [to_native[k, 0] * xx + to_native[k, 1] * yy + to_native[k, 2] for k in range(2)], -1
         )
-        if offset is not None:
-            channel_moving = remap(channel_moving, offset)
-        extra.append(
-            FitChannel(
-                section_image=channel.section_image,
-                atlas_image=channel.atlas_image,
-                fixed=np.ascontiguousarray(
-                    _normalize_stain(grid.to_working(_gray(image)), footprint)
-                    if channel.normalize
-                    else grid.to_working(_gray(image)) / 255.0,
-                    dtype=np.float32,
-                ),
-                moving=np.ascontiguousarray(channel_moving, dtype=np.float32),
-                weight=float(channel.weight),
-                metric=channel.metric,
-            )
+        current = sample_native(native_labels, coords)
+        step = float(np.mean(grid.spacing_mm))
+        left_out = None
+        if inputs.moving_mask is not None:
+            left_out = ~_on_grid(inputs.moving_mask, moving.shape, "moving_mask").astype(bool)
+        left_out_w = (
+            np.zeros(current.shape, dtype=bool)
+            if left_out is None
+            else sample_native(left_out, coords)
         )
-    if extra:
-        details["channels"] = [channel.payload() for channel, _image in channels]
+        keep = np.ones(native_labels.shape, bool) if left_out is None else ~left_out
+        to_working = np.linalg.inv(to_native)
 
-    inputs = EngineInputs(
-        fixed=np.ascontiguousarray(fixed, dtype=np.float32),
-        moving=np.ascontiguousarray(moving, dtype=np.float32),
-        fixed_mask=fixed_mask,
-        moving_mask=moving_mask,
-        spacing_mm=grid.spacing_mm,
-        origin_mm=grid.origin_mm,
-        fixed_edges=fixed_edges,
-        moving_edges=moving_edges,
-        edge_weight=EDGE_CHANNEL_WEIGHT if fixed_edges is not None else 0.0,
-        correlation_radius_px=max(1, round(CORRELATION_RADIUS_UM * scale / 1000.0 / spacing)),
-        brain_scale=scale,
-        channels=tuple(extra),
-    )
-    return PreparedFit(
-        settings=settings,
-        placement=placement,
-        grid=grid,
-        inputs=inputs,
-        native=native,
-        footprint=on_section(footprint, (width, height)),
-        excluded=excluded,
-        ventricles=ventricles,
-        atlas_meta=atlas_record(atlas, placement, native),
-        previous=previous,
-        details=details,
-        excluded_mask=excluded_native,
-        step_weight=step_weight,
-        brain_scale=scale,
-        working_native_xy=working_coords,
-    )
+        def placed_channel(k: int) -> np.ndarray:
+            native = moving_values[..., k]
+            if not kept[k]:
+                native = normalize_intensity(native, (native_labels > 0) & keep)
+            native = np.where(keep, native, 0.0).astype(np.float32)
+            return warp_affine(native, to_working, grid.size)
+
+        placed = placed_channel(0)
+        footprint = grown(current != 0, self.margin_um / 1000.0 / step) > 0
+        damage = grown(left_out_w, self.damage_margin_um / 1000.0 / step) > 0
+        fixed_mask, moving_mask = footprint.copy(), footprint & ~damage
+
+        def fixed_channel(k: int) -> np.ndarray:
+            gray = grid.to_working(np.ascontiguousarray(fixed_values[..., k]))
+            if kept[k]:
+                return (gray / 255.0).astype(np.float32)
+            return _stretch(gray, footprint, self.percentiles)
+
+        stretched = fixed_channel(0)
+        if inputs.fixed_mask is not None:
+            mask_weights = _on_grid(inputs.fixed_mask, fixed.shape, "fixed_mask").astype(np.float32)
+            fixed_mask &= grid.to_working(mask_weights) >= MATCH_THRESHOLD
+        if not fixed_mask.any() or not moving_mask.any():
+            raise ValueError("The fit masks are empty")
+        fixed_layers, moving_layers = [stretched], [placed]
+        weights = list(inputs.weights or (1.0,) * count)
+        metric = list(inputs.metric or (None,) * count)
+        if self.edges:
+            sigma_px = self.edge_sigma_um / 1000.0 / step
+            source = placed
+            if left_out_w.any():
+                source = _fill_from_surroundings(placed, grown(left_out_w, 1.0) > 0)
+            fixed_layers.append(edge_image(stretched, fixed_mask, sigma_px))
+            moving_layers.append(edge_image(source, moving_mask, sigma_px))
+            weights.insert(1, 1.0)
+            metric.insert(1, metric[0])
+        for k in range(1, count):
+            fixed_layers.append(fixed_channel(k))
+            moving_layers.append(placed_channel(k))
+        on_moving = moving.affine @ to_native
+        return RegistrationInputs(
+            fixed=working.with_array(_stacked(fixed_layers)),
+            moving=Image(_stacked(moving_layers), on_moving),
+            initial_transform=inputs.initial_transform,
+            fixed_mask=fixed_mask,
+            moving_mask=moving_mask,
+            labels=Image(current, on_moving),
+            weights=tuple(weights),
+            metric=tuple(metric),
+            keep_values=(),
+        )
 
 
-def _taper_weight(
-    region: np.ndarray,
-    spacing_mm: float,
-    neighbourhood_mm: float,
-    section_size: tuple[int, int],
-    taper_mm: float = RESTRICTED_TAPER_MM,
-) -> np.ndarray:
-    """1 within *neighbourhood_mm* of *region* (working grid), a raised cosine to 0
-    over *taper_mm* beyond, on the section grid."""
-    distance = np.asarray(ndi.distance_transform_edt(~region), dtype=np.float64) * spacing_mm
-    t = np.clip((distance - neighbourhood_mm) / taper_mm, 0.0, 1.0)
-    weight = (0.5 * (1.0 + np.cos(np.pi * t))).astype(np.float32)
-    return cv2.resize(weight, section_size, interpolation=cv2.INTER_LINEAR)
+def _grid_affine(grid: WorkingGrid, origin: np.ndarray) -> np.ndarray:
+    sx, sy = grid.spacing_mm
+    return np.array([[sx, 0.0, origin[0]], [0.0, sy, origin[1]], [0.0, 0.0, 1.0]])
 
 
-def placed_atlas_image(
-    kind: str,
-    labels: np.ndarray,
-    plane: Any,
-    atlas_to_working: np.ndarray,
-    working_size: tuple[int, int],
-    excluded: np.ndarray | None,
-    *,
-    normalized: bool = True,
-) -> np.ndarray:
-    """The moving image on the working grid, excluded regions blanked first.
-
-    *plane* is the placed atlas plane (``Placement.on(atlas)``), *labels* its
-    annotation on the native grid; *excluded* is the native-plane mask of
-    excluded pixels (a one-sided exclusion covers one half of its region), or
-    None. *normalized* stretches the image's range in the kept brain to 0 to
-    1; without it the image keeps its own values.
-    """
-    keep = ~excluded if excluded is not None else np.ones(labels.shape, bool)
-    native = np.asarray(plane.sample(kind), dtype=np.float32)
-    if normalized:
-        native = normalize_intensity(native, (labels > 0) & keep)
-    native = np.where(keep, native, 0.0).astype(np.float32)
-    return warp_affine(native, atlas_to_working, working_size)
+def _stacked(layers: list[np.ndarray]) -> np.ndarray:
+    """One layer as it is, several as channels, float32."""
+    if len(layers) == 1:
+        return np.ascontiguousarray(layers[0], dtype=np.float32)
+    return np.ascontiguousarray(np.stack(layers, axis=-1), dtype=np.float32)

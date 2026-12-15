@@ -10,12 +10,13 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
-from langslice import AtlasMask, engines
+from langslice import AtlasMask
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines import FitPair, stackfit
+from langslice.engines import stackfit
 from langslice.engines.stackfit.search import SEARCH
 from langslice.library.section import Section
 from tests.deformable_synthetic import CTX, HY, STR, TH, VL, plane_labels
+from tests.registration_calls import elastix
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 SECTION = "s0.png"
@@ -64,24 +65,25 @@ def test_the_callers_tissue_is_read_at_every_resolution() -> None:
 
 
 @pytest.mark.slow
-def test_region_ids_come_through_a_prepared_fit_exactly() -> None:
+def test_region_ids_come_through_a_reslice_and_a_resample_exactly() -> None:
+    from langslice.core.geometry.registration import resampled
+
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         large = np.array([182305693, 182305697, 182305701, 7], dtype=np.int64)
-        seen: list[np.ndarray] = []
-
-        def keep(pair: FitPair) -> np.ndarray:
-            rows, cols = pair.prepared.native.shape
-            native = large[(np.arange(rows * cols) % len(large)).reshape(rows, cols)]
-            seen.append(pair.atlas_on_grid(native))
-            seen.append(pair.atlas_on_grid("annotation"))
-            return np.zeros((*pair.fixed.shape, 2), dtype=np.float32)
-
-        assert engines.custom(section, keep, detail="coarse")
-        assert set(np.unique(seen[0]).tolist()) - {0} == set(large.tolist())
-        assert seen[0].dtype == np.int64 and seen[1].dtype == np.int64
-        found = set(np.unique(seen[1]).tolist())
+        shape = job.atlas.shape
+        volume = large[(np.arange(int(np.prod(shape))) % len(large)).reshape(shape)]
+        plane = section.slice_plane
+        painted = job.atlas.reslice(plane, volume)
+        labels = job.atlas.reslice(plane, "annotation")
+        fixed = section.image()
+        on_section = [
+            resampled(held, section.transform(plane), fixed, order=0) for held in (painted, labels)
+        ]
+        assert set(np.unique(on_section[0]).tolist()) - {0} == set(large.tolist())
+        assert on_section[0].dtype == np.int64
+        found = set(np.unique(on_section[1]).tolist())
         assert {CTX, STR} <= found <= {0, CTX, STR, TH, HY, VL}
 
 
@@ -159,10 +161,10 @@ def test_an_atlas_mask_is_read_at_the_candidate_plane() -> None:
         assert np.array_equal(thalamus.on(section), plane_labels(2) == TH)
         assert np.array_equal(thalamus.on(section, far), plane_labels(5) == TH)
         painted = AtlasMask.from_brush(section, [[5, 5]], radius_um=200.0)
-        elsewhere = engines.elastix(section, at=[0.2], atlas_mask=~painted)
+        elsewhere = elastix(section, at=[0.2], moving_mask=~painted)
         assert not elsewhere and elsewhere.failed[0].refusal.code == RefusalCode.PRECONDITION
         regions = ~AtlasMask.from_regions(job.atlas.regions("STR"))
-        assert engines.elastix(section, at=[0.2], atlas_mask=regions)
+        assert elastix(section, at=[0.2], moving_mask=regions)
         with pytest.raises(RefusedError) as other_section:
             painted.on(job.section("s1.png"))
         assert other_section.value.code == RefusalCode.PRECONDITION

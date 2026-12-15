@@ -14,6 +14,7 @@ from langslice.library.masks import SectionMask
 from langslice.runtime.slots import gpu_turn, on_gpu
 from tests.deformable_synthetic import STR
 from tests.refusals import refused
+from tests.registration_calls import elastix
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 
 SECTION = "s0.png"
@@ -91,7 +92,7 @@ def test_a_script_fits_a_warped_section_from_its_linear_placement() -> None:
         assert warp["steps"][0]["settings"]["displacement_um"] > 0
         assert job.section(SECTION).affine == linear
         assert len(job.section(SECTION).history) == steps + 1
-        made = engines.elastix(job.section(SECTION))
+        made = elastix(job.section(SECTION))
         assert len(made) == 1 and not made.failed
         assert len(job.section(SECTION).history) == steps + 1
         assert job.section(SECTION).affine == linear

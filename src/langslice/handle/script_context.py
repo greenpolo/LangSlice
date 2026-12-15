@@ -67,8 +67,10 @@ class ScriptContext(ToolContext):
       atlas planes anywhere, one or many at once (sample ids, images or regions on
       them, on the CPU or a GPU; areas per plane): ``job.atlas.planes``; regions by
       name: ``job.atlas.regions``; the whole volume: ``job.atlas.volume``.
-    - The native engines with settings of your own, as proposals:
-      ``langslice.engines.elastix(s, ...)``, ``langslice.engines.fireants(s, ...)``.
+    - A registration with settings of your own, as proposals:
+      ``langslice.register(s, langslice.ElastixAffineRegistration(...), ...)``, each
+      stage also a call of its own (``s.image``, ``job.atlas.reslice``,
+      ``method.register``, ``s.proposal_from``).
     - An image of your own for the fits and pictures: ``c.writes.add_image("<file>",
       "<name>", array, note="...")``, array ``(H, W)`` in the image file's
       orientation, computed from ``job.section("<file>").raster("red",

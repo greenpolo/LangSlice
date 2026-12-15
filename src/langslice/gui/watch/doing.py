@@ -28,16 +28,16 @@ READING = re.compile(
 )
 
 ENGINE_TITLES = {
-    "elastix": ("fit", "Fitting sections in plane with Elastix"),
-    "elastix_warp": ("warp", "Warping sections with Elastix"),
-    "fireants": ("warp", "Warping sections with FireANTs"),
-    "fireants_affine": ("fit", "Fitting sections in plane with FireANTs"),
+    "ElastixAffineRegistration": ("fit", "Fitting sections in plane with Elastix"),
+    "ElastixBSplineRegistration": ("warp", "Warping sections with Elastix"),
+    "FireantsSyNRegistration": ("warp", "Warping sections with FireANTs"),
+    "FireantsGreedyRegistration": ("warp", "Warping sections with FireANTs"),
+    "FireantsAffineRegistration": ("fit", "Fitting sections in plane with FireANTs"),
     "stalign": ("warp", "Warping sections with STalign"),
     "stalign_plane": ("search", "Finding each section's plane with STalign"),
     "spomialign": ("fit", "Fitting sections with SPOmiAlign"),
     "emlddmm": ("warp", "Fitting the whole stack with emlddmm"),
     "deepslice": ("search", "Placing sections with DeepSlice"),
-    "custom": ("fit", "Fitting sections with the agent's own solver"),
     "stackfit.search_depths": ("search", "Searching each section's depth"),
     "stackfit.search_angles": ("search", "Comparing cutting angles"),
     "stackfit.refine_stack": ("search", "Refining the stack's angles and depths"),

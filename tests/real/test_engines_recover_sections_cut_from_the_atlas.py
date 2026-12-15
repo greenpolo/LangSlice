@@ -16,6 +16,7 @@ import pytest
 
 from langslice import engines
 from tests.real_brain import CUTS, POSITIONS, error_um, real_job
+from tests.registration_calls import elastix, elastix_bspline, fireants, fireants_affine
 
 pytestmark = pytest.mark.slow
 
@@ -27,7 +28,7 @@ def job() -> Iterator[Any]:
     """The four cut sections at their true positions, the Elastix affine
     written: where each deformation engine starts."""
     with real_job(positions=POSITIONS) as made:
-        written = made.write(engines.elastix(list(made.sections), atlas_image=SAME_IMAGE))
+        written = made.write(elastix(list(made.sections), moving=SAME_IMAGE))
         assert written.ok and len(written.written) == len(CUTS), written
         yield made
 
@@ -49,17 +50,17 @@ def test_the_opening_placement_is_far_and_the_elastix_affine_is_near(job: Any) -
 
 
 def test_elastix_bspline_recovers_the_bend(job: Any) -> None:
-    found = errors(job, engines.elastix_warp(list(job.sections), atlas_image=SAME_IMAGE))
+    found = errors(job, elastix_bspline(list(job.sections), moving=SAME_IMAGE))
     assert all(each["median_um"] < 6.0 and each["p95_um"] < 20.0 for each in found)
 
 
 def test_fireants_recovers_the_bend(job: Any) -> None:
-    found = errors(job, engines.fireants(list(job.sections), atlas_image=SAME_IMAGE))
+    found = errors(job, fireants(list(job.sections), coarse=False, moving=SAME_IMAGE))
     assert all(each["median_um"] < 12.0 and each["p95_um"] < 60.0 for each in found)
 
 
 def test_the_fireants_affine_stays_on_the_sections(job: Any) -> None:
-    found = errors(job, engines.fireants_affine(list(job.sections), atlas_image=SAME_IMAGE))
+    found = errors(job, fireants_affine(list(job.sections), moving=SAME_IMAGE))
     assert all(each["median_um"] < 100.0 for each in found)
 
 

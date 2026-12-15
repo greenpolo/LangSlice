@@ -14,9 +14,6 @@ brightfield stain.
 
 from __future__ import annotations
 
-import hashlib
-from collections.abc import Sequence
-
 import cv2
 import numpy as np
 from PIL import Image
@@ -172,37 +169,3 @@ def render_section(
     brightness = np.clip(brightness + rng.normal(0, 2.0, brightness.shape), 0, 255)
     gray = brightness.astype(np.uint8)
     return Image.fromarray(np.stack([gray] * 3, axis=-1)), labels
-
-
-def fit_section(section_image, atlas, placement, settings=None, **options):
-    """Prepare, run and record one fit (options as ``prepare_fit``)."""
-    from langslice.core.fits.deformable.building import finish_fit
-    from langslice.core.fits.deformable.settings import FitSettings
-    from langslice.engines._fireants.engine import run_engine
-    from langslice.engines._shared.stain import prepare_fit
-
-    prepared = prepare_fit(section_image, atlas, placement, settings or FitSettings(), **options)
-    return finish_fit(prepared, run_engine(prepared.inputs, prepared.settings))
-
-
-def input_fingerprint(arrays: Sequence[np.ndarray], numbers: str = "") -> tuple[str, list[float]]:
-    """What a fit is handed, comparable across library releases: integer and
-    boolean arrays, every shape and *numbers* hashed exactly; each float array
-    as its sum and sum of squares, to compare with :func:`same_inputs` (a SciPy
-    release moves a filtered edge channel by ~1e-6 per pixel)."""
-    arrays = [np.ascontiguousarray(a) for a in arrays]
-    floats = [a.astype(np.float64) for a in arrays if a.dtype.kind == "f"]
-    exact = b"".join(
-        str((a.shape, a.dtype.str)).encode() + (b"" if a.dtype.kind == "f" else a.tobytes())
-        for a in arrays
-    )
-    sums = [s for a in floats for s in (float(a.sum()), float((a * a).sum()))]
-    return hashlib.sha1(exact + numbers.encode()).hexdigest()[:16], sums
-
-
-def same_inputs(fingerprint: tuple[str, list[float]], expected: tuple[str, list[float]]) -> bool:
-    return (
-        fingerprint[0] == expected[0]
-        and len(fingerprint[1]) == len(expected[1])
-        and bool(np.allclose(fingerprint[1], expected[1], rtol=1e-5, atol=0, equal_nan=True))
-    )

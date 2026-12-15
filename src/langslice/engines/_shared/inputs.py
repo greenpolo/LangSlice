@@ -1,8 +1,8 @@
-"""What a fit records of what it read: its ``inputs`` and ``estimated`` blocks.
+"""What a fit records of what it read: its ``inputs`` block.
 
 :func:`inputs_block` names the section image, atlas image, mask, damage and
 regions a fit read (:mod:`langslice.core.fits.inputs`), with the atlas image
-it resolved to; :func:`estimated_block` what the fit estimated.
+it resolved to.
 """
 
 from __future__ import annotations
@@ -10,13 +10,9 @@ from __future__ import annotations
 from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
-import numpy as np
-
 from langslice.core.atlas.images import resolve_image
-from langslice.core.fits import deformation
 from langslice.core.fits.inputs import (
     NATIVE_BRIGHTNESS,
-    EstimatedBlock,
     InputsBlock,
     damage_block,
 )
@@ -53,7 +49,7 @@ def inputs_block(
     kind, file, digest), the atlas image as asked and as resolved, the section mask
     (``"none"`` or ``"script"``), the atlas-side damage, the regions the fit
     was restricted to and the *channels* it compared besides the first pair."""
-    from langslice.core.atlas.images import nissl_note, resolve_image
+    from langslice.core.atlas.images import nissl_note
 
     return InputsBlock(
         section_image=images_.read_image(workspace, record, section_image).payload(),
@@ -66,41 +62,3 @@ def inputs_block(
         atlas_image_note=nissl_note(workspace.atlas, atlas_image),
         channels=[channel.payload() for channel in channels],
     )
-
-
-def estimated_block(record: deformation.DeformableRecord) -> EstimatedBlock | None:
-    """What the engine estimated for itself on *record*: its own sorting of the
-    section (saved with the deformation) and the fraction of the placed footprint
-    it left out; None when it estimated nothing."""
-    weights = getattr(record, "weights", None)
-    if weights is None:
-        return None
-    footprint = np.asarray(record.footprint, dtype=bool)
-    sorted_out = np.asarray(weights, dtype=np.float32) < 0.5
-    inside = (
-        sorted_out[footprint]
-        if footprint.shape == sorted_out.shape and footprint.any()
-        else sorted_out.ravel()
-    )
-    return EstimatedBlock(
-        sorting="saved with the deformation",
-        left_out_fraction=round(float(inside.mean()), 4) if inside.size else 0.0,
-    )
-
-
-def resolved_atlas_image(workspace: Workspace, atlas_image: str) -> str:
-    """Return the atlas image a fit reads, resolved for the atlas.
-
-    Parameters
-    ----------
-    workspace
-        The job's workspace, whose atlas resolves the name.
-    atlas_image
-        The name a call gave (``nissl`` resolves per atlas).
-
-    Returns
-    -------
-    str
-        The atlas's own image name.
-    """
-    return resolve_image(workspace.atlas, atlas_image)

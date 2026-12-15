@@ -15,30 +15,12 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING
 
-from langslice.core.stack.affine import PhysicalAffine, StoredAffine
+from langslice.core.stack.affine import StoredAffine
 from langslice.tools.refusal import unknown_sections
 
 if TYPE_CHECKING:
     from langslice.core.stack.section import Section
     from langslice.job.job import Job
-
-
-def physical_knobs(transform: StoredAffine | None) -> PhysicalAffine:
-    """Return a stored transform's knobs; none set without a transform.
-
-    Parameters
-    ----------
-    transform
-        The stored transform, or None.
-
-    Returns
-    -------
-    PhysicalAffine
-        Its knobs about its pivot.
-    """
-    if transform is None or transform.physical is None:
-        return PhysicalAffine()
-    return transform.physical
 
 
 def set_transforms(job: Job, transforms: Mapping[str, StoredAffine]) -> list[str]:

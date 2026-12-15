@@ -11,7 +11,7 @@ from typing import Any
 import pytest
 
 from langslice.core.refusal import RefusalCode
-from langslice.engines import fireants
+from tests.registration_calls import fireants
 from tests.synthetic_job import POSITIONS, synthetic_job
 
 SECTIONS = list(POSITIONS)
@@ -79,7 +79,7 @@ def test_submit_names_the_sections_without_a_deformation_when_the_job_requires_o
         assert refused["error"] == RefusalCode.GATE_REFUSED
         assert [entry["id"] for entry in refused["sections"]] == SECTIONS
         assert {entry["reason"] for entry in refused["sections"]} == {"no deformation"}
-        assert job.write(fireants([job.section(FIRST)], detail="coarse")).ok
+        assert job.write(fireants([job.section(FIRST)])).ok
         partly = submit(job)
         assert [entry["id"] for entry in partly["sections"]] == [SECOND, THIRD]
         moved = job.section(FIRST).adjusted(shift_mm=(0.2, 0.0))

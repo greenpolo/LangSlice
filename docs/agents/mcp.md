@@ -4,7 +4,7 @@
 (stdio): `start_job`, `show_stack`, and of the job's tools `look`, `zoom`,
 `set_landmarks`, `status` and `submit` (`langslice.toolbox.served`). The
 agent does the rest of the work in Python scripts on the library (`langslice.open_job(FOLDER)`, `job.section(name).placed_at(...)`,
-`langslice.engines.elastix(...)`, `job.write(...)`), so a host needs a shell as well as MCP: Claude Code, Antigravity and Codex.
+`langslice.register(...)`, `job.write(...)`), so a host needs a shell as well as MCP: Claude Code, Antigravity and Codex.
 
 ## Configure a host
 

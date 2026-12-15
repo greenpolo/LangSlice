@@ -94,7 +94,7 @@ def test_a_native_crash_in_a_script_names_the_line_it_was_on(tmp_path: Path) -> 
 def test_a_script_stopped_by_a_refusal_ends_with_a_line_that_says_error(tmp_path: Path) -> None:
     script = tmp_path / "refused.py"
     script.write_text(
-        "from langslice import engines\nengines.fireants(['s001.png'])\n", encoding="utf-8"
+        "from langslice import engines\nengines.register(['s001.png'], None)\n", encoding="utf-8"
     )
     ended = subprocess.run(
         [sys.executable, str(script)], capture_output=True, text=True, timeout=300, check=False
