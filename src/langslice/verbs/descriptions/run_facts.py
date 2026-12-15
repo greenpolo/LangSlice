@@ -13,7 +13,6 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from typing import cast
 
-from langslice.core.atlas.details import atlas_description
 from langslice.core.atlas.images import (
     AUGMENTED_ATLAS,
     BORROWED_NISSL,
@@ -160,7 +159,6 @@ def cell_facts(channels: Sequence[CellChannel], absent: frozenset[str]) -> list[
 
 ATLAS_IMAGES = "- Atlas images: {images}."
 DEFAULT_NISSL = " The fits' default `{nissl}` is `{image}` on this atlas."
-ATLAS_DESCRIBED = "- The atlas as BrainGlobe describes it: {description}"
 PICTURE_SIZE = (
     "- Picture size is yours to choose: `resolution`, {low} to {high} pixels "
     "on the long edge. A picture twice as wide shows finer anatomy and costs "
@@ -326,27 +324,9 @@ def channel_facts(
     return facts
 
 
-def atlas_facts(atlas_name: str, atlas_channels: tuple[str, ...] | None) -> list[str]:
-    """Return what the atlas and its borrowed Nissl image are.
-
-    Parameters
-    ----------
-    atlas_name
-        The BrainGlobe atlas.
-    atlas_channels
-        The atlas's images and ``borders``.
-
-    Returns
-    -------
-    list of str
-        BrainGlobe's own description of the atlas
-        (:mod:`langslice.core.atlas.details`) and, where the atlas is offered
-        it, what the borrowed Nissl is.
-    """
+def borrowed_nissl_facts(atlas_channels: tuple[str, ...] | None) -> list[str]:
+    """What the borrowed Nissl image is, where *atlas_channels* (the atlas's images) offer it."""
     facts: list[str] = []
-    described = atlas_description(atlas_name)
-    if described:
-        facts.append(ATLAS_DESCRIBED.format(description=described))
     if atlas_channels and BORROWED_NISSL in atlas_channels:
         facts.append(BORROWED.format(borrowed=BORROWED_NISSL, atlas=AUGMENTED_ATLAS))
     return facts

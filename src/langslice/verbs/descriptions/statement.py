@@ -44,7 +44,7 @@ from langslice.job.gates import (
 from langslice.job.settings.spec import JobSpec
 from langslice.verbs.descriptions.run_facts import (
     Channels,
-    atlas_facts,
+    borrowed_nissl_facts,
     channel_facts,
     run_facts,
     section_channels,
@@ -366,7 +366,7 @@ def _facts_and_constraints(facts: StatementFacts) -> tuple[list[str], list[str]]
             nissl_image=facts.nissl_image,
             absent=frozenset(absent),
         ),
-        *atlas_facts(state.atlas, facts.atlas_channels),
+        *borrowed_nissl_facts(facts.atlas_channels),
     ]
     constraints = [
         *_position_constraints(spec, state),
