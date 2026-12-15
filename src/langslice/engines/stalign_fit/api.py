@@ -57,10 +57,11 @@ def stalign(
     holds; a section without pairs is refused. One section after another, in this process; a
     section that cannot be fitted is in ``.failed``.
     """
+    from langslice.engines.devices import AUTO
     from langslice.engines.lddmm.engine import LDDMMRegistration
     from langslice.engines.registration import register
     from langslice.engines.stain import StalignPreparation
-    from langslice.engines.stalign_fit.settings import FITS, SORTING_METHODS, Options
+    from langslice.engines.stalign_fit.settings import FITS, SORTING_METHODS
     from langslice.engines.stalign_fit.sorting import StalignSorting
 
     if fit not in FITS:
@@ -112,7 +113,7 @@ def stalign(
             fixed_points=fixed_points,
             moving_points=moving_points,
             landmark_sd_um=float(landmark_sd_um),
-            device=Options().device,
+            device=AUTO,
         )
 
     made = (
@@ -153,7 +154,9 @@ def _refusal(section: Section, fit: str, landmarks: bool) -> RefusedError | None
 
 def _undamaged(section: Section, _plane: SlicePlane) -> np.ndarray | None:
     """The native plane's pixels outside the section's marked damage and its margin."""
-    zone = section.frame(atlas=("annotation",)).damage_zone
+    from langslice.engines import blocks
+
+    zone = blocks.damage(section, blocks.moving_image(section, "annotation").array)[1]
     return None if zone is None else ~zone
 
 
@@ -224,13 +227,13 @@ def stalign_3d(
     section after another, on the GPU when there is one; a section that cannot be fitted is in
     ``.failed``.
     """
-    from langslice.engines.stalign_fit.settings import Options
+    from langslice.engines.devices import AUTO
     from langslice.engines.stalign_fit.slice3d import slice_proposals
 
     held = sections_of(sections)
     made, failed = slice_proposals(
         held[0].context(),
-        Options().device,
+        AUTO,
         [section.id for section in held],
         section_image=section_image,
         atlas_image=atlas_image,

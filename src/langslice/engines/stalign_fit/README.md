@@ -8,11 +8,10 @@ its 3-D fit finds, nothing written; `job.write` writes the ones the script keeps
 
 - `api.py`: the calls; `plane.py`: the plane search over the sections; `slice3d.py`: the
   3-D-to-slice fit, read onto a plane.
-- `settings.py` (constants, `Options`), `prepare.py` (a section's target image and the atlas
-  source), `landing.py` (each section's fit and its proposal).
-- `engine.py`: the settings and results of the calls. Every fit is LangSlice's
-  `LDDMMRegistration` (`engines/lddmm`: STalign's energy, its sigmaR and steps, its affine and
-  landmark terms and its 3-D-to-slice fit, on `stackfit.VelocityField`), in LangSlice's process;
+- `settings.py` (the fits and sortings taken), `sorting.py` (STalign's sorting as a mixture).
+  Every fit is LangSlice's `LDDMMRegistration` (`engines/lddmm`: STalign's energy, its sigmaR
+  and steps, its affine and landmark terms and its 3-D-to-slice fit, on
+  `stackfit.VelocityField`), in LangSlice's process;
   the tests compare it with STalign's own outputs recorded in `tests/data/vendored`.
 
 ## STalign's method, LangSlice's code
@@ -63,7 +62,7 @@ iterations=2000, fit="warp", landmarks=False, landmark_sd_um=20.0)`: STalign's 2
 per section at its written placement, one section after another, as LangSlice's
 `LDDMMRegistration` with STalign's sorting as its mixture (`sorting.py`, rounds of
 `stackfit.mixture_weights`), in this process. It runs on the GPU at float32 when there is one,
-else on the CPU at float64 (`Options`: `device` `auto`). `kernel_um` is STalign's `a`, the width of the kernel that smooths the velocity,
+else on the CPU at float64 (device `auto`). `kernel_um` is STalign's `a`, the width of the kernel that smooths the velocity,
 not a Gaussian sigma on the displacement. With `fit="both"` the affine is refitted with the
 warp (`refit_affine`: `epL` and `epT` chosen from the images as STalign chooses them) and the whole map is the deformation proposed
 over the section's linear placement; a section that holds a deformation is refused it

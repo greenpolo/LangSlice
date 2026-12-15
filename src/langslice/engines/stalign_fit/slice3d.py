@@ -14,10 +14,9 @@ from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import blocks
 from langslice.engines.atlas_average import averaged_image
-from langslice.engines.lddmm.engine import LDDMMRegistration
+from langslice.engines.lddmm.engine import VERSION, LDDMMRegistration
 from langslice.engines.pixels import placed_outline
 from langslice.engines.stain import AreaAverage, SlideTissueLevels
-from langslice.engines.stalign_fit.settings import ENGINE_VERSION
 from langslice.engines.stalign_fit.sorting import StalignSorting
 from langslice.job.context import ToolContext
 from langslice.job.proposal import Proposal, digest_now
@@ -240,7 +239,7 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
                 "method": "LDDMMRegistration",
                 "device": device,
             },
-            engine_version=ENGINE_VERSION,
+            engine_version=VERSION,
         )
     except RefusedError as refusal:
         return refusal
