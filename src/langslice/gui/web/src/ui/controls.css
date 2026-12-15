@@ -89,7 +89,7 @@ textarea.input { display: block; resize: vertical; min-height: 4.8em; }
 .native:checked + .tick svg, .native:checked + .task-head .tick svg { stroke-dashoffset: 0; }
 .native:disabled + .tick { border-color: var(--line); background: transparent; }
 .native:disabled:checked + .tick { background: var(--faint); border-color: var(--faint); }
-.native:focus-visible + .tick, .native:focus-visible + .switch, .native:focus-visible + .radio { outline: 2px solid var(--lavender); outline-offset: 2px; }
+.native:focus-visible + .tick, .native:focus-visible + .radio { outline: 2px solid var(--lavender); outline-offset: 2px; }
 
 .check { position: relative; display: flex; align-items: flex-start; gap: var(--space-3); cursor: pointer; }
 .check .tick { margin-top: 2px; }
@@ -102,34 +102,6 @@ textarea.input { display: block; resize: vertical; min-height: 4.8em; }
   .check:hover .native:not(:disabled):not(:checked) + .tick { border-color: var(--lavender); }
 }
 .checks { display: flex; flex-direction: column; gap: var(--space-3); }
-
-/* A switch: a small track whose thumb slides; on, the thumb is lavender. */
-.switch {
-  position: relative;
-  flex: none;
-  width: 28px;
-  height: 16px;
-  border: 1px solid var(--tract);
-  border-radius: 8px;
-  background: var(--panel);
-  transition: border-color var(--dur-press) ease, background-color var(--dur-press) ease;
-}
-.switch::after {
-  content: "";
-  position: absolute;
-  top: 2px;
-  left: 2px;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--faint);
-  transition: translate var(--dur-quick) var(--ease-out), background-color var(--dur-press) ease;
-}
-.native:checked + .switch { border-color: var(--lavender); background: var(--selected); }
-.native:checked + .switch::after { translate: 12px 0; background: var(--lavender); }
-.native:disabled + .switch { border-color: var(--line); background: transparent; }
-.native:disabled + .switch::after { background: var(--line); }
-.native:disabled:checked + .switch::after { background: var(--faint); }
 
 /* A radio: a ring, and a dot that grows in when it is chosen. */
 .radio { position: relative; flex: none; width: 16px; height: 16px; border: 1px solid var(--tract); border-radius: 50%; background: var(--panel); transition: border-color var(--dur-press) ease; }
@@ -210,9 +182,6 @@ textarea.input { display: block; resize: vertical; min-height: 4.8em; }
 }
 @media (hover: hover) and (pointer: fine) { .disclosure-summary:hover { color: var(--name); } }
 .chevron { flex: none; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; rotate: -45deg; transition: rotate var(--dur-quick) var(--ease-out); }
-.disclosure.open > .disclosure-summary .chevron { rotate: 45deg; }
-.disclosure-body { overflow: hidden; }
-.disclosure-inner { padding-top: var(--space-3); display: flex; flex-direction: column; gap: var(--space-3); }
 
 /* A line that says what a change did: a lavender edge, a pink one for a refusal. */
 .said { margin: 0; padding: 1px 0 1px var(--space-3); border-left: var(--rule) solid var(--lavender); color: var(--text); font-size: var(--size-sm); }
@@ -220,7 +189,7 @@ textarea.input { display: block; resize: vertical; min-height: 4.8em; }
 
 @media (prefers-reduced-motion: reduce) {
   .pane { animation-name: fade; }
-  .switch::after, .chevron, .radio::after, .tick, .button { transition-property: background-color, border-color, color, opacity; }
+  .chevron, .radio::after, .tick, .button { transition-property: background-color, border-color, color, opacity; }
   .swap > * { transition-property: opacity; translate: none !important; filter: none !important; }
   .tick svg { transition: none; }
 }

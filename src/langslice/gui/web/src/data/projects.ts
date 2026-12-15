@@ -306,11 +306,6 @@ export const thumbUrl = (index: number, path: string, edge: number) =>
   `projects/${index}/thumb?edge=${edge}&image=${encodeURIComponent(path)}`;
 
 export const fileName = (path: string) => path.split(/[\\/]/).pop() || path;
-export const parentName = (path: string) => {
-  const parts = path.split(/[\\/]/);
-  return parts.length > 1 ? parts[parts.length - 2] : '';
-};
-export const stem = (path: string) => fileName(path).replace(/\.[A-Za-z0-9]{2,5}$/, '');
 
 export function displayPath(path: string, home: string) {
   if (home && (path === home || path.startsWith(home + '/') || path.startsWith(home + '\\'))) return '~' + path.slice(home.length);
