@@ -17,12 +17,13 @@ import numpy as np
 from langslice.core.jsonable import to_jsonable
 from langslice.core.pictures.section_layers import Layer
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.stack.images import LayerRef
 from langslice.core.stack.part import Written
 from langslice.job.caller import SCRIPT_CALLER
 from langslice.job.history import Registration
 from langslice.job.proposal import Proposal, is_stale
 from langslice.job.refusal import refused_row, unknown_sections
-from langslice.job.section import LayerRef, Reach, unorient_raster
+from langslice.job.section import Reach, unorient_raster
 from langslice.job.stale import stale_refusal
 
 if TYPE_CHECKING:
@@ -467,7 +468,8 @@ class Writes:
         finally:
             if outer:
                 self._call.settle()
-        self._script_event(property=["layer"], sections=[ref.section], notes={}, layer=ref.name)
+        held = self._records.get(section)
+        self._script_event(property=["layer"], sections=[held.id], notes={}, layer=ref.name)
         return ref
 
     def _add_layer(self, section: object, layer: Layer) -> LayerRef:
@@ -490,14 +492,7 @@ class Writes:
                 job.layout, record, SCRIPT_CALLER, self._call.id, layer, persist=job.persist
             )
             job.commit(before)
-        return LayerRef(
-            id=ref["id"],
-            section=record.id,
-            name=ref["name"],
-            kind=ref["kind"],
-            frame=ref["frame"],
-            file=ref["file"],
-        )
+        return next(held_ref for held_ref in record.layers if held_ref.id == ref["id"])
 
 
 def _warp_row(applied: WarpApplied) -> Written:

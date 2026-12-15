@@ -74,7 +74,7 @@ def test_a_method_of_your_own_gives_a_deformation_and_an_affine() -> None:
         made = engines.register(section, shifting)
         assert len(made) == 1 and not made.failed and shifting.seen
         assert made[0].stored.warp is not None
-        native = section.frame().native_xy()
+        native = section.native_xy()
         scale = section.fit_to_native[0, 0]
         expected_px = 0.1 / section.mm_per_px * scale
         moved = (made[0].map - native).reshape(-1, 2).mean(axis=0)
@@ -151,7 +151,7 @@ def test_elastix_and_fireants_recover_the_known_field_and_fireants_takes_its_own
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
-        native = section.frame().native_xy()
+        native = section.native_xy()
         warped = engines.register(
             section,
             engines.ElastixBSplineRegistration(parameters={"MaximumNumberOfIterations": 20}),
@@ -188,7 +188,7 @@ def test_a_taper_fades_a_methods_deformation_beyond_the_regions() -> None:
         taper = near.taper(100)
         assert np.all(taper.weights[near.inside] == 1.0)
         assert taper.weights.min() == 0.0 and 0.0 < taper.fraction < 1.0
-        native = section.frame().native_xy()
+        native = section.native_xy()
         whole = engines.register(section, Shift(0.1, field=True))[0].map - native
         faded = engines.register(section, Shift(0.1, field=True), taper=taper)[0].map - native
         outside = taper.weights == 0.0

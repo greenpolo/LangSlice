@@ -20,7 +20,7 @@ from langslice.core.stack.affine import (
 )
 from langslice.core.stack.deformation import DeformationRef
 from langslice.job.caller import SCRIPT_CALLER, script_provenance
-from langslice.job.section import AffineView, Section, affine_view, linear_frame, section_of
+from langslice.job.section import Section, linear_frame, section_of
 from langslice.job.stale import section_inputs
 
 if TYPE_CHECKING:
@@ -55,7 +55,7 @@ class Proposal:
         The section's filename.
     digest
         The digest of the section the proposal was computed from (the
-        ``FitFrame.digest`` it was made with, else the section when the proposal was
+        ``section.digest`` it was made with, else the section when the proposal was
         made). A write refuses the proposal (``STALE_INPUT``) when the section has
         changed since.
     position_mm
@@ -97,22 +97,20 @@ class Proposal:
         return self._native_xy
 
     @property
-    def transform(self) -> AffineView | None:
+    def transform(self) -> StoredAffine | None:
         """The in-plane transform proposed, as ``section.affine`` gives a section's:
-        ``params`` (the six normalized numbers), ``knobs``, ``mirrored``, ``note`` and,
-        from a native fit, the ``fit`` it ran at; None without one.
+        ``params`` (the six normalized numbers), ``physical`` (knobs), ``mirrored``, ``note``
+        and, from a native fit, the ``fit`` it ran at; None without one.
         """
-        return None if self.stored.transform is None else affine_view(self.stored.transform)
+        return self.stored.transform
 
     @property
-    def deformation(self) -> dict[str, Any] | None:
-        """The deformation proposed, as ``section.deformation`` will give it once written:
-        its ``key`` and its one step (``steps``); its numbers are :attr:`summary` and its
-        pixel map :attr:`map`. None without one.
+    def deformation(self) -> DeformationRef | None:
+        """The deformation proposed, as ``section.deformation`` will give it once written: its
+        ``key`` and its one step (``steps``); its numbers are :attr:`summary` and its pixel map
+        :attr:`map`. None without one.
         """
-        if self.stored.warp is None:
-            return None
-        return {"key": self.stored.warp.key, "steps": [copy.deepcopy(dict(self.stored.warp.step))]}
+        return None if self.stored.warp is None else drawn_reference(self.stored.warp)
 
     @property
     def summary(self) -> dict[str, Any]:
@@ -181,8 +179,8 @@ class Proposal:
     @property
     def matrix(self) -> np.ndarray:
         """The section's linear placement under the proposal, as the 2x3 map from fit-grid
-        pixels (``FitFrame.image``) to native atlas pixels: the form
-        ``section.transform_from`` takes, and what ``FitFrame.native_xy(matrix)`` takes to
+        pixels (``section.image()``) to native atlas pixels: the form
+        ``section.transform_from`` takes, and what ``section.native_xy(matrix)`` takes to
         put the atlas on the section's grid. It holds at the candidate plane (:meth:`at`),
         else at the position proposed, else at the section's own, with the transform
         proposed (else the section's).

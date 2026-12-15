@@ -49,7 +49,7 @@ def truth_and_tissue(job: Any) -> tuple[np.ndarray, dict[str, np.ndarray]]:
 
 def affine_error(job: Any, name: str, truth: np.ndarray, inside: dict[str, np.ndarray]) -> float:
     """How far the section's written linear placement lies from the truth."""
-    return mean_error_px(job.section(name).frame().native_xy(), truth, inside[name])
+    return mean_error_px(job.section(name).native_xy(), truth, inside[name])
 
 
 def emlddmm_atlases(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, ...]]:
@@ -488,16 +488,14 @@ def test_a_deformation_made_at_a_new_plane_moves_the_section_in_the_same_write()
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
         moved_to = POSITIONS[SECTION] + 0.05
-        bent = section.deformation_from(section.frame().native_xy() + 0.5, position_mm=moved_to)
+        bent = section.deformation_from(section.native_xy() + 0.5, position_mm=moved_to)
         assert bent.at_position_mm == bent.position_mm == pytest.approx(moved_to)
         written = job.write([bent])
         assert written.ok and written.rows[0]["status"] == "ok", written
         assert job.section(SECTION).position_mm == pytest.approx(moved_to)
         assert job.section(SECTION).deformation is not None
         held = job.section(SECTION)
-        tilted = held.deformation_from(
-            held.frame().native_xy(), position_mm=moved_to, angles=(3.0, 0.0)
-        )
+        tilted = held.deformation_from(held.native_xy(), position_mm=moved_to, angles=(3.0, 0.0))
         assert job.write([tilted]).ok
         assert job.section(SECTION).angles == (3.0, 0.0)
         assert job.section(SECTION).deformation is not None
@@ -540,7 +538,7 @@ def test_stalign_3d_fits_the_jobs_atlas_and_holds_each_sections_place(
         assert atlases == [AllenSlab().template.shape] * len(POSITIONS)
         for proposal in still:
             assert proposal.position_mm == pytest.approx(POSITIONS[proposal.id], abs=1e-6)
-            placed = job.section(proposal.id).frame().native_xy()
+            placed = job.section(proposal.id).native_xy()
             assert np.allclose(proposal.map, placed, atol=1e-3)
         moved = engines.stalign_3d(held, iterations=20)
         assert not moved.failed, moved.failed

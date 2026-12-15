@@ -119,7 +119,7 @@ def test_help_of_a_job_indexes_the_atlas_a_section_and_the_pictures(images: Path
             "images",
         ),
         Section: (
-            "frame",
+            "native_xy",
             "raster",
             "tissue_mask",
             "fit_size",

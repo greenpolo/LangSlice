@@ -31,7 +31,6 @@ from langslice.core.geometry.registration import (
     per_channel,
 )
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
-from langslice.core.stack.fit_settings import TOTAL_SIGMA_FRACTION
 from langslice.engines.devices import AUTO, resolve_device
 from langslice.engines.stain import (
     FIT_THREADS,
@@ -45,6 +44,8 @@ logger = logging.getLogger(__name__)
 
 METRICS = ("mutual_information", "local_correlation", "mean_squares")
 MASKED_LOSS = "masked_custom"
+TOTAL_SIGMA_FRACTION = 0.25
+"""The total field's smoothing as a share of the update's (``smoothness_um``)."""
 FIREANTS_VERSION = importlib.metadata.version("fireants")
 _CUBLAS_ENV = ("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 

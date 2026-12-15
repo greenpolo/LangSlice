@@ -21,9 +21,6 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.geometry.linear_placement import digest
-from langslice.core.geometry.warp_building import (
-    warp_from_native_map,
-)
 from langslice.core.jsonable import JsonObject
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections import images
@@ -31,6 +28,7 @@ from langslice.core.stack.affine import affine_fields
 from langslice.core.stack.deformable_record import DeformableRecord
 from langslice.core.stack.deformation import DeformationRef
 from langslice.core.stack.flags import SECTION_FLAGS, FitFlag
+from langslice.core.stack.record_build import record_from_native_map
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
@@ -40,7 +38,6 @@ if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionFrame
 
 FIT_LONG_EDGE = 1536
-DETAIL_LEVEL = "standard"
 CACHE_BASE = 8
 MAX_FLAGS = 12
 _STORE_LOCK = threading.Lock()
@@ -299,12 +296,11 @@ def record_from_map(
     its own units) and *engine_version*; its provenance is *provenance* with
     the section's linear frame.
     """
-    outcome = warp_from_native_map(
+    outcome = record_from_native_map(
         ctx.atlas,
         frame.placement,
         frame.fit_mm_per_px,
         native_xy,
-        DETAIL_LEVEL,
         engine=method,
         native_parameters=native_parameters,
         engine_version=engine_version,

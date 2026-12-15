@@ -32,7 +32,7 @@ def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() 
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [FIRST])
         before = registered(job)
-        frame = job.section(FIRST).frame()
+        frame = job.section(FIRST)
         bent = job.section(FIRST).deformation_from(
             frame.native_xy(), note="as it stands", digest=frame.digest
         )
@@ -46,7 +46,7 @@ def test_one_write_lands_a_position_a_transform_and_a_deformation_as_one_step() 
         assert turned.transform is not None and turned.transform.params == tuple(TURNED)
         assert turned.transform.note == "by hand" and turned.deformation is None
         assert bent.deformation is not None and bent.transform is None
-        assert bent.deformation["steps"][0]["note"] == "as it stands"
+        assert bent.deformation.steps[0]["note"] == "as it stands"
         assert moved.position_mm == 0.23
         assert registered(job) == before
 
@@ -120,7 +120,7 @@ def test_a_proposal_of_ones_own_refuses_what_it_cannot_hold() -> None:
         with refused(RefusalCode.BAD_ARGUMENT, match="matrix"):
             section.transform_from()
         fit_affine(job, [FIRST])
-        frame = job.section(FIRST).frame()
+        frame = job.section(FIRST)
         with refused(RefusalCode.BAD_ARGUMENT, match="make it at a candidate plane"):
             section.deformation_from(frame.native_xy()).at(position_mm=0.2)
 
@@ -130,7 +130,7 @@ def test_a_proposal_gives_back_the_facts_recorded_with_its_deformation() -> None
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [FIRST])
         section = job.section(FIRST)
-        flat = section.frame().native_xy()
+        flat = section.native_xy()
         facts = {"off_plane_um": {"median": 12.5, "max": 40.0}, "own_angles": [1.0, -2.0]}
         assert section.deformation_from(flat, meta=facts).meta == facts
         assert section.deformation_from(flat).meta == {}

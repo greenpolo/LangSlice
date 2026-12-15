@@ -69,7 +69,7 @@ ESCAPES = (8, 4, 2, 1)
 
 def bent(section: Any) -> np.ndarray:
     """The section's native map under its placement, pushed sideways along a sine."""
-    frame = section.frame()
+    frame = section
     held = frame.native_xy().copy()
     held[..., 0] += BEND_PX * np.sin(np.linspace(0, np.pi, held.shape[1]))[None, :]
     return held
@@ -90,7 +90,7 @@ def place(job: Any, knobs: dict[str, dict[str, Any]], angles: tuple[float, float
 
 def deform(job: Any, name: str) -> None:
     section = job.section(name)
-    written = job.write([section.deformation_from(bent(section), digest=section.frame().digest)])
+    written = job.write([section.deformation_from(bent(section), digest=section.digest)])
     assert written.ok and all(row["status"] == "ok" for row in written.rows), written
 
 
@@ -131,14 +131,10 @@ def matrices(job: Any, name: str) -> dict[str, Any]:
     state, workspace = behind.state, behind.workspace
     record = state.by_id(name)
     frame = section_frame(state, workspace, record)
-    fit = job.section(name).frame()
-    placed = None if fit.placement is None else np.linalg.inv(fit.fit_to_native(fit.placement))
     return {
         "section_frame.atlas_to_fit": frame.placement.plane_to_pixels(frame.fit_mm_per_px),
         "section_frame.mm_to_native": frame.placement.section_to_plane.matrix,
         "section_frame.fit_mm_per_px": frame.fit_mm_per_px,
-        "fit_frame.atlas_to_section": np.linalg.inv(fit.fit_to_native(fit.identity)),
-        "fit_frame.placed_atlas_to_section": placed,
     }
 
 

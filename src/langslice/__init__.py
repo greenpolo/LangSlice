@@ -69,7 +69,6 @@ _PUBLIC = {
 }
 LIBRARY: dict[str, str] = {
     "AffineTransform": "langslice.core.geometry.transforms",
-    "AffineView": "langslice.job.section",
     "Atlas": "langslice.job.atlas",
     "AtlasMask": "langslice.job.masks",
     "AtlasPlanes": "langslice.core.atlas.planes",
@@ -82,12 +81,10 @@ LIBRARY: dict[str, str] = {
     "FireantsAffineRegistration": "langslice.engines",
     "FireantsGreedyRegistration": "langslice.engines",
     "FireantsSyNRegistration": "langslice.engines",
-    "FitFrame": "langslice.job.section",
     "FootprintMasks": "langslice.engines",
     "LDDMMRegistration": "langslice.engines",
     "Image": "langslice.core.geometry.image",
     "Layer": "langslice.core.pictures.section_layers",
-    "LayerRef": "langslice.job.section",
     "MaskMovingImage": "langslice.engines",
     "Picture": "langslice.job.picture",
     "Proposal": "langslice.job.proposal",

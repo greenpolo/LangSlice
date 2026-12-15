@@ -20,7 +20,7 @@ def test_an_unreadable_deformation_skips_its_section_and_exports_the_rest() -> N
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [BROKEN, KEPT])
         section = job.section(BROKEN)
-        frame = section.frame()
+        frame = section
         bent = frame.native_xy().copy()
         bent[..., 0] += 1.0
         assert job.write([section.deformation_from(bent, digest=frame.digest)]).ok

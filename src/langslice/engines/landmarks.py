@@ -14,15 +14,12 @@ import scipy
 
 from langslice.core.geometry import landmarks as geometry
 from langslice.core.geometry.affine import orientation_fractions
-from langslice.core.geometry.fields import MeshStep, mesh_fields, sample_field
-from langslice.core.geometry.grids import WorkingGrid
 from langslice.core.geometry.linear_placement import digest
 from langslice.core.geometry.triangulation import (
     DegenerateMesh,
     PiecewiseAffine,
     visualign_mesh,
 )
-from langslice.core.geometry.warp_building import EngineResult, finish_fit, prepare_warp
 from langslice.core.jsonable import JsonObject, to_jsonable
 from langslice.core.maps.section_maps import section_frame
 from langslice.core.refusal import RefusalCode, RefusedError
@@ -30,6 +27,8 @@ from langslice.core.stack import record_store
 from langslice.core.stack.deformable_record import DeformableRecord
 from langslice.core.stack.deformation import DeformationRef, LandmarkWarp
 from langslice.core.stack.landmarks import Pair
+from langslice.core.stack.record_build import Fields, deformation_record
+from langslice.core.stack.record_fields import MeshStep, mesh_fields, sample_field
 from langslice.job.landmarks import landmark_section
 
 if TYPE_CHECKING:
@@ -285,14 +284,6 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
             assert previous.inverse_field_mm is not None
             target += sample_field(previous.inverse_field_mm, target) / previous.mm_per_px
         names = [p.id for p in pairs]
-        prepared = prepare_warp(
-            workspace.atlas,
-            frame.placement,
-            size,
-            frame.fit_mm_per_px,
-            record_store.DETAIL_LEVEL,
-            previous=previous,
-        )
         mesh = _mesh(names, source, target, size)
         yy, xx = np.indices((size[1], size[0]), dtype=float)
         points = np.stack([xx, yy], -1)
@@ -304,13 +295,16 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         finite = finite and np.isfinite(inverse_mm).all()
         if not finite:
             raise ValueError("The mesh does not cover the full section frame")
-        prepared.grid = WorkingGrid(size, mm, size)
-        result = finish_fit(
-            prepared,
-            EngineResult(
-                field_mm=forward_mm,
-                inverse_field_mm=inverse_mm,
+        result = deformation_record(
+            workspace.atlas,
+            frame.placement,
+            mm,
+            Fields(
+                forward_mm=forward_mm,
+                inverse_mm=inverse_mm,
                 inverse_source="exact inverse on the same landmark triangles",
+                engine="landmark_triangulation",
+                engine_version=scipy.__version__,
                 native_parameters={
                     "source_xy": mesh.source.tolist(),
                     "target_xy": mesh.target.tolist(),
@@ -319,11 +313,10 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
                     "pair_count": len(names),
                 },
                 runtime_s=time.monotonic() - started,
-                engine_version=scipy.__version__,
             ),
+            previous=previous,
             landmark_warp=True,
         )
-        result.engine["name"] = "landmark_triangulation"
         result.stored_step = step
     except (ValueError, OSError) as exc:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, message=str(exc)) from exc

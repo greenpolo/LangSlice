@@ -1,7 +1,6 @@
 """What the in-tree engines share on top of a section and its atlas plane: the section image as
-pixels on the fit grid, the map from fit-grid pixels to the plane's native pixels through a
-transform, the marked damage on the plane, and the ``inputs`` / ``estimated`` blocks every fit
-reply carries.
+pixels on the fit grid, the section's deformation and placement in native pixels, the marked
+damage on the plane, and the ``inputs`` / ``estimated`` blocks every fit reply carries.
 
 A section's fixed image is ``section.image(name)`` (the fit grid in the section's millimetres),
 its placement ``section.transform(plane)`` (millimetres to atlas micrometres) and the moving
@@ -20,8 +19,7 @@ import numpy as np
 
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.geometry.affine import IDENTITY_PARAMS
-from langslice.core.geometry.image import Image, homogeneous
-from langslice.core.geometry.transforms import Transform
+from langslice.core.geometry.image import Image
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.section import Section, linear_frame
 
@@ -78,28 +76,12 @@ def section_rgb(section: Section, name: str) -> np.ndarray:
     return np.repeat(grey[..., None], 3, axis=2)
 
 
-def native_map(
-    section: Section, transform: Transform, plane: SlicePlane | None = None
-) -> np.ndarray:
-    """``(H, W, 2)``: the native pixel ``[x, y]`` of *plane* (the section's own by default) that
-    *transform* (the section's millimetres to atlas micrometres) takes each fit-grid pixel centre
-    to."""
-    width, height = section.fit_size
-    step = section.mm_per_px
-    grid = Image.grid((height, width), np.diag([step, step, 1.0]))
-    points = transform.transform_points(grid.index_to_physical(grid.index_grid()))
-    planes = planes_of(section, plane)
-    to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)
-    native = Image.grid(planes.grid_shape, homogeneous(to_um[:, :2], to_um[:, 2]))
-    return native.physical_to_index(points)
-
-
 def applied_map(section: Section) -> np.ndarray | None:
-    """The section's registration with its deformation as :func:`native_map` gives it; None while
-    it holds no deformation."""
+    """The section's registration with its deformation as native pixels of every fit-grid
+    pixel (``section.native_xy()``); None while it holds no deformation."""
     if not section.deformation:
         return None
-    return native_map(section, section.transform(deformation=True))
+    return section.native_xy()
 
 
 def placed_matrix(section: Section) -> np.ndarray:

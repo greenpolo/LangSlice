@@ -34,19 +34,20 @@ class ScriptContext(ToolContext):
     How (``c = job.context``; ``docs/developers/library.md``, "Your own method", has a
     worked example):
 
-    - ``f = job.section("<file>").frame(stain=True)``: ``f.image`` the section on
-      the fit grid (H, W, 3), ``f.stain`` its ``preprocessed`` image (what the
-      native fits read by default; ``image="<name>"`` gives another section image
-      as ``f.section_image``), ``f.atlas["template"]`` / ``["annotation"]`` the
-      atlas plane on its native grid, ``f.fit_to_native()`` 3x3 fit-grid px ->
-      native atlas px (the current placement, ``f.placement``).
+    - ``s = job.section("<file>")``: ``s.image()`` its ``preprocessed`` image on the
+      fit grid (what the native fits read by default; ``s.image("<name>")`` another
+      section image), ``job.atlas.reslice(s.slice_plane, "template")`` /
+      ``"annotation"`` the atlas plane on its native grid, ``s.fit_to_native`` 2x3
+      fit-grid px -> native atlas px (the current placement), ``s.native_xy()`` the
+      whole map, ``s.digest`` the section as read.
     - A result is a proposal the section makes, not written:
       ``s = job.section("<file>")``; an affine ``p = s.transform_from(M,
-      note="...", digest=f.digest)``, M the 2x3 map fit-grid px -> native px; a
-      deformation ``p = s.deformation_from(xy, note="...", digest=f.digest)``,
+      note="...", digest=d)``, M the 2x3 map fit-grid px -> native px; a
+      deformation ``p = s.deformation_from(xy, note="...", digest=d)``,
       xy a float (H, W, 2) array giving each fit-grid pixel's native atlas
       (x, y) under the whole map; a position ``p = s.placed_at(mm)``.
-      ``digest=f.digest`` says which frame it was computed from.
+      ``digest=d`` (``d = s.digest`` taken before computing) says which read of the
+      section it was computed from.
     - ``job.write([p, ...])`` writes proposals as one write and answers one
       row each: a section changed since its proposal's digest is that row's
       ``STALE_INPUT``, nothing written for it. ``job.write([...],

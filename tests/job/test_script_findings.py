@@ -25,13 +25,13 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.part import Shape
 from langslice.job.picture import Picture
 from langslice.job.proposal import Proposal
-from langslice.job.section import AffineView, FitFrame, LayerRef, Section
+from langslice.job.section import Section
 from langslice.verbs.descriptions.door_text import opening_line
 from tests.registration_calls import elastix
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, slab_job
 
 SOURCE = Path(__file__).resolve().parents[2] / "src" / "langslice"
-RETURNED_TO_SCRIPTS = (Section, AffineView, LayerRef, FitFrame)
+RETURNED_TO_SCRIPTS = (Section,)
 COPY_CALLS = {"replace", "dataclasses.replace"}
 
 
@@ -132,14 +132,9 @@ def test_one_opening_page_is_not_a_range() -> None:
     assert "page=3" in opening_line("F38", 3)
 
 
-def identity_map(frame: object) -> np.ndarray:
-    assert frame.placement is not None
-    to_native = frame.fit_to_native()
-    height, width = frame.image.shape[:2]
-    cols, rows = np.meshgrid(np.arange(width, dtype=float), np.arange(height, dtype=float))
-    points = np.stack([cols, rows, np.ones_like(cols)], axis=-1)
-    native = points @ to_native.T
-    return native[..., :2].astype(np.float32)
+def identity_map(section: Section) -> np.ndarray:
+    assert section.affine is not None
+    return section.native_xy(warp="linear").astype(np.float32)
 
 
 @pytest.mark.slow
@@ -159,7 +154,7 @@ def test_a_script_sees_a_section_under_an_earlier_deformed_registration(images: 
         context = job.context
         raster = context.section(section).raster()
         assert raster.spacing[0] > 0
-        frame = context.section(section).frame()
+        frame = context.section(section)
         warped = job.write(
             [job.section(section).deformation_from(identity_map(frame), note="identity")]
         )

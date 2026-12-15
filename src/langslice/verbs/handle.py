@@ -175,7 +175,7 @@ class JobHandle:
 
     def section(self, name: object) -> Section:
         """One section as it stands now, by filename (the extension may be left off): its facts
-        (position, angles, pixel size, transform), its images, fit grid (``.frame()``), atlas plane
+        (position, angles, pixel size, transform), its images, fit grid (``.image()``), atlas plane
         (``.plane``) and points (:class:`~langslice.job.section.Section`). Ask again after a write:
         a section's facts are as of when it was asked for.
         """

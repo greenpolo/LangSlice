@@ -161,7 +161,7 @@ def test_elastix_and_fireants_fit_a_channel_where_the_first_pair_is_flat() -> No
         fit_affine(job, [SECTION])
         _flat_pair(job)
         section = job.section(SECTION)
-        native = section.frame().native_xy()
+        native = section.native_xy()
         flat: dict[str, Any] = {"fixed": "flat", "moving": "flat"}
         pair = [("preprocessed", "nissl")]
         bspline = engines.ElastixBSplineRegistration(parameters={"MaximumNumberOfIterations": 20})
@@ -174,7 +174,7 @@ def test_elastix_and_fireants_fit_a_channel_where_the_first_pair_is_flat() -> No
         assert (paired[0].map - native)[BUMP] == pytest.approx([1.8, 0.6], abs=0.5)
         deformation = paired[0].deformation
         assert deformation is not None
-        step = deformation["steps"][0]["settings"]
+        step = deformation.steps[0]["settings"]
         assert step["channels"] == [
             {
                 "section_image": "preprocessed",

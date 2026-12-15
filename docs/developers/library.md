@@ -144,13 +144,13 @@ for: ask `job.section(name)` again after a write. For a script:
   write that lands is a `script_write` line in `logs/events.jsonl`;
 - each outermost write is one write; `with job.writing():` makes several one.
 - each read first picks up what another writer saved (a running agent, a CLI
-  call), so a frame and a proposal's digest are taken from the job as it stands;
+  call), so a section and a proposal's digest are taken from the job as it stands;
 - a placement write drops the deformations it made stale in the same write;
 - a script keeps its files in `scripts/` and `scratch/` and is its own computation.
 
 A proposal carries the digest of the section it was computed from. A
-computation reads `f = job.section(id).frame()` first and makes its proposal
-with `digest=f.digest`; a proposal made without one takes the section as it
+computation reads `d = job.section(id).digest` first and makes its proposal
+with `digest=d`; a proposal made without one takes the section as it
 stands when it is made. `job.write(proposals, angles=None)` writes the
 positions, then the transforms, then the deformations as one write and
 answers a `WriteResult` with one row per proposal, in order: a section whose
@@ -260,13 +260,14 @@ import numpy as np, cv2, SimpleITK as sitk, langslice
 job = langslice.open_job("/scans/brain1")
 c, sid = job.context, "s07.tif"
 section = job.section(sid)
-f = section.frame(stain=True)                        # the section and its atlas plane; f.digest marks this read
-h, w = f.image.shape[:2]
-to_native = f.fit_to_native()                        # 3x3: fit-grid px -> native atlas px (current placement)
-atlas_on_grid = cv2.warpAffine(f.atlas["template"], to_native[:2], (w, h),
+read = section.digest                                # marks this read of the section
+w, h = section.fit_size
+to_native = section.fit_to_native                    # 2x3: fit-grid px -> native atlas px (current placement)
+template = job.atlas.reslice(section.slice_plane, "template").array     # the atlas plane, native px
+atlas_on_grid = cv2.warpAffine(template.astype(np.float32), to_native, (w, h),
                                flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
 
-fixed = sitk.GetImageFromArray(f.stain[..., 0].astype(np.float32))      # the section, fit grid
+fixed = sitk.GetImageFromArray(section.image("preprocessed").array)     # the section, fit grid
 moving = sitk.GetImageFromArray(atlas_on_grid.astype(np.float32))       # the atlas, same grid
 reg = sitk.ImageRegistrationMethod()
 reg.SetMetricAsMattesMutualInformation(32)           # stain and template differ in brightness
@@ -278,7 +279,7 @@ reg.SetInterpolator(sitk.sitkLinear)
 found = reg.Execute(fixed, moving)                   # a B-spline: section point -> placed-atlas point
 native_xy = c.exchange.map_from_itk(sid, found)         # the full map: fit-grid px -> native atlas px
 
-proposal = section.deformation_from(native_xy, note="SimpleITK B-spline, MI", digest=f.digest)
+proposal = section.deformation_from(native_xy, note="SimpleITK B-spline, MI", digest=read)
 print(proposal.summary)                              # displacement, fold fraction, flags
 print(job.pictures.show(proposal.picture())[0].path) # look before writing
 done = job.write([proposal])
@@ -389,15 +390,14 @@ the planes the sections are placed on now. They are `AtlasPlanes`
   `planes.pixel_to_um()` (3x3 on a native `[x, y, 1]`), `planes.points_um(xy)`,
   `planes.px_um` and `planes.grid_shape` say where the planes lie;
   `planes.left_hemisphere()` marks the animal's left.
-- `f = section.frame()` carries `f.plane` (the section's own plane),
-  `f.fit_um_per_px`, `f.placement` (the current linear placement, None
-  without a transform), `f.identity` (the unplaced one), `f.linear` (the
-  first, else the second), `f.fit_to_native(placement=None)` (3x3 fit px ->
-  native atlas px under a placement, the linear one by default), and
-  `f.native_xy(M=None, warp="applied", stride=1)` (the native pixel under each
-  fit-grid pixel for a candidate map `M`, or the current applied deformation
-  with `warp="applied"`, or the linear placement alone with `warp="linear"`,
-  optionally subsampled by `stride`), so
+- A section carries `section.plane` (its own plane), `section.fit_um_per_px`,
+  `section.affine` (its stored transform, None without one),
+  `section.fit_to_native` (2x3 fit px -> native atlas px under its linear
+  placement, the identity without a transform), and
+  `section.native_xy(M=None, warp="applied", stride=1)` (the native pixel under
+  each fit-grid pixel for a candidate map `M`, or the current registration, its
+  deformation included, with `warp="applied"`, or the linear placement alone with
+  `warp="linear"`, optionally subsampled by `stride`), so
   `planes.sample("annotation", xy=f.native_xy(M))` is the atlas on the
   section's grid at any candidate plane.
 
@@ -1058,16 +1058,13 @@ candidate whose inputs cannot be made is in `failed` with `BAD_ARGUMENT`;
 one whose step, method or proposal fails, with `FIT_FAILED`.
 
 `job.section(id).image_names` lists the section images a fit can read, and
-`job.section(id).frame(image="preprocessed")` gives one of them on the fit grid
-(`frame.section_image`, and `frame.section_image_ref`: `{name, kind, file,
-digest}`; `stain=True` is the same for `preprocessed`); `channels=[name, ...]`
-adds further section images on the same grid, gray, under `frame.channels`,
-with what names each under `frame.channel_refs`; `atlas=("nissl",)` asks for
-the atlas's Nissl plane.
+`job.section(id).image(name)` gives one of them on the fit grid, grey, placed in
+the section's millimetres; `job.atlas.reslice(section.slice_plane, "nissl")` gives
+the atlas's Nissl plane on its native pixels.
 `section.deformation_from(..., weights=)` stores an engine's own sorting (float
 `(H, W)` on the fit grid) with the record;
 `start="current"` marks a map made on top of the held deformation (read
-through `frame.applied_map`), so the written step keeps the section's chain;
+through `section.native_xy()`), so the written step keeps the section's chain;
 `settings=` (the call's), `engine_settings=` and
 `engine_version=` are kept as a native fit keeps its own.
 
@@ -1115,7 +1112,7 @@ carries. Both `section.transform_from(M, from_grid=raster)` and
 `section.deformation_from(xy, from_grid=raster | "oriented")` accept results
 computed on an image of the section's (or any oriented grid for `deformation_from`)
 and map them onto the fit grid automatically. The current composed map:
-`job.section(id).frame().applied_map`, `job.section_maps(id)`. Raw and
+`job.section(id).native_xy()`, `job.section_maps(id)`. Raw and
 preprocessed rasters at any physical scale or pixel size:
 `job.section(id).raster(image=None, um_per_px=, long_edge=, level=, raw=False,
 oriented=True)`, returning an `Image`: its RGB pixels and the affine placing
@@ -1124,9 +1121,8 @@ which `map_points` carries to every other frame. Brightfield and
 darkfield tissue segmentation, every setting open: `job.section(id).tissue_mask(image="preprocessed",
 grid="fit" | "working" | raster, soft=False, threshold=0.5, **settings)` (The
 tissue cut above). Fit-grid
-dimensions and scale without building a full frame: `section.fit_size`,
-`section.fit_um_per_px`. The damage masks the native fits read:
-`job.section(id).frame().excluded`, `.damage_zone`. A registration made
+dimensions and scale: `section.fit_size`, `section.fit_um_per_px`,
+`section.mm_per_px`. A registration made
 elsewhere: `c.exchange.read_registration(path)`. The atlas: `job.atlas`.
 
 `read_registration` reads any file the script names: a benchmark that keeps a
@@ -1291,11 +1287,11 @@ but must be in the file's orientation; `frame` is required to say which it is:
 BrainGlobe micrometres in the atlas's axis order. The file formats are in
 [file formats](../reference/file_formats.md#layers).
 
-The **fit grid** is `c.section(id).frame().image`: the section turned and flipped
+The **fit grid** is `c.section(id).image()`'s grid: the section turned and flipped
 as its orientation sets it, at the size LangSlice's fits run at (a long edge of
 1536 pixels, never larger than the file), pixel centres at integers. **Native
 atlas pixels** are `[x, y]` pixels of the atlas plane at the section's
-position and cutting angles (the frame's `atlas`; `plane`, an `AtlasPlanes` of one, says where it lies
+position and cutting angles (`job.atlas.reslice(section.slice_plane, ...)`; `section.plane`, an `AtlasPlanes` of one, says where it lies
 in atlas micrometres). A section's placement
 (`langslice.core.geometry.placement.Placement`: its `SlicePlane` and
 `section_to_plane`, the affine from the section's millimetres to native atlas
