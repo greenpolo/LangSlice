@@ -1,17 +1,4 @@
-"""The journal: what each write left in the section histories.
-
-One pattern: ``before = job.snapshot()`` before a write, then
-``job.commit(before)`` once it succeeded: a line in the history of each
-section the write changed (:mod:`langslice.job.steps.history`), then the
-checkpoint. A script puts a section's earlier registration back through its
-history (``section.undo()``, :mod:`langslice.job.history`).
-
-:class:`Journal` is the job's ``journal``. It numbers the writes (the
-number is read back from the histories, so a reopened job goes on from where
-the folder stands), writes the history lines and keeps the registrations the
-writes numbered; the live sync with the files, the lock and the checkpoint
-are the job's (:mod:`langslice.job.job`).
-"""
+"""The journal: what each write left in the section histories."""
 
 from __future__ import annotations
 
@@ -35,16 +22,9 @@ from langslice.job.steps.history import (
 class Journal:
     """The history lines and write numbers of one job.
 
-    Parameters
-    ----------
-    state
-        The stack the job registers (changed in place, never replaced).
-    histories
-        The section histories the lines go to.
-    lock
-        The job folder's write lock.
-    persist
-        False: nothing is written (a dry run).
+    *state* is the stack the job registers (changed in place, never replaced); *histories* the
+    section histories the lines go to; *lock* the job folder's write lock; *persist* False
+    writes nothing (a dry run).
     """
 
     def __init__(
@@ -70,8 +50,7 @@ class Journal:
         return self._numbered() - 1
 
     def forget(self) -> None:
-        """Read the write number from the histories again: another writer
-        appended to them."""
+        """Read the write number from the histories again: another writer appended."""
         self._next = None
 
     def _numbered(self) -> int:
@@ -85,9 +64,7 @@ class Journal:
         return self._next
 
     def open_write(self) -> None:
-        """Enter a block of writes that share one number (the job's
-        :meth:`~langslice.job.job.Job.writing`); blocks nest, and the outermost
-        one sets the number at its first line."""
+        """Enter a block of writes sharing one number; blocks nest, the outermost sets it."""
         self._open += 1
 
     def close_write(self) -> None:
@@ -97,19 +74,16 @@ class Journal:
             self._held_step = None
 
     def registered_since(self, mark: int) -> dict[str, int]:
-        """The registration each section holds after this thread's writes
-        since ``len(journal.registered)`` was *mark*, by section."""
+        """The registration each section holds after this thread's writes since *mark*."""
         me = threading.get_ident()
         return {
             section: number for thread, section, number in self.registered[mark:] if thread == me
         }
 
     def record(self, before: JsonObject, by: str, *, step: int | None = None) -> None:
-        """Append a history line for each section changed since *before*
-        and delete the record folders no line names.
+        """Append a history line per section changed since *before*; delete unnamed record folders.
 
-        *step* joins the lines to that write (:meth:`amend`); None numbers a
-        new one.
+        *step* joins the lines to that write (:meth:`amend`); None numbers a new one.
         """
         if step is None and self._held_step is not None:
             step = self._held_step
@@ -126,16 +100,9 @@ class Journal:
         self._collect_records(changed)
 
     def amend(self, before: JsonObject, by: str) -> None:
-        """Record a change that belongs to the last write: its lines carry
-        that write's number (a new one when nothing was written yet). Call it
-        inside the job's write lock.
+        """Record a change that belongs to the last write (a new one when none yet), under the lock.
 
-        Parameters
-        ----------
-        before
-            The state before the change, as ``Job.snapshot`` gives it.
-        by
-            The tool that made it.
+        *before* is the state before the change, as ``Job.snapshot`` gives it; *by* the tool.
         """
         last = self.last_step
         self.record(before, by, step=last if last > 0 else None)
@@ -180,14 +147,7 @@ class Journal:
         step: int,
         replaced: bool,
     ) -> None:
-        """Make sure a line holds the section as it was before a write.
-
-        It is the section's last line, unless no line holds its state then
-        (an edit from outside, a history that starts here) or the write
-        replaces a registration never numbered: then a ``host`` line of
-        that state is appended first, numbering its registration when it
-        is replaced.
-        """
+        """Make sure a line holds the section as it was before a write."""
         rows = self._histories.rows(old_section.id)
         head: Row | None = rows[-1] if rows else None
         key_then = registration_key(then_state, old_section)
@@ -201,29 +161,15 @@ class Journal:
         self._histories.append(then_state, old_section, step=step, by=HOST, numbered=replaced)
 
     def _line_after(self, section: Section, *, step: int, by: str, replaced: bool) -> None:
-        """Append the line a write left a section with.
-
-        A registration it newly numbered is noted in :attr:`registered`.
-        """
+        """Append the line a write left a section with."""
         line = self._histories.append(self._state, section, step=step, by=by, numbered=replaced)
         if replaced and line.registration is not None:
             self.registered.append((threading.get_ident(), section.id, line.registration))
 
     def number_registration(self, section: Section) -> int | None:
-        """Return the number of the registration a section holds.
+        """Return the number of the registration a section holds; None while none.
 
-        One never numbered is numbered now, by a ``host`` line. Call it
-        inside the job's write lock.
-
-        Parameters
-        ----------
-        section
-            The section as it stands.
-
-        Returns
-        -------
-        int or None
-            None while it holds none (or for a job that writes nothing).
+        One never numbered is numbered now, by a ``host`` line, in the job's write lock.
         """
         number = self._histories.registration_number(self._state, section)
         if number is not None or not self._persist:

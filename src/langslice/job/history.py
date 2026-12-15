@@ -1,15 +1,4 @@
-"""A section's history: the registrations written to it, oldest first.
-
-Every write numbers the registration it leaves on each section it changes
-(orientation, transform and deformation together;
-:mod:`langslice.job.steps.history`). ``section.history`` lists them as
-:class:`Registration` entries, and ``job.write([entry])`` puts one back, as any
-proposal is written: one write, the job's frozen properties kept, a
-deformation fitted at another position or cutting angles refused
-(``STALE_INPUT``). ``section.undo()`` writes the entry before the one the
-section holds, so undoing one section never reverts work that landed on
-another.
-"""
+"""A section's history: the registrations written to it, oldest first."""
 
 from __future__ import annotations
 
@@ -35,8 +24,7 @@ class Registration:
     at
         When it was written; empty for one LangSlice found.
     transform, deformation
-        Its in-plane transform and deformation as ``status`` names them;
-        empty when it had none.
+        Its in-plane transform and deformation as ``status`` names them; empty when none.
     held
         Whether the section holds it now.
     not_here
@@ -57,8 +45,7 @@ class Registration:
 
 
 def history(job: Job, section: str) -> tuple[Registration, ...]:
-    """The registrations *section* held, oldest first; the one it holds now
-    is numbered when it never was (which writes no state)."""
+    """The registrations *section* held, oldest first; the held one is numbered if never."""
     from langslice.job.changing.registrations import listing
 
     listed = listing(job, section)

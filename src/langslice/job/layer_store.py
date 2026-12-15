@@ -1,13 +1,4 @@
-"""What the layers a script leaves are kept as in the job folder.
-
-A layer's file goes under ``layers/`` (:attr:`JobLayout.layers_dir`). The
-manifest ``layers/layers.json`` lists every layer ever made, with the call that
-made it; which layers a section shows now is its ``layers`` in the state. Putting
-an earlier registration back does not change them.
-
-``exports/layers/`` holds a copy of the layers a section shows at the last
-``export_maps`` (:func:`export_layers`), with the manifest.
-"""
+"""What the layers a script leaves are kept as in the job folder."""
 
 from __future__ import annotations
 

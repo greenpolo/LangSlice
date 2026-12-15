@@ -1,14 +1,4 @@
-"""The ``make_image`` verb and a script's ``add_image``: a section's made images.
-
-A section image (:mod:`langslice.core.sections.images`) is a raw channel of the
-file, never edited, or a made image: a recipe over the section's other images
-(:func:`make_section_image`, the tool's: :mod:`langslice.verbs.make_image`) or an array a
-script computed (:func:`add_image`), saved as
-``sections/<stem>/images/<name>.png`` with its entry in ``Section.images``.
-Every write checkpoints; files are never deleted (undo hides the entry).
-:func:`image_names`, :func:`read` and :func:`check_image` are what the fits and
-the pictures read through.
-"""
+"""The ``make_image`` verb and a script's ``add_image``: a section's made images."""
 
 from __future__ import annotations
 
@@ -42,11 +32,7 @@ RESERVED = ("none", "all")
 
 @dataclass(frozen=True)
 class ImageRecipe:
-    """How a made image is computed from the section's other images.
-
-    :mod:`langslice.verbs.make_image` builds it from ``make_image``'s arguments as the
-    model gives them and checks the values.
-    """
+    """How a made image is computed from the section's other images."""
 
     weights: Mapping[str, float] = field(default_factory=dict[str, float])
     clahe_clip: float | None = None
@@ -72,8 +58,7 @@ class ImagesMade:
 
 
 def stack_images(workspace: Workspace, state: Stack) -> list[str]:
-    """Every section image name of the stack: the raw channels (in file order,
-    the union over the sections), then ``preprocessed`` and the made ones."""
+    """Every section image name of the stack: raw channels, then ``preprocessed`` and made ones."""
     out: list[str] = []
     for record in state.in_order():
         for name in images.raw_names(workspace, record.id):
@@ -97,8 +82,7 @@ def check_image(
     records: Sequence[Section],
     name: object,
 ) -> str:
-    """*name* as a fit reads it (empty: ``preprocessed``), once every one of
-    *records* has that image; ``NOT_FOUND`` otherwise."""
+    """*name* as a fit reads it (empty: ``preprocessed``); ``NOT_FOUND`` unless all have it."""
     label = str(name or PREPROCESSED).strip()
     for record in records:
         known = images.image_names(workspace, record)
@@ -157,26 +141,21 @@ def make_section_image(
     *,
     delete: bool = False,
 ) -> ImagesMade:
-    """Make, replace or delete the made image *name* of the sections (empty:
-    every section). One write.
+    """Make, replace or delete the made image *name* of the sections (empty: all). One write.
 
-    The recipe *given* (:func:`langslice.core.sections.images.validate_recipe`):
-    *weights* ``{image name: weight}`` (empty: each raw channel by its tissue
-    coverage), CLAHE, *n4*, then *contrast* (fractions 0 to 1), *gamma*,
-    *invert*. Each section's image is computed from its own images
-    (:func:`langslice.core.sections.images.make`) and saved as a file before
-    the write, outside the job's write lock; the write then applies it to each
-    section whose source images did not change meanwhile (the others are listed
-    as ``stale``; ``STALE_INPUT`` when none is left). ``preprocessed`` made
-    with every argument at its default is the opening image again. *delete*
-    removes the entry from the sections (``preprocessed`` cannot be deleted:
-    every fit reads it by default).
+    The recipe *given* (:func:`langslice.core.sections.images.validate_recipe`): *weights*
+    ``{image name: weight}`` (empty: each raw channel by its tissue coverage), CLAHE, *n4*, then
+    *contrast* (fractions 0 to 1), *gamma*, *invert*. Each section's image is computed from its
+    own images and saved as a file outside the job's write lock; the write then applies it to
+    each section whose source images did not change meanwhile (the others are listed as
+    ``stale``; ``STALE_INPUT`` when none is left). ``preprocessed`` made with every argument at
+    its default is the opening image again. *delete* removes the entry from the sections
+    (``preprocessed`` cannot be deleted: every fit reads it by default).
 
-    Refused (nothing written): ``BAD_ARGUMENT`` (the name: a raw channel's, a
-    reserved word, a bad spelling; a bad value; an image made from itself;
-    deleting ``preprocessed``), ``NOT_FOUND`` (a weighted image a section
-    lacks; delete of a name no named section holds), ``IO_ERROR`` (a section's
-    image could not be computed).
+    Refused (nothing written): ``BAD_ARGUMENT`` (the name: a raw channel's, a reserved word, a
+    bad spelling; a bad value; an image made from itself; deleting ``preprocessed``),
+    ``NOT_FOUND`` (a weighted image a section lacks; delete of a name no named section holds),
+    ``IO_ERROR`` (a section's image could not be computed).
     """
     state = job.state
     label = _check_name(workspace, state, name)
@@ -285,8 +264,7 @@ def make_section_image(
 
 
 def _sources_of(record: Section, recipe: Mapping[str, object]) -> str:
-    """The made images *recipe* reads on *record*, as they stand: remaking one
-    while this image is made makes the section stale (raw channels never change)."""
+    """The made images *recipe* reads on *record*; remaking one meanwhile makes it stale."""
     weights = recipe.get("weights")
     names = sorted(weights) if isinstance(weights, Mapping) else []
     return json.dumps(
@@ -298,9 +276,7 @@ N4_WORKERS = "n4"
 
 
 def _n4_in_workers(planes: list[np.ndarray]) -> list[np.ndarray]:
-    """N4 in this process's kept N4 worker processes (:data:`images.Enhance`):
-    SimpleITK holds Python's lock while it works. A worker that died leaves
-    the planes to this process."""
+    """N4 in the kept worker processes (SimpleITK holds Python's lock)."""
     try:
         return executor.map(
             images.n4_plane, planes, cost=executor.Cost(cpu=ITK_THREADS), keep=N4_WORKERS
@@ -363,11 +339,12 @@ def add_image(
     array: object,
     note: str = "",
 ) -> dict[str, Any]:
-    """Register *array* as made image *name* of *record*, made by a script (its
-    *note* recorded as the source). *array* is ``(H, W)`` on the section's
-    working grid, in the file's orientation: ``uint8``, or floats from 0 to 1
-    (scaled to 0-255). One write. Refused: ``BAD_ARGUMENT`` (the name, the
-    shape or values). Returns the entry."""
+    """Register *array* as made image *name* of *record*, made by a script (*note* is its source).
+
+    *array* is ``(H, W)`` on the section's working grid, in the file's orientation: ``uint8``,
+    or floats from 0 to 1 (scaled to 0-255). One write. Refused: ``BAD_ARGUMENT`` (the name, the
+    shape or values). Returns the entry.
+    """
     label = _check_name(workspace, job.state, name)
     held = np.asarray(array)
     width, height = workspace.working_source(record.id)[0].size

@@ -1,10 +1,4 @@
-"""A result that is not written yet: the :class:`Proposal`.
-
-A method's answer for one section (a position, an in-plane transform or a
-deformation) in the form LangSlice stores it, with the digest of the section
-it was computed from. ``job.write(proposals)`` writes proposals as one undo
-step and refuses one whose section changed since its digest.
-"""
+"""A result that is not written yet: the :class:`Proposal`."""
 
 from __future__ import annotations
 
@@ -39,9 +33,9 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Stored:
-    """What a :class:`Proposal` holds as the job would store it: the
-    in-plane ``transform``, and the deformation as a record not saved yet
-    (``warp``); each None when the proposal has none."""
+    """What a :class:`Proposal` holds as the job would store it: the in-plane ``transform``
+    and the deformation as an unsaved record (``warp``); each None when absent.
+    """
 
     transform: StoredAffine | None = None
     warp: MappedWarp | None = field(default=None, compare=False)
@@ -52,35 +46,31 @@ class Proposal:
     """One section's position, in-plane transform or deformation as LangSlice
     would store it, not written (``job.write([proposal])`` writes it).
 
-    A section makes its proposals: ``section.placed_at(position_mm)``,
-    ``section.transform_from(matrix)``, ``section.deformation_from(native_xy)``
-    ``section.proposal_from(result)`` and the engines of :mod:`langslice.engines`
-    (``langslice.register(section, method)``).
+    A section makes its proposals (``section.placed_at(position_mm)``,
+    ``transform_from(matrix)``, ``deformation_from(native_xy)``, ``proposal_from(result)``),
+    and so do the engines (``langslice.register(section, method)``).
 
     Attributes
     ----------
     id
         The section's filename.
     digest
-        The digest of the section the proposal was computed from: the
-        ``FitFrame.digest`` it was made with, else the section as it stood
-        when the proposal was made. A write refuses the proposal
-        (``STALE_INPUT``) when the section has changed since.
+        The digest of the section the proposal was computed from (the
+        ``FitFrame.digest`` it was made with, else the section when the proposal was
+        made). A write refuses the proposal (``STALE_INPUT``) when the section has
+        changed since.
     position_mm
-        The position proposed, atlas millimetres from the anterior edge; None
-        when the proposal moves nothing along the slicing axis.
+        The position proposed, atlas millimetres from the anterior edge; None when
+        the proposal moves nothing along the slicing axis.
     at_position_mm, at_angles
-        A candidate plane the proposal is drawn and read at (:meth:`at`),
-        millimetres and ``(pitch_deg, yaw_deg)``; None for the section's own.
-        A write writes the position too (``job.write``).
-
+        A candidate plane the proposal is drawn and read at (:meth:`at`), millimetres
+        and ``(pitch_deg, yaw_deg)``; None for the section's own. A write writes the
+        position too.
     stored
-        The transform and the deformation as the job would store them:
-        LangSlice's own records, which a write and a picture read. A script
-        reads :attr:`transform` and :attr:`deformation`.
-
-    :attr:`transform` and :attr:`deformation` give what the proposal holds
-    as a section gives its own (``section.affine``, ``section.deformation``).
+        The transform and deformation as the job would store them, which a write and a
+        picture read. A script reads :attr:`transform` and :attr:`deformation`, which
+        give them as a section gives its own (``section.affine``,
+        ``section.deformation``).
     """
 
     id: str
@@ -104,40 +94,39 @@ class Proposal:
 
     @property
     def native_xy_held(self) -> np.ndarray | None:
-        """The pixel map a deformation proposal was made from, as kept; None
-        for one that keeps none."""
+        """The pixel map a deformation proposal was made from; None for one that keeps none."""
         return self._native_xy
 
     @property
     def transform(self) -> AffineView | None:
-        """The in-plane transform proposed, as ``section.affine`` gives a
-        section's: its ``params`` (the six normalized numbers), ``knobs``,
-        ``mirrored``, ``note`` and, from a native fit, the ``fit`` it ran at;
-        None without one."""
+        """The in-plane transform proposed, as ``section.affine`` gives a section's:
+        ``params`` (the six normalized numbers), ``knobs``, ``mirrored``, ``note`` and,
+        from a native fit, the ``fit`` it ran at; None without one.
+        """
         return None if self.stored.transform is None else affine_view(self.stored.transform)
 
     @property
     def deformation(self) -> dict[str, Any] | None:
-        """The deformation proposed, as ``section.deformation`` will give it
-        once written: its ``key`` and its one step (``steps``); its numbers
-        are :attr:`summary` and its pixel map :attr:`map`. None without
-        one."""
+        """The deformation proposed, as ``section.deformation`` will give it once written:
+        its ``key`` and its one step (``steps``); its numbers are :attr:`summary` and its
+        pixel map :attr:`map`. None without one.
+        """
         if self.stored.warp is None:
             return None
         return {"key": self.stored.warp.key, "steps": [copy.deepcopy(dict(self.stored.warp.step))]}
 
     @property
     def summary(self) -> dict[str, Any]:
-        """The deformation's numbers (``displacement_mm`` max and median over
-        the placed atlas footprint, in millimetres, ``fold_fraction``,
-        ``flags``); empty without a deformation."""
+        """The deformation's numbers (``displacement_mm`` max and median over the placed
+        atlas footprint, ``fold_fraction``, ``flags``); empty without a deformation.
+        """
         return {} if self.stored.warp is None else copy.deepcopy(self.stored.warp.numbers)
 
     @property
     def inverse_consistency_mm(self) -> dict[str, float]:
-        """How far the deformation and the inverse LangSlice computed for it
-        disagree, in millimetres (``max``, ``median``); empty without a
-        deformation."""
+        """How far the deformation and the inverse LangSlice computed for it disagree, in
+        millimetres (``max``, ``median``); empty without a deformation.
+        """
         if self.stored.warp is None:
             return {}
         held = self.stored.warp.record.diagnostics.get("inverse_consistency_mm") or {}
@@ -145,9 +134,10 @@ class Proposal:
 
     @property
     def meta(self) -> dict[str, Any]:
-        """The facts the engine or script that made the deformation recorded
-        with it (an engine's own are named in its docstring, such as
-        ``off_plane_um``); empty without a deformation or without any."""
+        """The facts the engine or script that made the deformation recorded with it (an
+        engine's own are named in its docstring, such as ``off_plane_um``); empty without
+        a deformation or without any.
+        """
         if self.stored.warp is None:
             return {}
         held = self.stored.warp.record.provenance.get("script")
@@ -165,11 +155,11 @@ class Proposal:
     def at(
         self, *, position_mm: float | None = None, angles: Sequence[float] | None = None
     ) -> Proposal:
-        """The proposal at a candidate plane: *position_mm* and/or *angles*
-        ``(pitch_deg, yaw_deg)``, which :attr:`matrix`, :attr:`map` and
-        :meth:`picture` then use in place of the section's own. A write
-        writes that position and those angles for the section too, so what
-        is written is what the picture showed."""
+        """The proposal at a candidate plane: *position_mm* and/or *angles* ``(pitch_deg,
+        yaw_deg)``, which :attr:`matrix`, :attr:`map` and :meth:`picture` then use in
+        place of the section's own. A write writes that position and those angles for the
+        section too, so what is written is what the picture showed.
+        """
         if self.stored.warp is not None:
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
@@ -184,19 +174,20 @@ class Proposal:
 
     @property
     def plane_mm(self) -> float | None:
-        """The position the proposal is drawn at: its candidate plane's, else
-        the one it proposes; None for the section's own."""
+        """The position the proposal is drawn at: its candidate plane's, else the one it
+        proposes; None for the section's own.
+        """
         return self.position_mm if self.at_position_mm is None else self.at_position_mm
 
     @property
     def matrix(self) -> np.ndarray:
-        """The section's linear placement under the proposal, as the 2x3 map
-        from fit-grid pixels (``FitFrame.image``) to native atlas pixels: the
-        form ``section.transform_from`` takes, and what
-        ``FitFrame.native_xy(matrix)`` takes to put the atlas on the section's
-        grid. It holds at the candidate plane (:meth:`at`), else at the
-        position proposed, else at the section's own, with the transform
-        proposed (else the section's), and is worked out when read."""
+        """The section's linear placement under the proposal, as the 2x3 map from fit-grid
+        pixels (``FitFrame.image``) to native atlas pixels: the form
+        ``section.transform_from`` takes, and what ``FitFrame.native_xy(matrix)`` takes to
+        put the atlas on the section's grid. It holds at the candidate plane (:meth:`at`),
+        else at the position proposed, else at the section's own, with the transform
+        proposed (else the section's).
+        """
         reach = self._at
         record = reach.records.get(self.id)
         held = self.stored.transform or record.transform
@@ -207,11 +198,11 @@ class Proposal:
 
     @property
     def map(self) -> np.ndarray:
-        """``(H, W, 2)`` float: the native atlas pixel ``[x, y]`` under each
-        fit-grid pixel centre with the proposal applied. A deformation's whole
-        map (placement and deformation composed, the array
-        ``section.deformation_from`` took); otherwise :attr:`matrix` over the
-        fit grid."""
+        """``(H, W, 2)`` float: the native atlas pixel ``[x, y]`` under each fit-grid pixel
+        centre with the proposal applied. A deformation's whole map (placement and
+        deformation composed, the array ``section.deformation_from`` took); otherwise
+        :attr:`matrix` over the fit grid.
+        """
         if self._native_xy is not None:
             return np.asarray(self._native_xy, dtype=np.float64)
         reach = self._at
@@ -235,9 +226,7 @@ class Proposal:
 
 
 def drawn_reference(warp: MappedWarp) -> DeformationRef:
-    """Return the deformation a section holds while a proposal's *warp* is
-    drawn: its key, the linear placement it sits on and its one step, with no
-    record folder since it is not saved."""
+    """The deformation a section holds while a proposal's *warp* is drawn, with no record folder."""
     return DeformationRef(key=warp.key, linear_key=warp.linear_key, steps=(dict(warp.step),))
 
 
@@ -245,21 +234,18 @@ DEGENERATE_DET = 1e-9
 
 
 def is_invertible(matrix: Any) -> bool:
-    """Whether the 2x2 or 3x3 *matrix* is finite and has a determinant
-    (of its 2x2 block) of at least :data:`DEGENERATE_DET`."""
+    """Whether the 2x2 or 3x3 *matrix* is finite with determinant >= ``DEGENERATE_DET``."""
     m = np.asarray(matrix, dtype=np.float64)
     return bool(np.isfinite(m).all() and abs(np.linalg.det(m[:2, :2])) >= DEGENERATE_DET)
 
 
 def digest_now(reach: Reach, record: SectionRecord) -> str:
-    """The digest of *record* as it stands: its placement, images, damage
-    marks and deformation (:func:`langslice.job.stale.section_inputs`)."""
+    """The digest of *record* as it stands (:func:`langslice.job.stale.section_inputs`)."""
     return section_inputs(reach.run.state, record, deformation=True)
 
 
 def is_stale(reach: Reach, proposal: Proposal) -> bool:
-    """Whether *proposal*'s section changed since its digest was taken: the
-    digest is neither the section's with its deformation nor without it."""
+    """Whether *proposal*'s section changed since its digest was taken."""
     record = reach.run.state.by_id(proposal.id)
     if record is None:
         return False
@@ -284,10 +270,7 @@ def placement_matrix(
     position_mm: float | None = None,
     angles: Sequence[float] | None = None,
 ) -> np.ndarray:
-    """The six normalized numbers *params* as the 2x3 map from *record*'s
-    fit-grid pixels to native atlas pixels, at its plane or at a candidate
-    *position_mm* and *angles* ``(pitch_deg, yaw_deg)``. ``RefusedError``
-    ``PRECONDITION`` when the section cannot be placed."""
+    """The 2x3 map from *record*'s fit-grid pixels to native pixels for the numbers *params*."""
     from langslice.core.stack import record_store
 
     state = reach.run.state
@@ -322,14 +305,10 @@ def matrix_proposal(
     angles: Sequence[float] | None = None,
     fit: Mapping[str, Any] | None = None,
 ) -> Proposal:
-    """The 2x3 map *matrix* (fit-grid pixels to native atlas pixels) as the
-    transform LangSlice stores: a refinement of the section's current
-    placement exactly as an Elastix fit is. With *position_mm* and/or
-    *angles*, the map holds at that candidate plane: it is read there (the
-    native grid's calibration changes with the cutting angles) and the
-    proposal is held there (:meth:`Proposal.at`). ``RefusedError`` ``BAD_ARGUMENT``
-    for a map that is not six finite numbers or is degenerate. *fit* is
-    the record a registration keeps of how it ran."""
+    """The 2x3 map *matrix* (fit-grid to native atlas pixels) as the transform LangSlice stores:
+    a refinement of the section's current placement, held at the candidate plane when
+    *position_mm* and/or *angles* are given; ``BAD_ARGUMENT`` for a degenerate map.
+    """
     grid = (
         reach.grids.of(record)
         if position_mm is None and angles is None
@@ -366,8 +345,6 @@ def _grid_at(
     position_mm: float | None,
     angles: Sequence[float] | None,
 ) -> Any:
-    """The fit grid of *record* with no in-plane transform at a candidate
-    plane; ``PRECONDITION`` when the section cannot have one there."""
     from langslice.core.stack import record_store
 
     state = copy.deepcopy(reach.run.state)
@@ -394,12 +371,9 @@ def params_proposal(
     digest: str | None = None,
     fit: Mapping[str, Any] | None = None,
 ) -> Proposal:
-    """The six normalized numbers *params* (``[a, b, tx, c, d, ty]``, on the
-    section as its orientation sets it) as the transform LangSlice stores:
-    with the knobs about the section's stored pivot (else the canvas centre),
-    its calibration, whether it mirrors the section, and the section images
-    the method read (*images*). *fit* is the block a native fit's record keeps
-    of its settings."""
+    """The six normalized numbers *params* as the transform LangSlice stores, with the knobs
+    about the section's pivot, its calibration, mirroring and the *images* the method read.
+    """
     from langslice.core.geometry.affine import decompose_affine, denormalized_affine
     from langslice.core.geometry.calibration import calibrate, physical_params
     from langslice.core.pictures.canvas import canvas_geometry
@@ -482,11 +456,9 @@ def map_proposal(
     position_mm: float | None = None,
     angles: tuple[float, float] | None = None,
 ) -> Proposal:
-    """The full map *native_xy* (each fit-grid pixel centre's native atlas
-    pixel) as the deformation LangSlice stores, the residual over the
-    section's current linear placement, or its placement moved to the
-    candidate plane *position_mm* / *angles*, with an inverse LangSlice
-    computes (``Section.deformation_from`` says what each argument is)."""
+    """The full map *native_xy* as the deformation LangSlice stores: the residual over the
+    section's linear placement (moved to a candidate plane if given), with its inverse.
+    """
     import json
 
     from langslice.job.changing import warps

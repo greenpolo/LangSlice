@@ -1,14 +1,4 @@
-"""The in-plane transform: its stored record and its write.
-
-Every stored transform has one shape (``Section.transform``): ``kind``
-(``interactive``, ``elastix``, or the host's), ``params`` (the six normalized
-numbers on the section's working frame, the exact map,
-:mod:`langslice.core.geometry.affine`), ``physical`` (the same map as the knobs
-about a pivot in canvas fractions), the ``calibration`` it was drawn with, and
-``mirrored``. :func:`transform_record` builds it from knobs; :func:`set_transforms` writes any
-number of them as one write (what ``job.write`` makes of a script's
-transform proposals).
-"""
+"""The in-plane transform: its stored record and its write."""
 
 from __future__ import annotations
 

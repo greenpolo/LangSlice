@@ -1,12 +1,4 @@
-"""What every tool body of one run shares: the job, the workspace, the run's settings.
-
-Every tool body works over one :class:`Run`: the job and the workspace
-they work on, the largest picture the run's model takes, the submission
-the run answered with, and the small helpers every body words its reply
-with (the status rows a write changed, a section list resolved). A run
-sits behind one door (the way in: the built-in agent, MCP, the agent CLI,
-the library).
-"""
+"""What every tool body of one run shares: the job, the workspace, the run's settings."""
 
 from __future__ import annotations
 
@@ -42,19 +34,7 @@ class Run:
         return self.job.state
 
     def shows(self, view: bool) -> bool:
-        """Return whether a change tool answers with its picture.
-
-        Parameters
-        ----------
-        view
-            The call's ``view`` argument.
-
-        Returns
-        -------
-        bool
-            *view*, or True where the host forces the picture
-            (``JobSpec.force_view``).
-        """
+        """Whether a change tool answers with its picture: *view*, or True when forced."""
         return bool(view) or bool(self.spec.force_view)
 
     def rows(self) -> dict[str, Any]:
@@ -84,10 +64,7 @@ class Run:
 
 
 def pictured(result: dict[str, Any], looked: Looked) -> dict[str, Any]:
-    """*result* with the pictures ``job/looking/look.py`` drew and saved:
-    ``pictures`` (``{"id", "caption"}`` each, in the order they are
-    attached), ``not_shown`` and the pictures themselves. The tool door does
-    not save them again (they carry ``pictures``)."""
+    """*result* with the pictures ``look`` drew and saved, which the door does not save again."""
     result["pictures"] = list(looked.entries)
     if looked.not_shown:
         result["not_shown"] = list(looked.not_shown)

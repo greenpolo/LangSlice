@@ -1,9 +1,6 @@
-"""The ``status`` tool: the stack as it stands, as data.
+"""The ``status`` tool: the stack as it stands, as data. Writes nothing.
 
-Writes nothing. :func:`stack_status` is the table every write's reply quotes
-rows of; :mod:`langslice.verbs.status` adds what the run holds besides the rows: the raw
-channels, the made section images and what this run lets the agent change. The
-pictures are ``look``'s (:mod:`langslice.job.looking.look`).
+:func:`stack_status` is the table every write's reply quotes rows of.
 """
 
 from __future__ import annotations
@@ -22,12 +19,12 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class StackStatus:
-    """The stack as it stands: one row per section in corrected order
-    (:func:`langslice.core.stack.status.status_rows`), the cutting angles and
-    the interval breaks (the filenames of the sections after each gap).
-    ``cutting_angles_deg`` is the stack's ``{"pitch", "yaw"}``, or ``"per
-    section"`` when the sections' angles differ (each row then carries its
-    own)."""
+    """The stack as it stands: one row per section in corrected order, the cutting angles and the
+    interval breaks (the filenames of the sections after each gap).
+
+    ``cutting_angles_deg`` is the stack's ``{"pitch", "yaw"}``, or ``"per section"`` when the
+    sections' angles differ (each row then carries its own).
+    """
 
     rows: list[dict[str, Any]]
     cutting_angles_deg: dict[str, float] | str
@@ -35,10 +32,9 @@ class StackStatus:
 
 
 def stack_status(job: Job) -> StackStatus:
-    """The status table (``status``). A section the user gave a damage note
-    (``inputs.damaged``: a note, not damage) carries ``damage_by_user: true``. A
-    section holding a listed registration carries its number, ``registration``
-    (:mod:`langslice.job.steps.history`)."""
+    """The status table. A section the user gave a damage note (``inputs.damaged``: a note, not
+    damage) carries ``damage_by_user: true``; one holding a listed registration carries its
+    number, ``registration``."""
     state = job.state
     rows = status_rows(state)
     for row in rows:
@@ -54,8 +50,7 @@ def stack_status(job: Job) -> StackStatus:
 
 
 def raw_channels(run: Run) -> list[str] | dict[str, list[str]]:
-    """The raw channels for ``status``: one list when every section shares
-    them, else ``{filename: [names]}``."""
+    """The raw channels for ``status``: one list when every section shares them, else per file."""
     named = {
         record.id: section_images.raw_names(run.workspace, record.id)
         for record in run.job.state.in_order()

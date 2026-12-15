@@ -1,9 +1,8 @@
-"""Files exchanged with engines and programs outside LangSlice (``ctx.exchange``).
-
-:class:`Exchange` writes what an engine outside LangSlice registers, reads
-its answer back (a transform file, a displacement field) as a map or a
-proposal, and reads a registration file made elsewhere (QuickNII, VisuAlign,
-DeepSlice, a LangSlice ``registration.json``). Nothing here writes the job.
+"""Files exchanged with engines and programs outside LangSlice (``ctx.exchange``): what an
+engine outside LangSlice registers, its answer read back (a transform file, a
+displacement field) as a map or a proposal, and a registration file made elsewhere
+(QuickNII, VisuAlign, DeepSlice, a LangSlice ``registration.json``). Nothing here
+writes the job.
 """
 
 from __future__ import annotations
@@ -25,19 +24,7 @@ if TYPE_CHECKING:
 
 
 class Exchange:
-    """Files exchanged with engines and programs outside LangSlice: ``ctx.exchange``.
-
-    Writes what an engine outside LangSlice registers and reads its answer
-    back (a transform file, a displacement field, a QuickNII or DeepSlice
-    registration file).
-
-    Parameters
-    ----------
-    reach
-        How the context reaches its job: the run, the records, the fit grids.
-    section
-        How the context gives a section by filename.
-    """
+    """Files exchanged with engines and programs outside LangSlice: ``ctx.exchange``."""
 
     def __init__(self, reach: Reach, section: Callable[[object], Section]) -> None:
         self._reach = reach
@@ -53,20 +40,18 @@ class Exchange:
         *,
         format: str = "tif",
     ) -> dict[str, Path]:
-        """Write what an engine outside LangSlice registers, into *folder*:
-        on the fit grid (:attr:`FitFrame.image`'s pixels), ``section``
-        (RGB), ``stain`` (the preprocessed image the native fits read,
-        gray) and ``placed_template`` / ``placed_annotation`` (the atlas
-        plane drawn on that grid at the section's current placement, so the
-        two images already overlap where the placement puts them); on the
-        native atlas grid ``template`` and ``annotation``; and
-        ``frame.json`` (the sizes, the fit grid's millimetres per pixel,
-        ``section_to_plane`` and ``identity_section_to_plane``,
+        """Write what an engine outside LangSlice registers, into *folder*: on the fit grid
+        (:attr:`FitFrame.image`'s pixels), ``section`` (RGB), ``stain`` (the preprocessed
+        image the native fits read, gray) and ``placed_template`` / ``placed_annotation``
+        (the atlas plane drawn on that grid at the section's current placement, so the two
+        images already overlap where the placement puts them); on the native atlas grid
+        ``template`` and ``annotation``; and ``frame.json`` (the sizes, the fit grid's
+        millimetres per pixel, ``section_to_plane`` and ``identity_section_to_plane``,
         ``native_to_um``, the files). *format* is the images' suffix (``tif``, or
-        ``nii.gz``, ``nii``, ``mha``, ``nrrd`` through SimpleITK); every
-        image has spacing 1 and origin 0, so an engine's answer is in pixels
-        (:meth:`map_from_itk` reads it back). Returns ``{name: path}``.
-        Writes nothing in the job."""
+        ``nii.gz``, ``nii``, ``mha``, ``nrrd`` through SimpleITK); every image has spacing
+        1 and origin 0, so an engine's answer is in pixels (:meth:`map_from_itk` reads it
+        back). Returns ``{name: path}``. Writes nothing in the job.
+        """
         import json
 
         import cv2
@@ -143,22 +128,21 @@ class Exchange:
         atlas: str = "placed",
         spacing: float = 1.0,
     ) -> np.ndarray:
-        """An outside engine's answer as the full map
-        ``section.deformation_from`` takes
+        """An outside engine's answer as the full map ``section.deformation_from`` takes
         (``(H, W, 2)`` native atlas pixels of every fit-grid pixel centre).
 
-        *source*: a displacement-field image file (``.nii.gz``, ``.mha``,
-        ``.nrrd``...), a transform file (``.mat``, ``.txt``, ``.tfm``,
-        ``.h5``: ANTs' and ITK's), a ``SimpleITK`` transform or vector image,
-        or a float array ``(H, W, 2)`` of displacements ``(dx, dy)`` in
-        fit-grid pixels. Read in ITK's convention: it maps each FIXED image
-        point to the MOVING point it corresponds to. *fixed* says which image
-        was fixed: ``section`` (the section's ``stain`` or ``section`` of
-        :meth:`write_frame`) or ``atlas`` (then the map is inverted, on the
-        fit grid). *atlas* says which atlas image the engine used:
-        ``placed`` (``placed_template``, on the fit grid) or ``native``
-        (``template``; with *fixed* ``section`` only). *spacing* is the
-        images' spacing per pixel when they were not :meth:`write_frame`'s."""
+        *source*: a displacement-field image file (``.nii.gz``, ``.mha``, ``.nrrd``...), a
+        transform file (``.mat``, ``.txt``, ``.tfm``, ``.h5``: ANTs' and ITK's), a
+        ``SimpleITK`` transform or vector image, or a float array ``(H, W, 2)`` of
+        displacements ``(dx, dy)`` in fit-grid pixels. Read in ITK's convention: it maps
+        each FIXED image point to the MOVING point it corresponds to. *fixed* says which
+        image was fixed: ``section`` (the section's ``stain`` or ``section`` of
+        :meth:`write_frame`) or ``atlas`` (then the map is inverted, on the fit grid).
+        *atlas* says which atlas image the engine used: ``placed`` (``placed_template``, on
+        the fit grid) or ``native`` (``template``; with *fixed* ``section`` only).
+        *spacing* is the images' spacing per pixel when they were not
+        :meth:`write_frame`'s.
+        """
         from langslice.core.maps.itk import inverted, mapped_points
 
         _check_images(fixed, atlas)
@@ -203,10 +187,10 @@ class Exchange:
         note: str = "",
     ) -> Proposal:
         """An outside engine's affine (a transform file such as ANTs'
-        ``0GenericAffine.mat``, or a ``SimpleITK`` transform; *fixed*,
-        *atlas* and *spacing* as :meth:`map_from_itk`, either way round) as
-        a proposal, like ``section.transform_from``.
-        ``BAD_ARGUMENT`` for a transform that is not affine."""
+        ``0GenericAffine.mat``, or a ``SimpleITK`` transform; *fixed*, *atlas* and
+        *spacing* as :meth:`map_from_itk`, either way round) as a proposal, like
+        ``section.transform_from``. ``BAD_ARGUMENT`` for a transform that is not affine.
+        """
         from langslice.core.maps.itk import linear_matrix
 
         _check_images(fixed, atlas)
@@ -233,39 +217,32 @@ class Exchange:
         at: Mapping[object, Mapping[str, Any]] | None = None,
         registered_on: str = "file",
     ) -> dict[str, Any]:
-        """A linear registration file made elsewhere (QuickNII or VisuAlign
-        JSON/XML, DeepSlice CSV/JSON/XML, a LangSlice ``registration.json``, or a
-        ``RegistrationFile`` already in memory) as placements for this job's
-        sections. Nothing is written. Returns
-        ``{"placements": [...], "refused": {id: reason}, "missing": [id],
-        "unmatched": [file names]}``; a placement is ``{"id", "position_mm",
-        "pitch_deg", "yaw_deg", "rotation_deg", "flip", "params",
-        "pixel_size_um", "pixel_size_source", "out_of_plane_um",
-        "in_plane"}``.
+        """A linear registration file made elsewhere (QuickNII or VisuAlign JSON/XML,
+        DeepSlice CSV/JSON/XML, a LangSlice ``registration.json``, or a
+        ``RegistrationFile`` already in memory) as placements for this job's sections.
+        Nothing is written. Returns ``{"placements": [...], "refused": {id: reason},
+        "missing": [id], "unmatched": [file names]}``; a placement is ``{"id",
+        "position_mm", "pitch_deg", "yaw_deg", "rotation_deg", "flip", "params",
+        "pixel_size_um", "pixel_size_source", "out_of_plane_um", "in_plane"}``.
 
-        Each section is read in its CURRENT orientation (quarter turn and flip
-        as the agent set them), so ``rotation_deg`` and ``flip`` are the
-        section's own and ``params`` (six normalized numbers ``[a, b, tx, c, d,
+        Each section is read in its CURRENT orientation, so ``rotation_deg`` and ``flip``
+        are the section's own and ``params`` (six normalized numbers ``[a, b, tx, c, d,
         ty]``) are for the oriented render: make a proposal of them with
-        ``section.transform_from(params=...)`` once the section holds the
-        placement they were read at. ``in_plane`` reads them
-        as rotation, scales and shear on that render
-        (:func:`~langslice.core.geometry.affine.decompose_affine`). *at*
-        ``{section: {"position_mm", "angles": (pitch, yaw)}}`` reads the file's
-        map on a plane of your choosing (the section's final position and
-        angles, e.g. a stack's propagated angle): ``params`` are then the
-        file's map projected onto that plane and ``out_of_plane_um`` is how far
-        the map lies off it; without *at* the file's own plane is used and
-        ``out_of_plane_um`` is about 0. ``params`` is None, with the reason in
-        ``params_note``, when the job has no pixel size for the section (the
-        six numbers are relative to a pixel size, so they mean nothing to a job
-        that would calibrate otherwise).
+        ``section.transform_from(params=...)`` once the section holds the placement they
+        were read at. ``in_plane`` reads them as rotation, scales and shear on that render
+        (:func:`~langslice.core.geometry.affine.decompose_affine`). *at* ``{section:
+        {"position_mm", "angles": (pitch, yaw)}}`` reads the file's map on a plane of your
+        choosing (e.g. a stack's propagated angle): ``params`` are then the file's map
+        projected onto that plane and ``out_of_plane_um`` is how far the map lies off it;
+        without *at* the file's own plane is used and ``out_of_plane_um`` is about 0.
+        ``params`` is None, with the reason in ``params_note``, when the job has no pixel
+        size for the section (the six numbers are relative to a pixel size).
 
-        *registered_on* is the image the file's entries were made on:
-        ``"file"`` (default) the image file as stored, ``"oriented"`` the
-        section as its orientation turns and flips it, which is what a method
-        sees when a script hands it ``ctx.section(...).raster``; the six numbers
-        are for the oriented render either way."""
+        *registered_on* is the image the file's entries were made on: ``"file"`` (default)
+        the image file as stored, or ``"oriented"`` the section as its orientation turns
+        and flips it, which is what a method sees when a script hands it
+        ``ctx.section(...).raster``.
+        """
         from langslice.job.imports.placements import import_placements
         from langslice.job.imports.readers import RegistrationFile
 
@@ -326,8 +303,7 @@ class Exchange:
 
 
 def _check_images(fixed: str, atlas: str) -> None:
-    """Refuse a *fixed* that is not ``section`` or ``atlas``, or an *atlas*
-    that is not ``placed`` or ``native``."""
+    """Refuse a *fixed* not ``section``/``atlas`` or an *atlas* not ``placed``/``native``."""
     if fixed not in ("section", "atlas") or atlas not in ("placed", "native"):
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,

@@ -1,53 +1,7 @@
-"""Where a job's files live: the job folder beside the images, and its names.
+"""Where a job's files live: the job folder beside the images (``<images>/langslice/``).
 
-One stack, one job folder: ``<images>/langslice/``. Every host puts it next
-to the images it hands LangSlice, so a job travels with its images and is found
-without an id. Inside::
-
-    job.lock             the write lock (:mod:`langslice.job.folder.lock`)
-    job.json             settings (the JobSpec) + format_version; a saved
-                         host job's own fields under "host"
-    state.json           the state checkpoint (Stack, versioned)
-    registration.json    its public rendering (public_files.py)
-    review.json          the review comments a person drew in the LangSlice
-                         window (review.py; not state)
-    sections/<name>/     per section (<name>: the image filename's stem)
-        history.jsonl              every write that changed it (history.py)
-        deformable/<key>/          applied deformation records
-        views/<seq>_<tool>_<mode>/ pictures of this section the model saw
-        coords.tif, labels.tif, labels_fiji.tif, labels.csv,
-        residual.tif, maps.json,   the section's maps (by ``export_maps``
-        cells_ccf.csv              only; submit does not write them)
-    views/<seq>_<tool>_<mode>/     pictures of several sections (stack level)
-    views.jsonl          append-only index of every saved picture
-    views.seq            the picture and call numbers handed out (+ views.seq.lock)
-    exports/             spend.json (the agent run's spend),
-                         quicknii.json and visualign.json
-    layers/              the layers a script leaves on sections (layers.json
-                         and the files; langslice.job.layer_store)
-    logs/                events.jsonl (the job's one record: opens, every tool
-                         call's tool_start / tool_end on every door, every
-                         agent CLI call, the built-in agent's turns), replies/
-                         (each CLI call's envelope and each MCP tool's full
-                         answer), launches/ (the exact
-                         launch prompts of `langslice job FOLDER launch`)
-    trace/               a coding agent's session copied in by its harness
-                         plugin (langslice.cli.transcripts)
-    env/                 the job's own Python environment, made by
-                         `langslice job FOLDER env`
-                         (langslice.cli.job.environment)
-    scripts/, scratch/   a coding agent's own scripts and other files
-    AGENTS.md, CLAUDE.md the reference card for coding agents
-    TOOLS.md             every verb's description and arguments (by `launch`)
-
-Every path a job file stores is relative to the job folder
-(:meth:`JobLayout.relative`), so the folder can move with its images.
-
-:func:`locate_job_folder` picks the folder: ``JobSpec.job_dir`` when set
-(exactly there), else ``<images>/langslice``, else, when the image folder
-cannot be written, ``~/.langslice/jobs/<id>/`` (said once, recorded in the
-id's index entry). :func:`check_owner` refuses a folder holding another
-image folder's job.
+Every host puts it next to the images it hands LangSlice, so a job travels with its images and
+is found without an id.
 """
 
 from __future__ import annotations
@@ -96,13 +50,7 @@ FORMAT_KEY = "format_version"
 
 @dataclass(frozen=True)
 class ImageModelSettings:
-    """Name what a format-1 job's settings said of the image model.
-
-    Format 1 was written by a LangSlice whose nonlinear task could trace
-    borders with an image model: ``nonlinear`` named its provider, model and
-    prompt, ``enabled`` and ``disabled`` could name the tool, and ``job.json``
-    kept the model's profile beside the settings. Format 2 has none of them.
-    """
+    """Name what a format-1 job's settings said of the image model (format 2 has none)."""
 
     nonlinear_keys: tuple[str, ...] = ("provider", "image_model", "image_prompt")
     tool: str = "trace_borders"
@@ -115,19 +63,7 @@ FORMAT_1 = ImageModelSettings()
 
 
 def settings_1_to_2(spec: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-1 job's settings as format 2.
-
-    Parameters
-    ----------
-    spec
-        The settings (a ``JobSpec``'s JSON form) at format 1; not changed.
-
-    Returns
-    -------
-    dict
-        The settings without the image model's keys of ``nonlinear`` and
-        without the tracing tool in ``enabled`` and ``disabled``.
-    """
+    """Return a format-1 job's settings as format 2, without the image model's keys."""
     settings = dict(spec)
     nonlinear = settings.get("nonlinear")
     if isinstance(nonlinear, Mapping):
@@ -142,20 +78,7 @@ def settings_1_to_2(spec: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def image_model_named(spec: Mapping[str, Any]) -> list[str]:
-    """Return what a format-1 job's settings asked of an image model.
-
-    Parameters
-    ----------
-    spec
-        The settings at format 1.
-
-    Returns
-    -------
-    list of str
-        ``nonlinear.<key> <value>`` per image-model key set to a model, and
-        ``enabled trace_borders`` when the job switched the tool on; empty
-        when the job ran without an image model.
-    """
+    """List what a format-1 job's settings asked of an image model; empty when none."""
     named: list[str] = []
     nonlinear = spec.get("nonlinear")
     if isinstance(nonlinear, Mapping):
@@ -181,11 +104,7 @@ def job_folder_for(image_folder: str | os.PathLike[str]) -> Path:
 
 
 def writable(folder: Path, image_folder: Path) -> bool:
-    """Whether the job folder can be made and written, without making it.
-
-    An existing folder is probed with a temporary file; a missing one asks
-    whether *image_folder* (its parent) can take a new folder.
-    """
+    """Whether the job folder can be made and written, without making it."""
     parent = folder if folder.exists() else image_folder
     try:
         handle, probe = tempfile.mkstemp(dir=parent, prefix=".write-probe-")
@@ -205,13 +124,10 @@ def locate_job_folder(
 ) -> Path:
     """The job folder for a job on *image_folder*.
 
-    *job_dir* given: exactly there (``JobSpec.job_dir``, ``--job-dir``).
-    Otherwise ``<images>/langslice`` (:func:`job_folder_for`), unless that
-    cannot be created or written (a read-only image folder): then
-    ``~/.langslice/jobs/<id>/``, the id fixed by the image folder's path
-    (:func:`langslice.job.folder.index.folder_id`, so a reopen finds it),
-    said once through *emit* and, with *register*, recorded in the id's
-    index entry.
+    *job_dir* given: exactly there. Otherwise ``<images>/langslice``, unless that cannot be
+    created or written (a read-only image folder): then ``~/.langslice/jobs/<id>/``, the id
+    fixed by the image folder's path so a reopen finds it, said once through *emit* and, with
+    *register*, recorded in the id's index entry.
     """
     from langslice.job.folder import index
 
@@ -250,13 +166,7 @@ def stored_image_folder(layout: JobLayout) -> str | None:
 
 
 def held_image_folder(folder: Path, held: dict[str, Any]) -> Path | None:
-    """The image folder a ``job.json`` record *held* (of the job folder
-    *folder*) names, as an absolute path, or None when it names none.
-
-    A relative value is under the job folder (:data:`IMAGES_ARE_PARENT`: its
-    parent); an absolute one is taken as it is. Without one, the stored
-    spec's ``image_folder``.
-    """
+    """The image folder a ``job.json`` record names, as an absolute path, or None."""
     value = held.get("image_folder")
     if not isinstance(value, str) or not value:
         value = (
@@ -273,14 +183,10 @@ def held_image_folder(folder: Path, held: dict[str, Any]) -> Path | None:
 
 
 def check_owner(layout: JobLayout) -> None:
-    """Refuse a job folder that holds the job of ANOTHER image folder.
+    """Refuse a job folder that holds the job of ANOTHER image folder (``ValueError``).
 
-    Two jobs never share a folder silently; the same image folder's job is
-    continued. The default job folder's images are its parent wherever it
-    moves (:data:`IMAGES_ARE_PARENT`). An explicit folder whose image folder
-    no longer exists is taken over by the images it is opened with (they
-    moved: ``langslice job NEW_IMAGES init --job-dir FOLDER``). Raises
-    ``ValueError``.
+    The same image folder's job is continued. An explicit folder whose image folder no longer
+    exists is taken over by the images it is opened with (they moved).
     """
     held = read_job_file(layout)
     if held is None or layout.image_folder is None:
@@ -301,11 +207,7 @@ def _safe(name: str) -> str:
 
 
 def _windows_name(name: str) -> str:
-    """Make *name* (a :func:`_safe` one) a name Windows takes.
-
-    A trailing dot or space becomes ``_``, and a device name gets ``_``
-    after it (``aux_.png``).
-    """
+    """Make *name* (a :func:`_safe` one) a name Windows takes."""
     if name.endswith((".", " ")):
         name = name.rstrip(". ") + "_"
     head, dot, rest = name.partition(".")
@@ -315,11 +217,7 @@ def _windows_name(name: str) -> str:
 
 
 def _distinct(order: list[str], bases: dict[str, str]) -> dict[str, str]:
-    """Give each name its base as a folder, distinct ignoring case.
-
-    A base an earlier name in *order* has gets the first ``_2``, ``_3``,
-    ... that is no other name's base.
-    """
+    """Give each name its base as a folder, distinct ignoring case."""
     every_base = {base.casefold() for base in bases.values()}
     assigned: set[str] = set()
     folders: dict[str, str] = {}
@@ -337,28 +235,7 @@ def _distinct(order: list[str], bases: dict[str, str]) -> dict[str, str]:
 
 
 def section_dirnames(siblings: list[str] | tuple[str, ...]) -> dict[str, str]:
-    """Name the folder of every section among the images of one stack.
-
-    A section's folder is its image filename's stem, or the whole filename
-    when another image shares the stem ignoring case (``s1.png`` and
-    ``s1.tif``). Characters a file system refuses become ``_``, a trailing
-    dot or space becomes ``_``, and a name Windows reserves for a device
-    (``CON``, ``aux``, ``nul.png``, ``COM1``) gets ``_`` after it. Two
-    folders that would still be equal ignoring case (``S1.png`` and
-    ``s1.png``, ``a?b`` and ``a_b``) are told apart: a filename none of
-    these rules changed comes first, then sorted order; the first keeps
-    the name, the next ones get ``_2``, ``_3``, ...
-
-    Parameters
-    ----------
-    siblings
-        The section filenames (or paths) of the stack.
-
-    Returns
-    -------
-    dict of str to str
-        Each filename's folder name; no two equal ignoring case.
-    """
+    """Name the folder of every section among the images of one stack."""
     names = sorted({Path(sibling).name for sibling in siblings})
     stems = Counter(Path(name).stem.casefold() for name in names)
     raw: dict[str, str] = {}
@@ -375,11 +252,7 @@ def section_dirnames(siblings: list[str] | tuple[str, ...]) -> dict[str, str]:
 
 
 def section_dirname(section_id: str, siblings: list[str] | tuple[str, ...] = ()) -> str:
-    """A section's folder name among *siblings* (:func:`section_dirnames`).
-
-    A section that is not among *siblings* is named as if it were the stack's
-    only image.
-    """
+    """A section's folder name among *siblings*; alone if not among them."""
     name = Path(section_id).name
     folders = section_dirnames(siblings)
     if name in folders:
@@ -451,13 +324,7 @@ class JobLayout:
 
     @property
     def review_file(self) -> Path:
-        """Return the review comments' file (:mod:`langslice.job.review`).
-
-        Returns
-        -------
-        Path
-            ``review.json`` in the job folder.
-        """
+        """Return the review comments' file, ``review.json`` in the job folder."""
         return self.folder / REVIEW_FILE
 
     @property
@@ -496,18 +363,7 @@ class JobLayout:
         return self.sections_dir / self.section_name(section_id)
 
     def section_history(self, section_id: str) -> Path:
-        """Return the path of a section's history.
-
-        Parameters
-        ----------
-        section_id
-            The section's filename.
-
-        Returns
-        -------
-        Path
-            Its ``history.jsonl``, appended to by every write.
-        """
+        """Return the path of a section's ``history.jsonl``, appended to by every write."""
         return self.section_dir(section_id) / SECTION_HISTORY_FILE
 
     def deformable_dir(self, section_id: str) -> Path:
@@ -573,23 +429,7 @@ PICTURE_HALVES = {
 
 
 def entries_2_to_3(entries: Any) -> Any:
-    """Return a format-2 list of region entries as format 3.
-
-    Up to format 2 (state format 8) a side named a half of the section's
-    picture: ``left``, ``right``, ``top`` or ``bottom``. From format 3,
-    ``left`` and ``right`` are the animal's hemispheres and a half of the
-    picture is ``shown_left``, ``shown_right``, ``shown_top`` or
-    ``shown_bottom``. An old entry keeps its meaning under its new name.
-
-    Parameters
-    ----------
-    entries
-        The entries as written; anything but a list is returned as it is.
-
-    Returns
-    -------
-    list or the value given
-    """
+    """Return a format-2 list of region entries as format 3 (``left`` -> ``shown_left`` etc.)."""
     if not isinstance(entries, list):
         return entries
     renamed: list[Any] = []
@@ -601,18 +441,7 @@ def entries_2_to_3(entries: Any) -> Any:
 
 
 def settings_2_to_3(spec: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-2 job's settings as format 3: the sides of
-    ``inputs.damaged_regions`` renamed (:func:`entries_2_to_3`).
-
-    Parameters
-    ----------
-    spec
-        The settings as written at format 2; not changed.
-
-    Returns
-    -------
-    dict
-    """
+    """Return a format-2 job's settings as format 3: damaged-region sides renamed."""
     settings = dict(spec)
     inputs = settings.get("inputs")
     if isinstance(inputs, Mapping) and isinstance(inputs.get("damaged_regions"), Mapping):
@@ -650,20 +479,7 @@ tools, whose engines a script calls through ``langslice.engines``."""
 
 
 def settings_4_to_5(spec: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-4 job's settings as format 5: ``enabled`` gone, as no
-    tool starts off, ``transform.max_parallel`` gone, as no transform call
-    takes sections, and the tools that no longer exist
-    (:data:`TOOLS_GONE_AT_5`) dropped from ``disabled``.
-
-    Parameters
-    ----------
-    spec
-        The settings as written at format 4; not changed.
-
-    Returns
-    -------
-    dict
-    """
+    """Return a format-4 job's settings as format 5: removed tools and ``enabled`` dropped."""
     settings = {key: value for key, value in spec.items() if key != "enabled"}
     disabled = settings.get("disabled")
     if isinstance(disabled, list):
@@ -678,10 +494,8 @@ def settings_4_to_5(spec: Mapping[str, Any]) -> dict[str, Any]:
 
 @dataclass(frozen=True)
 class KeptAtSix:
-    """How a format-5 job's ``frozen`` properties read at format 6, as the
-    instructions they stand for: format 6 has no frozen properties and no
-    switched-off tools, and what the person wanted kept reaches the agent as a
-    fact of the job (``JobSpec.facts``)."""
+    """How a format-5 job's ``frozen`` properties read at format 6: as facts of the job
+    (``JobSpec.facts``), since format 6 has no frozen properties."""
 
     every: str = "*"
     words: tuple[tuple[str, str], ...] = (
@@ -701,8 +515,7 @@ KEPT_AT_6 = KeptAtSix()
 
 
 def kept_facts(frozen: Mapping[str, Any]) -> list[str]:
-    """The facts a format-5 ``frozen`` mapping stands for, one per entry, in
-    :attr:`KeptAtSix.words` order."""
+    """The facts a format-5 ``frozen`` mapping stands for, in :attr:`KeptAtSix.words` order."""
     named = dict(KEPT_AT_6.words)
     facts: list[str] = []
     for key, held in frozen.items():
@@ -718,19 +531,7 @@ def kept_facts(frozen: Mapping[str, Any]) -> list[str]:
 
 
 def settings_5_to_6(spec: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-5 job's settings as format 6: ``disabled`` gone, as every
-    run has every tool, and ``frozen`` gone, read as the facts it stands for
-    (:func:`kept_facts`).
-
-    Parameters
-    ----------
-    spec
-        The settings as written at format 5; not changed.
-
-    Returns
-    -------
-    dict
-    """
+    """Return a format-5 job's settings as format 6: ``disabled`` gone, ``frozen`` read as facts."""
     settings = {key: value for key, value in spec.items() if key not in ("disabled", "frozen")}
     frozen = spec.get("frozen")
     if isinstance(frozen, Mapping):
@@ -744,34 +545,15 @@ PLUGIN_KEYS = ("plugins", "plugin_config")
 
 
 def settings_6_to_7(spec: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-6 job's settings as format 7: ``plugins`` and
-    ``plugin_config`` gone, as no job has tool plugins.
-
-    Parameters
-    ----------
-    spec
-        The settings as written at format 6; not changed.
-
-    Returns
-    -------
-    dict
-    """
+    """Return a format-6 job's settings as format 7: ``plugins`` and ``plugin_config`` gone."""
     return {key: value for key, value in spec.items() if key not in PLUGIN_KEYS}
 
 
 def read_job_file(layout: JobLayout) -> dict[str, Any] | None:
     """``job.json``, or None when the folder has none.
 
-    An older file is returned at the current format: a format-1 file's
-    settings without the image model (:func:`settings_1_to_2`) and without the
-    image model's profile, a format-2 file's region sides renamed
-    (:func:`settings_2_to_3`), a format-4 file's removed tools and
-    ``enabled`` dropped (:func:`settings_4_to_5`), a format-5 file's
-    switched-off tools dropped and its frozen properties read as facts
-    (:func:`settings_5_to_6`), a format-6 file's plugin settings dropped
-    (:func:`settings_6_to_7`).
-    Nothing is written. Raises ``ValueError`` for a folder written by a newer
-    LangSlice: it is refused, never guessed at.
+    An older file is returned at the current format through the ``settings_N_to_M`` steps;
+    nothing is written. Raises ``ValueError`` for a folder written by a newer LangSlice.
     """
     try:
         data = json.loads(layout.job_file.read_text(encoding="utf-8"))

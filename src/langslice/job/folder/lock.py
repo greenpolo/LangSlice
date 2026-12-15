@@ -1,26 +1,4 @@
-"""The job folder's write lock: one writer at a time, across processes.
-
-Live shared editing (a running agent, CLI calls, scripts on one job folder)
-needs every write to go lock -> sync (reload the state if it changed on
-disk) -> apply -> commit -> unlock (:meth:`langslice.job.job.Job.writing`).
-The lock is ``job.lock`` in the job folder, held through ``filelock``
-(``fcntl`` on Linux and macOS, ``msvcrt`` on Windows; the operating system
-releases it when a process dies). It is reentrant in the thread that holds
-it, and two :class:`FolderLock` objects on one folder (two jobs in one
-process) exclude each other like two processes do. Threads of one process
-holding one :class:`FolderLock` (a job's threads) also exclude each other
-through a thread gate taken first, which holds even where the folder lock
-cannot be used. The gate lets readers in
-together (:meth:`FolderLock.shared`: looks, zooms and the other reads run side
-by side) and a writer alone; a thread that reads and then has to write gives
-its read up while it waits, so two such threads never wait on each other.
-
-A folder that does not exist yet (a job made around a state, nothing
-written) or cannot be written (a job read off read-only media) is used
-without the lock: nothing can be written there anyway. A lock file that
-cannot be opened for a moment (Windows refuses one another process is
-deleting) is tried again before the folder is probed for writing.
-"""
+"""The job folder's write lock: one writer at a time, across processes."""
 
 from __future__ import annotations
 
@@ -47,14 +25,7 @@ class JobBusy(RuntimeError):
 
 
 class _Gate:
-    """Many readers or one writer among the threads of one process.
-
-    Reentrant both ways: the writer may read and write again, a reader may
-    read again. A reader that asks to write lets its reads go while it waits
-    and takes them back after, so readers that all ask to write still get
-    their turns one by one. Readers come in whenever no thread writes; a
-    waiting writer does not hold new readers back, as reads are short.
-    """
+    """Many readers or one writer among the threads of one process."""
 
     def __init__(self) -> None:
         self._changed = threading.Condition(threading.Lock())
@@ -147,8 +118,7 @@ class FolderLock:
 
     @contextlib.contextmanager
     def shared(self) -> Iterator[None]:
-        """Read beside this process's other readers for the block: only a
-        writing thread is kept out (reentrant); the folder's lock is not taken."""
+        """Read beside this process's other readers; only a writing thread is kept out."""
         self._gate.read()
         try:
             yield
@@ -157,9 +127,8 @@ class FolderLock:
 
     @contextlib.contextmanager
     def alone_if_free(self) -> Iterator[bool]:
-        """This process's other threads kept out for the block when none of
-        them holds the gate now (yields True), else nothing (yields False):
-        never waits for another thread. The folder's lock is not taken."""
+        """Keep this process's other threads out if none holds the gate now (yields True), else
+        yield False; never waits. The folder's lock is not taken."""
         if not self._gate.write(timeout_s=0):
             yield False
             return
@@ -170,10 +139,8 @@ class FolderLock:
 
     @contextlib.contextmanager
     def held_if_free(self) -> Iterator[bool]:
-        """The lock for the block when no other thread or process holds it
-        (yields True), else nothing (yields False): never waits for another
-        writer or reader. Where the folder lock cannot be used, the same as
-        :meth:`held` when no other thread holds the gate."""
+        """The lock when no other thread or process holds it (yields True), else yield False;
+        never waits. Where the folder lock is unusable, :meth:`held` if no thread holds the gate."""
         with self.alone_if_free() as alone:
             if not alone:
                 yield False
@@ -205,11 +172,7 @@ class FolderLock:
         return self._lock
 
     def _is_unwritable(self) -> bool:
-        """Tell whether the folder refuses a new file.
-
-        Only then is the lock left off for good; a lock file refused for
-        longer than a retry is tried again at the next hold.
-        """
+        """Tell whether the folder refuses a new file."""
         folder = self.path.parent
         return not writable(folder, folder)
 

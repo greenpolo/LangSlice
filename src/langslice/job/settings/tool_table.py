@@ -1,15 +1,4 @@
-"""The tools a job has.
-
-One :class:`ToolDef` per agent tool (the verbs of
-:data:`langslice.verbs.catalog.VERBS`):
-whether it writes, its group, whether a call is long and whether only a
-script calls it. Every door is built from this list, and every
-run has every tool: what the person wants left alone reaches the agent as an
-instruction in the job statement.
-
-The registration engines are no tools: a script calls them
-(``langslice.engines``) and writes what they propose.
-"""
+"""The tools a job has."""
 
 from __future__ import annotations
 

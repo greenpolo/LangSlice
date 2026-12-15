@@ -42,14 +42,12 @@ IMPORTED_KIND = "imported"
 
 @dataclass(frozen=True)
 class ImportedPlacement:
-    """One section's imported placement (see the module text).
+    """One section's imported placement.
 
-    ``placement`` is the geometry in LangSlice's terms;
-    ``pixel_to_atlas_um`` the imported map on the job file's pixels
-    (``[row, col, 1]`` -> atlas micrometres) it was recovered from.
-    ``markers`` are the VisuAlign markers on the job file's continuous pixel
-    coordinates (None when the file gives none or they cannot be scaled),
-    ``markers_raw`` as written.
+    ``placement`` is the geometry in LangSlice's terms; ``pixel_to_atlas_um`` the imported map
+    on the job file's pixels (``[row, col, 1]`` -> atlas micrometres) it was recovered from.
+    ``markers`` are the VisuAlign markers on the job file's continuous pixel coordinates (None
+    when none or they cannot be scaled), ``markers_raw`` as written.
     """
 
     section_id: str
@@ -65,10 +63,7 @@ class ImportedPlacement:
     problems: list[str]
 
     def transform(self) -> dict[str, Any]:
-        """The stored-transform dictionary this placement is supplied as
-        (``kind`` :data:`IMPORTED_KIND`, the six numbers, the knobs every
-        stored transform carries (``physical``), their reading on the render
-        (``in_plane``), the calibration they are relative to)."""
+        """The stored-transform dictionary this placement is supplied as."""
         parts = self.placement.in_plane()
         mirrored = bool(parts.pop("mirrored", False))
         parts.pop("translate_x_frac", None)
@@ -104,7 +99,12 @@ class ImportedPlacement:
 
 @dataclass(frozen=True)
 class ImportResult:
-    """Every matched section's placement, and what did not match."""
+    """Every matched section's placement, and what did not match.
+
+    ``pixel_size_um`` is what the six numbers are relative to: the job's own, else the median
+    implied by the imported maps (``pixel_size_source`` ``"imported"``), which the job must then
+    be given.
+    """
 
     source: RegistrationFile
     placements: list[ImportedPlacement]
@@ -134,9 +134,7 @@ def _fraction_map_from_anchoring(
     anchoring: Sequence[float],
     atlas: dict[str, Any],
 ) -> np.ndarray:
-    """3x3: ``[fy, fx, 1]`` (fractions of the image's height and width from
-    its top-left corner) -> atlas micrometres, for an anchoring already on
-    the atlas's own voxel grid."""
+    """3x3 map ``[fy, fx, 1]`` (fractions of height and width) -> atlas micrometres."""
     o, u, v = (np.asarray(anchoring[i : i + 3], dtype=np.float64) for i in (0, 3, 6))
     corner, right, down = quicknii_points_to_atlas_um(np.stack([o, o + u, o + v]), atlas)
     return np.column_stack([down - corner, right - corner, corner])
@@ -152,8 +150,7 @@ def _fraction_map_from_pixels(
 
 
 def pixel_map_on(fraction_map: np.ndarray, size: tuple[int, int]) -> np.ndarray:
-    """The fraction map on the pixels of an image of *size* (width, height):
-    ``[row, col, 1]`` (centres at integers) -> atlas micrometres."""
+    """The fraction map on the pixels of an image of *size* (width, height), centres at integers."""
     width, height = float(size[0]), float(size[1])
     to_fractions = np.array(
         [[1.0 / height, 0.0, 0.5 / height], [0.0, 1.0 / width, 0.5 / width], [0.0, 0.0, 1.0]]
@@ -164,8 +161,7 @@ def pixel_map_on(fraction_map: np.ndarray, size: tuple[int, int]) -> np.ndarray:
 def _entry_fraction_map(
     source: RegistrationFile, entry: RegistrationEntry, atlas: dict[str, Any], target: str | None
 ) -> np.ndarray:
-    """The entry's placement as a fraction map in the job atlas's micrometres
-    (``ValueError`` when it cannot be read into that atlas)."""
+    """The entry as a fraction map in the job atlas's micrometres; ``ValueError`` if unreadable."""
     job_target = quicknii_target(str(atlas["name"]))
     if entry.pixel_to_atlas_um is not None:
         if entry.size is None:
@@ -222,22 +218,20 @@ def import_placements(
     planes: Mapping[str, tuple[float, float, float]] | None = None,
     registered_on: str = "file",
 ) -> ImportResult:
-    """Every matched section's placement in the job's terms (see the module
-    text). *workspace* gives the job's atlas, plane, section files and
-    calibration; *section_ids* the sections (default: the folder's images,
-    named as the job names them). *orientations* fixes a section's
-    ``(rotation_deg, flip)`` (default: chosen per section). *planes* fixes a
-    section's ``(position_mm, pitch_deg, yaw_deg)`` (default: the file's own):
-    its six numbers are then the file's map projected onto that plane.
-    A section whose entry cannot be placed is listed under ``refused`` with
-    the reason; an ambiguous match raises :class:`AmbiguousMatch`.
+    """Every matched section's placement in the job's terms.
 
-    *registered_on* says which image the file's entries were made on:
-    ``"file"`` (default) the section's image file as stored, ``"oriented"`` the
-    section as its orientation turns and flips it (what a tool that drew
-    ``section_raster`` and registered that picture holds); the entry's width,
-    height and fractions then refer to the oriented image, and the placement is
-    read for the orientation in *orientations* (default: none)."""
+    *workspace* gives the job's atlas, plane, section files and calibration; *section_ids* the
+    sections (default: the folder's images). *orientations* fixes a section's
+    ``(rotation_deg, flip)`` (default: chosen per section). *planes* fixes a section's
+    ``(position_mm, pitch_deg, yaw_deg)`` (default: the file's own): its six numbers are then
+    the file's map projected onto that plane. A section whose entry cannot be placed is listed
+    under ``refused`` with the reason; an ambiguous match raises :class:`AmbiguousMatch`.
+
+    *registered_on* says which image the entries were made on: ``"file"`` (default) the image
+    file as stored, ``"oriented"`` the section as its orientation turns and flips it (what a
+    tool that registered ``section_raster`` holds); the placement is then read for the
+    orientation in *orientations* (default: none).
+    """
     from langslice.core.maps.section_maps import render_sizes
     from langslice.core.pictures.layers import atlas_facts
     from langslice.core.sections.discovery import section_files
@@ -368,17 +362,13 @@ MARKERS_NOT_IMPORTED = (
 class RegistrationInputs:
     """An imported registration as a job's supplied inputs.
 
-    ``inputs`` holds the ``JobSpec.inputs`` keys it supplies: ``positions``,
-    ``angles`` (the stack-wide form, the median, when every placed section's
-    pitch and yaw agree to within
-    :data:`~langslice.core.maps.imported.ANGLE_EPSILON_DEG`, a written file's
-    rounding; else per section), ``orientation``, ``transforms`` and, when
-    neither the caller nor the files give a pixel size, ``pixel_size_um``.
-    ``report`` is what the caller is told (the :class:`ImportResult` in brief:
-    the file, the sections placed and how each matched, what did not match, the
-    refused sections with the reason, ``warnings``). ``result`` is the full
-    :class:`ImportResult` (the VisuAlign markers kept raw and rescaled there,
-    never imported).
+    ``inputs`` holds the ``JobSpec.inputs`` keys it supplies: ``positions``, ``angles`` (the
+    stack-wide median when every section's pitch and yaw agree within
+    :data:`~langslice.core.maps.imported.ANGLE_EPSILON_DEG`; else per section), ``orientation``,
+    ``transforms`` and, when neither the caller nor the files give a pixel size,
+    ``pixel_size_um``. ``report`` is what the caller is told (the file, the sections placed and
+    how each matched, what did not match, the refused sections, ``warnings``); ``result`` the
+    full :class:`ImportResult`.
     """
 
     inputs: dict[str, Any]
@@ -394,15 +384,11 @@ def registration_inputs(
     source: str | os.PathLike[str] | RegistrationFile,
     workspace: Workspace,
 ) -> RegistrationInputs:
-    """Import *source* (:func:`import_placements`) into the job of
-    *workspace*'s settings, as the supplied inputs a job is made from.
+    """Import *source* (:func:`import_placements`) as the supplied inputs a job is made from.
 
-    The pixel size: the caller's (``inputs.pixel_size_um``) or each file's
-    own when they have one; otherwise the size the imported maps imply
-    (``ImportResult.pixel_size_um``), which the inputs then carry (and, when
-    only some files carry their own, every section is placed relative to
-    that one size, so the placements hold exactly whatever each file says).
-    :class:`AmbiguousMatch` when the entries cannot be matched one to one;
+    The pixel size is the caller's (``inputs.pixel_size_um``) or each file's own when they have
+    one; otherwise the size the imported maps imply (``ImportResult.pixel_size_um``), which the
+    inputs then carry. :class:`AmbiguousMatch` when the entries cannot be matched one to one;
     ``ValueError`` when no section could be placed.
     """
     from langslice.core.workspace import Workspace as Plain

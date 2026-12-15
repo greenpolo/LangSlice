@@ -1,11 +1,4 @@
-"""Every format a job's registration is written in: :data:`EXPORTERS`.
-
-The one list. The window's Export menu offers the exporters whose ``menu``
-is set; ``export_maps`` writes ``maps``, :data:`STACK_FORMATS` and so the
-files ``submit`` writes; a script calls any one by name
-(``job.export(name, ...)``), and the agent CLI's ``export-maps`` is the
-``export_maps`` verb. :func:`exporter` gives one with its options set.
-"""
+"""Every format a job's registration is written in: :data:`EXPORTERS`."""
 
 from __future__ import annotations
 
@@ -49,11 +42,7 @@ LISTED_IN_REGISTRATION = frozenset({"quicknii", "visualign", "maps"})
 def exporter(name: str, **options: Any) -> Exporter:
     """The exporter *name* with *options* (its own fields) set.
 
-    Raises
-    ------
-    RefusedError
-        ``BAD_ARGUMENT`` for a name that is no format, or an option the
-        format does not take.
+    ``BAD_ARGUMENT`` for a name that is no format, or an option the format does not take.
     """
     found = next((item for item in EXPORTERS if item.name == name), None)
     if found is None:

@@ -1,13 +1,4 @@
-"""Job folders kept outside their image folder, by id: a small index.
-
-When an image folder cannot be written, its job folder is
-``~/.langslice/jobs/<id>/``
-(:func:`langslice.job.folder.layout.locate_job_folder`),
-the id being the image folder's path hashed (:func:`folder_id`), and
-``~/.langslice/jobs/<id>.json`` points at it and says why
-(``fallback``). Owner-only on POSIX. Everything else of the job lives in its
-folder.
-"""
+"""Job folders kept outside their image folder, by id: a small index."""
 
 from __future__ import annotations
 
@@ -30,8 +21,7 @@ def default_root() -> Path:
 
 
 def folder_id(image_folder: str | os.PathLike[str]) -> str:
-    """A stable id for an image folder (its absolute path, hashed), so a job
-    whose folder could not be written is found again on reopen."""
+    """A stable id for an image folder: its absolute path, hashed."""
     import hashlib
 
     return hashlib.sha256(os.path.abspath(os.fspath(image_folder)).encode()).hexdigest()[:12]

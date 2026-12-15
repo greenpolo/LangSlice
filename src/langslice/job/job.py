@@ -1,33 +1,4 @@
-"""The job: one stack's state and everything that keeps it consistent.
-
-A :class:`Job` owns the :class:`~langslice.core.stack.stack.Stack` and the
-:class:`~langslice.job.settings.spec.JobSpec`, its job folder
-(:class:`langslice.job.folder.layout.JobLayout`: ``<images>/langslice/``), the
-host's damage notes, the journal of writes (history lines in the
-job folder), the checkpoint and its observers (:meth:`Checkpoints.observe`), the
-submit gates, the stale-deformation rule, the deformation record store, the
-store of the pictures the model was shown
-(:class:`langslice.job.views.ViewStore`) and the transform-count cap. ``ingest``,
-and ``apply_host_inputs`` open it. It imports the
-core and the job folder package (``langslice.job``) only: no agent framework,
-no message types, no provider. The doors (the ADK toolbox, the MCP server) sit
-on it; a script can drive it directly.
-
-What a Job never holds: the model-delivery bookkeeping (which pictures a
-model has received). That is the tool doors'
-(:class:`langslice.verbs.pipeline.ToolBox`).
-
-A :class:`Job` holds its collaborators as named attributes, each a plain class
-with its own state: ``checkpoints`` (:class:`~langslice.job.checkpoint.Checkpoints`:
-the state file, the derived files, the observers), ``journal``
-(:class:`~langslice.job.steps.journal.Journal`: the write numbers and the
-history lines), ``histories`` (the sections' history files),
-``views`` and ``deformations``. The Job itself holds the state, the spec, the lock and the
-write protocol (``writing``, ``reading``, ``sync``, ``snapshot``, ``commit``,
-``amend``, ``acting``), opening and the rules (the
-stale-deformation rule); ``host_inputs.py`` applies a host's
-inputs to a new stack.
-"""
+"""The job: one stack's state and everything that keeps it consistent."""
 
 from __future__ import annotations
 
@@ -80,12 +51,9 @@ logger = logging.getLogger(__name__)
 
 
 def ingest(spec: JobSpec, workspace: Workspace) -> Stack:
-    """Discover the folder and build the stack state. Plain code, no model.
-
-    Every section starts at its initial position, as ABBA places a new
-    stack: ``position.start_mm`` plus its index times the spacing
-    (``position.interval_um``), clamped to the atlas
-    (:func:`~langslice.core.stack.stack.initial_positions`).
+    """Discover the folder and build the stack state, no model: every section starts at
+    ``position.start_mm`` plus its index times ``position.interval_um``, clamped to the
+    atlas, as ABBA places a new stack.
     """
     names = list(section_files(workspace.image_folder, workspace.images))
     if not names:
@@ -120,13 +88,11 @@ def ingest(spec: JobSpec, workspace: Workspace) -> Stack:
 
 
 def _log_migrated(layout: JobLayout, read: Checkpoint | None) -> None:
-    """Log a ``migrated`` event when the job's state was read from an older format."""
     if read is not None and read.upgraded:
         layout.log_event("migrated", migrations=list(read.migrations))
 
 
 def _say_dropped(workspace: Workspace, read: Checkpoint | None) -> None:
-    """Tell the caller what reading an older state dropped that the job had used."""
     if read is not None and read.notice:
         workspace.progress(f"[job] {read.notice}")
 
@@ -134,32 +100,13 @@ def _say_dropped(workspace: Workspace, read: Checkpoint | None) -> None:
 class Job:
     """One stack being registered: its state, its rules and its files.
 
-    Build one with :meth:`open` (resume or ingest, then the first
-    checkpoint), or around a state already in hand
-    (``Job(state, spec, layout=...)``: nothing read or written until the
-    first operation; the state file as it stands on disk at that moment
-    counts as already seen, unless *seen* gives its stamp taken before it
-    was read).
-
-    Parameters
-    ----------
-    state
-        The stack the job registers.
-    spec
-        The job's settings form.
-    layout
-        The job folder and the paths in it.
-    seen
-        The stamp of the state file taken before it was read; None takes
-        it now.
-    lock
-        The job folder's write lock; None makes one.
-    persist
-        False: the job writes nothing at all.
-    views
-        The store of the pictures the model was shown; None makes one.
-    workspace
-        The workspace the job's sections and atlas are read through.
+    Build one with :meth:`open` (resume or ingest, then the first checkpoint), or
+    around a state already in hand (``Job(state, spec, layout=...)``: nothing read or
+    written until the first operation; the state file as it stands on disk then counts
+    as already seen, unless *seen* gives its stamp taken before it was read).
+    *persist* False: the job writes nothing at all. *lock* is the folder's write lock
+    (None makes one), *views* the store of the pictures the model was shown (None makes
+    one), *workspace* what the job's sections and atlas are read through.
     """
 
     def __init__(
@@ -204,25 +151,18 @@ class Job:
         folder: str | os.PathLike[str] | None = None,
     ) -> Job:
         """Open the job folder (*folder*; default
-        :func:`~langslice.job.folder.layout.locate_job_folder`:
-        ``spec.job_dir``, else
+        :func:`~langslice.job.folder.layout.locate_job_folder`: ``spec.job_dir``, else
         ``<images>/langslice``, else, when that cannot be written,
         ``~/.langslice/jobs/<id>/``).
 
-        A folder holding the job of another image folder is refused
-        (``ValueError``). ``job.json`` gets this spec, then the checkpoint
-        is resumed (``spec.resume``) or the folder ingested, and the first
-        checkpoint written; the open is a line of ``logs/events.jsonl`` and
-        of the recent jobs list (:mod:`langslice.job.folder.recent`). A fresh
-        job writes each section's opening history line
-        (:mod:`langslice.job.steps.history`). A job folder or
-        checkpoint
-        of another format (a newer LangSlice's, or an older pre-release's) is
-        refused (``ValueError``). A resume whose
-        spec supplies other ``inputs`` than the checkpoint was made from is
-        refused (:class:`InputsChanged`, naming the keys and how to start
-        fresh) before anything is written: the old checkpoint would keep the
-        old inputs and drop the new ones.
+        A folder holding the job of another image folder is refused (``ValueError``), as is
+        a job folder or checkpoint of another format. ``job.json`` gets this spec, then the
+        checkpoint is resumed (``spec.resume``) or the folder ingested, and the first
+        checkpoint written; the open is a line of ``logs/events.jsonl`` and of the recent
+        jobs list. A fresh job writes each section's opening history line. A resume whose
+        spec supplies other ``inputs`` than the checkpoint was made from is refused
+        (:class:`InputsChanged`, naming the keys and how to start fresh) before anything is
+        written.
         """
         if folder is None:
             folder = locate_job_folder(
@@ -285,12 +225,10 @@ class Job:
     ) -> Job:
         """Open an existing job folder as it stands, writing nothing.
 
-        The state is the folder's checkpoint as saved (``FileNotFoundError``
-        without one; a newer one is refused, ``ValueError``); ``job.json`` and
-        the state file are not rewritten, so a job loaded beside a running agent
-        changes nothing until its first write (the CLI and the library open a
-        job per call this way). A folder holding
-        another image folder's job is refused (``ValueError``).
+        The state is the folder's checkpoint as saved (``FileNotFoundError`` without one;
+        a newer one is refused, ``ValueError``); ``job.json`` and the state file are not
+        rewritten, so a job loaded beside a running agent changes nothing until its first
+        write. A folder holding another image folder's job is refused (``ValueError``).
         *persist* False: the job writes nothing at all (:attr:`persist`).
         """
         images = Path(os.path.abspath(workspace.image_folder))
@@ -319,11 +257,7 @@ class Job:
         return job
 
     def _write_upgrade_if_writable(self) -> None:
-        """:meth:`_write_upgrade`, kept in memory where the folder refuses it.
-
-        Windows' ``os.access`` reads neither a folder's permissions nor a
-        file's read-only flag, so the refusal comes from the write itself.
-        """
+        """:meth:`_write_upgrade`, kept in memory where the folder refuses it."""
         try:
             self._write_upgrade()
         except PermissionError as exc:
@@ -334,11 +268,7 @@ class Job:
             )
 
     def _write_upgrade(self) -> None:
-        """Write the state at the current format, read again under
-        the job's lock first: another process may have migrated (and written
-        to) the job since it was read, and its state is the one kept. Nothing
-        is written when that read needs no upgrade and every section has its
-        opening image."""
+        """Write the state at the current format, re-read under the lock; nothing if no upgrade."""
         workspace = self.workspace
         assert workspace is not None
         with self.lock.held():
@@ -354,16 +284,17 @@ class Job:
 
     @property
     def workspace(self) -> Workspace | None:
-        """The workspace the job's sections and atlas are read through (set by
-        :meth:`open`, :meth:`load` and the tool door): every checkpoint rewrites
-        ``registration.json`` through it
-        (:func:`langslice.job.exports.public_files.write_registration`), and
-        its made
-        section images are read from this job's folder."""
+        """The workspace the job's sections and atlas are read through: every checkpoint
+        rewrites ``registration.json`` through it, and its made section images are read
+        from this job's folder.
+        """
         return self.checkpoints.workspace
 
     @workspace.setter
     def workspace(self, workspace: Workspace | None) -> None:
+        """The workspace the job's sections and atlas are read through: every checkpoint
+        rewrites ``registration.json`` through it, and its made section images are read
+        from this job's folder."""
         self.checkpoints.workspace = workspace
         if workspace is not None and workspace.job_folder is None:
             workspace.job_folder = str(self.layout.folder)
@@ -376,14 +307,13 @@ class Job:
     @property
     def engine_log(self) -> str | None:
         """Where the registration engines' own output goes while they fit
-        (``logs/engine.log``, :mod:`langslice.engines.engine_log`); None for
-        a job that persists nothing."""
+        (``logs/engine.log``); None for a job that persists nothing.
+        """
         return str(self.layout.logs_dir / "engine.log") if self.persist else None
 
     @property
     def deformations(self) -> record_store.RecordStore:
-        """Fitted records, saved in each section's folder
-        (``sections/<name>/deformable/<key>``; made on first use)."""
+        """Fitted records, saved in each section's folder (``sections/<name>/deformable/<key>``)."""
         if self._deformations is None:
             self._deformations = record_store.RecordStore(
                 root=self.layout.sections_dir, folder_of=self.layout.deformable_dir
@@ -391,8 +321,7 @@ class Job:
         return self._deformations
 
     def _registration_numbers(self, ids: Sequence[str]) -> dict[str, int]:
-        """The number of the registration each section of *ids* holds now,
-        for the sections that hold a numbered one (a picture records them)."""
+        """The registration number each of *ids* holds now, where it holds a numbered one."""
         out: dict[str, int] = {}
         for section_id in ids:
             record = self.state.by_id(section_id)
@@ -407,8 +336,7 @@ class Job:
 
     @contextlib.contextmanager
     def acting(self, tool: str) -> Iterator[None]:
-        """This thread runs *tool*'s call for the block: the history lines its
-        writes append are made by it."""
+        """This thread runs *tool*'s call: the history lines its writes append name it."""
         outer = getattr(self._acting, "tool", None)
         self._acting.tool = tool
         try:
@@ -425,17 +353,14 @@ class Job:
     def writing(self) -> Iterator[dict[str, Any] | None]:
         """Hold the job folder's write lock and bring the state up to date.
 
-        Every write goes lock -> :meth:`sync` (reload what another writer
-        saved) -> apply -> :meth:`commit` -> unlock, so a running agent, CLI
-        calls and scripts on one folder never overwrite each other. Yields
-        what :meth:`sync` returned (the state as held before a reload, or
-        None). Reentrant in this thread. A long operation computes outside
-        it, from the state it read, and enters it only to apply: after the
-        sync it checks that each section's inputs are unchanged and refuses
-        a section whose inputs moved (``STALE_INPUT``). The section records
-        are new objects after a reload: resolve them by id inside the block.
-        The writes inside one outermost block share one write number in the
-        section histories.
+        Every write goes lock -> :meth:`sync` (reload what another writer saved) -> apply
+        -> :meth:`commit` -> unlock, so a running agent, CLI calls and scripts on one
+        folder never overwrite each other. Yields what :meth:`sync` returned. Reentrant in
+        this thread. A long operation computes outside it, from the state it read, and
+        enters it only to apply: after the sync it checks that each section's inputs are
+        unchanged and refuses a section whose inputs moved (``STALE_INPUT``). The section
+        records are new objects after a reload: resolve them by id inside the block. The
+        writes inside one outermost block share one write number in the section histories.
         """
         with self.lock.held():
             synced = self.sync()
@@ -447,15 +372,13 @@ class Job:
 
     @contextlib.contextmanager
     def reading(self) -> Iterator[None]:
-        """For a read: the state brought up to date without waiting for
-        another writer, then read beside this process's other reads (looks
-        and zooms of one turn run side by side); only a thread that writes
-        is kept out. When no other thread holds the job, it is synced first:
-        when another process holds the job folder's lock (a long fit
-        applying) the state is
-        read as that process last saved it, and the next locked :meth:`sync`
-        puts the job's own back first. When another thread of this process
-        reads or writes, the state held in memory is already its latest."""
+        """For a read: the state brought up to date without waiting for another writer, then
+        read beside this process's other reads; only a thread that writes is kept out.
+        When no other thread holds the job, it is synced first: when another process holds
+        the job folder's lock (a long fit applying) the state is read as that process last
+        saved it. When another thread of this process reads or writes, the state in memory
+        is already its latest.
+        """
         with self.lock.alone_if_free() as alone:
             if alone:
                 with self.lock.held_if_free() as free:
@@ -467,7 +390,6 @@ class Job:
             yield
 
     def _peek(self) -> None:
-        """Read the state file as it stands, without the lock (:meth:`reading`)."""
         stamp = file_stamp(self.checkpoints.path)
         if stamp in (self.checkpoints.stamp, self._peek_stamp):
             return
@@ -488,12 +410,11 @@ class Job:
         self.checkpoints.notify()
 
     def sync(self) -> dict[str, Any] | None:
-        """Reload the state file if it changed on disk since this job last
-        read or wrote it.
+        """Reload the state file if it changed on disk since this job last read or wrote it.
 
-        Returns the state as this job held it before a reload, or ``None``
-        when nothing was reloaded. A file that does not parse (a script mid-write) is left
-        alone and read at the next call; the job's own next write replaces it.
+        Returns the state as this job held it before a reload, or ``None`` when nothing was
+        reloaded. A file that does not parse (a script mid-write) is left alone and read at
+        the next call.
         """
         if self._peeked is not None:
             self.state.replace_with(stack_from_json(self._peeked))
@@ -530,13 +451,8 @@ class Job:
     def commit(self, before: dict[str, Any]) -> None:
         """Record one write, then checkpoint.
 
-        A history line for each section the write changed. Call it inside
-        :meth:`writing`, with *before* taken there.
-
-        Parameters
-        ----------
-        before
-            The state before the write, as :meth:`snapshot` gives it.
+        A history line for each section the write changed. Call it inside :meth:`writing`,
+        with *before*, the state as :meth:`snapshot` gave it, taken there.
         """
         with self.lock.held():
             self.journal.record(before, self.actor)
@@ -545,13 +461,9 @@ class Job:
     def amend(self, before: JsonObject) -> None:
         """Record a change that belongs to the last write, then checkpoint.
 
-        The deformations a write made stale are cleared after it: their
-        history lines are appended under the write's number. Call it inside :meth:`writing`.
-
-        Parameters
-        ----------
-        before
-            The state before the change, as :meth:`snapshot` gives it.
+        The deformations a write made stale are cleared after it: their history lines are
+        appended under the write's number. Call it inside :meth:`writing`, with *before*
+        from :meth:`snapshot`.
         """
         with self.lock.held():
             self.journal.amend(before, self.actor)
@@ -560,9 +472,8 @@ class Job:
     def clear_stale_deformations(self) -> list[str]:
         """Drop deformations whose linear placement changed; checkpoint; their ids.
 
-        A deformation is fitted on top of one linear placement; a write that
-        moves the position, orientation, cutting angles or transform makes it
-        stale. Called after every write, its history lines carry that write's number.
+        A write that moves the position, orientation, cutting angles or transform makes the
+        deformation fitted on the old placement stale. Called after every write.
         """
         with self.writing():
             before = self.snapshot()

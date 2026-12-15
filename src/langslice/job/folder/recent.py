@@ -1,19 +1,4 @@
-"""The jobs and projects opened on this computer, newest last.
-
-Jobs are in ``~/.langslice/recent_jobs.jsonl``, projects in
-``~/.langslice/recent_projects.jsonl`` (:func:`remember_project`, one line per
-project made or opened: ``folder``, ``at``; ``LANGSLICE_RECENT_PROJECTS``
-names another file or ``off``), so the LangSlice window lists the projects
-the person or their agent made.
-
-:meth:`langslice.job.job.Job.open` appends one line per open (``folder``,
-``image_folder``, ``atlas``, ``at``), so a viewer such as the LangSlice GUI
-can list the jobs any door made or resumed. ``LANGSLICE_RECENT_JOBS``
-(:data:`RECENT_ENV`) names another file, or ``off`` (also ``0``, ``false``,
-``no``, ``none``, empty) for none; the test suite sets it off. Past
-:data:`KEEP_BYTES` the file is rewritten with the newest line of each job
-folder, the newest :data:`KEEP_JOBS` of them. Writing it never fails an open.
-"""
+"""The jobs and projects opened on this computer, newest last."""
 
 from __future__ import annotations
 
@@ -118,8 +103,7 @@ def read(path: Path | None = None) -> list[dict[str, Any]]:
 
 
 def _compact(path: Path) -> None:
-    """Rewrite *path* with the newest line of each of the newest
-    :data:`KEEP_JOBS` folders, oldest first."""
+    """Rewrite *path* with the newest line of each of the newest :data:`KEEP_JOBS` folders."""
     newest: dict[str, dict[str, Any]] = {}
     for entry in read(path):
         newest.pop(entry["folder"], None)

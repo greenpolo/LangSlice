@@ -1,12 +1,5 @@
 """The job's atlas (``job.atlas``, ``ctx.atlas``): its facts, its planes, its
-regions and its volumes.
-
-:class:`Atlas` is the one place a script reaches the atlas
-the job registers to: planes through it at any placements
-(:class:`~langslice.core.atlas.planes.AtlasPlanes`), regions by name
-(:class:`~langslice.core.atlas.regions.RegionSet`), a search of its region
-names, and its whole volumes. Nothing here is written.
-"""
+regions and its volumes."""
 
 from __future__ import annotations
 
@@ -29,15 +22,7 @@ if TYPE_CHECKING:
 
 
 class Atlas:
-    """The atlas the job registers to: ``job.atlas``, ``ctx.atlas``.
-
-    Parameters
-    ----------
-    run
-        The run the call belongs to: its job, workspace and spec.
-    records
-        How a section is found by filename.
-    """
+    """The atlas the job registers to: ``job.atlas``, ``ctx.atlas``."""
 
     def __init__(self, run: Run, records: Records) -> None:
         self._run = run
@@ -101,21 +86,20 @@ class Atlas:
         sections: Sequence[object] | None = None,
     ) -> AtlasPlanes:
         """Planes through the atlas, cut as the job's sections are
-        (:class:`~langslice.core.atlas.planes.AtlasPlanes`): at *position_mm*
-        (atlas millimetres along the slicing axis, the stack's convention) and
-        cutting angles *pitch_deg* / *yaw_deg*, each a number for one plane or
-        arrays (broadcast against each other) for many; or the planes
-        *sections* (filenames) are placed on now. Nothing is written.
+        (:class:`~langslice.core.atlas.planes.AtlasPlanes`): at *position_mm* (atlas
+        millimetres along the slicing axis, the stack's convention) and cutting angles
+        *pitch_deg* / *yaw_deg*, each a number for one plane or arrays (broadcast against
+        each other) for many; or the planes *sections* (filenames) are placed on now.
+        Nothing is written.
 
-        What planes give (``help(planes)``): ``planes.sample(what, xy=None,
-        order=1, device="cpu")`` reads ``"annotation"`` (ids), an atlas image
-        (``"template"``, ``"nissl"``), :meth:`regions` (how much of each
-        point each covers) or a volume of your own, on every pixel of the
-        native grid or at native pixels ``xy``, on the CPU or a GPU, with a
-        torch ``xy`` differentiably; ``planes.masks(regions)`` and
+        What planes give (``help(planes)``): ``planes.sample(what, xy=None, order=1,
+        device="cpu")`` reads ``"annotation"`` (ids), an atlas image (``"template"``,
+        ``"nissl"``), :meth:`regions` (how much of each point each covers) or a volume of
+        your own, on every pixel of the native grid or at native pixels ``xy``, on the CPU
+        or a GPU, with a torch ``xy`` differentiably; ``planes.masks(regions)`` and
         ``planes.mask(regions)`` boolean region masks with sides applied;
-        ``planes.areas_mm2(regions, device="cpu")`` each region's area per
-        plane; ``planes.slice_planes()`` each plane's position and angles;
+        ``planes.areas_mm2(regions, device="cpu")`` each region's area per plane;
+        ``planes.slice_planes()`` each plane's position and angles;
         ``planes.pixel_to_um()`` the native pixels in atlas micrometres;
         ``planes.left_hemisphere()`` the animal's left.
 
@@ -132,8 +116,9 @@ class Atlas:
             many = job.atlas.planes(positions, pitch_deg=pitches)   # (B,)
             values = many.sample("template", xy=xy, xy_per_plane=True, device="cuda")
 
-        ``RefusedError`` ``BAD_ARGUMENT`` for values that are not finite, or for
-        both or neither of *position_mm* and *sections*."""
+        ``RefusedError`` ``BAD_ARGUMENT`` for values that are not finite, or for both or
+        neither of *position_mm* and *sections*.
+        """
         atlas, state = self._run.workspace.atlas, self._run.state
         if (position_mm is None) == (sections is None):
             raise RefusedError(
@@ -154,20 +139,19 @@ class Atlas:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
 
     def regions(self, entries: str | int | Iterable[str | int]) -> RegionSet:
-        """Atlas regions by name (:class:`~langslice.core.atlas.regions.RegionSet`):
-        each of *entries* an acronym or id, descendants included, optionally
-        one hemisphere of the animal (``"<acronym>:left"``,
-        ``"<acronym>:right"``). ``regions.ids`` is the sorted 1-D ``int64``
-        union of all entries' ids and ``regions.entries`` holds each entry's
-        ``ids``; ``regions.mask(labels)`` and ``regions.masks(labels)`` the
-        pixels of a label map they cover (pass ``regions.sides_on(planes)``
-        or ``left_hemisphere=...`` for one-sided entries);
-        ``regions.merged()`` their union as one region;
-        ``planes.sample(regions)``, ``planes.masks(regions)``,
-        ``planes.mask(regions)`` and ``planes.areas_mm2(regions)`` read them
-        on atlas planes. ``RefusedError`` ``NOT_FOUND`` for a name the atlas does
-        not have (listing closest structures; :meth:`find` searches its
-        names), ``BAD_ARGUMENT`` for an unknown side."""
+        """Atlas regions by name (:class:`~langslice.core.atlas.regions.RegionSet`): each of
+        *entries* an acronym or id, descendants included, optionally one hemisphere of the
+        animal (``"<acronym>:left"``, ``"<acronym>:right"``). ``regions.ids`` is the
+        sorted 1-D ``int64`` union of all entries' ids and ``regions.entries`` holds each
+        entry's ``ids``; ``regions.mask(labels)`` and ``regions.masks(labels)`` the pixels
+        of a label map they cover (pass ``regions.sides_on(planes)`` or
+        ``left_hemisphere=...`` for one-sided entries); ``regions.merged()`` their union
+        as one region; ``planes.sample(regions)``, ``planes.masks(regions)``,
+        ``planes.mask(regions)`` and ``planes.areas_mm2(regions)`` read them on atlas
+        planes. ``RefusedError`` ``NOT_FOUND`` for a name the atlas does not have (listing
+        closest structures; :meth:`find` searches its names), ``BAD_ARGUMENT`` for an
+        unknown side.
+        """
         items: list[str | int] = [entries] if isinstance(entries, (str, int)) else list(entries)
         try:
             for entry in items:
@@ -206,12 +190,12 @@ class Atlas:
 
     def partition(self, partition: str) -> RegionSet:
         """A partition the atlas publishes of the whole brain, as a
-        :class:`~langslice.core.atlas.regions.RegionSet`:
-        ``"major_divisions"`` or ``"summary_structures"`` (Allen's lists and
-        the same for the Kim and SilvaLab mouse atlases). ``RefusedError``
-        ``NOT_FOUND`` names the atlases that publish one when this one does not;
-        ``regions.at_depth(n)``, ``.leaves()`` and ``.cover()`` make a
-        partition of your own."""
+        :class:`~langslice.core.atlas.regions.RegionSet`: ``"major_divisions"`` or
+        ``"summary_structures"`` (Allen's lists and the same for the Kim and SilvaLab
+        mouse atlases). ``RefusedError`` ``NOT_FOUND`` names the atlases that publish one
+        when this one does not; ``regions.at_depth(n)``, ``.leaves()`` and ``.cover()``
+        make a partition of your own.
+        """
         atlas = self._run.workspace.atlas
         empty = RegionSet.of(atlas, [])
         try:
@@ -222,12 +206,12 @@ class Atlas:
         return empty.of_ids((sid, None) for sid in listed)
 
     def volume(self, kind: str = "template", *, um: float | None = None) -> np.ndarray:
-        """The atlas's whole volume *kind* (``annotation`` or one of
-        :attr:`images`) on its own grid, the atlas's axis order (read only:
-        copy it before changing it). *um* averages an image in blocks of
-        whole voxels to about that many micrometres first, kept on disk for
-        every process (``annotation`` is not averaged: read labels from
-        :attr:`brainglobe`'s coarser levels or with nearest steps)."""
+        """The atlas's whole volume *kind* (``annotation`` or one of :attr:`images`) on its
+        own grid, the atlas's axis order (read only: copy it before changing it). *um*
+        averages an image in blocks of whole voxels to about that many micrometres first,
+        kept on disk for every process (``annotation`` is not averaged: read labels from
+        :attr:`brainglobe`'s coarser levels or with nearest steps).
+        """
         from langslice.core.atlas.averaged import averaged_volume, block_factors
         from langslice.core.atlas.images import atlas_images, atlas_volume
 
@@ -314,16 +298,16 @@ class Atlas:
         outside: float = 0.0,
     ) -> str:
         """Add an atlas image of your own under *name*: from then on every fit
-        (``atlas_image=name``), plane (``planes.sample(name)``), frame,
-        sampler and picture of this process reads it as one of the atlas's
-        images. Give either *volume*, a whole volume on the atlas grid
-        (:meth:`volume`'s shape), or *regions*, a value per region
-        (``{"CTX": 0.8, "fiber tracts": 0.1, 1089: 0.5}``: acronyms, names or
-        ids, each with its descendants, a later entry over an earlier one;
-        ``"CTX:left"`` one hemisphere of the animal) painted through the
-        annotation, *outside* everywhere else: a stain
-        predicted from the atlas's regions to fit a section's stain against.
-        Adding under the same name again replaces it. Returns *name*."""
+        (``atlas_image=name``), plane (``planes.sample(name)``), frame, sampler and
+        picture of this process reads it as one of the atlas's images. Give either
+        *volume*, a whole volume on the atlas grid (:meth:`volume`'s shape), or *regions*,
+        a value per region (``{"CTX": 0.8, "fiber tracts": 0.1, 1089: 0.5}``: acronyms,
+        names or ids, each with its descendants, a later entry over an earlier one;
+        ``"CTX:left"`` one hemisphere of the animal) painted through the annotation,
+        *outside* everywhere else: a stain predicted from the atlas's regions to fit a
+        section's stain against. Adding under the same name again replaces it. Returns
+        *name*.
+        """
         from langslice.core.atlas.images import add_image
         from langslice.core.atlas.sampling import compact_annotation
 
@@ -393,13 +377,14 @@ class Atlas:
         pitch_deg: float = 0.0,
         yaw_deg: float = 0.0,
     ) -> list[RegionExtent]:
-        """Where each region begins and ends along the slicing axis at cutting
-        angles *pitch_deg* and *yaw_deg*: the position of the first and the
-        last plane that cuts it (:class:`~langslice.core.atlas.extent.RegionExtent`,
-        in the stack's positions), one per entry of *regions* (a region set, or
-        names as :meth:`regions` takes them; ``"HF:left"`` counts one side).
-        Comparing where a section first shows a structure with these says
-        where it was cut; the two sides of one structure differ with the yaw."""
+        """Where each region begins and ends along the slicing axis at cutting angles
+        *pitch_deg* and *yaw_deg*: the position of the first and the last plane that cuts
+        it (:class:`~langslice.core.atlas.extent.RegionExtent`, in the stack's positions),
+        one per entry of *regions* (a region set, or names as :meth:`regions` takes them;
+        ``"HF:left"`` counts one side). Comparing where a section first shows a structure
+        with these says where it was cut; the two sides of one structure differ with the
+        yaw.
+        """
         from langslice.core.atlas.extent import region_extents
 
         held = regions if isinstance(regions, RegionSet) else self.regions(regions)
@@ -452,8 +437,7 @@ class Atlas:
 
 
 def _one_side(atlas: Any, covered: np.ndarray, side: str, entry: str) -> np.ndarray:
-    """*covered* (a bool volume on the atlas grid) limited to the hemisphere
-    *side*; ``BAD_ARGUMENT`` for a half of a picture, which a volume has not."""
+    """*covered* limited to the hemisphere *side*; ``BAD_ARGUMENT`` for half a picture."""
     if side not in HEMISPHERES:
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,

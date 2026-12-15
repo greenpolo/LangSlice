@@ -1,13 +1,4 @@
-"""What a long operation's result depends on, per section: checked before it applies.
-
-A fit or an export computes outside the job's write
-lock, from the state it read, so a running agent and CLI calls keep working
-meanwhile. Before it applies, under the lock and after the job has reloaded
-what others wrote (:meth:`langslice.job.job.Job.writing`), it compares
-each section's :func:`section_inputs` with the value it computed from: an
-unchanged section is applied, a changed one is refused as that section's
-row (``STALE_INPUT``) and the others still apply.
-"""
+"""What a long operation's result depends on, per section: checked before it applies."""
 
 from __future__ import annotations
 
@@ -28,12 +19,7 @@ def section_inputs(
     *,
     deformation: bool = False,
 ) -> str:
-    """A digest of what a fit of *record* reads: its linear placement
-    (position, plane, cutting angles, flip, rotation, transform), its made
-    images (``{name: digest}``: remaking one makes the section stale), its
-    damage (the marked regions, which the native fits leave out), and with
-    *deformation* its applied deformation
-    (a fit on top of it)."""
+    """A digest of what a fit of *record* reads (placement, images, damage, *deformation*)."""
     held: dict[str, Any] = {
         "linear": linear_key(state, record),
         "images": images_digest(record),
@@ -46,13 +32,7 @@ def section_inputs(
 
 
 def stale_refusal() -> RefusedError:
-    """Return the refusal of a section whose inputs changed meanwhile.
-
-    Returns
-    -------
-    RefusedError
-        ``STALE_INPUT``, saying to run the fit again.
-    """
+    """The ``STALE_INPUT`` refusal of a section whose inputs changed meanwhile."""
     return RefusedError(
         RefusalCode.STALE_INPUT,
         "This section's placement, images or deformation changed while the "

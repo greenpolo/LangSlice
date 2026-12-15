@@ -34,10 +34,7 @@ class Submitted:
 
 
 def clean_breaks(job: Job, values: Any) -> list[int]:
-    """The interval breaks *values* name (a list of filenames from a model: a
-    trust boundary), as the corrected indices the state keeps.
-    ``NOT_FOUND`` for a name that is no section's; ``BAD_ARGUMENT`` for
-    anything but a list."""
+    """The interval breaks *values* name (filenames from a model) as the corrected indices kept."""
     if values is None:
         return []
     if not isinstance(values, (list, tuple)):
@@ -60,20 +57,18 @@ def submit(
 
     The gates, in order: the job's (:func:`~langslice.job.gates.submit_errors`:
     positions, interval breaks, transforms, and, when the host requires one
-    (``NonlinearSpec.require_deformation``), a deformation on every section).
-    A refusal is :class:`RefusedError` with the gate's payload, nothing written.
+    (``NonlinearSpec.require_deformation``), a deformation on every section). A refusal
+    is :class:`RefusedError` with the gate's payload, nothing written.
 
-    The write: the interval breaks (*interval_breaks*: the filenames of the
-    sections after each gap, :func:`clean_breaks`; kept as corrected indices,
-    sorted, unique), the corrected order reversed when it runs against the
-    atlas (a convention, not an inference: noted, never asked of the agent),
-    the cleaned *notes* and a ``submit: <summary>`` note, ``submitted``. Then
-    every queued picture is written to the job folder before this returns, and,
-    with *workspace*, the stack's exports
-    (:func:`langslice.job.exports.export.export_stack`: QuickNII,
-    VisuAlign, ``registration.json``, layers; a failure there is logged,
-    the submit stands). The per-section maps are not written: the ``export_maps`` verb
-    writes them on demand.
+    The write: the interval breaks (*interval_breaks*: the filenames of the sections
+    after each gap, :func:`clean_breaks`; kept as corrected indices, sorted, unique),
+    the corrected order reversed when it runs against the atlas (a convention, not an
+    inference: noted, never asked of the agent), the cleaned *notes* and a
+    ``submit: <summary>`` note, ``submitted``. Then every queued picture is written to
+    the job folder before this returns, and, with *workspace*, the stack's exports
+    (:func:`langslice.job.exports.export.export_stack`: QuickNII, VisuAlign,
+    ``registration.json``, layers; a failure there is logged, the submit stands). The
+    per-section maps are not written: the ``export_maps`` verb writes them on demand.
     """
     breaks = clean_breaks(job, interval_breaks)
     refusal = submit_errors(job.state, job.spec, breaks)

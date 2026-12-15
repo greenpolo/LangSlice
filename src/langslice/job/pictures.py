@@ -1,15 +1,5 @@
 """The pictures of a script's context (``ctx.pictures``, ``job.pictures``): what ``look``
-draws with a proposal applied, several pictures on one sheet, and pictures
-saved.
-
-Every picture here is a :class:`~langslice.job.picture.Picture`, which
-keeps what it shows with its image. :func:`overlay_picture` draws a section's
-overlay as it stands or with a proposal not yet written (``Section.overlay``).
-:class:`Pictures` draws the positioning picture the same way, captions a
-picture for the agent, tiles pictures into one sheet (:meth:`Pictures.sheet`)
-and saves pictures as numbered pictures of the job at once
-(:meth:`Pictures.show`). A tool's pictures are saved when it returns them;
-nothing here writes the registration.
+draws with a proposal applied, several pictures on one sheet, and pictures saved.
 """
 
 from __future__ import annotations
@@ -45,11 +35,7 @@ def pictures_of(
     proposal: str = "",
     framed: bool = True,
 ) -> list[Picture]:
-    """The pictures *draw* makes, as a tool's door and :meth:`Pictures.show`
-    save them. A picture of a *proposal* (what it proposes, in words) is
-    marked as showing no registration the section holds (its saved index line
-    names none); *framed* False drops its frame, for a proposal whose record is
-    not in the job."""
+    """The pictures *draw* makes, as a tool's door and :meth:`Pictures.show` save them."""
     made: list[Picture] = []
     for shown in draw():
         if proposal:
@@ -65,9 +51,7 @@ def pictures_of(
 
 
 def captioned(picture: Picture, text: str, sections: Sequence[object] = ()) -> Picture:
-    """*picture* with *text* in a caption band below it, keeping what it
-    shows: its frame on the taller picture, its own caption after *text*,
-    and *sections* (filenames) in place of its own when given."""
+    """*picture* with *text* in a caption band, keeping its frame, caption and *sections*."""
     from langslice.core.pictures.captions import caption
 
     image = caption(picture.image, text)
@@ -100,9 +84,7 @@ def overlay_picture(
     resolution: int | None,
     look: dict[str, Any] | None = None,
 ) -> Picture:
-    """The overlay ``look`` draws of *section*, as it stands or with
-    *proposal* applied and not written (``Section.overlay``), with *look*'s
-    options (:data:`LOOK_OPTIONS`, as ``look`` takes them)."""
+    """The overlay ``look`` draws of *section*, as it stands or with *proposal* applied."""
     unknown = sorted(set(look or {}) - set(LOOK_OPTIONS))
     if unknown:
         raise RefusedError(
@@ -171,8 +153,6 @@ def _overlay(
 
 
 def _proposal_store(reach: Reach, warp: MappedWarp) -> Any:
-    """A record store that holds *warp*'s record (in memory only) and reads
-    every other from the job's."""
     from langslice.core.stack.record_store import RecordStore
 
     held = reach.run.job.deformations
@@ -182,21 +162,14 @@ def _proposal_store(reach: Reach, warp: MappedWarp) -> Any:
 
 
 def _several(pictures: Any) -> list[Any]:
-    """*pictures* as a list: one picture, PIL image or array alone, or each
-    of several."""
     if isinstance(pictures, (Picture, Image.Image)) or hasattr(pictures, "shape"):
         return [pictures]
     return list(pictures)
 
 
 class Pictures:
-    """The job's pictures: the positioning picture, captions, several pictures
-    on one sheet, pictures saved at once (``job.pictures``, ``ctx.pictures``).
-
-    Parameters
-    ----------
-    reach
-        How the context reaches its job: the run, the records and the call.
+    """The job's pictures: the positioning picture, captions, several pictures on one sheet,
+    pictures saved at once (``job.pictures``, ``ctx.pictures``).
     """
 
     def __init__(self, reach: Reach) -> None:
@@ -213,18 +186,18 @@ class Pictures:
         resolution: int | None = None,
         part: int | None = None,
     ) -> list[Picture]:
-        """The positioning picture (``look`` mode ``positioning``: the
-        sections in order beside the atlas planes at their positions, captioned), as it stands, or
-        as proposed and not written: with *proposals* each section at the position its proposal
-        gives (its candidate plane's, ``Proposal.at``, else the one it
-        proposes), and with *angles* ``(pitch_deg, yaw_deg)`` the whole stack
-        at those cutting angles. A proposed picture has a last caption band
-        saying it is not written. A long stack is several pictures (parts of
-        the stack): all are returned, in order, or with *part* (0-based) only
-        that one. Sections without a position are left out of the atlas column
-        as in ``look``. *resolution* is the long edge of each section's tile
-        (None: the job's level). Nothing is saved or written here: a tool
-        returns the pictures, :meth:`show` saves them at once."""
+        """The positioning picture (``look`` mode ``positioning``: the sections in order
+        beside the atlas planes at their positions, captioned), as it stands, or as
+        proposed and not written: with *proposals* each section at the position its
+        proposal gives (its candidate plane's, ``Proposal.at``, else the one it proposes),
+        and with *angles* ``(pitch_deg, yaw_deg)`` the whole stack at those cutting angles.
+        A proposed picture has a last caption band saying it is not written. A long stack
+        is several pictures (parts of the stack): all are returned, in order, or with
+        *part* (0-based) only that one. Sections without a position are left out of the
+        atlas column as in ``look``. *resolution* is the long edge of each section's tile
+        (None: the job's level). Nothing is saved or written here: a tool returns the
+        pictures, :meth:`show` saves them at once.
+        """
         proposed = bool(proposals) or angles is not None
         made = pictures_of(
             lambda: self._positioning(ids, proposals, angles, resolution, part),
@@ -284,12 +257,12 @@ class Pictures:
         angles: Any = None,
         resolution: int | None = None,
     ) -> list[Picture]:
-        """*section* beside the atlas plane at each of *positions_mm*, every
-        tile at one scale with the section at its registered size (``look``
-        mode ``planes``): one picture per pair of cutting angles in *angles*
-        (one ``(pitch_deg, yaw_deg)``, several, or None for the section's
-        own), at most 15 positions each. Not saved (:meth:`show` saves
-        them)."""
+        """*section* beside the atlas plane at each of *positions_mm*, every tile at one
+        scale with the section at its registered size (``look`` mode ``planes``): one
+        picture per pair of cutting angles in *angles* (one ``(pitch_deg, yaw_deg)``,
+        several, or None for the section's own), at most 15 positions each. Not saved
+        (:meth:`show` saves them).
+        """
         import numpy as np
 
         from langslice.core.pictures import look as looks
@@ -321,15 +294,14 @@ class Pictures:
         return made
 
     def caption(self, picture: Any, text: str, *, sections: Sequence[object] = ()) -> Picture:
-        """*picture* (a :class:`~langslice.job.picture.Picture`, or a PIL
-        image or array of your own) with *text* in a caption band below it:
-        pictures reach a model as bare attachments, so what one shows is said
-        in the picture, and in the caption its entry in the reply's
-        ``pictures`` carries. The captioned picture keeps what *picture*
-        shows (a ``section.overlay``'s section, frame and layers), or shows
-        *sections* (filenames) for a picture of the caller's own: its saved
-        index line names them and the registration each is drawn under, which
-        ``section.history`` reads."""
+        """*picture* (a :class:`~langslice.job.picture.Picture`, or a PIL image or array of
+        your own) with *text* in a caption band below it: pictures reach a model as bare
+        attachments, so what one shows is said in the picture, and in the caption its entry
+        in the reply's ``pictures`` carries. The captioned picture keeps what *picture*
+        shows (a ``section.overlay``'s section, frame and layers), or shows *sections*
+        (filenames) for a picture of the caller's own: its saved index line names them and
+        the registration each is drawn under, which ``section.history`` reads.
+        """
         return captioned(as_picture(picture), text, sections)
 
     def sheets(
@@ -342,11 +314,11 @@ class Pictures:
         per_sheet: int | None = None,
         columns: int | None = None,
     ) -> list[Picture]:
-        """Any number of pictures as :meth:`sheet` pages of *per_sheet* each
-        (None: :data:`langslice.core.pictures.sheet.MAX_TILES`), in order,
-        *columns* as :meth:`sheet` takes it, each page's title saying
-        which part of how many it is: ``job.pictures.show(job.pictures.sheets(
-        pictures))`` saves them all."""
+        """Any number of pictures as :meth:`sheet` pages of *per_sheet* each (None:
+        :data:`langslice.core.pictures.sheet.MAX_TILES`), in order, *columns* as
+        :meth:`sheet` takes it, each page's title saying which part of how many it is:
+        ``job.pictures.show(job.pictures.sheets(pictures))`` saves them all.
+        """
         from langslice.core.pictures import sheet as sheets
 
         if not tiles:
@@ -377,23 +349,22 @@ class Pictures:
         long_edge: int | None = None,
         columns: int | None = None,
     ) -> Picture:
-        """Several pictures tiled into one, each scaled down whole under a
-        header with its label: one picture to look at for a section against
-        candidate planes, the atlas at several depths, or a stack at a glance.
+        """Several pictures tiled into one, each scaled down whole under a header with its
+        label: one picture to look at for a section against candidate planes, the atlas at
+        several depths, or a stack at a glance.
 
-        *tiles* are pictures (``section.overlay``'s, a reply's, saved ones),
-        PIL images, or arrays (``uint8`` gray or RGB as they are, a mask
-        white on black, other numbers stretched), as many as you like (each
-        is smaller the more there are). *labels* names them in order; *title*
-        captions the sheet; *long_edge* bounds it (None: the largest picture
-        this job shows); *columns* sets the columns (None: the sheet closest
-        to square). A sheet whose tiles are all
-        saved pictures keeps their numbers, so a ``zoom`` box on it is a zoom
-        on the picture under the box at its full detail; any other sheet is
-        zoomed as the pixels it has. A sheet that holds a proposal's picture
-        says in its caption that proposals are not written. Nothing is saved
-        here: a tool returns the sheet, :meth:`show` saves it at once.
-        ``RefusedError`` ``BAD_ARGUMENT`` for no tiles."""
+        *tiles* are pictures (``section.overlay``'s, a reply's, saved ones), PIL images, or
+        arrays (``uint8`` gray or RGB as they are, a mask white on black, other numbers
+        stretched), as many as you like (each is smaller the more there are). *labels*
+        names them in order; *title* captions the sheet; *long_edge* bounds it (None: the
+        largest picture this job shows); *columns* sets the columns (None: the sheet
+        closest to square). A sheet whose tiles are all saved pictures keeps their numbers,
+        so a ``zoom`` box on it is a zoom on the picture under the box at its full detail;
+        any other sheet is zoomed as the pixels it has. A sheet that holds a proposal's
+        picture says in its caption that proposals are not written. Nothing is saved here:
+        a tool returns the sheet, :meth:`show` saves it at once. ``RefusedError``
+        ``BAD_ARGUMENT`` for no tiles.
+        """
         from langslice.core.pictures import sheet as sheets
 
         if not tiles:
@@ -435,13 +406,13 @@ class Pictures:
         borders: bool = False,
         min_area_px: int | None = None,
     ) -> Picture:
-        """*picture* (a placement picture: ``section.overlay``'s, a ``look``
-        reply's, a saved one) with each atlas region's acronym written in it,
-        once per part large enough (*min_area_px*): the regions of *regions*
-        (a ``RegionSet`` or names), else the atlas's at *depth* (None: the
-        overlay's own depth), each label under it read from the picture's
-        atlas layer; *borders* draws where they meet too. ``RefusedError``
-        ``PRECONDITION`` for a picture that shows no atlas plane."""
+        """*picture* (a placement picture: ``section.overlay``'s, a ``look`` reply's, a saved
+        one) with each atlas region's acronym written in it, once per part large enough
+        (*min_area_px*): the regions of *regions* (a ``RegionSet`` or names), else the
+        atlas's at *depth* (None: the overlay's own depth), each label under it read from
+        the picture's atlas layer; *borders* draws where they meet too. ``RefusedError``
+        ``PRECONDITION`` for a picture that shows no atlas plane.
+        """
         from langslice.core.pictures.acronyms import ACRONYMS
         from langslice.core.pictures.frame import Frame
         from langslice.core.pictures.layer import Acronyms
@@ -473,15 +444,15 @@ class Pictures:
         region: str = "",
         long_edge: int | None = None,
     ) -> Picture:
-        """A box of *picture* drawn again at more detail, as ``zoom`` draws it,
-        saved and returned: *box* ``[x0, y0, x1, y1]`` in the picture's pixels
-        above its caption band, or *region* (an acronym, optionally with a
-        side) for that region's whole extent on an overlay. *picture* is a
-        :class:`Picture` (saved first if it is not) or a saved picture's
-        number; *long_edge* bounds the new picture (None: the job's picture
-        size). The box is redrawn from what the picture shows, from the stack
-        as it was then; a picture with nothing to redraw from is cropped from
-        its saved image. ``RefusedError`` as ``zoom`` is."""
+        """A box of *picture* drawn again at more detail, as ``zoom`` draws it, saved and
+        returned: *box* ``[x0, y0, x1, y1]`` in the picture's pixels above its caption
+        band, or *region* (an acronym, optionally with a side) for that region's whole
+        extent on an overlay. *picture* is a :class:`Picture` (saved first if it is not) or
+        a saved picture's number; *long_edge* bounds the new picture (None: the job's
+        picture size). The box is redrawn from what the picture shows, from the stack as it
+        was then; a picture with nothing to redraw from is cropped from its saved image.
+        ``RefusedError`` as ``zoom`` is.
+        """
         from langslice.core.pictures.sizes import picture_edge
         from langslice.job.looking.zoom import zoom_picture
 
@@ -506,18 +477,19 @@ class Pictures:
         return made[0]
 
     def masks(self, section: Any, mask: Any = None, atlas_mask: Any = None) -> Picture:
-        """*section* with its :class:`~langslice.job.masks.SectionMask`
-        hatched beside its native atlas plane with its
-        :class:`~langslice.job.masks.AtlasMask` hatched, so the two can be
-        seen to match; not saved (:meth:`show` saves it)."""
+        """*section* with its :class:`~langslice.job.masks.SectionMask` hatched beside its
+        native atlas plane with its :class:`~langslice.job.masks.AtlasMask` hatched, so the
+        two can be seen to match; not saved (:meth:`show` saves it).
+        """
         from langslice.job.masks import masks_picture
 
         return masks_picture(section, mask, atlas_mask)
 
     def saved(self, number: int) -> Picture:
-        """The job's saved picture *number* (a number a reply's ``pictures``
-        or ``tiled`` lists, or ``status`` names), read from its file.
-        ``RefusedError`` ``NOT_FOUND`` for a number the job has no picture of."""
+        """The job's saved picture *number* (one a reply's ``pictures`` or ``tiled`` lists, or
+        ``status`` names), read from its file. ``RefusedError`` ``NOT_FOUND`` for a number
+        the job has no picture of.
+        """
         self._records.fresh()
         return saved_picture(self._run.job, number)
 
@@ -528,21 +500,19 @@ class Pictures:
         caption: str = "",
         sections: Sequence[object] = (),
     ) -> list[Picture]:
-        """Save *pictures* (one, or several; a picture, a PIL image or an
-        array each) as numbered pictures of the job, written before this
-        returns: each comes back saved, its ``path`` the file to open and its
-        ``number`` what ``zoom`` takes.
+        """Save *pictures* (one, or several; a picture, a PIL image or an array each) as
+        numbered pictures of the job, written before this returns: each comes back saved,
+        its ``path`` the file to open and its ``number`` what ``zoom`` takes.
 
-        A picture drawn by the job (``section.overlay``,
-        :meth:`positioning_picture`, :meth:`sheet`, :meth:`caption`) is saved
-        with what it shows, as ``look`` saves its own: its sections, its
-        layers and frame for a placement picture, and for a proposal no
-        registration and a caption band saying it is NOT written. *caption*
-        adds a caption band to each first; *sections* (filenames) says which
-        sections a picture of your own shows. A picture that is saved already
-        comes back as it is.
+        A picture drawn by the job (``section.overlay``, :meth:`positioning_picture`,
+        :meth:`sheet`, :meth:`caption`) is saved with what it shows, as ``look`` saves its
+        own: its sections, its layers and frame for a placement picture, and for a proposal
+        no registration and a caption band saying it is NOT written. *caption* adds a
+        caption band to each first; *sections* (filenames) says which sections a picture of
+        your own shows. A picture that is saved already comes back as it is.
 
-        A script's pictures are saved as the tool ``script``."""
+        A script's pictures are saved as the tool ``script``.
+        """
         from langslice.job.views import captured
 
         given = [as_picture(item) for item in _several(pictures)]
@@ -590,9 +560,7 @@ class Pictures:
 
 
 def _atlas_layer(atlas: Any, held: Picture) -> Any:
-    """The atlas id under every pixel of *held*: from its frame when it was
-    drawn in this process, else its saved ``labels.tif``. ``PRECONDITION``
-    for a picture that shows no atlas plane."""
+    """The atlas id under every pixel of *held*; ``PRECONDITION`` if it shows no atlas plane."""
     import numpy as np
     import tifffile
 
@@ -611,10 +579,7 @@ def _atlas_layer(atlas: Any, held: Picture) -> Any:
 
 
 def _picture_sides(atlas: Any, chosen: Any, held: Picture) -> Any:
-    """The sides *chosen*'s one-sided entries need, on *held*'s own pixels
-    (:class:`~langslice.core.atlas.regions.PlaneSides`), or None when no
-    entry names a side. ``PRECONDITION`` when *held* has no frame to tell
-    the sides by (a picture read back from its file)."""
+    """The sides *chosen*'s one-sided entries need on *held*'s pixels, or None."""
 
     from langslice.core.atlas.regions import PlaneSides, has_sides
 
@@ -644,13 +609,10 @@ def region_labels(
     *,
     sides_of: Callable[[Any], Any],
 ) -> tuple[Any, dict[int, str]]:
-    """*labels* (atlas ids) grouped into *regions* (a ``RegionSet`` or
-    names; a one-sided entry only on its side, *sides_of* giving the
-    chosen regions' :class:`~langslice.core.atlas.regions.PlaneSides` on
-    *labels*' pixels, or None when none names a side), else each id into its
-    ancestor at *depth* (None:
-    :data:`~langslice.core.atlas.levels.OVERLAY_DEPTH`; an id no deeper is
-    its own group), and each group's acronym by its id."""
+    """*labels* (atlas ids) grouped into *regions* (a ``RegionSet`` or names; a one-sided
+    entry only on its side per *sides_of*), else each id into its ancestor at *depth*,
+    and each group's acronym by its id.
+    """
     import numpy as np
 
     from langslice.core.atlas.levels import OVERLAY_DEPTH
@@ -708,11 +670,10 @@ def section_overlay(
     depth: int | None = None,
     acronyms: bool = True,
 ) -> Picture:
-    """*section*'s own pixels, unwarped, with the atlas borders its
-    registration (or *proposal*) puts on them (``Section.overlay(space=
-    "section")``): each pixel's atlas region read through the registration,
-    grouped as :func:`region_labels` groups them, the borders where groups
-    meet and, with *acronyms*, each group's name."""
+    """*section*'s own pixels, unwarped, with the atlas borders its registration (or
+    *proposal*) puts on them (``Section.overlay(space="section")``): the borders where
+    :func:`region_labels` groups meet and, with *acronyms*, each group's name.
+    """
     import numpy as np
 
     from langslice.core.atlas.sampling import ANNOTATION

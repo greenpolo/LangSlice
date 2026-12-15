@@ -1,10 +1,5 @@
-"""Many proposals at once: the :class:`Proposals` an engine call over several
-sections or candidate planes returns.
-
-A batch keeps every proposal in the order it was made and every candidate that
-failed with the refusal that says why, so one bad section or plane never
-loses the rest. Nothing in a batch is written: ``job.write(batch)`` (or
-``job.write(batch.best_per_section(...))``) writes what the script chose.
+"""Many proposals at once: the :class:`Proposals` an engine call over several sections or
+candidate planes returns.
 """
 
 from __future__ import annotations
@@ -36,8 +31,9 @@ _GZIP_MAGIC = b"\x1f\x8b"
 
 @dataclass(frozen=True)
 class Failed:
-    """A candidate that gave no proposal: its section, the plane it was asked
-    at (None for the section's own) and the refusal that says why."""
+    """A candidate that gave no proposal: its section, the plane it was asked at (None for the
+    section's own) and the refusal.
+    """
 
     section: str
     position_mm: float | None
@@ -82,13 +78,12 @@ class Proposals(Sequence["Proposal"]):
         return f"Proposals({len(self.items)} over {sections} section(s), {len(self.failed)} failed)"
 
     def save(self, path: str | os.PathLike[str]) -> Path:
-        """Keep the batch in the file *path* for a later script
-        (:meth:`load`): every proposal with the digest of the section it was
-        computed from, so a write after loading still refuses one whose
-        section changed since (``STALE_INPUT``), the job they belong to, and
-        the failures. The file is a gzip-compressed pickle
-        (:data:`SAVE_COMPRESSION`), written under another name and renamed
-        into place, so a reader never opens half of one."""
+        """Keep the batch in the file *path* for a later script (:meth:`load`): every
+        proposal with the digest of the section it was computed from, so a write after
+        loading still refuses one whose section changed since (``STALE_INPUT``), the job
+        they belong to, and the failures. The file is a gzip-compressed pickle, written
+        under another name and renamed into place, so a reader never opens half of one.
+        """
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         jobs = {str(Path(p.reach.run.job.layout.folder).resolve()) for p in self.items}
@@ -118,13 +113,12 @@ class Proposals(Sequence["Proposal"]):
 
     @classmethod
     def load(cls, path: str | os.PathLike[str], job: Any) -> Proposals:
-        """The batch :meth:`save` kept in *path*, its proposals bound to
-        *job* (``langslice.open_job(...)``) again, ready to draw and to
-        ``job.write``; a folder of saved batches (an engine call's progress)
-        reads as one batch, its files in name order. A batch saved from
-        another job is refused (``BAD_ARGUMENT``): a filename names a section
-        within one job. Read only files of your own: a saved batch is a
-        pickle. A batch saved before batches were compressed reads too."""
+        """The batch :meth:`save` kept in *path*, its proposals bound to *job*
+        (``langslice.open_job(...)``) again, ready to draw and to ``job.write``; a folder
+        of saved batches (an engine call's progress) reads as one batch, its files in name
+        order. A batch saved from another job is refused (``BAD_ARGUMENT``). Read only
+        files of your own: a saved batch is a pickle.
+        """
         from langslice.job.proposal import Proposal
 
         source = Path(path)
@@ -174,10 +168,11 @@ class Proposals(Sequence["Proposal"]):
         )
 
     def select(self, include: Sequence[object] = (), exclude: Sequence[object] = ()) -> Proposals:
-        """The proposals (and failures) of the sections in *include* (all when
-        empty) and not in *exclude*: each a filename, a filename without its
-        extension, or a ``Section``, so ``job.write(props.select(exclude=
-        ["s065"]))`` writes every section but that one."""
+        """The proposals (and failures) of the sections in *include* (all when empty) and not
+        in *exclude*: each a filename, a filename without its extension, or a ``Section``,
+        so ``job.write(props.select(exclude=["s065"]))`` writes every section but that
+        one.
+        """
 
         def names(given: Sequence[object]) -> set[str]:
             return {str(getattr(item, "id", item)) for item in given}
@@ -200,9 +195,10 @@ class Proposals(Sequence["Proposal"]):
         return {name: self.for_section(name) for name in names}
 
     def best_per_section(self, score: Callable[[Proposal], float]) -> Proposals:
-        """One proposal per section: the one *score* rates highest. A score
-        ranks candidates to look at; the picture of each decides what is
-        written (``proposal.picture()``, ``job.pictures.sheet``)."""
+        """One proposal per section: the one *score* rates highest. A score ranks
+        candidates to look at; the picture of each decides what is written
+        (``proposal.picture()``, ``job.pictures.sheet``).
+        """
         return Proposals(
             tuple(max(held, key=score) for held in self.by_section.values() if len(held))
         )

@@ -1,8 +1,4 @@
-"""The ``zoom`` tool: a box of an earlier picture drawn again.
-
-:func:`langslice.verbs.zoom.zoom_tool` is the tool; :func:`zoom_picture` draws the box on a job (a
-sheet's box on the tile under it) and saves it as a picture of its own.
-"""
+"""The ``zoom`` tool: a box of an earlier picture drawn again and saved as a picture of its own."""
 
 from __future__ import annotations
 
@@ -43,8 +39,7 @@ class Zoomed:
 
 
 def _saved_image(job: Job, record: PictureRecord) -> Image.Image | None:
-    """The picture as it was saved: from memory (a dry run's newest), else
-    its JPEG in the job folder; None when neither exists."""
+    """The picture as saved: from memory (a dry run's newest), else its JPEG; None when neither."""
     try:
         if record.picture is not None:
             return record.picture.image.convert("RGB")
@@ -89,9 +84,7 @@ def _target(job: Job, picture: int | None) -> PictureRecord:
 
 
 def _content_box(recipe: dict[str, Any] | None, image: Image.Image) -> list[int] | None:
-    """``[x0, y0, x1, y1]``: the real picture inside a zoom's image, which a
-    caption band below it and black padding beside a narrow box surround (the
-    union of its frames, else its ``shown`` size from the corner)."""
+    """``[x0, y0, x1, y1]``: the real picture inside a zoom's image, minus caption and padding."""
     frames = frames_of(recipe)
     if frames:
         bounds = [held.bounds for held in frames]
@@ -125,23 +118,19 @@ def zoom_picture(
     region: str = "",
     size: int | None = None,
 ) -> Zoomed:
-    """*box* (``[x0, y0, x1, y1]``, pixels of picture *picture* above its
-    caption band) drawn again at more detail, saved as a picture of its own
-    (tool ``zoom``).
+    """*box* (``[x0, y0, x1, y1]``, pixels of *picture* above its caption band) drawn again at more
+    detail, saved as a picture of its own (tool ``zoom``).
 
-    *region* replaces *box* with one atlas region on an overlay: its whole
-    bounds with a small margin and only that region's border. Other modes
-    are ``BAD_ARGUMENT``, absent anatomy ``NOT_FOUND``. *picture* defaults to
-    the newest picture that is not itself a zoom. The box is redrawn from the
-    picture's recipe, from the stack as it was then (``stale`` when it has
-    changed since). A box on a zoom is read in the numbers its grid prints
-    (the whole picture's pixels), so it maps back onto the picture it came
-    from unchanged. A picture that cannot be redrawn (no recipe, or its
-    sections are gone) is cropped from its saved image and enlarged
-    (``redrawn`` False); a crop's recipe names its ``source`` picture, so a
-    crop of a crop is cut from the original. Refused: ``NOT_FOUND``,
-    ``BAD_ARGUMENT``, ``PRECONDITION`` (nothing to redraw from and no saved
-    image) and the other look refusals.
+    *region* replaces *box* with one atlas region on an overlay: its whole bounds with a small
+    margin and only that region's border. Other modes are ``BAD_ARGUMENT``, absent anatomy
+    ``NOT_FOUND``. *picture* defaults to the newest picture that is not itself a zoom. The box
+    is redrawn from the picture's recipe, from the stack as it was then (``stale`` when it has
+    changed since). A box on a zoom is read in the numbers its grid prints (the whole picture's
+    pixels). A picture that cannot be redrawn (no recipe, or its sections are gone) is cropped
+    from its saved image and enlarged (``redrawn`` False); a crop's recipe names its ``source``
+    picture, so a crop of a crop is cut from the original. Refused: ``NOT_FOUND``,
+    ``BAD_ARGUMENT``, ``PRECONDITION`` (nothing to redraw from and no saved image) and the other
+    look refusals.
     """
     target = _target(job, picture)
     if (target.recipe or {}).get("renderer") == sheets.RENDERER:
@@ -233,8 +222,7 @@ def zoom_picture(
 def _zoom_sheet(
     job: Job, workspace: Workspace, target: PictureRecord, box: Sequence[float], region: str
 ) -> Zoomed:
-    """A zoom on a sheet: the box on the tile that holds most of it, drawn
-    as a zoom of that tile's picture; the reply names the sheet."""
+    """A zoom on a sheet: the box on the tile that holds most of it, as a zoom of that tile."""
     recipe = target.recipe or {}
     numbers = [int(tile["picture"]) for tile in recipe.get("tiles") or []]
     listed = ", ".join(str(n) for n in numbers)

@@ -1,18 +1,4 @@
-"""What the library runs, told to each brain's log for the LangSlice window.
-
-An agent does most of its work in scripts, which the window cannot see. So the
-library's building blocks say what they run, whichever door called them: an
-engine or a stack search starting over its sections (``work_start``), each
-section an engine finishes (``work_step``) and the call's end (``work_end``),
-each a line in the ``logs/events.jsonl`` of every brain the call touches, with
-the call's id, the engine and the running script (``argv0``). The window
-animates them (a search's band on the cutting axis, a warp's grid, a fit's
-borders settling).
-
-Telling is an append to a file of the brain's own; a write that fails is
-dropped (:meth:`langslice.job.folder.layout.JobLayout.log_event`), so it never
-stops or slows the work it reports.
-"""
+"""What the library runs, told to each brain's log for the LangSlice window."""
 
 from __future__ import annotations
 
@@ -35,7 +21,6 @@ R = TypeVar("R")
 
 
 def _layout(section: Section) -> JobLayout | None:
-    """The job folder of *section*'s brain; None for a stand-in without one."""
     try:
         return section.reach.run.job.layout
     except AttributeError:
@@ -66,9 +51,7 @@ class Work:
     def start(
         cls, engine: str, kind: str, sections: Sequence[Section], total: int, **facts: Any
     ) -> Work:
-        """Tell that *engine* starts a *kind* call (``fit``, ``warp``,
-        ``search``) of *total* candidates over *sections*; *facts* ride along
-        (the candidate depths and angles of a search)."""
+        """Tell that *engine* starts a *kind* call of *total* candidates over *sections*."""
         work = cls(engine, kind, sections, total)
         for layout, ids in _by_brain(sections):
             layout.log_event(
@@ -116,8 +99,7 @@ _TELLING: ContextVar[bool] = ContextVar("langslice_telling_work", default=False)
 
 
 def _span(value: Any) -> dict[str, Any]:
-    """The candidate positions a search was given, as the window draws them:
-    their count and their least and greatest, in mm."""
+    """The candidate positions a search was given: their count, least and greatest in mm."""
     try:
         held = np.asarray(value, dtype=float).ravel()
     except (TypeError, ValueError):
@@ -133,9 +115,7 @@ def _span(value: Any) -> dict[str, Any]:
 
 
 def reported(engine: str, kind: str) -> Callable[[Callable[P, R]], Callable[P, R]]:
-    """Tell the window when a stack call of *engine* (its first argument, the
-    sections) starts and ends; a call made inside another reported call is
-    part of it and tells nothing of its own."""
+    """Tell the window when a stack call of *engine* starts and ends; nested calls tell nothing."""
 
     def wrap(function: Callable[P, R]) -> Callable[P, R]:
         @functools.wraps(function)

@@ -1,41 +1,7 @@
 """Each section's history: ``sections/<name>/history.jsonl``.
 
-One line per write that changed the section, appended under the job
-folder's lock and never rewritten. A line is the section's row of
-``state.json`` (its own ``cutting_angles_deg`` included) beside these
-fields:
-
-==================  ====================================================
-``seq``             the line's number in the file, from 1
-``step``            the job's write that appended it (0: the opening)
-``by``              the tool whose write it was; ``script`` for a
-                    script's own write; ``host`` for a state LangSlice
-                    found rather than made (the opening state, or the
-                    state before a write when no line held it yet)
-``at``              the local time
-``registration``    the number of the registration it holds, or null
-``digest``          that registration's identity (null: it holds none)
-``format_version``  the state format of the row
-==================  ====================================================
-
-**Registrations.** A section's registration is its orientation (flip and
-quarter turn), its transform and its deformation while that still sits on
-this linear placement (:func:`registration_value`). Each distinct one is
-numbered per section, from 1, when a write changes the section's
-registration to it (the one replaced is numbered first when it was not), or
-when ``section.history`` lists the one the section holds; a line
-holding a numbered one repeats its number. A ``host`` line's registration
-is listed as made by what its content says made it (:func:`guessed_maker`).
-
-Undo and a written history entry put lines back on sections
-(:func:`set_head`), each appending a line of its own.
-
-**Record folders.** After each write, a folder under a changed section's
-``deformable/`` that neither the section nor a line of its history names,
-directly or as a parent, is deleted: a fit saved and never applied.
-
-A line cut short (a write that died mid-line) is skipped when read, and the
-next line written starts on a line of its own.
+One line per write that changed the section, appended under the job folder's lock and never
+rewritten. A line is the section's row of ``state.json`` beside the fields of :class:`Row`.
 """
 
 from __future__ import annotations
@@ -69,27 +35,16 @@ REGISTRATION_KEYS = ("flip", "rotation_deg", "transform", "deformation")
 
 
 def now() -> str:
-    """Return the local time a line is written with.
-
-    Returns
-    -------
-    str
-        ``YYYY-MM-DD HH:MM:SS``.
-    """
+    """Return the local time a line is written with, ``YYYY-MM-DD HH:MM:SS``."""
     return time.strftime("%Y-%m-%d %H:%M:%S")
 
 
 class Row(Shape):
-    """Hold one line of a section's history (see the module text).
+    """One line of a section's history: the section's row of ``state.json`` plus these fields.
 
-    The section's row of ``state.json`` is the line's other keys.
-
-    Parameters
-    ----------
-    seq, step, by, at, registration, digest
-        The line's own fields.
-    format_version
-        The state format of the section's row.
+    ``seq`` the line's number, ``step`` the write's number, ``by`` the tool, ``at`` the time,
+    ``registration`` its number, ``digest`` its identity, ``format_version`` the row's state
+    format.
     """
 
     model_config = ConfigDict(frozen=True, extra="allow")
@@ -104,18 +59,7 @@ class Row(Shape):
 
     @classmethod
     def read(cls, data: JsonObject) -> Row | None:
-        """Return the line a JSON object holds; None when it holds none.
-
-        Parameters
-        ----------
-        data
-            One line of the file, parsed.
-
-        Returns
-        -------
-        Row or None
-            None for an object that is not a line.
-        """
+        """Return the line a JSON object holds; None for an object that is not a line."""
         try:
             return cls.from_json(data)
         except ValidationError:
@@ -167,19 +111,8 @@ class Row(Shape):
 def registration_value(state: Stack, section: Section) -> dict[str, JsonValue] | None:
     """Return the section's registration in its JSON form.
 
-    Parameters
-    ----------
-    state
-        The stack the section is in (its atlas and plane).
-    section
-        The section read.
-
-    Returns
-    -------
-    dict or None
-        Its orientation, transform and deformation (null when the
-        deformation was fitted on another linear placement); None while
-        it has neither a transform nor a current deformation.
+    Its orientation, transform and deformation (null when the deformation was fitted on another
+    linear placement); None while it has neither a transform nor a current deformation.
     """
     deformation = section.deformation
     if deformation is not None and deformation.linear_key != linear_key(state, section):
@@ -197,20 +130,7 @@ def registration_value(state: Stack, section: Section) -> dict[str, JsonValue] |
 
 
 def registration_key(state: Stack, section: Section) -> str | None:
-    """Return the identity of the registration a section holds.
-
-    Parameters
-    ----------
-    state
-        The stack the section is in.
-    section
-        The section read.
-
-    Returns
-    -------
-    str or None
-        Its :func:`registration_digest`; None while it holds none.
-    """
+    """Return the section's registration identity (:func:`registration_digest`); None while none."""
     value = registration_value(state, section)
     if value is None:
         return None
@@ -218,18 +138,7 @@ def registration_key(state: Stack, section: Section) -> str | None:
 
 
 def registration_digest(value: JsonObject) -> str:
-    """Return a registration's identity: its orientation, transform and record.
-
-    Parameters
-    ----------
-    value
-        A registration, as :func:`registration_value` gives it.
-
-    Returns
-    -------
-    str
-        Sixteen hex digits.
-    """
+    """Return a registration's identity: its orientation, transform and record."""
     deformation = value.get("deformation")
     key = deformation.get("key") if isinstance(deformation, Mapping) else None
     return content_digest(
@@ -243,19 +152,8 @@ def registration_digest(value: JsonObject) -> str:
 
 
 def guessed_maker(row: Row) -> str:
-    """Return what a line's registration says made it.
-
-    Parameters
-    ----------
-    row
-        A line holding a registration.
-
-    Returns
-    -------
-    str
-        The last deformation step's method; else the transform's tool;
-        ``supplied`` for a transform no tool of LangSlice made.
-    """
+    """Return what made a line's registration: the last deformation step's method, else the
+    transform's tool, else ``supplied`` for a transform no LangSlice tool made."""
     deformation = row.deformation
     if deformation is not None and deformation.steps:
         method = deformation.steps[-1].get("method")
@@ -271,63 +169,26 @@ def guessed_maker(row: Row) -> str:
 
 
 def set_head(section: Section, fields: JsonObject) -> None:
-    """Put some row fields of a line back on a section, in place.
-
-    Parameters
-    ----------
-    section
-        The live section written.
-    fields
-        Row keys and their values, as a line holds them.
-    """
+    """Put some row fields of a line back on the live *section*, in place."""
     restored = section.with_fields(fields)
     for name in Section.model_fields:
         setattr(section, name, getattr(restored, name))
 
 
 def section_row(section: Section) -> JsonObject:
-    """Return a section's row as a line holds it (JSON values only).
-
-    Parameters
-    ----------
-    section
-        The section read.
-
-    Returns
-    -------
-    JsonObject
-        Its row of ``state.json`` with its own cutting angles.
-    """
+    """Return a section's row as a line holds it (JSON values only), with its cutting angles."""
     return section.to_json()
 
 
 class SectionHistories:
-    """Read and append the job folder's section histories (the module text).
-
-    Parameters
-    ----------
-    layout
-        The job folder.
-    """
+    """Read and append the job folder's section histories."""
 
     def __init__(self, layout: JobLayout) -> None:
         self.layout = layout
         self._cache: dict[Path, tuple[tuple[int, int, int], tuple[Row, ...]]] = {}
 
     def rows(self, section_id: str) -> tuple[Row, ...]:
-        """Return a section's lines, oldest first.
-
-        Parameters
-        ----------
-        section_id
-            The section's filename.
-
-        Returns
-        -------
-        tuple of Row
-            Empty for a section without a history; a line that does not
-            read (a write cut short) is left out.
-        """
+        """Return a section's lines, oldest first; a line cut short is left out."""
         path = self.layout.section_history(section_id)
         try:
             info = path.stat()
@@ -343,55 +204,18 @@ class SectionHistories:
         return rows
 
     def row(self, section_id: str, seq: int) -> Row | None:
-        """Return one line of a section's history.
-
-        Parameters
-        ----------
-        section_id
-            The section's filename.
-        seq
-            The line's number.
-
-        Returns
-        -------
-        Row or None
-            None without that line.
-        """
+        """Return line *seq* of a section's history; None without it."""
         return next((row for row in self.rows(section_id) if row.seq == seq), None)
 
     def number(self, section_id: str, digest: str | None) -> int | None:
-        """Return the number a section's history gives a registration.
-
-        Parameters
-        ----------
-        section_id
-            The section's filename.
-        digest
-            The registration's identity (:func:`registration_digest`).
-
-        Returns
-        -------
-        int or None
-            None while it is unnumbered, and for no registration.
-        """
+        """Return the number the history gives the registration *digest*; None if unnumbered."""
         for row in self.registrations(section_id):
             if digest is not None and row.digest == digest:
                 return row.registration
         return None
 
     def registrations(self, section_id: str) -> list[Row]:
-        """Return the first line of each numbered registration of a section.
-
-        Parameters
-        ----------
-        section_id
-            The section's filename.
-
-        Returns
-        -------
-        list of Row
-            By number.
-        """
+        """Return the first line of each numbered registration of a section, by number."""
         first: dict[int, Row] = {}
         for row in self.rows(section_id):
             if row.registration is not None:
@@ -399,20 +223,7 @@ class SectionHistories:
         return [first[number] for number in sorted(first)]
 
     def registration_number(self, state: Stack, section: Section) -> int | None:
-        """Return the number of the registration a section holds.
-
-        Parameters
-        ----------
-        state
-            The stack the section is in.
-        section
-            The section as it stands.
-
-        Returns
-        -------
-        int or None
-            None while it holds none, or one never numbered.
-        """
+        """Return the number of the registration a section holds; None while none or unnumbered."""
         return self.number(section.id, registration_key(state, section))
 
     def append(
@@ -424,25 +235,10 @@ class SectionHistories:
         by: str,
         numbered: bool,
     ) -> Row:
-        """Append the section as it stands as a line; call it holding the lock.
+        """Append the section as it stands as a line, holding the lock; returns the line written.
 
-        Parameters
-        ----------
-        state
-            The stack the section is in.
-        section
-            The section written.
-        step
-            The job's write that appends it.
-        by
-            The tool whose write it is, or :data:`HOST` or :data:`SCRIPT`.
-        numbered
-            Number its registration when it has none yet.
-
-        Returns
-        -------
-        Row
-            The line written.
+        *step* is the job's write that appends it; *by* the tool, or :data:`HOST` or
+        :data:`SCRIPT`; *numbered* numbers its registration when it has none yet.
         """
         digest = registration_key(state, section)
         rows = self.rows(section.id)
@@ -471,22 +267,10 @@ class SectionHistories:
         return row
 
     def collect_records(self, section: Section) -> list[str]:
-        """Delete the section's record folders nothing names; their names.
+        """Delete the section's record folders nothing names; return their names.
 
-        A folder of the section's ``deformable/`` stays while the section
-        or a line of its history names it, directly or as the parent of
-        one named. Nothing is deleted while the section has no
-        ``history.jsonl``.
-
-        Parameters
-        ----------
-        section
-            The section as it stands.
-
-        Returns
-        -------
-        list of str
-            The folders deleted.
+        A folder of ``deformable/`` stays while the section or a line of its history names it,
+        directly or as a parent. Nothing is deleted while the section has no ``history.jsonl``.
         """
         folder = self.layout.deformable_dir(section.id)
         if not folder.is_dir() or not self.layout.section_history(section.id).is_file():

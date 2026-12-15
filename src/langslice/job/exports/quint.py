@@ -1,52 +1,7 @@
 """A job's registrations as QUINT JSON (QuickNII / VisuAlign), and back.
 
 The QUINT anchoring vector ``[ox, oy, oz, ux, uy, uz, vx, vy, vz]`` defines
-how a 2-D section image maps into a 3-D atlas reference volume:
-
-    atlas_point = o + u * (px / W) + v * (py / H)
-
-where ``(px, py)`` are pixel coordinates in the section image of size ``W x H``,
-``o`` is the top-left corner in atlas voxel space, and ``u`` / ``v`` are
-direction vectors pointing toward the top-right and bottom-left corners.
-
-:func:`job_export` writes it from each section's exact pixel -> atlas map
-(``registration.json``'s ``pixel_to_atlas_um``), so any plane and cutting angle
-is represented; :mod:`langslice.job.imports.readers` reads it back through the
-inverses here.
-
-QuickNII and VisuAlign make ``u`` and ``v`` perpendicular when they read a
-file, and Nutil and PyNutil use them as written, so a sheared anchoring means
-different placements in different programs. The export therefore writes the
-nearest perpendicular anchoring (:func:`perpendicular_anchoring`), which every
-reader takes as written, and ``visualign.json`` carries the shear it drops in
-its markers, with the deformation (:func:`markers_on_anchoring`).
-
-The section images the files name. QuickNII and VisuAlign open the images a
-QUINT file names from the folder that holds the file, and read PNG and JPEG
-only; Nutil and PyNutil pair a segmentation with a section by the ``_sNNN``
-number in its filename (Nutil finds the ``_sNNN`` text in the entry's
-filename, PyNutil compares the number with the entry's ``nr``). So the export
-writes, beside ``quicknii.json`` and ``visualign.json``, one PNG per section
-named with its number, and the files name those copies:
-
-- the number (``nr``): the ``_sNNN`` number in each section's filename when
-  every section of the stack has exactly one and no two share it (the
-  QuickNII and DeepSlice convention), else the section's place in the
-  stack, from 1 (:func:`section_numbers`); both are the stack's, so a
-  section keeps its number whichever sections an export leaves out;
-- the copy: ``<stem>_sNNN.png``, NNN zero-padded to three digits, or
-  ``<stem>.png`` when the stem already carries that number
-  (:func:`copy_filename`);
-- the pixels: the section's ``preprocessed`` image (the 8-bit gray image
-  every picture draws when it names none, so what the agent looked at) at
-  the working copy's size, in the file's own orientation. The files keep
-  the image file's ``width`` and ``height``: QuickNII and VisuAlign scale an
-  image to them, and the anchoring and markers are fractions of them.
-
-:class:`Quint` is the exporter: both files and the images, from the stack as
-it stands; a section whose frame, deformation or image cannot be read is
-left out and logged.
-"""
+how a 2-D section image maps into a 3-D atlas reference volume:"""
 
 from __future__ import annotations
 
@@ -100,9 +55,7 @@ _CCFV3_25UM_SHAPE = (528, 320, 456)
 
 
 def _on_allen_grid(atlas: dict[str, Any]) -> tuple[dict[str, Any], np.ndarray]:
-    """For the augmented atlas, the Allen 25 um atlas record and the shift
-    (atlas micrometres) from the job's coordinates to the Allen volume's:
-    the front extension is cut off. Any other atlas: itself, no shift."""
+    """The Allen 25 um record and shift for the augmented atlas, else the atlas itself."""
     shift = np.zeros(3)
     if atlas.get("name") != AUGMENTED_ATLAS:
         return atlas, shift
@@ -173,8 +126,7 @@ def _resolve_target(atlas_name: str) -> str:
 def to_target_grid(
     anchoring: AnchoringVector, atlas_name: str, resolution_um: Sequence[float]
 ) -> AnchoringVector:
-    """*anchoring*, in the voxel space of the atlas *atlas_name* (voxels of
-    *resolution_um*), in its QuickNII target's voxel space."""
+    """*anchoring* in the atlas's voxel space, in its QuickNII target's voxel space."""
     target = _TARGET_RESOLUTION_UM.get(_resolve_target(atlas_name))
     sizes = {float(value) for value in resolution_um}
     if target is None or sizes == {target}:
@@ -225,9 +177,7 @@ def _quicknii_spaces(atlas: dict[str, Any]) -> tuple[Any, Any]:
 
 
 def atlas_um_to_quicknii_points(points_um: Any, atlas: dict[str, Any]) -> np.ndarray:
-    """BrainGlobe atlas micrometres (``(n, 3)``, the atlas's axis order) as
-    QuickNII voxel coordinates (x ML, y AP, z DV, voxel edges). *atlas* is
-    ``registration.json``'s atlas record (orientation, shape, resolution_um)."""
+    """BrainGlobe atlas micrometres (``(n, 3)``) as QuickNII voxel coordinates."""
     atlas, shift = _on_allen_grid(atlas)
     bg_space, quicknii_space = _quicknii_spaces(atlas)
     resolution = np.asarray(atlas["resolution_um"], dtype=np.float64)
@@ -237,11 +187,11 @@ def atlas_um_to_quicknii_points(points_um: Any, atlas: dict[str, Any]) -> np.nda
 
 
 def quicknii_points_to_atlas_um(points: Any, atlas: dict[str, Any]) -> np.ndarray:
-    """The inverse of :func:`atlas_um_to_quicknii_points`: QuickNII voxel
-    coordinates (``(n, 3)``: x ML, y AP, z DV, voxel edges, on the atlas's
-    own grid) as BrainGlobe atlas micrometres in the atlas's axis order.
-    For the augmented atlas the anchoring is on the Allen grid and the
-    micrometres are the augmented atlas's (0.35 mm further from the front)."""
+    """The inverse of :func:`atlas_um_to_quicknii_points`.
+
+    For the augmented atlas the anchoring is on the Allen grid and the micrometres are the
+    augmented atlas's (0.35 mm further from the front).
+    """
     atlas, shift = _on_allen_grid(atlas)
     bg_space, quicknii_space = _quicknii_spaces(atlas)
     forward = np.asarray(bg_space.transformation_matrix_to(quicknii_space), dtype=np.float64)
@@ -260,9 +210,7 @@ def quicknii_target(atlas_name: str) -> str:
 def from_target_grid(
     anchoring: Sequence[float], atlas_name: str, resolution_um: Sequence[float]
 ) -> list[float]:
-    """The inverse of :func:`to_target_grid`: nine anchoring numbers in the
-    QuickNII target's voxel space, in the voxel space of the BrainGlobe atlas
-    *atlas_name* (voxels of *resolution_um*). Not rounded."""
+    """The inverse of :func:`to_target_grid`, not rounded."""
     target = _TARGET_RESOLUTION_UM.get(_resolve_target(atlas_name))
     sizes = {float(value) for value in resolution_um}
     values = [float(value) for value in anchoring]
@@ -280,11 +228,11 @@ def anchoring_from_pixel_map(
     height: int,
     atlas: dict[str, Any],
 ) -> AnchoringVector:
-    """The QuickNII anchoring of an image of *width* x *height* pixels whose
-    pixel ``[row, col, 1]`` (centres at integers) maps to atlas micrometres
-    by the 3x3 *pixel_to_atlas_um*. QuickNII measures the image from its
-    top-left CORNER as fractions of width and height: ``atlas = o + u * x/W +
-    v * y/H``."""
+    """The QuickNII anchoring of an image whose pixel ``[row, col, 1]`` maps by *pixel_to_atlas_um*.
+
+    QuickNII measures the image from its top-left CORNER as fractions of width and height:
+    ``atlas = o + u * x/W + v * y/H``.
+    """
     matrix = np.asarray(pixel_to_atlas_um, dtype=np.float64)
     corner = matrix @ np.array([-0.5, -0.5, 1.0])
     right = corner + matrix[:, 1] * float(width)
@@ -299,42 +247,7 @@ SHEAR_MARKER_DIVISIONS = 2
 
 
 def perpendicular_anchoring(anchoring: AnchoringVector) -> AnchoringVector:
-    """Make an anchoring's ``u`` and ``v`` perpendicular, as near as can be.
-
-    QuickNII and VisuAlign make ``u`` and ``v`` perpendicular when they
-    read a file (``u`` kept, ``v`` turned to it: QuickNII's
-    ``SliceData.unpack``, VisuAlign's ``Slice.recompose``), so they show
-    a sheared anchoring as another placement. The anchoring returned here
-    lies in the same plane, has the same image centre, and of all
-    anchorings with perpendicular axes it is the nearest over the image
-    (least squares); those programs read it as written.
-
-    Parameters
-    ----------
-    anchoring
-        The exact anchoring, sheared or not, in QuickNII voxels.
-
-    Returns
-    -------
-    AnchoringVector
-        The perpendicular anchoring, rounded as the export writes it.
-
-    Raises
-    ------
-    ValueError
-        When ``u`` is zero or ``v`` is parallel to it.
-
-    Notes
-    -----
-    In the plane's basis ``e1 = u / |u|`` and ``e2`` (the part of ``v``
-    perpendicular to ``e1``, normalized), ``u = (u1, 0)`` and ``v = (v1,
-    v2)``. New axes along ``r1 = (cos a, sin a)`` and ``r2 = (-sin a, cos
-    a)`` with lengths ``r1 . u`` and ``r2 . v`` miss ``u`` and ``v`` by
-    ``|u|^2 + |v|^2 - (r1 . u)^2 - (r2 . v)^2``, least at ``tan 2a = -2 v1
-    v2 / (u1^2 + v2^2 - v1^2)``. A point at image fractions ``(s, t)``
-    moves by ``(u' - u)(s - 1/2) + (v' - v)(t - 1/2)``, whose mean square
-    over the image is that miss over 12.
-    """
+    """Make an anchoring's ``u`` and ``v`` perpendicular, as near as can be."""
     values = np.asarray(anchoring.to_list(), dtype=np.float64)
     origin, u, v = values[:3], values[3:6], values[6:]
     u1 = float(np.linalg.norm(u))
@@ -370,22 +283,7 @@ def anchoring_pixel_map(
     width: int,
     height: int,
 ) -> np.ndarray:
-    """Map an image point under one anchoring to the point under another.
-
-    Parameters
-    ----------
-    source, target
-        Two anchorings of one image in one plane.
-    width, height
-        The image's size in pixels, which the anchorings divide.
-
-    Returns
-    -------
-    numpy.ndarray, shape (3, 3)
-        On ``[x, y, 1]`` in continuous pixel coordinates (top-left corner
-        at 0): the point ``target`` takes to the atlas point ``source``
-        takes ``(x, y)`` to.
-    """
+    """Map an image point under one anchoring to the point under another."""
     old = np.asarray(source.to_list(), dtype=np.float64)
     new = np.asarray(target.to_list(), dtype=np.float64)
     new_axes = np.column_stack([new[3:6] / width, new[6:] / height])
@@ -400,30 +298,7 @@ def markers_on_anchoring(
     anchoring: AnchoringVector,
     size: tuple[int, int],
 ) -> list[list[float]]:
-    """Carry VisuAlign markers from one anchoring onto another.
-
-    Parameters
-    ----------
-    markers
-        ``[x, y, nx, ny]`` rows against *exact* (continuous pixels: the
-        section point ``(nx, ny)`` shows the point ``(x, y)`` of the
-        anchored plane); empty for a section without a deformation.
-    exact
-        The anchoring the markers were made against, sheared or not.
-    anchoring
-        The anchoring they are written with.
-    size
-        The image's ``(width, height)`` in pixels.
-
-    Returns
-    -------
-    list of list of float
-        The rows with ``(x, y)`` moved so that *anchoring* takes them where
-        *exact* took them. With no *markers*, a coarse identity grid
-        (:data:`SHEAR_MARKER_DIVISIONS`) so moved, or no rows when the two
-        anchorings differ by less than :data:`SHEAR_TOLERANCE_PX` anywhere
-        on the image.
-    """
+    """Carry VisuAlign markers from one anchoring onto another."""
     width, height = size
     change = anchoring_pixel_map(exact, anchoring, width, height)
     rows = np.asarray(markers, dtype=np.float64).reshape(-1, 4)
@@ -462,20 +337,9 @@ def job_export(
     sections
         One row per section: ``filename``, ``width``, ``height``, ``nr``,
         ``pixel_to_atlas_um`` and optionally ``markers`` (VisuAlign's
-        ``[x, y, nx, ny]`` against the exact anchoring, from
-        :func:`langslice.core.maps.section_maps.residual_markers`).
+        ``[x, y, nx, ny]`` against the exact anchoring).
     atlas
-        The atlas record of ``registration.json`` (name, orientation,
-        shape, resolution).
-    name
-        The series name written into the file.
-    write_markers
-        Whether to write markers (VisuAlign) or none (QuickNII).
-
-    Returns
-    -------
-    dict
-        The JSON document.
+        The atlas record of ``registration.json``.
     """
     atlas_name = cast("str", atlas["name"])
     slices: list[SliceExport] = []
@@ -525,19 +389,7 @@ def section_number(filename: str) -> int | None:
 
 
 def section_numbers(filenames: Sequence[str]) -> list[int]:
-    """Number the exported sections.
-
-    Parameters
-    ----------
-    filenames
-        The image filenames of every section of the stack, in its order.
-
-    Returns
-    -------
-    list of int
-        Each filename's ``_sNNN`` number when every one has exactly one and
-        they are all different, else 1, 2, ... in the stack's order.
-    """
+    """Number the exported sections."""
     parsed = [section_number(name) for name in filenames]
     numbers = [number for number in parsed if number is not None]
     if len(numbers) == len(parsed) and len(set(numbers)) == len(numbers):
@@ -546,21 +398,7 @@ def section_numbers(filenames: Sequence[str]) -> list[int]:
 
 
 def copy_filename(filename: str, number: int) -> str:
-    """Name the PNG copy of a section image.
-
-    Parameters
-    ----------
-    filename
-        The section's image filename.
-    number
-        Its section number in the export.
-
-    Returns
-    -------
-    str
-        ``<stem>.png`` when the stem's one ``_sNNN`` is *number*, else
-        ``<stem>_sNNN.png`` with NNN zero-padded to three digits.
-    """
+    """Name the PNG copy of a section image."""
     stem = Path(filename).stem
     if section_number(filename) == number:
         return f"{stem}.png"
@@ -572,23 +410,7 @@ def write_copies(
     copies: Sequence[tuple[str, np.ndarray]],
     previous: Iterable[str],
 ) -> list[Path]:
-    """Write the PNG copies and remove the ones an earlier export left.
-
-    Parameters
-    ----------
-    folder
-        The exports folder, which holds the QUINT files.
-    copies
-        ``(copy filename, 8-bit image)`` per section.
-    previous
-        The copy filenames the folder's QUINT file named before this
-        export; those not written now are removed.
-
-    Returns
-    -------
-    list of Path
-        The files written.
-    """
+    """Write the PNG copies and remove the ones an earlier export left."""
     written: list[Path] = []
     for name, pixels in copies:
         path = folder / name
@@ -611,20 +433,7 @@ def write_copies(
 
 
 def quint_copies(exports_dir: Path) -> list[str]:
-    """Return the image filenames the folder's ``quicknii.json`` names.
-
-    Parameters
-    ----------
-    exports_dir
-        The job's exports folder.
-
-    Returns
-    -------
-    list of str
-        The ``filename`` of each slice (its last path component): the PNG
-        copies an export wrote beside it. Empty when there is no readable
-        file.
-    """
+    """Return the image filenames the folder's ``quicknii.json`` names."""
     try:
         document = json.loads((exports_dir / QUICKNII_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
@@ -644,15 +453,13 @@ QUINT_FILES = ((QUICKNII_FILE, "quicknii", False), (VISUALIGN_FILE, "visualign",
 
 
 def stack_numbers(state: Stack) -> dict[str, int]:
-    """Section id -> its number in the QUINT files (:func:`section_numbers`
-    over every section of the stack, in order)."""
+    """Section id -> its number in the QUINT files, in stack order."""
     ids = [record.id for record in state.in_order()]
     return dict(zip(ids, section_numbers(ids), strict=True))
 
 
 def quint_paths(state: Stack, out: Path) -> list[tuple[str, str]]:
-    """``(path, kind)`` of the files :func:`write_quint` would write in
-    *out*: the image copy of each placed section, then the two documents."""
+    """``(path, kind)`` of the files :func:`write_quint` would write in *out*."""
     numbers = stack_numbers(state)
     paths = [
         (str(out / copy_filename(record.id, numbers[record.id])), "quint_image")
@@ -663,9 +470,7 @@ def quint_paths(state: Stack, out: Path) -> list[tuple[str, str]]:
 
 
 def write_quint(placed: Placed, out: Path) -> tuple[list[tuple[str, str]], list[str]]:
-    """Write the stack's QUINT files and image copies in *out*: ``(path,
-    kind)`` of each file written, and the sections written. Nothing is
-    written when no section has a placement."""
+    """Write the stack's QUINT files and image copies in *out*; nothing if no section is placed."""
     from langslice.core.pictures.layers import atlas_facts
 
     state, workspace = placed.state, placed.workspace
@@ -723,8 +528,7 @@ def write_quint(placed: Placed, out: Path) -> tuple[list[tuple[str, str]], list[
 
 @dataclass(frozen=True)
 class Quint:
-    """QuickNII and VisuAlign: both files and their images, written
-    together; *name* is the file a person opens (see the module text)."""
+    """QuickNII and VisuAlign: both files and their images, written together."""
 
     name: str
     label: str
@@ -733,8 +537,7 @@ class Quint:
     slow: str = ""
 
     def write(self, placed: Placed, out: Path) -> Written:
-        """Write both QUINT files and the images (``PRECONDITION`` when no
-        section has a placement)."""
+        """Write both QUINT files and the images (``PRECONDITION`` when no section is placed)."""
         started = time.perf_counter()
         opens = out / f"{self.name}.json"
         if not placed.persist:

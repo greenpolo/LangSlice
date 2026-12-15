@@ -1,10 +1,7 @@
-"""The writes of a script's context (``ctx.writes``): each one write through the
-tools' operations.
-
-:class:`Writes` writes proposals (positions, transforms, deformations), the
-stack's cutting angles, damage marks, made images and layers through the
-operations the native tools use, refusing a proposal whose section changed
-since its digest (``STALE_INPUT``), and returns a :class:`WriteResult`.
+"""The writes of a script's context (``ctx.writes``): proposals, the stack's cutting
+angles, damage marks, made images and layers, through the operations the native
+tools use. A proposal whose section changed since its digest is refused
+(``STALE_INPUT``).
 """
 
 from __future__ import annotations
@@ -34,13 +31,15 @@ if TYPE_CHECKING:
 
 @dataclass
 class WriteResult:
-    """What a write did. ``accepted`` is False when the call was refused
-    whole (``error`` is the code, ``message`` the words; nothing was
-    written); otherwise ``rows`` has one row per proposal (or section) asked,
-    in the order given, ``status`` ``ok`` or ``error`` with the code
-    (``STALE_INPUT``, ``NOT_FOUND``, ...), and ``written`` the ids
-    written (one write). :attr:`ok` is True only when every row was
-    written; :meth:`failed` lists the rows that were not."""
+    """What a write did.
+
+    ``accepted`` is False when the call was refused whole (``error`` is the code,
+    ``message`` the words; nothing was written); otherwise ``rows`` has one row per
+    proposal (or section) asked, in the order given, ``status`` ``ok`` or ``error``
+    with the code (``STALE_INPUT``, ``NOT_FOUND``, ...), and ``written`` the ids
+    written (one write). :attr:`ok` is True only when every row was written;
+    :meth:`failed` lists the rows that were not.
+    """
 
     accepted: bool = True
     error: str | None = None
@@ -55,8 +54,7 @@ class WriteResult:
         return self.accepted and all(row.get("status") == "ok" for row in self.rows)
 
     def failed(self) -> list[dict[str, Any]]:
-        """The rows that were not written (all of them, as one row, when the
-        call was refused whole)."""
+        """The rows that were not written (all, as one row, when the call was refused whole)."""
         if not self.accepted:
             return [{"status": "error", "error": self.error, "message": self.message}]
         return [row for row in self.rows if row.get("status") != "ok"]
@@ -71,19 +69,10 @@ class WriteResult:
         )
 
     def refusal(self, section: str) -> RefusedError:
-        """Return why *section* was not written, as the error to raise.
+        """Why *section* was not written, as the error to raise.
 
-        Parameters
-        ----------
-        section
-            The filename of a section the write was asked for.
-
-        Returns
-        -------
-        RefusedError
-            The code and words of that section's row, or of the whole
-            call when it was refused whole; ``PRECONDITION`` when neither
-            names a reason.
+        Its row's code and words, or the whole call's when it was refused whole;
+        ``PRECONDITION`` when neither names a reason.
         """
         code: object = self.error or RefusalCode.PRECONDITION
         words: object = self.message
@@ -101,15 +90,7 @@ class WriteResult:
 
 
 class Writes:
-    """Write proposals, damage marks, made images and layers, each one undo
-    step: ``ctx.writes``.
-
-    Parameters
-    ----------
-    reach
-        How the context reaches its job: the run, the records and the call,
-        which holds who it works for and its write bookkeeping.
-    """
+    """Write proposals, damage marks, made images and layers, each one undo step: ``ctx.writes``."""
 
     def __init__(self, reach: Reach) -> None:
         self._reach = reach
@@ -118,19 +99,18 @@ class Writes:
         self._records = reach.records
 
     def add_image(self, section: object, name: str, array: Any, note: str = "") -> dict[str, Any]:
-        """Register *array* as the section's made image *name*, made by this
-        script (*note* says how; it is recorded as the image's source): a
-        ``(H, W)`` array on the section's working grid in the image FILE's
-        orientation, before the section's quarter turn and flip, as
-        ``ctx.section(...).raster(name, oriented=False)`` and
-        ``ctx.section(...).raster(raw=True, oriented=False)`` give the section
-        (never an oriented ``raster()``, whose pixels are turned and flipped as
-        the section is: a flipped section's oriented raster handed back here
-        would be a mirror image); ``uint8``, or floats from 0 to 1. Saved as
-        ``sections/<stem>/images/<name>.png``, one write; every fit and
-        ``look`` can then read it by name. Returns its entry (``source``,
-        ``file``, ``digest``). ``RefusedError`` ``BAD_ARGUMENT`` for a raw channel's
-        name, another shape or values."""
+        """Register *array* as the section's made image *name*, made by this script (*note*
+        says how; it is recorded as the image's source): a ``(H, W)`` array on the
+        section's working grid in the image FILE's orientation, before the section's
+        quarter turn and flip, as ``ctx.section(...).raster(name, oriented=False)`` and
+        ``ctx.section(...).raster(raw=True, oriented=False)`` give the section (never an
+        oriented ``raster()``: a flipped section's oriented raster handed back here would
+        be a mirror image); ``uint8``, or floats from 0 to 1. Saved as
+        ``sections/<stem>/images/<name>.png``, one write; every fit and ``look`` can then
+        read it by name. Returns its entry (``source``, ``file``, ``digest``).
+        ``RefusedError`` ``BAD_ARGUMENT`` for a raw channel's name, another shape or
+        values.
+        """
         from langslice.job.changing import images as ops_images
 
         record = self._records.get(section)
@@ -143,9 +123,10 @@ class Writes:
 
     @contextlib.contextmanager
     def writing(self) -> Iterator[Self]:
-        """Hold the job's write lock around several writes: they share one write
-        number. A long computation runs first and applies inside: a proposal
-        whose section changed since its digest is refused."""
+        """Hold the job's write lock around several writes: they share one write number. A
+        long computation runs first and applies inside: a proposal whose section changed
+        since its digest is refused.
+        """
         job = self._run.job
         call = self._call
         outer = call.depth == 0
@@ -168,8 +149,7 @@ class Writes:
         run: Callable[[], WriteResult],
         notes: Callable[[WriteResult], dict[str, str]] | None = None,
     ) -> WriteResult:
-        """Run one write; a script's write that landed is a ``script_write``
-        event of the job's log."""
+        """Run one write; a script's write that landed is a ``script_write`` log event."""
         outer = self._call.depth == 0
         self._call.begin()
         try:
@@ -207,39 +187,33 @@ class Writes:
     ) -> WriteResult:
         """Write *proposals* as one write: ``job.write``.
 
-        An entry of ``section.history`` (:class:`Registration`) puts that
-        registration back: orientation, transform and deformation together.
+        An entry of ``section.history`` (:class:`Registration`) puts that registration
+        back: orientation, transform and deformation together.
 
-        Each proposal is one section's position, in-plane transform or
-        deformation (a section makes them: ``placed_at``, ``transform_from``,
-        ``deformation_from``, ``fit``). The positions are written first
-        (clamped into the atlas range and reported; the stack then runs in the
-        order of the positions), then the transforms, then the deformations
-        (each replaces the section's deformation, or, made on top of it with
-        ``start="current"``, keeps its steps before its own; a later change to
-        the section's placement clears it). *angles* ``(pitch_deg, yaw_deg)``
-        sets the stack's cutting angles with them, one plane for every
-        section: alone, or with every section's position.
+        Each proposal is one section's position, in-plane transform or deformation (a
+        section makes them: ``placed_at``, ``transform_from``, ``deformation_from``,
+        ``fit``). The positions are written first (clamped into the atlas range and
+        reported; the stack then runs in the order of the positions), then the transforms,
+        then the deformations (each replaces the section's deformation, or, made on top of
+        it with ``start="current"``, keeps its steps before its own; a later change to the
+        section's placement clears it). *angles* ``(pitch_deg, yaw_deg)`` sets the stack's
+        cutting angles with them, one plane for every section: alone, or with every
+        section's position. A proposal made on another job's section refuses the call whole
+        (``BAD_ARGUMENT``).
 
-        The call is refused whole (``BAD_ARGUMENT``) for a proposal made on
-        another job's section: a filename names a section within one job.
+        A proposal made or drawn at a candidate plane (``proposal.at``, an engine's
+        candidate) writes that plane too: its position, unless the call holds one for that
+        section already, and its cutting angles for that section alone, so what is written
+        is what its picture showed. Sections may hold angles of their own (a brain cut in
+        two blocks); *angles* sets one plane for every section instead, and a proposal made
+        at other angles than those is refused on its row (``PRECONDITION``).
 
-        A proposal made or drawn at a candidate plane (``proposal.at``, an
-        engine's candidate, a deformation made at a position) writes that
-        plane too: its position, unless the call holds a position for that
-        section already, and its cutting angles for that section alone, so
-        what is written is what its picture showed. Sections may hold angles
-        of their own (a brain cut in two blocks); *angles* sets one plane for
-        every section instead, and a proposal made at other angles than those
-        is refused on its row (``PRECONDITION``).
-
-        The answer has one row per proposal, in the order given: ``ok``, or
-        why that proposal was not written while the others were:
-        ``STALE_INPUT`` (the section changed since the proposal's digest: its
-        placement, images, damage marks or deformation), ``NOT_FOUND``,
-        ``PRECONDITION``. A deformation's row carries the numbers of ``Proposal.summary``. The
-        call is refused whole, nothing written, for angles given with the
-        positions of only some sections."""
+        The answer has one row per proposal, in the order given: ``ok``, or why that
+        proposal was not written while the others were: ``STALE_INPUT`` (the section
+        changed since the proposal's digest), ``NOT_FOUND``, ``PRECONDITION``. A
+        deformation's row carries the numbers of ``Proposal.summary``. The call is refused
+        whole, nothing written, for angles given with the positions of only some sections.
+        """
         asked = list(proposals)
         here = Path(self._run.job.layout.folder).resolve()
         foreign = sorted(
@@ -278,7 +252,6 @@ class Writes:
         entries: list[int],
         angles: Sequence[float] | None,
     ) -> WriteResult:
-        """Write history entries and proposals together, one write."""
         from langslice.job.history import written_back
 
         backs = [item for item in asked if isinstance(item, Registration)]
@@ -309,9 +282,7 @@ class Writes:
         rows: list[dict[str, Any]],
         angles: tuple[float, float] | None = None,
     ) -> tuple[list[int], list[int]]:
-        """The proposals a write takes up, and of those the ones that place
-        their section; each one it leaves gets its refusal in *rows*. Call it
-        inside the write lock."""
+        """The proposals a write takes up, and those that place their section."""
         state = self._run.state
         open_rows: list[int] = []
         for at, proposal in enumerate(proposals):
@@ -332,9 +303,7 @@ class Writes:
         angles: tuple[float, float] | None,
         restored: set[str],
     ) -> RefusedError | None:
-        """The whole-call refusal the placement part of a write would meet
-        once the sections in *restored* are put back (their proposals are
-        stale by then), or None."""
+        """The placement part's whole-call refusal once *restored* are back, or None."""
         from langslice.job.changing import positions
 
         _, placed = self._open_rows(proposals, [{"id": p.id} for p in proposals], angles)
@@ -434,8 +403,9 @@ class Writes:
         return reply
 
     def mark_damage(self, rows: Sequence[Mapping[str, Any]]) -> WriteResult:
-        """Mark atlas regions a section has lost (``rows``: ``{"id", "regions",
-        "note"?}``; empty regions clear the marks), as ``mark_damage`` does."""
+        """Mark atlas regions a section has lost (``rows``: ``{"id", "regions", "note"?}``;
+        empty regions clear the marks), as ``mark_damage`` does.
+        """
         return self._logged(
             ["damage"],
             lambda: self._mark_damage(rows),
@@ -485,11 +455,11 @@ class Writes:
         return WriteResult(written=written, rows=out)
 
     def add_layer(self, section: object, layer: Layer) -> LayerRef:
-        """Leave *layer* on the section so ``look`` can draw it (``layers=``)
-        and ``status`` lists it. The layer's file goes under the job's
-        ``layers/`` folder; the reference joins the section's state, and putting
-        an earlier registration back leaves it. A layer of the same name on
-        the section replaces the earlier one."""
+        """Leave *layer* on the section so ``look`` can draw it (``layers=``) and ``status``
+        lists it. The layer's file goes under the job's ``layers/`` folder; the reference
+        joins the section's state, and putting an earlier registration back leaves it. A
+        layer of the same name replaces the earlier one.
+        """
         outer = self._call.depth == 0
         self._call.begin()
         try:
@@ -531,7 +501,6 @@ class Writes:
 
 
 def _warp_row(applied: WarpApplied) -> Written:
-    """Return one warp's row: its refusal, or ``ok`` with its numbers."""
     if applied.refusal is not None:
         return refused_row(applied.id, applied.refusal)
     row: Written = {"id": applied.id, "status": "ok"}
@@ -540,7 +509,6 @@ def _warp_row(applied: WarpApplied) -> Written:
 
 
 def _warp_of(proposal: Proposal) -> MappedWarp:
-    """Return the deformation *proposal* holds."""
     warp = proposal.stored.warp
     assert warp is not None
     return warp
@@ -550,11 +518,7 @@ def _with_planes(
     asked: list[Proposal | Registration],
     tilt: tuple[float, float] | None,
 ) -> list[Proposal | Registration]:
-    """*asked* with the position of each proposal made at a candidate plane
-    written before it, when no other proposal in *asked* places that section
-    and its candidate angles do not conflict with *tilt*
-    (:func:`_angles_differ`): such a proposal is refused on its row, its
-    section left where it is."""
+    """*asked* with candidate-plane positions added; conflicting angles refuse that row."""
     placed = {
         item.id for item in asked if isinstance(item, Proposal) and item.position_mm is not None
     }
@@ -574,17 +538,14 @@ def _with_planes(
 
 
 def _angles_differ(proposal: Proposal, tilt: tuple[float, float] | None) -> bool:
-    """Whether *proposal* was made at candidate angles other than *tilt*, the
-    one plane the same write gives every section (never with no *tilt*: the
-    proposal's section takes its own angles then)."""
+    """Whether *proposal* was made at candidate angles other than *tilt* (never with no *tilt*)."""
     if proposal.at_angles is None or tilt is None:
         return False
     return not bool(np.allclose(proposal.at_angles, tilt, atol=1e-6))
 
 
 def _new_angles(proposal: Proposal) -> tuple[float, float] | None:
-    """The angles *proposal* gives its section: its candidate angles when they
-    are not the section's own; None otherwise."""
+    """The angles *proposal* gives its section: its candidate angles if not the section's own."""
     if proposal.at_angles is None:
         return None
     held = proposal.section.angles
@@ -609,7 +570,6 @@ def _tilt(angles: Sequence[float] | None) -> tuple[float, float] | None:
 
 
 def _properties(given: Sequence[Proposal], tilt: tuple[float, float] | None) -> list[str]:
-    """The properties writing *given* (and *tilt*) changes."""
     return [
         name
         for name, used in (
