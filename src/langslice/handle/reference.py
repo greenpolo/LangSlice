@@ -104,6 +104,8 @@ print(job.pictures.show(joined.picture())[0].path)
 def library_text(folder: str) -> str:
     """The text of ``LIBRARY.md`` for the job in *folder*."""
     from langslice import engines
+    from langslice.core.geometry import transforms
+    from langslice.core.geometry.image import Image
     from langslice.engines import stackfit
     from langslice.engines.stackfit import losses
     from langslice.handle.job import JobHandle
@@ -135,6 +137,12 @@ def library_text(folder: str) -> str:
     lines += _class_lines(AtlasMask, "AtlasMask (langslice.AtlasMask)")
     lines += _class_lines(SectionRaster, "SectionRaster (section.raster)")
     lines += _function_lines(engines, engines.__all__, "langslice.engines")
+    lines += _class_lines(Image, "Image (langslice.Image; section.image, job.atlas.reslice)")
+    lines += _function_lines(
+        transforms,
+        ("AffineTransform", "DisplacementField", "CompositeTransform", "resample"),
+        "Transforms (langslice.AffineTransform, ...; RegistrationResult.transform)",
+    )
     lines += _function_lines(stackfit, stackfit.__all__, "langslice.engines.stackfit")
     names = [
         name

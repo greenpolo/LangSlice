@@ -180,7 +180,7 @@ def record(
     *,
     seconds: float,
 ) -> None:
-    """Log one call in the job folder (``logs/calls.jsonl``: the verb, its
+    """Log one call in the job folder (a ``call`` line of ``logs/events.jsonl``: the verb, its
     arguments as given, the envelope's outcome and message, the artifacts'
     paths, and ``reply``: the envelope itself as printed, kept in
     ``logs/calls/``, :func:`langslice.toolbox.call_log.save_reply`) and, with

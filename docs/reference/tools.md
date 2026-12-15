@@ -351,10 +351,8 @@ holds:
 changed) gives the section's `transform`: its `kind`, the knobs (`rotation_deg`, `scale_x`, `scale_y`, `shear`,
 `translate_x_mm`, `translate_y_mm`), its `pivot` and `mirrored`; and the
 `deformation` it holds: `method` (its last step's), `steps` (every step's
-method, first first) and `settings` (what the last step was made with, by the
-tools' names: a native fit's `section_image`, `atlas_image`, `mask`,
-`smoothness_um`, `metric`, `edges`, `detail` and `restrict_to`; a
-script's call settings). A section with landmark pairs carries `landmarks:
+method, first first) and `settings` (what the last step was made with: the
+registration method's parameters and the inputs it was given). A section with landmark pairs carries `landmarks:
 {total, pending, stale, warp}` (`pending` counts moved pairs too; `warp` says
 in words whether the applied warp matches the pairs), and `can_change` names
 the landmark tools. Replies give a transform's values under

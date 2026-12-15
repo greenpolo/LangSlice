@@ -952,7 +952,7 @@ painted map needs. A section without one of the images is in `failed`,
 starts from the held deformation. `taper=` (a `SectionMask` or fit-grid
 weights) weighs a deformation the method added over its initial transform,
 1 keeping it and 0 the initial transform: a fit of some regions'
-neighbourhood only, the old `restrict_to`, is `fixed_mask=SectionMask.from_regions(section,
+neighbourhood only is `fixed_mask=SectionMask.from_regions(section,
 regions).grow(300)`, `moving_mask=AtlasMask.from_regions(regions).grow(300)`
 and `taper=SectionMask.from_regions(section, regions).grow(300).taper(300)`
 (`mask.taper(um)`: 1 in the mask, a raised cosine to 0 across `um` beyond).
@@ -1029,8 +1029,7 @@ tissue cut above). Fit-grid
 dimensions and scale without building a full frame: `section.fit_size`,
 `section.fit_um_per_px`. The damage masks every native fit leaves out:
 `job.section(id).frame().excluded`, `.damage_zone`. A registration made
-elsewhere: `c.exchange.read_registration(path)`. The atlas: `job.atlas`. Run
-notes: `job.note(text=...)`.
+elsewhere: `c.exchange.read_registration(path)`. The atlas: `job.atlas`.
 
 `read_registration` reads any file the script names: a benchmark that keeps a
 ground-truth registration inside or beside the job folder would be readable
