@@ -60,8 +60,8 @@ def stalign(
     from langslice.engines.lddmm.engine import LDDMMRegistration
     from langslice.engines.registration import register
     from langslice.engines.stain import StalignPreparation
-    from langslice.engines.stalign.settings import FITS, SORTING_METHODS, Options
-    from langslice.engines.stalign.sorting import StalignSorting
+    from langslice.engines.stalign_fit.settings import FITS, SORTING_METHODS, Options
+    from langslice.engines.stalign_fit.sorting import StalignSorting
 
     if fit not in FITS:
         raise RefusedError(
@@ -204,7 +204,7 @@ def stalign_plane(
     another method or score is ``register(sections, method,
     at=planes_near).best_per_section(score)``. A section the search failed on is in ``.failed``.
     """
-    from langslice.engines.stalign.plane import plane_proposals
+    from langslice.engines.stalign_fit.plane import plane_proposals
 
     return plane_proposals(sections_of(sections), section_image, atlas_image)
 
@@ -230,8 +230,8 @@ def stalign_3d(
     section after another, on the GPU when there is one; a section that cannot be fitted is in
     ``.failed``.
     """
-    from langslice.engines.stalign.settings import Options
-    from langslice.engines.stalign.slice3d import slice_proposals
+    from langslice.engines.stalign_fit.settings import Options
+    from langslice.engines.stalign_fit.slice3d import slice_proposals
 
     held = sections_of(sections)
     made, failed = slice_proposals(

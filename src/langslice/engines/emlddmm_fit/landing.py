@@ -9,16 +9,16 @@ import numpy as np
 
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import blocks
-from langslice.engines.emlddmm import engine
-from langslice.engines.emlddmm.run import (
+from langslice.engines.emlddmm_fit import engine
+from langslice.engines.emlddmm_fit.run import (
     Lattice,
     expand,
     run_engine,
     share_set_aside,
     weights_on_grid,
 )
-from langslice.engines.emlddmm.settings import ENGINE_VERSION, Array, Options
-from langslice.engines.emlddmm.stack import Placed, Stack
+from langslice.engines.emlddmm_fit.settings import ENGINE_VERSION, Array, Options
+from langslice.engines.emlddmm_fit.stack import Placed, Stack
 from langslice.job.context import ToolContext
 from langslice.job.proposal import Proposal
 

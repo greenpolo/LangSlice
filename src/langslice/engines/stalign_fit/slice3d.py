@@ -17,8 +17,8 @@ from langslice.engines.blocks import atlas_plane, frame_for
 from langslice.engines.lddmm.engine import LDDMMRegistration
 from langslice.engines.pixels import placed_matrix, placed_outline
 from langslice.engines.stain import AreaAverage, SlideTissueLevels
-from langslice.engines.stalign.settings import ENGINE_VERSION
-from langslice.engines.stalign.sorting import StalignSorting
+from langslice.engines.stalign_fit.settings import ENGINE_VERSION
+from langslice.engines.stalign_fit.sorting import StalignSorting
 from langslice.job.context import ToolContext
 from langslice.job.proposal import Proposal
 from langslice.job.section import FitFrame, Section

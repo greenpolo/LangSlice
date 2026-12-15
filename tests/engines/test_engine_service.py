@@ -26,7 +26,7 @@ from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import RegistrationResult, after_initial
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines.emlddmm.settings import check_iterations
+from langslice.engines.emlddmm_fit.settings import check_iterations
 from langslice.runtime import executor, slots
 from langslice.runtime.processes import build, child_environment, start_detached
 from tests.slab_job import POSITIONS, fit_affine, slab_job

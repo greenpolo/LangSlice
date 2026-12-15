@@ -17,9 +17,9 @@ from langslice.engines.candidates import for_section, section_mask, sections_of
 from langslice.engines.devices import AUTO
 from langslice.engines.fit_inputs import NO_MASK, SCRIPT_MASK
 from langslice.engines.pixels import sample_pixels
-from langslice.engines.spomialign import engine, matching
-from langslice.engines.spomialign.canvas import Pair, pair_inputs
-from langslice.engines.spomialign.inputs import inputs_block
+from langslice.engines.spomialign_fit import engine, matching
+from langslice.engines.spomialign_fit.canvas import Pair, pair_inputs
+from langslice.engines.spomialign_fit.inputs import inputs_block
 from langslice.job.proposal import Proposal
 from langslice.job.proposals import Failed, Proposals
 from langslice.job.section import FitFrame, Section

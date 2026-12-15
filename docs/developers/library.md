@@ -614,8 +614,9 @@ DeepSlice's plane (`at_position_mm`, the stack's voted `at_angles`), each
 section's in-plane transform read there; keep a plane by writing
 `section.placed_at(position_mm)`.
 None of these writes or keeps a file in the job.
-The engines' own code is in the private packages `langslice.engines.stalign`,
-`_spomialign`, `_emlddmm` and `_deepslice`.
+The engines' own code is in the packages `langslice.engines.stalign_fit`,
+`spomialign_fit`, `emlddmm_fit` and `deepslice_fit`, named apart from the calls
+so `import langslice.engines.emlddmm_fit.stack` works.
 
 ### Fitting the whole stack at once
 

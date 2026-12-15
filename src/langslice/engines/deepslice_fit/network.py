@@ -12,7 +12,7 @@ import numpy as np
 import numpy.typing as npt
 from PIL import Image
 
-from langslice.engines.deepslice.weights import fetch
+from langslice.engines.deepslice_fit.weights import fetch
 
 BUCKET = "https://data-proxy.ebrains.eu/api/v1/buckets/deepslice/weights"
 XCEPTION = (

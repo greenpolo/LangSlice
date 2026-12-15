@@ -7,8 +7,8 @@ from typing import Any, cast
 
 import pytest
 
-from langslice.engines.emlddmm.run import schedule_of
-from langslice.engines.emlddmm.settings import atlas_spread, atlas_step_scale
+from langslice.engines.emlddmm_fit.run import schedule_of
+from langslice.engines.emlddmm_fit.settings import atlas_spread, atlas_step_scale
 
 WAXHOLM_RAT_39UM = (1024 * 39.0, 512 * 39.0, 512 * 39.0)
 ALLEN_MOUSE_25UM = (528 * 25.0, 320 * 25.0, 456 * 25.0)

@@ -20,7 +20,7 @@ from langslice.engines.lddmm.engine import LDDMMRegistration
 from langslice.engines.registration import explained_variance, planes_near
 from langslice.engines.stackfit import VelocityField
 from langslice.engines.stackfit.velocity import VelocityTransform
-from langslice.engines.stalign.sorting import StalignSorting
+from langslice.engines.stalign_fit.sorting import StalignSorting
 from tests.vendored import recorded
 
 SPREADS = (1.0, 2.0, 5.0)

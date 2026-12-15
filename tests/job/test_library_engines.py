@@ -55,7 +55,7 @@ def affine_error(job: Any, name: str, truth: np.ndarray, inside: dict[str, np.nd
 def emlddmm_atlases(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, ...]]:
     """The shape of the atlas image each emlddmm fit is handed, filled as the fits start: the
     slab's own (``AllenSlab().template.shape``) when the job's atlas reaches the engine."""
-    from langslice.engines.emlddmm import engine
+    from langslice.engines.emlddmm_fit import engine
     from langslice.runtime import executor
 
     real = executor.run
@@ -177,7 +177,7 @@ def test_fireants_affine_agrees_with_elastix_and_writes_nothing() -> None:
 
 @pytest.mark.slow
 def test_spomialign_proposes_transforms_without_writing() -> None:
-    from langslice.engines.spomialign.matching import weights_missing
+    from langslice.engines.spomialign_fit.matching import weights_missing
 
     if weights_missing():
         pytest.skip("SPOmiAlign's RoMa weights are not downloaded")
@@ -322,7 +322,7 @@ def test_emlddmm_calls_on_the_slab_stack_are_emlddmm_s(
     the sections' true linear placement (``TRUE_PLACEMENT``) so the stack
     the fit starts from is the recorded one. The vendored emlddmm fitted the slab itself; each
     call's atlas centre is the slab's."""
-    from langslice.engines.emlddmm import engine
+    from langslice.engines.emlddmm_fit import engine
     from langslice.runtime import executor
 
     real = executor.run
@@ -407,7 +407,7 @@ def test_emlddmm_proposes_slice_motions_as_transforms_and_both_as_deformations(
 def test_stalign_plane_finds_each_sections_plane_and_writes_it_whole() -> None:
     """From 0.2 mm in front of the cut planes the search lands within one step of its finest
     grid of each plane."""
-    from langslice.engines.stalign.plane import SEARCH_FIT
+    from langslice.engines.stalign_fit.plane import SEARCH_FIT
 
     finest_shift_mm, finest_tilt_deg = SEARCH_FIT.rounds[-1]
     with slab_job(positions=OFF_TRUTH) as job:
@@ -488,7 +488,7 @@ def test_stalign_3d_fits_the_jobs_atlas_and_holds_each_sections_place(
     """With no steps the surface is the section's own plane, so each map is its linear
     placement; 20 steps on the slab keep each section within 0.01 pixels of its error and 10 um
     of its depth."""
-    from langslice.engines.stalign import slice3d
+    from langslice.engines.stalign_fit import slice3d
 
     real = slice3d.fitted_points
     atlases: list[tuple[int, ...]] = []

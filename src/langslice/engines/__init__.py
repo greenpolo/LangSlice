@@ -55,12 +55,12 @@ from __future__ import annotations
 
 from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.registration import RegistrationInputs, RegistrationResult
-from langslice.engines.deepslice.api import deepslice
+from langslice.engines.deepslice_fit.api import deepslice
 from langslice.engines.elastix import (
     ElastixAffineRegistration,
     ElastixBSplineRegistration,
 )
-from langslice.engines.emlddmm.api import emlddmm, emlddmm_plane
+from langslice.engines.emlddmm_fit.api import emlddmm, emlddmm_plane
 from langslice.engines.fireants import (
     FireantsAffineRegistration,
     FireantsGreedyRegistration,
@@ -69,7 +69,7 @@ from langslice.engines.fireants import (
 from langslice.engines.lddmm.engine import LDDMMRegistration
 from langslice.engines.lddmm.stack import StackLDDMMRegistration
 from langslice.engines.registration import matched_fraction, planes_near, register
-from langslice.engines.spomialign.api import spomialign
+from langslice.engines.spomialign_fit.api import spomialign
 from langslice.engines.stain import (
     AreaAverage,
     EdgeChannel,
@@ -83,8 +83,8 @@ from langslice.engines.stain import (
     StalignPreparation,
     WindowFixedIntensity,
 )
-from langslice.engines.stalign.api import stalign, stalign_3d, stalign_plane
-from langslice.engines.stalign.sorting import StalignSorting
+from langslice.engines.stalign_fit.api import stalign, stalign_3d, stalign_plane
+from langslice.engines.stalign_fit.sorting import StalignSorting
 from langslice.job.proposal import Proposal
 from langslice.job.proposals import Proposals
 

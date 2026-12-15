@@ -15,10 +15,10 @@ from PIL import Image
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines.candidates import sections_of
-from langslice.engines.deepslice import engine
-from langslice.engines.deepslice.engine import Anchored
-from langslice.engines.deepslice.network import ENGINE
-from langslice.engines.deepslice.weights import weights_folder as weights_folder_of
+from langslice.engines.deepslice_fit import engine
+from langslice.engines.deepslice_fit.engine import Anchored
+from langslice.engines.deepslice_fit.network import ENGINE
+from langslice.engines.deepslice_fit.weights import weights_folder as weights_folder_of
 from langslice.job.context import ToolContext
 from langslice.job.imports.readers import RegistrationEntry, RegistrationFile
 from langslice.job.proposal import Proposal

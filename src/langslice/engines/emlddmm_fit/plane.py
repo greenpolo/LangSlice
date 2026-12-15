@@ -7,8 +7,8 @@ from dataclasses import dataclass
 import numpy as np
 
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines.emlddmm import engine
-from langslice.engines.emlddmm.run import (
+from langslice.engines.emlddmm_fit import engine
+from langslice.engines.emlddmm_fit.run import (
     atlas_extent_um,
     build_request,
     chosen_settings,
@@ -17,13 +17,13 @@ from langslice.engines.emlddmm.run import (
     run_engine,
     schedule_of,
 )
-from langslice.engines.emlddmm.settings import (
+from langslice.engines.emlddmm_fit.settings import (
     ENGINE_VERSION,
     EXAMPLE,
     Options,
     check_iterations,
 )
-from langslice.engines.emlddmm.stack import Ask, Stack, build_stack
+from langslice.engines.emlddmm_fit.stack import Ask, Stack, build_stack
 from langslice.engines.sorting import Sorting
 from langslice.job.context import ToolContext
 from langslice.job.proposal import Proposal
