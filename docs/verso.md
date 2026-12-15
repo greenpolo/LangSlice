@@ -37,7 +37,8 @@ through BrainGlobe, so it needs an internet connection.
 2. Give the project a **Name** and a **Location**. VERSO creates a project
    folder there.
 3. Under **Alignment file**, click **Browse…** and choose
-   `langslice/exports/visualign.json` in your image folder. VERSO fills in
+   the brain's `exports/visualign.json` (in the project,
+   `brains/<brain>/exports/`). VERSO fills in
    the atlas, the cutting plane and the **Registration images** (LangSlice's
    copies, from the same folder).
 4. Choose which images VERSO works on:

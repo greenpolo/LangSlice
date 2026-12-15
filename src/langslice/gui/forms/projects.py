@@ -121,6 +121,8 @@ def _brain(project: Project, fields: dict[str, Any], key: str = "brain") -> str:
 
 def _add(project: Project, fields: dict[str, Any]) -> Project:
     paths = _texts(fields, "paths")
+    if fields.get("group") == "unsorted":
+        return projects.add_unsorted(project, paths)
     if fields.get("group") == "folder":
         folders: dict[Path, list[str]] = {}
         for image in projects.image_files(paths):
@@ -154,13 +156,23 @@ def preview_add(project: Project, fields: dict[str, object]) -> dict[str, int]:
 def _move(project: Project, fields: dict[str, Any]) -> Project:
     target = _text(fields, "to")
     images = _texts(fields, "images")
-    held = {path for brain in project.brains.values() for path in brain.images}
-    if not held.issuperset(images):
-        raise EditError("The selection has changed. Select the images again.")
+    _held(project, images)
     moved = projects.move_images(project, images, target)
     if "order" in fields:
         return projects.order_images(moved, target, _texts(fields, "order"))
     return moved
+
+
+def _held(project: Project, images: list[str]) -> None:
+    held = {path for brain in project.brains.values() for path in brain.images}
+    if not held.union(project.unsorted).issuperset(images):
+        raise EditError("The selection has changed. Select the images again.")
+
+
+def _unsort(project: Project, fields: dict[str, Any]) -> Project:
+    images = _texts(fields, "images")
+    _held(project, images)
+    return projects.unsort_images(project, images)
 
 
 def _order(project: Project, fields: dict[str, Any]) -> Project:
@@ -232,6 +244,7 @@ def _settings(project: Project, fields: dict[str, Any]) -> Project:
 EDITS: dict[str, Callable[[Project, dict[str, Any]], Project]] = {
     "add": _add,
     "move": _move,
+    "unsort": _unsort,
     "order": _order,
     "rename": _rename,
     "merge": _merge,

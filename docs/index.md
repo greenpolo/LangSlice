@@ -20,9 +20,10 @@
 ```
 
 :::{container} ls-lead
-Give LangSlice a folder of brain-section images. An AI agent places each
-section in a brain atlas and draws the atlas region borders on it. You can
-then assign cells and signal to brain regions.
+Give LangSlice your brain-section images. In its window you sort them into
+brains and say what you know; AI agents place each section in a brain atlas
+and draw the atlas region borders on it. You can then assign cells and
+signal to brain regions.
 :::
 
 :::{admonition} Before you start
@@ -35,14 +36,8 @@ then assign cells and signal to brain regions.
 - **Check every result.** The agent can be wrong.
 :::
 
-:::{admonition} In development
-:class: warning
-
-The LangSlice window (projects, their setup, the agent viewer with Review,
-Export and Settings) is new and still changing. Registration runs without it.
-:::
-
-**New here?** Start with [Installation](getting-started/install.md).
+**New here?** Start with [Installation](getting-started/install.md), then
+[Register brains](register.md).
 
 ## Cite LangSlice
 
