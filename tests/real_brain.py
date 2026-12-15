@@ -33,6 +33,8 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from tests.allen_slab import bump_field
+
 ATLAS_NAME = "allen_mouse_25um"
 ATLAS_UM = 25.0
 PIXEL_SIZE_UM = 20.0
@@ -76,14 +78,7 @@ class Cut:
 
     def field_mm(self) -> np.ndarray:
         """``(H, W, 2)``: the bend ``u`` on the section's pixels, millimetres."""
-        width, height = SECTION_SIZE
-        yy, xx = np.indices((height, width), dtype=np.float64)
-        field = np.zeros((height, width, 2))
-        for cx, cy, sigma, dx, dy in self.bumps:
-            weight = np.exp(-((xx - cx) ** 2 + (yy - cy) ** 2) / (2 * sigma**2))
-            field[..., 0] += dx * weight
-            field[..., 1] += dy * weight
-        return field
+        return bump_field(list(self.bumps), SECTION_SIZE)
 
     def atlas_px_under(self, section_xy: np.ndarray) -> np.ndarray:
         """The atlas-plane pixel ``[x, y]`` each section pixel of
