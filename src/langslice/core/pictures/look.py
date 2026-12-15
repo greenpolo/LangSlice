@@ -795,13 +795,14 @@ pixel, the section at its registered size)."""
 
 
 def section_size(record: Section) -> float:
-    """The section's registered size over its physical size (1 without a transform)."""
+    """The section's registered size over its physical size (1 without a transform); a mirrored
+    transform's negative scale counts by its size."""
     held = record.transform.physical if record.transform is not None else None
     across = None if held is None else held.scale_x
     down = None if held is None else held.scale_y
-    if across is None or down is None or across <= 0 or down <= 0:
+    if across is None or down is None or across == 0 or down == 0:
         return 1.0
-    return float(np.sqrt(float(across) * float(down)))
+    return float(np.sqrt(abs(float(across)) * abs(float(down))))
 
 
 def _planes_picture(ws: Workspace, state: Stack, request: Look, long_edge: int) -> Picture:
