@@ -3,32 +3,25 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from functools import partial
-from pathlib import Path
-from tempfile import TemporaryDirectory
 from typing import Any
 
 import numpy as np
 
+from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.geometry.image import Image
+from langslice.core.geometry.registration import RegistrationInputs, moving_scale
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines.atlas_average import averaged_image
+from langslice.engines.blocks import atlas_plane, frame_for
 from langslice.engines.lddmm.engine import LDDMMRegistration
 from langslice.engines.pixels import placed_matrix, placed_outline
-from langslice.engines.stalign import engine
-from langslice.engines.stalign.landing import run_engine
-from langslice.engines.stalign.prepare import (
-    _Target,
-    grid_query,
-    section_frame,
-    section_target,
-)
+from langslice.engines.stain import AreaAverage, SlideTissueLevels
 from langslice.engines.stalign.settings import ENGINE_VERSION
 from langslice.engines.stalign.sorting import StalignSorting
 from langslice.job.context import ToolContext
 from langslice.job.proposal import Proposal
-from langslice.job.section import FitFrame
+from langslice.job.section import FitFrame, Section
 
 
 @dataclass(frozen=True)
@@ -77,23 +70,43 @@ def volume_image(source: Any, image: str) -> Image:
     return Image(stacked, affine)
 
 
+def target(section: Section, section_image: str) -> tuple[Image, float]:
+    """The section image as STalign's 3-D fit reads it (:class:`SlideTissueLevels`, then
+    :class:`AreaAverage` to 10 um) in micrometres of the atlas at the section's placement, and the
+    micrometres of one fit-grid pixel."""
+    from langslice.job.atlas import Atlas
+
+    labels = Atlas(section.reach.run, section.reach.records).reslice(
+        section.slice_plane, "annotation"
+    )
+    inputs = RegistrationInputs(
+        fixed=section.image(section_image),
+        moving=labels,
+        initial_transform=section.transform(),
+        labels=labels,
+    )
+    scale = moving_scale(inputs.initial_transform or AffineTransform.identity(2), inputs.fixed)
+    for step in (SlideTissueLevels(), AreaAverage(moving_spacing_um=None)):
+        inputs = step(inputs)
+    fixed = inputs.fixed
+    return Image(
+        fixed.array, np.diag([scale, scale, 1.0]) @ fixed.affine
+    ), scale * section.mm_per_px
+
+
 def fitted_points(
-    call: _SliceCall, target: _Target, start: np.ndarray, atlas: Image
+    call: _SliceCall,
+    fixed: Image,
+    size: tuple[int, int],
+    um: float,
+    start: np.ndarray,
+    atlas: Image,
 ) -> tuple[np.ndarray, dict[str, Any], str]:
     """Every fit-grid pixel's atlas point (atlas um) under the 3-D-to-slice fit from *start*, the
     fit's record and its device.
     """
-    rows, cols = target.rows_um, target.cols_um
-    fixed = Image(
-        np.ascontiguousarray(np.moveaxis(target.image, 0, -1)),
-        np.array(
-            [[cols[1] - cols[0], 0.0, cols[0]], [0.0, rows[1] - rows[0], rows[0]], [0, 0, 1.0]]
-        ),
-    )
-    embedding = AffineTransform(start[:, [2, 1, 3]])
     sorting = StalignSorting(
         "classic",
-        target.image,
         spreads=(SLICE.spread, SLICE.spread, SLICE.spread),
         background_mean=SLICE.background_mean,
         artifact_mean=SLICE.artifact_mean,
@@ -109,12 +122,14 @@ def fitted_points(
         starting_weight=sorting.starting_weight,
         refit_affine=True,
         affine_step_control=True,
-        device=call.machine.device,
+        device=call.device,
     )
-    result = method.register(fixed, atlas, initial_transform=embedding)
-    query = grid_query(target.size, target.um_per_px)
+    result = method.register(fixed, atlas, initial_transform=AffineTransform(start[:, [2, 1, 3]]))
+    width, height = size
+    rows, cols = np.indices((height, width), dtype=np.float64)
+    query = np.stack([cols.ravel() * um, rows.ravel() * um], -1)
     record = dict(result.parameters["LDDMMRegistration"])
-    return result.transform.transform_points(query[:, ::-1]), record, str(record["device"])
+    return result.transform.transform_points(query), record, str(record["device"])
 
 
 @dataclass(frozen=True)
@@ -122,8 +137,7 @@ class _SliceCall:
     """Hold what every section of one 3-D-to-slice call shares."""
 
     ctx: ToolContext
-    machine: engine.Machine
-    folder: Path
+    device: str
     section_image: str
     atlas_image: str
     kernel_um: float
@@ -140,7 +154,7 @@ class _SliceCall:
             "displacement_um": self.displacement_um,
             "iterations": self.iterations,
             "fit": "3d_to_slice",
-            "device": self.machine.device,
+            "device": self.device,
         }
 
 
@@ -160,24 +174,25 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
     try:
         section = ctx.section(name)
         sid = section.id
-        frame, _plane_image, resolved = section_frame(
-            ctx, sid, call.atlas_image, call.section_image
-        )
+        frame = frame_for(ctx, sid, call.atlas_image, call.section_image)
+        _plane, resolved = atlas_plane(frame, call.atlas_image)
         if frame.placement is None:
             raise RefusedError(RefusalCode.PRECONDITION, f"{sid} needs a transform first")
-        target = section_target(frame, ctx.section(sid), call.section_image, ())
-        gw, gh = target.size
-        um = target.um_per_px
-        found, record, device = run_engine(
-            partial(
-                fitted_points,
+        fixed, um = target(section, call.section_image)
+        gw, gh = section.fit_size
+        try:
+            found, record, device = fitted_points(
                 call,
-                target,
+                fixed,
+                (gw, gh),
+                um,
                 target_to_atlas(frame, um),
                 volume_image(ctx.atlas.brainglobe, resolved),
-            ),
-            call.folder / sid,
-        )
+            )
+        except ENGINE_FAILURES as exc:
+            raise RefusedError(
+                RefusalCode.FIT_FAILED, f"STalign failed: {type(exc).__name__}: {exc}"
+            ) from exc
         points = found.reshape(gh, gw, 3)
         tissue = placed_outline(frame, (gw, gh))
         inside = points[tissue] if tissue.any() else points.reshape(-1, 3)
@@ -229,7 +244,7 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
 
 def slice_proposals(
     ctx: ToolContext,
-    machine: engine.Machine,
+    device: str,
     sections: list[str],
     *,
     section_image: str,
@@ -245,23 +260,21 @@ def slice_proposals(
         raise RefusedError(RefusalCode.BAD_ARGUMENT, f"iterations is 0 or more; got {iterations}")
     made: list[Proposal] = []
     failed: list[tuple[str, RefusedError]] = []
-    with TemporaryDirectory(prefix="langslice-stalign-3d-") as scratch:
-        call = _SliceCall(
-            ctx,
-            machine,
-            Path(scratch),
-            section_image,
-            atlas_image,
-            float(kernel_um),
-            float(displacement_um),
-            int(iterations),
-        )
-        for name in sections:
-            found = _fit(call, name)
-            if isinstance(found, RefusedError):
-                failed.append((name, found))
-            else:
-                made.append(found)
+    call = _SliceCall(
+        ctx,
+        device,
+        section_image,
+        atlas_image,
+        float(kernel_um),
+        float(displacement_um),
+        int(iterations),
+    )
+    for name in sections:
+        found = _fit(call, name)
+        if isinstance(found, RefusedError):
+            failed.append((name, found))
+        else:
+            made.append(found)
     return made, failed
 
 

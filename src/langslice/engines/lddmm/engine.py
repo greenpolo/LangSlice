@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
@@ -16,6 +16,7 @@ from langslice.core.geometry.registration import (
     RegistrationResult,
     channels,
     collapsed,
+    moving_scale,
     resampled,
 )
 from langslice.core.geometry.transforms import AffineTransform, Transform
@@ -126,11 +127,13 @@ class LDDMMRegistration:
         (:data:`~langslice.engines.lddmm.steps.VOLUME`), halved when its gradient turns and grown
         while it keeps its sign: STalign's 3-D default.
     fixed_points, moving_points
-        Landmark pairs, ``(n, 2)`` physical points of the fixed and the moving image, the same pair
-        on each row; None without landmarks. They add STalign's point term (each moving point flowed
-        forward and taken by the affine, near its fixed point); needs an affine initial transform.
+        Landmark pairs, physical points of the fixed and the moving image (``(n, 2)``, ``(n, 3)``
+        for an atlas plane), the same pair on each row; None without landmarks. They add STalign's
+        point term (each moving point flowed forward and taken by the affine, near its fixed
+        point); needs an affine initial transform.
     landmark_sd_um
-        How far a landmark pair may stay apart (``sigmaP``), in the fixed image's units.
+        How far a landmark pair may stay apart (``sigmaP``), in the fixed image's units (um of the
+        atlas plane for a moving atlas plane: see :meth:`register`).
     device
         ``auto`` (the GPU when torch sees one), ``cpu``, ``cuda`` or a numbered GPU; float32 on a
         GPU, float64 on the CPU.
@@ -186,23 +189,46 @@ class LDDMMRegistration:
         *weights* weigh the fixed channels (each 1). *fixed_mask* (an array on the fixed grid or an
         ``Image`` in fixed space) and *moving_mask* (an array on the moving grid or an ``Image`` in
         moving space, read where each fixed pixel lands) leave pixels out of the matching term.
+
+        A moving atlas plane (a 2-D image in a 3-D space, ``job.atlas.reslice``) refits the affine
+        and pulls landmarks in the plane's own micrometres from its first pixel, the fixed image
+        taken at the plane's scale (moving units per fixed unit at its centre); the result maps
+        into the 3-D space.
         """
         if metric is not None and metric != "mean_squares" and not callable(metric):
             raise ValueError("an LDDMM metric is mean_squares or a callable")
         if regularizer is not None and not callable(regularizer):
             raise ValueError("an LDDMM regularizer is a callable of the velocity field")
+        initial = AffineTransform.identity(2) if initial_transform is None else initial_transform
+        landmarks = self.fixed_points is not None or self.moving_points is not None
+        affine = collapsed(initial)
+        if (
+            (self.refit_affine or landmarks)
+            and affine is not None
+            and moving.dimension == 2
+            and moving.physical_dimension == 3
+        ):
+            return _in_plane(
+                self,
+                fixed,
+                moving,
+                affine,
+                fixed_mask=fixed_mask,
+                moving_mask=moving_mask,
+                metric=metric,
+                regularizer=regularizer,
+                weights=weights,
+            )
         started = time.perf_counter()
         linear = fixed.affine[:2, :2]
         if fixed.dimension != 2 or fixed.physical_dimension != 2 or linear[0, 1] or linear[1, 0]:
             raise ValueError("the fixed image is 2-D on an axis-aligned grid")
-        initial = AffineTransform.identity(2) if initial_transform is None else initial_transform
         values = channels(fixed).transpose(2, 0, 1).astype(np.float64)
         count = values.shape[0]
         channel_weights = np.ones(count) if weights is None else np.asarray(weights, np.float64)
         if channel_weights.shape != (count,):
             raise ValueError(f"weights has {channel_weights.size} entries for {count} channels")
         frame = _frame(fixed, moving, initial)
-        landmarks = self.fixed_points is not None or self.moving_points is not None
         if (self.refit_affine or landmarks) and (
             frame.start is None or moving.physical_dimension != moving.dimension
         ):
@@ -253,6 +279,51 @@ class LDDMMRegistration:
         )
 
 
+def _in_plane(
+    method: LDDMMRegistration,
+    fixed: Image,
+    moving: Image,
+    initial: AffineTransform,
+    *,
+    fixed_mask: Image | np.ndarray | None,
+    moving_mask: Image | np.ndarray | None,
+    metric: Any,
+    regularizer: Any,
+    weights: Sequence[float] | None,
+) -> RegistrationResult:
+    """The fit of a moving atlas plane in the plane's own micrometres (:meth:`register`)."""
+    spacing = moving.spacing
+    into = AffineTransform(np.diag([*spacing, 1.0])) @ AffineTransform(moving.affine).inverse()
+    out = AffineTransform(moving.affine @ np.diag([1.0 / spacing[0], 1.0 / spacing[1], 1.0]))
+    assert isinstance(into, AffineTransform)
+    scale = moving_scale(initial, fixed)
+    fixed_weight = _fixed_weight(fixed_mask, fixed)
+    if isinstance(moving_mask, Image):
+        moving_mask = resampled(moving_mask, AffineTransform.identity(3), moving)
+    points = method.moving_points
+    if points is not None and np.shape(points)[-1:] != (3,):
+        raise ValueError("moving_points on an atlas plane are (n, 3) points of the atlas")
+    held = replace(
+        method,
+        fixed_points=None
+        if method.fixed_points is None
+        else np.asarray(method.fixed_points, np.float64) * scale,
+        moving_points=None if points is None else into.transform_points(np.asarray(points, float)),
+    )
+    result = held.register(
+        Image(fixed.array, np.diag([scale, scale, 1.0]) @ fixed.affine),
+        Image(moving.array, np.diag([*spacing, 1.0])),
+        initial_transform=into @ initial @ AffineTransform(np.diag([1 / scale, 1 / scale, 1.0])),
+        fixed_mask=fixed_weight,
+        moving_mask=moving_mask,
+        metric=metric,
+        regularizer=regularizer,
+        weights=weights,
+    )
+    whole = out @ result.transform @ AffineTransform(np.diag([scale, scale, 1.0]))
+    return replace(result, transform=whole)
+
+
 def _frame(fixed: Image, moving: Image, initial: Transform) -> _Frame:
     """The source a fit samples and the frame of its velocity."""
     affine = collapsed(initial)
@@ -280,7 +351,7 @@ def _frame(fixed: Image, moving: Image, initial: Transform) -> _Frame:
     on_fixed = np.asarray(resampled(moving, initial, fixed), dtype=np.float64)
     if on_fixed.ndim == 2:
         on_fixed = on_fixed[..., None]
-    scale = _scale(initial, fixed)
+    scale = moving_scale(initial, fixed)
     origin = fixed.origin
     spacing = np.diag(fixed.affine[:2, :2])
     return _Frame(
@@ -289,17 +360,6 @@ def _frame(fixed: Image, moving: Image, initial: Transform) -> _Frame:
         spacing_um=(float(spacing[0] * scale), float(spacing[1] * scale)),
         to_field=AffineTransform(np.diag([scale, scale, 1.0])),
     )
-
-
-def _scale(initial: Transform, fixed: Image) -> float:
-    """Moving units per fixed unit at the fixed image's centre."""
-    centre = fixed.index_to_physical((np.asarray(fixed.shape[::-1], np.float64) - 1.0) / 2.0)
-    step = np.diag(fixed.affine[:2, :2])
-    points = np.stack([centre, centre + [step[0], 0.0], centre + [0.0, step[1]]])
-    moved = initial.transform_points(points)
-    across, down = moved[1] - moved[0], moved[2] - moved[0]
-    area = math.sqrt(max(float(across @ across * (down @ down) - (across @ down) ** 2), 0.0))
-    return math.sqrt(area / abs(float(step[0] * step[1])))
 
 
 def _fixed_weight(mask: Image | np.ndarray | None, fixed: Image) -> np.ndarray | None:

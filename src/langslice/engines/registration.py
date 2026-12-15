@@ -56,6 +56,10 @@ def _fixed_image(value: Any, section: Section) -> Image:
         return value
     if isinstance(value, str):
         return section.image(value)
+    if isinstance(value, (list, tuple)) and value and all(isinstance(v, str) for v in value):
+        first = section.image(value[0])
+        layers = [first.array, *(section.image(name).array for name in value[1:])]
+        return first.with_array(np.stack(layers, axis=-1))
     array = np.asarray(value)
     step = section.mm_per_px
     width, height = section.fit_size
@@ -238,7 +242,7 @@ def _fixed_planes(at: Any) -> Candidates:
 @plain_numbers
 def register(
     sections: Any,
-    method: RegistrationMethod,
+    method: RegistrationMethod | Any,
     *,
     fixed: Any = "preprocessed",
     moving: Any = "nissl",
@@ -255,11 +259,14 @@ def register(
     at_once: int | None = None,
 ) -> Proposals:
     """Register each section (a ``Section`` or a list of them) with *method* at each
-    candidate plane, as proposals not written.
+    candidate plane, as proposals not written. *method* is a registration method, or like every
+    slot a dict of them by section id or a callable ``f(section, plane)`` making one (a method
+    that keeps state per fit, ``StalignSorting``'s, or holds a section's own landmarks).
 
-    The stages, each a public call: *fixed* is a section image's name (``section.image(name)``),
-    an ``Image`` or a fit-grid array; *moving* an atlas image's name, ``annotation``, a volume on
-    the atlas grid (each through ``job.atlas.reslice(plane, image=...)``) or an ``Image``;
+    The stages, each a public call: *fixed* is a section image's name (``section.image(name)``), a
+    list of names (stacked as channels), an ``Image`` or a fit-grid array; *moving* an atlas image's
+    name, ``annotation``, a volume on the atlas grid (each through ``job.atlas.reslice(plane,
+    image=...)``) or an ``Image``;
     *channels* adds pairs of a section image and an atlas image as further channels
     (``(section_image, atlas_image[, weight])`` or a dict with ``metric`` and ``normalize`` too;
     :mod:`langslice.engines.channels`), each at its weight and metric; *preprocess* runs the
@@ -294,6 +301,7 @@ def register(
     planes = _planes(at)
     held_channels = channels_of(channels)
     together = int(getattr(method, "parallel_fits", 1) if at_once is None else at_once)
+    name = str(getattr(method, "__name__", type(method).__name__))
 
     def fit(section: Section, position: float | None, angles: Any) -> Proposal:
         own = section.slice_plane
@@ -306,10 +314,12 @@ def register(
     def _registered(section: Section, plane: SlicePlane, explicit: SlicePlane | None) -> Proposal:
         reach = section.reach
         digest = digest_now(reach, reach.records.get(section.id))
-        label = f"{type(method).__name__} of {section.id}"
         log = reach.run.job.engine_log
         pairs = 1 + len(held_channels)
+        label = f"{name} of {section.id}"
         try:
+            fitting = _picked(method, section, plane)
+            label = f"{type(fitting).__name__} of {section.id}"
             fixed_value = _picked(fixed, section, plane)
             moving_value = _picked(moving, section, plane)
             fixed_image = _fixed_image(fixed_value, section)
@@ -356,7 +366,7 @@ def register(
             with engine_output(log, label):
                 for step in preprocess:
                     inputs = step(inputs)
-                result = method.register(
+                result = fitting.register(
                     inputs.fixed,
                     inputs.moving,
                     initial_transform=inputs.initial_transform,
@@ -402,4 +412,4 @@ def register(
                 "whose transform maps the section's millimetres to the atlas's micrometres",
             ) from exc
 
-    return fit_each(sections, planes, fit, at_once=together, engine=type(method).__name__)
+    return fit_each(sections, planes, fit, at_once=together, engine=name)

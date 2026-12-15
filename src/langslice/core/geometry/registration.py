@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Protocol
@@ -114,6 +115,18 @@ class FixedGrid:
     def field_image(self, displacement: np.ndarray) -> Image:
         """A displacement ``(H, W, 2)`` on this grid as an :class:`Image`."""
         return Image.from_spacing(np.asarray(displacement), self.spacing, self.origin)
+
+
+def moving_scale(initial: Transform, fixed: Image) -> float:
+    """Moving units per fixed unit at the fixed image's centre: the square root of the area a
+    fixed pixel takes there through *initial*, over its own."""
+    centre = fixed.index_to_physical((np.asarray(fixed.shape[::-1], np.float64) - 1.0) / 2.0)
+    step = np.diag(fixed.affine[:2, :2])
+    points = np.stack([centre, centre + [step[0], 0.0], centre + [0.0, step[1]]])
+    moved = initial.transform_points(points)
+    across, down = moved[1] - moved[0], moved[2] - moved[0]
+    area = math.sqrt(max(float(across @ across * (down @ down) - (across @ down) ** 2), 0.0))
+    return math.sqrt(area / abs(float(step[0] * step[1])))
 
 
 def after_initial(initial_transform: Transform | None, step: Transform) -> Transform:

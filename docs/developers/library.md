@@ -546,14 +546,25 @@ sorting="classic", artifact=False, match_sd=None, background_sd=None,
 artifact_sd=None, background_mean=None, artifact_mean=None, iterations=2000,
 fit="warp", landmarks=False, landmark_sd_um=20, ...)` proposes STalign's LDDMM
 deformation of each section at its written placement, one section after
-another, its sorting weights travelling with each proposal (`sorting`
-`classic`, `em` or `none`; the spreads and brightnesses of its classes, None
-for STalign's own). Every fit is `LDDMMRegistration` with STalign's sorting
-as its `mixture`. `fit="both"` refits the affine with the warp
-(STalign's default) and proposes the whole map as the deformation; a section
-that holds a deformation is refused it. `landmarks=True` adds STalign's point
-term over the section's landmark pairs on its current plane (`sigmaP`
-`landmark_sd_um`); a section without pairs is refused.
+another (`sorting` `classic`, `em` or `none`; the spreads and brightnesses of
+its classes, None for STalign's own). It only orders public stages:
+`register(sections, method, fixed=section_image, moving=atlas_image,
+moving_mask=<the section's damage left out>, initial_transform=<"current" on a
+bent section>, preprocess=StalignPreparation().steps)`, the method a
+`LDDMMRegistration` per section with a `StalignSorting(sorting, spreads=...)`
+as its `mixture`. `StalignPreparation(slide=None, tissue=None,
+fixed_spacing_um=10, moving_spacing_um=50)` is `MaskMovingImage(keep_mask=False)`
+(the damage set to 0 and compared as background), `SlideTissueLevels` (the
+section image's slide 0 and tissue 1, measured on its border and inside the
+placed atlas outline, or given), `AreaAverage` (each image averaged to its own
+pixel size) and `SquaredDeviationChannel` (the atlas over its mean, and its
+squared deviation as a second channel); call `register` with your own fixed
+image, levels or steps to change one stage. `fit="both"` refits the affine with
+the warp (STalign's default) and proposes the whole map as the deformation; a
+section that holds a deformation is refused it. `landmarks=True` adds STalign's
+point term over the section's landmark pairs on its current plane (`sigmaP`
+`landmark_sd_um`); a section without pairs, or holding a deformation, is
+refused.
 `langslice.engines.stalign_plane(sections)` runs STalign's plane search on
 the registration stages: the section registered in plane (Elastix's affine)
 at STalign's 27 candidate planes about its written placement
@@ -919,7 +930,17 @@ transform maps fixed points to moving points (ITK's convention):
    damage_margin_um=100, edges=True, edge_sigma_um=30, edge_weight=1)` is
    LangSlice's stain preparation, those six in that order
    (`StainPreparation().steps`); `.scaled(brain_scale)` sizes its distances
-   to another brain.
+   to another brain. STalign's preparation, `StalignPreparation()`, is
+   `MaskMovingImage(keep_mask=False)` (the masked atlas pixels set to 0 and the
+   mask dropped, so they are compared as background),
+   `SlideTissueLevels(slide=None, tissue=None, top_percentile=99)` (the first
+   section channel scaled to slide 0 and tissue 1, each level measured on the
+   border and inside the placed atlas outline or given; further channels over
+   their top percentile there), `AreaAverage(fixed_spacing_um=10,
+   moving_spacing_um=50)` (each image averaged down on its own grid, the
+   section's pixel taken in atlas micrometres) and `SquaredDeviationChannel()`
+   (each atlas channel over its mean absolute value, then its squared
+   deviation as a further channel).
 4. `method.register(fixed, moving, initial_transform=None, fixed_mask=None,
    moving_mask=None, metric=None, regularizer=None, weights=None)` returns a
    `RegistrationResult` (`transform`, `method`, `version`, `runtime_s`,
@@ -952,7 +973,11 @@ transform maps fixed points to moving points (ITK's convention):
      `mixture_every` steps; its result's transform is the initial transform
      after a `VelocityTransform`. `metric` is `mean_squares` or a callable
      `metric(moving, fixed, weight)`, `regularizer` a callable of the
-     velocity field.
+     velocity field. `refit_affine=True` and landmark pairs on an atlas plane
+     fit in the plane's micrometres, the section taken at the atlas's scale.
+     `StalignSorting("classic" or "em", spreads=(1, 2, 5))` is STalign's
+     sorting as a `mixture`, one per fit (give `register` a method per section,
+     `method=lambda section, plane: LDDMMRegistration(mixture=StalignSorting(...))`).
    - `StackLDDMMRegistration(kernel_um=500, velocity_spacing_um=1000,
      regularizer_sd=10000, iterations=(100, 50, 25),
      moving_shrink_factors=((4, 4, 4), (2, 2, 2), (1, 1, 1)),

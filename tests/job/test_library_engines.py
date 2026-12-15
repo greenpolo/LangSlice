@@ -493,9 +493,9 @@ def test_stalign_3d_fits_the_jobs_atlas_and_holds_each_sections_place(
     real = slice3d.fitted_points
     atlases: list[tuple[int, ...]] = []
 
-    def recording(call: Any, target: Any, start: Any, atlas: Any) -> Any:
+    def recording(call: Any, fixed: Any, size: Any, um: Any, start: Any, atlas: Any) -> Any:
         atlases.append(np.shape(atlas.array)[:3])
-        return real(call, target, start, atlas)
+        return real(call, fixed, size, um, start, atlas)
 
     monkeypatch.setattr(slice3d, "fitted_points", recording)
     with slab_job(positions=POSITIONS) as job:

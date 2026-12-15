@@ -11,7 +11,6 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-import cv2
 import numpy as np
 
 from langslice.core.refusal import RefusalCode, RefusedError
@@ -170,9 +169,3 @@ def estimated_block(weights: np.ndarray | None, inside: np.ndarray) -> dict[str,
     if weights is None:
         return None
     return {"sorting": SORTING_SAVED, "left_out_fraction": left_out_fraction(weights, inside)}
-
-
-def on_fit_grid(weights: np.ndarray, size: tuple[int, int]) -> np.ndarray:
-    """A weight map resized to the fit grid ``(width, height)`` as float16 in [0, 1]."""
-    resized = cv2.resize(np.asarray(weights, np.float32), size, interpolation=cv2.INTER_LINEAR)
-    return np.clip(resized, 0.0, 1.0).astype(np.float16)

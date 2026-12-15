@@ -67,7 +67,9 @@ moving image (`job.atlas.reslice`), the caller's preprocessing (none by
 default; LangSlice's steps `Regrid`, `RescaleMovingIntensity`,
 `MaskMovingImage`, `FootprintMasks`, `WindowFixedIntensity` and
 `EdgeChannel` are in `engines/stain.py`, and `StainPreparation`
-is those six in order), `method.register(...)` (a
+is those six in order; STalign's `SlideTissueLevels`, `AreaAverage` and
+`SquaredDeviationChannel` are there too, and `StalignPreparation` orders them
+after `MaskMovingImage`), `method.register(...)` (a
 `RegistrationResult`, `core/geometry/registration.py`) and
 `section.proposal_from(result, plane)`; `engines/registration.py`
 (`langslice.register`) only orders them. Elastix and FireANTs are methods

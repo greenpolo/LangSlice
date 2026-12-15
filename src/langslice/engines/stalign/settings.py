@@ -3,14 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TypeVar
-
-import numpy as np
-
-from langslice.engines.stalign import engine
-
-Result = TypeVar("Result")
-
 
 FITS = ("warp", "both")
 
@@ -21,47 +13,9 @@ SORTING_METHODS = ("classic", "em", "none")
 ENGINE_VERSION = "LangSlice LDDMM (STalign 2.0 energy and steps)"
 
 
-SWAP = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
-
-
-BRIGHTNESS = "slide 0, tissue 1"
-
-
-SAME_LEVEL = 1e-6
-
-
-MIN_SCALE = 1e-12
-
-
-@dataclass(frozen=True)
-class Resolutions:
-    """The micrometres the two images are averaged to: ``target_um`` and ``source_um``."""
-
-    target_um: float = 10.0
-    source_um: float = 50.0
-
-
-@dataclass(frozen=True)
-class Pictures:
-    """The sizes of the sorting picture: the white ``gap_px`` and the ``long_edge``."""
-
-    gap_px: int = 8
-    long_edge: int = 1600
-
-
-RESOLUTIONS = Resolutions()
-
-
 @dataclass(frozen=True)
 class Options:
-    """How the engine runs on this machine: ``device`` (``auto``, ``cpu``, ``cuda`` or a numbered
-    GPU such as ``cuda:1``) and the ``threads`` STalign may use, and the sections searched at once.
-    """
+    """Where STalign runs on this machine: ``device`` (``auto``, ``cpu``, ``cuda`` or a numbered GPU
+    such as ``cuda:1``)."""
 
     device: str = "auto"
-    threads: int = 4
-
-    @property
-    def machine(self) -> engine.Machine:
-        """Return where STalign runs."""
-        return engine.Machine(self.device, self.threads)
