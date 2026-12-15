@@ -10,7 +10,7 @@ Two kinds of mask:
 - An EM SORTING mask, a section mask a script passes
   (``SectionMask``): a fit given one compares only the
   pixels whose P(match) is at least :data:`EM_MATCH_THRESHOLD`
-  (:func:`langslice.engines._shared.stain.prepare_fit`,
+  (:class:`langslice.engines._shared.stain.StainPreparation`,
   ``section_weights``); no fit makes one by itself.
 
 Every distance here is the adult mouse brain's; a fit multiplies the
