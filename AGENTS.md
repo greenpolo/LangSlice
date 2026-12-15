@@ -103,8 +103,13 @@ installation.
   in the same change. Do not document or commit `_local/`, `references/`,
   `out/` or `archive/`.
 - The connectors' skills (`register-brain`, `setup`) are for the main
-  session and exist per connector. The registration agent loads no skill:
-  what it needs is in the launch prompt (`verbs/descriptions/`).
+  session and exist per connector, since each host installs a plugin by
+  copying its folder. Every `register-brain` is written from one source,
+  `connectors/register-brain.SKILL.md.in`, with each host's differences as data
+  in `packaging/connector_skills.py`: edit those and run it
+  (`tests/repo/test_connector_skills.py` fails on a stale copy). The
+  registration agent loads no skill: what it needs is in the launch prompt
+  (`verbs/descriptions/`).
 - Debug output: `<job folder>/logs/events.jsonl` is the one record of a run:
   every tool call on every door is a `tool_start` / `tool_end` line, every
   agent CLI command a `call` line, and the built-in agent's turns `model`
