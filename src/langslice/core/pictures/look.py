@@ -1,41 +1,20 @@
-"""``look``'s four pictures, drawn by the core's renderers.
+"""``look``'s pictures, one :class:`LookRequest` in, :class:`Picture` objects out.
 
-One entry point, :func:`look`, takes a :class:`LookRequest` and returns one
-:class:`~langslice.core.pictures.picture.Picture` per picture:
+Modes: ``section`` (each section alone, oriented, the whole image: a section
+image, ``preprocessed`` by default, or several raw channels together),
+``atlas`` (the plane at each position at the stack's view angles, or a
+section's own plane), ``overlay`` (each section under its current
+registration with the atlas borders, the applied deformation drawn unless
+``warp`` is ``none``), ``positioning`` (the stack along its slicing axis,
+ABBA's layout, in runs of positions) and ``planes`` (one section beside the
+atlas at candidate positions, one scale). Defaults never read the job's
+state, so one request draws the same kind of picture at every stage of a run.
 
-- ``section`` — each section alone, oriented, the whole image
-  (:func:`langslice.core.pictures.panels.framed_section`): one of its section
-  images (:mod:`langslice.core.sections.images`; ``preprocessed`` by default),
-  or several raw channels together (:mod:`langslice.core.sections.channels`);
-- ``atlas`` — the atlas plane alone at each of ``positions_mm``, at the stack's
-  view angles (``Stack.view_angles``), in the chosen atlas layers (the
-  atlas's images and ``borders``;
-  :func:`langslice.core.pictures.panels.framed_atlas`);
-- ``overlay`` — each section under its current registration with the atlas
-  borders and any chosen atlas layers on it
-  (:func:`langslice.core.pictures.placement.placement_pictures`, mode
-  ``overlay``), the applied deformation drawn unless ``warp`` is ``none``;
-- ``positioning`` — the stack along its slicing axis, ABBA's layout
-  (:mod:`langslice.core.pictures.positioning`): one picture, or for a stack
-  longer than :data:`langslice.core.pictures.positioning.PER_PICTURE` several,
-  each a consecutive run of positions with its own ruler segment.
-
-Defaults never read the job's state: no ``sections`` is every section; no
-``images`` is the ``preprocessed`` image, what every fit reads by default;
-the atlas layers default per mode
-(:data:`ATLAS_LAYER_DEFAULTS`). The same request draws the same kind of
-picture at every stage of a run.
-
-Each picture carries a caption for the picture index (position, angles, scale,
-the section image drawn) and a recipe, ``{"renderer": "look", "args": ...,
-"state": ..., "base": [w, h], "shown": [w, h], "um_per_px": x}``: the request
-(one picture's sections or position; a positioning picture's the whole call's
-sections and positions and its ``part``), the facts of the stack the picture
-was drawn from (:func:`snapshot`), the unzoomed and shown content sizes and the
-micrometres per pixel shown. :func:`redraw` draws a recipe again at a zoom
-window (:mod:`langslice.core.pictures.zoom`), from the stack as it was when the
-stack has changed since. Picture numbers are not burned into the pixels; the
-doors send them beside each picture.
+Each picture's recipe, ``{"renderer": "look", "args", "state", "base",
+"shown", "um_per_px"}``, holds the request, the facts of the stack it was
+drawn from (:func:`snapshot`), the unzoomed and shown content sizes and the
+micrometres per pixel shown; :func:`redraw` draws it again at a zoom window,
+from the stack as it was when it has changed since.
 """
 
 from __future__ import annotations
@@ -43,7 +22,7 @@ from __future__ import annotations
 import copy
 import logging
 from collections.abc import Collection, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, fields, replace
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -53,6 +32,8 @@ from langslice.core.atlas.borders import atlas_um_per_px
 from langslice.core.atlas.levels import OVERLAY_DEPTH
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.fits.affine import calibrate
+from langslice.core.fits.landmarks import context as landmark_context
+from langslice.core.fits.landmarks import draw_landmarks, section_panel
 from langslice.core.geometry.pixel_frames import Rendered
 from langslice.core.jsonable import JsonObject, to_jsonable
 from langslice.core.pictures.atlas_plane import atlas_section
@@ -62,6 +43,7 @@ from langslice.core.pictures.captions import (
     caption,
     view_angles_label,
 )
+from langslice.core.pictures.layers import picture_to_native, section_to_picture
 from langslice.core.pictures.modes import LOOK_MODES
 from langslice.core.pictures.options import (
     DEFAULT_ATLAS_OPACITY,
@@ -83,6 +65,7 @@ from langslice.core.pictures.positioning import (
     positioning_pictures,
 )
 from langslice.core.pictures.scale import framed_um_per_px
+from langslice.core.pictures.section_layers import draw_layers
 from langslice.core.pictures.sizes import picture_edge
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections import images as images_
@@ -95,7 +78,6 @@ from langslice.core.stack.stack import Stack, unknown_sections
 from langslice.core.workspace import Workspace
 
 if TYPE_CHECKING:
-    from langslice.core.fits.deformable.record import DeformableRecord
     from langslice.core.fits.deformation import RecordStore
 
 MODES: tuple[str, ...] = LOOK_MODES
@@ -164,75 +146,37 @@ class LookRequest:
         return None
 
     def args(self) -> dict[str, Any]:
-        """The request as a recipe's ``args`` (JSON)."""
+        """The request as a recipe's ``args`` (JSON); the fields of
+        :data:`SPARSE_FIELDS` only when set."""
         return {
-            "mode": self.mode,
-            "sections": list(self.sections),
-            "positions_mm": [float(v) for v in self.positions_mm],
-            "images": list(self.images),
-            "atlas_layers": None if self.atlas_layers is None else list(self.atlas_layers),
-            "atlas_opacity": self.atlas_opacity,
-            "warp": self.warp,
-            "long_edge": self.long_edge,
-            "zoom": [float(v) for v in self.zoom],
-            "part": self.part,
-            "highlight": list(self.highlight),
-            "depth": self.depth,
-            **({"region_only": True} if self.region_only else {}),
-            **({"layers": list(self.layers)} if self.layers else {}),
-            **(
-                {
-                    "registrations": [
-                        [name, number, held] for name, number, held in self.registrations
-                    ]
-                }
-                if self.registrations
-                else {}
-            ),
-            **(
-                {"cutting_angles": [float(v) for v in self.cutting_angles]}
-                if self.cutting_angles is not None
-                else {}
-            ),
+            name.name: _listed(getattr(self, name.name))
+            for name in fields(self)
+            if name.name not in SPARSE_FIELDS or getattr(self, name.name)
         }
 
     @classmethod
     def from_args(cls, args: dict[str, Any]) -> LookRequest:
+        """The request a recipe's ``args`` hold."""
         unknown = sorted(set(args) - set(cls.__dataclass_fields__))
         if unknown:
             raise RefusedError(
                 RefusalCode.STALE_INPUT,
                 f"Unknown picture recipe key(s) {unknown} (views.jsonl)",
             )
-        layers = args["atlas_layers"]
-        return cls(
-            mode=str(args["mode"]),
-            sections=tuple(str(s) for s in args["sections"]),
-            positions_mm=tuple(float(v) for v in args["positions_mm"]),
-            images=tuple(str(c) for c in args["images"]),
-            atlas_layers=None if layers is None else tuple(str(v) for v in layers),
-            atlas_opacity=args["atlas_opacity"],
-            warp=str(args["warp"]),
-            long_edge=args["long_edge"],
-            zoom=tuple(float(v) for v in args["zoom"]),
-            part=None if args["part"] is None else int(args["part"]),
-            highlight=tuple(str(v) for v in args["highlight"]),
-            region_only=bool(args.get("region_only", False)),
-            layers=tuple(str(v) for v in args.get("layers") or ()),
-            depth=int(args["depth"]),
-            registrations=tuple(
-                (str(name), int(number), bool(held))
-                for name, number, held in args.get("registrations") or ()
-            ),
-            cutting_angles=_angle_pair(args.get("cutting_angles")),
-        )
+        return cls(**{name: _tupled(value) for name, value in args.items()})
 
 
-def _angle_pair(value: Any) -> tuple[float, float] | None:
-    """A recipe's ``cutting_angles`` as ``(pitch_deg, yaw_deg)``; None when it has none."""
-    if not value:
-        return None
-    return float(value[0]), float(value[1])
+SPARSE_FIELDS = ("region_only", "layers", "registrations", "cutting_angles")
+
+
+def _listed(value: Any) -> Any:
+    """Tuples (nested) as lists, for JSON."""
+    return [_listed(item) for item in value] if isinstance(value, tuple) else value
+
+
+def _tupled(value: Any) -> Any:
+    """Lists (nested) as tuples, as a request holds them."""
+    return tuple(_tupled(item) for item in value) if isinstance(value, list) else value
 
 
 def snapshot(state: Stack, ids: Sequence[str], *, view_angles: bool = False) -> dict[str, Any]:
@@ -490,7 +434,7 @@ def _zoom_tag(window: Sequence[float], base: Sequence[float], shown: Sequence[fl
     return f"zoom x{max(shown) / extent:.1f}  "
 
 
-def _listed(matrix: np.ndarray | None) -> list[Any]:
+def _matrix(matrix: np.ndarray | None) -> list[Any]:
     """*matrix* as nested lists, for a recipe's panels."""
     if matrix is None:
         raise ValueError("the picture carries no pixel map")
@@ -577,24 +521,26 @@ def _section_picture(
         f"{_where(record)}; {um:.1f} um/px{UNCALIBRATED if source == 'uncalibrated' else ''}; "
         f"{full}" + (f";{FROM_FILE}" if enlarged.startswith(FROM_FILE) else "")
     )
-    from langslice.core.fits.landmarks import draw_landmarks
-
     panel = {
         "role": "section",
         "section": record.id,
         "bounds": [0, 0, *picture.size],
-        "pixel_to_file_fraction": _listed(picture.pixel_to_file_fraction),
+        "pixel_to_file_fraction": _matrix(picture.pixel_to_file_fraction),
     }
     panels = [panel]
     drawn = picture.image.copy()
     draw_landmarks(drawn, panels, state, record)
-    drawn_layers = _draw_layers(drawn, panels, state, record, request, ws)
+    drawn_layers = (
+        draw_layers(drawn, panels, state, record, request.layers, workspace=ws)
+        if request.layers
+        else []
+    )
     image = caption(drawn, label, min_width=long_edge if request.zoom else 0)
     held = snapshot(state, [record.id])
     one = replace(request, sections=(record.id,))
     recipe = _recipe(one, held, base=base, shown=picture.size, um_per_px=um)
     recipe["endpoint_panels"] = panels
-    recipe["registration_context"] = _landmark_context(state, record)
+    recipe["registration_context"] = landmark_context(state, record)
     return Picture(
         image=image,
         caption=text,
@@ -732,12 +678,6 @@ def _overlay_picture(
     held = snapshot(state, [record.id])
     one = replace(request, sections=(record.id,))
     recipe = _recipe(one, held, base=base, shown=shown, um_per_px=um)
-    from langslice.core.fits.landmarks import draw_landmarks, section_panel
-    from langslice.core.pictures.layers import (
-        picture_to_native,
-        section_to_picture,
-    )
-
     swap = np.array([[0, 1, 0], [1, 0, 0], [0, 0, 1]])
     to_section = np.linalg.inv(swap @ section_to_picture(panel) @ swap)
     warp_key = None
@@ -761,9 +701,15 @@ def _overlay_picture(
         },
     ]
     draw_landmarks(image, panels, state, record, warp=frame.warp)
-    drawn_layers = _draw_layers(image, panels, state, record, request, ws, warp_record=frame.warp)
+    drawn_layers = (
+        draw_layers(
+            image, panels, state, record, request.layers, workspace=ws, warp_record=frame.warp
+        )
+        if request.layers
+        else []
+    )
     recipe["endpoint_panels"] = panels
-    recipe["registration_context"] = _landmark_context(state, record)
+    recipe["registration_context"] = landmark_context(state, record)
     return Picture(
         image=image,
         caption=text,
@@ -807,19 +753,7 @@ def overlay_region_window(
             "draw that section's overlay alone and give its "
             "picture.",
         )
-    record = records[0]
-    names, image = _images_for(ws, record, request.images)
-    options = _options(
-        request,
-        names=names,
-        image=image,
-        layers=_atlas_layers(ws, request),
-        long_edge=int(request.long_edge or picture_edge(ws)),
-        regions=_highlighted(ws, request),
-    )
-    placed = placement_pictures(ws, drawn, record, record.position_mm, options, {}, store=store)
-    panel = placed.panel
-    assert panel is not None
+    panel = overlay_layers(ws, drawn, records[0], request, store=store).frame
     if not panel.highlighted:
         raise RefusedError(RefusalCode.NOT_FOUND, f"Region {region!r} is absent from this overlay.")
     points = np.concatenate(panel.highlighted)
@@ -833,35 +767,7 @@ def overlay_region_window(
     return {**recipe, "args": request.args()}, window
 
 
-def _draw_layers(
-    picture: Image.Image,
-    panels: list[dict[str, Any]],
-    state: Stack,
-    record: Section,
-    request: LookRequest,
-    ws: Workspace,
-    *,
-    warp_record: DeformableRecord | None = None,
-) -> list[dict[str, Any]]:
-    """The layers *request* names, drawn on *picture* over its *panels*
-    (:mod:`langslice.core.pictures.section_layers`); one note per layer, empty
-    when the request names none."""
-    if not request.layers or not panels:
-        return []
-    from langslice.core.pictures.section_layers import draw_layers
-
-    return draw_layers(
-        picture, panels, state, record, request.layers, workspace=ws, warp_record=warp_record
-    )
-
-
 LINEAR_MOVES = "the transform moves the section onto the atlas, which keeps its place"
-
-
-def _landmark_context(state: Stack, record: Section) -> dict[str, Any]:
-    from langslice.core.fits.landmarks import context
-
-    return context(state, record)
 
 
 def _atlas_picture(
@@ -934,13 +840,11 @@ def _atlas_picture(
     panels = []
     section = state.by_id(request.sections[0]) if len(request.sections) == 1 else None
     if section is not None:
-        from langslice.core.fits.landmarks import draw_landmarks
-
         panel = {
             "role": "atlas",
             "section": section.id,
             "bounds": [0, 0, *picture.size],
-            "pixel_to_native": _listed(picture.pixel_to_native),
+            "pixel_to_native": _matrix(picture.pixel_to_native),
             "native_size": list(atlas_section(ws, state, position_mm, angles=angles).size),
         }
         panels = [panel]
@@ -954,7 +858,7 @@ def _atlas_picture(
     recipe = _recipe(one, held, base=base, shown=picture.size, um_per_px=um)
     recipe["endpoint_panels"] = panels
     if section:
-        recipe["registration_context"] = _landmark_context(state, section)
+        recipe["registration_context"] = landmark_context(state, section)
     return Picture(
         image=image,
         caption=text,
