@@ -79,6 +79,7 @@ def test_a_host_registers_a_brain_through_the_mcp_door_to_submit(images: Path) -
             text=True,
             cwd=repo,
             check=False,
+            timeout=300,
             env={**os.environ, "PYTHONPATH": repo},
         )
         assert done.returncode == 0, done.stderr[-2000:]
