@@ -1050,16 +1050,10 @@ def look(
     ]
 
 
-@dataclass(frozen=True)
-class PlanesSheet:
-    """The ``planes`` picture: one section beside the atlas at up to
-    *max_planes* candidate positions, every tile at one scale (the atlas's
-    micrometres per pixel, the section at its registered size)."""
-
-    max_planes: int = 15
-
-
-PLANES = PlanesSheet()
+MAX_PLANES = 15
+"""The ``planes`` picture: one section beside the atlas at up to this many
+candidate positions, every tile at one scale (the atlas's micrometres per
+pixel, the section at its registered size)."""
 
 
 def section_size(record: Section) -> float:
@@ -1079,10 +1073,10 @@ def _planes_picture(ws: Workspace, state: Stack, request: LookRequest, long_edge
     records = _records(state, request.sections)
     if len(records) != 1:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, "planes mode draws one section; name one.")
-    if not request.positions_mm or len(request.positions_mm) > PLANES.max_planes:
+    if not request.positions_mm or len(request.positions_mm) > MAX_PLANES:
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
-            f"planes mode needs 1 to {PLANES.max_planes} positions_mm; nothing was drawn.",
+            f"planes mode needs 1 to {MAX_PLANES} positions_mm; nothing was drawn.",
         )
     record = records[0]
     angles = request.cutting_angles if request.cutting_angles is not None else record.angles

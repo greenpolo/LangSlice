@@ -200,7 +200,7 @@ class _Basis:
     lower in-plane atlas axis down the rows, before any display swap) sits at
     ``centre + (r - (H - 1) / 2) * step_row + (c - (W - 1) / 2) * step_col``.
     ``on_voxel_plane`` is the voxel plane a flat plane lies on, None for any
-    other (:class:`langslice.core.atlas.load.VoxelPlaneRule`)."""
+    other (:class:`langslice.core.atlas.load.VOXEL_PLANE_TOLERANCE`)."""
 
     centre: np.ndarray
     step_row: np.ndarray
@@ -531,7 +531,7 @@ class AtlasPlanes:
             its own (a candidate transform per plane).
 
         A plane the voxel rule reads off the grid
-        (:class:`langslice.core.atlas.load.VoxelPlaneRule`) is that voxel
+        (:class:`langslice.core.atlas.load.VOXEL_PLANE_TOLERANCE`) is that voxel
         plane; every other is sampled. Outside the volume reads zero.
         ``ValueError`` for an image the atlas does not have, a region with a
         side of the picture (a plane alone has no picture), or a flat plane

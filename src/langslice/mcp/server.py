@@ -295,7 +295,7 @@ def open_folder(
 
 
 def finish(session: Session) -> None:
-    session.job.emit_results(session.ctx.progress)
+    session.job.close()
 
 
 class Brains:

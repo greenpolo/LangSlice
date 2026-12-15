@@ -114,11 +114,10 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class Verb:
-    """One tool: its name, its operation, read or write, its task group, and
+    """One tool: its name, read or write, its task group, and
     the rest of its :class:`~langslice.job.settings.tool_table.ToolDef`."""
 
     name: str
-    function: Callable[..., Any]
     kind: Kind
     group: Group
     tool: ToolDef

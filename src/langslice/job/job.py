@@ -8,7 +8,7 @@ job folder), the checkpoint and its observers (:meth:`Checkpoints.observe`), the
 submit gates, the stale-deformation rule, the deformation record store, the
 store of the pictures the model was shown
 (:class:`langslice.job.pictures.ViewStore`) and the transform-count cap. ``ingest``,
-``apply_host_inputs`` and ``emit_results`` open and close it. It imports the
+and ``apply_host_inputs`` open it. It imports the
 core and the job folder package (``langslice.job``) only: no agent framework,
 no message types, no provider. The doors (the ADK toolbox, the MCP server) sit
 on it; a script can drive it directly.
@@ -25,7 +25,7 @@ history lines), ``histories`` (the sections' history files),
 ``views`` and ``deformations``. The Job itself holds the state, the spec, the lock and the
 write protocol (``writing``, ``reading``, ``sync``, ``snapshot``, ``commit``,
 ``amend``, ``acting``), opening and the rules (the
-stale-deformation rule) and the results; ``host_inputs.py`` applies a host's
+stale-deformation rule); ``host_inputs.py`` applies a host's
 inputs to a new stack.
 """
 
@@ -35,7 +35,7 @@ import contextlib
 import logging
 import os
 import threading
-from collections.abc import Callable, Iterator, Sequence
+from collections.abc import Iterator, Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -69,7 +69,6 @@ from langslice.job.state_file import (
     read_checkpoint,
     stack_from_json,
     stack_to_json,
-    write_json_atomic,
 )
 from langslice.job.steps.history import SCRIPT, SectionHistories
 from langslice.job.steps.journal import Journal
@@ -132,19 +131,6 @@ def _say_dropped(workspace: Workspace, read: Checkpoint | None) -> None:
         workspace.progress(f"[job] {read.notice}")
 
 
-def emit_results(
-    state: Stack,
-    results_path: str,
-    progress: Callable[[str], None] | None = None,
-) -> Stack:
-    """Write the results JSON — the same shape as the checkpoint, unversioned
-    (its paths relative to the job folder, as the checkpoint's)."""
-    write_json_atomic(results_path, stack_to_json(state))
-    if progress is not None:
-        progress(f"[emit] results -> {results_path}")
-    return state
-
-
 class Job:
     """One stack being registered: its state, its rules and its files.
 
@@ -163,9 +149,6 @@ class Job:
         The job's settings form.
     layout
         The job folder and the paths in it.
-    results_path
-        Where the results JSON goes; None is the job folder's
-        ``exports/linear_results.json``.
     seen
         The stamp of the state file taken before it was read; None takes
         it now.
@@ -185,7 +168,6 @@ class Job:
         spec: JobSpec,
         *,
         layout: JobLayout,
-        results_path: str | None = None,
         seen: Stamp = None,
         lock: FolderLock | None = None,
         persist: bool = True,
@@ -195,7 +177,6 @@ class Job:
         self.state = state
         self.spec = spec
         self.layout = layout
-        self.results_path = str(results_path or layout.results_file)
         self.persist = persist
         self.lock = lock if lock is not None else FolderLock(layout.folder)
         self.host_damaged = frozenset(host_damaged_ids(spec))
@@ -221,7 +202,6 @@ class Job:
         workspace: Workspace,
         *,
         folder: str | os.PathLike[str] | None = None,
-        results_path: str | None = None,
     ) -> Job:
         """Open the job folder (*folder*; default
         :func:`~langslice.job.folder.layout.locate_job_folder`:
@@ -282,7 +262,6 @@ class Job:
                 state,
                 spec,
                 layout=layout,
-                results_path=results_path,
                 lock=lock,
                 workspace=workspace,
             )
@@ -302,7 +281,6 @@ class Job:
         workspace: Workspace,
         *,
         folder: str | os.PathLike[str],
-        results_path: str | None = None,
         persist: bool = True,
     ) -> Job:
         """Open an existing job folder as it stands, writing nothing.
@@ -330,7 +308,6 @@ class Job:
             state,
             spec,
             layout=layout,
-            results_path=results_path,
             seen=seen,
             persist=persist,
             views=None if persist else DiscardedViews(layout),
@@ -593,11 +570,6 @@ class Job:
             if cleared:
                 self.amend(before)
         return cleared
-
-    def emit_results(self, progress: Callable[[str], None] | None = None) -> Stack:
-        """Write the results JSON (:func:`emit_results`); every picture saved."""
-        self.views.flush()
-        return emit_results(self.state, self.results_path, progress)
 
     def close(self) -> None:
         """Finish the background writes (the pictures); the job stays usable."""
