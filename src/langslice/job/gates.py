@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from langslice.core.fits import deformation
 from langslice.core.refusal import RefusalCode, RefusedError, ReplyStatus
+from langslice.core.stack import record_store
 from langslice.core.stack.section import INITIAL
 from langslice.core.stack.stack import Stack
 from langslice.job.settings.spec import JobSpec
@@ -166,7 +166,7 @@ def missing_deformations(state: Stack) -> RefusedError | None:
         held = section.deformation
         if held is None:
             missing.append({"id": section.id, "reason": "no deformation"})
-        elif held.linear_key != deformation.linear_key(state, section):
+        elif held.linear_key != record_store.linear_key(state, section):
             missing.append(
                 {
                     "id": section.id,

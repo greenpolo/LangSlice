@@ -45,9 +45,8 @@ from typing import Any
 
 import numpy as np
 
-from langslice.core.fits.deformable.inversion import invert_normalized
-from langslice.core.fits.deformable.settings import TOTAL_SIGMA_FRACTION
 from langslice.core.geometry.image import Image
+from langslice.core.geometry.inversion import invert_normalized
 from langslice.core.geometry.registration import (
     FixedGrid,
     Metric,
@@ -57,6 +56,7 @@ from langslice.core.geometry.registration import (
     per_channel,
 )
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
+from langslice.core.stack.fit_settings import TOTAL_SIGMA_FRACTION
 from langslice.engines._shared.stain import (
     FIT_THREADS,
     MUTUAL_INFORMATION_BINS,
@@ -244,7 +244,7 @@ def _sgd_options() -> dict[str, int]:
 
 def _invert(displacement: Any) -> Any:
     """v with v(x) = -u(x + v(x)) for a (1, H, W, 2) normalized displacement u,
-    by sampling only (:func:`~langslice.core.fits.deformable.inversion.invert_normalized`).
+    by sampling only (:func:`~langslice.core.geometry.inversion.invert_normalized`).
     FireANTs' own inversion (``compositive_warp_inverse``) is an optimization
     whose gradient scatters into the field it samples, which differs run to run
     on the GPU."""

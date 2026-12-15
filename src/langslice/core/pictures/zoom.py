@@ -45,7 +45,7 @@ from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 
 if TYPE_CHECKING:
-    from langslice.core.fits.deformation import RecordStore
+    from langslice.core.stack.record_store import RecordStore
 
 CROP_RENDERER = "crop"
 MAX_CROP_ENLARGE = 4.0

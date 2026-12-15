@@ -35,7 +35,7 @@ so the file and its digest are exactly what a reader read.
 Geometry never depends on an image's pixels: every image is held at the working
 copy's size and drawn at the same render size, and calibration comes from the
 file, the host or the atlas width
-(:func:`langslice.core.fits.affine.calibrate`).
+(:func:`langslice.core.geometry.calibration.calibrate`).
 """
 
 from __future__ import annotations

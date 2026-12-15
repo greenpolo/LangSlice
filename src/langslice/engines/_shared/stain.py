@@ -32,7 +32,7 @@ import cv2
 import numpy as np
 
 from langslice.core.atlas.images import normalize_intensity
-from langslice.core.fits.deformable.geometry import WorkingGrid, sample_native, warp_affine
+from langslice.core.geometry.grids import WorkingGrid, sample_native, warp_affine
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import (
     MASK_THRESHOLD,

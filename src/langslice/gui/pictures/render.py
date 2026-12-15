@@ -32,13 +32,13 @@ from typing import TypeVar
 import numpy as np
 from PIL import Image
 
-from langslice.core.fits.deformation import RecordStore
 from langslice.core.pictures.captions import view_angles_label
 from langslice.core.pictures.jpeg import encode_jpeg
 from langslice.core.pictures.look import (
     snapshot,
 )
 from langslice.core.refusal import RefusedError
+from langslice.core.stack.record_store import RecordStore
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace

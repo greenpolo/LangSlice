@@ -21,9 +21,9 @@ from langslice.core.atlas.load import voxel_plane
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane, plane_axes
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.atlas.sampling import ANNOTATION
-from langslice.core.fits.deformable.record import placement_from_json, placement_json
 from langslice.core.geometry.placement import Placement
 from langslice.core.space import PLANES, Plane, atlas_space_context
+from langslice.core.stack.deformable_record import placement_from_json, placement_json
 from tests.deformable_synthetic import SyntheticAtlas
 
 SHAPE = (14, 10, 12)

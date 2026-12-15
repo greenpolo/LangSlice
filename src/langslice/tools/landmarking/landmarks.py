@@ -12,7 +12,7 @@ import numpy as np
 
 from langslice.core.atlas.tree import structure_table
 from langslice.core.failures import IMAGE_FAILURES
-from langslice.core.fits import landmarks as geometry
+from langslice.core.geometry import landmarks as geometry
 from langslice.core.jsonable import JsonObject
 from langslice.core.pictures.frame import Frame, frames_of
 from langslice.core.pictures.grid import source_frame

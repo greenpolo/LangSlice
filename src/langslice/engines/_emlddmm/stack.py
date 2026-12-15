@@ -9,7 +9,6 @@ from typing import Any
 import cv2
 import numpy as np
 
-from langslice.core.fits.inputs import NO_MASK, SCRIPT_MASK
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._emlddmm import engine
 from langslice.engines._emlddmm.settings import (
@@ -29,6 +28,7 @@ from langslice.engines._shared.pixels import (
     sample_pixels,
     slide_level,
 )
+from langslice.engines.fit_inputs import NO_MASK, SCRIPT_MASK
 from langslice.library.context import ToolContext
 from langslice.library.section import FitFrame, Section
 

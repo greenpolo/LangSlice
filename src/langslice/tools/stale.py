@@ -15,9 +15,9 @@ import hashlib
 import json
 from typing import Any
 
-from langslice.core.fits.deformation import linear_key
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections.images import images_digest
+from langslice.core.stack.record_store import linear_key
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 

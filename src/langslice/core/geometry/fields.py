@@ -28,7 +28,7 @@ import cv2
 import numpy as np
 from scipy import ndimage
 
-from langslice.core.fits.deformable.geometry import WorkingGrid
+from langslice.core.geometry.grids import WorkingGrid
 from langslice.core.geometry.triangulation import PiecewiseAffine
 
 _map_coordinates = cast("Callable[..., np.ndarray]", ndimage.map_coordinates)

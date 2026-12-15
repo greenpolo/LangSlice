@@ -247,7 +247,7 @@ class FitFrame:
     included), the regions every native fit leaves out; None while the section
     has none marked. ``damage_zone`` is ``excluded`` widened by the margin the
     native fits also leave out of their comparison
-    (:data:`langslice.core.fits.deformable.masks.EXCLUSION_MARGIN_MM`, scaled
+    (:data:`langslice.core.geometry.mask_margins.EXCLUSION_MARGIN_MM`, scaled
     to the atlas's brain size); None with ``excluded``. ``section_image`` is
     the section image ``frame(image=)`` asked for, on the same grid as
     ``image`` (RGB ``uint8``, three equal planes) and ``section_image_ref``
@@ -423,15 +423,15 @@ class Grids:
 
     def of(self, record: SectionRecord) -> Any:
         """The fit grid of *record* with no in-plane transform
-        (:func:`langslice.core.fits.deformation.fit_grid`); ``PRECONDITION``
+        (:func:`langslice.core.stack.record_store.fit_grid`); ``PRECONDITION``
         when the section cannot have one."""
-        from langslice.core.fits import deformation
         from langslice.core.geometry.affine import IDENTITY_PARAMS
+        from langslice.core.stack import record_store
 
         key = (record.id, section_inputs(self._run.state, record))
         if key not in self._made:
             try:
-                self._made[key] = deformation.fit_grid(
+                self._made[key] = record_store.fit_grid(
                     self._run.state, self._run.workspace, record, params=list(IDENTITY_PARAMS)
                 )
             except ValueError as exc:
@@ -442,12 +442,12 @@ class Grids:
         """The fit grid of *record* under its current placement (its stored
         transform, else none, :meth:`of`); ``PRECONDITION`` when the
         placement cannot be made."""
-        from langslice.core.fits import deformation
+        from langslice.core.stack import record_store
 
         if not record.transform:
             return self.of(record)
         try:
-            return deformation.fit_grid(self._run.state, self._run.workspace, record)
+            return record_store.fit_grid(self._run.state, self._run.workspace, record)
         except ValueError as exc:
             raise RefusedError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
 
@@ -645,8 +645,8 @@ class Section:
     def fit_size(self) -> tuple[int, int]:
         """``(width, height)`` of the section's oriented fit grid
         (:attr:`FitFrame.image`)."""
-        from langslice.core.fits.deformation import FIT_LONG_EDGE
         from langslice.core.sections.renders import render_slice
+        from langslice.core.stack.record_store import FIT_LONG_EDGE
 
         width, height = render_slice(
             self._at.run.workspace, self._record(), long_edge=FIT_LONG_EDGE
@@ -698,11 +698,11 @@ class Section:
         cut a *signal* of your own, or make the mask yourself (scikit-image,
         scipy) and hand it on as ``SectionMask.from_array``.
         """
-        from langslice.core.fits.deformation import FIT_LONG_EDGE
         from langslice.core.sections.images import image_plane
         from langslice.core.sections.native import unorient
         from langslice.core.sections.renders import render_slice
         from langslice.core.sections.tissue import RULES, tissue_alpha, tissue_mask
+        from langslice.core.stack.record_store import FIT_LONG_EDGE
 
         record = self._record()
         workspace = self._at.run.workspace
@@ -954,12 +954,12 @@ class Section:
         further section images on the grid, by name, the same way."""
         from langslice.core.atlas.brain_size import brain_scale
         from langslice.core.atlas.images import atlas_images, nissl_note, resolve_image
-        from langslice.core.fits import deformation
-        from langslice.core.fits.deformable.masks import (
+        from langslice.core.geometry.mask_margins import (
             EXCLUSION_MARGIN_MM,
         )
         from langslice.core.sections.damage import exclusions
         from langslice.core.sections.mask_shapes import grown
+        from langslice.core.stack import record_store
 
         record = self._record()
         grid = self._at.grids.of(record)
@@ -989,7 +989,7 @@ class Section:
         margin_mm = float(EXCLUSION_MARGIN_MM * brain_scale(workspace.atlas))
         applied = None
         if record.deformation:
-            from langslice.core.fits.deformable.render import (
+            from langslice.core.geometry.warp_render import (
                 composed_native_grid,
             )
 
@@ -1020,7 +1020,7 @@ class Section:
                     f"{record.id} has no section image {name!r}; its images: {', '.join(known)}",
                     images=list(known),
                 )
-            drawn = deformation.section_image(workspace, self._at.run.state, grid, name)[0]
+            drawn = record_store.section_image(workspace, self._at.run.state, grid, name)[0]
             return np.asarray(drawn.convert("RGB")), read_image(workspace, record, name).payload()
 
         picture: np.ndarray | None = None
@@ -1389,8 +1389,8 @@ class Section:
 
     def _fit_grid_image(self) -> np.ndarray:
         """The preprocessed image on the fit grid, as ``tissue_mask`` reads it."""
-        from langslice.core.fits.deformation import FIT_LONG_EDGE
         from langslice.core.sections.renders import render_slice
+        from langslice.core.stack.record_store import FIT_LONG_EDGE
 
         picture = render_slice(
             self._at.run.workspace,
@@ -1573,12 +1573,12 @@ class Section:
         millimetres (pixel ``(0, 0)``'s centre at the origin, :attr:`mm_per_px`
         apart): the fixed image of a registration. ``NOT_FOUND`` for a name
         the section lacks."""
-        from langslice.core.fits import deformation
+        from langslice.core.stack import record_store
 
         record = self._record()
         grid = self._at.grids.of(record)
         try:
-            picture, _identity = deformation.section_image(
+            picture, _identity = record_store.section_image(
                 self._at.run.workspace, self._at.run.state, grid, str(name)
             )
         except ValueError as exc:

@@ -36,19 +36,23 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.atlas.planes import SlicePlane
-from langslice.core.fits.deformable.building import (
+from langslice.core.geometry.affine import pixel_center_map
+from langslice.core.geometry.linear_placement import (
+    digest,
+    linear_placement_matrix,
+    params_after_grid_step,
+)
+from langslice.core.geometry.placement import Placement
+from langslice.core.geometry.warp_building import (
     warp_from_native_map,
 )
-from langslice.core.fits.deformable.record import DeformableRecord
-from langslice.core.fits.flags import SECTION_FLAGS, FitFlag
-from langslice.core.fits.frame import digest, linear_placement_matrix, params_after_grid_step
-from langslice.core.geometry.affine import pixel_center_map
-from langslice.core.geometry.placement import Placement
 from langslice.core.jsonable import JsonObject
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections import images
 from langslice.core.stack.affine import affine_fields
+from langslice.core.stack.deformable_record import DeformableRecord
 from langslice.core.stack.deformation import DeformationRef
+from langslice.core.stack.flags import SECTION_FLAGS, FitFlag
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
@@ -136,7 +140,7 @@ class Grid:
         list[float]
             The six normalized numbers of the placement the grid's
             ``@ step``, by
-            :func:`~langslice.core.fits.frame.params_after_grid_step`.
+            :func:`~langslice.core.geometry.linear_placement.params_after_grid_step`.
         """
         return params_after_grid_step(start_params, self.working_size, self.working_to_image, step)
 
@@ -155,7 +159,7 @@ def fit_grid(
     When the transform carries an ``orientation`` snapshot or a ``stale``
     flag, it is checked first. The scale is the one every placement picture and
     ``registration.json`` draw the section at
-    (:func:`langslice.core.fits.affine.calibrate` on its working frame,
+    (:func:`langslice.core.geometry.calibration.calibrate` on its working frame,
     carried to *long_edge*), so the placement puts the atlas here exactly
     where the pictures show it, also for a section without a pixel size whose
     position moved after its transform was written.
@@ -217,7 +221,7 @@ def fit_grid(
     )
     um_work, source = canvas_um_per_px(ctx, section, long_edge=PREVIEW_LONG_EDGE)
     if um_work is None:
-        from langslice.core.fits.affine import calibrate
+        from langslice.core.geometry.calibration import calibrate
 
         um_work, source = calibrate(state, ctx, section, working)
     if not np.isfinite(um_work) or um_work <= 0:
@@ -515,7 +519,7 @@ def record_from_map(
     ``(H, W, 2)`` is the full map from the fit grid's pixel centres to native
     atlas-plane pixels (``(H, W)`` the grid image's size), stored as the residual
     over the grid's linear placement
-    (:func:`langslice.core.fits.deformable.building.warp_from_native_map`). The record's
+    (:func:`langslice.core.geometry.warp_building.warp_from_native_map`). The record's
     engine is *method*, with *native_parameters* (what the engine ran at, in
     its own units) and *engine_version*; its provenance is *provenance* with
     the section grid's facts."""

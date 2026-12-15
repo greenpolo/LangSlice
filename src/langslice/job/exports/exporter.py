@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, Protocol
 from langslice.core.refusal import RefusalCode, RefusedError
 
 if TYPE_CHECKING:
-    from langslice.core.fits.deformable.record import DeformableRecord
+    from langslice.core.stack.deformable_record import DeformableRecord
     from langslice.core.stack.deformation import DeformationRef
     from langslice.core.stack.section import Section
     from langslice.core.stack.stack import Stack
@@ -121,7 +121,7 @@ def placed(job: Job, workspace: Workspace) -> Placed:
 
 def applied_deformation(state: Stack, section: Section) -> DeformationRef | None:
     """The section's deformation as it stands on its current placement, or None."""
-    from langslice.core.fits.deformation import linear_key
+    from langslice.core.stack.record_store import linear_key
 
     held = section.deformation
     if held is None or held.linear_key != linear_key(state, section):

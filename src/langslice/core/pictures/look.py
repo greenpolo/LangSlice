@@ -29,9 +29,9 @@ import numpy as np
 from PIL import Image
 
 from langslice.core.atlas.borders import atlas_um_per_px
-from langslice.core.fits.affine import calibrate
-from langslice.core.fits.landmarks import Landmarks
-from langslice.core.fits.landmarks import context as landmark_context
+from langslice.core.geometry.calibration import calibrate
+from langslice.core.geometry.landmarks import Landmarks
+from langslice.core.geometry.landmarks import context as landmark_context
 from langslice.core.jsonable import JsonObject, to_jsonable
 from langslice.core.pictures.atlas_plane import atlas_section
 from langslice.core.pictures.canvas import (
@@ -74,9 +74,9 @@ from langslice.core.stack.stack import Stack, unknown_sections
 from langslice.core.workspace import Workspace
 
 if TYPE_CHECKING:
-    from langslice.core.fits.deformable.record import DeformableRecord
-    from langslice.core.fits.deformation import RecordStore
     from langslice.core.pictures.frame import Frame
+    from langslice.core.stack.deformable_record import DeformableRecord
+    from langslice.core.stack.record_store import RecordStore
 
 MODES: tuple[str, ...] = LOOK_MODES
 RENDERER = "look"
@@ -752,7 +752,7 @@ def look(
     ``overlay``), one per position (``atlas``), one per run of positions
     (``positioning``: one for a short stack; with ``part``, that one).
 
-    *store* (a :class:`~langslice.core.fits.deformation.RecordStore`) gives an
+    *store* (a :class:`~langslice.core.stack.record_store.RecordStore`) gives an
     overlay its applied deformation. *angles* is the plane an atlas picture
     without a section is drawn at (None: ``Stack.view_angles``). *base* /
     *base_um* are the unzoomed picture's content size and scale when the

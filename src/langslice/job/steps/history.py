@@ -50,12 +50,12 @@ from typing import Any
 
 from pydantic import ConfigDict, ValidationError
 
-from langslice.core.fits.deformation import folder_name, linear_key
-from langslice.core.fits.frame import digest as content_digest
+from langslice.core.geometry.linear_placement import digest as content_digest
 from langslice.core.jsonable import JsonObject, JsonValue
 from langslice.core.stack.affine import StoredAffine
 from langslice.core.stack.deformation import DeformationRef
 from langslice.core.stack.part import Shape, Whole
+from langslice.core.stack.record_store import folder_name, linear_key
 from langslice.core.stack.section import FLAT, Angles, Section
 from langslice.core.stack.stack import Stack
 from langslice.job.folder.layout import JobLayout

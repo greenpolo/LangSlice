@@ -144,7 +144,7 @@ class Frame:
         point = _apply(view.grid.affine, self._local(xy)).reshape(-1, 2)
         if warp is None:
             return point
-        from langslice.core.fits.deformable.render import warp_source_points
+        from langslice.core.geometry.warp_render import warp_source_points
 
         count = len(point)
         padded = np.zeros((-(-count // 1024) * 1024, 2))
@@ -174,7 +174,7 @@ class Frame:
         size = np.asarray(view.render_size, dtype=np.float64)
         point = oriented * size - 0.5
         if warp is not None:
-            from langslice.core.fits.deformable.fields import sample_field
+            from langslice.core.geometry.fields import sample_field
 
             scaled = (point + 0.5) * np.asarray(warp.section_size) / size - 0.5
             shift = sample_field(warp.field_mm, scaled)

@@ -13,8 +13,8 @@ import numpy as np
 import pytest
 
 from langslice import engines
-from langslice.core.fits.landmarks import section_pairs, transform
 from langslice.core.geometry.affine import orientation_fractions
+from langslice.core.geometry.landmarks import section_pairs, transform
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.library.masks import SectionMask
 from langslice.library.proposal import Proposal

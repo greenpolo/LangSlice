@@ -30,7 +30,7 @@ from langslice.library.section import AffineView, Section, affine_view, section_
 from langslice.tools.stale import section_inputs
 
 if TYPE_CHECKING:
-    from langslice.core.fits.deformation import Grid
+    from langslice.core.stack.record_store import Grid
     from langslice.core.stack.section import Section as SectionRecord
     from langslice.library.picture import Picture
     from langslice.library.section import Reach
@@ -288,7 +288,7 @@ def placement_matrix(
     fit-grid pixels to native atlas pixels, at its plane or at a candidate
     *position_mm* and *angles* ``(pitch_deg, yaw_deg)``. ``RefusedError``
     ``PRECONDITION`` when the section cannot be placed."""
-    from langslice.core.fits import deformation
+    from langslice.core.stack import record_store
 
     state = reach.run.state
     if position_mm is not None or angles is not None:
@@ -302,7 +302,7 @@ def placement_matrix(
         held.deformation = None
         record = held
     try:
-        grid = deformation.fit_grid(
+        grid = record_store.fit_grid(
             state, reach.run.workspace, record, params=[float(v) for v in params]
         )
     except ValueError as exc:
@@ -368,7 +368,7 @@ def _grid_at(
 ) -> Any:
     """The fit grid of *record* with no in-plane transform at a candidate
     plane; ``PRECONDITION`` when the section cannot have one there."""
-    from langslice.core.fits import deformation
+    from langslice.core.stack import record_store
 
     state = copy.deepcopy(reach.run.state)
     held = state.by_id(record.id)
@@ -379,7 +379,7 @@ def _grid_at(
         held.angles = (float(angles[0]), float(angles[1]))
     held.deformation = None
     try:
-        return deformation.fit_grid(state, reach.run.workspace, held, params=list(IDENTITY_PARAMS))
+        return record_store.fit_grid(state, reach.run.workspace, held, params=list(IDENTITY_PARAMS))
     except ValueError as exc:
         raise RefusedError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
 
@@ -400,8 +400,8 @@ def params_proposal(
     its calibration, whether it mirrors the section, and the section images
     the method read (*images*). *fit* is the block a native fit's record keeps
     of its settings."""
-    from langslice.core.fits.affine import calibrate, physical_params
     from langslice.core.geometry.affine import decompose_affine, denormalized_affine
+    from langslice.core.geometry.calibration import calibrate, physical_params
     from langslice.core.pictures.canvas import canvas_geometry
     from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
 

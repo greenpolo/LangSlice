@@ -57,12 +57,12 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.fits.deformable.fields import EngineStep
-from langslice.core.fits.deformable.geometry import WorkingGrid
+from langslice.core.geometry.fields import EngineStep
+from langslice.core.geometry.grids import WorkingGrid
 from langslice.runtime.files import remove_tree
 
 if TYPE_CHECKING:
-    from langslice.core.fits.deformable.record import DeformableRecord
+    from langslice.core.stack.deformable_record import DeformableRecord
 
 WARP_STORE = "warp.ome.zarr"
 OME_VERSION = "0.6"

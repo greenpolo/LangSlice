@@ -1,7 +1,7 @@
 """What a fit records of what it read: its ``inputs`` block.
 
 :func:`inputs_block` names the section image, atlas image, mask, damage and
-regions a fit read (:mod:`langslice.core.fits.inputs`), with the atlas image
+regions a fit read (:mod:`langslice.engines.fit_inputs`), with the atlas image
 it resolved to.
 """
 
@@ -11,13 +11,13 @@ from collections.abc import Sequence
 from typing import TYPE_CHECKING
 
 from langslice.core.atlas.images import resolve_image
-from langslice.core.fits.inputs import (
+from langslice.core.sections import images as images_
+from langslice.core.stack.section import Section
+from langslice.engines.fit_inputs import (
     NATIVE_BRIGHTNESS,
     InputsBlock,
     damage_block,
 )
-from langslice.core.sections import images as images_
-from langslice.core.stack.section import Section
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
@@ -27,7 +27,7 @@ if TYPE_CHECKING:
 def damage_margin_mm(workspace: Workspace) -> float:
     """The margin every native fit leaves around the marked damage regions, in
     millimetres at the atlas's brain size."""
-    from langslice.core.fits.deformable.masks import EXCLUSION_MARGIN_MM
+    from langslice.core.geometry.mask_margins import EXCLUSION_MARGIN_MM
 
     return float(EXCLUSION_MARGIN_MM * workspace.brain_scale)
 

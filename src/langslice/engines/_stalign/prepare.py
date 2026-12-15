@@ -10,9 +10,8 @@ from typing import Any
 import cv2
 import numpy as np
 
-from langslice.core.fits.inputs import NO_MASK
-from langslice.core.fits.landmarks import section_pairs, transform
 from langslice.core.geometry.affine import orientation_fractions
+from langslice.core.geometry.landmarks import section_pairs, transform
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._shared import blocks
 from langslice.engines._shared.pixels import (
@@ -31,6 +30,7 @@ from langslice.engines._stalign.settings import (
     SORTING_METHODS,
     SWAP,
 )
+from langslice.engines.fit_inputs import NO_MASK
 from langslice.library.context import ToolContext
 from langslice.library.section import FitFrame, Section
 

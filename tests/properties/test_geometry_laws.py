@@ -16,7 +16,6 @@ from hypothesis import assume, given
 from hypothesis import strategies as st
 
 from langslice.core.atlas.planes import AtlasPlanes, build_rotation_matrix
-from langslice.core.fits.deformable.fields import compose_forward, compose_inverse
 from langslice.core.geometry.affine import (
     affine_matrix,
     decompose_affine,
@@ -25,6 +24,7 @@ from langslice.core.geometry.affine import (
     normalized_physical_affine,
     pixel_fraction_map,
 )
+from langslice.core.geometry.fields import compose_forward, compose_inverse
 from langslice.core.geometry.thin_plate import ThinPlateKernel
 from langslice.core.geometry.triangulation import PiecewiseAffine
 from langslice.core.jsonable import to_jsonable

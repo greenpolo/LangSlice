@@ -173,7 +173,7 @@ def _overlay(
 def _proposal_store(reach: Reach, warp: MappedWarp) -> Any:
     """A record store that holds *warp*'s record (in memory only) and reads
     every other from the job's."""
-    from langslice.core.fits.deformation import RecordStore
+    from langslice.core.stack.record_store import RecordStore
 
     held = reach.run.job.deformations
     store = RecordStore(root=held.root, folder_of=held.folder_of)

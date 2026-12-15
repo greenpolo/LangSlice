@@ -10,7 +10,6 @@ import cv2
 import numpy as np
 
 from langslice.core.failures import ENGINE_FAILURES
-from langslice.core.fits.inputs import NO_MASK, SCRIPT_MASK
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._shared import blocks
@@ -20,6 +19,7 @@ from langslice.engines._shared.inputs import inputs_block
 from langslice.engines._shared.pixels import sample_pixels
 from langslice.engines._spomialign import engine, matching
 from langslice.engines._spomialign.canvas import Pair, pair_inputs
+from langslice.engines.fit_inputs import NO_MASK, SCRIPT_MASK
 from langslice.library.proposal import Proposal
 from langslice.library.proposals import Failed, Proposals
 from langslice.library.section import FitFrame, Section

@@ -19,10 +19,10 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.fits import deformation
-from langslice.core.fits.frame import digest
+from langslice.core.geometry.linear_placement import digest
 from langslice.core.jsonable import JsonObject
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.stack import record_store
 from langslice.tools.refusal import PUT_BACK, named_section, unknown_sections
 from langslice.tools.stale import stale_refusal
 
@@ -61,12 +61,12 @@ class MappedWarp:
     (:func:`warp_from_map`): the section, the record and its key, the linear
     placement it sits on (``linear_key``), the step the section's reference
     will list, and the record's numbers
-    (:func:`langslice.core.fits.deformation.summary`)."""
+    (:func:`langslice.core.stack.record_store.summary`)."""
 
     id: str
     key: str
     linear_key: str
-    record: deformation.DeformableRecord
+    record: record_store.DeformableRecord
     step: dict[str, Any]
     numbers: dict[str, Any]
     parent_key: str | None = None
@@ -92,12 +92,12 @@ def warp_from_map(
     """The section's deformation from a full map made elsewhere, not written.
 
     *native_xy* is a float ``(H, W, 2)`` array: for each pixel centre of the
-    section's fit grid (:func:`langslice.core.fits.deformation.fit_grid`'s
+    section's fit grid (:func:`langslice.core.stack.record_store.fit_grid`'s
     image, ``(W, H)`` its size), the native atlas-plane pixel ``(x, y)`` it
     corresponds to, linear placement and deformation together. It becomes a
     record as every applied deformation is stored: the residual over the
     section's current linear placement
-    (:func:`langslice.core.fits.deformation.record_from_map`). *start*
+    (:func:`langslice.core.stack.record_store.record_from_map`). *start*
     ``linear``: built on nothing the section held before; ``current``: the map
     was made on top of the deformation the section holds, so that record is its
     parent and the section's steps are kept before its own, as a native fit
@@ -125,10 +125,10 @@ def warp_from_map(
     """
     state = job.state
     record = named_section(state, section)
-    if start not in tuple(deformation.FitStart):
+    if start not in tuple(record_store.FitStart):
         raise RefusedError(RefusalCode.BAD_ARGUMENT, message="start is 'linear' or 'current'.")
     if position_mm is not None or angles is not None:
-        if start != deformation.FitStart.LINEAR:
+        if start != record_store.FitStart.LINEAR:
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
                 message="a map on a candidate plane is built from the linear placement: "
@@ -136,11 +136,11 @@ def warp_from_map(
             )
         state, record = trial_placement(state, record, position_mm, angles)
     try:
-        grid = deformation.fit_grid(state, workspace, record)
+        grid = record_store.fit_grid(state, workspace, record)
     except (ValueError, OSError) as exc:
         raise RefusedError(RefusalCode.PRECONDITION, message=f"{record.id}: {exc}") from exc
-    previous: deformation.DeformableRecord | None = None
-    if start == deformation.FitStart.CURRENT:
+    previous: record_store.DeformableRecord | None = None
+    if start == record_store.FitStart.CURRENT:
         try:
             previous = job.deformations.current(state, record)
         except ValueError as exc:
@@ -158,7 +158,7 @@ def warp_from_map(
         parent_key = record.deformation_key
     array = _checked_map(record.id, native_xy, grid.image.size)
     stored_weights = _stored_weights(record.id, weights, grid.image.size)
-    linear = deformation.linear_key(state, record)
+    linear = record_store.linear_key(state, record)
     array = np.ascontiguousarray(array, dtype=np.float64)
     key = digest(
         {
@@ -173,7 +173,7 @@ def warp_from_map(
             ),
         }
     )
-    outcome = deformation.record_from_map(
+    outcome = record_store.record_from_map(
         workspace,
         grid,
         array,
@@ -203,7 +203,7 @@ def warp_from_map(
             **(step or {}),
             **({"settings": dict(settings)} if settings else {}),
         },
-        numbers=deformation.summary(outcome, previous),
+        numbers=record_store.summary(outcome, previous),
         parent_key=parent_key,
     )
 
@@ -299,7 +299,7 @@ def apply_warps(job: Job, warps: Sequence[MappedWarp]) -> WarpsApplied:
                 rows.append(WarpApplied(warp.id, refusal=unknown))
                 continue
             held = record.deformation
-            if deformation.linear_key(job.state, record) != warp.linear_key or (
+            if record_store.linear_key(job.state, record) != warp.linear_key or (
                 warp.parent_key is not None and record.deformation_key != warp.parent_key
             ):
                 rows.append(WarpApplied(record.id, refusal=stale_refusal()))
@@ -311,7 +311,7 @@ def apply_warps(job: Job, warps: Sequence[MappedWarp]) -> WarpsApplied:
                 failed = RefusedError(RefusalCode.IO_ERROR, message=str(exc))
                 rows.append(WarpApplied(record.id, refusal=failed))
                 continue
-            record.deformation = deformation.reference(
+            record.deformation = record_store.reference(
                 folder=job.layout.relative(folder),
                 key=warp.key,
                 linear=warp.linear_key,

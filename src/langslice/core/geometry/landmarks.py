@@ -8,11 +8,11 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 from PIL import Image, ImageDraw
 
-from langslice.core.fits.deformable.record import DeformableRecord
-from langslice.core.fits.deformation import linear_key
 from langslice.core.jsonable import JsonObject
+from langslice.core.stack.deformable_record import DeformableRecord
 from langslice.core.stack.deformation import LandmarkWarp
 from langslice.core.stack.landmarks import Pair
+from langslice.core.stack.record_store import linear_key
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 
@@ -60,7 +60,7 @@ def stale(state: Stack, section: Section, pair: Pair) -> bool:
 
 def pair_key(pair: Pair) -> str:
     """What of a pair the landmark warp is made from: its two endpoints."""
-    from langslice.core.fits.frame import digest
+    from langslice.core.geometry.linear_placement import digest
 
     return digest({"atlas": pair.atlas_native_xy, "section": pair.section_fraction_xy})
 

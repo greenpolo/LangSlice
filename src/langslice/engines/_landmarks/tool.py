@@ -20,21 +20,21 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import scipy
 
-from langslice.core.fits import deformation
-from langslice.core.fits import landmarks as geometry
-from langslice.core.fits.deformable.building import EngineResult, finish_fit, prepare_warp
-from langslice.core.fits.deformable.fields import MeshStep, mesh_fields, sample_field
-from langslice.core.fits.deformable.geometry import WorkingGrid
-from langslice.core.fits.deformable.record import DeformableRecord
-from langslice.core.fits.frame import digest
+from langslice.core.geometry import landmarks as geometry
 from langslice.core.geometry.affine import orientation_fractions
+from langslice.core.geometry.fields import MeshStep, mesh_fields, sample_field
+from langslice.core.geometry.grids import WorkingGrid
+from langslice.core.geometry.linear_placement import digest
 from langslice.core.geometry.triangulation import (
     DegenerateMesh,
     PiecewiseAffine,
     visualign_mesh,
 )
+from langslice.core.geometry.warp_building import EngineResult, finish_fit, prepare_warp
 from langslice.core.jsonable import JsonObject, to_jsonable
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.core.stack import record_store
+from langslice.core.stack.deformable_record import DeformableRecord
 from langslice.core.stack.deformation import DeformationRef, LandmarkWarp
 from langslice.core.stack.landmarks import Pair
 from langslice.tools.landmarking.landmarks import landmark_section
@@ -220,7 +220,7 @@ def _landmark_reference(
     )
     return DeformationRef(
         key=key,
-        linear_key=deformation.linear_key(job.state, section),
+        linear_key=record_store.linear_key(job.state, section),
         steps=(*baseline_steps, step),
         record=job.layout.relative(folder),
         summary=numbers,
@@ -261,7 +261,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         return _unchanged(record, pairs)
     started = time.monotonic()
     try:
-        grid = deformation.fit_grid(job.state, workspace, record)
+        grid = record_store.fit_grid(job.state, workspace, record)
         try:
             current = job.deformations.current(job.state, record)
         except ValueError:
@@ -306,7 +306,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
             grid.placement,
             size,
             grid.mm_per_px,
-            deformation.DETAIL_LEVEL,
+            record_store.DETAIL_LEVEL,
             previous=previous,
         )
         mesh = _mesh(names, source, target, size)
@@ -346,7 +346,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
     key = digest(
         {
             "landmarks": revision,
-            "linear": deformation.linear_key(job.state, record),
+            "linear": record_store.linear_key(job.state, record),
             "previous": baseline_key,
         }
     )
@@ -359,7 +359,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
     }
     job.deformations.put(key, result)
     folder = job.deformations.save(record.id, key, result)
-    numbers = deformation.summary(result, current)
+    numbers = record_store.summary(result, current)
     before = job.snapshot()
     record.deformation = _landmark_reference(
         job,

@@ -33,8 +33,6 @@ from langslice.core.atlas.levels import OVERLAY_DEPTH
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.atlas.sampling import ANNOTATION
-from langslice.core.fits.affine import calibrate
-from langslice.core.fits.deformable.record import DeformableRecord
 from langslice.core.geometry.affine import (
     denormalized_affine,
     orientation_matrix,
@@ -42,6 +40,7 @@ from langslice.core.geometry.affine import (
     resize_long_edge,
     turned,
 )
+from langslice.core.geometry.calibration import calibrate
 from langslice.core.geometry.image import Image as Grid
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.pictures.atlas_plane import template_picture
@@ -69,12 +68,13 @@ from langslice.core.sections.renders import (
     shown_section,
 )
 from langslice.core.space import Plane
+from langslice.core.stack.deformable_record import DeformableRecord
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 
 if TYPE_CHECKING:
-    from langslice.core.fits.deformation import RecordStore
+    from langslice.core.stack.record_store import RecordStore
 
 WORKING_MARGIN = 0.12
 
@@ -854,7 +854,7 @@ def canvas_layers(
         else None
     )
     if warp_record is not None:
-        from langslice.core.fits.deformable.render import warp_section_image
+        from langslice.core.geometry.warp_render import warp_section_image
 
         shown = warp_section_image(shown, warp_record)
     layers = physical_layers(
@@ -933,7 +933,7 @@ def _file_detail(
     def detail(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray, float] | None:
         try:
             if warp_record is not None:
-                from langslice.core.fits.deformable.render import warp_source_points
+                from langslice.core.geometry.warp_render import warp_source_points
 
                 x, y = warp_source_points(warp_record, size, x, y)
             turn = orientation_matrix(
@@ -1004,7 +1004,7 @@ def current_warp(
     section: Section,
 ) -> DeformableRecord | None:
     """The section's applied deformation record from *store* (a
-    :class:`~langslice.core.fits.deformation.RecordStore`), or None (none held,
+    :class:`~langslice.core.stack.record_store.RecordStore`), or None (none held,
     stale, or unreadable)."""
     if section.deformation is None:
         return None

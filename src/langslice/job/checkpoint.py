@@ -130,7 +130,7 @@ class Checkpoints:
         several times in one hold (the write, then the deformations it made
         stale) maps the stack once, from the state it leaves, still under the
         lock."""
-        from langslice.core.fits.landmarks import stale
+        from langslice.core.geometry.landmarks import stale
 
         for section in self.state.slices:
             if section.landmarks is not None:

@@ -4,7 +4,7 @@ The inverse of the one geometry path from a stored placement to the atlas
 (:func:`langslice.core.maps.section_maps.section_frame`: the file's pixels
 oriented onto the :data:`~langslice.core.sections.renders.PREVIEW_LONG_EDGE`
 render, the six stored numbers placing the native atlas plane there through
-:func:`langslice.core.fits.frame.linear_placement_matrix`, the plane taken to
+:func:`langslice.core.geometry.linear_placement.linear_placement_matrix`, the plane taken to
 BrainGlobe micrometres by
 :meth:`langslice.core.atlas.planes.AtlasPlanes.pixel_to_index`). Given one
 section's exact map from its image file's pixels ``[row, col, 1]`` to atlas
@@ -48,13 +48,13 @@ from typing import Any
 import numpy as np
 
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane, build_rotation_matrix, plane_axes
-from langslice.core.fits.frame import linear_placement_matrix
 from langslice.core.geometry.affine import (
     decompose_affine,
     normalized_affine,
     orientation_matrix,
     pixel_center_map,
 )
+from langslice.core.geometry.linear_placement import linear_placement_matrix
 from langslice.core.maps.section_maps import (
     SWAP,
     RenderSizes,
@@ -179,13 +179,13 @@ class RecoveredPlacement:
         """The six numbers as the knobs every stored transform carries
         (``physical``: rotation, scales, shear and millimetre shifts about
         the render's centre,
-        :func:`langslice.core.fits.affine.physical_params`,
+        :func:`langslice.core.geometry.calibration.physical_params`,
         rounded as it rounds), the inverse of
         :func:`langslice.core.geometry.affine.normalized_physical_affine` on
         the
         oriented render at ``render_um_per_px``."""
-        from langslice.core.fits.affine import physical_params
         from langslice.core.geometry.affine import denormalized_affine
+        from langslice.core.geometry.calibration import physical_params
 
         width, height = self.render_size
         matrix = denormalized_affine(self.params, self.render_size)

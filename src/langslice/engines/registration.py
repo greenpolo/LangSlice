@@ -24,7 +24,6 @@ import numpy as np
 
 from langslice.core.atlas.planes import SlicePlane
 from langslice.core.failures import ENGINE_FAILURES
-from langslice.core.fits.engine_log import engine_output, failure_message
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.registration import (
     Preprocess,
@@ -36,6 +35,7 @@ from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines._shared.candidates import candidate_planes, fit_each, for_section
 from langslice.engines._shared.channels import Channel, channels_of
+from langslice.engines.engine_log import engine_output, failure_message
 from langslice.library.proposal import digest_now
 
 if TYPE_CHECKING:

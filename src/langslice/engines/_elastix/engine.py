@@ -25,8 +25,8 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.fits.deformable.inversion import invert_px
 from langslice.core.geometry.image import Image
+from langslice.core.geometry.inversion import invert_px
 from langslice.core.geometry.registration import (
     FixedGrid,
     Metric,

@@ -3,7 +3,7 @@
 :func:`linear_placement_matrix` places the native atlas plane on the render
 the six numbers are normalized against (the one geometry path from a stored
 placement to the atlas: the fit grid,
-:func:`langslice.core.fits.deformation.fit_grid`, and the job folder's maps
+:func:`langslice.core.stack.record_store.fit_grid`, and the job folder's maps
 start here); :func:`params_after_grid_step` stores a placement found on a
 grid as six numbers again. Nothing here changes the stack.
 """
@@ -68,7 +68,7 @@ def params_after_grid_step(
 ) -> list[float]:
     """Store a placement found on a resized render as six numbers.
 
-    A fit on a fit grid (:func:`langslice.core.fits.deformation.fit_grid`)
+    A fit on a fit grid (:func:`langslice.core.stack.record_store.fit_grid`)
     made at another size than the working frame answers with *step*; the
     numbers are normalized against the working frame, as stored transforms
     are, through the pixel-centre map the render was placed by, so the new

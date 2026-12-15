@@ -16,9 +16,9 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.fits.inputs import NO_MASK, SCRIPT_MASK
 from langslice.core.plain import plain
 from langslice.core.refusal import RefusalCode, RefusedError
+from langslice.engines.fit_inputs import NO_MASK, SCRIPT_MASK
 from langslice.library.activity import Work
 from langslice.library.proposals import Failed, Proposals
 

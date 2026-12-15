@@ -38,7 +38,7 @@ from langslice.core.sections.tissue import (
 if TYPE_CHECKING:
     import numpy.typing as npt
 
-    from langslice.core.fits.deformation import RecordStore
+    from langslice.core.stack.record_store import RecordStore
     from langslice.core.stack.section import Section
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace

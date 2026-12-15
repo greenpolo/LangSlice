@@ -21,7 +21,7 @@ A sequential fit is a chain: each record's field is the TOTAL residual
 so undoing a step is ``record.parent``.
 
 On disk (:meth:`DeformableRecord.save`) a record is a folder: its arrays in
-``warp.ome.zarr`` (:mod:`langslice.core.fits.deformable.ome_warp`) and
+``warp.ome.zarr`` (:mod:`langslice.core.stack.ome_warp`) and
 ``record.json`` (the metadata, written last), which names the parent by its
 folder, a sibling in the same parent folder (in a job, the section's
 ``deformable/``; the folder name is the record's key's first 24 hex
@@ -50,23 +50,19 @@ from typing import Any
 import numpy as np
 
 from langslice.core.atlas.planes import SlicePlane
-from langslice.core.fits.deformable import ome_warp
-from langslice.core.fits.deformable.fields import (
+from langslice.core.geometry.fields import (
     EngineStep,
     MeshStep,
     StoredStep,
     rebuilt_fields,
 )
-from langslice.core.fits.deformable.geometry import WorkingGrid
-from langslice.core.fits.deformable.ome_warp import (
-    WARP_STORE,
-    at_storage_precision,
-)
-from langslice.core.fits.deformable.settings import FitSettings
-from langslice.core.fits.flags import FitFlag
+from langslice.core.geometry.grids import WorkingGrid
 from langslice.core.geometry.placement import Placement
 from langslice.core.jsonable import JsonObject, to_jsonable
 from langslice.core.space import as_plane
+from langslice.core.stack import ome_warp
+from langslice.core.stack.fit_settings import FitSettings
+from langslice.core.stack.flags import FitFlag
 from langslice.core.stack.json_reads import (
     list_at,
     number_at,
@@ -74,6 +70,10 @@ from langslice.core.stack.json_reads import (
     object_at,
     optional_at,
     text_at,
+)
+from langslice.core.stack.ome_warp import (
+    WARP_STORE,
+    at_storage_precision,
 )
 
 logger = logging.getLogger(__name__)

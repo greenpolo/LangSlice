@@ -3,7 +3,7 @@
 :class:`PreparedFit` is one fit as an engine is handed it (the placed atlas
 plane on the section's working grid) and
 :func:`finish_fit` turns the :class:`EngineResult` back into a
-:class:`~langslice.core.fits.deformable.record.DeformableRecord`, composed
+:class:`~langslice.core.stack.deformable_record.DeformableRecord`, composed
 onto the deformation it was fitted on top of, its inverse checked. A warp no
 engine computes (:func:`prepare_warp`, the landmark triangulation's) and a
 whole map made elsewhere (:func:`warp_from_native_map`) end the same way.
@@ -26,34 +26,34 @@ import numpy as np
 from langslice.core.atlas.brain_size import brain_scale
 from langslice.core.atlas.regions import structure_acronyms, ventricle_ids
 from langslice.core.atlas.sampling import ANNOTATION
-from langslice.core.fits.deformable.fields import (
+from langslice.core.geometry.fields import (
     EngineStep,
     carry_to_section,
     compose_forward,
     compose_inverse,
     sample_field,
 )
-from langslice.core.fits.deformable.geometry import (
+from langslice.core.geometry.grids import (
     WorkingGrid,
     sample_native,
 )
-from langslice.core.fits.deformable.inversion import invert_px
-from langslice.core.fits.deformable.masks import (
+from langslice.core.geometry.inversion import invert_px
+from langslice.core.geometry.mask_margins import (
     MASK_MARGIN_MM,
-)
-from langslice.core.fits.deformable.ome_warp import at_storage_precision
-from langslice.core.fits.deformable.record import (
-    DeformableRecord,
-    diagnose,
-    landmark_base_field,
-)
-from langslice.core.fits.deformable.settings import (
-    DETAIL,
-    FitSettings,
 )
 from langslice.core.geometry.placement import Placement
 from langslice.core.sections.mask_shapes import grown
 from langslice.core.space import atlas_space_context
+from langslice.core.stack.deformable_record import (
+    DeformableRecord,
+    diagnose,
+    landmark_base_field,
+)
+from langslice.core.stack.fit_settings import (
+    DETAIL,
+    FitSettings,
+)
+from langslice.core.stack.ome_warp import at_storage_precision
 
 
 @dataclass
@@ -177,7 +177,7 @@ def warp_from_native_map(
     (plane_to_pixels @ native - pixel) * mm_per_px``, so ``native =
     pixels_to_plane @ (pixel + field_mm / mm_per_px)`` gives the map
     back. The inverse field is the fixed-point inversion
-    :func:`~langslice.core.fits.deformable.inversion.invert_px` makes of a
+    :func:`~langslice.core.geometry.inversion.invert_px` makes of a
     tapered step (its error is the record's
     ``inverse_consistency_mm``). Labels, footprint and diagnostics as
     :func:`finish_fit` makes them for any warp (:func:`prepare_warp` at

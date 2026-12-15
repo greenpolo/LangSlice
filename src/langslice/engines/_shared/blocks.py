@@ -1,7 +1,7 @@
 """What the in-tree engines share: the atlas image a call used, the section mask it was
 given, and the ``inputs`` / ``estimated`` blocks every fit reply carries.
 
-The blocks are plain dicts of the shape ``langslice.core.fits.inputs`` gives
+The blocks are plain dicts of the shape ``langslice.engines.fit_inputs`` gives
 the native fits; this module reaches the job through
 :class:`~langslice.library.context.ToolContext`. A reply names what the fit used and
 nothing about how well it did.

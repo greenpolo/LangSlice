@@ -5,14 +5,14 @@ per section, ``coords.tif``, ``labels.tif`` and ``residual.tif`` (written by
 :mod:`langslice.job.exports.public_files`). One path from the stored parameters
 to the
 atlas, the one every picture and fit uses: the six stored numbers are placed by
-:func:`langslice.core.fits.frame.linear_placement_matrix` on the section's
+:func:`langslice.core.geometry.linear_placement.linear_placement_matrix` on the section's
 :data:`~langslice.core.sections.renders.PREVIEW_LONG_EDGE` working frame (the
 frame they are normalized against), the native atlas plane is mapped to
 BrainGlobe micrometres by
 :meth:`langslice.core.atlas.planes.AtlasPlanes.pixel_to_index` times the resolution
 (as :func:`langslice.core.pictures.layers.frame_record` does for a picture),
 and an applied deformation is the record's own field and placement
-(:class:`langslice.core.fits.deformable.record.DeformableRecord`), composed
+(:class:`langslice.core.stack.deformable_record.DeformableRecord`), composed
 exactly as its pictures compose it (residual first, then the linear placement
 undone).
 
@@ -51,8 +51,6 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
-from langslice.core.fits.deformation import FIT_LONG_EDGE
-from langslice.core.fits.frame import linear_placement_matrix
 from langslice.core.geometry.affine import (
     IDENTITY_PARAMS,
     orientation_matrix,
@@ -60,6 +58,7 @@ from langslice.core.geometry.affine import (
     turned,
 )
 from langslice.core.geometry.image import Image, homogeneous
+from langslice.core.geometry.linear_placement import linear_placement_matrix
 from langslice.core.geometry.placement import Placement, millimetres
 from langslice.core.geometry.transforms import (
     AffineTransform,
@@ -69,9 +68,10 @@ from langslice.core.geometry.transforms import (
 )
 from langslice.core.sections.reading import prepared_size, working_size
 from langslice.core.sections.renders import PREVIEW_LONG_EDGE, render_slice
+from langslice.core.stack.record_store import FIT_LONG_EDGE
 
 if TYPE_CHECKING:
-    from langslice.core.fits.deformable.record import DeformableRecord
+    from langslice.core.stack.deformable_record import DeformableRecord
     from langslice.core.stack.section import Section
     from langslice.core.stack.stack import Stack
     from langslice.core.workspace import Workspace
@@ -165,7 +165,7 @@ class SectionFrame:
     oriented grid the fits and the written transforms work on) at ``i *
     fit_mm_per_px``, as :meth:`langslice.library.section.Section.image` is;
     ``placement`` is the section's linear placement on those millimetres
-    (:func:`~langslice.core.fits.frame.linear_placement_matrix`, normalized
+    (:func:`~langslice.core.geometry.linear_placement.linear_placement_matrix`, normalized
     on the oriented ``render_size`` render at ``render_um_per_px``);
     ``plane`` is the native plane, its ids in atlas micrometres
     (:func:`plane_image`), and ``volume`` the atlas volume's grid.
@@ -404,7 +404,7 @@ def _section_frame(state: Stack, workspace: Workspace, record: Section) -> Secti
     if file_um is not None:
         render_um = float(file_um) * render_scale
     else:
-        from langslice.core.fits.affine import calibrate
+        from langslice.core.geometry.calibration import calibrate
 
         working_frame = render_slice(workspace, record, long_edge=PREVIEW_LONG_EDGE)
         render_um, source = calibrate(state, workspace, record, working_frame)

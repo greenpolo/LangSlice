@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from PIL import Image
 
-from langslice.core.fits.deformable.geometry import warp_affine
+from langslice.core.geometry.grids import warp_affine
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.library.proposal import Proposal, is_invertible, matrix_proposal
 from langslice.library.section import Reach, Section

@@ -18,9 +18,9 @@ from PIL import Image
 from langslice.core.atlas.borders import (
     supersampled_positions,
 )
-from langslice.core.fits.deformable.fields import remap_field
-from langslice.core.fits.deformable.record import DeformableRecord
+from langslice.core.geometry.fields import remap_field
 from langslice.core.geometry.placement import Placement
+from langslice.core.stack.deformable_record import DeformableRecord
 
 
 def composed_native_grid(

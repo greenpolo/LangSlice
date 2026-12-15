@@ -80,7 +80,7 @@ call a script makes (`langslice.engines.spomialign`, `stalign`, `emlddmm`,
 `deepslice`); `engines/stackfit/` holds the pieces for fitting a whole stack
 at once and `engines/_shared/` what the engines share. A deformation as
 LangSlice stores it, and how a field or a map becomes one, stays in
-`core/fits/`. The landmark pair (`set_landmarks`, `landmark_triangulation`) is the one
+`core/stack/`. The landmark pair (`set_landmarks`, `landmark_triangulation`) is the one
 engine with tools of the catalog; the others are calls a script makes and
 writes with `job.write` (see [the scripting library](library.md)). A script's context
 (`library/context.py`) writes through the same operations the tools use.
