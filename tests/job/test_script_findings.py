@@ -25,13 +25,13 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.part import Shape
 from langslice.job.picture import Picture
 from langslice.job.proposal import Proposal
-from langslice.job.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
+from langslice.job.section import AffineView, FitFrame, LayerRef, Section
 from langslice.verbs.descriptions.door_text import opening_for_mcp
 from tests.registration_calls import elastix
 from tests.slab_job import PIXEL_SIZE_UM, POSITIONS, slab_job
 
 SOURCE = Path(__file__).resolve().parents[2] / "src" / "langslice"
-RETURNED_TO_SCRIPTS = (Section, AffineView, LayerRef, SectionRaster, FitFrame)
+RETURNED_TO_SCRIPTS = (Section, AffineView, LayerRef, FitFrame)
 COPY_CALLS = {"replace", "dataclasses.replace"}
 
 
@@ -158,7 +158,7 @@ def test_a_script_sees_a_section_under_an_earlier_deformed_registration(images: 
         assert fitted.written == [section], fitted
         context = job.context
         raster = context.section(section).raster()
-        assert raster.um_per_px is not None
+        assert raster.spacing[0] > 0
         frame = context.section(section).frame()
         warped = job.write(
             [job.section(section).deformation_from(identity_map(frame), note="identity")]

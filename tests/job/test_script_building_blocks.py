@@ -10,6 +10,7 @@ script's pictures are saved as ``look`` saves its own.
 from __future__ import annotations
 
 import json
+from typing import Any
 
 import numpy as np
 import pytest
@@ -268,22 +269,21 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
         r_um = section.raster(um_per_px=frame.fit_um_per_px * 2.0)
         r_raw = section.raster(raw=True, oriented=False)
         r_chan = section.raster(section.channels[0], oriented=False)
-        assert not hasattr(r_small, "to_section_px")
-        assert not hasattr(r_small, "from_section_px")
-        assert max(r_small.array.shape[:2]) == 40 and r_small.oriented is True
-        assert r_um.oriented is True and r_um.um_per_px is not None
-        assert r_raw.oriented is False and r_chan.oriented is False
+        assert max(r_small.array.shape[:2]) == 40
+        assert r_um.spacing[0] * 1000.0 == pytest.approx(frame.fit_um_per_px * 2.0, rel=0.02)
         assert r_raw.array.shape[:2] == (section.file_size[1], section.file_size[0])
         assert r_chan.array.shape[:2] == r_raw.array.shape[:2]
+        corners = np.array([[0.0, 0.0], [10.0, 5.0], [3.0, 30.0]])
         for held in (r_small, r_um, r_raw, r_chan):
-            assert np.allclose(held.to_file @ held.from_file, np.eye(3), atol=1e-9)
-            assert np.allclose(held.to_fit @ held.from_fit, np.eye(3), atol=1e-9)
+            there = section.map_points(corners, src=held, dst="fit")
+            assert np.allclose(section.map_points(there, src="fit", dst=held), corners, atol=1e-9)
         assert np.allclose(
-            r_small.to_file @ r_small.from_fit,
-            r_raw.to_file @ r_raw.from_fit,
+            section.map_points(corners, src="fit", dst="file"),
+            section.map_points(
+                section.map_points(corners, src="fit", dst=r_raw), src=r_raw, dst="file"
+            ),
             atol=1e-9,
         )
-        assert r_raw.mask_to_section_px(np.ones((4, 5), dtype=np.uint8)).shape == (4, 5)
         with refused(RefusalCode.BAD_ARGUMENT):
             section.raster(long_edge=40, um_per_px=20.0)
         with refused(RefusalCode.BAD_ARGUMENT):
@@ -315,7 +315,7 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
         moved[0, 2] += 2.5
         moved_3 = np.vstack([moved, [0.0, 0.0, 1.0]])
         for raster in (r_small, r_raw):
-            m_raster = (moved_3 @ raster.to_fit)[:2]
+            m_raster = (moved_3 @ fit_of(section, raster))[:2]
             prop = section.transform_from(m_raster, from_grid=raster, digest=frame.digest)
             assert np.allclose(prop.matrix, moved, atol=1e-6)
         prop3 = section.transform_from(moved_3, digest=frame.digest)
@@ -327,7 +327,7 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
         for raster in (r_small, r_raw):
             rh, rw = raster.array.shape[:2]
             ry, rx = np.mgrid[0:rh, 0:rw].astype(np.float64)
-            m_r = (moved_3 @ raster.to_fit)[:2]
+            m_r = (moved_3 @ fit_of(section, raster))[:2]
             r_xy = np.stack(
                 [
                     m_r[0, 0] * rx + m_r[0, 1] * ry + m_r[0, 2],
@@ -339,7 +339,7 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
             assert np.allclose(prop_def.map, expected_xy, atol=1e-5)
         rh, rw = r_small.array.shape[:2]
         ry, rx = np.mgrid[0:rh, 0:rw].astype(np.float64)
-        m_small = (moved_3 @ r_small.to_fit)[:2]
+        m_small = (moved_3 @ fit_of(section, r_small))[:2]
         small_xy = np.stack(
             [
                 m_small[0, 0] * rx + m_small[0, 1] * ry + m_small[0, 2],
@@ -361,10 +361,11 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
             frame_warped.native_xy(warp="applied", stride=2),
             frame_warped.native_xy(warp="applied")[::2, ::2],
         )
-        other_raster = job.section("s1.png").raster(long_edge=40)
-        with refused(RefusalCode.BAD_ARGUMENT):
-            section.transform_from(moved, from_grid=other_raster)
-        with refused(RefusalCode.BAD_ARGUMENT):
-            section.deformation_from(small_xy, from_grid=other_raster)
         with refused(RefusalCode.BAD_ARGUMENT):
             section.deformation_from(np.zeros((3, 3, 2)), from_grid=r_small)
+
+
+def fit_of(section: Any, image: Any) -> np.ndarray:
+    """3x3: pixel centres of *image*, an image of *section*'s, to fit-grid pixel centres."""
+    to_px = 1.0 / section.mm_per_px
+    return np.diag([to_px, to_px, 1.0]) @ image.affine

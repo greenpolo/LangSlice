@@ -101,7 +101,6 @@ LIBRARY: dict[str, str] = {
     "RescaleMovingIntensity": "langslice.engines",
     "Section": "langslice.job.section",
     "SectionMask": "langslice.job.masks",
-    "SectionRaster": "langslice.job.section",
     "SlicePlane": "langslice.core.atlas.planes",
     "StackLDDMMRegistration": "langslice.engines",
     "StainPreparation": "langslice.engines",

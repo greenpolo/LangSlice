@@ -337,8 +337,8 @@ between a section's coordinate frames and the atlas. A frame is one of
 pixels as stored), `working` (the working copy, unoriented), `oriented` (the
 working copy turned and flipped as the section is), `fit` (the fit grid every
 fit uses), `native` (the section's native atlas plane) and `atlas_um` (atlas
-micrometres, the atlas's axis order); a `SectionRaster` stands for its own
-pixels. `xy` is `(..., 2)` pixels, or `(..., 3)` micrometres for `atlas_um`.
+micrometres, the atlas's axis order); an image of the section's
+(`section.raster(...)`) stands for its own pixels. `xy` is `(..., 2)` pixels, or `(..., 3)` micrometres for `atlas_um`.
 Every frame is an image grid placed on the fit grid
 (`langslice.core.geometry.image.Image`), and the section's registration is a
 transform from the fit grid to the native plane
@@ -465,9 +465,9 @@ the same grid, so a mask made with scikit-image or scipy goes straight in.
   proposal, sides applied), `from_polygon(section, points, grid="fit")`,
   `from_brush(section, strokes, radius_um=, grid="fit")` or
   `from_array(section, array, grid="fit")`; `grid` is any frame `map_points`
-  knows, or a `SectionRaster`. Combine with `|`, `&`, `-` and `~`;
+  knows, or an image of the section's. Combine with `|`, `&`, `-` and `~`;
   `grow(um)`, `shrink(um)`, `paint(strokes, radius_um=)` and `erase(...)` give
-  new masks, and `on(raster)` carries one onto any `SectionRaster`.
+  new masks, and `on(image)` carries one onto any image of the section's.
 - `AtlasMask` is a set of pixels on a section's native atlas plane, worked
   out for the section a fit asks it for: `AtlasMask.full()`, `empty()`,
   `from_regions(regions)` (the regions on every plane, sides applied),
@@ -1113,14 +1113,14 @@ A proposal's numbers without writing it: `section.deformation_from(xy).summary`
 (displacement, fold fraction, flags), the same numbers a native fit's reply
 carries. Both `section.transform_from(M, from_grid=raster)` and
 `section.deformation_from(xy, from_grid=raster | "oriented")` accept results
-computed on a `SectionRaster` (or any oriented grid for `deformation_from`)
+computed on an image of the section's (or any oriented grid for `deformation_from`)
 and map them onto the fit grid automatically. The current composed map:
 `job.section(id).frame().applied_map`, `job.section_maps(id)`. Raw and
 preprocessed rasters at any physical scale or pixel size:
 `job.section(id).raster(image=None, um_per_px=, long_edge=, level=, raw=False,
-oriented=True)`, returning a `SectionRaster` whose `grid` is its pixels as an
-image on the fit grid, and with the exact 3x3 pixel-centre matrices it gives,
-`to_file`, `from_file`, `to_fit`, and `from_fit`. Brightfield and
+oriented=True)`, returning an `Image`: its RGB pixels and the affine placing
+them in the section's millimetres (the fit grid's pixel `i` at `i * mm_per_px`),
+which `map_points` carries to every other frame. Brightfield and
 darkfield tissue segmentation, every setting open: `job.section(id).tissue_mask(image="preprocessed",
 grid="fit" | "working" | raster, soft=False, threshold=0.5, **settings)` (The
 tissue cut above). Fit-grid

@@ -13,8 +13,9 @@ from typing import Any
 import numpy as np
 import torch
 
+from langslice.core.geometry.image import Image
 from langslice.job.proposal import digest_now
-from langslice.job.section import Section, SectionRaster
+from langslice.job.section import Section
 
 
 @dataclass(frozen=True)
@@ -43,7 +44,7 @@ class StackImages:
     outline loss counts neither there. ``digests`` holds each section as read,
     which the search's proposals carry, so a write refuses a section that
     changed while the search ran. ``fit_xy`` ``(n, H, W, 2)`` is each pixel's
-    fit-grid position and ``rasters`` the :class:`SectionRaster` of each, the
+    fit-grid position and ``rasters`` the image of each (``section.raster``), the
     grid a deformation is proposed on.
     """
 
@@ -53,7 +54,7 @@ class StackImages:
     background: torch.Tensor
     valid: torch.Tensor
     fit_xy: torch.Tensor
-    rasters: list[SectionRaster]
+    rasters: list[Image]
     um_per_px: float
     image: str = "preprocessed"
     edge_px: int = READING.edge_px
@@ -108,7 +109,9 @@ class StackImages:
                 background[i, 0, :h, :w] = (soft < 0.5) & seen
             valid[i, 0, :h, :w] = 1.0
             xy1 = np.stack([x, y, np.ones_like(x)], axis=-1).astype(np.float64)
-            fit_xy[i, :h, :w] = (xy1 @ raster.to_fit.T)[..., :2]
+            to_px = 1.0 / section.mm_per_px
+            to_fit = np.diag([to_px, to_px, 1.0]) @ raster.affine
+            fit_xy[i, :h, :w] = (xy1 @ to_fit.T)[..., :2]
         return cls(
             ids=[section.id for section in sections],
             stain=torch.as_tensor(stain, device=device),
@@ -140,7 +143,7 @@ class StackImages:
         )
 
 
-def _tissue(section: Section, raster: SectionRaster, given: Any) -> np.ndarray | None:
+def _tissue(section: Section, raster: Image, given: Any) -> np.ndarray | None:
     """The section's tissue on *raster*, soft, from *given*, or None where *given* has none."""
     from langslice.job.masks import as_section_mask
 

@@ -81,101 +81,6 @@ def affine_view(transform: StoredAffine) -> AffineView:
     )
 
 
-@dataclass(frozen=True, eq=False)
-class SectionRaster:
-    """A section image together with its frame and coordinate transforms.
-
-    ``id`` is the section's filename. ``array`` is the image pixels (RGB ``uint8``).
-    When ``oriented`` is True (the default), ``array`` has the section's quarter turn
-    (``rotation_deg``) and left-right ``flip`` applied; when False, ``array`` is in the
-    image file's own orientation (what ``ctx.writes.add_image`` takes). ``file_size``
-    is the image file's ``(width, height)`` and ``fit_size`` the fit grid's.
-    ``pixel_size_um`` is the micrometres of one file pixel (None when the job knows
-    none) and :attr:`um_per_px` those of one pixel of ``array``.
-
-    Coordinate matrices (3x3 ``float64`` on ``[x, y, 1]`` pixel centres):
-    :attr:`to_file` and :attr:`from_file` map between ``array`` pixels and file pixels
-    (``section_px``); :attr:`to_fit` and :attr:`from_fit` between ``array`` pixels and
-    fit-grid pixels (:attr:`FitFrame.image`). :attr:`grid` places ``array`` in the
-    section's millimetres (``fit_mm_per_px`` a fit-grid pixel), as
-    :meth:`Section.image` is. :meth:`mask_to_section_px` turns a raster in ``array``'s
-    orientation into one in the file's.
-    """
-
-    id: str
-    array: np.ndarray
-    file_size: tuple[int, int]
-    fit_size: tuple[int, int]
-    fit_mm_per_px: float
-    rotation_deg: int
-    flip: bool
-    oriented: bool = True
-    pixel_size_um: float | None = None
-
-    @property
-    def um_per_px(self) -> float | None:
-        """Micrometres of one pixel of ``array``; None without a pixel size."""
-        if self.pixel_size_um is None:
-            return None
-        return self.pixel_size_um * max(self.file_size) / max(self.array.shape[:2])
-
-    @property
-    def grid(self) -> Image:
-        """``array`` as an image in the section's millimetres: its affine takes its pixel
-        centres ``[x, y]`` to the section's millimetres.
-        """
-        height, width = int(self.array.shape[0]), int(self.array.shape[1])
-        placed = section_grid(
-            (width, height),
-            self.fit_size,
-            self.rotation_deg,
-            self.flip,
-            oriented=self.oriented,
-            mm_per_px=self.fit_mm_per_px,
-        )
-        return placed.with_array(self.array)
-
-    @property
-    def to_fit(self) -> np.ndarray:
-        """3x3 ``float64`` map from ``array`` pixel centres ``[x, y, 1]`` to
-        oriented fit-grid pixel centres (:attr:`FitFrame.image`)."""
-        to_px = 1.0 / self.fit_mm_per_px
-        return np.diag([to_px, to_px, 1.0]) @ self.grid.affine
-
-    @property
-    def from_fit(self) -> np.ndarray:
-        """3x3 ``float64`` map from oriented fit-grid pixel centres to
-        ``array`` pixel centres (inverse of :attr:`to_fit`)."""
-        return np.linalg.inv(self.to_fit)
-
-    @property
-    def to_file(self) -> np.ndarray:
-        """3x3 ``float64`` map from ``array`` pixel centres ``[x, y, 1]`` to
-        unoriented image-file pixel centres (``section_px``)."""
-        on_file = section_grid(
-            self.file_size,
-            self.fit_size,
-            self.rotation_deg,
-            self.flip,
-            oriented=False,
-            mm_per_px=self.fit_mm_per_px,
-        )
-        return np.linalg.inv(on_file.affine) @ self.grid.affine
-
-    @property
-    def from_file(self) -> np.ndarray:
-        """3x3 ``float64`` map from unoriented image-file pixel centres
-        (``section_px``) to ``array`` pixel centres (inverse of :attr:`to_file`)."""
-        return np.linalg.inv(self.to_file)
-
-    def mask_to_section_px(self, raster: Any) -> np.ndarray:
-        """A raster in ``array``'s orientation as one in the file's."""
-        arr = np.asarray(raster)
-        if not self.oriented:
-            return arr.copy()
-        return unorient_raster(arr, self.rotation_deg, self.flip)
-
-
 def unorient_raster(raster: np.ndarray, rotation_deg: int, flip: bool) -> np.ndarray:
     from langslice.core.sections.native import unorient
 
@@ -599,7 +504,7 @@ class Section:
         image: str = "preprocessed",
         images: Sequence[str] | None = None,
         signal: Any = None,
-        grid: str | SectionRaster = "fit",
+        grid: str | Image = "fit",
         soft: bool = False,
         threshold: float = 0.5,
         **settings: Any,
@@ -614,7 +519,7 @@ class Section:
         ground), every pixel of it read as scanned: the floor is read over all of it and
         every large piece above the floor is tissue, as on a brightfield slide. *grid*
         picks the output grid: ``"fit"`` (the oriented fit grid, default), ``"working"``
-        (the unoriented working grid), or a :class:`SectionRaster` of this section.
+        (the unoriented working grid), or an image of this section's (:meth:`raster`).
         Returns a boolean mask thresholded at *threshold*, or ``float32`` weights in
         ``[0, 1]`` when *soft* is True.
 
@@ -662,17 +567,12 @@ class Section:
         elif grid == "working":
             plane = image_plane(workspace, record, names[0])
             size = (int(plane.shape[1]), int(plane.shape[0]))
-        elif isinstance(grid, SectionRaster):
-            if grid.id != record.id:
-                raise RefusedError(
-                    RefusalCode.BAD_ARGUMENT,
-                    f"grid belongs to section {grid.id!r}, not {record.id!r}",
-                )
-            size = (int(grid.array.shape[1]), int(grid.array.shape[0]))
+        elif isinstance(grid, Image):
+            size = (int(grid.shape[1]), int(grid.shape[0]))
         else:
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
-                f"grid is 'fit', 'working' or a SectionRaster; got {grid!r}",
+                f"grid is 'fit', 'working' or an image of the section's; got {grid!r}",
             )
         if signal is not None:
             values = np.asarray(signal, dtype=np.float32)
@@ -693,7 +593,7 @@ class Section:
             elif grid == "working" and images is None:
                 pil_image = PIL.Image.fromarray(image_plane(workspace, record, names[0]))
             else:
-                oriented = isinstance(grid, SectionRaster) and grid.oriented
+                oriented = isinstance(grid, Image) and self._is_oriented(grid)
                 pil_image = render_slice(workspace, record, long_edge=max(size), look=look)
                 if not oriented:
                     pil_image = unorient(pil_image, int(record.rotation_deg), bool(record.flip))
@@ -715,9 +615,12 @@ class Section:
         images: Sequence[str] | None = None,
         raw: bool = False,
         oriented: bool = True,
-    ) -> SectionRaster:
-        """Read section pixels (RGB ``uint8`` ``array``, never larger than the working
-        source) with coordinate maps (:class:`SectionRaster`).
+    ) -> Image:
+        """Read section pixels: an :class:`~langslice.core.geometry.image.Image` whose ``array``
+        is RGB ``uint8`` (never larger than the working source) and whose affine places its pixel
+        centres ``[x, y]`` in the section's millimetres, as :meth:`image` is placed (a fit-grid
+        pixel ``mm_per_px`` apart); ``map_points``, ``transform_from``, ``deformation_from`` and
+        the masks take it as a grid of the section's.
 
         *image* names one section image (:attr:`image_names`; gray, three equal planes),
         or *images* names several raw channels drawn together in their colours; omitting
@@ -833,17 +736,37 @@ class Section:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, str(exc)) from exc
         if not oriented:
             rendered = unorient(rendered, int(record.rotation_deg), bool(record.flip))
-        return SectionRaster(
-            id=record.id,
-            array=np.asarray(rendered.convert("RGB")).copy(),
-            file_size=file_size,
-            fit_size=self.fit_size,
-            fit_mm_per_px=self.mm_per_px,
-            rotation_deg=int(record.rotation_deg),
-            flip=bool(record.flip),
+        array = np.asarray(rendered.convert("RGB")).copy()
+        placed = section_grid(
+            (int(array.shape[1]), int(array.shape[0])),
+            self.fit_size,
+            int(record.rotation_deg),
+            bool(record.flip),
             oriented=bool(oriented),
-            pixel_size_um=None if pixel_size is None else float(pixel_size),
+            mm_per_px=self.mm_per_px,
         )
+        return placed.with_array(array)
+
+    def _is_oriented(self, grid: Image) -> bool:
+        """Whether *grid*, an image of the section's, holds its pixels turned and flipped as
+        the section's orientation sets them."""
+        record = self._record()
+        width, height = int(grid.shape[1]), int(grid.shape[0])
+        placed = section_grid(
+            (width, height),
+            self.fit_size,
+            int(record.rotation_deg),
+            bool(record.flip),
+            oriented=True,
+            mm_per_px=self.mm_per_px,
+        )
+        return bool(np.allclose(placed.affine, grid.affine))
+
+    def _to_fit(self, grid: Image) -> np.ndarray:
+        """3x3: pixel centres ``[x, y, 1]`` of *grid* (an image of the section's) to fit-grid
+        pixel centres."""
+        to_px = 1.0 / self.mm_per_px
+        return np.diag([to_px, to_px, 1.0]) @ grid.affine
 
     def layer_refs(self) -> list[LayerRef]:
         """The layers the section shows now."""
@@ -990,14 +913,14 @@ class Section:
         self,
         xy: Any,
         *,
-        src: Frame | str | SectionRaster,
-        dst: Frame | str | SectionRaster,
+        src: Frame | str | Image,
+        dst: Frame | str | Image,
         proposal: Proposal | None = None,
     ) -> np.ndarray:
         """Points *xy* (``(..., 2)`` ``[x, y]`` pixels, or ``(..., 3)`` atlas micrometres
         for ``atlas_um``) carried from frame *src* to frame *dst*: the one route between
-        every frame of :class:`~langslice.core.geometry.frames.Frame` and any
-        :class:`SectionRaster`'s own pixels.
+        every frame of :class:`~langslice.core.geometry.frames.Frame` and the pixels of any
+        image of the section's (:meth:`raster`).
 
         Between a section frame and the atlas the points go through the section's current
         registration, its deformation included, or through *proposal* when given (at its
@@ -1015,7 +938,7 @@ class Section:
                 RefusalCode.BAD_ARGUMENT,
                 f"xy in {_frame_name(source)} is (..., {width}); got shape {points.shape}",
             )
-        if source == target and not isinstance(source, SectionRaster):
+        if source == target and not isinstance(source, Image):
             return points.copy()
         if not _is_atlas(source) and not _is_atlas(target):
             route = AffineTransform(self._grid(target).affine).inverse() @ AffineTransform(
@@ -1040,12 +963,12 @@ class Section:
             native
         )
 
-    def _grid(self, frame: Frame | SectionRaster) -> Image:
+    def _grid(self, frame: Frame | Image) -> Image:
         from langslice.core.geometry.affine import turned
         from langslice.core.maps.section_maps import render_sizes
 
-        if isinstance(frame, SectionRaster):
-            return frame.grid
+        if isinstance(frame, Image):
+            return frame
         record = self._record()
         fit_size = self.fit_size
         step = self.mm_per_px
@@ -1630,7 +1553,7 @@ class Section:
         matrix: Any = None,
         *,
         params: Sequence[float] | None = None,
-        from_grid: str | SectionRaster = "fit",
+        from_grid: str | Image = "fit",
         note: str = "",
         images: Sequence[str] = (),
         digest: str | None = None,
@@ -1646,13 +1569,12 @@ class Section:
         (:attr:`FitFrame.atlas`), the form registration engines return: the result is a
         refinement of the section's current placement exactly as an Elastix fit is.
         *from_grid* names the pixel grid *matrix* maps from: ``"fit"`` (the fit grid,
-        :attr:`FitFrame.image`, default) or a :class:`SectionRaster` of this section
-        (composed with ``from_grid.from_fit`` automatically). Or give *params*, the six
-        normalized numbers ``[a, b, tx, c, d, ty]`` on the section as its orientation sets
-        it (what ``read_registration`` gives). *images* names the section images the
-        method read, recorded with the transform so a later step can tell what the
-        placement was fitted on. *digest* is the ``FitFrame.digest`` of the frame the
-        answer was computed from; without it the proposal takes the section as it stands
+        :attr:`FitFrame.image`, default) or an image of this section's (:meth:`raster`). Or
+        give *params*, the six normalized numbers ``[a, b, tx, c, d, ty]`` on the section as
+        its orientation sets it (what ``read_registration`` gives). *images* names the
+        section images the method read, recorded with the transform so a later step can tell
+        what the placement was fitted on. *digest* is the ``FitFrame.digest`` of the frame
+        the answer was computed from; without it the proposal takes the section as it stands
         now. ``BAD_ARGUMENT`` for a degenerate map, an invalid *from_grid*, or both or
         neither of *matrix* and *params*.
         """
@@ -1674,12 +1596,7 @@ class Section:
             )
         fit_matrix = matrix
         if from_grid != "fit":
-            if isinstance(from_grid, SectionRaster):
-                if from_grid.id != record.id:
-                    raise RefusedError(
-                        RefusalCode.BAD_ARGUMENT,
-                        f"from_grid belongs to section {from_grid.id!r}, not {record.id!r}",
-                    )
+            if isinstance(from_grid, Image):
                 given = np.asarray(matrix, dtype=np.float64)
                 if given.shape == (3, 3):
                     if not np.allclose(given[2], [0.0, 0.0, 1.0], atol=1e-9):
@@ -1695,17 +1612,11 @@ class Section:
                         RefusalCode.BAD_ARGUMENT,
                         "matrix is the 2x3 or 3x3 map from raster pixels to native atlas pixels",
                     )
-                fit_matrix = (m3 @ from_grid.from_fit)[:2]
-            elif from_grid == "oriented":
-                raise RefusedError(
-                    RefusalCode.BAD_ARGUMENT,
-                    "from_grid='oriented' needs a SectionRaster for transform_from "
-                    "(a bare matrix has no grid shape); pass from_grid=raster",
-                )
+                fit_matrix = (m3 @ np.linalg.inv(self._to_fit(from_grid)))[:2]
             else:
                 raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
-                    f"from_grid is 'fit' or a SectionRaster; got {from_grid!r}",
+                    f"from_grid is 'fit' or an image of the section's; got {from_grid!r}",
                 )
         return matrix_proposal(
             self._at,
@@ -1722,7 +1633,7 @@ class Section:
         self,
         native_xy: Any,
         *,
-        from_grid: str | SectionRaster = "fit",
+        from_grid: str | Image = "fit",
         note: str = "",
         meta: Mapping[str, Any] | None = None,
         weights: Any = None,
@@ -1742,8 +1653,8 @@ class Section:
         of its grid, the native atlas pixel ``(x, y)`` (:attr:`FitFrame.atlas`) it
         corresponds to: the whole map, linear placement and deformation composed
         (``FitFrame.native_xy()`` is the section as it stands). *from_grid* names the grid
-        *native_xy* is defined on: ``"fit"`` (default), a :class:`SectionRaster` of this
-        section, or ``"oriented"`` (any oriented grid covering the full section, resampled
+        *native_xy* is defined on: ``"fit"`` (default), an image of this section's
+        (:meth:`raster`), or ``"oriented"`` (any oriented grid covering the full section, resampled
         to the fit grid by pixel-centre scaling). It is stored as every deformation is, the
         residual over the section's current linear placement, with an inverse LangSlice
         computes. *start* ``linear`` (the map was made from the linear placement) replaces
@@ -1800,22 +1711,16 @@ class Section:
         record: SectionRecord,
         native_xy: Any,
         weights: Any,
-        from_grid: str | SectionRaster,
+        from_grid: str | Image,
     ) -> tuple[np.ndarray, Any]:
         import cv2
 
         from langslice.core.geometry.affine import pixel_center_map
 
-        if isinstance(from_grid, SectionRaster):
-            if from_grid.id != record.id:
-                raise RefusedError(
-                    RefusalCode.BAD_ARGUMENT,
-                    f"from_grid belongs to section {from_grid.id!r}, not {record.id!r}",
-                )
-        elif from_grid != "oriented":
+        if not isinstance(from_grid, Image) and from_grid != "oriented":
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,
-                f"from_grid is 'fit', 'oriented' or a SectionRaster; got {from_grid!r}",
+                f"from_grid is 'fit', 'oriented' or an image of the section's; got {from_grid!r}",
             )
         arr = np.asarray(native_xy)
         if (
@@ -1831,14 +1736,14 @@ class Section:
         rh, rw = int(arr.shape[0]), int(arr.shape[1])
         if rh < 1 or rw < 1:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, "native_xy must be non-empty")
-        if isinstance(from_grid, SectionRaster):
-            expected = (int(from_grid.array.shape[0]), int(from_grid.array.shape[1]))
+        if isinstance(from_grid, Image):
+            expected = (int(from_grid.shape[0]), int(from_grid.shape[1]))
             if (rh, rw) != expected:
                 raise RefusedError(
                     RefusalCode.BAD_ARGUMENT,
-                    f"native_xy shape {(rh, rw)} does not match from_grid raster shape {expected}",
+                    f"native_xy shape {(rh, rw)} does not match from_grid image shape {expected}",
                 )
-            fit_to_src = from_grid.from_fit
+            fit_to_src = np.linalg.inv(self._to_fit(from_grid))
         else:
             fit_to_src = pixel_center_map(self.fit_size, (rw, rh))
         fit_w, fit_h = self.fit_size
@@ -2018,21 +1923,22 @@ def _point_rows(value: Any, width: int, name: str) -> np.ndarray:
     return array
 
 
-def _frame_ref(value: object) -> Frame | SectionRaster:
-    if isinstance(value, SectionRaster):
+def _frame_ref(value: object) -> Frame | Image:
+    if isinstance(value, Image):
         return value
     try:
         return Frame(str(value))
     except ValueError:
         names = ", ".join(frame.value for frame in Frame)
         raise RefusedError(
-            RefusalCode.BAD_ARGUMENT, f"a frame is one of {names} or a SectionRaster; got {value!r}"
+            RefusalCode.BAD_ARGUMENT,
+            f"a frame is one of {names} or an image of the section's; got {value!r}",
         ) from None
 
 
-def _frame_name(frame: Frame | SectionRaster) -> str:
-    return "a raster's pixels" if isinstance(frame, SectionRaster) else frame.value
+def _frame_name(frame: Frame | Image) -> str:
+    return "an image's pixels" if isinstance(frame, Image) else frame.value
 
 
-def _is_atlas(frame: Frame | SectionRaster) -> bool:
-    return not isinstance(frame, SectionRaster) and frame in ATLAS_FRAMES
+def _is_atlas(frame: Frame | Image) -> bool:
+    return not isinstance(frame, Image) and frame in ATLAS_FRAMES

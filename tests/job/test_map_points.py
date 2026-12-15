@@ -30,7 +30,9 @@ def test_section_frames_round_trip_and_agree_with_a_rasters_own_matrices() -> No
             assert np.allclose(back, fit, atol=1e-9), frame
         raster = section.raster(long_edge=64, oriented=False)
         on_raster = section.map_points(fit, src="fit", dst=raster)
-        expected = (raster.from_fit @ np.c_[fit, np.ones(len(fit))].T).T[:, :2]
+        to_px = 1.0 / section.mm_per_px
+        from_fit = np.linalg.inv(np.diag([to_px, to_px, 1.0]) @ raster.affine)
+        expected = (from_fit @ np.c_[fit, np.ones(len(fit))].T).T[:, :2]
         assert np.allclose(on_raster, expected, atol=1e-9)
         file_points = section.map_points(fit, src="fit", dst="file")
         assert np.allclose(
