@@ -1,18 +1,4 @@
-"""Opening the GUI: LangSlice's own window, a browser's, or a tab.
-
-With pywebview importable (a dependency of LangSlice) the page is shown by
-:mod:`.app`, a desktop window of LangSlice's own with its icon and its own
-taskbar entry, started as a process (closing it ends that process, which is
-how the server knows the window is gone). Without it, a browser's app
-window without an address bar: a Chrome, Chromium, Edge or Brave on the
-``PATH``; on Windows the
-usual install folders under ``PROGRAMFILES`` and ``LOCALAPPDATA``; on macOS
-``/Applications`` and ``~/Applications``. The window is opened with
-``--app=URL`` and a private profile, so it is a process of its own (closing it
-ends that process, which is how the server knows the window is gone). Without
-such a browser a normal tab is opened with :mod:`webbrowser`; failing that the
-URL is printed and the server keeps serving.
-"""
+"""Opening the GUI: LangSlice's own window, a browser's, or a tab."""
 
 from __future__ import annotations
 
@@ -60,26 +46,10 @@ TABS = ("projects", "start", "viewer", "settings")
 
 
 def start_address(url: str, tab: str | None, *, project: bool, job: bool) -> str:
-    """Make the address the window opens on *tab*.
+    """The address the window opens on *tab*, as *url* with a fragment.
 
-    Parameters
-    ----------
-    url
-        The server's page.
-    tab
-        One of :data:`TABS`, or None for the page given folders call for: a
-        project's Start page, a job's viewer, else the Projects page.
-    project
-        Whether a project folder was given: the window shows the first one
-        (index 0 of the project list).
-    job
-        Whether a job folder was given: the viewer shows the first one
-        (index 0 of the job list).
-
-    Returns
-    -------
-    str
-        *url* with a fragment naming the tab, and the project or the job.
+    *tab* None is the page the given folders call for; *project* and *job* say a folder of that
+    kind was given: the window shows the first one.
     """
     chosen = tab or ("start" if project else "viewer" if job else "projects")
     parts = [f"tab={chosen}"]
@@ -125,19 +95,7 @@ def find_browser(
 
 
 def own_window_command(url: str) -> list[str] | None:
-    """Make the command that shows *url* in LangSlice's own window.
-
-    Parameters
-    ----------
-    url
-        The address the window opens on.
-
-    Returns
-    -------
-    list of str or None
-        The command starting :mod:`.app` at :data:`WINDOW_SIZE`, or None
-        when pywebview cannot be found.
-    """
+    """Make the command that shows *url* in LangSlice's own window."""
     if importlib.util.find_spec("webview") is None:
         return None
     size = [str(edge) for edge in WINDOW_SIZE]
@@ -165,8 +123,7 @@ def app_arguments(
 
 @dataclass
 class Opened:
-    """How the GUI was opened: ``app`` (its own window, *process*), ``tab`` or
-    ``none`` (the URL printed)."""
+    """How the GUI was opened: ``app`` (own window, *process*), ``tab`` or ``none``."""
 
     how: str
     process: subprocess.Popen[bytes] | None = None

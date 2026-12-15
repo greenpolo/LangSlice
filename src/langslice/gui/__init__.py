@@ -1,12 +1,4 @@
-"""The LangSlice GUI: one local window with projects, their setup and the agent
-viewer (``langslice gui``).
-
-LangSlice serves the page on this computer (:mod:`.server`) and opens it as a
-browser window without an address bar (:mod:`.window`). The project pages
-edit a project's file through :mod:`langslice.job.project`; the agent viewer
-watches job folders (:mod:`.watch`) and is read-only. Closing the window
-never stops a run.
-"""
+"""The LangSlice GUI: one local window with projects, their setup and the agent viewer."""
 
 from __future__ import annotations
 
@@ -27,12 +19,11 @@ def serve(
     tab: str | None = None,
     say: Callable[[str], None] = print,
 ) -> None:
-    """Serve the GUI for the job *folders*, the project folders *projects*
-    and the recent jobs and projects until Ctrl-C, or until its app window
-    has been closed for ``LINGER_S``; the window opens on *tab*
-    (:data:`.window.TABS`; None: the page the folders call for). A port that
-    cannot be served ends with one sentence (``SystemExit``); the address is
-    written at once, also when the output is a file."""
+    """Serve the GUI for the job *folders*, the project folders *projects* and the recent lists.
+
+    Runs until Ctrl-C, or until its app window has been closed for ``LINGER_S``; the window opens
+    on *tab* (None: the page the folders call for). A port that cannot be served ends with one
+    sentence (``SystemExit``)."""
     from langslice.gui.server import GuiServer, port_in_use
     from langslice.gui.watch.jobs import JobList
     from langslice.gui.watch.projects import ProjectList

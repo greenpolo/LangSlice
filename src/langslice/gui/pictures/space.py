@@ -1,22 +1,4 @@
-"""The job in three dimensions, for the viewer's 3D view.
-
-Gives the page the numbers for the atlas brain (BrainGlobe's ``root`` mesh,
-:func:`atlas_shell`), each placed section's thumbnail corners
-(:func:`section_corners`, None until a host or tool has placed it: the job's
-initial spacing is not a placement) and the brain's cross-section from back to
-front (:func:`cross_sections`, which a section's picture is clipped to), from
-the same frames ``registration.json`` is written from
-(:func:`langslice.core.maps.section_maps.section_frame`). Corners are the
-top-left, top-right and bottom-left of the thumbnail as ``render/thumb`` draws
-it, the fourth being the parallelogram's. Sections are slabs of the job's
-thickness, else 10 micrometres.
-
-Atlas micrometres follow BrainGlobe: voxel ``i``'s centre at
-``i * resolution``, axes as the atlas's ``orientation`` letters name them.
-The page gets every point in the view's frame (:func:`view_frame`):
-millimetres centred on the atlas, anterior +z, superior +y, the animal's right
-at -x.
-"""
+"""The job in three dimensions, for the viewer's 3D view."""
 
 from __future__ import annotations
 
@@ -53,13 +35,9 @@ VIEW_AXES: dict[str, tuple[int, float]] = {
 
 @dataclass(frozen=True)
 class Room:
-    """How finely the brain's cross-section is kept for the 3D view's clip.
-
-    ``bins`` steps from the brain's back to its front, each the extent of
-    the mesh's vertices within a step of it, ``margin_mm`` wider on every
-    side and beyond both ends, so a section on the brain's surface is never
-    cut.
-    """
+    """How finely the brain's cross-section is kept for the 3D view's clip: ``bins`` steps from back
+    to front, each ``margin_mm`` wider on every side and beyond both ends, so a surface section is
+    never cut."""
 
     margin_mm: float = 0.15
     bins: int = 96
@@ -108,11 +86,9 @@ class _MeshAtlas(Protocol):
 class AtlasShell:
     """The atlas brain's surface: BrainGlobe's root mesh in the view's frame.
 
-    ``positions`` float32 x, y, z per vertex and ``indices`` uint32 per
-    triangle, wound so each face looks out, base64 encoded; ``size_mm`` the
-    atlas volume's size along x, y and z; ``room`` float32 left, right,
-    bottom and top of the brain per :data:`ROOM` step from ``room_span``'s
-    back to its front (:func:`cross_sections`).
+    ``positions`` float32 x, y, z per vertex and ``indices`` uint32 per triangle, wound outward,
+    base64 encoded; ``size_mm`` the atlas volume's size; ``room`` the brain's float32 left, right,
+    bottom and top per :data:`ROOM` step.
     """
 
     size_mm: tuple[float, float, float]
@@ -143,13 +119,7 @@ class Space:
 
 
 def view_frame(orientation: str, extent_um: tuple[float, float, float]) -> npt.NDArray[np.float64]:
-    """Make the 3x4 map from atlas micrometres to the 3D view's frame.
-
-    *orientation* is the atlas's BrainGlobe letters (each names the side its
-    axis starts from), *extent_um* its size along the axes; the map takes
-    ``[x, y, z, 1]`` to millimetres centred on the atlas, anterior +z,
-    superior +y, the animal's right at -x.
-    """
+    """Make the 3x4 map from atlas micrometres to the 3D view's frame."""
     frame = np.zeros((3, 4))
     for k, letter in enumerate(orientation.lower()):
         axis, sign = VIEW_AXES[letter]
@@ -182,14 +152,7 @@ def outward(points: npt.NDArray[np.float64], faces: npt.NDArray[np.int64]) -> np
 def cross_sections(
     points: npt.NDArray[np.float64],
 ) -> tuple[npt.NDArray[np.float64], tuple[float, float]]:
-    """Find the brain's extent at each :data:`ROOM` step from back to front.
-
-    *points* are the mesh's vertices in the view's frame. Returns per step the
-    least and greatest x and y of the vertices within a step of it,
-    :data:`ROOM`'s margin wider, as left, right, bottom, top (a step with no
-    vertex takes its nearest filled neighbour's), and the steps' back and
-    front along z.
-    """
+    """Find the brain's extent at each :data:`ROOM` step from back to front."""
     margin, bins = ROOM.margin_mm, ROOM.bins
     back = float(points[:, 2].min()) - margin
     front = float(points[:, 2].max()) + margin
@@ -214,12 +177,8 @@ def cross_sections(
 
 
 def atlas_shell(workspace: Workspace) -> AtlasShell:
-    """Read the atlas's root mesh, the brain's surface BrainGlobe ships.
-
-    Returns its vertices and outward-wound triangles in the view's frame
-    (:func:`view_frame`) and the brain's cross-sections; ``ShellError`` when
-    the atlas keeps no root mesh or it cannot be read.
-    """
+    """Read the atlas's root mesh and cross-sections; ``ShellError`` when it has none or is
+    unreadable."""
     atlas = cast(_MeshAtlas, workspace.atlas)
     try:
         mesh = atlas.mesh_from_structure(ROOT_STRUCTURE)
@@ -249,12 +208,8 @@ def _b64(values: npt.NDArray[np.generic]) -> str:
 
 
 def job_space(workspace: Workspace, state: Stack, *, thickness_um: float | None) -> Space:
-    """Place every section of *state* in the atlas, as far as it can be.
-
-    *thickness_um* is the job's section thickness, None when not given.
-    Returns the sections in stack order, each with its corners in the view's
-    frame (:func:`view_frame`) or None.
-    """
+    """Place every section of *state* in the atlas, in stack order, each with its corners or
+    None."""
     frame, _size = _atlas_frame(cast(_MeshAtlas, workspace.atlas))
     sections = tuple(
         SpaceSection(section.id, order, _in_view(frame, section_corners(workspace, state, section)))
@@ -278,12 +233,7 @@ def _in_view(frame: npt.NDArray[np.float64], corners: Corners | None) -> Corners
 
 
 def section_corners(workspace: Workspace, state: Stack, section: Section) -> Corners | None:
-    """Find where the corners of a section's thumbnail sit in the atlas.
-
-    The top-left, top-right and bottom-left corners in atlas micrometres; None
-    for a section still at the job's initial spacing, one without a linear
-    placement or one whose frame cannot be made (logged).
-    """
+    """Find where the corners of a section's thumbnail sit in the atlas."""
     if section.position_source == INITIAL:
         return None
     if placement_problem(state, section) is not None:
@@ -302,13 +252,7 @@ def section_corners(workspace: Workspace, state: Stack, section: Section) -> Cor
 
 
 def turned_corners(file_size: tuple[int, int], rotation_deg: int) -> npt.NDArray[np.float64]:
-    """List the turned picture's top-left, top-right and bottom-left corners.
-
-    *file_size* is the file's width and height in pixels, *rotation_deg* the
-    section's quarter turn. Returns 3x3, one ``[x, y, 1]`` column per corner,
-    in the turned picture's pixel-centre coordinates (a corner half a pixel
-    outside the outermost centres).
-    """
+    """List the turned picture's top-left, top-right and bottom-left corners."""
     width, height = float(file_size[0]), float(file_size[1])
     if int(rotation_deg) % 180 == 90:
         width, height = height, width

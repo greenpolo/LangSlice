@@ -1,20 +1,4 @@
-"""The agent's focus: the sections the viewer shows it working on.
-
-The agent viewer follows the agent as ABBA's agent viewer did. Each call of
-a followed tool (every write, and the two reads that look at sections,
-``look`` and ``zoom``) puts its target sections in focus, read from the
-``tool_start`` event every door appends to the job's ``logs/events.jsonl``
-(``target_ids``: the filenames the toolbox resolved). A call with no
-targets keeps the focus it found. The watcher keeps the latest focus and
-puts it in every snapshot; before the first followed call the focus is
-every section, in stack order.
-
-An agent often asks for several looks or zooms in one turn; a door runs them
-one after another, each starting as the one before ends, and the agent reads
-all their pictures together. Such a batch is one focus (:func:`joined`): the
-reads that start within :attr:`Batch.gap_s` of the previous read's end add
-their sections to it instead of replacing it.
-"""
+"""The agent's focus: the sections the viewer shows it working on."""
 
 from __future__ import annotations
 
@@ -33,9 +17,8 @@ _KIND_MOVES = {"read": False, "write": True}
 class Batch:
     """When followed reads belong to one turn of the agent.
 
-    A door runs the calls of one turn back to back, so the next starts within
-    a second of the last one's end (events are stamped to the second); a new
-    turn waits at least for the model to read and answer.
+    A door runs the calls of one turn back to back, within a second of each other; a new turn waits
+    for the model to read and answer.
     """
 
     gap_s: float = 1.0
@@ -46,11 +29,8 @@ BATCH = Batch()
 
 @dataclass(frozen=True)
 class Focus:
-    """The sections the agent works on, and the call that named them.
-
-    Before the first followed call: every section in stack order, and no
-    call (the opening).
-    """
+    """The sections the agent works on, and the call that named them (at first: every section, no
+    call)."""
 
     sections: tuple[str, ...]
     tool: str | None = None
@@ -59,20 +39,7 @@ class Focus:
 
 
 def is_followed(name: str) -> bool:
-    """Tell whether a tool's calls move the viewer's focus.
-
-    Parameters
-    ----------
-    name
-        The tool's name as its events give it.
-
-    Returns
-    -------
-    bool
-        True for a write (a tool of kind ``write``, or one
-        this version does not list, as the undo labels count them) and for
-        :data:`FOLLOWED_READS`.
-    """
+    """Tell whether a tool's calls move the viewer's focus."""
     tool = TOOLS.get(name)
     if tool is None:
         return True
@@ -80,21 +47,8 @@ def is_followed(name: str) -> bool:
 
 
 def started_focus(record: JsonObject) -> Focus | None:
-    """Return the focus a ``tool_start`` event sets.
-
-    Parameters
-    ----------
-    record
-        The event as ``logs/events.jsonl`` holds it.
-
-    Returns
-    -------
-    Focus or None
-        The call's target sections, in order and without repeats, with its
-        tool, ``execution_id`` and start, when its tool is followed
-        (:func:`is_followed`) and it names any; None otherwise (the focus
-        stays as it was).
-    """
+    """The focus a ``tool_start`` event sets: the call's target sections, in order and without
+    repeats, with its tool, ``execution_id`` and start; None when not followed or none named."""
     name = record.get("name")
     targets = record.get("target_ids")
     if not isinstance(name, str) or not is_followed(name):
@@ -110,24 +64,9 @@ def started_focus(record: JsonObject) -> Focus | None:
 
 
 def shown_focus(record: JsonObject, section_ids: Sequence[str]) -> Focus | None:
-    """Return the focus a followed read sets when it ends having named no section.
+    """The focus a followed read sets when it ends having named no section, or None.
 
-    A ``zoom`` names an earlier picture, not sections; the sections its new
-    pictures show (``sections/<stem>/views/...`` in the ``tool_end`` event's
-    ``views``) are the ones the agent is looking at.
-
-    Parameters
-    ----------
-    record
-        The ``tool_end`` event as ``logs/events.jsonl`` holds it.
-    section_ids
-        The job's sections, in stack order.
-
-    Returns
-    -------
-    Focus or None
-        Those sections, when the tool is followed, named no target and its
-        pictures show any; None otherwise.
+    A ``zoom`` names an earlier picture; the sections its new pictures show are the ones looked at.
     """
     name = record.get("name")
     if not isinstance(name, str) or not is_followed(name) or record.get("target_ids"):
@@ -154,24 +93,11 @@ def shown_focus(record: JsonObject, section_ids: Sequence[str]) -> Focus | None:
 
 
 def joined(before: Focus | None, new: Focus, gap_s: float | None) -> Focus:
-    """Return the focus after *new*, joining it to a batch of reads.
+    """The focus after *new*, joined to a batch of reads.
 
-    Parameters
-    ----------
-    before
-        The focus so far.
-    new
-        The focus the latest call sets.
-    gap_s
-        Seconds from the end of the latest followed read before this call to
-        this call's start, or None when there was none.
-
-    Returns
-    -------
-    Focus
-        *before*'s sections followed by *new*'s, without repeats, when both
-        come from followed reads and the gap is within :attr:`Batch.gap_s`;
-        *new* otherwise.
+    *gap_s* is the seconds since the latest followed read ended, or None. Returns *before*'s
+    sections then *new*'s, without repeats, when both come from followed reads within
+    :attr:`Batch.gap_s`; *new* otherwise.
     """
     batched = (
         before is not None

@@ -1,21 +1,4 @@
-"""Watching job folders by polling their files: what the agent viewer shows.
-
-The GUI is a separate process from every run (the agent run, an MCP server, the
-agent CLI's calls, a SliceBench subprocess), so it learns everything from the
-job folder. :class:`JobWatcher` tails the append-only files by byte offset
-(``logs/events.jsonl``, the one record of every call, model turn and session
-on every door, and ``views.jsonl``), keeping an unterminated last line for
-the next round, and rereads the files that are replaced whole
-(``state.json`` and ``job.json``) when their size or modification time
-changes. A coding agent's own words come from its harness's live transcript
-(:class:`~langslice.gui.watch.transcripts.TranscriptWords`).
-
-Everything a client needs comes back from :meth:`JobWatcher.snapshot` as plain
-JSON: the activity items since a cursor, the sections table, a status word and
-the agent's focus (:mod:`.focus`).
-:class:`JobList` is the set of jobs a GUI serves: the folders it was given
-and the jobs ``~/.langslice/recent_jobs.jsonl`` names.
-"""
+"""Watching job folders by polling their files: what the agent viewer shows."""
 
 from __future__ import annotations
 
@@ -78,10 +61,8 @@ class _Tail:
         self.partial = b""
 
     def read(self) -> tuple[list[dict[str, Any]], bool]:
-        """``(records, truncated)``: the complete lines appended since the
-        last read, parsed (a line that is not a JSON object is skipped), and
-        whether the file became shorter than what was read (it was replaced
-        or truncated; the caller starts over)."""
+        """``(records, truncated)``: the complete lines appended since the last read, parsed;
+        *truncated* if the file shrank."""
         try:
             size = self.path.stat().st_size
         except OSError:
@@ -119,8 +100,7 @@ class _Whole:
         self.value: Any = None
 
     def read(self) -> bool:
-        """Reread when the size or time changed; whether the value changed.
-        A file caught mid-rename is tried once more."""
+        """Reread when the size or time changed; whether the value changed."""
         for attempt in (0, 1):
             try:
                 info = self.path.stat()
@@ -156,8 +136,7 @@ def _when(record: dict[str, Any]) -> float | None:
 def _in_time_order(
     said: list[dict[str, Any]], events: list[dict[str, Any]]
 ) -> list[tuple[float, int, str, dict[str, Any]]]:
-    """A transcript's records and the events in one order: by time, and within
-    a second a model turn before the calls it made."""
+    """A transcript's records and the events in one order: by time, a model turn first."""
     out: list[tuple[float, int, str, dict[str, Any]]] = []
     for rank, (source, records) in enumerate((("said", said), ("event", events))):
         last = float("-inf")
@@ -183,8 +162,7 @@ def _short(value: Any, limit: int = MAX_TEXT) -> str:
 
 
 def _capped_args(args: Any) -> Any:
-    """A tool call's arguments as the events file holds them: an object, or
-    the JSON text cut short (``args_truncated``), kept within ``MAX_ARGS``."""
+    """A tool call's arguments as the events file holds them, kept within ``MAX_ARGS``."""
     if args is None:
         return None
     text = args if isinstance(args, str) else json.dumps(args, default=str)
@@ -194,8 +172,7 @@ def _capped_args(args: Any) -> Any:
 
 
 def _view_folder(path: str) -> str:
-    """A view's folder as ``views.jsonl`` names it, from a picture path
-    (``views/000015_look/view.jpg`` -> ``views/000015_look``)."""
+    """A view's folder as ``views.jsonl`` names it, from a picture path."""
     path = path.replace("\\", "/")
     return path[: -len(PICTURE) - 1] if path.endswith("/" + PICTURE) else path.rstrip("/")
 
@@ -216,11 +193,7 @@ class Picture:
 
 
 def _job_name(folder: Path) -> str:
-    """Name a job by its images folder (the folder ``langslice/`` sits in)
-    and the folder above it, ``M01/images``: an images folder's own name is
-    often a generic one. A job folder made elsewhere (``init --job-dir``)
-    gives its own name and the folder above it.
-    """
+    """Name a job by its images folder and the folder above it, ``M01/images``."""
     named = folder.parent if folder.name == JOB_DIRNAME else folder
     above = named.parent.name
     return f"{above}/{named.name}" if above else named.name
@@ -403,9 +376,7 @@ class JobWatcher:
             )
 
     def _add_script_call(self, record: dict[str, Any]) -> None:
-        """A script run an agent made (the built-in agent's, or a coding agent's
-        ``langslice job FOLDER python``), as a note with its exit code and
-        duration; the other commands are tool lines already."""
+        """A script run an agent made, as a note with its exit code and duration."""
         if record.get("tool") != "python" and record.get("door") != "agent":
             return
         outcome = _dict(record.get("outcome"))
@@ -423,9 +394,7 @@ class JobWatcher:
         )
 
     def _add_work(self, record: dict[str, Any]) -> None:
-        """An engine or search call's start or end (:mod:`.doing`), as a call of
-        the viewer's: its activity, title, sections, candidate count and the
-        search's candidate depths."""
+        """An engine or search call's start or end, as a call of the viewer's."""
         key = str(record.get("call") or "")
         starting = record.get("kind") == "work_start"
         engine = str(record.get("engine") or "engine")
@@ -467,9 +436,7 @@ class JobWatcher:
         self._append(item)
 
     def _add_agent_call(self, record: dict[str, Any]) -> None:
-        """One of the agent's own calls from its transcript (:mod:`.doing`): a
-        call of the viewer's whose activity and title say what it is; a picture
-        it opens in this brain's folder brings that picture's sections forward."""
+        """One of the agent's own calls from its transcript, as a call of the viewer's."""
         key = str(record.get("id") or "")
         doing = agent_doing(
             str(record.get("tool") or ""),
@@ -501,8 +468,7 @@ class JobWatcher:
             self._follow(Focus(tuple(sections), "look", key, record.get("at")), _when(record))
 
     def _end_agent_call(self, record: dict[str, Any]) -> None:
-        """The end of one of the agent's own calls; a result that only says the
-        command went to the background leaves it running until its notice."""
+        """The end of one of the agent's own calls."""
         key = str(record.get("id") or "")
         started = self.open_tools.get(key)
         if started is None or (record.get("background") and started.get("background")):
@@ -518,8 +484,7 @@ class JobWatcher:
         )
 
     def _own_picture(self, path: str) -> str | None:
-        """*path* as a picture folder of this brain (``views/...`` or
-        ``sections/<stem>/views/...``, relative), None when it is not one."""
+        """*path* as a picture folder of this brain, relative, None when it is not one."""
         if not path:
             return None
         try:
@@ -532,8 +497,7 @@ class JobWatcher:
         return _view_folder(relative.as_posix())
 
     def _picture_sections(self, picture: str) -> list[str]:
-        """The sections a picture of this brain shows: the one whose folder holds
-        it, else the ones its ``view.json`` names."""
+        """The sections a picture of this brain shows."""
         parts = PurePosixPath(picture).parts
         ids = [section.id for section in self.stack.in_order()] if self.stack else []
         if len(parts) > 2 and parts[0] == "sections":
@@ -546,8 +510,7 @@ class JobWatcher:
         return [str(name) for name in named] if isinstance(named, list) else []
 
     def _add_said(self, record: dict[str, Any]) -> None:
-        """What an agent said or how its session went: a line of the built-in
-        agent's in ``logs/events.jsonl``, or a coding agent's transcript record."""
+        """What an agent said or how its session went."""
         kind = record.get("kind")
         if kind not in _SAID_KINDS:
             return
@@ -609,16 +572,14 @@ class JobWatcher:
             self._append({"kind": "note", "at": at, "text": _short(str(said), 500)})
 
     def _follow(self, focus: Focus | None, started: float | None) -> None:
-        """Take *focus* as the agent's, joined to the batch of reads it belongs to
-        (:func:`.focus.joined`); None keeps the focus as it was."""
+        """Take *focus* as the agent's, joined to its batch of reads; None keeps it as it was."""
         if focus is None:
             return
         gap = None if started is None or self.read_ended is None else started - self.read_ended
         self.followed = joined(self.followed, focus, gap)
 
     def _shown_focus(self, record: dict[str, Any]) -> Focus | None:
-        """The focus a followed read that named no section sets when it ends: the
-        sections its pictures show (:func:`.focus.shown_focus`)."""
+        """The focus a followed read that named no section sets when it ends."""
         if self.stack is None:
             return None
         return shown_focus(record, [section.id for section in self.stack.in_order()])
@@ -657,8 +618,7 @@ class JobWatcher:
         )
 
     def _rows(self) -> None:
-        """The sections table from ``state.json``: the status rows when this
-        LangSlice reads the state, else the raw section fields."""
+        """The sections table from ``state.json``."""
         data = self.state.value
         self.rows, self.stack = [], None
         if not isinstance(data, dict):
@@ -733,8 +693,7 @@ class JobWatcher:
                 )
 
     def peek(self) -> None:
-        """Read only ``job.json`` and ``state.json`` (what the job list shows),
-        without tailing the logs."""
+        """Read only ``job.json`` and ``state.json``, without tailing the logs."""
         with self._lock:
             self.job.read()
             if self.state.read():
@@ -765,27 +724,15 @@ class JobWatcher:
         return latest
 
     def current_stack(self) -> Stack | None:
-        """Return the job's stack as the sections table shows it, read now.
-
-        Safe from any thread: the stack is replaced whole when the state
-        changes, never changed in place.
-
-        Returns
-        -------
-        Stack or None
-            The stack ``state.json`` holds (an older format migrated in
-            memory); None while the folder holds no state this LangSlice
-            reads.
-        """
+        """The job's stack as the sections table shows it, read now; None without a readable
+        state."""
         self.poll()
         with self._lock:
             return self.stack
 
     def progress(self) -> dict[str, int]:
-        """How far the registration is, in sections: ``sections`` in all,
-        ``placed`` (a position someone wrote or gave), ``aligned`` (a transform),
-        ``warped`` (a deformation) and ``checked`` (shown in a picture the agent
-        looked at, through ``look`` or by opening it)."""
+        """How far the registration is, in sections: ``sections``, ``placed``, ``aligned``,
+        ``warped`` and ``checked`` (shown in a picture the agent looked at)."""
         stack = self.current_stack()
         if stack is None:
             return {"sections": 0, "placed": 0, "aligned": 0, "warped": 0, "checked": 0}
@@ -806,9 +753,8 @@ class JobWatcher:
         }
 
     def doing(self) -> dict[str, Any] | None:
-        """What the agent is doing now, None between calls: the newest open
-        call's plain ``title``, ``activity``, ``sections``, ``background`` and,
-        for engine and search work, its candidates ``done`` of ``total``."""
+        """What the agent is doing now, None between calls: the newest open call's ``title``,
+        ``activity``, ``sections``, ``background`` and the candidates ``done`` of ``total``."""
         with self._lock:
             if not self.open_tools:
                 return None
@@ -824,11 +770,7 @@ class JobWatcher:
             }
 
     def _focus(self) -> Focus:
-        """Return the sections the agent works on (call with the lock held).
-
-        The latest followed call's targets (:mod:`.focus`); before one,
-        every section in stack order.
-        """
+        """Return the sections the agent works on (call with the lock held)."""
         if self.followed is not None:
             return self.followed
         if self.stack is None:
@@ -896,9 +838,7 @@ class JobWatcher:
     def snapshot(
         self, since: int = 0, generation: int = 0, state_version: int = -1
     ) -> dict[str, Any]:
-        """The page's view of the job: the activity items after *since* (all of
-        them when *generation* is another watch's), and the tables when
-        *state_version* is not the current one."""
+        """The page's view of the job: the activity items after *since*, and changed tables."""
         self.poll()
         with self._lock:
             reset = generation != self.generation
@@ -928,9 +868,7 @@ def _folder_of(record: dict[str, Any]) -> str | None:
 
 
 class JobList:
-    """The jobs one GUI serves: the folders it was given (first) and the
-    recent jobs file's (*recent*, None for none), newest first; only these
-    folders are ever read."""
+    """The jobs one GUI serves, newest first: its given folders and the recent jobs file's."""
 
     def __init__(self, folders: list[Path] | None = None, *, recent: Path | None = None) -> None:
         self.given = [Path(os.path.abspath(f)) for f in folders or []]
@@ -952,8 +890,7 @@ class JobList:
         return watcher
 
     def add(self, folder: Path) -> tuple[int, JobWatcher]:
-        """List the job in *folder* (a project's brain) when it is not yet; its
-        index and watcher."""
+        """List the job in *folder* when it is not yet."""
         path = Path(os.path.abspath(folder))
         with self.lock:
             watcher = self._add(path)
@@ -1020,15 +957,12 @@ class JobList:
 
 
 def review_handoff(folder: Path) -> str:
-    """The line a person pastes into their agent app once they have left review
-    comments on the job in *folder*."""
+    """The line a person pastes into their agent app once they have left review comments."""
     return f'Address my review comments in "{folder}".'
 
 
 def _zoom_window(view: dict[str, Any]) -> list[float] | None:
-    """The part of its section's overlay a picture shows, as ``[x0, y0, x1,
-    y1]`` fractions of the whole (its recipe's ``zoom``); None for a whole
-    picture."""
+    """The part of its section's overlay a picture shows, as ``[x0, y0, x1, y1]`` fractions."""
     recipe = view.get("recipe")
     args = recipe.get("args") if isinstance(recipe, dict) else None
     window = args.get("zoom") if isinstance(args, dict) else None

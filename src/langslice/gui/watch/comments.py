@@ -1,11 +1,4 @@
-"""The review comments as the viewer shows them.
-
-:class:`CommentWatch` reads a job's ``review.json``
-(:mod:`langslice.job.review`) again when the file or the job's state
-changes, and gives each comment with whether its section has changed since
-it was written (``revised``). The snapshot carries them; the page draws
-each as a box and its words over the section's picture.
-"""
+"""The review comments as the viewer shows them."""
 
 from __future__ import annotations
 
@@ -41,22 +34,8 @@ class CommentWatch:
     _rows: list[CommentRow] = field(default_factory=list[CommentRow])
 
     def rows(self, state: Stack | None, version: int) -> list[CommentRow]:
-        """Return the comments, each with whether it is revised.
-
-        Parameters
-        ----------
-        state
-            The job's stack as the viewer last read it; None while it
-            reads none (no comment is revised then).
-        version
-            The viewer's count of state changes: a new one reads the
-            comments' states again.
-
-        Returns
-        -------
-        list of CommentRow
-            Every comment, oldest first.
-        """
+        """The comments, oldest first, each with whether it is revised against *state* (at
+        *version*)."""
         stamp = (_file_stamp(self.folder / REVIEW_FILE), version)
         if stamp != self._stamp:
             comments = read_comments(JobLayout(self.folder))

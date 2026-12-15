@@ -1,19 +1,9 @@
 """The Settings tab's server side: connections and the agent model.
 
-Read by ``GET settings``; changed by two ``POST`` endpoints the server
-checks first (token, ``Host``, same-site ``Origin``, a JSON body):
-
-- ``settings``: ``{connection?, model?, reasoning?}``, saved to the
-  user's settings file (:mod:`langslice.providers.user_settings`); ``model`` and
-  ``reasoning`` belong to the chosen connection (or ``connection`` in the same
-  body);
-- ``settings/key``: ``{provider, key}``, saved where LangSlice keeps keys
-  (:func:`langslice.providers.credentials.save_api_key`,
-  ``~/.langslice/provider_credentials.json``); the key is never sent back.
-
-Every answer is :meth:`Settings.state`: presence words, never a key or a
-token. Only the person at this window sets these; no agent tool calls here.
-"""
+Read by ``GET settings``; changed by two ``POST`` endpoints the server checks first (token,
+``Host``, same-site ``Origin``, a JSON body): ``settings`` (``{connection?, model?, reasoning?}``,
+saved to the user's settings file) and ``settings/key`` (``{provider, key}``, saved where
+LangSlice keeps keys; the key is never sent back)."""
 
 from __future__ import annotations
 
@@ -34,8 +24,8 @@ class Settings:
     """The Settings tab's state and changes."""
 
     def state(self) -> dict[str, Any]:
-        """What the tab shows: each connection's presence, the saved choices,
-        the effective run location, the model choices."""
+        """What the tab shows: connections, saved choices, the effective run location, model
+        choices."""
         saved = store.read()
         found = setup.connections()
         rows = []

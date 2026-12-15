@@ -1,13 +1,4 @@
-"""Thumbnails of image files, for the window's brain organizer.
-
-A project lists its images where they are (:mod:`langslice.job.project`), so
-the organizer shows each file as it is on disk, before any registration: read
-small (:func:`langslice.core.sections.reading.read_working_image`), its tones
-stretched for display only (:class:`Display`) and encoded as a JPEG.
-:class:`FileThumbs` keeps them in a bounded LRU keyed by the file's path, size,
-modification time and the edge asked for, and reads at most :data:`READERS`
-files at once, so a folder of large scans does not fill memory.
-"""
+"""Thumbnails of image files, for the window's brain organizer."""
 
 from __future__ import annotations
 
@@ -31,11 +22,10 @@ MAX_EDGE = 640
 
 @dataclass(frozen=True)
 class Display:
-    """How a thumbnail's tones are lifted to be seen: the darkest
-    ``low_percent`` of its pixels go to black and the brightest
-    ``high_percent`` to ``high_level`` (of 255), the same for every channel,
-    with a gain of at most ``max_gain``. A dim fluorescence scan becomes
-    visible, a well-exposed one stays as it is, and colours keep their balance."""
+    """How a thumbnail's tones are lifted to be seen: the darkest ``low_percent`` of its pixels go
+    to black and the brightest ``high_percent`` to ``high_level`` (of 255), the same for every
+    channel, with a gain of at most ``max_gain``. A dim scan becomes visible, a well-exposed one
+    stays, and colours keep their balance."""
 
     low_percent: float = 0.5
     high_percent: float = 0.2
@@ -51,10 +41,7 @@ class ThumbError(Exception):
 
 
 def file_thumb(path: str, edge: int, display: Display = DISPLAY) -> Image.Image:
-    """The image file at *path* at most *edge* pixels on its long side.
-
-    ``ThumbError`` when the file cannot be read as an image.
-    """
+    """The image file at *path* at most *edge* pixels on its long side."""
     try:
         image, _ = read_working_image(path, min_edge=edge, max_edge=max(edge, MIN_EDGE))
     except IMAGE_FAILURES as exc:
@@ -75,8 +62,7 @@ def edge_of(asked: int) -> int:
 
 
 class FileThumbs:
-    """Encoded thumbnails of image files, kept and read a few at a time (see
-    the module text)."""
+    """Encoded thumbnails of image files, kept and read a few at a time (see the module text)."""
 
     def __init__(self) -> None:
         self._kept: OrderedDict[tuple[str, int, int, int], bytes] = OrderedDict()
@@ -84,10 +70,8 @@ class FileThumbs:
         self._readers = threading.BoundedSemaphore(READERS)
 
     def jpeg(self, path: str, edge: int) -> bytes:
-        """A JPEG of the file at *path*, *edge* pixels on its long side.
-
-        ``ThumbError`` when the file is missing or cannot be read as an image.
-        """
+        """A JPEG of the file at *path*, *edge* pixels on its long side; ``ThumbError`` if
+        unreadable."""
         try:
             info = os.stat(path)
         except OSError as exc:

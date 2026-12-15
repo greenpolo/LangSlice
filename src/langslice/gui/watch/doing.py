@@ -1,15 +1,4 @@
-"""What the agent is doing, in the window's words.
-
-Two sources say it. The agent's own calls come from its transcript
-(:mod:`.transcripts`): a script it writes or runs, a wait, a picture or file it
-opens, each with the one-line description the agent gave a shell command. The
-work LangSlice's engines and searches do, in a script or a tool, comes from the
-brain's event log (``work_start``, ``work_step``, ``work_end``:
-:mod:`langslice.job.activity`). Both become the viewer's calls, so its
-quiet line and its pictures show them as they show LangSlice's tools: an
-``activity`` the page animates, a ``title`` in plain words, the sections in play
-and, for engine work, how many candidates are done.
-"""
+"""What the agent is doing, in the window's words."""
 
 from __future__ import annotations
 
@@ -48,18 +37,18 @@ ENGINE_TITLES = {
 
 @dataclass(frozen=True)
 class Doing:
-    """One thing the agent does, as the viewer shows it: ``activity`` is one of
-    ``script`` (running one), ``writing`` (a script), ``waiting``, ``looking``
-    (at a picture), ``reading``, ``stopping``, ``web``, ``shell``, ``fit``,
-    ``warp`` and ``search``."""
+    """One thing the agent does, as the viewer shows it.
+
+    ``activity`` is one of ``script``, ``writing`` (a script), ``waiting``, ``looking``,
+    ``reading``, ``stopping``, ``web``, ``shell``, ``fit``, ``warp`` and ``search``."""
 
     activity: str
     title: str
 
 
 def gerund(words: str) -> str:
-    """*words*, a command's description (``Run the depth search``), as what is
-    going on (``Running the depth search``)."""
+    """*words*, a command's description (``Run the depth search``), as ``Running the depth
+    search``."""
     first, _, rest = words.strip().partition(" ")
     if not first.isalpha() or not first[:1].isupper() or first.lower().endswith("ing"):
         return words.strip()

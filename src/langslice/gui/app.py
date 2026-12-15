@@ -1,14 +1,4 @@
-"""The LangSlice window as a desktop app of its own.
-
-``python -m langslice.gui.app URL`` shows the page the GUI server
-serves in a native window (pywebview: the system's web view, WebView2 on
-Windows, WebKit on macOS and Linux), titled "LangSlice" with LangSlice's
-icon, so it has its own entry in the taskbar or dock and no browser is
-involved. It is a process of its own: closing the window ends it, which is
-how the server knows the window is gone (:func:`langslice.gui.serve`).
-:mod:`.window` starts it when pywebview imports, and falls back to a
-browser's app window when it does not.
-"""
+"""The LangSlice window as a desktop app of its own."""
 
 from __future__ import annotations
 
@@ -67,13 +57,7 @@ def own_taskbar_identity() -> None:
 
 
 def dark_title_bar(window: _Window) -> None:
-    """Draw the window's title bar dark, as the page is (Windows only).
-
-    Parameters
-    ----------
-    window
-        The pywebview window, once its native window exists.
-    """
+    """Draw the window's title bar dark, as the page is (Windows only)."""
     if os.name == WINDOWS:
         on = ctypes.c_int(1)
         dwm = cast("_Dwm", _library("dwmapi"))
@@ -86,16 +70,9 @@ def dark_title_bar(window: _Window) -> None:
 
 
 def main() -> int:
-    """Show the command line's address in LangSlice's own window.
+    """Show the command line's address in LangSlice's own window; 0 once the window was closed.
 
-    The arguments are the address, then optionally the window's width and
-    height. The call returns when the window is closed.
-
-    Returns
-    -------
-    int
-        0, once the window was closed.
-    """
+    The arguments are the address, then optionally the window's width and height."""
     args = sys.argv[1:]
     if not args:
         raise SystemExit(USAGE)

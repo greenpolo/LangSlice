@@ -1,17 +1,4 @@
-"""Pictures of a job's current registration, drawn for the window's viewer.
-
-:class:`JobRenderer` draws one watched job's pictures with the core's
-renderers, from the job folder as the watcher reads it, opened read-only
-(``open_folder(persist=False)``); nothing is written to the job folder. A
-section's overlay is served in parts (:mod:`.parts`, WebP with alpha), its
-thumbnail as a JPEG and its 3D cut-out as a WebP with alpha
-(:func:`encode_cutout`). The encoded pictures are kept in a bounded LRU per job,
-keyed by kind, section or position, edge and :func:`render_key` (a thumbnail or
-cut-out by :func:`thumb_key`). :class:`RenderPool` runs every job's drawing on
-one pool of two threads; a job draws one picture at a time (a workspace's
-caches are not made for concurrent writers), and concurrent requests for one
-picture share one drawing.
-"""
+"""Pictures of a job's current registration, drawn for the window's viewer."""
 
 from __future__ import annotations
 
@@ -159,22 +146,19 @@ class _Opened:
 
 
 def edge_px(requested: int) -> int:
-    """*requested* rounded up to a multiple of :data:`EDGE_STEP_PX`, between
-    :data:`MIN_EDGE_PX` and :data:`MAX_EDGE_PX`: the sizes pictures are drawn at."""
+    """*requested* rounded up to a multiple of :data:`EDGE_STEP_PX`, within the edge limits."""
     steps = math.ceil(max(requested, 1) / EDGE_STEP_PX)
     return min(MAX_EDGE_PX, max(MIN_EDGE_PX, steps * EDGE_STEP_PX))
 
 
 def render_key(state: Stack, section_id: str) -> str:
-    """Hex digits of the section's look snapshot: it changes exactly when
-    what an overlay of the section depends on changes."""
+    """Hex digits of the section's look snapshot: it changes when an overlay's inputs do."""
     text = json.dumps(snapshot(state, [section_id]), sort_keys=True)
     return hashlib.sha256(text.encode()).hexdigest()[:KEY_DIGITS]
 
 
 def thumb_key(state: Stack, section_id: str) -> str:
-    """Hex digits of the section's flip, quarter turn and made images: a new
-    position, transform or deformation leaves its thumbnail as it is."""
+    """Hex digits of the section's flip, quarter turn and made images."""
     section = _section(state, section_id)
     images = sorted(section.images.items())
     facts = {
@@ -187,8 +171,7 @@ def thumb_key(state: Stack, section_id: str) -> str:
 
 
 def encode_cutout(picture: Image.Image) -> bytes:
-    """An RGBA picture as a WebP (:data:`CUTOUT_TYPE`): the colour at
-    :data:`CUTOUT_QUALITY`, the alpha lossless, so the tissue's edge is the one drawn."""
+    """An RGBA picture as a WebP: colour at :data:`CUTOUT_QUALITY`, alpha lossless."""
     buffer = io.BytesIO()
     picture.save(
         buffer,
@@ -201,18 +184,14 @@ def encode_cutout(picture: Image.Image) -> bytes:
 
 
 def atlas_positions(min_mm: float, max_mm: float, step_mm: float) -> tuple[float, ...]:
-    """Every multiple of *step_mm* strictly inside the axis's range (the ends
-    cut through the volume's edge, where there is no brain)."""
+    """Every multiple of *step_mm* strictly inside the axis's range."""
     first = math.floor(min_mm / step_mm + 1e-6) + 1
     last = math.ceil(max_mm / step_mm - 1e-6) - 1
     return tuple(round(k * step_mm, 4) for k in range(first, last + 1))
 
 
 def strip_step(min_mm: float, max_mm: float, brain_scale: float) -> float:
-    """The round spacing (:data:`ROUND_STEPS_MM`) of the strip's atlas
-    thumbnails nearest :data:`NOMINAL_STEP_MM` times *brain_scale* among those
-    that put :data:`MIN_THUMBNAILS` to :data:`MAX_THUMBNAILS` on the axis, else
-    the one closest to that count."""
+    """The round spacing of the strip's atlas thumbnails nearest :data:`NOMINAL_STEP_MM` scaled."""
     nominal = NOMINAL_STEP_MM * brain_scale
     return min(
         ROUND_STEPS_MM,
@@ -229,10 +208,8 @@ def _step_rank(
 
 
 class JobRenderer:
-    """The pictures of one watched job (see the module text): *stack* returns
-    its current stack as the watcher reads it (None while the folder holds no
-    state this LangSlice reads), *executor* is the server's pool, and
-    *atlas_loader* loads an atlas by name (None: BrainGlobe's)."""
+    """The pictures of one watched job: *stack* returns its current stack, *executor* is the
+    server's pool, *atlas_loader* loads an atlas by name (None: BrainGlobe's)."""
 
     def __init__(
         self,
@@ -257,15 +234,13 @@ class JobRenderer:
         self._slide: tuple[_Opened, tuple[int, int, int]] | None = None
 
     def opened_atlas(self) -> object | None:
-        """The job's atlas when the job has been read for drawing already;
-        None before, so a caller that only wants it never waits for it."""
+        """The job's atlas when the job has been read for drawing already; None before."""
         opened = self._opened
         return None if opened is None else opened.workspace.atlas
 
     def strip(self) -> Strip:
-        """The positioning strip: the axis, the atlas thumbnails' positions and
-        the view angles, every section in stack order with its position and
-        keys. :class:`RenderError` when the job cannot be read."""
+        """The positioning strip: the axis, the atlas thumbnails' positions and the view angles,
+        every section in stack order with its position and keys."""
         opened = self._open()
         state = self._stack()
         thumbs = tuple(AtlasThumb(k, mm) for k, mm in enumerate(opened.positions_mm))
@@ -288,8 +263,7 @@ class JobRenderer:
         return Strip(opened.axis, opened.step_mm, thumbs, words.strip(), sections, ground)
 
     def _ground(self, opened: _Opened, state: Stack) -> tuple[int, int, int]:
-        """The job's slide ground (:func:`.parts.slide_ground`), read once from
-        its middle section's raw thumbnail; black when it cannot be read."""
+        """The job's slide ground, read once from its middle section; black when unreadable."""
         held = self._slide
         if held is not None and held[0] is opened:
             return held[1]
@@ -314,11 +288,11 @@ class JobRenderer:
         image: str = "",
         regions: tuple[str, ...] = (),
     ) -> bytes:
-        """One part of a section's overlay (:mod:`.parts`), a WebP with alpha
-        at long edge *edge*: the tissue (from the made *image*, blank for the
-        raw channels), borders and marks are drawn together and kept, so asking
-        for the others draws nothing again; ``regions`` outlines *regions*.
-        :class:`UnknownSection`, :class:`RenderError`, :class:`RenderBusy`."""
+        """One part of a section's overlay (:mod:`.parts`), a WebP with alpha at long edge *edge*.
+
+        The tissue (from the made *image*, blank for the raw channels), borders and marks are drawn
+        together and kept; ``regions`` outlines *regions*.
+        """
         state = self._state()
         section = _section(state, section_id)
         opened = self._open()
@@ -354,8 +328,7 @@ class JobRenderer:
         return parts[part]
 
     def thumb(self, section_id: str, edge: int) -> bytes:
-        """A JPEG of the section alone from its raw channels, turned and
-        flipped as it is held, at most its working copy's size."""
+        """A JPEG of the section alone from its raw channels, turned and flipped as held."""
         state = self._state()
         section = _section(state, section_id)
         opened = self._open()
@@ -364,8 +337,7 @@ class JobRenderer:
         return self._picture(key, opened, draw, current=self._still(thumb_key, section_id, key[3]))
 
     def cutout(self, section_id: str, edge: int, *, paper: bool = False) -> bytes:
-        """The 3D view's thumbnail in the calm or *paper* tone cut to its
-        tissue (:func:`.drawing.draw_cutout`), a WebP with alpha."""
+        """The 3D view's thumbnail in the calm or *paper* tone cut to its tissue (WebP, alpha)."""
         state = self._state()
         section = _section(state, section_id)
         opened = self._open()
@@ -375,9 +347,7 @@ class JobRenderer:
         return self._picture(key, opened, draw, current=still, encode=encode_cutout)
 
     def atlas_thumb(self, k: int, edge: int) -> bytes:
-        """A JPEG of the strip's *k*-th atlas thumbnail: the atlas's template
-        there at the stack's view angles, framed to its anatomy, no borders.
-        :class:`UnknownSection` past the strip."""
+        """A JPEG of the strip's *k*-th atlas thumbnail, framed to its anatomy, no borders."""
         state = self._state()
         opened = self._open()
         if not 0 <= k < len(opened.positions_mm):
@@ -389,8 +359,7 @@ class JobRenderer:
         return self._picture(key, opened, draw)
 
     def shell(self) -> AtlasShell:
-        """The atlas's root mesh for the 3D view, read once per atlas;
-        :class:`RenderError` when there is none."""
+        """The atlas's root mesh for the 3D view, read once per atlas."""
         opened = self._open()
         kept = self._shell
         if kept is not None and kept[0] is opened:
@@ -404,8 +373,7 @@ class JobRenderer:
         return shell
 
     def space(self) -> Space:
-        """Each section's thumbnail corners in atlas micrometres (None while
-        unplaced) and the section thickness, for the 3D view."""
+        """Each section's thumbnail corners in atlas micrometres (None while unplaced)."""
         opened = self._open()
         state = self._state()
         with self._drawing:
@@ -452,13 +420,7 @@ class JobRenderer:
         current: Callable[[], bool] | None = None,
         encode: Callable[[Image.Image], bytes] = encode_jpeg,
     ) -> bytes:
-        """Return the picture *key* from the cache, else drawn.
-
-        One drawing per key, however many requests wait for it. A picture
-        whose section changed by its turn is not drawn (*current* says so):
-        the request is answered busy and asked again, and draws the section as
-        it is then.
-        """
+        """Return the picture *key* from the cache, else drawn."""
         with self._lock:
             ready = self._pictures.get(key)
             if ready is not None:
@@ -505,8 +467,7 @@ class JobRenderer:
 
 
 class RenderPool:
-    """The drawing of one server: one pool of *workers* threads, one renderer
-    per job, every atlas loaded by *atlas_loader* (None: BrainGlobe's)."""
+    """The drawing of one server: one pool of *workers* threads, one renderer per job."""
 
     def __init__(
         self,
@@ -522,8 +483,7 @@ class RenderPool:
         self._lock = threading.Lock()
 
     def renderer(self, folder: Path, stack: Callable[[], Stack | None]) -> JobRenderer:
-        """The renderer of the job in *folder*, made on first use; those used
-        longest ago, past :data:`KEPT_JOBS`, let go of their workspace."""
+        """The renderer of the job in *folder*, made on first use; the longest unused are let go."""
         with self._lock:
             known = self._renderers.get(folder)
             if known is None:
@@ -550,10 +510,7 @@ def _open_job(
     stamp: tuple[int, int] | None,
     atlas_loader: Callable[[str], object] | None,
 ) -> _Opened:
-    """Read *folder*'s job for drawing, opened read-only as every door opens
-    it (:func:`langslice.verbs.jobs.open_folder`); :class:`RenderError` with
-    the reason when its spec, state, images or atlas cannot be read.
-    """
+    """Read *folder*'s job for drawing, opened read-only; :class:`RenderError` when unreadable."""
     try:
         job = open_folder(folder, persist=False, atlas_loader=atlas_loader).job
     except (NoJob, OSError, ValueError) as exc:
@@ -590,11 +547,7 @@ def _is_current(
     section_id: str,
     digest: str,
 ) -> bool:
-    """Tell whether a section's picture keyed *digest* is still current.
-
-    *stack* reads the job's stack now; *keyed* digests what the picture
-    depends on.
-    """
+    """Tell whether a section's picture keyed *digest* is still current."""
     state = stack()
     try:
         return state is not None and keyed(state, section_id) == digest
@@ -622,10 +575,7 @@ def _stamp(path: Path) -> tuple[int, int] | None:
 
 
 def _trim(workspace: Workspace) -> None:
-    """Keep the workspace's per-section caches short, oldest out.
-
-    Called with the job's drawing lock held, so no drawing reads them.
-    """
+    """Keep the workspace's per-section caches short, oldest out."""
     for name in _oldest(workspace.source_cache, KEPT_SOURCES):
         del workspace.source_cache[name]
     for name in _oldest(workspace.channel_cache, KEPT_SOURCES):
