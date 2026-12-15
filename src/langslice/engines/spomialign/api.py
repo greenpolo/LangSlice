@@ -20,9 +20,9 @@ from langslice.engines.pixels import sample_pixels
 from langslice.engines.spomialign import engine, matching
 from langslice.engines.spomialign.canvas import Pair, pair_inputs
 from langslice.engines.spomialign.inputs import inputs_block
-from langslice.library.proposal import Proposal
-from langslice.library.proposals import Failed, Proposals
-from langslice.library.section import FitFrame, Section
+from langslice.job.proposal import Proposal
+from langslice.job.proposals import Failed, Proposals
+from langslice.job.section import FitFrame, Section
 from langslice.runtime import executor
 
 ENGINE_VERSION = "SPOmiAlign c7f8b7a"

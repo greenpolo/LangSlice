@@ -163,7 +163,7 @@ class SectionFrame:
     Its grids (:meth:`grid`: the file, its working copy, any resize) lie in
     the section's millimetres, the fit grid's pixel ``i`` (``fit_size``, the
     oriented grid the fits and the written transforms work on) at ``i *
-    fit_mm_per_px``, as :meth:`langslice.library.section.Section.image` is;
+    fit_mm_per_px``, as :meth:`langslice.job.section.Section.image` is;
     ``placement`` is the section's linear placement on those millimetres
     (:func:`~langslice.core.geometry.linear_placement.linear_placement_matrix`, normalized
     on the oriented ``render_size`` render at ``render_um_per_px``);

@@ -20,8 +20,8 @@ from dataclasses import dataclass
 from langslice.core.atlas.planes import SlicePlane
 from langslice.engines.elastix import ElastixAffineRegistration
 from langslice.engines.registration import matched_fraction, plane_of, planes_near, register
-from langslice.library.proposals import Failed, Proposals
-from langslice.library.section import Section
+from langslice.job.proposals import Failed, Proposals
+from langslice.job.section import Section
 
 
 @dataclass(frozen=True)

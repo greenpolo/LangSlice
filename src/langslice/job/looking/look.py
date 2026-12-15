@@ -1,7 +1,7 @@
 """The ``look`` tool, and the pictures change tools show of what they wrote.
 
 Every picture goes through the job's picture store
-(:class:`langslice.job.pictures.ViewStore`) with its recipe and caption, so it
+(:class:`langslice.job.views.ViewStore`) with its recipe and caption, so it
 gets a picture number at once, and the reply lists ``[{"id", "caption"}]``
 per picture; the tool door sends the pictures with those numbers beside them
 and does not save them again. :func:`langslice.verbs.look.look_tool` turns the model's arguments
@@ -29,8 +29,8 @@ from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.section_layers import known_names
 from langslice.core.pictures.sizes import AUTO_RESOLUTION, MIN_RESOLUTION, clamp_resolution
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.job.pictures import view_number
 from langslice.job.refusal import named_sections
+from langslice.job.views import view_number
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
@@ -64,7 +64,7 @@ def save_pictures(
     tiles: bool = False,
 ) -> list[dict[str, Any]]:
     """Save *drawn* through the job's picture store; ``[{"id", "caption"}]``.
-    *tiles*: a sheet shows them (:meth:`langslice.job.pictures.ViewStore.save`)."""
+    *tiles*: a sheet shows them (:meth:`langslice.job.views.ViewStore.save`)."""
     if not drawn:
         return []
     placed = any(picture.placed for picture in drawn)

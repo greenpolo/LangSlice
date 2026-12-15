@@ -323,8 +323,8 @@ def _command(job_folder: str, verb: str, arguments: dict[str, Any]) -> str:
 def _run(
     opened: Any, verb: str, tool: Any, arguments: dict[str, Any], *, dry_run: bool, verbose: bool
 ) -> Envelope:
-    from langslice.job.pictures import artifacts as picture_artifacts
-    from langslice.job.pictures import captured
+    from langslice.job.views import artifacts as picture_artifacts
+    from langslice.job.views import captured
     from langslice.verbs.catalog import VERBS
 
     job = opened.job

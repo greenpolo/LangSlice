@@ -23,9 +23,9 @@ from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import PlaneSides, Region, RegionSet
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.part import Shape
-from langslice.library.picture import Picture
-from langslice.library.proposal import Proposal
-from langslice.library.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
+from langslice.job.picture import Picture
+from langslice.job.proposal import Proposal
+from langslice.job.section import AffineView, FitFrame, LayerRef, Section, SectionRaster
 from langslice.verbs.descriptions.door_text import opening_for_mcp
 from tests.registration_calls import elastix
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS, synthetic_job

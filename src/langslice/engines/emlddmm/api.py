@@ -8,7 +8,7 @@ from typing import Any
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines.candidates import mask_for, section_mask, sections_of
-from langslice.library.proposals import Failed, Proposals
+from langslice.job.proposals import Failed, Proposals
 
 
 @plain_numbers

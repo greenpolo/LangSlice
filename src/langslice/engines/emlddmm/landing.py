@@ -19,8 +19,8 @@ from langslice.engines.emlddmm.run import (
 )
 from langslice.engines.emlddmm.settings import ENGINE_VERSION, Array, Options
 from langslice.engines.emlddmm.stack import Placed, Stack
-from langslice.library.context import ToolContext
-from langslice.library.proposal import Proposal
+from langslice.job.context import ToolContext
+from langslice.job.proposal import Proposal
 
 
 @dataclass(frozen=True)

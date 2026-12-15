@@ -41,9 +41,9 @@ from langslice.engines.stalign.prepare import (
 )
 from langslice.engines.stalign.settings import ENGINE_VERSION
 from langslice.engines.stalign.sorting import StalignSorting
-from langslice.library.context import ToolContext
-from langslice.library.proposal import Proposal
-from langslice.library.section import FitFrame
+from langslice.job.context import ToolContext
+from langslice.job.proposal import Proposal
+from langslice.job.section import FitFrame
 
 
 @dataclass(frozen=True)

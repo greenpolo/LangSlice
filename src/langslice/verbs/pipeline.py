@@ -88,12 +88,12 @@ from langslice.core.refusal import (
 )
 from langslice.job.folder.lock import JobBusy
 from langslice.job.job import Job
-from langslice.job.pictures import PICTURE_FILE, captured
 from langslice.job.settings.tool_table import (
     Group,
     Kind,
     ToolDef,
 )
+from langslice.job.views import PICTURE_FILE, captured
 from langslice.verbs.arguments import argument_refusal
 from langslice.verbs.descriptions.description import PICTURE_SIZE_NAME, DescriptionFacts
 from langslice.verbs.descriptions.render import declare

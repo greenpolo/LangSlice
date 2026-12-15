@@ -32,10 +32,10 @@ from langslice.engines.deepslice import engine
 from langslice.engines.deepslice.engine import Anchored
 from langslice.engines.deepslice.network import ENGINE
 from langslice.engines.deepslice.weights import weights_folder as weights_folder_of
+from langslice.job.context import ToolContext
 from langslice.job.imports.readers import RegistrationEntry, RegistrationFile
-from langslice.library.context import ToolContext
-from langslice.library.proposal import Proposal
-from langslice.library.proposals import Failed, Proposals
+from langslice.job.proposal import Proposal
+from langslice.job.proposals import Failed, Proposals
 from langslice.runtime import executor
 
 ATLASES = ("allen_mouse_*um", "ccfv3augmented_mouse_25um")

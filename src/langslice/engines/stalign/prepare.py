@@ -31,8 +31,8 @@ from langslice.engines.stalign.settings import (
     SORTING_METHODS,
     SWAP,
 )
-from langslice.library.context import ToolContext
-from langslice.library.section import FitFrame, Section
+from langslice.job.context import ToolContext
+from langslice.job.section import FitFrame, Section
 
 
 @dataclass(frozen=True)

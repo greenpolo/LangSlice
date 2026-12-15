@@ -20,7 +20,7 @@ from langslice.core.pictures.frame import frames_of
 from langslice.core.pictures.grid import source_frame
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.looking.look import save_pictures
-from langslice.job.pictures import PICTURE_FILE, PictureRecord
+from langslice.job.views import PICTURE_FILE, PictureRecord
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace

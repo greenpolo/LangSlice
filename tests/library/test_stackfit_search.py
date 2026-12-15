@@ -130,7 +130,7 @@ def test_region_extents_are_the_first_and_last_planes_that_cut_them() -> None:
 
 @pytest.mark.slow
 def test_tissue_pieces_and_what_the_tissue_covers_of_each_region() -> None:
-    from langslice.library.masks import SectionMask
+    from langslice.job.masks import SectionMask
 
     with synthetic_job(positions=POSITIONS) as job:
         fit_affine(job, list(POSITIONS))

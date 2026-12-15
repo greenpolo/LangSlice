@@ -382,7 +382,7 @@ section that number. A line cut short is skipped.
 
 Each picture a door showed is saved as a folder `<number>_<tool>[_<mode>]/`
 under `views/` (several sections) or `sections/<name>/views/` (one;
-`job/pictures.py`), holding `view.jpg` (the bytes the model got) and `view.json`
+`job/views.py`), holding `view.jpg` (the bytes the model got) and `view.json`
 (tool, arguments, caption, history step, the recipe `zoom` redraws it from,
 and `registrations`: the number of the registration each of its sections was
 drawn under, `{filename: number}`, for the sections that held a listed one or
@@ -426,7 +426,7 @@ follow the job through it.
 | `spend` | its spend estimate passed another step | `door`, `turn`, `text`, `usd`, `threshold` |
 | `error` | the model answered with an error; the session stops | `door`, `message` |
 | `summary` | its session ends | `door`, `tool_calls`, `turns`, `submitted`, `tokens`, `spend` |
-| `work_start` | an engine call or a stack search starts, from a script or a tool (`langslice.library.activity`) | `call`, `engine`, `work` (`fit`, `search`, `refine`), `sections` (this brain's), `total` (candidates), `argv0`; a search also `positions`, `from_mm`, `to_mm`, `angles` |
+| `work_start` | an engine call or a stack search starts, from a script or a tool (`langslice.job.activity`) | `call`, `engine`, `work` (`fit`, `search`, `refine`), `sections` (this brain's), `total` (candidates), `argv0`; a search also `positions`, `from_mm`, `to_mm`, `angles` |
 | `work_step` | an engine call finishes one candidate | `call`, `engine`, `section`, `outcome`, `done`, `total` |
 | `work_end` | that call ends | `call`, `engine`, `done`, `total`, `failed` |
 

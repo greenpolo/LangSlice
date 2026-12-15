@@ -14,7 +14,7 @@ from langslice import AtlasMask
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import stackfit
 from langslice.engines.stackfit.search import SEARCH
-from langslice.library.section import Section
+from langslice.job.section import Section
 from tests.deformable_synthetic import CTX, HY, STR, TH, VL, plane_labels
 from tests.registration_calls import elastix
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job

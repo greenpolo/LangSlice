@@ -82,8 +82,8 @@ from langslice.engines.stain import (
     WindowFixedIntensity,
 )
 from langslice.engines.stalign.api import stalign, stalign_3d, stalign_plane
-from langslice.library.proposal import Proposal
-from langslice.library.proposals import Proposals
+from langslice.job.proposal import Proposal
+from langslice.job.proposals import Proposals
 
 __all__ = [
     "ElastixAffineRegistration",

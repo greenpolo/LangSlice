@@ -18,7 +18,7 @@ each entry of its ``pictures`` with the ``path`` of its file. The pictures
 are saved in the job folder with their layers as every door saves them, and
 a method returns once they are on disk; the pictures themselves are on the
 reply's ``pictures`` attribute (not a key), each a
-:class:`~langslice.library.picture.Picture` (``image``, ``number``, ``path``,
+:class:`~langslice.job.picture.Picture` (``image``, ``number``, ``path``,
 ``caption``). ``look``'s ``resolution`` takes any size from
 128 px to the source's own pixels. Writes go through the job: one write each,
 checkpointed, and picked up by an agent working on the same folder
@@ -32,10 +32,10 @@ same ingest every host uses, and gets the same handle
 :meth:`JobHandle.close` (or leaving the ``with`` block) finishes the pictures
 being written, and a script that exits without either has every open job closed
 for it at exit, while threads can still start
-(:func:`langslice.job.pictures.at_exit`).
+(:func:`langslice.job.views.at_exit`).
 
 A method of the script's own goes into the job through :attr:`JobHandle.context`
-(:class:`ScriptContext`, a :class:`langslice.library.context.ToolContext`), its
+(:class:`ScriptContext`, a :class:`langslice.job.context.ToolContext`), its
 writes recorded as ``script``, each outermost write under the lock, every read
 synced first.
 
@@ -58,13 +58,13 @@ from typing import TYPE_CHECKING, Any
 
 from langslice.handle.replies import Reply, library_reply
 from langslice.handle.script_context import ScriptContext
+from langslice.job.atlas import Atlas
+from langslice.job.picture import Picture
+from langslice.job.pictures import Pictures
+from langslice.job.proposal import Proposal
+from langslice.job.section import Section
 from langslice.job.settings.spec import JobSpec
-from langslice.library.atlas import Atlas
-from langslice.library.picture import Picture
-from langslice.library.pictures import Pictures
-from langslice.library.proposal import Proposal
-from langslice.library.section import Section
-from langslice.library.writes import WriteResult, Writes
+from langslice.job.writes import WriteResult, Writes
 from langslice.verbs.jobs import Opened, open_folder
 
 if TYPE_CHECKING:
@@ -90,7 +90,7 @@ def opened_behind(handle: JobHandle) -> Opened:
 @functools.cache
 def _hook_exit() -> None:
     """Close the jobs a script left open when the interpreter stops, once."""
-    from langslice.job.pictures import at_exit
+    from langslice.job.views import at_exit
 
     at_exit(_close_open)
 
@@ -136,7 +136,7 @@ class JobHandle:
     and arguments as the agent's tool (listed below, ``help(job.look)`` for one).
     Each returns a :class:`~langslice.handle.replies.Reply`: the tool's
     reply as a JSON-safe dict, with its pictures on ``reply.pictures``: each a
-    :class:`~langslice.library.picture.Picture`, saved (``path`` is the file
+    :class:`~langslice.job.picture.Picture`, saved (``path`` is the file
     to open, ``number`` what ``zoom`` takes, ``image`` the PIL image,
     ``caption`` what it says; the folder beside ``path`` holds its
     ``view.json`` and atlas layers). The tiles of a sheet are numbered under
@@ -217,7 +217,7 @@ class JobHandle:
 
     @property
     def atlas(self) -> Atlas:
-        """The job's atlas (:class:`~langslice.library.atlas.Atlas`): its
+        """The job's atlas (:class:`~langslice.job.atlas.Atlas`): its
         facts, planes through it at any positions and cutting angles
         (``job.atlas.planes``), regions by name (``job.atlas.regions``,
         ``job.atlas.find``) and its volumes."""
@@ -226,7 +226,7 @@ class JobHandle:
     @property
     def sections(self) -> list[Section]:
         """Every section as it stands now, in stack order
-        (:class:`~langslice.library.section.Section`)."""
+        (:class:`~langslice.job.section.Section`)."""
         return self.context.sections
 
     def section(self, name: object) -> Section:
@@ -234,13 +234,13 @@ class JobHandle:
         left off): its facts (position, angles, pixel size, transform) and
         what reads its images, its fit grid (``.frame()``), its atlas plane
         (``.plane``) and its points
-        (:class:`~langslice.library.section.Section`). Ask again after a
+        (:class:`~langslice.job.section.Section`). Ask again after a
         write: a section's facts are as of when it was asked for."""
         return self.context.section(name)
 
     @property
     def pictures(self) -> Pictures:
-        """Pictures of your own (:class:`~langslice.library.pictures.Pictures`):
+        """Pictures of your own (:class:`~langslice.job.pictures.Pictures`):
         a section's overlay with a proposal drawn, several pictures tiled
         into one sheet, a picture saved in the job for you to open, a saved
         picture's pixels in atlas micrometres."""
@@ -252,7 +252,7 @@ class JobHandle:
         """Write *proposals* (each a section's position, transform or
         deformation, made by ``job.section(name)``) as one write, and with
         *angles* ``(pitch_deg, yaw_deg)`` the stack's cutting angles. The
-        answer (:class:`~langslice.library.writes.WriteResult`) has one row
+        answer (:class:`~langslice.job.writes.WriteResult`) has one row
         per proposal, in order: ``ok``, or why it was not written
         (``STALE_INPUT`` when its section changed since the proposal was
         computed, ...); ``help(job.context.writes.write)`` has the

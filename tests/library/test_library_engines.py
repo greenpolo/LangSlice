@@ -16,9 +16,9 @@ from langslice import engines
 from langslice.core.geometry.affine import orientation_fractions
 from langslice.core.geometry.landmarks import section_pairs, transform
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.library.masks import SectionMask
-from langslice.library.proposal import Proposal
-from langslice.library.proposals import Proposals
+from langslice.job.masks import SectionMask
+from langslice.job.proposal import Proposal
+from langslice.job.proposals import Proposals
 from tests.deformable_synthetic import plane_of
 from tests.library.fit_truth import mean_error_px, tissue_pixels, true_native_map
 from tests.registration_calls import elastix, fireants, fireants_affine

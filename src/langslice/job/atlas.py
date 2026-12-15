@@ -21,7 +21,7 @@ from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.geometry.image import Image, homogeneous
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.space import Plane
-from langslice.library.section import Records
+from langslice.job.section import Records
 
 if TYPE_CHECKING:
     from langslice.core.atlas.extent import RegionExtent
@@ -365,7 +365,7 @@ class Atlas:
         import torch
 
         from langslice.core.atlas.images import atlas_volume
-        from langslice.library.sampler import AtlasSampler
+        from langslice.core.atlas.sampler import AtlasSampler
 
         atlas = self._run.workspace.atlas
         for name in images:

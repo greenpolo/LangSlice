@@ -19,8 +19,8 @@ from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.atlas.regions import RegionSet
 from langslice.core.pictures.sheet import MAX_TILES
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.library.picture import Picture, array_tile
-from langslice.library.pictures import NOT_WRITTEN
+from langslice.job.picture import Picture, array_tile
+from langslice.job.pictures import NOT_WRITTEN
 from tests.deformable_synthetic import STR, plane_labels
 from tests.refusals import refused
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job

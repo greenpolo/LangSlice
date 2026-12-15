@@ -2,7 +2,7 @@
 outline, the slide's level, sampling an image at points and outlining a mask.
 
 STalign, emlddmm and SPOmiAlign each read a section on its fit grid
-(:class:`~langslice.library.section.FitFrame`) and put it, or the atlas, on a grid of
+(:class:`~langslice.job.section.FitFrame`) and put it, or the atlas, on a grid of
 their own; what is the same for all three is written here once.
 """
 
@@ -12,7 +12,7 @@ import cv2
 import numpy as np
 
 from langslice.core.maps.section_maps import point_rows
-from langslice.library.section import FitFrame
+from langslice.job.section import FitFrame
 
 
 def area_average(image: np.ndarray, factor: float) -> tuple[np.ndarray, tuple[float, float]]:

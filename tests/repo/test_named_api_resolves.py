@@ -42,12 +42,12 @@ from langslice.core.atlas.planes import AtlasPlanes
 from langslice.engines import stackfit
 from langslice.handle.job import JobHandle
 from langslice.handle.script_context import ScriptContext
+from langslice.job.atlas import Atlas
+from langslice.job.picture import Picture
+from langslice.job.proposal import Proposal
+from langslice.job.proposals import Proposals
+from langslice.job.section import FitFrame, Section
 from langslice.job.settings.tool_table import TOOLS
-from langslice.library.atlas import Atlas
-from langslice.library.picture import Picture
-from langslice.library.proposal import Proposal
-from langslice.library.proposals import Proposals
-from langslice.library.section import FitFrame, Section
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "src" / "langslice"

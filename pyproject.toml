@@ -148,7 +148,7 @@ include_external_packages = true
 
 [[tool.importlinter.contracts]]
 id = "layers"
-name = "Layers: cli > mcp | agent | gui | handle > verbs > engines > library > job > core > runtime"
+name = "Layers: cli > mcp | agent | gui | handle > verbs > engines > job > core > runtime"
 type = "layers"
 containers = ["langslice"]
 layers = [
@@ -156,7 +156,6 @@ layers = [
     "mcp | agent | gui | handle",
     "verbs",
     "engines",
-    "library",
     "job",
     "core",
     "runtime",
@@ -164,11 +163,10 @@ layers = [
 
 [[tool.importlinter.contracts]]
 id = "no-models-below-the-doors"
-name = "engines, library, job, core and runtime import no provider, agent framework or model client"
+name = "engines, job, core and runtime import no provider, agent framework or model client"
 type = "forbidden"
 source_modules = [
-    "langslice.runtime", "langslice.core", "langslice.job", "langslice.library",
-    "langslice.engines",
+    "langslice.runtime", "langslice.core", "langslice.job", "langslice.engines",
 ]
 forbidden_modules = ["langslice.providers", "google", "litellm", "openai", "mcp"]
 
@@ -178,7 +176,7 @@ name = "providers import nothing of a job, a tool, the library, an engine or a d
 type = "forbidden"
 source_modules = ["langslice.providers"]
 forbidden_modules = [
-    "langslice.job", "langslice.library", "langslice.engines", "langslice.verbs",
+    "langslice.job", "langslice.engines", "langslice.verbs",
     "langslice.handle", "langslice.mcp", "langslice.agent",
     "langslice.gui", "langslice.cli",
 ]

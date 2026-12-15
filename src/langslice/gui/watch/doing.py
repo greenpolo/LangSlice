@@ -5,7 +5,7 @@ Two sources say it. The agent's own calls come from its transcript
 opens, each with the one-line description the agent gave a shell command. The
 work LangSlice's engines and searches do, in a script or a tool, comes from the
 brain's event log (``work_start``, ``work_step``, ``work_end``:
-:mod:`langslice.library.activity`). Both become the viewer's calls, so its
+:mod:`langslice.job.activity`). Both become the viewer's calls, so its
 quiet line and its pictures show them as they show LangSlice's tools: an
 ``activity`` the page animates, a ``title`` in plain words, the sections in play
 and, for engine work, how many candidates are done.

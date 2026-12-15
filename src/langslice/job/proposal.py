@@ -25,16 +25,16 @@ from langslice.core.stack.affine import (
     fit_images_read,
 )
 from langslice.core.stack.deformation import DeformationRef
+from langslice.job.caller import SCRIPT_CALLER, script_provenance
+from langslice.job.section import AffineView, Section, affine_view, section_of
 from langslice.job.stale import section_inputs
-from langslice.library.caller import SCRIPT_CALLER, script_provenance
-from langslice.library.section import AffineView, Section, affine_view, section_of
 
 if TYPE_CHECKING:
     from langslice.core.stack.record_store import Grid
     from langslice.core.stack.section import Section as SectionRecord
     from langslice.job.changing.warps import MappedWarp
-    from langslice.library.picture import Picture
-    from langslice.library.section import Reach
+    from langslice.job.picture import Picture
+    from langslice.job.section import Reach
 
 
 @dataclass(frozen=True)
@@ -229,7 +229,7 @@ class Proposal:
     def picture(self, *, resolution: int | None = None) -> Picture:
         """The overlay ``look`` draws of the section with the proposal applied
         (``section.overlay(proposal)``): nothing is saved or written."""
-        from langslice.library.pictures import overlay_picture
+        from langslice.job.pictures import overlay_picture
 
         return overlay_picture(self._at, self.id, self, resolution)
 

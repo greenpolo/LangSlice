@@ -19,7 +19,7 @@ from typing import Any
 import pytest
 
 import langslice
-from langslice.library.masks import AtlasMask
+from langslice.job.masks import AtlasMask
 from tests.registration_calls import fireants
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS, fit_affine
 

@@ -7,7 +7,7 @@ host's damage notes, the journal of writes (history lines in the
 job folder), the checkpoint and its observers (:meth:`Checkpoints.observe`), the
 submit gates, the stale-deformation rule, the deformation record store, the
 store of the pictures the model was shown
-(:class:`langslice.job.pictures.ViewStore`) and the transform-count cap. ``ingest``,
+(:class:`langslice.job.views.ViewStore`) and the transform-count cap. ``ingest``,
 and ``apply_host_inputs`` open it. It imports the
 core and the job folder package (``langslice.job``) only: no agent framework,
 no message types, no provider. The doors (the ADK toolbox, the MCP server) sit
@@ -62,7 +62,6 @@ from langslice.job.host_inputs import (
     host_damaged_ids,
     inputs_changed,
 )
-from langslice.job.pictures import DiscardedViews, ViewStore
 from langslice.job.settings.spec import JobSpec
 from langslice.job.state_file import (
     Checkpoint,
@@ -72,6 +71,7 @@ from langslice.job.state_file import (
 )
 from langslice.job.steps.history import SCRIPT, SectionHistories
 from langslice.job.steps.journal import Journal
+from langslice.job.views import DiscardedViews, ViewStore
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace

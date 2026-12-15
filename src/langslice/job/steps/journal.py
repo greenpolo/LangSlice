@@ -4,7 +4,7 @@ One pattern: ``before = job.snapshot()`` before a write, then
 ``job.commit(before)`` once it succeeded: a line in the history of each
 section the write changed (:mod:`langslice.job.steps.history`), then the
 checkpoint. A script puts a section's earlier registration back through its
-history (``section.undo()``, :mod:`langslice.library.history`).
+history (``section.undo()``, :mod:`langslice.job.history`).
 
 :class:`Journal` is the job's ``journal``. It numbers the writes (the
 number is read back from the histories, so a reopened job goes on from where

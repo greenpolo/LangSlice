@@ -28,7 +28,7 @@ import numpy as np
 
 if TYPE_CHECKING:
     from langslice.job.folder.layout import JobLayout
-    from langslice.library.section import Section
+    from langslice.job.section import Section
 
 P = ParamSpec("P")
 R = TypeVar("R")

@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 
 from langslice.core.pictures.layers import labels_layer
-from langslice.library.pictures import _picture_sides, region_labels
+from langslice.job.pictures import _picture_sides, region_labels
 from tests.deformable_synthetic import CTX, SyntheticAtlas
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job
 

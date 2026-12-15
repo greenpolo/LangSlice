@@ -3,7 +3,7 @@ given, and the ``inputs`` / ``estimated`` blocks every fit reply carries.
 
 The blocks are plain dicts of the shape ``langslice.engines.fit_inputs`` gives
 the native fits; this module reaches the job through
-:class:`~langslice.library.context.ToolContext`. A reply names what the fit used and
+:class:`~langslice.job.context.ToolContext`. A reply names what the fit used and
 nothing about how well it did.
 """
 
@@ -17,8 +17,8 @@ import cv2
 import numpy as np
 
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.library.context import ToolContext
-from langslice.library.section import FitFrame, Section
+from langslice.job.context import ToolContext
+from langslice.job.section import FitFrame, Section
 
 NISSL = "nissl"
 BORROWED_NISSL = "ccfv3augmented_nissl"

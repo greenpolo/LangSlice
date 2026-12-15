@@ -37,8 +37,8 @@ from langslice.engines.stalign.settings import (
     Result,
 )
 from langslice.engines.stalign.sorting import StalignSorting
-from langslice.library.context import ToolContext
-from langslice.library.proposal import Proposal
+from langslice.job.context import ToolContext
+from langslice.job.proposal import Proposal
 
 
 def run_engine(call: Callable[[], Result], folder: Path) -> Result:

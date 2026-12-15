@@ -2,7 +2,7 @@
 
 The doors send pictures as JPEG (the ADK agent's message parts,
 :mod:`langslice.agent.media`; MCP image blocks); the job saves the same
-bytes (:class:`langslice.job.pictures.ViewStore`) by calling the same function
+bytes (:class:`langslice.job.views.ViewStore`) by calling the same function
 on the same picture. Pure Pillow, deterministic for a given picture.
 """
 

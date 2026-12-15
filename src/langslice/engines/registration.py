@@ -36,13 +36,13 @@ from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines.candidates import candidate_planes, fit_each, for_section
 from langslice.engines.channels import Channel, channels_of
 from langslice.engines.engine_log import engine_output, failure_message
-from langslice.library.proposal import digest_now
+from langslice.job.proposal import digest_now
 
 if TYPE_CHECKING:
-    from langslice.library.atlas import Atlas
-    from langslice.library.proposal import Proposal
-    from langslice.library.proposals import Proposals
-    from langslice.library.section import Section
+    from langslice.job.atlas import Atlas
+    from langslice.job.proposal import Proposal
+    from langslice.job.proposals import Proposals
+    from langslice.job.section import Section
 
 
 def _named(value: Any) -> Any:
@@ -87,7 +87,7 @@ def _moving_image(value: Any, section: Section, plane: SlicePlane) -> Image:
 
 def _atlas(section: Section) -> Atlas:
     """The library atlas of *section*'s job."""
-    from langslice.library.atlas import Atlas
+    from langslice.job.atlas import Atlas
 
     return Atlas(section.reach.run, section.reach.records)
 
@@ -148,7 +148,7 @@ def _fixed_mask(value: Any, section: Section) -> Any:
     """A section mask (a ``SectionMask``, or a fit-grid array) as its weights
     on the fit grid (``BAD_ARGUMENT`` for another section's or another
     shape); an ``Image`` or None as it is."""
-    from langslice.library.masks import as_section_mask
+    from langslice.job.masks import as_section_mask
 
     if value is None or isinstance(value, Image):
         return value
@@ -158,7 +158,7 @@ def _fixed_mask(value: Any, section: Section) -> Any:
 def _moving_mask(value: Any, section: Section, plane: SlicePlane) -> Any:
     """An ``AtlasMask`` as its pixels on the native plane at *plane*; an
     array or an ``Image`` as it is."""
-    from langslice.library.masks import AtlasMask
+    from langslice.job.masks import AtlasMask
 
     if value is None or isinstance(value, (Image, np.ndarray)):
         return value

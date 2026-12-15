@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.library.pictures import NOT_WRITTEN
+from langslice.job.pictures import NOT_WRITTEN
 from tests.refusals import refused
 from tests.synthetic_job import POSITIONS, fit_affine, synthetic_job, write_numbers
 
@@ -142,7 +142,7 @@ def test_fits_run_together_keep_their_order_and_each_candidate_is_kept_once() ->
     import time
 
     from langslice.engines.candidates import fit_each
-    from langslice.library.proposals import Proposals
+    from langslice.job.proposals import Proposals
 
     with synthetic_job(positions=POSITIONS) as job:
         sections = job.sections

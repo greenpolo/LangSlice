@@ -19,20 +19,20 @@ import numpy as np
 from langslice.core.plain import plain
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines.fit_inputs import NO_MASK, SCRIPT_MASK
-from langslice.library.activity import Work
-from langslice.library.proposals import Failed, Proposals
+from langslice.job.activity import Work
+from langslice.job.proposals import Failed, Proposals
 
 if TYPE_CHECKING:
-    from langslice.library.proposal import Proposal
-    from langslice.library.section import Section
+    from langslice.job.proposal import Proposal
+    from langslice.job.section import Section
 
 
 def section_mask(mask: Any, section: Section) -> tuple[str, np.ndarray | None]:
     """*mask* as a fit takes it: ``("none", None)`` for None, or a
-    :class:`~langslice.library.masks.SectionMask` of *section* or a fit-grid
+    :class:`~langslice.job.masks.SectionMask` of *section* or a fit-grid
     array (bool, or weights in 0..1, 1 compared) as ``("script", its
     weights)``. Anything else is ``BAD_ARGUMENT``."""
-    from langslice.library.masks import as_section_mask
+    from langslice.job.masks import as_section_mask
 
     if mask is None:
         return NO_MASK, None
@@ -48,7 +48,7 @@ def sections_of(sections: Any) -> list[Section]:
     sections (a filename names a section within its job)."""
     from pathlib import Path
 
-    from langslice.library.section import Section
+    from langslice.job.section import Section
 
     held = [sections] if isinstance(sections, Section) else list(sections)
     if not held or not all(isinstance(item, Section) for item in held):

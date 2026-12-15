@@ -12,7 +12,7 @@ from langslice.engines.pixels import slide_colour
 from langslice.engines.spomialign import engine
 from langslice.engines.spomialign.matching import H as WORK_H
 from langslice.engines.spomialign.matching import W as WORK_W
-from langslice.library.section import FitFrame
+from langslice.job.section import FitFrame
 
 CANVAS_EDGE = 1536
 

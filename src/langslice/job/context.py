@@ -10,16 +10,16 @@ rewrites ``registration.json``, and a proposal whose section changed since its
 digest was taken is refused (``STALE_INPUT``). A script writes any property.
 
 A context gives the job's things: ``atlas``
-(:class:`~langslice.library.atlas.Atlas`: its planes, regions and volumes),
+(:class:`~langslice.job.atlas.Atlas`: its planes, regions and volumes),
 ``sections`` and ``section(name)``
-(:class:`~langslice.library.section.Section`: one section's facts, images,
+(:class:`~langslice.job.section.Section`: one section's facts, images,
 fit grid and points, and the proposals made for it:
-:class:`~langslice.library.proposal.Proposal`, a method's result as LangSlice
+:class:`~langslice.job.proposal.Proposal`, a method's result as LangSlice
 stores it, not written). Its parts hold what is done with them: ``exchange``
-(:class:`~langslice.library.exchange.Exchange`: the files of engines and programs
-outside LangSlice), ``writes`` (:class:`~langslice.library.writes.Writes`:
+(:class:`~langslice.job.exchange.Exchange`: the files of engines and programs
+outside LangSlice), ``writes`` (:class:`~langslice.job.writes.Writes`:
 ``writes.write(proposals)``) and ``pictures``
-(:class:`~langslice.library.pictures.Pictures`). The context itself has what
+(:class:`~langslice.job.pictures.Pictures`). The context itself has what
 is about the call: ``tool``, ``spec``, ``job_dir`` and ``call``.
 """
 
@@ -31,12 +31,12 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from langslice.library.atlas import Atlas
-from langslice.library.caller import SCRIPT_CALLER, Call
-from langslice.library.exchange import Exchange
-from langslice.library.pictures import Pictures
-from langslice.library.section import Grids, Reach, Records, Section, section_of
-from langslice.library.writes import Writes
+from langslice.job.atlas import Atlas
+from langslice.job.caller import SCRIPT_CALLER, Call
+from langslice.job.exchange import Exchange
+from langslice.job.pictures import Pictures
+from langslice.job.section import Grids, Reach, Records, Section, section_of
+from langslice.job.writes import Writes
 
 if TYPE_CHECKING:
     from langslice.job.run import Run
@@ -67,14 +67,14 @@ class ToolContext:
     @property
     def sections(self) -> list[Section]:
         """Every section of the job as it stands now, in stack order
-        (:class:`~langslice.library.section.Section`)."""
+        (:class:`~langslice.job.section.Section`)."""
         self._records.fresh()
         return [section_of(self._reach, record) for record in self._run.state.in_order()]
 
     def section(self, name: object) -> Section:
         """One section as it stands now, by filename (the extension may be
         left off): its facts, and what reads its images, its fit grid, its
-        atlas plane and its points (:class:`~langslice.library.section.Section`).
+        atlas plane and its points (:class:`~langslice.job.section.Section`).
         ``NOT_FOUND`` for a name the job does not hold."""
         return section_of(self._reach, self._records.get(name))
 

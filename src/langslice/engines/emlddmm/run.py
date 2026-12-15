@@ -21,8 +21,8 @@ from langslice.engines.emlddmm.settings import (
 from langslice.engines.emlddmm.stack import Placed, Stack
 from langslice.engines.pixels import sample_pixels
 from langslice.engines.sorting import Sorting
-from langslice.library.context import ToolContext
-from langslice.library.section import Section
+from langslice.job.context import ToolContext
+from langslice.job.section import Section
 from langslice.runtime import executor
 
 

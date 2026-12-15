@@ -38,12 +38,12 @@ from langslice.core.sections.mask_shapes import (
     polygon_mask,
     strokes_of,
 )
-from langslice.library.picture import Picture
+from langslice.job.picture import Picture
 
 if TYPE_CHECKING:
     from langslice.core.atlas.planes import AtlasPlanes
-    from langslice.library.proposal import Proposal
-    from langslice.library.section import Section, SectionRaster
+    from langslice.job.proposal import Proposal
+    from langslice.job.section import Section, SectionRaster
 
 PICTURE_MODE = "masks"
 

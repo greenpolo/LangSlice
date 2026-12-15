@@ -109,12 +109,12 @@ def library_text(folder: str) -> str:
     from langslice.engines import stackfit
     from langslice.engines.stackfit import losses
     from langslice.handle.job import JobHandle
-    from langslice.library.atlas import Atlas
-    from langslice.library.masks import AtlasMask, SectionMask
-    from langslice.library.pictures import Pictures
-    from langslice.library.proposal import Proposal
-    from langslice.library.proposals import Proposals
-    from langslice.library.section import Section, SectionRaster
+    from langslice.job.atlas import Atlas
+    from langslice.job.masks import AtlasMask, SectionMask
+    from langslice.job.pictures import Pictures
+    from langslice.job.proposal import Proposal
+    from langslice.job.proposals import Proposals
+    from langslice.job.section import Section, SectionRaster
 
     lines = [
         "# LangSlice library",

@@ -13,8 +13,8 @@ import pytest
 import langslice
 from langslice import engines
 from langslice.handle.reference import PIECE_EXAMPLE, library_text
-from langslice.library.masks import AtlasMask, SectionMask
-from langslice.library.section import Section
+from langslice.job.masks import AtlasMask, SectionMask
+from langslice.job.section import Section
 from langslice.verbs.descriptions.door_text import SCRIPTING
 
 

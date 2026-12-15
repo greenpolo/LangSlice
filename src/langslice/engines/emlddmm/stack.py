@@ -29,8 +29,8 @@ from langslice.engines.pixels import (
     sample_pixels,
     slide_level,
 )
-from langslice.library.context import ToolContext
-from langslice.library.section import FitFrame, Section
+from langslice.job.context import ToolContext
+from langslice.job.section import FitFrame, Section
 
 
 def _unit(v: Array) -> Array:

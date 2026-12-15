@@ -43,7 +43,7 @@ from langslice.engines.emlddmm.settings import (
 )
 from langslice.engines.emlddmm.stack import Ask, build_stack
 from langslice.engines.sorting import Sorting
-from langslice.library.context import ToolContext
+from langslice.job.context import ToolContext
 
 
 def stack_call(

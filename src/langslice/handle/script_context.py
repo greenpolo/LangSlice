@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from langslice.library.caller import SCRIPT_CALLER
-from langslice.library.context import ToolContext
+from langslice.job.caller import SCRIPT_CALLER
+from langslice.job.context import ToolContext
 
 if TYPE_CHECKING:
     from langslice.job.run import Run
@@ -25,7 +25,7 @@ class ScriptContext(ToolContext):
     a sheet of candidates) as a numbered picture of the job, tool ``script``;
     nothing of the registration is written by it. Every picture, a reply's
     (``reply.pictures``) and one drawn here, is a
-    :class:`~langslice.library.picture.Picture`.
+    :class:`~langslice.job.picture.Picture`.
 
     The job's things are on the handle and here alike (``help(job)`` indexes
     them): ``job.atlas`` (planes, regions, volumes), ``job.section("<file>")``

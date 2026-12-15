@@ -20,7 +20,7 @@ from langslice.core.pictures.opening import (
 )
 from langslice.core.pictures.picture import Picture, picture_of
 from langslice.job.job import Job
-from langslice.job.pictures import view_number
+from langslice.job.views import view_number
 from langslice.verbs.call_log import save_reply
 from langslice.verbs.lean import lean_reply
 from langslice.verbs.reply import (
@@ -178,7 +178,7 @@ def opening_pages(session: Session) -> list[list[ContentBlock]]:
 def save_page(session: Session, page: int, blocks: list[ContentBlock]) -> list[str]:
     """Save the page's pictures in the job folder, as the bytes the host got;
     return their paths (written in the background)."""
-    from langslice.job.pictures import PICTURE_FILE, captured
+    from langslice.job.views import PICTURE_FILE, captured
 
     pictures = [base64.b64decode(block.data) for block in blocks if isinstance(block, ImageContent)]
     try:

@@ -43,20 +43,20 @@ from langslice.core.pictures.sizes import PICTURE_EDGES
 from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.section import Section as SectionRecord
+from langslice.job.caller import Call
 from langslice.job.refusal import unknown_sections
 from langslice.job.stale import section_inputs
-from langslice.library.caller import Call
 
 if TYPE_CHECKING:
     from langslice.core.geometry.registration import RegistrationResult
     from langslice.core.maps.section_maps import SectionFrame
     from langslice.core.stack.affine import StoredAffine
+    from langslice.job.context import ToolContext
+    from langslice.job.history import Registration
+    from langslice.job.picture import Picture
+    from langslice.job.proposal import Proposal
     from langslice.job.run import Run
-    from langslice.library.context import ToolContext
-    from langslice.library.history import Registration
-    from langslice.library.picture import Picture
-    from langslice.library.proposal import Proposal
-    from langslice.library.writes import WriteResult
+    from langslice.job.writes import WriteResult
 
 
 GRIDS = ("file", "fit")
@@ -323,7 +323,7 @@ class FitFrame:
 
         *matrix* is a candidate placement: the 2x3 (or 3x3) map from fit-grid
         pixels to native pixels, the form ``Section.transform_from`` takes and
-        :attr:`Proposal.matrix <langslice.library.proposal.Proposal.matrix>`
+        :attr:`Proposal.matrix <langslice.job.proposal.Proposal.matrix>`
         gives. When *matrix* is None, *warp* ``"applied"`` (the default) uses
         ``applied_map`` if the section has a deformation, else the current
         linear placement (:meth:`fit_to_native`); *warp* ``"linear"`` ignores
@@ -567,7 +567,7 @@ class Section:
     orientation), :attr:`image_names`, :attr:`channels`, :meth:`tissue_mask`,
     :meth:`mask`, :meth:`to_atlas_um`, :meth:`from_atlas_um`,
     :meth:`plane_distance_um`, :meth:`region_at` (points), :meth:`layer_refs`.
-    A result for the section is a :class:`~langslice.library.proposal.Proposal`,
+    A result for the section is a :class:`~langslice.job.proposal.Proposal`,
     which ``job.write([proposal])`` writes: :meth:`placed_at`,
     :meth:`transform_from`, :meth:`deformation_from`, :meth:`fit`;
     :meth:`overlay` draws the section as it stands or with a proposal.
@@ -1218,7 +1218,7 @@ class Section:
     def context(self) -> ToolContext:
         """The context the section was read through, as a tool's handler gets
         it: what an engine called from a script works in."""
-        from langslice.library.context import ToolContext
+        from langslice.job.context import ToolContext
 
         return ToolContext(self._at.run, self._at.call.id)
 
@@ -1297,12 +1297,12 @@ class Section:
         proposal: Proposal | None = None,
     ) -> list[Any]:
         """How much of each region's footprint on this section lies on its
-        tissue (:func:`langslice.library.masks.region_coverage`: area mm2 and
+        tissue (:func:`langslice.job.masks.region_coverage`: area mm2 and
         covered share per entry of *regions*, through the registration or
         *proposal*; *tissue* the caller's tissue, a ``SectionMask`` or a
         fit-grid array). A region with little tissue under it is one the
         section lost, for ``mark_damage``, or one placed wrong."""
-        from langslice.library.masks import region_coverage
+        from langslice.job.masks import region_coverage
 
         return list(region_coverage(self, regions, tissue=tissue, proposal=proposal))
 
@@ -1315,11 +1315,11 @@ class Section:
         note: str = "",
     ) -> Proposal:
         """A deformation carrying each tissue piece by its own map, the ground
-        between blended (:func:`langslice.library.masks.pieces_deformation`):
+        between blended (:func:`langslice.job.masks.pieces_deformation`):
         *moves* pairs each piece (``SectionMask.pieces(section)`` or a
         fit-grid array) with its fit-grid to native map (a 2x3 matrix or an
         ``(H, W, 2)`` map). A proposal, not written."""
-        from langslice.library.masks import pieces_deformation
+        from langslice.job.masks import pieces_deformation
 
         return pieces_deformation(self, list(moves), power=power, soften_px=soften_px, note=note)
 
@@ -1351,9 +1351,9 @@ class Section:
     @property
     def history(self) -> tuple[Registration, ...]:
         """The registrations written to the section, oldest first
-        (:class:`~langslice.library.history.Registration`; ``held`` marks the
+        (:class:`~langslice.job.history.Registration`; ``held`` marks the
         one it holds). ``job.write([section.history[n]])`` puts one back."""
-        from langslice.library.history import history
+        from langslice.job.history import history
 
         return history(self._at.run.job, self.id)
 
@@ -1364,7 +1364,7 @@ class Section:
         distinct registration once, in the order first written, so a section
         written back to an earlier registration steps from that one;
         ``job.write([section.history[n]])`` puts any entry back."""
-        from langslice.library.history import previous
+        from langslice.job.history import previous
 
         entry = previous(self.history)
         if entry is None:
@@ -1382,7 +1382,7 @@ class Section:
         atlas range and reported) and puts the stack in the order of the
         positions. *digest* is the section as an answer computed earlier read
         it (default: as it stands now)."""
-        from langslice.library.proposal import position_proposal
+        from langslice.job.proposal import position_proposal
 
         made = position_proposal(self._at, self._record(), position_mm)
         return made if digest is None else replace(made, digest=str(digest))
@@ -1431,7 +1431,7 @@ class Section:
         the atlas at that candidate plane instead of the section's own: the
         proposal holds there (``proposal.at``), a start for a fit at that
         plane."""
-        from langslice.library.masks import as_section_mask
+        from langslice.job.masks import as_section_mask
 
         weight = (
             _image_weight(self._fit_grid_image())
@@ -1514,7 +1514,7 @@ class Section:
             normalized_affine,
             physical_affine_matrix,
         )
-        from langslice.library.proposal import Proposal as Made
+        from langslice.job.proposal import Proposal as Made
 
         record = self._record()
         if isinstance(start, Made):
@@ -1604,7 +1604,7 @@ class Section:
         adds the deformation the section holds (its own plane only).
         ``PRECONDITION`` when the section cannot be placed there."""
         from langslice.core.geometry.affine import IDENTITY_PARAMS
-        from langslice.library.proposal import Proposal, placement_matrix
+        from langslice.job.proposal import Proposal, placement_matrix
 
         record = self._record()
         here = self.slice_plane if plane is None else plane
@@ -1664,7 +1664,7 @@ class Section:
         added over its initial transform: 1 keeps it, 0 keeps the initial
         transform (``BAD_ARGUMENT`` for an affine result)."""
         from langslice.core.geometry.registration import collapsed
-        from langslice.library.proposal import map_proposal, matrix_proposal
+        from langslice.job.proposal import map_proposal, matrix_proposal
 
         held = self._record()
         here = self.slice_plane if plane is None else plane
@@ -1745,7 +1745,7 @@ class Section:
         it the proposal takes the section as it stands now. ``BAD_ARGUMENT``
         for a degenerate map, an invalid *from_grid*, or both or neither of
         *matrix* and *params*."""
-        from langslice.library.proposal import matrix_proposal, params_proposal
+        from langslice.job.proposal import matrix_proposal, params_proposal
 
         if (matrix is None) == (params is None):
             raise RefusedError(
@@ -1864,7 +1864,7 @@ class Section:
         ``BAD_ARGUMENT`` for an array of another shape, not float or not
         finite; ``PRECONDITION`` for a section without a position or a
         transform."""
-        from langslice.library.proposal import map_proposal
+        from langslice.job.proposal import map_proposal
 
         record = self._record()
         mapped_xy = native_xy
@@ -1984,7 +1984,7 @@ class Section:
         ``job.pictures.show`` saves it at once (saying in a caption band that
         a proposal is not written), and ``job.pictures.sheet`` tiles several
         candidates into one first."""
-        from langslice.library.pictures import (
+        from langslice.job.pictures import (
             Pictures,
             overlay_picture,
             section_overlay,
@@ -2054,7 +2054,7 @@ def section_of(reach: Reach, record: SectionRecord) -> Section:
 
 def _taper_weights(taper: Any, section: Section) -> np.ndarray | None:
     """*taper* as fit-grid weights (None for none)."""
-    from langslice.library.masks import as_section_mask
+    from langslice.job.masks import as_section_mask
 
     if taper is None:
         return None

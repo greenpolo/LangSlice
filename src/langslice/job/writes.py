@@ -21,12 +21,12 @@ from langslice.core.jsonable import to_jsonable
 from langslice.core.pictures.section_layers import Layer
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.part import Written
+from langslice.job.caller import SCRIPT_CALLER
+from langslice.job.history import Registration
+from langslice.job.proposal import Proposal, is_stale
 from langslice.job.refusal import refused_row, unknown_sections
+from langslice.job.section import LayerRef, Reach, unorient_raster
 from langslice.job.stale import stale_refusal
-from langslice.library.caller import SCRIPT_CALLER
-from langslice.library.history import Registration
-from langslice.library.proposal import Proposal, is_stale
-from langslice.library.section import LayerRef, Reach, unorient_raster
 
 if TYPE_CHECKING:
     from langslice.job.changing.warps import MappedWarp, WarpApplied
@@ -279,7 +279,7 @@ class Writes:
         angles: Sequence[float] | None,
     ) -> WriteResult:
         """Write history entries and proposals together, one write."""
-        from langslice.library.history import written_back
+        from langslice.job.history import written_back
 
         backs = [item for item in asked if isinstance(item, Registration)]
         rest = [item for item in asked if isinstance(item, Proposal)]

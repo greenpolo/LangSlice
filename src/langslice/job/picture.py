@@ -57,7 +57,7 @@ def as_picture(item: Any) -> Picture:
 
 def saved(picture: Picture, name: str, folder: Path, caption: str | None) -> Picture:
     """*picture* once the store saved it as *name* in *folder*."""
-    from langslice.job.pictures import PICTURE_FILE, view_number
+    from langslice.job.views import PICTURE_FILE, view_number
 
     return replace(
         picture,
@@ -74,7 +74,7 @@ def saved_picture(
     """The job's saved picture *number*: its file read unless the *image* is
     at hand, with the caption the index holds unless one is given.
     ``RefusedError`` ``NOT_FOUND`` for a number the job has no picture of."""
-    from langslice.job.pictures import PICTURE_FILE
+    from langslice.job.views import PICTURE_FILE
 
     record = job.views.lookup(int(number))
     if record is None or not record.path:

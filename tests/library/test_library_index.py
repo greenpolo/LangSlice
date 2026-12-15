@@ -17,14 +17,14 @@ from pathlib import Path
 import langslice
 from langslice.handle.job import JobHandle, first_sentence, noun_index
 from langslice.handle.script_context import ScriptContext
+from langslice.job.atlas import Atlas
+from langslice.job.exchange import Exchange
+from langslice.job.picture import Picture
+from langslice.job.pictures import Pictures
+from langslice.job.proposal import Proposal
+from langslice.job.section import Section
 from langslice.job.settings.tool_table import TOOLS
-from langslice.library.atlas import Atlas
-from langslice.library.exchange import Exchange
-from langslice.library.picture import Picture
-from langslice.library.pictures import Pictures
-from langslice.library.proposal import Proposal
-from langslice.library.section import Section
-from langslice.library.writes import Writes
+from langslice.job.writes import Writes
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
 
 SCRIPT_CLASSES = (

@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any, overload
 from langslice.core.refusal import RefusalCode, RefusedError
 
 if TYPE_CHECKING:
-    from langslice.library.proposal import Proposal
+    from langslice.job.proposal import Proposal
 
 
 SAVE_FORMAT = 1
@@ -125,7 +125,7 @@ class Proposals(Sequence["Proposal"]):
         another job is refused (``BAD_ARGUMENT``): a filename names a section
         within one job. Read only files of your own: a saved batch is a
         pickle. A batch saved before batches were compressed reads too."""
-        from langslice.library.proposal import Proposal
+        from langslice.job.proposal import Proposal
 
         source = Path(path)
         if source.is_dir():

@@ -17,8 +17,8 @@ from PIL import Image
 
 from langslice.core.geometry.grids import warp_affine
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.library.proposal import Proposal, is_invertible, matrix_proposal
-from langslice.library.section import Reach, Section
+from langslice.job.proposal import Proposal, is_invertible, matrix_proposal
+from langslice.job.section import Reach, Section
 
 if TYPE_CHECKING:
     from langslice.job.imports.readers import RegistrationFile
