@@ -1029,8 +1029,7 @@ tissue cut above). Fit-grid
 dimensions and scale without building a full frame: `section.fit_size`,
 `section.fit_um_per_px`. The damage masks every native fit leaves out:
 `job.section(id).frame().excluded`, `.damage_zone`. A registration made
-elsewhere: `c.exchange.read_registration(path)`. The atlas: `job.atlas`. Run
-notes: `job.note(text=...)`.
+elsewhere: `c.exchange.read_registration(path)`. The atlas: `job.atlas`.
 
 `read_registration` reads any file the script names: a benchmark that keeps a
 ground-truth registration inside or beside the job folder would be readable
