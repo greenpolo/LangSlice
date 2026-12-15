@@ -45,14 +45,14 @@ from langslice.core.geometry.affine import (
 from langslice.core.geometry.image import Image as Grid
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.pictures.atlas_plane import template_picture
-from langslice.core.pictures.captions import ScaleBar, caption, draw_scale_bar, scale_bar
+from langslice.core.pictures.captions import ScaleBar, caption, scale_bar
 from langslice.core.pictures.frame import AtlasView, Frame, section_view
+from langslice.core.pictures.layer import CasedLines, Layer, painted
 from langslice.core.pictures.lines import (
     AUTO_BORDER_COLOR,
     REGION_CONTEXT_ALPHA,
     border_words,
     cased_coverage,
-    lay_cased,
     line_coverage,
     region_polys,
     resolve_border_color,
@@ -672,29 +672,21 @@ def physical_layers(
     )
 
 
-def bordered_section(layers: PlacementLayers) -> np.ndarray:
-    """*layers*' section (a copy, uint8 RGB) with the cased atlas borders laid
-    on it in ``frame.border_color``: what :func:`compose_view` starts from."""
-    screen = np.asarray(layers.section, dtype=np.uint8).copy()
-    core = layers.border_color
-    if core is not None:
-        for line, casing, alpha in (
-            (layers.borders, layers.borders_casing, layers.context_alpha),
-            (layers.highlighted, layers.highlighted_casing, 1.0),
-        ):
-            if line.any():
-                lay_cased(screen, core, line=line, casing=casing, alpha=alpha)
-    return screen
-
-
 def compose_view(layers: PlacementLayers) -> Image.Image:
     """The finished picture of *layers*: the section with the cased atlas
-    borders laid on it, then the scale bar, then the caption band."""
-    screen = bordered_section(layers)
-    draw_scale_bar(screen, layers.scale_bar)
-    return caption(
-        Image.fromarray(screen, mode="RGB"), layers.caption, min_width=layers.caption_width
-    )
+    borders painted on it, then the scale bar, then the caption band."""
+    image = layers.section.convert("RGB").copy()
+    core = layers.border_color
+    drawn: list[Layer] = []
+    if core is not None:
+        drawn += [
+            CasedLines(layers.borders, layers.borders_casing, core, layers.context_alpha),
+            CasedLines(layers.highlighted, layers.highlighted_casing, core),
+        ]
+    if layers.scale_bar is not None:
+        drawn.append(layers.scale_bar)
+    painted(image, layers.frame, drawn)
+    return caption(image, layers.caption, min_width=layers.caption_width)
 
 
 def knob_words(params: Any, sep: str = "  ") -> str:

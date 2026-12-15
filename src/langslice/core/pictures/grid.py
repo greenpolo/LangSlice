@@ -19,6 +19,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from langslice.core.pictures.captions import font
+from langslice.core.pictures.frame import Frame
 
 GRID_STEPS = (1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 2500, 5000)
 GRID_LINES = 12
@@ -44,6 +45,17 @@ class SourceFrame:
         """A box corner (a pixel EDGE: the left edge of pixel 0 is 0) in the
         whole picture's numbers, as the zoom's own edge coordinate."""
         return (np.asarray(xy, dtype=float) - self.origin) / self.scale
+
+    @property
+    def content(self) -> Frame:
+        """The frame of the zoom's content, ``shown`` pixels from the top left."""
+        return Frame((int(self.shown[0]), int(self.shown[1])))
+
+    def paint(self, image: Image.Image, frame: Frame) -> dict[str, int]:
+        """The grid drawn on *image* in place over *frame*'s content (a
+        :class:`~langslice.core.pictures.layer.Layer`); ``{"step": ...}`` in
+        source pixels."""
+        return draw_grid(image, self, frame.size)
 
     def covers(self) -> list[float]:
         """``[x0, y0, x1, y1]``: the source pixels the zoom's content spans."""
@@ -114,10 +126,10 @@ def _label(
     draw.text((x + 2 - left, y + 2 - top), text, fill=GRID_COLOUR, font=font)
 
 
-def draw_grid(image: Image.Image, frame: SourceFrame) -> dict[str, int]:
-    """Draw the grid on *image* in place, over its content (``frame.shown``
-    pixels from the top left); returns ``{"step": ...}`` in source pixels."""
-    width, height = (int(v) for v in frame.shown)
+def draw_grid(image: Image.Image, frame: SourceFrame, size: tuple[int, int]) -> dict[str, int]:
+    """Draw the grid on *image* in place, over its content (*size* pixels
+    from the top left); returns ``{"step": ...}`` in source pixels."""
+    width, height = size
     low, high = frame.to_source([-0.5, -0.5]), frame.to_source([width - 0.5, height - 0.5])
     step = grid_step(float(max(high - low)))
     draw = ImageDraw.Draw(image)

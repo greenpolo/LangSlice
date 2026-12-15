@@ -37,7 +37,7 @@ from PIL import Image
 from langslice.core.pictures import look as looks
 from langslice.core.pictures.captions import caption
 from langslice.core.pictures.frame import frames_of
-from langslice.core.pictures.grid import draw_grid, source_frame
+from langslice.core.pictures.grid import source_frame
 from langslice.core.pictures.picture import Picture
 from langslice.core.pictures.sizes import picture_edge
 from langslice.core.refusal import RefusalCode, RefusedError
@@ -206,8 +206,8 @@ def redraw(
             text = f"{text}; {STALE_NOTE}"
         fresh = drawn.recipe or {}
         out_recipe = {**{k: v for k, v in recipe.items() if k not in fresh}, **fresh}
-        if (frame := source_frame(out_recipe)) is not None:
-            draw_grid(image, frame)
+        if (grid := source_frame(out_recipe)) is not None:
+            grid.paint(image, grid.content)
         held = drawn if image is drawn.image else Picture(image)
         return replace(
             drawn,
@@ -314,8 +314,8 @@ def _crop(
         )
         frames.append(held.resampled(to_old, size, (low[0], low[1])).to_json())
     out_recipe["frames"] = frames
-    if (frame := source_frame(out_recipe)) is not None:
-        draw_grid(image, frame)
+    if (grid := source_frame(out_recipe)) is not None:
+        grid.paint(image, grid.content)
     return Picture(image, caption=label, recipe=out_recipe, redrawn=False, stale=stale, mode="zoom")
 
 

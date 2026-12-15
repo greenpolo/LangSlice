@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
@@ -284,24 +284,24 @@ def draw_folds(
         draw.line(path, fill=FOLD_COLOUR, width=3)
 
 
-def draw_landmarks(
-    image: Image.Image,
-    frames: Sequence[Frame],
-    state: Stack,
-    section: Section,
-    *,
-    warp: DeformableRecord | None = None,
-) -> None:
-    """Draw *section*'s landmark endpoints on *image* through *frames*: the
-    section endpoints where a frame shows the section (through *warp* where
-    it shows the deformation drawn), the atlas ones where it shows the atlas
-    plane, and the folds of the applied landmark warp."""
-    for frame in frames:
+@dataclass(frozen=True, eq=False)
+class Landmarks:
+    """*section*'s landmark endpoints as a picture layer
+    (:class:`~langslice.core.pictures.layer.Layer`): the section endpoints
+    where the frame shows the section (through *warp* where it shows the
+    deformation drawn), the atlas ones where it shows the atlas plane, and
+    the folds of the applied landmark warp."""
+
+    state: Stack
+    section: Section
+    warp: DeformableRecord | None = None
+
+    def paint(self, image: Image.Image, frame: Frame) -> None:
+        state, section, warp = self.state, self.section, self.warp
         if frame.section is not None and frame.section.warp_key:
             draw_folds(image, frame, section, warp=warp)
-    placed: list[tuple[str, np.ndarray, str, bool]] = []
-    for pair in section_pairs(section):
-        for frame in frames:
+        placed: list[tuple[str, np.ndarray, str, bool]] = []
+        for pair in section_pairs(section):
             for role in ("section", "atlas"):
                 if role == "section" and frame.section is not None:
                     drawn = warp if frame.section.warp_key else None
@@ -314,33 +314,33 @@ def draw_landmarks(
                     placed.append(
                         (role, np.asarray(xy, dtype=float), pair.id, stale(state, section, pair))
                     )
-    groups: list[list[tuple[str, np.ndarray, str, bool]]] = []
-    for item in placed:
+        groups: list[list[tuple[str, np.ndarray, str, bool]]] = []
+        for item in placed:
+            for group in groups:
+                if group[0][0] == item[0] and any(
+                    np.hypot(*(member[1] - item[1])) <= MERGE_PX for member in group
+                ):
+                    group.append(item)
+                    break
+            else:
+                groups.append([item])
+        taken: list[tuple[float, float, float, float]] = []
+        labelled: list[list[tuple[str, np.ndarray, str, bool]]] = []
         for group in groups:
-            if group[0][0] == item[0] and any(
-                np.hypot(*(member[1] - item[1])) <= MERGE_PX for member in group
+            first = group[0]
+            label = ", ".join(member[2] for member in group)
+            if any(
+                other[0][0] != first[0]
+                and {m[2] for m in other} == {m[2] for m in group}
+                and any(np.hypot(*(a[1] - b[1])) <= MERGE_PX for a in other for b in group)
+                for other in labelled
             ):
-                group.append(item)
-                break
-        else:
-            groups.append([item])
-    taken: list[tuple[float, float, float, float]] = []
-    labelled: list[list[tuple[str, np.ndarray, str, bool]]] = []
-    for group in groups:
-        first = group[0]
-        label = ", ".join(member[2] for member in group)
-        if any(
-            other[0][0] != first[0]
-            and {m[2] for m in other} == {m[2] for m in group}
-            and any(np.hypot(*(a[1] - b[1])) <= MERGE_PX for a in other for b in group)
-            for other in labelled
-        ):
-            label = ""
-        else:
-            labelled.append(group)
-        for member in group[1:]:
-            glyph(image, member[1], "", member[0], old=member[3])
-        glyph(image, first[1], label, first[0], old=all(m[3] for m in group), taken=taken)
+                label = ""
+            else:
+                labelled.append(group)
+            for member in group[1:]:
+                glyph(image, member[1], "", member[0], old=member[3])
+            glyph(image, first[1], label, first[0], old=all(m[3] for m in group), taken=taken)
 
 
 def context(state: Stack, section: Section) -> dict[str, Any]:

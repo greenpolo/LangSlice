@@ -30,8 +30,8 @@ from PIL import Image
 
 from langslice.core.atlas.borders import atlas_um_per_px
 from langslice.core.fits.affine import calibrate
+from langslice.core.fits.landmarks import Landmarks
 from langslice.core.fits.landmarks import context as landmark_context
-from langslice.core.fits.landmarks import draw_landmarks
 from langslice.core.jsonable import JsonObject, to_jsonable
 from langslice.core.pictures.atlas_plane import atlas_section
 from langslice.core.pictures.canvas import (
@@ -45,6 +45,7 @@ from langslice.core.pictures.captions import (
     view_angles_label,
 )
 from langslice.core.pictures.frame import Rendered
+from langslice.core.pictures.layer import Layer, painted
 from langslice.core.pictures.modes import LOOK_MODES
 from langslice.core.pictures.options import (
     Look,
@@ -61,7 +62,7 @@ from langslice.core.pictures.positioning import (
     positioning_pictures,
 )
 from langslice.core.pictures.scale import framed_um_per_px
-from langslice.core.pictures.section_layers import draw_layers
+from langslice.core.pictures.section_layers import ScriptLayers
 from langslice.core.pictures.sizes import picture_edge
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections import images as images_
@@ -73,7 +74,9 @@ from langslice.core.stack.stack import Stack, unknown_sections
 from langslice.core.workspace import Workspace
 
 if TYPE_CHECKING:
+    from langslice.core.fits.deformable.record import DeformableRecord
     from langslice.core.fits.deformation import RecordStore
+    from langslice.core.pictures.frame import Frame
 
 MODES: tuple[str, ...] = LOOK_MODES
 RENDERER = "look"
@@ -275,6 +278,24 @@ def _recipe(
     }
 
 
+def _marks(
+    ws: Workspace,
+    state: Stack,
+    record: Section,
+    request: Look,
+    image: Image.Image,
+    frame: Frame,
+    warp: DeformableRecord | None = None,
+) -> list[dict[str, Any]]:
+    """*record*'s landmarks and the script layers *request* names painted on
+    *image* through *frame*; the layers' notes."""
+    layers: list[Layer] = [Landmarks(state, record, warp)]
+    if request.layers:
+        layers.append(ScriptLayers(state, record, request.layers, ws, warp))
+    notes = painted(image, frame, layers)
+    return notes[1] if request.layers else []
+
+
 def _section_picture(
     ws: Workspace,
     state: Stack,
@@ -337,12 +358,7 @@ def _section_picture(
         f"{full}" + (f";{FROM_FILE}" if enlarged.startswith(FROM_FILE) else "")
     )
     drawn = picture.image.copy()
-    draw_landmarks(drawn, [picture.frame], state, record)
-    drawn_layers = (
-        draw_layers(drawn, picture.frame, state, record, request.layers, workspace=ws)
-        if request.layers
-        else []
-    )
+    drawn_layers = _marks(ws, state, record, request, drawn, picture.frame)
     image = caption(drawn, label, min_width=long_edge if request.zoom else 0)
     held = snapshot(state, [record.id])
     one = replace(request, sections=(record.id,))
@@ -467,14 +483,7 @@ def _overlay_picture(
     held = snapshot(state, [record.id])
     one = replace(request, sections=(record.id,))
     recipe = _recipe(one, held, base=base, shown=shown, um_per_px=um)
-    draw_landmarks(image, [frame], state, record, warp=canvas.warp)
-    drawn_layers = (
-        draw_layers(
-            image, frame, state, record, request.layers, workspace=ws, warp_record=canvas.warp
-        )
-        if request.layers
-        else []
-    )
+    drawn_layers = _marks(ws, state, record, request, image, frame, canvas.warp)
     recipe["frames"] = [frame.to_json()]
     recipe["registration_context"] = landmark_context(state, record)
     return Picture(
@@ -623,7 +632,7 @@ def _atlas_picture(
     if section is not None:
         frame = frame.of_section(section.id)
         drawn = picture.image.copy()
-        draw_landmarks(drawn, [frame], state, section)
+        Landmarks(state, section).paint(drawn, frame)
     else:
         drawn = picture.image
     image = caption(drawn, label)

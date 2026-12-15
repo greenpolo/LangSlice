@@ -442,7 +442,9 @@ class Pictures:
         overlay's own depth), each label under it read from the picture's
         atlas layer; *borders* draws where they meet too. ``RefusedError``
         ``PRECONDITION`` for a picture that shows no atlas plane."""
-        from langslice.core.pictures.acronyms import ACRONYMS, with_acronyms, with_borders
+        from langslice.core.pictures.acronyms import ACRONYMS
+        from langslice.core.pictures.frame import Frame
+        from langslice.core.pictures.layer import Acronyms
 
         held = as_picture(picture)
         atlas = self._run.workspace.atlas
@@ -459,10 +461,9 @@ class Pictures:
             depth,
             sides_of=lambda chosen: _picture_sides(atlas, chosen, held),
         )
-        if borders:
-            image = with_borders(image, grouped)
         style = ACRONYMS if min_area_px is None else replace(ACRONYMS, min_area_px=min_area_px)
-        return held.unsaved(with_acronyms(image, grouped, names, style))
+        Acronyms(grouped, names, style, borders).paint(image, held.frame or Frame(image.size))
+        return held.unsaved(image)
 
     def zoom(
         self,
@@ -715,8 +716,9 @@ def section_overlay(
     import numpy as np
 
     from langslice.core.atlas.sampling import ANNOTATION
-    from langslice.core.pictures.acronyms import with_acronyms, with_borders
     from langslice.core.pictures.captions import caption
+    from langslice.core.pictures.frame import Frame
+    from langslice.core.pictures.layer import Acronyms
 
     raster = section.raster(
         image, images=images, long_edge=None if resolution is None else int(resolution)
@@ -744,9 +746,10 @@ def section_overlay(
         return PlaneSides(left=left)
 
     grouped, names = region_labels(atlas, labels, regions, depth, sides_of=hemispheres)
-    drawn_image = with_borders(Image.fromarray(raster.array), grouped)
-    if acronyms:
-        drawn_image = with_acronyms(drawn_image, grouped, names)
+    drawn_image = Image.fromarray(raster.array).convert("RGB")
+    Acronyms(grouped, names if acronyms else {}, borders=True).paint(
+        drawn_image, Frame(drawn_image.size)
+    )
     said = f"{section.id}: the section as imaged, atlas borders through its registration"
     if proposal is not None:
         said = f"{section.id}: the section as imaged, atlas borders through a proposal, NOT written"

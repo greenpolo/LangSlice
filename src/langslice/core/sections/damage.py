@@ -19,7 +19,7 @@ canvas and one crop, so the two panels match pixel for pixel.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -220,14 +220,23 @@ def marked_area(ws: Workspace, record: Section, frame: Frame, size: tuple[int, i
     return frame.native_layer(regions.mask(annotation, sides), size)
 
 
-def _hatched(image: Image.Image, mask: np.ndarray) -> Image.Image:
-    """A copy of *image* with diagonal :data:`HATCH_COLOR` lines inside *mask*."""
-    pixels = np.asarray(image.convert("RGB"), dtype=np.float32).copy()
-    rows, cols = np.indices(mask.shape)
-    lines = mask & (((rows + cols) % HATCH_SPACING_PX) < HATCH_WIDTH_PX)
-    ink = np.asarray(HATCH_COLOR, dtype=np.float32)
-    pixels[lines] = pixels[lines] * (1.0 - HATCH_ALPHA) + ink * HATCH_ALPHA
-    return Image.fromarray(np.clip(pixels, 0, 255).astype(np.uint8), mode="RGB")
+@dataclass(frozen=True, eq=False)
+class DamageHatch:
+    """*record*'s marked regions as a picture layer
+    (:class:`~langslice.core.pictures.layer.Layer`): diagonal
+    :data:`HATCH_COLOR` lines inside them, the tissue visible between."""
+
+    ws: Workspace
+    record: Section
+
+    def paint(self, image: Image.Image, frame: Frame) -> None:
+        mask = marked_area(self.ws, self.record, frame, image.size)
+        pixels = np.asarray(image.convert("RGB"), dtype=np.float32).copy()
+        rows, cols = np.indices(mask.shape)
+        lines = mask & (((rows + cols) % HATCH_SPACING_PX) < HATCH_WIDTH_PX)
+        ink = np.asarray(HATCH_COLOR, dtype=np.float32)
+        pixels[lines] = pixels[lines] * (1.0 - HATCH_ALPHA) + ink * HATCH_ALPHA
+        image.paste(Image.fromarray(np.clip(pixels, 0, 255).astype(np.uint8), mode="RGB"))
 
 
 def beside(left: Image.Image, right: Image.Image) -> Image.Image:
@@ -331,7 +340,8 @@ def damage_picture(
     panels = []
     for layers in (shown, atlas):
         image = compose_view(layers)
-        panels.append(_hatched(image, marked_area(ws, record, layers.frame, image.size)))
+        DamageHatch(ws, record).paint(image, layers.frame)
+        panels.append(image)
     border_word = shown.border_word
 
     text = (

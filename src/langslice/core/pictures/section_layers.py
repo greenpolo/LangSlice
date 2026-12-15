@@ -529,20 +529,35 @@ def _draw_scalar(
     return int(mask.any())
 
 
-def draw_layers(
+@dataclass(frozen=True, eq=False)
+class ScriptLayers:
+    """The layers of *record* that *wanted* names (``"all"``: every one), as a
+    picture layer (:class:`~langslice.core.pictures.layer.Layer`), placed
+    through *warp* where the frame shows the deformation drawn. Painting
+    returns one note per layer asked for: ``{"name", "tool", "kind",
+    "drawn"}`` and, for a layer that could not be drawn, ``"reason"``."""
+
+    state: Stack
+    record: Section
+    wanted: Sequence[str]
+    workspace: Workspace
+    warp: DeformableRecord | None = None
+
+    def paint(self, image: Image.Image, frame: Frame) -> list[dict[str, Any]]:
+        return _draw_layers(
+            image, frame, self.state, self.record, self.wanted, self.workspace, self.warp
+        )
+
+
+def _draw_layers(
     image: Image.Image,
     frame: Frame,
     state: Stack,
     record: Section,
     wanted: Sequence[str],
-    *,
     workspace: Workspace,
-    warp_record: DeformableRecord | None = None,
+    warp_record: DeformableRecord | None,
 ) -> list[dict[str, Any]]:
-    """Draw the layers of *record* that *wanted* names (``"all"``: every one)
-    on *image* in place, through *frame*. Returns one note per layer asked for: ``{"name",
-    "tool", "kind", "drawn"}`` and, for a layer that could not be drawn,
-    ``"reason"``."""
     folder = workspace.job_folder
     notes: list[dict[str, Any]] = []
     refs = visible(record, wanted)

@@ -14,9 +14,10 @@ from typing import TYPE_CHECKING, cast
 
 from langslice.core.jsonable import Json, JsonObject
 from langslice.core.pictures import look as looks
+from langslice.core.pictures.frame import Frame
 from langslice.core.pictures.options import Look
 from langslice.core.pictures.picture import Picture
-from langslice.core.pictures.review_boxes import Box, draw_boxes
+from langslice.core.pictures.review_boxes import Box, ReviewBoxes
 from langslice.job.review import Comment, read_comments, revised
 from langslice.tools.looking.look import (
     Looked,
@@ -127,7 +128,7 @@ def _outlined(
     picture = looks.look(workspace, state, request, store=job.deformations)[0]
     width, height = cast("list[int]", (picture.recipe or {})["shown"])
     boxes = [(f"#{c.id}", _corners(c.box)) for c in marked]
-    pixels = draw_boxes(picture.image, (width, height), boxes)
+    pixels = ReviewBoxes(tuple(boxes)).paint(picture.image, Frame((width, height)))
     ids = [c.id for c in marked]
     return _Picture(picture, dict(zip(ids, pixels, strict=True)))
 
