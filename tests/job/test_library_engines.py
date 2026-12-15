@@ -55,7 +55,7 @@ def affine_error(job: Any, name: str, truth: np.ndarray, inside: dict[str, np.nd
 def emlddmm_atlases(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, ...]]:
     """The shape of the atlas image each emlddmm fit is handed, filled as the fits start: the
     slab's own (``AllenSlab().template.shape``) when the job's atlas reaches the engine."""
-    from langslice.engines.emlddmm import engine
+    from langslice.engines.emlddmm_fit import engine
     from langslice.runtime import executor
 
     real = executor.run
@@ -177,7 +177,7 @@ def test_fireants_affine_agrees_with_elastix_and_writes_nothing() -> None:
 
 @pytest.mark.slow
 def test_spomialign_proposes_transforms_without_writing() -> None:
-    from langslice.engines.spomialign.matching import weights_missing
+    from langslice.engines.spomialign_fit.matching import weights_missing
 
     if weights_missing():
         pytest.skip("SPOmiAlign's RoMa weights are not downloaded")
@@ -285,6 +285,39 @@ def test_stalign_landmarks_pull_each_pair_together() -> None:
 
 
 @pytest.mark.slow
+def test_stalign_landmarks_pull_through_the_deformation_a_section_holds() -> None:
+    """On a section holding a warp the pairs are found through it: 60 steps bring each pair from
+    about 12 atlas pixels apart (the free fit) to a tenth of that, read at the nearest pixel."""
+    ends = [((100.0, 100.0), (112.0, 108.0)), ((200.0, 120.0), (212.0, 128.0))]
+    ends.append(((160.0, 150.0), (172.0, 158.0)))
+    with slab_job(positions=POSITIONS) as job:
+        fit_affine(job, [SECTION])
+        assert job.write(list(engines.stalign(job.section(SECTION), iterations=20))).ok
+        picture = job.look(mode="overlay", sections=[SECTION])["pictures"][0]["id"]
+        placed = job.set_landmarks(
+            section=SECTION,
+            pairs=[
+                {
+                    "atlas": {"picture": picture, "x": atlas[0], "y": atlas[1]},
+                    "section": {"picture": picture, "x": section[0], "y": section[1]},
+                }
+                for atlas, section in ends
+            ],
+            view=False,
+        )
+        assert placed["status"] == "ok", placed
+        section = job.section(SECTION)
+        assert section.deformation is not None
+        record = section.reach.records.get(section.id)
+        free = engines.stalign(section, iterations=60)
+        pulled = engines.stalign(section, iterations=60, landmarks=True, landmark_sd_um=5.0)
+        assert len(pulled) == 1 and not pulled.failed
+        apart = landmark_error(free[0], record).min()
+        assert apart > 5.0
+        assert landmark_error(pulled[0], record).max() < apart / 10
+
+
+@pytest.mark.slow
 def test_emlddmm_proposes_each_sections_cut_of_one_warp_without_writing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -322,7 +355,7 @@ def test_emlddmm_calls_on_the_slab_stack_are_emlddmm_s(
     the sections' true linear placement (``TRUE_PLACEMENT``) so the stack
     the fit starts from is the recorded one. The vendored emlddmm fitted the slab itself; each
     call's atlas centre is the slab's."""
-    from langslice.engines.emlddmm import engine
+    from langslice.engines.emlddmm_fit import engine
     from langslice.runtime import executor
 
     real = executor.run
@@ -407,7 +440,7 @@ def test_emlddmm_proposes_slice_motions_as_transforms_and_both_as_deformations(
 def test_stalign_plane_finds_each_sections_plane_and_writes_it_whole() -> None:
     """From 0.2 mm in front of the cut planes the search lands within one step of its finest
     grid of each plane."""
-    from langslice.engines.stalign.plane import SEARCH_FIT
+    from langslice.engines.stalign_fit.plane import SEARCH_FIT
 
     finest_shift_mm, finest_tilt_deg = SEARCH_FIT.rounds[-1]
     with slab_job(positions=OFF_TRUTH) as job:
@@ -488,14 +521,14 @@ def test_stalign_3d_fits_the_jobs_atlas_and_holds_each_sections_place(
     """With no steps the surface is the section's own plane, so each map is its linear
     placement; 20 steps on the slab keep each section within 0.01 pixels of its error and 10 um
     of its depth."""
-    from langslice.engines.stalign import slice3d
+    from langslice.engines.stalign_fit import slice3d
 
     real = slice3d.fitted_points
     atlases: list[tuple[int, ...]] = []
 
-    def recording(call: Any, target: Any, start: Any, atlas: Any) -> Any:
+    def recording(call: Any, fixed: Any, size: Any, um: Any, start: Any, atlas: Any) -> Any:
         atlases.append(np.shape(atlas.array)[:3])
-        return real(call, target, start, atlas)
+        return real(call, fixed, size, um, start, atlas)
 
     monkeypatch.setattr(slice3d, "fitted_points", recording)
     with slab_job(positions=POSITIONS) as job:

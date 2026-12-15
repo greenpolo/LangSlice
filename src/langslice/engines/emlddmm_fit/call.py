@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines.emlddmm.landing import StackCall
-from langslice.engines.emlddmm.run import (
+from langslice.engines.emlddmm_fit.landing import StackCall
+from langslice.engines.emlddmm_fit.run import (
     atlas_extent_um,
     build_request,
     chosen_settings,
@@ -12,12 +12,12 @@ from langslice.engines.emlddmm.run import (
     route_of,
     schedule_of,
 )
-from langslice.engines.emlddmm.settings import (
+from langslice.engines.emlddmm_fit.settings import (
     FITS,
     Options,
     check_iterations,
 )
-from langslice.engines.emlddmm.stack import Ask, build_stack
+from langslice.engines.emlddmm_fit.stack import Ask, build_stack
 from langslice.engines.sorting import Sorting
 from langslice.job.context import ToolContext
 

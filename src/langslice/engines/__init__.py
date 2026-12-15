@@ -6,7 +6,10 @@ image=...)``), the caller's preprocessing (none by default; the steps
 :class:`Regrid`, :class:`RescaleMovingIntensity`, :class:`MaskMovingImage`,
 :class:`FootprintMasks`, :class:`WindowFixedIntensity` and
 :class:`EdgeChannel`, each usable alone, and :class:`StainPreparation`,
-LangSlice's stain-fit preparation, those six in order), the fit
+LangSlice's stain-fit preparation, those six in order; STalign's
+:class:`SlideTissueLevels`, :class:`AreaAverage` and
+:class:`SquaredDeviationChannel`, and :class:`StalignPreparation`, the
+preparation :func:`stalign` runs), the fit
 (``method.register(fixed, moving, ...)``, a
 :class:`~langslice.core.geometry.registration.RegistrationResult`) and the
 proposal (``section.proposal_from(result, plane)``). :func:`register` orders
@@ -52,12 +55,12 @@ from __future__ import annotations
 
 from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.registration import RegistrationInputs, RegistrationResult
-from langslice.engines.deepslice.api import deepslice
+from langslice.engines.deepslice_fit.api import deepslice
 from langslice.engines.elastix import (
     ElastixAffineRegistration,
     ElastixBSplineRegistration,
 )
-from langslice.engines.emlddmm.api import emlddmm, emlddmm_plane
+from langslice.engines.emlddmm_fit.api import emlddmm, emlddmm_plane
 from langslice.engines.fireants import (
     FireantsAffineRegistration,
     FireantsGreedyRegistration,
@@ -66,17 +69,22 @@ from langslice.engines.fireants import (
 from langslice.engines.lddmm.engine import LDDMMRegistration
 from langslice.engines.lddmm.stack import StackLDDMMRegistration
 from langslice.engines.registration import matched_fraction, planes_near, register
-from langslice.engines.spomialign.api import spomialign
+from langslice.engines.spomialign_fit.api import spomialign
 from langslice.engines.stain import (
+    AreaAverage,
     EdgeChannel,
     FootprintMasks,
     MaskMovingImage,
     Regrid,
     RescaleMovingIntensity,
+    SlideTissueLevels,
+    SquaredDeviationChannel,
     StainPreparation,
+    StalignPreparation,
     WindowFixedIntensity,
 )
-from langslice.engines.stalign.api import stalign, stalign_3d, stalign_plane
+from langslice.engines.stalign_fit.api import stalign, stalign_3d, stalign_plane
+from langslice.engines.stalign_fit.sorting import StalignSorting
 from langslice.job.proposal import Proposal
 from langslice.job.proposals import Proposals
 
@@ -100,6 +108,11 @@ __all__ = [
     "RescaleMovingIntensity",
     "WindowFixedIntensity",
     "StainPreparation",
+    "AreaAverage",
+    "SlideTissueLevels",
+    "SquaredDeviationChannel",
+    "StalignPreparation",
+    "StalignSorting",
     "deepslice",
     "emlddmm",
     "emlddmm_plane",

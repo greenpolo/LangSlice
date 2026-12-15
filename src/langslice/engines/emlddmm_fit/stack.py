@@ -11,8 +11,8 @@ import numpy as np
 
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines import blocks
-from langslice.engines.emlddmm import engine
-from langslice.engines.emlddmm.settings import (
+from langslice.engines.emlddmm_fit import engine
+from langslice.engines.emlddmm_fit.settings import (
     ANGLE_TOLERANCE_DEG,
     GEOMETRY,
     MEMORY,

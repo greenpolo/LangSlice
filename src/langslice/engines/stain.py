@@ -21,6 +21,8 @@ from langslice.core.geometry.registration import (
     RegistrationInputs,
     channels,
     index_map,
+    moving_scale,
+    resampled,
 )
 from langslice.core.geometry.transforms import AffineTransform
 from langslice.core.sections.mask_shapes import grown
@@ -116,7 +118,11 @@ class RescaleMovingIntensity:
 @dataclass(frozen=True)
 class MaskMovingImage:
     """The moving pixels the moving mask leaves out set to 0, every channel
-    (nothing without a moving mask)."""
+    (nothing without a moving mask). *keep_mask* False drops the moving mask
+    after, so the fit compares those pixels as background, as STalign does
+    with a section's damage."""
+
+    keep_mask: bool = True
 
     def __call__(self, inputs: RegistrationInputs) -> RegistrationInputs:
         """*inputs* with the moving image masked."""
@@ -127,7 +133,11 @@ class MaskMovingImage:
         layers = [
             np.where(keep, values[..., k], 0.0).astype(np.float32) for k in range(values.shape[-1])
         ]
-        return replace(inputs, moving=inputs.moving.with_array(_stacked(layers)))
+        return replace(
+            inputs,
+            moving=inputs.moving.with_array(_stacked(layers)),
+            moving_mask=inputs.moving_mask if self.keep_mask else None,
+        )
 
 
 @dataclass(frozen=True)
@@ -359,6 +369,218 @@ class StainPreparation:
         for step in self.steps:
             inputs = step(inputs)
         return inputs
+
+
+@dataclass(frozen=True)
+class SlideTissueLevels:
+    """The first fixed channel scaled so the slide reads 0 and the tissue 1: *slide* is the median
+    of the image's border and *tissue* the median inside the atlas outline (``labels`` above 0 read
+    through the initial transform, nearest pixel; the whole image's mean where it covers none),
+    each given or measured. Every further fixed channel (a sparse image such as a cell density) is
+    divided by its *top_percentile* inside that outline. ``ValueError`` when the slide and the
+    tissue read alike, or a further channel holds nothing inside the outline.
+    """
+
+    slide: float | None = None
+    tissue: float | None = None
+    top_percentile: float = 99.0
+
+    def __call__(self, inputs: RegistrationInputs) -> RegistrationInputs:
+        """*inputs* with the fixed image on the slide and tissue levels."""
+        values = channels(inputs.fixed)
+        first = values[..., 0].astype(np.float64)
+        outline = _outline(inputs)
+        slide = _border_median(first) if self.slide is None else float(self.slide)
+        if self.tissue is not None:
+            tissue = float(self.tissue)
+        else:
+            tissue = float(np.median(first[outline])) if outline.any() else float(first.mean())
+        if abs(tissue - slide) < LEVELS.same_level:
+            raise ValueError(
+                "the fixed image's tissue and slide read alike; give SlideTissueLevels its slide "
+                "and tissue levels"
+            )
+        layers: list[np.ndarray] = [((first - slide) / (tissue - slide)).astype(np.float32)]
+        for k in range(1, values.shape[-1]):
+            layer = values[..., k]
+            held = layer[outline] if outline.any() else layer.ravel()
+            top = float(np.percentile(held, self.top_percentile))
+            if top < LEVELS.least_top:
+                raise ValueError(f"fixed channel {k} holds nothing inside the atlas outline")
+            layers.append(layer / top)
+        return replace(inputs, fixed=inputs.fixed.with_array(_stacked(layers)))
+
+
+@dataclass(frozen=True)
+class AreaAverage:
+    """Each image area-averaged down (never up) to about its own pixel size, in micrometres of the
+    moving image: the fixed image to *fixed_spacing_um* (its pixel taken through the initial
+    transform at its centre), the moving image to *moving_spacing_um* (None leaves it), each on its
+    own grid in its own space. The fixed mask is averaged with the fixed image, the moving mask
+    with the moving image (each a weight), the labels take the nearest pixel.
+    """
+
+    fixed_spacing_um: float = 10.0
+    moving_spacing_um: float | None = 50.0
+
+    def __call__(self, inputs: RegistrationInputs) -> RegistrationInputs:
+        """*inputs* on the averaged grids."""
+        fixed, moving = inputs.fixed, inputs.moving
+        initial = inputs.initial_transform or AffineTransform.identity(2)
+        spacing = fixed.spacing
+        step_um = moving_scale(initial, fixed) * float(np.sqrt(spacing[0] * spacing[1]))
+        fixed_factor = self.fixed_spacing_um / step_um
+        fixed_mask = inputs.fixed_mask
+        if fixed_mask is not None:
+            fixed_mask = _averaged(
+                fixed.with_array(_weights(fixed_mask, fixed)), fixed_factor
+            ).array
+        held = replace(inputs, fixed=_averaged(fixed, fixed_factor), fixed_mask=fixed_mask)
+        if self.moving_spacing_um is None:
+            return held
+        moving_factor = self.moving_spacing_um / float(np.min(moving.spacing))
+        moving_mask = inputs.moving_mask
+        if moving_mask is not None:
+            weights = moving.with_array(_weights(moving_mask, moving))
+            moving_mask = _averaged(weights, moving_factor).array
+        labels = inputs.labels
+        if labels is not None:
+            labels = _nearest(labels, moving_factor)
+        return replace(
+            held,
+            moving=_averaged(moving, moving_factor),
+            moving_mask=moving_mask,
+            labels=labels,
+        )
+
+
+@dataclass(frozen=True)
+class SquaredDeviationChannel:
+    """Each moving channel over its mean absolute value, and after them each one's squared
+    deviation from its mean as a further channel (STalign's published recipe), float64."""
+
+    def __call__(self, inputs: RegistrationInputs) -> RegistrationInputs:
+        """*inputs* with the squared deviation channels."""
+        values = channels(inputs.moving)
+        scaled = [
+            layer / max(float(np.mean(np.abs(layer))), LEVELS.least_scale)
+            for layer in (
+                np.ascontiguousarray(values[..., k], dtype=np.float64)
+                for k in range(values.shape[-1])
+            )
+        ]
+        deviations = [(layer - layer.mean()) ** 2 for layer in scaled]
+        stacked = np.stack([*scaled, *deviations], axis=-1)
+        return replace(inputs, moving=inputs.moving.with_array(stacked))
+
+
+@dataclass(frozen=True)
+class StalignPreparation:
+    """STalign's preparation as ``langslice.engines.stalign`` runs it: :attr:`steps`, run in
+    order, the same as ``preprocess=StalignPreparation().steps``: :class:`MaskMovingImage` (the
+    moving mask's pixels set to 0 and the mask dropped, so a section's damage reads as background),
+    :class:`SlideTissueLevels` (*slide*, *tissue*), :class:`AreaAverage` (*fixed_spacing_um*,
+    *moving_spacing_um*) and :class:`SquaredDeviationChannel`. It takes a section image as the
+    fixed image, the atlas plane as the moving one, the atlas's region ids there (``labels``) and
+    the section's placement as the initial transform.
+    """
+
+    slide: float | None = None
+    tissue: float | None = None
+    fixed_spacing_um: float = 10.0
+    moving_spacing_um: float = 50.0
+
+    @property
+    def steps(self) -> tuple[Preprocess, ...]:
+        """The steps, in the order they run."""
+        return (
+            MaskMovingImage(keep_mask=False),
+            SlideTissueLevels(self.slide, self.tissue),
+            AreaAverage(self.fixed_spacing_um, self.moving_spacing_um),
+            SquaredDeviationChannel(),
+        )
+
+    def __call__(self, inputs: RegistrationInputs) -> RegistrationInputs:
+        """*inputs* through :attr:`steps` (``ValueError`` from a step that cannot take them)."""
+        for step in self.steps:
+            inputs = step(inputs)
+        return inputs
+
+
+@dataclass(frozen=True)
+class _Levels:
+    """The least gap between the slide and tissue levels, the least top level of a further fixed
+    channel and the least mean a moving channel is divided by."""
+
+    same_level: float = 1e-6
+    least_top: float = 1.0
+    least_scale: float = 1e-12
+
+
+LEVELS = _Levels()
+
+
+def _border_median(image: np.ndarray) -> float:
+    """The median of an image's border pixels."""
+    border = np.concatenate([image[0], image[-1], image[:, 0], image[:, -1]])
+    return float(np.median(border))
+
+
+def _outline(inputs: RegistrationInputs) -> np.ndarray:
+    """Bool on the fixed grid: where the atlas's labels, read through the initial transform, are
+    above 0 (nowhere without labels)."""
+    if inputs.labels is None:
+        return np.zeros(inputs.fixed.shape, dtype=bool)
+    labels = inputs.labels
+    inside = labels.with_array((np.asarray(labels.array) > 0).astype(np.uint8))
+    initial = inputs.initial_transform or AffineTransform.identity(2)
+    return np.asarray(resampled(inside, initial, inputs.fixed, order=0)) > 0
+
+
+def _weights(mask: Image | np.ndarray, image: Image) -> np.ndarray:
+    """A mask on *image*'s grid as float32 weights."""
+    return np.asarray(_on_grid(mask, image.shape, "mask"), dtype=np.float32)
+
+
+def _averaged(image: Image, factor: float) -> Image:
+    """*image* area-averaged down by *factor* (never up), on the grid that keeps each new pixel's
+    centre over the pixels it averages, float32."""
+    values = np.asarray(image.array, dtype=np.float32)
+    if factor <= 1.0:
+        return image.with_array(values)
+    height, width = image.shape
+    size = (max(1, round(width / factor)), max(1, round(height / factor)))
+    scale = (width / size[0], height / size[1])
+    if values.ndim == 2:
+        down = cv2.resize(values, size, interpolation=cv2.INTER_AREA)
+    else:
+        down = np.stack(
+            [
+                cv2.resize(np.ascontiguousarray(values[..., k]), size, interpolation=cv2.INTER_AREA)
+                for k in range(values.shape[-1])
+            ],
+            axis=-1,
+        )
+    return Image(down, image.affine @ _down_index(scale))
+
+
+def _nearest(image: Image, factor: float) -> Image:
+    """*image* on the grid :func:`_averaged` gives, each pixel the one nearest its centre."""
+    if factor <= 1.0:
+        return image
+    height, width = image.shape
+    size = (max(1, round(width / factor)), max(1, round(height / factor)))
+    scale = (width / size[0], height / size[1])
+    cols = np.clip(np.rint((np.arange(size[0]) + 0.5) * scale[0] - 0.5), 0, width - 1)
+    rows = np.clip(np.rint((np.arange(size[1]) + 0.5) * scale[1] - 0.5), 0, height - 1)
+    values = np.asarray(image.array)[rows.astype(int)][:, cols.astype(int)]
+    return Image(values, image.affine @ _down_index(scale))
+
+
+def _down_index(scale: tuple[float, float]) -> np.ndarray:
+    """3x3: an averaged grid's index to the index of the grid it averages."""
+    sx, sy = scale
+    return np.array([[sx, 0.0, 0.5 * sx - 0.5], [0.0, sy, 0.5 * sy - 0.5], [0.0, 0.0, 1.0]])
 
 
 def _grid_affine(grid: WorkingGrid, origin: np.ndarray) -> np.ndarray:

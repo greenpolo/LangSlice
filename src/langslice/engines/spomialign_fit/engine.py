@@ -14,7 +14,7 @@ from scipy import ndimage
 
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.engines.devices import AUTO
-from langslice.engines.spomialign.matching import (
+from langslice.engines.spomialign_fit.matching import (
     GPU_DEVICE,
     H,
     Matcher,

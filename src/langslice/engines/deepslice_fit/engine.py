@@ -16,8 +16,8 @@ import numpy as np
 
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines.deepslice import alignment, network
-from langslice.engines.deepslice.network import Weights
+from langslice.engines.deepslice_fit import alignment, network
+from langslice.engines.deepslice_fit.network import Weights
 
 RUN_LOCK = threading.Lock()
 

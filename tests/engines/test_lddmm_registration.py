@@ -15,12 +15,12 @@ import torch
 from langslice.core.atlas.planes import SlicePlane
 from langslice.core.geometry.image import Image
 from langslice.core.geometry.transforms import AffineTransform, CompositeTransform
+from langslice.core.maps.section_maps import SWAP
 from langslice.engines.lddmm.engine import LDDMMRegistration
 from langslice.engines.registration import explained_variance, planes_near
 from langslice.engines.stackfit import VelocityField
 from langslice.engines.stackfit.velocity import VelocityTransform
-from langslice.engines.stalign.settings import SWAP
-from langslice.engines.stalign.sorting import StalignSorting
+from langslice.engines.stalign_fit.sorting import StalignSorting
 from tests.vendored import recorded
 
 SPREADS = (1.0, 2.0, 5.0)
@@ -61,7 +61,7 @@ def _pixels(case: dict[str, np.ndarray]) -> np.ndarray:
 def test_the_fit_is_stalign_s(name: str, sorting: str) -> None:
     case = recorded(f"stalign_lddmm_{name}")
     fixed = case["fixed"]
-    sorter = None if sorting == "none" else StalignSorting(sorting, fixed, spreads=SPREADS)
+    sorter = None if sorting == "none" else StalignSorting(sorting, spreads=SPREADS)
     pairs = "points_moving_row_col" in case
     method = LDDMMRegistration(
         kernel_um=float(case["kernel_um"]),
@@ -93,6 +93,7 @@ def test_the_fit_is_stalign_s(name: str, sorting: str) -> None:
     assert float(np.abs(theirs - points[:, ::-1]).max()) > 1.0
     assert float(np.abs(ours - theirs).max()) < 1e-3
     if sorter is not None:
+        assert sorter.matching is not None
         assert float(np.abs(sorter.matching - case["matching_weights"]).max()) < 1e-3
         assert float(sorter.matching.min()) < 0.99
 
@@ -151,7 +152,6 @@ def test_a_volume_fitted_to_a_slice_is_stalign_s_3d_to_slice_fit() -> None:
     spread = float(case["matching_sd"])
     sorter = StalignSorting(
         "classic",
-        case["target"],
         spreads=(spread, spread, spread),
         background_mean=0.0,
         artifact_mean=3.0,
@@ -179,6 +179,7 @@ def test_a_volume_fitted_to_a_slice_is_stalign_s_3d_to_slice_fit() -> None:
     assert record["learning_rate"] == pytest.approx(float(case["step_v"]), rel=1e-9)
     assert float(np.abs(theirs - flat).max()) > 5.0
     assert float(np.abs(ours - theirs).max()) < 1e-3
+    assert sorter.matching is not None
     assert float(np.abs(sorter.matching - case["matching_weights"]).max()) < 1e-3
 
 

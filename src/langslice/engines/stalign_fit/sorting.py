@@ -37,19 +37,19 @@ CLASSIC = _Classic()
 
 
 class StalignSorting:
-    """STalign's ``classic`` or ``em`` sorting of a fixed image ``(C, H, W)``, called as a mixture
-    (``mixture(residual, fixed, observed)``).
+    """STalign's ``classic`` or ``em`` sorting of the fixed image, called as an LDDMM mixture
+    (``mixture(residual, fixed, observed)``); one per fit, as it keeps the fit's weights.
 
     *spreads* are the classes' standard deviations (matching, background, artifact); *artifact* adds
     the artifact class to ``em`` (``classic`` always has it); *background_mean* and *artifact_mean*
-    fix a class's brightness (one per channel or one for all; None estimates it). :attr:`matching`
-    is each pixel's last matching weight, ``(H, W)``.
+    fix a class's brightness (one per channel or one for all; None estimates it from the fixed image
+    at the first weighing). :attr:`matching` is each pixel's last matching weight, ``(H, W)`` (None
+    before the first weighing).
     """
 
     def __init__(
         self,
         method: str,
-        fixed: np.ndarray,
         *,
         spreads: tuple[float, float, float],
         artifact: bool = False,
@@ -58,36 +58,44 @@ class StalignSorting:
     ) -> None:
         if method not in ("classic", "em"):
             raise ValueError("STalign's sortings are classic and em")
-        held = np.asarray(fixed, np.float64)
-        channels = held.shape[0]
         self.method = method
         self.spreads = spreads
         self.artifact = artifact or method == "classic"
+        self.background_mean = background_mean
+        self.artifact_mean = artifact_mean
         self.fixed_background = background_mean is not None
         self.fixed_artifact = artifact_mean is not None
-        artifact_level = held.reshape(channels, -1).mean(1)
-        background_level = _border_median(held) if method == "em" else artifact_level
-        self.background = (
-            background_level if background_mean is None else np.full(channels, background_mean)
-        )
-        self.artifact_level = (
-            artifact_level if artifact_mean is None else np.full(channels, artifact_mean)
-        )
-        start = CLASSIC.weights if method == "classic" else (1.0, 0.0, 0.0)
-        shape = held.shape[1:]
-        self.weights = tuple(np.full(shape, value) for value in start)
+        self.background = np.zeros(0)
+        self.artifact_level = np.zeros(0)
+        self.weights: tuple[np.ndarray, ...] = ()
         self.priors = np.asarray(EM.priors) / sum(EM.priors)
         self.variance: float | None = None
 
     @property
     def starting_weight(self) -> float:
         """The matching weight before the first weighing."""
-        return float(self.weights[0].flat[0])
+        return float((CLASSIC.weights if self.method == "classic" else (1.0, 0.0, 0.0))[0])
 
     @property
-    def matching(self) -> np.ndarray:
+    def matching(self) -> np.ndarray | None:
         """Each pixel's matching weight as it stands, ``(H, W)``."""
-        return self.weights[0]
+        return self.weights[0] if self.weights else None
+
+    def _start(self, fixed: np.ndarray) -> None:
+        """The classes' levels and starting weights from the fixed image ``(C, H, W)``."""
+        channels = fixed.shape[0]
+        artifact_level = fixed.reshape(channels, -1).mean(1)
+        background_level = _border_median(fixed) if self.method == "em" else artifact_level
+        self.background = (
+            background_level
+            if self.background_mean is None
+            else np.full(channels, self.background_mean)
+        )
+        self.artifact_level = (
+            artifact_level if self.artifact_mean is None else np.full(channels, self.artifact_mean)
+        )
+        start = CLASSIC.weights if self.method == "classic" else (1.0, 0.0, 0.0)
+        self.weights = tuple(np.full(fixed.shape[1:], value) for value in start)
 
     def __call__(self, residual: Any, fixed: Any, observed: Any) -> Any:
         """One weighing of the fit's *residual* ``(1, C, H, W)``."""
@@ -95,6 +103,8 @@ class StalignSorting:
 
         from langslice.engines.stackfit.mixture import mixture_weights
 
+        if not self.weights:
+            self._start(fixed[0].detach().cpu().double().numpy())
         miss = residual.detach().square().sum(dim=1)[0]
         values = fixed[0].detach()
         channels = values.shape[0]

@@ -5,7 +5,7 @@ from __future__ import annotations
 import math
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 import numpy as np
@@ -16,6 +16,7 @@ from langslice.core.geometry.registration import (
     RegistrationResult,
     channels,
     collapsed,
+    moving_scale,
     resampled,
 )
 from langslice.core.geometry.transforms import AffineTransform, Transform
@@ -47,7 +48,7 @@ class _Frame:
     """Where a fit samples: the source image ``(K, *spatial)`` with its origin and pixel step in the
     field's micrometres (x first), the affine *to_field* from fixed points to those micrometres,
     and, for an affine initial transform, *start* (it) and *from_moving* (moving points to the
-    field's micrometres).
+    field's micrometres); for another, *reads* (it, through which the source was read).
     """
 
     source: np.ndarray
@@ -56,6 +57,7 @@ class _Frame:
     to_field: AffineTransform
     start: AffineTransform | None = None
     from_moving: AffineTransform | None = None
+    reads: Transform | None = None
 
     @property
     def dimension(self) -> int:
@@ -126,11 +128,15 @@ class LDDMMRegistration:
         (:data:`~langslice.engines.lddmm.steps.VOLUME`), halved when its gradient turns and grown
         while it keeps its sign: STalign's 3-D default.
     fixed_points, moving_points
-        Landmark pairs, ``(n, 2)`` physical points of the fixed and the moving image, the same pair
-        on each row; None without landmarks. They add STalign's point term (each moving point flowed
-        forward and taken by the affine, near its fixed point); needs an affine initial transform.
+        Landmark pairs, physical points of the fixed and the moving image (``(n, 2)``, ``(n, 3)``
+        for an atlas plane), the same pair on each row; None without landmarks. They add STalign's
+        point term (each moving point flowed forward and taken by the affine, near its fixed
+        point); needs an affine initial transform.
     landmark_sd_um
-        How far a landmark pair may stay apart (``sigmaP``), in the fixed image's units.
+        How far a landmark pair may stay apart (``sigmaP``), in the fixed image's units (um of the
+        atlas plane for a moving atlas plane: see :meth:`register`; the moving image's units at
+        the fixed image's scale under an initial transform that is not affine, whose moving
+        points are found through it).
     device
         ``auto`` (the GPU when torch sees one), ``cpu``, ``cuda`` or a numbered GPU; float32 on a
         GPU, float64 on the CPU.
@@ -186,38 +192,64 @@ class LDDMMRegistration:
         *weights* weigh the fixed channels (each 1). *fixed_mask* (an array on the fixed grid or an
         ``Image`` in fixed space) and *moving_mask* (an array on the moving grid or an ``Image`` in
         moving space, read where each fixed pixel lands) leave pixels out of the matching term.
+
+        A moving atlas plane (a 2-D image in a 3-D space, ``job.atlas.reslice``) refits the affine
+        and pulls landmarks in the plane's own micrometres from its first pixel, the fixed image
+        taken at the plane's scale (moving units per fixed unit at its centre); the result maps
+        into the 3-D space.
         """
         if metric is not None and metric != "mean_squares" and not callable(metric):
             raise ValueError("an LDDMM metric is mean_squares or a callable")
         if regularizer is not None and not callable(regularizer):
             raise ValueError("an LDDMM regularizer is a callable of the velocity field")
+        initial = AffineTransform.identity(2) if initial_transform is None else initial_transform
+        landmarks = self.fixed_points is not None or self.moving_points is not None
+        affine = collapsed(initial)
+        if (
+            (self.refit_affine or landmarks)
+            and affine is not None
+            and moving.dimension == 2
+            and moving.physical_dimension == 3
+        ):
+            return _in_plane(
+                self,
+                fixed,
+                moving,
+                affine,
+                fixed_mask=fixed_mask,
+                moving_mask=moving_mask,
+                metric=metric,
+                regularizer=regularizer,
+                weights=weights,
+            )
         started = time.perf_counter()
         linear = fixed.affine[:2, :2]
         if fixed.dimension != 2 or fixed.physical_dimension != 2 or linear[0, 1] or linear[1, 0]:
             raise ValueError("the fixed image is 2-D on an axis-aligned grid")
-        initial = AffineTransform.identity(2) if initial_transform is None else initial_transform
         values = channels(fixed).transpose(2, 0, 1).astype(np.float64)
         count = values.shape[0]
         channel_weights = np.ones(count) if weights is None else np.asarray(weights, np.float64)
         if channel_weights.shape != (count,):
             raise ValueError(f"weights has {channel_weights.size} entries for {count} channels")
         frame = _frame(fixed, moving, initial)
-        landmarks = self.fixed_points is not None or self.moving_points is not None
-        if (self.refit_affine or landmarks) and (
+        if self.refit_affine and (
             frame.start is None or moving.physical_dimension != moving.dimension
         ):
-            raise ValueError(
-                "refit_affine and landmarks need an affine and a moving image in its own space"
-            )
+            raise ValueError("refit_affine needs an affine and a moving image in its own space")
+        if landmarks and frame.start is not None and moving.physical_dimension != moving.dimension:
+            raise ValueError("landmarks under an affine need a moving image in its own space")
         if landmarks and frame.dimension != 2:
             raise ValueError("landmarks pull a 2-D moving image")
         if landmarks and (
             self.fixed_points is None
             or self.moving_points is None
-            or np.shape(self.fixed_points) != np.shape(self.moving_points)
             or np.shape(self.fixed_points)[-1:] != (2,)
+            or np.shape(self.moving_points) != (len(self.fixed_points), moving.physical_dimension)
         ):
-            raise ValueError("fixed_points and moving_points are (n, 2) arrays of the same pairs")
+            raise ValueError(
+                "fixed_points (n, 2) and moving_points (n, the moving space's axes) are the same "
+                "pairs"
+            )
         fixed_weight = _fixed_weight(fixed_mask, fixed)
         moving_weight = _moving_weight(moving_mask, moving, initial, fixed, frame)
         velocity, fitted, record = _fit(
@@ -253,6 +285,51 @@ class LDDMMRegistration:
         )
 
 
+def _in_plane(
+    method: LDDMMRegistration,
+    fixed: Image,
+    moving: Image,
+    initial: AffineTransform,
+    *,
+    fixed_mask: Image | np.ndarray | None,
+    moving_mask: Image | np.ndarray | None,
+    metric: Any,
+    regularizer: Any,
+    weights: Sequence[float] | None,
+) -> RegistrationResult:
+    """The fit of a moving atlas plane in the plane's own micrometres (:meth:`register`)."""
+    spacing = moving.spacing
+    into = AffineTransform(np.diag([*spacing, 1.0])) @ AffineTransform(moving.affine).inverse()
+    out = AffineTransform(moving.affine @ np.diag([1.0 / spacing[0], 1.0 / spacing[1], 1.0]))
+    assert isinstance(into, AffineTransform)
+    scale = moving_scale(initial, fixed)
+    fixed_weight = _fixed_weight(fixed_mask, fixed)
+    if isinstance(moving_mask, Image):
+        moving_mask = resampled(moving_mask, AffineTransform.identity(3), moving)
+    points = method.moving_points
+    if points is not None and np.shape(points)[-1:] != (3,):
+        raise ValueError("moving_points on an atlas plane are (n, 3) points of the atlas")
+    held = replace(
+        method,
+        fixed_points=None
+        if method.fixed_points is None
+        else np.asarray(method.fixed_points, np.float64) * scale,
+        moving_points=None if points is None else into.transform_points(np.asarray(points, float)),
+    )
+    result = held.register(
+        Image(fixed.array, np.diag([scale, scale, 1.0]) @ fixed.affine),
+        Image(moving.array, np.diag([*spacing, 1.0])),
+        initial_transform=into @ initial @ AffineTransform(np.diag([1 / scale, 1 / scale, 1.0])),
+        fixed_mask=fixed_weight,
+        moving_mask=moving_mask,
+        metric=metric,
+        regularizer=regularizer,
+        weights=weights,
+    )
+    whole = out @ result.transform @ AffineTransform(np.diag([scale, scale, 1.0]))
+    return replace(result, transform=whole)
+
+
 def _frame(fixed: Image, moving: Image, initial: Transform) -> _Frame:
     """The source a fit samples and the frame of its velocity."""
     affine = collapsed(initial)
@@ -280,7 +357,7 @@ def _frame(fixed: Image, moving: Image, initial: Transform) -> _Frame:
     on_fixed = np.asarray(resampled(moving, initial, fixed), dtype=np.float64)
     if on_fixed.ndim == 2:
         on_fixed = on_fixed[..., None]
-    scale = _scale(initial, fixed)
+    scale = moving_scale(initial, fixed)
     origin = fixed.origin
     spacing = np.diag(fixed.affine[:2, :2])
     return _Frame(
@@ -288,18 +365,8 @@ def _frame(fixed: Image, moving: Image, initial: Transform) -> _Frame:
         origin_um=(float(origin[0] * scale), float(origin[1] * scale)),
         spacing_um=(float(spacing[0] * scale), float(spacing[1] * scale)),
         to_field=AffineTransform(np.diag([scale, scale, 1.0])),
+        reads=initial,
     )
-
-
-def _scale(initial: Transform, fixed: Image) -> float:
-    """Moving units per fixed unit at the fixed image's centre."""
-    centre = fixed.index_to_physical((np.asarray(fixed.shape[::-1], np.float64) - 1.0) / 2.0)
-    step = np.diag(fixed.affine[:2, :2])
-    points = np.stack([centre, centre + [step[0], 0.0], centre + [0.0, step[1]]])
-    moved = initial.transform_points(points)
-    across, down = moved[1] - moved[0], moved[2] - moved[0]
-    area = math.sqrt(max(float(across @ across * (down @ down) - (across @ down) ** 2), 0.0))
-    return math.sqrt(area / abs(float(step[0] * step[1])))
 
 
 def _fixed_weight(mask: Image | np.ndarray | None, fixed: Image) -> np.ndarray | None:
@@ -405,7 +472,7 @@ def _fit(
         (frame.origin_um[1], frame.origin_um[0]),
         (frame.spacing_um[1], frame.spacing_um[0]),
     )
-    pairs = _pairs(method, frame)
+    pairs = _pairs(method, frame, fixed)
     step = (
         stable_step(
             values,
@@ -550,17 +617,16 @@ def _descend(
             smoothness = velocity.whitened_velocity.square().sum() * cell / (2.0 * sd_r**2)
             energy = matching + smoothness
             if pairs is not None:
-                assert moving_to_fixed is not None and from_moving is not None
                 carried = inverse_flow(
                     tensor(pairs.field_points)[None],
                     velocity.velocity(),
                     velocity.low_um,
                     velocity.high_um,
                 )[0]
-                back = torch.linalg.inv(from_moving)
-                landed = (
-                    carried @ (moving_to_fixed @ back)[:2, :2].T + (moving_to_fixed @ back)[:2, 2]
-                )
+                landed = carried
+                if moving_to_fixed is not None and from_moving is not None:
+                    into = moving_to_fixed @ torch.linalg.inv(from_moving)
+                    landed = carried @ into[:2, :2].T + into[:2, 2]
                 miss = landed - tensor(pairs.fixed_points)
                 energy = energy + miss.square().sum() / (2.0 * method.landmark_sd_um**2)
             if regularizer is not None:
@@ -659,12 +725,29 @@ class _Pairs:
     curvature: Landmarks
 
 
-def _pairs(method: LDDMMRegistration, frame: _Frame) -> _Pairs | None:
-    """The method's landmark pairs in the frame of the fit; None without."""
+def _pairs(method: LDDMMRegistration, frame: _Frame, fixed: Image) -> _Pairs | None:
+    """The method's landmark pairs in the frame of the fit; None without. Under an affine the
+    moving points are taken into the field and the flowed points back to the fixed image by the
+    affine; under another initial transform (the source read through it onto the fixed grid) each
+    moving point is the fixed point that transform takes to it, both ends compared in the field's
+    micrometres."""
     if method.fixed_points is None or method.moving_points is None:
         return None
-    assert frame.start is not None and frame.from_moving is not None
-    field_points = frame.from_moving.transform_points(np.asarray(method.moving_points, float))
+    moving_points = np.asarray(method.moving_points, float)
+    fixed_points = np.asarray(method.fixed_points, float)
+    if frame.start is None:
+        assert frame.reads is not None
+        field_points = frame.to_field.transform_points(
+            _fixed_ends(frame.reads, moving_points, fixed)
+        )
+        tensor = np.eye(2) / method.landmark_sd_um**2
+        return _Pairs(
+            field_points=field_points,
+            fixed_points=frame.to_field.transform_points(fixed_points),
+            curvature=Landmarks(field_points[:, ::-1], (tensor[0, 0], tensor[0, 1], tensor[1, 1])),
+        )
+    assert frame.from_moving is not None
+    field_points = frame.from_moving.transform_points(moving_points)
     to_fixed = (
         np.linalg.inv(frame.start.matrix)[:2, :2] @ np.linalg.inv(frame.from_moving.matrix)[:2, :2]
     )
@@ -672,9 +755,32 @@ def _pairs(method: LDDMMRegistration, frame: _Frame) -> _Pairs | None:
     tensor = held.T @ held / method.landmark_sd_um**2
     return _Pairs(
         field_points=field_points,
-        fixed_points=np.asarray(method.fixed_points, float),
+        fixed_points=fixed_points,
         curvature=Landmarks(field_points[:, ::-1], (tensor[0, 0], tensor[0, 1], tensor[1, 1])),
     )
+
+
+INVERSE_STEPS = 6
+"""Gauss-Newton steps that refine a moving point's fixed end from its nearest fixed pixel."""
+
+
+def _fixed_ends(initial: Transform, moving_points: np.ndarray, fixed: Image) -> np.ndarray:
+    """``(n, 2)``: the fixed point *initial* takes to each moving point, from the fixed pixel it
+    takes nearest by Gauss-Newton steps on the transform's local Jacobian."""
+    pixels = fixed.index_to_physical(fixed.index_grid()).reshape(-1, 2)
+    landed = initial.transform_points(pixels)
+    steps = np.abs(np.diag(fixed.affine[:2, :2]))
+    found = []
+    for target in moving_points:
+        point = pixels[int(np.argmin(((landed - target) ** 2).sum(-1)))]
+        for _ in range(INVERSE_STEPS):
+            probes = np.stack([point, point + [steps[0], 0.0], point + [0.0, steps[1]]])
+            here, across, down = initial.transform_points(probes)
+            jacobian = np.stack([(across - here) / steps[0], (down - here) / steps[1]], 1)
+            delta, *_ = np.linalg.lstsq(jacobian, target - here, rcond=None)
+            point = point + delta
+        found.append(point)
+    return np.asarray(found, np.float64).reshape(-1, 2)
 
 
 def _affine_rates(

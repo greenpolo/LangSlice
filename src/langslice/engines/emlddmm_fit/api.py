@@ -53,10 +53,10 @@ def emlddmm(
     engine service; a section left out of the stack is in ``.failed``.
     """
     from langslice.engines import blocks
-    from langslice.engines.emlddmm.call import stack_call
-    from langslice.engines.emlddmm.landing import stack_proposals
-    from langslice.engines.emlddmm.settings import Options
-    from langslice.engines.emlddmm.stack import Ask
+    from langslice.engines.emlddmm_fit.call import stack_call
+    from langslice.engines.emlddmm_fit.landing import stack_proposals
+    from langslice.engines.emlddmm_fit.settings import Options
+    from langslice.engines.emlddmm_fit.stack import Ask
     from langslice.engines.sorting import Sorting
 
     held = sections_of(sections)
@@ -80,7 +80,7 @@ def emlddmm(
     if plane not in ("held", "free"):
         raise RefusedError(RefusalCode.BAD_ARGUMENT, f"plane is 'held' or 'free'; got {plane!r}")
     if plane == "free":
-        from langslice.engines.emlddmm.plane import free_plane_proposals
+        from langslice.engines.emlddmm_fit.plane import free_plane_proposals
 
         if fit != "both":
             raise RefusedError(
@@ -136,8 +136,8 @@ def emlddmm_plane(
     angles either side that end together are the answer. One fit over the whole stack, in the
     engine service; a section left out of the stack is in ``.failed``.
     """
-    from langslice.engines.emlddmm.plane import plane_proposals
-    from langslice.engines.emlddmm.stack import Ask
+    from langslice.engines.emlddmm_fit.plane import plane_proposals
+    from langslice.engines.emlddmm_fit.stack import Ask
 
     held = sections_of(sections)
     ask = Ask(

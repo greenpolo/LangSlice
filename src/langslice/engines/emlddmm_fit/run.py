@@ -11,15 +11,15 @@ import numpy as np
 from langslice.core.failures import ENGINE_FAILURES
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines.atlas_average import averaged_image
-from langslice.engines.emlddmm import engine
-from langslice.engines.emlddmm.settings import (
+from langslice.engines.emlddmm_fit import engine
+from langslice.engines.emlddmm_fit.settings import (
     EXAMPLE,
     LATTICE_PX,
     Array,
     Options,
     atlas_step_scale,
 )
-from langslice.engines.emlddmm.stack import Placed, Stack
+from langslice.engines.emlddmm_fit.stack import Placed, Stack
 from langslice.engines.pixels import sample_pixels
 from langslice.engines.sorting import Sorting
 from langslice.job.context import ToolContext
