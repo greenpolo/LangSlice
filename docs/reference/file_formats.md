@@ -287,9 +287,10 @@ and never applied, is deleted after the section's next write. It holds:
 - `record.json`, written last (a folder without it is incomplete):
   `version` 3, `step` (0 for a deformation on the linear placement),
   `parent` (the folder name of the record this step was fitted on, a sibling
-  in the same `deformable/` folder, or null), `placement` (atlas, position,
+  in the same `deformable/` folder, or null), `placement` (position,
   plane, angles, `atlas_to_section`: native atlas-plane pixel centres to
-  fit-grid pixel centres, `section_mm_per_px`), `section_size` (the fit
+  fit-grid pixel centres, `section_mm_per_px`; LangSlice reads these keys
+  only, an older record's `atlas_name` and `source` are not read), `section_size` (the fit
   grid, `[width, height]`: the oriented section render the fit ran on, not
   the image file), `settings`, `field_convention`, `fields` (how the
   fields are stored, below), `inverse_source`,
@@ -342,7 +343,7 @@ whole deformation (`section_grid`, or `engine_grid` without a `parent`), a
 there is no inverse; a step to compose with its parent and a landmark
 mesh are not stated); a `sequence` `placed_atlas` -> `atlas` of a `scale`
 (mm to placed pixels), an `affine` (placed pixels to native atlas-plane
-pixels: the inverse of `atlas_to_section`), an `affine` from the 2-D plane
+pixels: the inverse of the record's `atlas_to_section`), an `affine` from the 2-D plane
 into the 3-D volume (`native_to_volume_index`) and a `scale` by the
 resolution; and an `identity` from each image group's `section` system to
 the scene's. The metadata is written from `record.json` and never read back.

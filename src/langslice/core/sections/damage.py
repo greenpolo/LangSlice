@@ -149,10 +149,13 @@ def side_pair_refusal(
         fits, or the section has no usable placement (not checked).
     """
     try:
-        placement = fit_grid(state, workspace, section).placement
+        grid = fit_grid(state, workspace, section)
     except ValueError:
         return None
-    sides = sides_for(names, placement.on(workspace.atlas), placement.atlas_to_section)
+    placement = grid.placement
+    sides = sides_for(
+        names, placement.on(workspace.atlas), placement.plane_to_pixels(grid.mm_per_px)
+    )
     pair = None if sides is None else sides.shown_names
     for name in names:
         region, side = split_side(name)

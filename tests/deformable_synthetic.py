@@ -18,12 +18,12 @@ import cv2
 import numpy as np
 from PIL import Image
 
-from langslice.core.atlas.planes import PlaneCut
-from langslice.core.fits.deformable.geometry import Placement
+from langslice.core.atlas.planes import SlicePlane
+from langslice.core.geometry.placement import Placement
 
 CTX, STR, TH, HY, VS, VL = 2, 3, 4, 5, 73, 81
 SECTION_MM_PER_PX = 0.025
-ATLAS_TO_SECTION = np.array([[2.0, 0.0, 10.0], [0.0, 2.0, 8.0], [0.0, 0.0, 1.0]])
+PIXELS_TO_PLANE = np.array([[0.5, 0.0, -5.0], [0.0, 0.5, -4.0], [0.0, 0.0, 1.0]])
 SECTION_SIZE = (340, 260)
 PLANES = 6
 REFERENCE_PLANE = 2
@@ -109,11 +109,8 @@ class SyntheticAtlas:
 
 
 def placement() -> Placement:
-    return Placement(
-        atlas_name=SyntheticAtlas.atlas_name,
-        cut=PlaneCut("coronal", REFERENCE_PLANE * VOXEL_MM),
-        atlas_to_section=ATLAS_TO_SECTION,
-        section_mm_per_px=SECTION_MM_PER_PX,
+    return Placement.on_pixels(
+        "coronal", SlicePlane(REFERENCE_PLANE * VOXEL_MM), PIXELS_TO_PLANE, SECTION_MM_PER_PX
     )
 
 
@@ -153,7 +150,7 @@ def render_section(
     yy, xx = np.indices((height, width), dtype=np.float64)
     qx = xx + field_mm[..., 0] / SECTION_MM_PER_PX
     qy = yy + field_mm[..., 1] / SECTION_MM_PER_PX
-    inverse = np.linalg.inv(ATLAS_TO_SECTION)
+    inverse = PIXELS_TO_PLANE
     nx = (inverse[0, 0] * qx + inverse[0, 1] * qy + inverse[0, 2]).astype(np.float32)
     ny = (inverse[1, 0] * qx + inverse[1, 1] * qy + inverse[1, 2]).astype(np.float32)
     template = atlas.template[plane]

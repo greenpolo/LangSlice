@@ -9,6 +9,8 @@ from typing import Any
 import numpy as np
 from PIL import Image
 
+from langslice.core.geometry.affine import pixel_center_map
+
 KEYS = ("pixel_to_file_fraction", "pixel_to_native")
 
 
@@ -38,8 +40,7 @@ class Rendered:
         """*image*, cut from this one at *box* (None: the whole) and possibly
         resized, with this one's maps carried onto its pixel centres."""
         x0, y0, x1, y1 = box or (0, 0, self.image.width, self.image.height)
-        sx, sy = (x1 - x0) / image.width, (y1 - y0) / image.height
-        to_source = np.array([[sx, 0, x0 + (sx - 1) / 2], [0, sy, y0 + (sy - 1) / 2], [0, 0, 1.0]])
+        to_source = pixel_center_map(image.size, (x1 - x0, y1 - y0), (x0, y0))
         file_map, native_map = (
             None if held is None else np.asarray(held) @ to_source
             for held in (self.pixel_to_file_fraction, self.pixel_to_native)
@@ -61,7 +62,7 @@ def resized_recipe(
         return None
     out = copy.deepcopy(recipe)
     sx, sy = source[0] / target[0], source[1] / target[1]
-    to_source = np.array([[sx, 0, (sx - 1) / 2], [0, sy, (sy - 1) / 2], [0, 0, 1.0]])
+    to_source = pixel_center_map(target, source)
     for panel in out.get("endpoint_panels", []):
         panel["bounds"] = (np.asarray(panel["bounds"]) / [sx, sy, sx, sy]).tolist()
         for key in (*KEYS, "pixel_to_render"):

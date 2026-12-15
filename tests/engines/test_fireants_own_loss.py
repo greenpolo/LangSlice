@@ -14,7 +14,7 @@ from langslice.core.geometry.transforms import AffineTransform
 from langslice.engines import FireantsSyNRegistration, StainPreparation
 from langslice.engines._fireants.engine import _batched, _channel_loss, import_fireants
 from tests.deformable_synthetic import (
-    ATLAS_TO_SECTION,
+    PIXELS_TO_PLANE,
     SECTION_MM_PER_PX,
     SMOOTH_FIELD,
     SyntheticAtlas,
@@ -82,7 +82,7 @@ def _prepared() -> RegistrationInputs:
     step = SECTION_MM_PER_PX
     initial = (
         AffineTransform(on_um)
-        @ AffineTransform(np.linalg.inv(ATLAS_TO_SECTION))
+        @ AffineTransform(PIXELS_TO_PLANE)
         @ AffineTransform(np.diag([1.0 / step, 1.0 / step, 1.0]))
     )
     return StainPreparation(spacing_um=40.0)(

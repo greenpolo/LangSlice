@@ -21,7 +21,6 @@ from typing import TYPE_CHECKING, Any
 
 from PIL import Image
 
-from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.jsonable import to_jsonable
 from langslice.core.pictures.picture import Picture
 from langslice.core.refusal import RefusalCode, RefusedError
@@ -632,8 +631,7 @@ def _picture_sides(atlas: Any, chosen: Any, held: Picture) -> Any:
             "drawn in this script (section.overlay, a look reply), or name the "
             "region without a side",
         )
-    cut = frame.cut
-    planes = AtlasPlanes.at(atlas, cut.plane, cut.position_mm, cut.pitch_deg, cut.yaw_deg)
+    planes = frame.plane.on(atlas, frame.slicing_plane)
     linear = np.vstack([np.asarray(panel.section_matrix, dtype=np.float64), [0.0, 0.0, 1.0]])
     sides = chosen.sides_on(planes, np.linalg.inv(linear[:2, :2]) * panel.geometry.atlas_scale)
     if sides is None:

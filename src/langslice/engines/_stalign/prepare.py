@@ -303,7 +303,7 @@ def prepare_section(ctx: ToolContext, call: LddmmCall, name: str) -> Prepared | 
     frame, plane_image, resolved = section_frame(
         ctx, sid, call.atlas_image, call.section_image, call.extra_images
     )
-    if frame.placed_atlas_to_section is None:
+    if frame.placement is None:
         refusal = RefusedError(RefusalCode.PRECONDITION, "the section needs a transform first")
         return {"id": sid, **refusal.payload()}
     target = section_target(frame, section, call.section_image, call.extra_images)

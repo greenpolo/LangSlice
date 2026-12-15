@@ -88,11 +88,10 @@ def test_an_identity_deformation_moves_no_point(turn: dict[str, Any]) -> None:
         assert outcome(moved) == OK, moved
         before = np.asarray(job.section_maps(section).coords, dtype=float)
         frame = job.context.section(section).frame()
-        placed = frame.placed_atlas_to_section
         height, width = frame.image.shape[:2]
         cols, rows = np.meshgrid(np.arange(width, dtype=float), np.arange(height, dtype=float))
         points = np.stack([cols, rows, np.ones_like(cols)], axis=-1)
-        still = (points @ np.linalg.inv(placed).T)[..., :2].astype(np.float32)
+        still = (points @ frame.fit_to_native().T)[..., :2].astype(np.float32)
         written = job.write([job.section(section).deformation_from(still, note="identity")])
         assert section in written.written, written
         after = np.asarray(job.section_maps(section).coords, dtype=float)

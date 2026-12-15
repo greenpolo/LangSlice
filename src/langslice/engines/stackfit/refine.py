@@ -202,9 +202,11 @@ Start = DepthSearch | AngleSearch | StackRefinement | None
 
 
 @dataclass(frozen=True)
-class _Placement:
-    """Where a refinement starts: ``(n,)`` positions, the ``(pitch, yaw)``
-    and ``(n, 2, 3)`` fit-grid to native-pixel maps."""
+class _StartBatch:
+    """Where a refinement starts, as the optimizer holds it: ``(n,)``
+    positions, the ``(pitch, yaw)`` and ``(n, 2, 3)`` fit-grid to
+    native-pixel maps (each section's placement on its fit grid,
+    ``Section.fit_to_native``; ``Section.transform_from`` takes it back)."""
 
     positions_mm: np.ndarray
     angles_deg: np.ndarray
@@ -293,7 +295,7 @@ def refine_stack(
             RefusalCode.BAD_ARGUMENT,
             "images were read from other sections, or in another order, than sections",
         )
-    placed = _placement(sections, start, positions_mm, angles, linear)
+    placed = _start_batch(sections, start, positions_mm, angles, linear)
     seeds = np.asarray(seeds_deg, dtype=np.float64).reshape(-1, 2)
     if not len(seeds):
         raise ValueError("refine_stack needs at least one seed")
@@ -356,7 +358,7 @@ def _angle_rise(
         found.sections,
         images,
         sampler,
-        _placement(found.sections, found, None, None),
+        _start_batch(found.sections, found, None, None),
         np.asarray(offsets, dtype=np.float64),
         spacing_mm,
         descending,
@@ -372,13 +374,13 @@ def _angle_rise(
     return rise
 
 
-def _placement(
+def _start_batch(
     sections: Sequence[Section],
     start: Start,
     positions_mm: Any,
     angles: Sequence[float] | None,
     linear: Any = None,
-) -> _Placement:
+) -> _StartBatch:
     """Where *start* (as :func:`refine_stack` takes it) puts *sections*,
     with *positions_mm*, *angles* and *linear* in place of its own when
     given."""
@@ -391,7 +393,7 @@ def _placement(
         if [section.id for section in fits.sections] != ids:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, "the search was of other sections")
         rows = np.arange(n)
-        held = _Placement(
+        held = _StartBatch(
             fits.positions_mm[rows, start.choice].astype(np.float64),
             np.array(
                 [
@@ -404,7 +406,7 @@ def _placement(
     elif isinstance(start, StackRefinement):
         if [section.id for section in start.sections] != ids:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, "the refinement was of other sections")
-        held = _Placement(
+        held = _StartBatch(
             start.positions_mm[start.best].astype(np.float64),
             start.angles_deg[start.best].astype(np.float64),
             start.linear[start.best].astype(np.float64),
@@ -425,7 +427,7 @@ def _placement(
                 "section's map a little and does not find one. Start from a search (start=), "
                 "give the maps it found (linear=), or write the transforms first",
             )
-        held = _Placement(
+        held = _StartBatch(
             np.array([float(section.position_mm or 0.0) for section in sections]),
             np.asarray(np.mean([section.angles for section in sections], axis=0), np.float64),
             np.stack([section.fit_to_native for section in sections]).astype(np.float64),
@@ -434,16 +436,16 @@ def _placement(
         given = np.asarray(positions_mm, dtype=np.float64).reshape(-1)
         if given.shape != (n,):
             raise RefusedError(RefusalCode.BAD_ARGUMENT, f"positions_mm takes {n} numbers")
-        held = _Placement(given, held.angles_deg, held.linear)
+        held = _StartBatch(given, held.angles_deg, held.linear)
     if linear is not None:
         maps = np.asarray(linear, dtype=np.float64)
         if maps.shape != (n, 2, 3):
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT, f"linear takes {n} maps of 2 rows and 3 columns"
             )
-        held = _Placement(held.positions_mm, held.angles_deg, maps)
+        held = _StartBatch(held.positions_mm, held.angles_deg, maps)
     if angles is not None:
-        held = _Placement(
+        held = _StartBatch(
             held.positions_mm, np.asarray(angles, dtype=np.float64).reshape(2), held.linear
         )
     return held
@@ -479,7 +481,7 @@ class _Descent:
         sections: Sequence[Section],
         images: StackImages,
         sampler: AtlasSampler,
-        placed: _Placement,
+        placed: _StartBatch,
         seeds: np.ndarray,
         spacing_mm: Any,
         descending: bool,
