@@ -867,11 +867,12 @@ def test_an_itk_displacement_field_and_its_inverse_undo_each_other(
 def test_the_linear_abba_project_takes_no_option_and_writes_no_warp() -> None:
     import pytest
 
-    from langslice.core.refusal import RefusedError
+    from langslice.core.refusal import RefusalCode, RefusedError
 
     with placed_job(tasks=["position", "transform"]) as job:
         place(job, [4.0, 6.0, 8.0], (0.0, 0.0), [{}, {}, {}])
-        with pytest.raises(RefusedError, match="takes no options"):
+        with pytest.raises(RefusedError, match="takes no options") as refused:
             job.export("abba_linear", warps=True)
+        assert refused.value.code == RefusalCode.BAD_ARGUMENT
         written = job.export("abba_linear")
         assert written.facts["warped"] == []
