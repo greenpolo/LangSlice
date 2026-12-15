@@ -41,14 +41,14 @@ def stalign(
     the classes' spreads (``sigmaM``, ``sigmaB``, ``sigmaA``; None is
     STalign's 1, 2 and 5), *background_mean* and *artifact_mean* fix a
     class's brightness (None estimates it). *fit* ``warp`` holds
-    the section's transform and bends the atlas on it (LangSlice's
-    ``LDDMMRegistration``, STalign's energy and steps); ``both`` refits the affine with the warp, as
-    STalign runs by default, and proposes the whole map as the deformation (a
-    section holding a deformation is refused: fit ``warp`` on it). With
+    the section's transform and bends the atlas on it; ``both`` refits the
+    affine with the warp, as STalign runs by default, and proposes the whole
+    map as the deformation (a section holding a deformation is refused: fit ``warp`` on it). With
     *landmarks* the section's landmark pairs on its current plane pull the
     fit (STalign's point term, *landmark_sd_um* its ``sigmaP``); a section
-    without pairs is refused. One section after another, in this process; a
-    section that cannot be fitted is in ``.failed``."""
+    without pairs is refused. Every fit is LangSlice's ``LDDMMRegistration``
+    with STalign's energy and steps. One section after another, in this
+    process; a section that cannot be fitted is in ``.failed``."""
     from langslice.engines._shared.sorting import Sorting
     from langslice.engines._stalign.landing import proposals
     from langslice.engines._stalign.settings import Options

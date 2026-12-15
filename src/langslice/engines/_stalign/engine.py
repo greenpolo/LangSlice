@@ -1,5 +1,7 @@
-"""Call STalign 2.0 in LangSlice's worker processes, for ``langslice.engines.stalign``
-and ``langslice.engines.stalign_plane``.
+"""Call STalign 2.0's 3-D-to-slice fit in LangSlice's worker processes, for
+``langslice.engines.stalign_plane`` and ``langslice.engines.stalign_3d``, and
+hold the settings and results of the 2-D fit that
+:class:`~langslice.engines._lddmm.engine.LDDMMRegistration` runs.
 
 STalign 2.0.0 (JEFworks-Lab main 8a84bf1f, GPL-3.0) is vendored as
 ``langslice._vendor.stalign`` (its pure-torch engine; the optional C++ engine
@@ -7,21 +9,12 @@ is not included) and imported when a call runs, never when the package
 loads. The call prepares every image and frame; this module only calls
 STalign and samples its result.
 
-Two calls, each a frozen request and a frozen result:
-
-- :func:`run_lddmm` (:class:`LddmmRequest`): 2-D ``STalign.LDDMM``. The source
-  (C x h x w) sits on its pixel centres, the target (C x H x W) on its own, a
-  start affine takes source um to target um (row/col order), and the
-  result holds, for every query point (target um, row/col), the source point
-  STalign's map takes it to.
 - :func:`run_plane_search` (:class:`PlaneRequest`): 3-D
   ``STalign.LDDMM_3D_to_slice`` with ``niter=0``: the plane search and its
   refinement only, on the BrainGlobe atlas image the request names, read at
   50 um (the published atlas voxel, ``_atlas_average.py``), with the start
   affine taking atlas um to target um, target = (0, row um, col um).
-
-Both run on the CPU for the plane search; the 2-D fit runs on the GPU at
-float32 when the settings choose one, else on the CPU at float64.
+- :func:`run_slice_fit` (:class:`SliceRequest`): the same with its warp.
 
 Each call runs in a worker process of its own (:data:`STALIGN_WORKERS`, kept
 worker processes of :func:`langslice.runtime.executor.run` in the engine
@@ -78,16 +71,6 @@ class _Fit(Protocol):
 class _STalign(Protocol):
     """Name the functions of STalign this module calls (it ships no types)."""
 
-    def LDDMM(
-        self,
-        source_axes: list[np.ndarray],
-        source: np.ndarray,
-        target_axes: list[np.ndarray],
-        target: np.ndarray,
-        /,
-        **_options: object,
-    ) -> _Fit: ...
-
     def LDDMM_3D_to_slice(
         self,
         source_axes: list[np.ndarray],
@@ -97,16 +80,6 @@ class _STalign(Protocol):
         /,
         **_options: object,
     ) -> _Fit: ...
-
-    def build_transform(
-        self,
-        xv: list[torch.Tensor],
-        v: torch.Tensor,
-        A: torch.Tensor,
-        *,
-        direction: str,
-        XJ: torch.Tensor,
-    ) -> torch.Tensor: ...
 
     def build_transform3D(
         self,
@@ -137,7 +110,7 @@ class Machine:
 
 @dataclass(frozen=True)
 class LddmmSettings:
-    """Hold STalign's keyword arguments for the 2-D fit.
+    """Hold the settings of the 2-D fit.
 
     Parameters
     ----------
@@ -170,64 +143,6 @@ class LddmmSettings:
     time_steps: int = 4
     landmark_sd_um: float = 20.0
 
-    def keywords(self) -> dict[str, object]:
-        """Return the keyword arguments STalign's ``LDDMM`` takes."""
-        keywords: dict[str, object] = {
-            **self.sorting.keywords(),
-            "a": self.kernel_um,
-            "sigma_disp": self.displacement_um,
-            "niter": self.iterations,
-            "nt": self.time_steps,
-            "sigmaP": self.landmark_sd_um,
-        }
-        if self.mixture_classes is not None:
-            keywords["mixture"] = {"classes": self.mixture_classes}
-        if not self.refit_transform:
-            keywords["epL"] = 0.0
-            keywords["epT"] = 0.0
-        return keywords
-
-
-@dataclass(frozen=True)
-class LddmmRequest:
-    """Hold one 2-D fit.
-
-    Parameters
-    ----------
-    source
-        The atlas image, ``(channels, h, w)``.
-    source_rows_um, source_cols_um
-        Its pixel centres, um.
-    target
-        The section images, ``(channels, H, W)``.
-    target_rows_um, target_cols_um
-        Its pixel centres, um.
-    start
-        The start affine (3 x 3), source um to target um, row/col order.
-    query_um
-        Where the map is read, ``(N, 2)`` target um, row/col.
-    settings
-        STalign's keyword arguments.
-    machine
-        Where the fit runs.
-    points_source, points_target
-        Landmark pairs, ``(N, 2)`` source um and target um, row/col; None
-        without landmarks.
-    """
-
-    source: np.ndarray
-    source_rows_um: np.ndarray
-    source_cols_um: np.ndarray
-    target: np.ndarray
-    target_rows_um: np.ndarray
-    target_cols_um: np.ndarray
-    start: np.ndarray
-    query_um: np.ndarray
-    settings: LddmmSettings
-    machine: Machine
-    points_source: np.ndarray | None = None
-    points_target: np.ndarray | None = None
-
 
 @dataclass(frozen=True)
 class LddmmResult:
@@ -236,15 +151,11 @@ class LddmmResult:
     Parameters
     ----------
     source_um
-        The source point STalign's map takes each query point to, ``(N, 2)``.
-    affine
-        The fitted affine (3 x 3).
+        The source point the map takes each query point to, ``(N, 2)``.
     match_weights, background_weights, artifact_weights
         STalign's final sorting of the target's pixels.
-    energy
-        Its record per iteration: total, mismatch, smoothness.
     chosen
-        The settings STalign chose (its own record, plain values).
+        The settings chosen from the images (plain values).
     device
         The device and precision the fit ran at.
     seconds
@@ -254,11 +165,9 @@ class LddmmResult:
     """
 
     source_um: np.ndarray
-    affine: np.ndarray
     match_weights: np.ndarray
     background_weights: np.ndarray
     artifact_weights: np.ndarray
-    energy: np.ndarray
     chosen: Mapping[str, object]
     device: str
     seconds: float
@@ -379,22 +288,6 @@ class _Precision:
         return f"{self.device} {str(self.dtype).replace('torch.', '')}"
 
 
-def run_lddmm(request: LddmmRequest) -> LddmmResult:
-    """Run STalign's 2-D fit in a worker (:func:`_in_worker`): :func:`fit_lddmm`.
-
-    Parameters
-    ----------
-    request
-        The images, the start and the settings.
-
-    Returns
-    -------
-    LddmmResult
-        :func:`fit_lddmm`'s result.
-    """
-    return _in_worker(fit_lddmm, request, request.machine.threads)
-
-
 def run_plane_search(request: PlaneRequest) -> PlaneResult:
     """Run STalign's plane search in a worker (:func:`_in_worker`): :func:`search_plane`.
 
@@ -422,69 +315,6 @@ def _in_kept_workers(task: Callable[[_Q], _R], request: _Q, threads: int) -> _R:
     (:data:`STALIGN_WORKERS`), holding *threads* cores; a worker that died
     raises ``BrokenProcessPool``, and the next call starts them again."""
     return executor.run(task, request, cost=executor.Cost(cpu=threads), keep=STALIGN_WORKERS)
-
-
-def fit_lddmm(request: LddmmRequest) -> LddmmResult:
-    """Run STalign's 2-D fit and sample its map at the query points.
-
-    Parameters
-    ----------
-    request
-        The images, the start and the settings.
-
-    Returns
-    -------
-    LddmmResult
-        The map at the query points, the fitted affine, the final sorting
-        and the energy record.
-    """
-    import torch
-
-    precision = _Precision.for_fit(request.machine.device)
-    started = time.monotonic()
-    stalign = _stalign()
-    start = request.start
-    with gpu_turn(precision.device) as turn:
-        fit = stalign.LDDMM(
-            [request.source_rows_um, request.source_cols_um],
-            request.source,
-            [request.target_rows_um, request.target_cols_um],
-            request.target,
-            pointsI=request.points_source,
-            pointsJ=request.points_target,
-            L=start[:2, :2].copy(),
-            T=start[:2, 2].copy(),
-            prefit=False,
-            draw=False,
-            device=precision.device,
-            dtype=precision.dtype,
-            num_threads=request.machine.threads,
-            **request.settings.keywords(),
-        )
-        velocity = fit["v"]
-        query = np.asarray(request.query_um, np.float64)
-        sampled = [np.zeros((0, 2))]
-        for first in range(0, len(query), QUERY_CHUNK):
-            points = torch.as_tensor(
-                query[first : first + QUERY_CHUNK], dtype=velocity.dtype, device=velocity.device
-            )[:, None]
-            with torch.no_grad():
-                mapped = stalign.build_transform(
-                    fit["xv"], velocity, fit["A"], direction=BACKWARD, XJ=points
-                )
-            sampled.append(_plain(mapped)[:, 0])
-    return LddmmResult(
-        source_um=np.concatenate(sampled, 0),
-        affine=_plain(fit["A"]),
-        match_weights=_plain(fit["WM"]),
-        background_weights=_plain(fit["WB"]),
-        artifact_weights=_plain(fit["WA"]),
-        energy=_plain(fit["Esave"]) if request.settings.iterations > 0 else np.zeros((0, 3)),
-        chosen=_plain_tree(fit["settings"]),
-        device=precision.named(),
-        seconds=time.monotonic() - started,
-        gpu_wait_s=turn.waited_s,
-    )
 
 
 @dataclass(frozen=True)

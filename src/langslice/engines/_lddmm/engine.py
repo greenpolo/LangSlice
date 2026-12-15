@@ -29,6 +29,17 @@ reads the moving image onto the fixed grid through it first, and the
 velocity lives on the fixed grid in micrometres at the initial transform's
 scale.
 
+With *refit_affine* the affine that carries the fixed image's points into
+the moving image is fitted with the velocity, a plain gradient step on its
+linear part and on its shift (STalign's ``epL`` and ``epT``, chosen from
+the images as STalign chooses them unless given; taken ten times smaller
+while the velocity moves, as STalign takes them), and the result is that
+affine's inverse after the velocity's transform. Landmark pairs
+(*fixed_points*, *moving_points*) add STalign's point term
+``sum |A phi^-1(p) - q|^2 / (2 sigmaP^2)``: each moving point flowed
+forward (the velocity's exact inverse) and taken by the affine into the
+fixed space, near its fixed point. Both need an affine initial transform.
+
 The matching weights ``W`` are 1 (a fixed mask's where one is given) unless
 a *mixture* weighs each pixel as matching, background or artifact
 (:func:`~langslice.engines.stackfit.mixture.mixture_weights`, STalign's and
@@ -56,7 +67,10 @@ from langslice.core.geometry.registration import (
 )
 from langslice.core.geometry.transforms import AffineTransform, Transform
 from langslice.engines._lddmm.steps import (
+    STEPS,
+    Landmarks,
     SourceGrid,
+    affine_steps,
     intensity_scale,
     regularizer_sd,
     smoothing_kernel,
@@ -77,12 +91,16 @@ VERSION = "LangSlice LDDMM (STalign 2.0 energy and steps)"
 class _Frame:
     """Where a fit samples: the source image ``(K, h, w)`` with its origin and
     pixel step in the field's micrometres (x, y), and the affine *to_field*
-    from fixed points to those micrometres."""
+    from fixed points to those micrometres; when the initial transform is
+    affine, *start* (it) and *from_moving* (moving points to the field's
+    micrometres)."""
 
     source: np.ndarray
     origin_um: tuple[float, float]
     spacing_um: tuple[float, float]
     to_field: AffineTransform
+    start: AffineTransform | None = None
+    from_moving: AffineTransform | None = None
 
 
 @dataclass(frozen=True)
@@ -130,6 +148,18 @@ class LDDMMRegistration:
         steps between weighings.
     starting_weight
         The matching weight before the mixture's first weighing.
+    refit_affine
+        Whether the affine initial transform is fitted with the velocity
+        (module text).
+    affine_learning_rate
+        The steps on the affine's linear part and on its shift (``epL``,
+        ``epT``); None takes STalign's, chosen from the images.
+    fixed_points, moving_points
+        Landmark pairs, ``(n, 2)`` physical points of the fixed and the
+        moving image, the same pair on each row; None without landmarks.
+    landmark_sd_um
+        How far a landmark pair may stay apart (``sigmaP``), in the fixed
+        image's units.
     device
         ``auto`` (the GPU when torch sees one), ``cpu``, ``cuda`` or a
         numbered GPU; float32 on a GPU, float64 on the CPU.
@@ -150,6 +180,11 @@ class LDDMMRegistration:
     mixture_start: int = 50
     mixture_every: int = 5
     starting_weight: float = 1.0
+    refit_affine: bool = False
+    affine_learning_rate: tuple[float, float] | None = None
+    fixed_points: np.ndarray | None = field(default=None, hash=False)
+    moving_points: np.ndarray | None = field(default=None, hash=False)
+    landmark_sd_um: float = 20.0
     device: str = "auto"
 
     parallel_fits = 1
@@ -197,9 +232,19 @@ class LDDMMRegistration:
         if channel_weights.shape != (count,):
             raise ValueError(f"weights has {channel_weights.size} entries for {count} channels")
         frame = _frame(fixed, moving, initial)
+        landmarks = self.fixed_points is not None or self.moving_points is not None
+        if (self.refit_affine or landmarks) and frame.start is None:
+            raise ValueError("refit_affine and landmarks need a 2-D moving image and an affine")
+        if landmarks and (
+            self.fixed_points is None
+            or self.moving_points is None
+            or np.shape(self.fixed_points) != np.shape(self.moving_points)
+            or np.shape(self.fixed_points)[-1:] != (2,)
+        ):
+            raise ValueError("fixed_points and moving_points are (n, 2) arrays of the same pairs")
         fixed_weight = _fixed_weight(fixed_mask, fixed)
         moving_weight = _moving_weight(moving_mask, moving, initial, fixed, frame)
-        velocity, record = _fit(
+        velocity, fitted, record = _fit(
             self,
             values,
             frame,
@@ -210,7 +255,14 @@ class LDDMMRegistration:
             metric=metric if callable(metric) else None,
             regularizer=regularizer,
         )
-        step = velocity.transform(frame=frame.to_field)
+        if fitted is not None:
+            initial = fitted
+            assert frame.from_moving is not None
+            to_field = frame.from_moving @ fitted
+            assert isinstance(to_field, AffineTransform)
+        else:
+            to_field = frame.to_field
+        step = velocity.transform(frame=to_field)
         record["runtime_s"] = round(time.perf_counter() - started, 2)
         return RegistrationResult(
             transform=initial @ step,
@@ -229,13 +281,16 @@ def _frame(fixed: Image, moving: Image, initial: Transform) -> _Frame:
         columns = moving.affine[:reads, :2]
         spacing = (float(np.linalg.norm(columns[:, 0])), float(np.linalg.norm(columns[:, 1])))
         to_index = AffineTransform(moving.affine).inverse()
-        held = AffineTransform(np.diag([spacing[0], spacing[1], 1.0])) @ to_index @ affine
-        assert isinstance(held, AffineTransform)
+        from_moving = AffineTransform(np.diag([spacing[0], spacing[1], 1.0])) @ to_index
+        held = from_moving @ affine
+        assert isinstance(held, AffineTransform) and isinstance(from_moving, AffineTransform)
         return _Frame(
             source=channels(moving).transpose(2, 0, 1).astype(np.float64),
             origin_um=(0.0, 0.0),
             spacing_um=spacing,
             to_field=held,
+            start=affine,
+            from_moving=from_moving,
         )
     on_fixed = np.asarray(resampled(moving, initial, fixed), dtype=np.float64)
     if on_fixed.ndim == 2:
@@ -298,13 +353,14 @@ def _fit(
     channel_weights: np.ndarray,
     metric: Callable[..., Any] | None,
     regularizer: Callable[[Any], Any] | None,
-) -> tuple[Any, dict[str, Any]]:
-    """The fitted velocity field and the record of how it ran."""
+) -> tuple[Any, AffineTransform | None, dict[str, Any]]:
+    """The fitted velocity field, the fitted affine (fixed points to moving
+    ones) when it was refitted, and the record of how it ran."""
     import torch
     import torch.nn.functional as F
 
     from langslice.engines.stackfit import losses
-    from langslice.engines.stackfit.velocity import VelocityField
+    from langslice.engines.stackfit.velocity import VelocityField, inverse_flow
 
     device = resolve_device(method.device)
     dtype = torch.float32 if on_gpu(device) else torch.float64
@@ -314,7 +370,7 @@ def _fit(
     determinant = abs(float(np.linalg.det(frame.to_field.matrix[:2, :2])))
     spacing = np.diag(fixed.affine[:2, :2])
     pixel_um = float(math.sqrt(abs(spacing[0] * spacing[1]) * determinant))
-    per_axis = (abs(spacing[1]) * math.sqrt(determinant), abs(spacing[0]) * math.sqrt(determinant))
+    per_axis = (abs(float(spacing[1])), abs(float(spacing[0])))
     nodes = _nodes(frame, method.expand, method.kernel_um)
     sd_r = (
         regularizer_sd(
@@ -346,6 +402,7 @@ def _fit(
         (frame.origin_um[1], frame.origin_um[0]),
         (frame.spacing_um[1], frame.spacing_um[0]),
     )
+    pairs = _pairs(method, frame)
     step = (
         stable_step(
             values,
@@ -357,10 +414,18 @@ def _fit(
             matching_sd=method.matching_sd,
             regularizer_sd=sd_r,
             time_steps=method.time_steps,
+            landmarks=None if pairs is None else pairs.curvature,
         )
         if method.learning_rate is None
         else float(method.learning_rate)
     )
+    affine_rates = (0.0, 0.0)
+    if method.refit_affine:
+        affine_rates = (
+            _affine_rates(method, values, source_grid, points, per_axis, frame)
+            if method.affine_learning_rate is None
+            else (float(method.affine_learning_rate[0]), float(method.affine_learning_rate[1]))
+        )
     cell = float(np.prod(velocity.spacing_um))
 
     def tensor(array: np.ndarray) -> Any:
@@ -374,6 +439,13 @@ def _fit(
     ]
     moving_held = None if moving_weight is None else tensor(moving_weight)[None, None]
     points_t = tensor(points)[None]
+    pixels_t = tensor(pixels)
+    from_moving = None if frame.from_moving is None else tensor(frame.from_moving.matrix)
+    moving_to_fixed = (
+        None
+        if frame.start is None
+        else tensor(np.linalg.inv(frame.start.matrix)).requires_grad_(method.refit_affine)
+    )
     origin = tensor(np.asarray(frame.origin_um))
     reach = tensor((np.asarray(frame.source.shape[:0:-1]) - 1.0) * np.asarray(frame.spacing_um))
     reach = reach.clamp_min(1e-12)
@@ -383,6 +455,10 @@ def _fit(
     with gpu_turn(device) as turn:
         for iteration in range(int(method.iterations)):
             optimizer.zero_grad()
+            if method.refit_affine:
+                assert moving_to_fixed is not None and from_moving is not None
+                into = from_moving @ torch.linalg.inv(moving_to_fixed)
+                points_t = (pixels_t @ into[:2, :2].T + into[:2, 2])[None]
             moved = velocity.transform_points(points_t)
             unit = ((moved - origin) / reach * 2.0 - 1.0).reshape(1, height, width, 2)
             read = F.grid_sample(
@@ -410,10 +486,35 @@ def _fit(
             matching = compared.sum() * total / (2.0 * method.matching_sd**2)
             smoothness = velocity.whitened_velocity.square().sum() * cell / (2.0 * sd_r**2)
             energy = matching + smoothness
+            if pairs is not None:
+                assert moving_to_fixed is not None and from_moving is not None
+                carried = inverse_flow(
+                    tensor(pairs.field_points)[None],
+                    velocity.velocity(),
+                    velocity.low_um,
+                    velocity.high_um,
+                )[0]
+                back = torch.linalg.inv(from_moving)
+                landed = (
+                    carried @ (moving_to_fixed @ back)[:2, :2].T + (moving_to_fixed @ back)[:2, 2]
+                )
+                miss = landed - tensor(pairs.fixed_points)
+                energy = energy + miss.square().sum() / (2.0 * method.landmark_sd_um**2)
             if regularizer is not None:
                 energy = energy + regularizer(velocity)
             energy.backward()
             optimizer.step()
+            if method.refit_affine:
+                assert moving_to_fixed is not None and moving_to_fixed.grad is not None
+                with torch.no_grad():
+                    gradient = moving_to_fixed.grad
+                    moving_to_fixed[:2, :2] -= (
+                        affine_rates[0] / STEPS.affine_slowdown * gradient[:2, :2]
+                    )
+                    moving_to_fixed[:2, 2] -= (
+                        affine_rates[1] / STEPS.affine_slowdown * gradient[:2, 2]
+                    )
+                    moving_to_fixed.grad = None
             energies.append((float(matching.detach()), float(smoothness.detach())))
             due = iteration - method.mixture_start
             if method.mixture is not None and due >= 0 and due % method.mixture_every == 0:
@@ -435,12 +536,76 @@ def _fit(
         "mixture": None if method.mixture is None else _named(method.mixture),
         "metric": "mean_squares" if metric is None else _named(metric),
         "regularizer": None if regularizer is None else _named(regularizer),
+        "affine_learning_rate": list(affine_rates) if method.refit_affine else None,
+        "landmarks": 0 if pairs is None else len(pairs.fixed_points),
         "energy_first": list(energies[0]) if energies else None,
         "energy_last": list(energies[-1]) if energies else None,
         "device": f"{device} {str(dtype).replace('torch.', '')}",
         "gpu_wait_s": round(turn.waited_s, 1),
     }
-    return velocity, record
+    fitted = None
+    if method.refit_affine and moving_to_fixed is not None:
+        fitted = AffineTransform(np.linalg.inv(moving_to_fixed.detach().double().cpu().numpy()))
+    return velocity, fitted, record
+
+
+@dataclass(frozen=True)
+class _Pairs:
+    """Landmark pairs as a fit uses them: the moving points in the field's
+    micrometres (x, y), the fixed points, and their curvature for the step
+    choices (row, column)."""
+
+    field_points: np.ndarray
+    fixed_points: np.ndarray
+    curvature: Landmarks
+
+
+def _pairs(method: LDDMMRegistration, frame: _Frame) -> _Pairs | None:
+    """The method's landmark pairs in the frame of the fit; None without."""
+    if method.fixed_points is None or method.moving_points is None:
+        return None
+    assert frame.start is not None and frame.from_moving is not None
+    field_points = frame.from_moving.transform_points(np.asarray(method.moving_points, float))
+    to_fixed = (
+        np.linalg.inv(frame.start.matrix)[:2, :2] @ np.linalg.inv(frame.from_moving.matrix)[:2, :2]
+    )
+    held = to_fixed[::-1, ::-1]
+    tensor = held.T @ held / method.landmark_sd_um**2
+    return _Pairs(
+        field_points=field_points,
+        fixed_points=np.asarray(method.fixed_points, float),
+        curvature=Landmarks(field_points[:, ::-1], (tensor[0, 0], tensor[0, 1], tensor[1, 1])),
+    )
+
+
+def _affine_rates(
+    method: LDDMMRegistration,
+    values: np.ndarray,
+    source: SourceGrid,
+    points: np.ndarray,
+    pixel_um: tuple[float, float],
+    frame: _Frame,
+) -> tuple[float, float]:
+    """STalign's steps on the affine (:func:`~langslice.engines._lddmm.steps.affine_steps`)
+    in (row, column) order."""
+    assert frame.start is not None and frame.from_moving is not None
+    swap = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
+    to_moving = swap @ np.linalg.inv(frame.from_moving.matrix) @ swap
+    linear = (swap @ np.linalg.inv(frame.start.matrix) @ swap)[:2, :2]
+    landmarks = None
+    if method.moving_points is not None:
+        landmarks = np.asarray(method.moving_points, float)[:, ::-1]
+    return affine_steps(
+        values,
+        source,
+        points[:, ::-1],
+        pixel_um=pixel_um,
+        matching_sd=method.matching_sd,
+        to_moving=to_moving,
+        linear=linear,
+        landmarks=landmarks,
+        landmark_sd_um=method.landmark_sd_um,
+    )
 
 
 def _nodes(frame: _Frame, expand: float, kernel_um: float) -> list[np.ndarray]:
