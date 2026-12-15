@@ -1,24 +1,4 @@
-"""The shapes of the toolbox's arguments, and the one check that refuses strays.
-
-An argument whose value is an object or a list of objects
-(``cutting_angles``, a landmark pair) is a typed dict. Typed dicts, not ``dict[str,
-Any]``: ADK and the MCP door
-both turn them into a JSON schema that names every key and its type, so the
-model sees the shape in the tool list, and the keys this module checks are
-the keys that schema shows.
-
-:func:`normalize_arguments` is the other shared rule: what the native tools
-accept as sent (a number where a filename is asked for, which the tools then
-refuse by name, a null picture option) is made schema-valid before a door that
-validates against the schema (MCP) checks it.
-
-:func:`argument_refusal` is the one strictness rule, used at every door: the
-toolbox's own wrapper (direct calls and nested keys), the agent's ADK plugin
-(ADK drops unknown top-level arguments before a tool runs, so it is checked
-before that); the MCP door leaves them to the toolbox. An unknown or
-misplaced key is refused with the key named and the accepted keys listed;
-nothing is silently dropped.
-"""
+"""The shapes of the toolbox's arguments, and the one check that refuses strays."""
 
 from __future__ import annotations
 
@@ -85,9 +65,8 @@ def _keys(typed: Any) -> list[str]:
 
 
 def parameters(func: Callable[..., Any]) -> dict[str, Any]:
-    """The tool's arguments as the model sees them: ``{name: annotation}``.
-
-    ADK's ``tool_context`` is the framework's, never the model's.
+    """The tool's arguments as the model sees them, ``{name: annotation}``, without ADK's
+    ``tool_context``.
     """
     signature = inspect.signature(func, eval_str=True)
     return {
@@ -136,16 +115,11 @@ def _without_nulls(value: Any) -> Any:
 def normalize_arguments(func: Callable[..., Any], args: Mapping[str, Any]) -> dict[str, Any]:
     """*args* as the native tools read them, in a shape *func*'s schema accepts.
 
-    The tools take a section by filename, and ADK hands them a number as
-    sent; a door that validates against the schema first (the MCP door's
-    pydantic check) would refuse a number where the schema says text with no word on
-    how sections are named. So a whole number in a text argument (``id``,
-    ``section``) or in a list of text (``slices``) becomes its text, and the
-    tool's own refusal (``NOT_FOUND``) says that sections are named
-    by filename and lists them. A null inside a typed-dict
-    argument (``cutting_angles``, each ``sections`` dict) means "not given",
-    as the tools read it, and is dropped; a null object argument is its
-    default. Nothing else changes: unknown keys are :func:`argument_refusal`'s.
+    A whole number in a text argument (``id``, ``section``) or a list of text (``slices``)
+    becomes its text, so the tool's own ``NOT_FOUND`` says that sections are named by filename.
+    A null inside a typed-dict argument (``cutting_angles``, each ``sections`` dict) means "not
+    given" and is dropped; a null object argument is its default. Nothing else changes: unknown
+    keys are :func:`argument_refusal`'s.
     """
     params = parameters(func)
     out = dict(args)
@@ -170,15 +144,12 @@ def normalize_arguments(func: Callable[..., Any], args: Mapping[str, Any]) -> di
 
 
 def argument_refusal(func: Callable[..., Any], args: Mapping[str, Any]) -> RefusedError | None:
-    """The refusal for unknown or misplaced arguments, or None when all are known.
+    """The ``BAD_ARGUMENT`` refusal (``tool``, ``problems``, ``message``) for unknown or misplaced
+    arguments, or None when all are known.
 
-    The refusal is ``BAD_ARGUMENT``, with ``tool``, ``problems`` and
-    ``message``.
-
-    Checks the top-level names against *func*'s signature, and every key of
-    an argument typed as a typed dict (``cutting_angles``) or a list of them
-    (``sections``) against that dict's keys. A value of the
-    wrong kind (a string where an object belongs) is left to the tool.
+    Checks the top-level names against *func*'s signature, and every key of a typed-dict
+    argument (``cutting_angles``) or list of them (``sections``). A value of the wrong kind is
+    left to the tool.
     """
     params = parameters(func)
     problems: list[dict[str, Any]] = []
@@ -250,9 +221,9 @@ def argument_refusal(func: Callable[..., Any], args: Mapping[str, Any]) -> Refus
 
 
 def asked_angles(state: Stack, given: Mapping[str, Any] | None) -> tuple[float, float] | None:
-    """The plane a picture is asked for at: ``cutting_angles``
-    (``pitch_deg``, ``yaw_deg``, either left out keeping the stack's own) as
-    ``(pitch_deg, yaw_deg)``; None when none is given."""
+    """``cutting_angles`` as ``(pitch_deg, yaw_deg)`` (a left-out one keeps the stack's own); None
+    when none is given.
+    """
     if not given:
         return None
     pitch, yaw = state.view_angles

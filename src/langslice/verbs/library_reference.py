@@ -1,12 +1,4 @@
-"""``LIBRARY.md`` in a job folder: every class and function a script uses, in one file.
-
-Agents spent many calls on ``help(...)`` (``atlas.planes``, ``mark_damage``,
-``SectionMask``, the engines most of all) and dumped ``help(job)``
-into files. :func:`library_text` reads the library itself with
-:mod:`inspect` (each public method's signature and its docstring's first
-paragraph), so the file is never out of step with the code; ``init`` and
-``launch`` write it beside ``TOOLS.md``.
-"""
+"""``LIBRARY.md`` in a job folder: every class and function a script uses, in one file."""
 
 from __future__ import annotations
 
@@ -102,7 +94,6 @@ print(job.pictures.show(joined.picture())[0].path)
 
 
 def library_text(folder: str) -> str:
-    """The text of ``LIBRARY.md`` for the job in *folder*."""
     from langslice import engines
     from langslice.core.geometry import transforms
     from langslice.core.geometry.image import Image
@@ -157,8 +148,7 @@ def library_text(folder: str) -> str:
 
 
 def write_library(folder: Path) -> Path | None:
-    """Write ``LIBRARY.md`` into the job *folder*; its path, or None when it
-    could not be written."""
+    """Write ``LIBRARY.md`` into *folder*; its path, or None when it could not be written."""
     import logging
 
     path = Path(folder) / LIBRARY_FILE

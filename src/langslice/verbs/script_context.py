@@ -23,16 +23,13 @@ class ScriptContext(ToolContext):
     every property of a section.
     ``pictures.show`` saves a picture of the script's (a proposal's overlay,
     a sheet of candidates) as a numbered picture of the job, tool ``script``;
-    nothing of the registration is written by it. Every picture, a reply's
-    (``reply.pictures``) and one drawn here, is a
+    nothing of the registration is written by it. Every picture is a
     :class:`~langslice.job.picture.Picture`.
 
-    The job's things are on the handle and here alike (``help(job)`` indexes
-    them): ``job.atlas`` (planes, regions, volumes), ``job.section("<file>")``
-    (its facts, images, fit frame, points, and the proposals made for it),
-    ``job.pictures`` and ``job.write``. The parts here hold the rest:
-    ``c.exchange`` (an outside engine's files, registration files) and
-    ``c.writes`` (a made image, a layer, damage marks).
+    ``job.atlas``, ``job.section("<file>")``, ``job.pictures`` and ``job.write``
+    are on the handle and here alike (``help(job)`` indexes them). The parts here
+    hold the rest: ``c.exchange`` (an outside engine's files, registration files)
+    and ``c.writes`` (a made image, a layer, damage marks).
 
     How (``c = job.context``; ``docs/developers/library.md``, "Your own method", has a
     worked example):

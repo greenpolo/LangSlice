@@ -1,17 +1,4 @@
-"""The job folder's reference card: ``AGENTS.md`` and ``CLAUDE.md``, identical.
-
-A coding agent (Claude Code reads ``CLAUDE.md``, Codex ``AGENTS.md``) that
-opens a job folder reads this first: what the folder holds, which file is the
-truth and which are derived, how to get atlas coordinates for a picture, the
-CLI verbs, the Python import path and what a method
-returns, and where the agent keeps its own files. Generated from code (the
-verbs the job's run has, :func:`langslice.verbs.catalog.enabled` with the
-scripting verbs and their declarations, the job's own
-transform cap), so it cannot drift from what the doors offer; written when a
-job folder is created and rewritten whenever a LangSlice that would word it
-differently opens the folder (:func:`write_card`). One screen: the details are
-one command away (``langslice job FOLDER schema TOOL``).
-"""
+"""The job folder's reference card: ``AGENTS.md`` and ``CLAUDE.md``, identical."""
 
 from __future__ import annotations
 
@@ -31,7 +18,6 @@ TOOLS_FILE = "TOOLS.md"
 
 
 def card_text(layout: JobLayout) -> str:
-    """The card for the job folder *layout* (see the module text)."""
     images = str(layout.image_folder) if layout.image_folder is not None else "the images"
     run = set(enabled(scripting=True))
     verbs = "\n".join(
@@ -120,9 +106,9 @@ warp field, a position) is a proposal the section makes (`.transform_from`, `.de
 
 
 def write_card(layout: JobLayout) -> list[Path]:
-    """Write the card into the job folder where it is missing or worded
-    differently; return the files written. Never raises: a card that cannot
-    be written is logged."""
+    """Write the card where it is missing or worded differently; return the files written (never
+    raises).
+    """
     text = card_text(layout)
     written: list[Path] = []
     for name in CARD_FILES:

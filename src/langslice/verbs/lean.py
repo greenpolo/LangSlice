@@ -1,14 +1,4 @@
-"""The reply a registration agent reads: the tool's answer without its provenance.
-
-A tool's full answer serves scripts and the job's records: every row carries
-the files, digests, settings and engine settings it was made with, every
-picture its caption, and a write repeats the whole order of the stack. An
-agent re-reads every reply on every turn, so in a long run those copies fill
-most of its context while it needs none of them to judge the next step.
-:func:`lean_reply` keeps what the agent acts on (what was written, where, by
-how much, flags, refusals, picture numbers) and drops the rest; the full
-answer is saved in the job folder for scripts and people.
-"""
+"""The reply a registration agent reads: the tool's answer without its provenance."""
 
 from __future__ import annotations
 
@@ -21,40 +11,26 @@ from typing import Any
 class LeanRules:
     """What a lean reply leaves out.
 
-    ``provenance_keys`` are dropped wherever they appear: how a result was
-    made (its input files and digests, engine settings, calibration, run
-    time, cache use) and the agent's own damage notes, which the job keeps in
-    its records. ``picture_text_keys`` are dropped too: a picture's caption is
-    written into the picture itself. ``stack_keys`` are dropped from the top
-    of a reply: the whole stack's order and the full status rows of the
-    sections a write changed, which ``status`` gives on request;
-    ``tool_keys`` name what else one tool's reply leaves out (``submit``'s
-    copy of the status table). A row's mapping that only repeats part of the
-    reply's own mapping under the same key (a fit's ``settings``) is said
-    once, at the top. Empty values (None, an empty list or mapping) below the
-    top say nothing and are dropped; a top-level empty value can be an answer
-    and stays. Numbers keep ``decimals`` places: a thousandth of a millimetre
-    or a degree is below anything a picture can show. ``defaults`` are
-    left out where a value equals them (a section not flipped, not mirrored,
-    not damaged, not turned): what is not said is the default. An in-plane
-    transform is one line of text (:func:`transform_line`), a displacement
-    another (:func:`displacement_line`), not a mapping of named numbers; and
-    a row whose section is drawn in the reply's pictures leaves its transform
-    out, since the picture's caption shows it.
+    ``provenance_keys`` are dropped wherever they appear: how a result was made (input files
+    and digests, engine settings, calibration, run time, cache use) and the agent's own damage
+    notes. ``picture_text_keys`` are dropped too: a caption is written into the picture itself.
+    ``stack_keys`` are dropped from the top of a reply: the stack's order and the full status
+    rows of the sections a write changed, which ``status`` gives on request; ``tool_keys`` name
+    what else one tool's reply leaves out. A row's mapping that only repeats part of the reply's
+    own mapping under the same key (a fit's ``settings``) is said once, at the top. Empty values
+    below the top are dropped; a top-level empty value can be an answer and stays. Numbers keep
+    ``decimals`` places. ``defaults`` are left out where a value equals them: what is not said
+    is the default. An in-plane transform is one line of text, a displacement another; a row
+    whose section is drawn in the reply's pictures leaves its transform out, since the caption
+    shows it.
 
-    A fit (``fit_tools``) answered without pictures says what it wrote and
-    that nobody has looked at it (``unseen``), and none of its numbers
-    (``result_keys``): a transform or a displacement cannot tell a fit that
-    landed from one millimetres off, and numbers to reason about stand in
-    for the look that can. A reply's ``settings`` keep only what LangSlice
-    chose for the call (``resolved_suffix``: ``nissl`` resolved to
-    ``template``), not the arguments the agent passed.
+    A fit (``fit_tools``) answered without pictures says what it wrote and that nobody has
+    looked at it (``unseen``), and none of its numbers (``result_keys``): numbers cannot tell a
+    fit that landed from one millimetres off. A reply's ``settings`` keep only what LangSlice
+    chose for the call (``resolved_suffix``: ``nissl`` resolved to ``template``).
 
-    A stack table (``table_tools``: ``status``) names each section's
-    transform and warp by their kind only (``elastix``, ``fireants_syn``):
-    how a warp was configured does not help judge it, and the overlay, not a
-    transform's numbers, says whether a section sits right. ``damaged``
-    goes where ``damaged_regions`` already says it.
+    A stack table (``table_tools``) names each section's transform and warp by kind only; the
+    overlay says whether a section sits right. ``damaged`` goes where ``damaged_regions`` says it.
     """
 
     provenance_keys: frozenset[str] = frozenset(
@@ -107,8 +83,7 @@ TRANSFORM_KEYS = frozenset(
 
 
 def transform_line(transform: Mapping[str, Any]) -> str:
-    """An in-plane transform as one line: its kind, rotation, scales, shifts
-    and shear, and "mirrored" when it is."""
+    """An in-plane transform as one line: kind, rotation, scales, shifts, shear, "mirrored"."""
     kind = transform.get("kind")
     line = (
         (f"{kind}: " if kind else "")
@@ -125,7 +100,6 @@ def transform_line(transform: Mapping[str, Any]) -> str:
 
 
 def displacement_line(displacement: Mapping[str, Any]) -> str:
-    """A warp's displacement summary as one line, in mm."""
     return f"median {displacement['median']:.2f}, max {displacement['max']:.2f} mm"
 
 
@@ -208,11 +182,8 @@ def lean_reply(
     names: Mapping[str, str] | None = None,
     rules: LeanRules = RULES,
 ) -> Any:
-    """Return *body*, *tool*'s answer, as an agent reads it (:class:`LeanRules`).
-
-    *names* maps each section's filename to the short name the agent reads
-    and the tools accept (:meth:`langslice.core.stack.stack.Stack.short_names`).
-    A body that is not a mapping is returned as it is.
+    """*body*, *tool*'s answer, as an agent reads it (:class:`LeanRules`); *names* maps filenames to
+    the short names the agent reads. A body that is not a mapping is returned as it is.
     """
     if not isinstance(body, dict):
         return body

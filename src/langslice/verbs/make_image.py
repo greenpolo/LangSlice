@@ -32,12 +32,9 @@ def make_image_tool(
     *,
     view: bool = True,
 ) -> dict[str, object]:
-    """Make, replace or delete a made image; return the ``make_image`` reply.
-
-    The arguments are the declared ones as the model sent them
-    (``verbs/descriptions/looking.py``); *run* is the run the tool is called in.
-    The reply holds the image, the sections it was made for, its recipe (or
-    ``deleted``), every section image of the stack and the pictures.
+    """Make, replace or delete a made image; return the ``make_image`` reply: the image, the
+    sections it was made for, its recipe (or ``deleted``), every section image of the stack and
+    the pictures.
     """
     job = run.job
     ids = _section_ids(run, as_list(sections))
@@ -90,14 +87,12 @@ def make_image_tool(
 
 
 def _section_ids(run: Run, named: list[str]) -> list[str] | None:
-    """Return the filenames of the sections named; None when none is named."""
     if not named:
         return None
     return [section.id for section in named_sections(run.job.state, named)]
 
 
 def _exponent(gamma: float | None) -> float | None:
-    """Return a recipe's gamma as a number; 0 or None is none."""
     if not gamma:
         return None
     return float(gamma)

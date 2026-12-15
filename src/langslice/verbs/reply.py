@@ -1,11 +1,4 @@
-"""The reply byte budget of a host that caps one reply, and pictures fitted to it.
-
-The MCP door holds every reply within :data:`REPLY_BYTES` (Claude Desktop
-refuses a reply past about 1 MB): :func:`fit_reply` shrinks a reply's
-pictures together, :func:`paged` spreads the opening over pages, and
-:func:`strip_bytes` is the opening strips' composition budget. No model
-framework is imported here.
-"""
+"""The reply byte budget of a host that caps one reply, and pictures fitted to it."""
 
 from __future__ import annotations
 
@@ -22,9 +15,9 @@ Item = str | bytes
 
 
 def strip_bytes(reply_bytes: int = REPLY_BYTES) -> int:
-    """The largest JPEG one opening strip may encode to on a page of
-    *reply_bytes* (base64 grows bytes by 4/3), the composition budget of
-    :func:`langslice.core.pictures.opening.opening_items` (``max_bytes``)."""
+    """The largest JPEG one opening strip may encode to on a page of *reply_bytes* (base64 grows
+    bytes by 4/3).
+    """
     return (reply_bytes - TEXT_ROOM) * 3 // 4
 
 
@@ -50,11 +43,10 @@ def fit_reply(
     items: Sequence[Item],
     budget: int = REPLY_BYTES,
 ) -> tuple[list[Item], tuple[int, int] | None]:
-    """*items* within *budget* bytes: as they are when they fit, else every
-    picture shrunk together (each to 0.8 of its size a round, re-encoded in
-    the doors' JPEG) until they do; nothing is dropped. Returns the items
-    and, when shrunk, ``(largest long edge before, after)``. ``ValueError``
-    when the texts alone pass the budget."""
+    """*items* within *budget* bytes: as they are when they fit, else every picture shrunk
+    together (0.8 a round, re-encoded) until they do. Returns the items and, when shrunk,
+    ``(largest long edge before, after)``. ``ValueError`` when the texts alone pass the budget.
+    """
     import io
 
     out = list(items)
@@ -95,10 +87,10 @@ def shrunk_note(count: int, edges: tuple[int, int], budget: int = REPLY_BYTES) -
 
 
 def paged(items: Sequence[Item], budget: int = REPLY_BYTES) -> list[list[Item]]:
-    """*items* (texts, each picture after the texts that introduce it) on
-    pages of at most *budget* bytes. A picture and its texts stay on one
-    page; a group past the budget alone is shrunk (:func:`fit_reply`);
-    texts after the last picture end the last page."""
+    """*items* on pages of at most *budget* bytes. A picture and its texts stay on one page; a
+    group past the budget alone is shrunk (:func:`fit_reply`); texts after the last picture end
+    the last page.
+    """
     pages: list[list[Item]] = []
     page: list[Item] = []
     pending: list[Item] = []

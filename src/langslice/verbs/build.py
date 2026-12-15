@@ -1,11 +1,4 @@
-"""The toolbox of one run: the tools its spec switches on, built over its job.
-
-:func:`build_tools` gathers each tool's body over one
-:class:`~langslice.job.run.Run` (``<tool>_tool``, one module per tool that
-takes the run first, :data:`TOOL_BODIES`) and makes each
-one a tool of the pipeline every call goes through
-(:mod:`langslice.verbs.pipeline`).
-"""
+"""The toolbox of one run: the tools its spec switches on, built over its job."""
 
 from __future__ import annotations
 
@@ -64,25 +57,16 @@ def build_tools(
 ) -> ToolBox:
     """Build the tools *job*'s spec switches on, closed over its state.
 
-    Which tools, in which order, is the registry's
-    (:func:`langslice.verbs.catalog.enabled`); each tool's name, arguments and
-    description are its declaration
-    (:func:`langslice.verbs.descriptions.render.declare`); each tool's body is
-    in its module (:data:`TOOL_BODIES`). *job* is open with its workspace
-    (:mod:`langslice.verbs.jobs`).
-    *max_view_edge* is the largest picture the door's model takes. *level* is
-    the picture-size level the tools work at (None: the run's
-    ``image_resolution``; the CLI passes "auto": its caller sizes every
-    picture). *scripting* adds the verbs only scripts get (``Verb.scripting``:
-    ``export_maps``), for the CLI and the library. *door* is who reads the
-    declarations and the one the job folder's ``logs/events.jsonl`` names for
-    every call (``agent``, ``mcp``, ``cli``, ``library``). *only* names the tools to
-    build of those the run has (None: all of them; MCP builds the ones it
-    serves).
+    Which tools, in which order, is the registry's (:func:`langslice.verbs.catalog.enabled`);
+    each tool's declaration is :func:`langslice.verbs.descriptions.render.declare`, its body in
+    its module (:data:`TOOL_BODIES`). *max_view_edge* is the largest picture the door's model
+    takes. *level* is the picture-size level (None: the run's ``image_resolution``; the CLI
+    passes "auto": its caller sizes every picture). *scripting* adds the verbs only scripts get
+    (``Verb.scripting``). *door* (``agent``, ``mcp``, ``cli``, ``library``) is who reads the
+    declarations and what ``logs/events.jsonl`` names for every call. *only* names the tools to
+    build of those the run has (None: all).
 
-    Every call of every tool goes through the pipeline's steps
-    (:data:`langslice.verbs.pipeline.TOOL_STEPS`); its events go to the job
-    folder's ``logs/events.jsonl``.
+    Every call goes through :data:`langslice.verbs.pipeline.TOOL_STEPS`.
     """
     ctx = job.workspace
     if ctx is None:

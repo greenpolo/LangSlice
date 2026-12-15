@@ -1,46 +1,5 @@
-"""The script door: ``langslice.open_job(folder)`` and the verbs as methods.
-
-A script (or a coding agent's Python) opens a job folder and calls the same
-verbs the agent tools and the CLI offer, by the same names and arguments
-(:mod:`langslice.verbs.descriptions.render`)::
-
-    import langslice
-
-    job = langslice.open_job("/data/brain1")       # the job folder or its images
-    job.status()["rows"]
-    reply = job.look(mode="overlay", sections=["s01.tif"])
-    reply.pictures                                  # its pictures: .image, .number, .path
-
-Each method returns the tool's reply as a plain, JSON-safe dict
-(:class:`Reply`): the result the agent CLI gives under ``result`` (whole,
-not shortened), every status row with every field (null where absent), and
-each entry of its ``pictures`` with the ``path`` of its file. The pictures
-are saved in the job folder with their layers as every door saves them, and
-a method returns once they are on disk; the pictures themselves are on the
-reply's ``pictures`` attribute (not a key), each a
-:class:`~langslice.job.picture.Picture` (``image``, ``number``, ``path``,
-``caption``). ``look``'s ``resolution`` takes any size from
-128 px to the source's own pixels. Writes go through the job: one write each,
-checkpointed, and picked up by an agent working on the same folder
-(``Job.sync``), whose writes this handle picks up before each call.
-
-A script makes a job with :func:`create_job` (a folder of sections and the
-settings ``langslice job FOLDER init`` takes, or a :class:`JobSpec`), the
-same ingest every host uses, and gets the same handle
-(``docs/developers/library.md``).
-
-:meth:`JobHandle.close` (or leaving the ``with`` block) finishes the pictures
-being written, and a script that exits without either has every open job closed
-for it at exit, while threads can still start
-(:func:`langslice.job.views.at_exit`).
-
-A method of the script's own goes into the job through :attr:`JobHandle.context`
-(:class:`ScriptContext`, a :class:`langslice.job.context.ToolContext`), its
-writes recorded as ``script``, each outermost write under the lock, every read
-synced first.
-
-Nothing here loads the agent framework or a model client.
-"""
+"""The script door: ``langslice.open_job(folder)`` and the verbs as methods, by the same names
+and arguments as the agent tools."""
 
 from __future__ import annotations
 
@@ -80,10 +39,7 @@ _BEHIND: weakref.WeakKeyDictionary[JobHandle, Opened] = weakref.WeakKeyDictionar
 
 
 def opened_behind(handle: JobHandle) -> Opened:
-    """The open job behind a script's *handle* (its ``Job``, its workspace,
-    its state), for LangSlice's own doors and tests. A script works through
-    the handle: what is behind it is not part of the library, and changing
-    the state there goes around the job's history."""
+    """The open job behind *handle*, for LangSlice's own doors and tests."""
     return _BEHIND[handle]
 
 
@@ -97,11 +53,7 @@ def _hook_exit() -> None:
 
 @functools.cache
 def tell_crashes() -> None:
-    """Have a crash in native code write where the script was to standard
-    error, once (:mod:`faulthandler`). A script that an engine's library ends
-    with an access violation otherwise leaves an exit code and an empty log:
-    a stack search of a Kondo run ended so, with nothing to say where. A
-    process without a standard error is left as it is."""
+    """Once, have a crash in native code write where the script was to standard error."""
     if faulthandler.is_enabled():
         return
     with contextlib.suppress(AttributeError, OSError, RuntimeError, ValueError):
@@ -116,8 +68,7 @@ def _track(opened: Opened) -> None:
 
 
 def _close_open() -> None:
-    """Close every job a script left open: its pictures are written before the
-    interpreter stops taking work."""
+    """Close every job a script left open, so its pictures are written."""
     for ref in list(_OPEN.values()):
         opened = ref()
         if opened is None:
@@ -144,11 +95,8 @@ class JobHandle:
     reply too: check ``reply["status"]`` and ``reply["error"]``.
 
     The job's things, for a method of your own (indexed below, each with
-    its own ``help``): :attr:`atlas` (planes through it at any depths and
-    angles, regions by name, its volumes), :attr:`sections` and
-    :meth:`section` (one section's facts, images, fit grid, atlas plane and
-    points, and the proposals made for it) and :attr:`pictures` (several
-    pictures on one sheet, a picture saved). A result of your own is a
+    its own ``help``): :attr:`atlas`, :attr:`sections` and :meth:`section`,
+    :attr:`pictures`. A result of your own is a
     proposal a section makes (``job.section(name).transform_from(matrix)``,
     ``.deformation_from(native_xy)``, ``.placed_at(position_mm)``,
     or a registration's, ``langslice.register(section, method)``);
@@ -160,10 +108,9 @@ class JobHandle:
     another program's format); and :attr:`verbs`, :attr:`folder`,
     :attr:`imported`.
 
-    The rest of what a method of your own uses is on :attr:`context`
-    (``help(job.context)``): ``job.context.writes`` (a section image, a layer
-    or damage marks of your own) and ``job.context.exchange`` (the files of an
-    engine outside LangSlice).
+    The rest is on :attr:`context` (``help(job.context)``): ``job.context.writes``
+    (a section image, a layer or damage marks of your own) and ``job.context.exchange``
+    (the files of an engine outside LangSlice).
 
     The job folder's ``AGENTS.md`` describes its files; ``help(langslice)`` lists
     the rest of the library.
@@ -192,9 +139,8 @@ class JobHandle:
 
     @property
     def context(self) -> ScriptContext:
-        """The job as a method of the script's own reads and writes it
-        (:class:`ScriptContext`, ``docs/developers/library.md``): the same reads,
-        conversions and writes, recorded as ``script``."""
+        """The job's reads, conversions and writes for a method of your own, recorded as
+        ``script`` (:class:`ScriptContext`, ``docs/developers/library.md``)."""
         if self._context is None:
             run = self._opened.tools().run
             assert run is not None
@@ -208,11 +154,9 @@ class JobHandle:
 
     @property
     def imported(self) -> dict[str, Any] | None:
-        """What :func:`create_job`'s *registration* file placed (the import
-        report: format, per section how it matched and where it was placed,
-        ``unmatched`` entries, ``missing`` sections, ``refused`` ones with
-        the reason, the pixel size, ``warnings``); None for a job made
-        without one, or opened with :func:`open_job`."""
+        """The import report of :func:`create_job`'s *registration* file (format, per section
+        how it matched and where it was placed, ``unmatched``, ``missing``, ``refused``, the
+        pixel size, ``warnings``); None for a job made without one, or opened."""
         return self._imported
 
     @property
@@ -230,12 +174,11 @@ class JobHandle:
         return self.context.sections
 
     def section(self, name: object) -> Section:
-        """One section as it stands now, by filename (the extension may be
-        left off): its facts (position, angles, pixel size, transform) and
-        what reads its images, its fit grid (``.frame()``), its atlas plane
-        (``.plane``) and its points
-        (:class:`~langslice.job.section.Section`). Ask again after a
-        write: a section's facts are as of when it was asked for."""
+        """One section as it stands now, by filename (the extension may be left off): its facts
+        (position, angles, pixel size, transform), its images, fit grid (``.frame()``), atlas plane
+        (``.plane``) and points (:class:`~langslice.job.section.Section`). Ask again after a write:
+        a section's facts are as of when it was asked for.
+        """
         return self.context.section(name)
 
     @property
@@ -249,28 +192,24 @@ class JobHandle:
     def write(
         self, proposals: Sequence[Proposal], *, angles: Sequence[float] | None = None
     ) -> WriteResult:
-        """Write *proposals* (each a section's position, transform or
-        deformation, made by ``job.section(name)``) as one write, and with
-        *angles* ``(pitch_deg, yaw_deg)`` the stack's cutting angles. The
-        answer (:class:`~langslice.job.writes.WriteResult`) has one row
-        per proposal, in order: ``ok``, or why it was not written
-        (``STALE_INPUT`` when its section changed since the proposal was
-        computed, ...); ``help(job.context.writes.write)`` has the
-        rules."""
+        """Write *proposals* (a section's position, transform or deformation, made by
+        ``job.section(name)``) as one write, and with *angles* ``(pitch_deg, yaw_deg)`` the stack's
+        cutting angles. The answer (:class:`~langslice.job.writes.WriteResult`) has one row per
+        proposal, in order: ``ok``, or why it was not written (``STALE_INPUT`` when its section
+        changed since the proposal was computed, ...); ``help(job.context.writes.write)`` has the
+        rules.
+        """
         return self.context.writes.write(proposals, angles=angles)
 
     def writing(self) -> AbstractContextManager[Writes]:
-        """``with job.writing():`` holds the lock across the writes inside
-        (several :meth:`write` calls, a made image and the fit that reads
-        it)."""
+        """``with job.writing():`` holds the lock across the writes inside."""
         return self.context.writes.writing()
 
     def section_maps(self, section: str, *, full_resolution: bool = False) -> SectionMaps:
         """One section's maps in memory, written nowhere: the arrays
         ``export_maps`` writes to ``sections/<name>/``
         (:class:`langslice.core.maps.section_maps.SectionMaps`). ``coords``
-        ``(rows, cols,
-        3)`` float32 atlas micrometres (NaN outside the atlas volume, as
+        ``(rows, cols, 3)`` float32 atlas micrometres (NaN outside the atlas volume, as
         ``coords.tif``), ``labels`` ``(rows, cols)`` uint32 atlas ids, ``residual``
         ``(rows, cols, 2)`` float32 ``(d_row, d_col)`` grid pixels over the
         whole grid (None without a deformation), ``pixel_to_atlas_um`` (3x3 on
@@ -324,8 +263,9 @@ class JobHandle:
         return export(format, self._opened.job, self._opened.ctx, **options)
 
     def close(self) -> None:
-        """Finish writing the job's pictures. The job stays usable; a script
-        that exits without closing has this done for it."""
+        """Finish writing the job's pictures. The job stays usable; a script that exits without
+        closing has this done for it.
+        """
         self._opened.close()
 
     def __enter__(self) -> JobHandle:
@@ -339,10 +279,7 @@ class JobHandle:
 
 
 def _named(value: Any) -> Any:
-    """*value* as a tool takes it: a ``Section`` is its filename, alone or
-    among the entries of a list, a tuple or a dict's values. The engines and
-    ``job.write`` take sections, the tools take filenames; a script holds
-    sections, so a tool's method takes either."""
+    """*value* with every ``Section`` in it (also in lists, tuples, dict values) as its filename."""
     if isinstance(value, Section):
         return value.id
     if isinstance(value, (list, tuple)):
@@ -353,10 +290,7 @@ def _named(value: Any) -> Any:
 
 
 def _method(opened: Opened, tool: Callable[..., Any]) -> Callable[..., Reply]:
-    """The tool *tool* as a method of a script's handle: the tool's call (a
-    ``Section`` among its arguments given as its filename, :func:`_named`),
-    then its pictures written, then its reply for a script
-    (:func:`library_reply`)."""
+    """*tool* as a handle method: sections as filenames, pictures flushed, a script's reply."""
 
     job = opened.job
 
@@ -373,8 +307,7 @@ def _method(opened: Opened, tool: Callable[..., Any]) -> Callable[..., Reply]:
 
 
 def tool_index(tools: Mapping[str, Callable[..., Any]], groups: Mapping[str, str]) -> str:
-    """The tools of a job, grouped as the hosts list them, each with the first
-    line of its description: the tail of ``help(job)``."""
+    """The tail of ``help(job)``: the tools grouped as the hosts list them, first line each."""
     from langslice.core.tool_kinds import GROUPS
 
     lines = ["This job's tools:"]
@@ -405,8 +338,7 @@ def first_sentence(member: object) -> str:
 
 
 def shown_signature(function: Callable[..., Any]) -> str:
-    """*function*'s arguments as a caller writes them: no ``self``, the
-    defaults kept, the annotations left to its own ``help``."""
+    """*function*'s arguments as a caller writes them: no ``self``, no annotations."""
     signature = inspect.signature(function)
     kept = [
         parameter.replace(annotation=inspect.Parameter.empty)
@@ -417,10 +349,7 @@ def shown_signature(function: Callable[..., Any]) -> str:
 
 
 def noun_index() -> str:
-    """The job's things a script builds its own method from (the atlas, a
-    section, the pictures), each member with its arguments and the first
-    sentence of what it does: the head of ``help(job)``'s index, made from
-    the classes so it never lags behind them."""
+    """The head of ``help(job)``'s index: each noun's members, arguments and first sentence."""
     lines = ["The job's things:"]
     for label, owner in NOUNS:
         lines.extend(["", f"{label}:"])
@@ -442,9 +371,7 @@ def noun_index() -> str:
 
 
 def job_handle(opened: Opened, imported: dict[str, Any] | None = None) -> JobHandle:
-    """A :class:`JobHandle` of a class made for this job, whose tools are its
-    own methods and whose docstring lists them, so ``help(job)``, ``dir(job)``
-    and an editor show every tool with its arguments."""
+    """A :class:`JobHandle` of a class made for this job, its tools methods listed in its help."""
     from langslice.verbs.catalog import VERBS
 
     tools = {tool.__name__: _method(opened, tool) for tool in opened.tools().tools}
@@ -476,9 +403,7 @@ def open_job(
 ) -> JobHandle:
     """Open the job in *folder* (the job folder, or the image folder beside
     it). Create one with :func:`create_job` or ``langslice job <images> init``.
-
-    *atlas_loader* replaces BrainGlobe's
-    (tests, offline hosts)."""
+    *atlas_loader* replaces BrainGlobe's (tests, offline hosts)."""
     opened = open_folder(folder, atlas_loader=atlas_loader, emit=emit)
     try:
         return job_handle(opened)
@@ -536,8 +461,7 @@ def create_job(
     imported placement kept as it is. The handle's :attr:`JobHandle.imported`
     says what was placed; the warnings go to *emit* as well.
 
-    *resume*
-    False starts over instead of continuing the folder's job. *settings* are
+    *resume* False starts over instead of continuing the folder's job. *settings* are
     any :class:`JobSpec` fields (``atlas``, ``plane``, ``preprocess``,
     ``position={"interval_um": 40}``...), checked by it.
     """

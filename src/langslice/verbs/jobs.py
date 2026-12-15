@@ -1,15 +1,4 @@
-"""Opening a job folder: the one opener every door calls.
-
-:func:`open_folder` reads an existing job as it stands (``Job.load``: nothing
-rewritten, so a call beside a running agent changes nothing until its first
-write; *persist* False writes nothing at all, for the window and the
-exporters) and :func:`create` makes or resumes one from its settings through
-the same ingest every door uses (``Job.open``). Both write the job folder's
-reference card (:mod:`langslice.verbs.reference_card`) and return an
-:class:`Opened`, whose tools (:meth:`Opened.tools`) are the same toolbox
-every door builds. The agent CLI, the library, MCP, LangSlice's own agent and
-the window open jobs here.
-"""
+"""Opening a job folder: the one opener every door calls."""
 
 from __future__ import annotations
 
@@ -43,9 +32,9 @@ VIEWER_KEY = "viewer"
 
 
 def job_viewer(layout: JobLayout) -> str:
-    """The job's viewer for the agent CLI's pictures (``job.json``
-    ``viewer``, written by ``langslice job FOLDER init --viewer``), else
-    :data:`langslice.core.pictures.opening.DEFAULT_VIEWER`."""
+    """The job's viewer for the agent CLI's pictures (``job.json`` ``viewer``), else
+    :data:`langslice.core.pictures.opening.DEFAULT_VIEWER`.
+    """
     from langslice.core.pictures.opening import DEFAULT_VIEWER, VIEWER_LIMITS
 
     try:
@@ -81,9 +70,9 @@ def context(
 
 
 def find(path: str | os.PathLike[str]) -> Path:
-    """The job folder *path* names: *path* itself when it holds ``job.json``,
-    else the job folder beside the images (``<path>/langslice``). ``NoJob``
-    otherwise."""
+    """The job folder *path* names: itself when it holds ``job.json``, else ``<path>/langslice``;
+    ``NoJob`` otherwise.
+    """
     given = Path(os.path.abspath(os.path.expanduser(os.fspath(path))))
     for folder in (given, job_folder_for(given)):
         if (folder / "job.json").is_file() and (folder / "state.json").is_file():
@@ -96,13 +85,9 @@ def find(path: str | os.PathLike[str]) -> Path:
 
 
 def read_spec(job_folder: Path) -> JobSpec:
-    """The job's spec as its ``job.json`` holds it, opened as a resume.
-
-    The image folder is resolved from the job folder
-    (:func:`~langslice.job.folder.layout.held_image_folder`: the default job
-    folder's
-    images are its parent, wherever it moved). ``NoJob``, with how to
-    reattach the job, when its images are not where it says."""
+    """The job's spec as its ``job.json`` holds it, opened as a resume, its image folder resolved
+    from the job folder; ``NoJob``, with how to reattach the job, when the images are gone.
+    """
     record = read_job_file(JobLayout(job_folder)) or {}
     data = dict(record.get("spec") or {})
     if not data:
@@ -138,15 +123,13 @@ class Opened:
 
     @property
     def ctx(self) -> Workspace:
-        """The workspace the job's sections and atlas are read through."""
         workspace = self.job.workspace
         assert workspace is not None
         return workspace
 
     @property
     def max_view_edge(self) -> int:
-        """The largest picture a call may ask for: the viewer's, or
-        :data:`OPEN_MAX_VIEW_EDGE` for a script."""
+        """Largest picture a call may ask for: the viewer's, or :data:`OPEN_MAX_VIEW_EDGE`."""
         if self.viewer is None:
             return OPEN_MAX_VIEW_EDGE
         from langslice.core.pictures.opening import VIEWER_LIMITS
@@ -154,12 +137,10 @@ class Opened:
         return VIEWER_LIMITS[self.viewer][1]
 
     def tools(self) -> ToolBox:
-        """The verbs this job's spec has, as the tool door builds them (one
-        toolbox per open job), with the gates off, the pictures sized by
-        the caller (``view.resolution`` up to :attr:`max_view_edge`) and
-        the scripting verbs (``export_maps``) added. Its
-        calls are logged in ``logs/events.jsonl`` under the job's door
-        (``cli``, ``mcp`` or ``library``, a script's)."""
+        """The verbs this job's spec has, as the tool door builds them, with the gates off, the
+        pictures sized by the caller and the scripting verbs added. Calls are logged in
+        ``logs/events.jsonl`` under the job's door (``cli``, ``mcp`` or ``library``).
+        """
         if self._box is None:
             from langslice.core.pictures.sizes import AUTO_RESOLUTION
             from langslice.verbs.build import build_tools
@@ -174,11 +155,9 @@ class Opened:
         return self._box
 
     def listed_verbs(self) -> list[str]:
-        """The job's verbs, in registry order."""
         return list(self.tools().names)
 
     def close(self) -> None:
-        """Finish the job's background writes (the pictures)."""
         self.job.close()
 
 
@@ -196,10 +175,8 @@ def open_folder(
 ) -> Opened:
     """Open the job *path* names (:func:`find`) as it stands on disk.
 
-    *persist* False opens it read-only: nothing is written, the reference card
-    included. *door* ``cli`` opens it for the agent CLI: its declarations
-    worded for the CLI, its pictures capped at the job's viewer's
-    (:func:`job_viewer`).
+    *persist* False opens it read-only: nothing is written, the reference card included. *door*
+    ``cli`` words the declarations for the CLI and caps its pictures at the job's viewer's.
     """
     folder = find(path)
     spec = read_spec(folder)
@@ -218,11 +195,9 @@ def create(
     emit: Callable[[str], None] | None = None,
     door: str = "library",
 ) -> Opened:
-    """A job for *spec*'s image folder, as every door makes one
-    (``Job.open``: the job folder *folder*, else beside the images or
-    ``spec.job_dir``; ingest, host inputs, first checkpoint; a resume when
-    ``spec.resume``), with its reference card. *door* as in
-    :func:`open_folder`."""
+    """A job for *spec*'s image folder, as every door makes one (``Job.open``, a resume when
+    ``spec.resume``), with its reference card. *door* as in :func:`open_folder`.
+    """
     if folder is None:
         folder = locate_job_folder(spec.image_folder, spec.job_dir, emit=emit or logger.info)
     ctx = context(spec, folder, atlas_loader=atlas_loader, emit=emit)
@@ -238,17 +213,13 @@ def with_registration(
     atlas_loader: Callable[[str], Any] | None = None,
     emit: Callable[[str], None] | None = None,
 ) -> tuple[JobSpec, dict[str, Any]]:
-    """*spec* with the linear registration in the file *registration* (made
-    elsewhere: QuickNII/VisuAlign JSON or XML, DeepSlice CSV/JSON/XML, a
-    LangSlice ``registration.json``) as its supplied inputs, and the import
-    report (``job.imports.placements.registration_inputs``: sections placed,
-    what did
-    not match, refusals, ``warnings``, each also said through *emit*).
+    """*spec* with the linear registration in the file *registration* (QuickNII/VisuAlign
+    JSON or XML, DeepSlice CSV/JSON/XML, a LangSlice ``registration.json``) as its supplied
+    inputs, and the import report (sections placed, what did not match, refusals, ``warnings``,
+    each also said through *emit*).
 
-    The file's inputs replace those *spec* holds (:meth:`JobSpec.make`
-    with ``registration`` refuses a spec that supplies them too).
-    ``ValueError`` when its entries cannot be matched one to one, or when
-    no section could be placed.
+    The file's inputs replace those *spec* holds. ``ValueError`` when its entries cannot be
+    matched one to one, or when no section could be placed.
     """
     from langslice.job.imports.placements import registration_inputs
 

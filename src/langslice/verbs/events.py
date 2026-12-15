@@ -1,28 +1,4 @@
-"""The events of a tool call: ``tool_start`` and ``tool_end``.
-
-Every call through the tool pipeline sends two events to the toolbox's
-observers, inside its lock: ``tool_start`` before the tool runs and
-``tool_end`` after it, crash or not. An observer is a host's live display
-(the LangSlice window) or the job folder's ``logs/events.jsonl``
-(:class:`EventLog`), so a viewer in another process follows any run on any
-door. An event holds what the call was asked and answered, made plain
-(:func:`plain`): never picture bytes, provider signatures or encrypted
-reasoning, and it never enters the model's context.
-
-================  ==========================================================
-field             meaning
-================  ==========================================================
-``name``          the tool
-``execution_id``  one id per call, shared by its two events
-``id``            the framework's call id (ADK's), when the tool takes one
-``args``          the arguments, defaults filled
-``target_ids``    the sections the call names, by filename, resolved before
-                  the tool can reorder the stack (:func:`target_ids`)
-``failed``        ``tool_end``: the reply's status is a failure, or a crash
-``response``      ``tool_end``: the reply, made plain
-``views``         ``tool_end``: the paths of the pictures the call saved
-================  ==========================================================
-"""
+"""The events of a tool call: ``tool_start`` and ``tool_end``."""
 
 from __future__ import annotations
 
@@ -46,18 +22,8 @@ _HIDDEN_KEYS = frozenset({TOOL_MEDIA_PARTS_KEY, "thought_signature", "encrypted_
 
 
 def plain(value: object) -> object:
-    """Copy JSON content without object reprs, media bytes or secrets.
-
-    Parameters
-    ----------
-    value
-        A reply, an argument list or one of their values.
-
-    Returns
-    -------
-    object
-        The same content as plain JSON values; anything else becomes the
-        text ``<non-text content>``.
+    """Copy JSON content without object reprs, media bytes or secrets; other content is
+    ``<non-text content>``.
     """
     if value is None or isinstance(value, (str, bool, int, float)):
         return value
@@ -74,53 +40,20 @@ def plain(value: object) -> object:
 
 
 def call_id(context: object) -> str | None:
-    """Return the framework's id of a call, from ADK's ``tool_context``.
-
-    Parameters
-    ----------
-    context
-        The ``tool_context`` the call was given; None at a door without one.
-
-    Returns
-    -------
-    str or None
-        The call's ``function_call_id``.
-    """
+    """The framework's ``function_call_id`` from ADK's *context*, None at a door without one."""
     identifier: object = getattr(context, "function_call_id", None)
     return identifier if isinstance(identifier, str) else None
 
 
 def reply_status(reply: object) -> object:
-    """Return a reply's status word, None when it has none.
-
-    Parameters
-    ----------
-    reply
-        A tool's reply, made plain.
-
-    Returns
-    -------
-    object
-    """
     if not isinstance(reply, dict):
         return None
     return cast("dict[object, object]", reply).get("status")
 
 
 def target_ids(state: Stack, name: str, args: Mapping[str, object]) -> list[str]:
-    """Resolve host display targets before a tool can reorder the stack.
-
-    Parameters
-    ----------
-    state, name, args
-        The stack the call works on, the tool called and its arguments
-        with defaults filled.
-
-    Returns
-    -------
-    list of str
-        The filenames of the sections the call names, each once; every
-        section for a call on the whole stack.
+    """The filenames of the sections a call names, each once (every section for a call on the
+    whole stack), resolved before a tool can reorder the stack.
     """
     every = [record.id for record in state.in_order()]
     sections = args.get("sections")
@@ -150,19 +83,8 @@ def target_ids(state: Stack, name: str, args: Mapping[str, object]) -> list[str]
 
 
 def event_args(arguments: object) -> dict[str, object]:
-    """Cap a call's arguments for one ``logs/events.jsonl`` line.
-
-    Parameters
-    ----------
-    arguments
-        The call's arguments, made plain.
-
-    Returns
-    -------
-    dict
-        ``args``: the arguments as given when their JSON is within
-        :data:`EVENT_ARGS_BYTES`, else that JSON cut to it, as a string,
-        with ``args_truncated``.
+    """A call's arguments for one event line: as given within :data:`EVENT_ARGS_BYTES`, else their
+    JSON cut to it with ``args_truncated``.
     """
     data = json.dumps(arguments, default=str, ensure_ascii=False)
     encoded = data.encode("utf-8")
@@ -176,26 +98,17 @@ def event_args(arguments: object) -> dict[str, object]:
 class EventLog:
     """The job folder's observer: one ``logs/events.jsonl`` line per event.
 
-    A line holds ``name``, ``execution_id``, ``door``, ``target_ids`` and
-    ``args`` (:func:`event_args`); ``tool_end`` adds ``step`` (the undo
-    history's depth after the call, as a saved picture's ``step``),
-    ``views`` (relative to the job folder), ``failed`` and ``status`` (the
-    reply's status word, ``ok`` when it has none). Never the reply or
-    picture bytes. A job that writes nothing (``persist`` False, a dry run)
-    logs nothing.
+    A line holds ``name``, ``execution_id``, ``door``, ``target_ids`` and ``args``;
+    ``tool_end`` adds ``step`` (the undo history's depth after the call), ``views`` (relative to
+    the job folder), ``failed`` and ``status`` (``ok`` when the reply has none). Never the reply
+    or picture bytes. A job that writes nothing logs nothing.
     """
 
     job: Job
     door: str
 
     def __call__(self, event: dict[str, Any]) -> None:
-        """Write an event as one line of the job folder's event log.
-
-        Parameters
-        ----------
-        event
-            A ``tool_start`` or ``tool_end`` event.
-        """
+        """Write *event* as one line of the event log."""
         job = self.job
         if not job.persist:
             return
