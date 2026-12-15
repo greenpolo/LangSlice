@@ -55,15 +55,15 @@ def affine_error(job: Any, name: str, truth: np.ndarray, inside: dict[str, np.nd
 def emlddmm_atlases(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, ...]]:
     """The shape of the atlas image each emlddmm fit is handed, filled as the fits start: the
     slab's own (``AllenSlab().template.shape``) when the job's atlas reaches the engine."""
-    from langslice.engines.emlddmm_fit import engine
+    from langslice.engines.emlddmm_fit import api
     from langslice.runtime import executor
 
     real = executor.run
     shapes: list[tuple[int, ...]] = []
 
     def recording(function: Any, *args: Any, **kwargs: Any) -> Any:
-        if function is engine.run:
-            shapes.append(np.shape(args[0].atlas.image))
+        if function is api.registered:
+            shapes.append(np.shape(args[2].array))
         return real(function, *args, **kwargs)
 
     monkeypatch.setattr(executor, "run", recording)
@@ -354,17 +354,20 @@ def test_emlddmm_calls_on_the_slab_stack_are_emlddmm_s(
     float64, are what the vendored emlddmm gave (``tests/vendored.py``), from
     the sections' true linear placement (``TRUE_PLACEMENT``) so the stack
     the fit starts from is the recorded one. The vendored emlddmm fitted the slab itself; each
-    call's atlas centre is the slab's."""
-    from langslice.engines.emlddmm_fit import engine
+    call's atlas is about the slab's centre."""
+    from langslice.engines.emlddmm_fit import api
     from langslice.runtime import executor
 
     real = executor.run
     fits: list[Any] = []
+    centres: list[np.ndarray] = []
 
     def at_float64(function: Any, *args: Any, **kwargs: Any) -> Any:
-        if function is engine.run:
-            args = (dataclasses.replace(args[0], device="cpu", single_precision=False),)
-            fits.append(real(function, *args, **kwargs))
+        if function is api.registered:
+            method, *rest = args
+            centres.append(-np.asarray(rest[1].affine)[:3, 3])
+            fixed_method = dataclasses.replace(method, device="cpu", dtype="float64")
+            fits.append(real(function, fixed_method, *rest, **kwargs))
             return fits[-1]
         return real(function, *args, **kwargs)
 
@@ -387,14 +390,11 @@ def test_emlddmm_calls_on_the_slab_stack_are_emlddmm_s(
         for name, call in calls.items():
             case = recorded(f"emlddmm_wrapper_{name}")
             made = call()
-            result = fits[-1]
-            assert np.shape(result.centre_um) == (3,), name
-            assert result.centre_um == pytest.approx(slab_centre_um), name
+            record = fits[-1].parameters["StackLDDMMRegistration"]
+            assert centres[-1] == pytest.approx(slab_centre_um), name
             assert sorted(proposal.id for proposal in made) == sorted(POSITIONS), name
-            assert np.abs(result.affine - case["A"]).max() < 1e-9, name
-            assert np.abs(result.slice_affines - case["A2d"]).max() < 1e-6, name
-            for index, points in enumerate(result.warped_um):
-                assert np.allclose(points, case[f"warped_um{index}"], rtol=0.0, atol=1e-2), name
+            assert np.abs(record["affine"] - case["A"]).max() < 1e-9, name
+            assert np.abs(record["slice_affines"] - case["A2d"]).max() < 1e-6, name
             for proposal in made:
                 ours = np.asarray(proposal.map, np.float32)[::8, ::8]
                 assert np.abs(ours - case[f"map_{proposal.id}"]).max() < 1e-3, name

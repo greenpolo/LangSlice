@@ -3,25 +3,12 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass, replace
-from typing import Any, TypeVar
-
-import numpy as np
+from dataclasses import dataclass
+from typing import Any
 
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines.devices import resolve_device
-from langslice.engines.lddmm.stack import VERSION
-
-Array = np.ndarray
-
-
-Result = TypeVar("Result")
-
 
 FITS = ("transform", "warp", "both")
-
-
-ENGINE_VERSION = VERSION
 
 
 NEEDS_TRANSFORM = "needs a transform first"
@@ -31,9 +18,6 @@ ANGLE_TOLERANCE_DEG = 1.0
 
 
 LATTICE_PX = 8
-
-
-UM_PER_MM = 1000.0
 
 
 MIN_ITERATIONS = 4
@@ -52,7 +36,6 @@ class PublishedExample:
     positions, which grows with the atlas's size: :func:`atlas_spread`).
     """
 
-    iterations: tuple[int, int, int] = (100, 50, 25)
     kernel_um: float = 500.0
     warp_freedom: float = 10000.0
     velocity_size_um: float = 1000.0
@@ -113,7 +96,7 @@ GEOMETRY = Geometry()
 
 @dataclass(frozen=True)
 class Options:
-    """How the engine runs on this machine.
+    """How the engine runs on this machine (:data:`OPTIONS`).
 
     ``device`` is ``auto``, ``cpu``, ``cuda`` or a numbered GPU such as ``cuda:1``; ``dtype``
     ``float32`` (the default: a GeForce GPU runs double precision at a small fraction of its speed,
@@ -128,19 +111,8 @@ class Options:
     section_weight: float | None = None
     memory_limit_gb: float = 24.0
 
-    def settings(self) -> dict[str, object]:
-        """Return the options as the call's files record them."""
-        return {
-            "device": self.device,
-            "dtype": self.dtype,
-            "section_um": self.section_um,
-            "section_weight": "gap" if self.section_weight is None else self.section_weight,
-            "memory_limit_gb": self.memory_limit_gb,
-        }
 
-    def resolved(self) -> Options:
-        """Return the options with ``auto`` replaced by the device it names."""
-        return replace(self, device=resolve_device(self.device))
+OPTIONS = Options()
 
 
 def scale_iterations(iterations: int) -> list[int]:
