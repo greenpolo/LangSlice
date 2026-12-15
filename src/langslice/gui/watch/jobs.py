@@ -302,7 +302,10 @@ class JobWatcher:
         at = record.get("at")
         if record.get("door"):
             self.door = str(record["door"])
-        if kind in ("tool_start", "tool_end", "model", "call"):
+        if kind in ("tool_start", "tool_end", "model", "script_write", "work_start", "work_step"):
+            self.session_failed = False
+            self.summary = None
+        if kind == "call":
             self.session_failed = False
         if kind in ("tool_start", "tool_end", "call") and record.get("door") in HOST_DOORS:
             self.builtin_agent = False
