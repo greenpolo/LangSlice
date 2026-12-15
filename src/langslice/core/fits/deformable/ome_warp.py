@@ -14,8 +14,8 @@ programs through the OME-NGFF 0.6 coordinate transformations (RFC-5):
   ``displacements`` of ``inverse_field`` (a record without an inverse has
   the forward ``displacements`` alone), then a ``sequence`` ``placed_atlas``
   -> ``atlas``: a ``scale`` from mm to placed pixels, an ``affine`` from
-  placed pixels to native atlas-plane pixels (the inverse of the
-  placement's ``atlas_to_section``), an ``affine`` from the native plane to
+  placed pixels to native atlas-plane pixels (the placement's
+  ``pixels_to_plane``), an ``affine`` from the native plane to
   volume indices (``atlas["native_to_volume_index"]``) and a ``scale`` by
   the atlas resolution; and an ``identity`` from each image group's own
   ``section`` system to the scene's;
@@ -213,7 +213,7 @@ def scene_attributes(record: DeformableRecord, images: list[str]) -> dict[str, A
             },
             {
                 "type": "affine",
-                "affine": _yx(np.linalg.inv(record.placement.atlas_to_section)),
+                "affine": _yx(record.placement.pixels_to_plane(mm)),
                 "name": "placed-atlas pixels to native atlas-plane pixels",
             },
             {

@@ -60,9 +60,9 @@ class Exchange:
         plane drawn on that grid at the section's current placement, so the
         two images already overlap where the placement puts them); on the
         native atlas grid ``template`` and ``annotation``; and
-        ``frame.json`` (the sizes, ``placed_atlas_to_section``,
-        ``atlas_to_section``, ``native_to_um``, the fit grid's millimetres
-        per pixel, the files). *format* is the images' suffix (``tif``, or
+        ``frame.json`` (the sizes, the fit grid's millimetres per pixel,
+        ``section_to_plane`` and ``identity_section_to_plane``,
+        ``native_to_um``, the files). *format* is the images' suffix (``tif``, or
         ``nii.gz``, ``nii``, ``mha``, ``nrrd`` through SimpleITK); every
         image has spacing 1 and origin 0, so an engine's answer is in pixels
         (:meth:`map_from_itk` reads it back). Returns ``{name: path}``.
@@ -81,11 +81,7 @@ class Exchange:
         record = self._records.get(section)
         f = self._section(record.id).frame(stain=True)
         height, width = f.image.shape[:2]
-        placed = (
-            f.placed_atlas_to_section
-            if f.placed_atlas_to_section is not None
-            else f.atlas_to_section
-        )
+        placed = np.linalg.inv(f.fit_to_native())
         target = Path(folder)
         target.mkdir(parents=True, exist_ok=True)
         stain = np.asarray(Image.fromarray(np.asarray(f.stain)).convert("L"))
@@ -111,7 +107,6 @@ class Exchange:
         written = {
             name: write_image(target / f"{name}.{format}", array) for name, array in images.items()
         }
-        grid = self._grids.of(record)
         info = {
             "section": record.id,
             "fit_size": [int(width), int(height)],
@@ -119,9 +114,9 @@ class Exchange:
                 int(f.atlas["annotation"].shape[1]),
                 int(f.atlas["annotation"].shape[0]),
             ],
-            "fit_mm_per_px": float(grid.placement.section_mm_per_px),
-            "placed_atlas_to_section": np.asarray(placed).tolist(),
-            "atlas_to_section": np.asarray(f.atlas_to_section).tolist(),
+            "fit_mm_per_px": f.fit_um_per_px / 1000.0,
+            "section_to_plane": f.linear.section_to_plane.matrix.tolist(),
+            "identity_section_to_plane": f.identity.section_to_plane.matrix.tolist(),
             "native_to_um": f.plane.pixel_to_um().tolist(),
             "position_mm": f.position_mm,
             "angles": list(f.angles),
@@ -129,8 +124,10 @@ class Exchange:
             "convention": "Pixel centres at integers, [x, y] = [column, row]; every image "
             "spacing 1, origin 0. section, stain and placed_* on the fit grid; "
             "template and annotation on the native atlas grid. "
-            "placed_atlas_to_section (3x3 on [x, y, 1]) takes a native atlas "
-            "pixel to the fit-grid pixel the current placement puts it on; "
+            "Fit-grid pixel [x, y] is at [x, y] * fit_mm_per_px millimetres of the "
+            "section; section_to_plane (3x3 on [x, y, 1] millimetres) takes a section "
+            "point to the native atlas pixel the current placement puts it on, "
+            "identity_section_to_plane the same with no in-plane transform; "
             "native_to_um a native pixel [x, y, 1] to atlas micrometres.",
         }
         frame_file = target / "frame.json"
@@ -181,7 +178,8 @@ class Exchange:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, f"{record.id}: {exc}") from exc
         if atlas == "native":
             return points
-        to_native = np.linalg.inv(self._grids.placed(record))
+        placed = self._grids.placed(record)
+        to_native = placed.placement.pixels_to_plane(placed.mm_per_px)
         return np.stack(
             [
                 to_native[0, 0] * points[..., 0]
@@ -223,7 +221,8 @@ class Exchange:
                 raise RefusedError(RefusalCode.BAD_ARGUMENT, f"{record.id}: the map is degenerate")
             matrix = np.linalg.inv(matrix)
         if atlas == "placed":
-            matrix = np.linalg.inv(self._grids.placed(record)) @ matrix
+            placed = self._grids.placed(record)
+            matrix = placed.placement.pixels_to_plane(placed.mm_per_px) @ matrix
         return matrix_proposal(self._reach, record, matrix[:2], note=note)
 
     def read_registration(
@@ -295,12 +294,12 @@ class Exchange:
             rows.append(
                 {
                     "id": p.section_id,
-                    "position_mm": round(float(p.position_mm), 4),
-                    "pitch_deg": round(float(p.pitch_deg), 3),
-                    "yaw_deg": round(float(p.yaw_deg), 3),
-                    "rotation_deg": int(p.rotation_deg),
-                    "flip": bool(p.flip),
-                    "params": [float(v) for v in p.params] if calibrated else None,
+                    "position_mm": round(float(p.placement.plane.position_mm), 4),
+                    "pitch_deg": round(float(p.placement.plane.pitch_deg), 3),
+                    "yaw_deg": round(float(p.placement.plane.yaw_deg), 3),
+                    "rotation_deg": int(p.placement.rotation_deg),
+                    "flip": bool(p.placement.flip),
+                    "params": [float(v) for v in p.placement.params] if calibrated else None,
                     **(
                         {}
                         if calibrated
@@ -314,7 +313,7 @@ class Exchange:
                     "out_of_plane_um": round(float(p.placement.out_of_plane_um), 3),
                     "in_plane": {
                         k: (round(float(v), 5) if isinstance(v, float) else v)
-                        for k, v in p.placement.in_plane.items()
+                        for k, v in p.placement.in_plane().items()
                     },
                 }
             )

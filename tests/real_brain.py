@@ -9,7 +9,7 @@ from how the section was drawn, with no LangSlice code in the answer.
 The convention is the synthetic sections' (``tests/deformable_synthetic``):
 section pixel ``p`` shows the placed-atlas point ``p + u(p)``, ``u`` in
 millimetres, and the placed atlas is the atlas plane carried by
-``atlas_to_section``.
+``plane_to_section_px``.
 
 The atlas is read from BrainGlobe's folder on this machine and never
 downloaded by a test: :func:`atlas_or_skip` skips, by name, where it is not
@@ -57,7 +57,7 @@ class Cut:
     def plane_index(self) -> int:
         return round(self.position_mm * 1000.0 / ATLAS_UM)
 
-    def atlas_to_section(self) -> np.ndarray:
+    def plane_to_section_px(self) -> np.ndarray:
         """The 3x3 map from atlas-plane pixels to section pixels, before the
         bend: the atlas plane scaled to the section's pixel size, stretched,
         turned about the section's centre and shifted."""
@@ -100,7 +100,7 @@ class Cut:
             ],
             axis=-1,
         )
-        return (placed @ np.linalg.inv(self.atlas_to_section()).T)[..., :2]
+        return (placed @ np.linalg.inv(self.plane_to_section_px()).T)[..., :2]
 
 
 CUTS = (

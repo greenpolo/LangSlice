@@ -262,8 +262,9 @@ c, sid = job.context, "s07.tif"
 section = job.section(sid)
 f = section.frame(stain=True)                        # the section and its atlas plane; f.digest marks this read
 h, w = f.image.shape[:2]
-placed = f.placed_atlas_to_section                   # 3x3: native atlas px -> fit-grid px (current placement)
-atlas_on_grid = cv2.warpAffine(f.atlas["template"], placed[:2], (w, h), flags=cv2.INTER_LINEAR)
+to_native = f.fit_to_native()                        # 3x3: fit-grid px -> native atlas px (current placement)
+atlas_on_grid = cv2.warpAffine(f.atlas["template"], to_native[:2], (w, h),
+                               flags=cv2.INTER_LINEAR | cv2.WARP_INVERSE_MAP)
 
 fixed = sitk.GetImageFromArray(f.stain[..., 0].astype(np.float32))      # the section, fit grid
 moving = sitk.GetImageFromArray(atlas_on_grid.astype(np.float32))       # the atlas, same grid
@@ -301,8 +302,10 @@ LangSlice registers: on the fit grid `section` (RGB), `stain` (the
 preprocessed channel the native fits read) and `placed_template` /
 `placed_annotation` (the atlas plane drawn there at the section's current
 placement), on the native atlas grid `template` and `annotation`, and
-`frame.json` (the sizes, `placed_atlas_to_section`, `atlas_to_section`,
-`native_to_um`, the fit grid's millimetres per pixel). `format` is `tif`,
+`frame.json` (the sizes, the fit grid's millimetres per pixel,
+`section_to_plane` and `identity_section_to_plane` (section millimetres to
+native atlas pixels, the current placement and the unplaced one),
+`native_to_um`). `format` is `tif`,
 `nii.gz`, `nii`, `mha` or `nrrd`; every image has spacing 1 and origin 0, so
 an engine's answer is in pixels.
 
@@ -381,14 +384,16 @@ the planes the sections are placed on now. They are `AtlasPlanes`
 - `planes.areas_mm2(regions, device="cpu")` is each region's area on each
   plane (chunked to stay within memory budget on CPU and GPU): a table over
   depths and angles says where a structure appears and ends.
-- `planes.placements()` flattens the batch into a tuple of `PlaneCut` values;
+- `planes.slice_planes()` flattens the batch into a tuple of `SlicePlane`
+  values (position and cutting angles);
   `planes.pixel_to_um()` (3x3 on a native `[x, y, 1]`), `planes.points_um(xy)`,
   `planes.px_um` and `planes.grid_shape` say where the planes lie;
   `planes.left_hemisphere()` marks the animal's left.
 - `f = section.frame()` carries `f.plane` (the section's own plane),
-  `f.fit_um_per_px`, `f.linear_section_to_atlas` (2x3 fit px -> native atlas
-  px under the current linear placement), `f.identity_section_to_atlas` (2x3
-  unplaced calibrated map), `f.linear_atlas_to_section` (3x3 inverse), and
+  `f.fit_um_per_px`, `f.placement` (the current linear placement, None
+  without a transform), `f.identity` (the unplaced one), `f.linear` (the
+  first, else the second), `f.fit_to_native(placement=None)` (3x3 fit px ->
+  native atlas px under a placement, the linear one by default), and
   `f.native_xy(M=None, warp="applied", stride=1)` (the native pixel under each
   fit-grid pixel for a candidate map `M`, or the current applied deformation
   with `warp="applied"`, or the linear placement alone with `warp="linear"`,
@@ -1237,13 +1242,17 @@ as its orientation sets it, at the size LangSlice's fits run at (a long edge of
 1536 pixels, never larger than the file), pixel centres at integers. **Native
 atlas pixels** are `[x, y]` pixels of the atlas plane at the section's
 position and cutting angles (the frame's `atlas`; `plane`, an `AtlasPlanes` of one, says where it lies
-in atlas micrometres). `atlas_to_section` and `placed_atlas_to_section` map
-native atlas pixels to fit-grid pixels; `transform_from` and
-`deformation_from` take maps the other way. The fit grid is a resize of
-the 512-pixel working frame the stored transform is normalized against,
-pixel centre onto pixel centre, so `placed_atlas_to_section` with
-`plane.pixel_to_um()` gives exactly the atlas micrometres `to_atlas_um`,
-the maps and `registration.json` give.
+in atlas micrometres). A section's placement
+(`langslice.core.geometry.placement.Placement`: its `SlicePlane` and
+`section_to_plane`, the affine from the section's millimetres to native atlas
+pixels; fit-grid pixel `i` is at `i * fit_um_per_px / 1000` mm) is the one
+record of where it sits; `f.fit_to_native()` is it on the fit grid's pixels,
+the direction `transform_from` and `deformation_from` take. The fit grid is
+a resize of the 512-pixel working frame the stored transform is normalized
+against, pixel centre onto pixel centre (ITK's convention: pixel centres at
+integer indices), so `f.fit_to_native()` with `plane.pixel_to_um()` gives
+exactly the atlas micrometres `to_atlas_um`, the maps and
+`registration.json` give.
 
 `look` takes `layers=[names]` (or `["all"]`) for modes `section` and `overlay`
 on every job . Points and lines are drawn with a dark halo, label

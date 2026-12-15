@@ -172,7 +172,7 @@ def frame_record(atlas: Any, note: Picture) -> dict[str, Any]:
     if frame is None or panel is None:
         raise ValueError("frame_record needs a placement picture's frame and panel")
     facts = atlas_facts(atlas)
-    plane = frame.cut.on(atlas)
+    plane = frame.plane.on(atlas, frame.slicing_plane)
     to_um = plane.pixel_to_um("row_col") @ picture_to_native(panel)
     params = frame.params
     placement: dict[str, Any] = (
@@ -188,10 +188,10 @@ def frame_record(atlas: Any, note: Picture) -> dict[str, Any]:
         "format_version": FRAME_FORMAT_VERSION,
         "atlas": facts,
         "plane": {
-            "name": frame.cut.plane,
-            "position_mm": float(frame.cut.position_mm),
-            "pitch_deg": float(frame.cut.pitch_deg),
-            "yaw_deg": float(frame.cut.yaw_deg),
+            "name": frame.slicing_plane,
+            "position_mm": float(frame.plane.position_mm),
+            "pitch_deg": float(frame.plane.pitch_deg),
+            "yaw_deg": float(frame.plane.yaw_deg),
         },
         "picture_size": [int(v) for v in panel.size],
         "content_box": [int(v) for v in panel.content_box],

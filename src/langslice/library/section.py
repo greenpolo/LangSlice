@@ -31,6 +31,7 @@ from langslice.core.atlas.regions import RegionSet
 from langslice.core.atlas.sampling import ANNOTATION
 from langslice.core.geometry.frames import ATLAS_FRAMES, Frame
 from langslice.core.geometry.image import Image, homogeneous
+from langslice.core.geometry.placement import Placement
 from langslice.core.geometry.transforms import (
     AffineTransform,
     CompositeTransform,
@@ -228,16 +229,20 @@ class FitFrame:
     the section's position and cutting angles on the native atlas grid:
     ``annotation`` (region ids) and the atlas's images asked for (``template``
     and any additional reference the BrainGlobe atlas ships, by its name).
-    ``atlas_to_section`` (3x3 on ``[x, y, 1]``) maps native atlas pixel centres
-    to ``image`` pixel centres. ``plane`` is that atlas plane
+    ``identity`` is the section's placement with no in-plane transform and
+    ``placement`` its current linear placement (its stored in-plane
+    transform, where an engine that refines it starts), None while it has no
+    transform (:class:`~langslice.core.geometry.placement.Placement`: where
+    the plane cuts the atlas and the affine from the section's millimetres to
+    native atlas pixels; ``image`` pixel ``i`` is at ``i * fit_um_per_px /
+    1000`` mm, and :meth:`fit_to_native` gives either on ``image``'s
+    pixels). ``plane`` is that atlas plane
     (:class:`~langslice.core.atlas.planes.AtlasPlanes`, one plane):
     ``plane.pixel_to_um()`` says where its native pixels lie in atlas
     micrometres, ``plane.px_um`` and ``plane.grid_shape`` its grid, and
     ``plane.sample(what, xy=frame.native_xy())`` reads the atlas on the
     section's own grid (:meth:`native_xy`).
-    ``placed_atlas_to_section`` is the same map under the section's stored
-    in-plane transform (its current linear placement, where an engine that
-    refines it starts), None while it has no transform. ``excluded`` is the
+    ``excluded`` is the
     native plane's pixels of the section's marked damage regions (sides
     included), the regions every native fit leaves out; None while the section
     has none marked. ``damage_zone`` is ``excluded`` widened by the margin the
@@ -266,21 +271,19 @@ class FitFrame:
     images, damage marks, deformation): a proposal made with it
     (``section.transform_from(matrix, digest=frame.digest)``) is refused by a
     write when the section has changed since. ``fit_um_per_px`` is the
-    micrometres of one pixel on ``image``. :attr:`linear_section_to_atlas`,
-    :attr:`identity_section_to_atlas` and :attr:`linear_atlas_to_section` give
-    the linear coordinate maps between fit-grid pixels and native atlas pixels.
+    micrometres of one pixel on ``image``.
     """
 
     id: str
     digest: str
     image: np.ndarray
     atlas: dict[str, np.ndarray]
-    atlas_to_section: np.ndarray
+    identity: Placement
     plane: AtlasPlanes
     position_mm: float
     angles: tuple[float, float]
-    fit_um_per_px: float = 0.0
-    placed_atlas_to_section: np.ndarray | None = None
+    fit_um_per_px: float
+    placement: Placement | None = None
     applied_map: np.ndarray | None = None
     excluded: np.ndarray | None = None
     damage_zone: np.ndarray | None = None
@@ -294,26 +297,16 @@ class FitFrame:
     channel_refs: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @property
-    def linear_atlas_to_section(self) -> np.ndarray:
-        """3x3 ``float64`` map from native atlas pixel centres to fit-grid
-        pixel centres under the current linear placement
-        (``placed_atlas_to_section`` when written, else ``atlas_to_section``)."""
-        placed = self.placed_atlas_to_section
-        return np.asarray(self.atlas_to_section if placed is None else placed, dtype=np.float64)
+    def linear(self) -> Placement:
+        """The current linear placement: ``placement``, else ``identity``."""
+        return self.identity if self.placement is None else self.placement
 
-    @property
-    def linear_section_to_atlas(self) -> np.ndarray:
-        """2x3 ``float64`` map from fit-grid pixel centres to native atlas
-        pixel centres under the current linear placement (inverse of
-        :attr:`linear_atlas_to_section`)."""
-        return np.asarray(np.linalg.inv(self.linear_atlas_to_section)[:2], dtype=np.float64)
-
-    @property
-    def identity_section_to_atlas(self) -> np.ndarray:
-        """2x3 ``float64`` map from fit-grid pixel centres to native atlas
-        pixel centres under the unplaced (identity) calibrated frame (inverse
-        of ``atlas_to_section``)."""
-        return np.asarray(np.linalg.inv(self.atlas_to_section)[:2], dtype=np.float64)
+    def fit_to_native(self, placement: Placement | None = None) -> np.ndarray:
+        """3x3 ``float64``: ``image`` pixel centres ``[x, y, 1]`` to native
+        atlas pixel centres under *placement* (None: :attr:`linear`); its
+        first two rows are the matrix ``Section.transform_from`` takes."""
+        held = self.linear if placement is None else placement
+        return held.pixels_to_plane(self.fit_um_per_px / 1000.0)
 
     @plain_numbers
     def native_xy(
@@ -333,10 +326,10 @@ class FitFrame:
         :attr:`Proposal.matrix <langslice.library.proposal.Proposal.matrix>`
         gives. When *matrix* is None, *warp* ``"applied"`` (the default) uses
         ``applied_map`` if the section has a deformation, else the current
-        linear placement (:attr:`linear_section_to_atlas`); *warp*
-        ``"linear"`` ignores any applied deformation and always evaluates
-        :attr:`linear_section_to_atlas`. *stride* subsamples the fit grid by
-        taking every *stride*-th row and column (``>= 1``).
+        linear placement (:meth:`fit_to_native`); *warp* ``"linear"`` ignores
+        any applied deformation and always evaluates :meth:`fit_to_native`.
+        *stride* subsamples the fit grid by taking every *stride*-th row and
+        column (``>= 1``).
         """
         if warp not in ("applied", "linear"):
             raise RefusedError(
@@ -352,7 +345,7 @@ class FitFrame:
         if matrix is None:
             if warp == "applied" and self.applied_map is not None:
                 return np.asarray(self.applied_map, dtype=np.float64)[::stride, ::stride]
-            to_native = self.linear_section_to_atlas
+            to_native = self.fit_to_native()
         else:
             to_native = np.asarray(matrix, dtype=np.float64)
             if to_native.shape not in ((2, 3), (3, 3)) or not np.isfinite(to_native).all():
@@ -445,19 +438,18 @@ class Grids:
                 raise RefusedError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
         return self._made[key]
 
-    def placed(self, record: SectionRecord) -> np.ndarray:
-        """3x3: native atlas pixels to fit-grid pixels under the section's
-        current placement (its stored transform, else none);
-        ``PRECONDITION`` when the placement cannot be made."""
+    def placed(self, record: SectionRecord) -> Any:
+        """The fit grid of *record* under its current placement (its stored
+        transform, else none, :meth:`of`); ``PRECONDITION`` when the
+        placement cannot be made."""
         from langslice.core.fits import deformation
 
         if not record.transform:
-            return np.asarray(self.of(record).placement.atlas_to_section, dtype=np.float64)
+            return self.of(record)
         try:
-            grid = deformation.fit_grid(self._run.state, self._run.workspace, record)
+            return deformation.fit_grid(self._run.state, self._run.workspace, record)
         except ValueError as exc:
             raise RefusedError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
-        return np.asarray(grid.placement.atlas_to_section, dtype=np.float64)
 
 
 @dataclass(frozen=True)
@@ -993,7 +985,7 @@ class Section:
                 planes[kind] = np.asarray(plane.sample(kind), dtype=np.float32)
             planes[asked] = planes[kind]
             resolved_names[asked] = kind
-        placed = self._at.grids.placed(record) if record.transform else None
+        placed = self._at.grids.placed(record).placement if record.transform else None
         margin_mm = float(EXCLUSION_MARGIN_MM * brain_scale(workspace.atlas))
         applied = None
         if record.deformation:
@@ -1011,7 +1003,9 @@ class Section:
             if labels is None:
                 labels = np.asarray(plane.sample(ANNOTATION))
             lost = RegionSet.of(workspace.atlas, marked)
-            excluded = lost.mask(labels, lost.sides_on(plane, placement.atlas_to_section))
+            excluded = lost.mask(
+                labels, lost.sides_on(plane, placement.plane_to_pixels(grid.mm_per_px))
+            )
             spacing_mm = float(np.mean(plane.px_um)) / 1000.0
             zone = grown(excluded, margin_mm / spacing_mm) > 0
         wanted = "preprocessed" if stain and image is None else image
@@ -1042,12 +1036,12 @@ class Section:
             digest=section_inputs(self._at.run.state, record, deformation=True),
             image=np.asarray(oriented),
             atlas=planes,
-            atlas_to_section=np.asarray(placement.atlas_to_section, dtype=np.float64),
+            identity=placement,
             plane=plane,
-            position_mm=float(placement.cut.position_mm),
-            angles=(float(placement.cut.pitch_deg), float(placement.cut.yaw_deg)),
+            position_mm=float(placement.plane.position_mm),
+            angles=placement.plane.angles,
             fit_um_per_px=float(grid.handoff["section_um_per_px"]),
-            placed_atlas_to_section=placed,
+            placement=placed,
             applied_map=applied,
             excluded=excluded,
             damage_zone=zone,
@@ -1247,7 +1241,8 @@ class Section:
         """2x3: fit-grid pixels ``[x, y, 1]`` to native atlas pixels under the
         section's written transform at its plane (the identity placement
         when it has none); its deformation is not in it."""
-        return np.linalg.inv(self._frame().atlas_to_fit)[:2]
+        frame = self._frame()
+        return frame.placement.pixels_to_plane(frame.fit_mm_per_px)[:2]
 
     def to_atlas_um(self, xy: Any, *, grid: str = "file") -> np.ndarray:
         """Section points *xy* (``(N, 2)`` ``[x, y]`` pixels: of the image file
@@ -1569,7 +1564,7 @@ class Section:
     @property
     def mm_per_px(self) -> float:
         """Millimetres of one fit-grid pixel: the step of :meth:`image`."""
-        return float(self._at.grids.of(self._record()).placement.section_mm_per_px)
+        return float(self._at.grids.of(self._record()).mm_per_px)
 
     def image(self, name: str = "preprocessed") -> Image:
         """The section image *name* (:attr:`image_names`) on its fit grid,

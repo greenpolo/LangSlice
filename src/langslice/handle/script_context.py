@@ -41,8 +41,8 @@ class ScriptContext(ToolContext):
       the fit grid (H, W, 3), ``f.stain`` its ``preprocessed`` image (what the
       native fits read by default; ``image="<name>"`` gives another section image
       as ``f.section_image``), ``f.atlas["template"]`` / ``["annotation"]`` the
-      atlas plane on its native grid, ``f.placed_atlas_to_section`` 3x3 native
-      atlas px -> fit-grid px (the current placement).
+      atlas plane on its native grid, ``f.fit_to_native()`` 3x3 fit-grid px ->
+      native atlas px (the current placement, ``f.placement``).
     - A result is a proposal the section makes, not written:
       ``s = job.section("<file>")``; an affine ``p = s.transform_from(M,
       note="...", digest=f.digest)``, M the 2x3 map fit-grid px -> native px; a

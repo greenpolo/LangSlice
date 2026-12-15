@@ -770,7 +770,7 @@ def abba_placement(frame: SectionFrame, rotation_x: float, rotation_y: float) ->
     check_atlas(
         str(facts.get("name", "")),
         str(facts.get("orientation", "")),
-        frame.cut.plane,
+        frame.placement.slicing_plane,
     )
     to_world = atlas_um_to_world(rotation_x, rotation_y)
     native_to_um = np.asarray(frame.native_to_um, dtype=np.float64) @ SWAP
@@ -1530,7 +1530,7 @@ class Abba:
         if not framed:
             raise nothing_placed(skipped)
         first = framed[0][1]
-        angles = rotations(first.cut.pitch_deg, first.cut.yaw_deg)
+        angles = rotations(first.placement.plane.pitch_deg, first.placement.plane.yaw_deg)
         prepared: list[_Section] = []
         for entry in framed:
             try:

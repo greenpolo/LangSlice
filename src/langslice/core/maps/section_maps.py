@@ -50,7 +50,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
-from langslice.core.atlas.planes import AtlasPlanes, PlaneCut
+from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
 from langslice.core.fits.deformation import FIT_LONG_EDGE
 from langslice.core.fits.frame import linear_placement_matrix
 from langslice.core.geometry.affine import (
@@ -60,6 +60,7 @@ from langslice.core.geometry.affine import (
     turned,
 )
 from langslice.core.geometry.image import Image, homogeneous
+from langslice.core.geometry.placement import Placement, millimetres
 from langslice.core.geometry.transforms import (
     AffineTransform,
     CompositeTransform,
@@ -136,7 +137,7 @@ def volume_grid(shape: Any, resolution_um: Any) -> Image:
 def warp_transform(warp: DeformableRecord, fit_size: tuple[int, int]) -> Transform:
     """A deformation record as the transform from fit-grid pixels (of
     *fit_size*) to native atlas pixels: onto the record's own grid, displaced
-    by its field (linear, the nearest edge carried on), its placement undone.
+    by its field (linear, the nearest edge carried on), then its placement.
     Its inverse goes back through the record's inverse field."""
     size = (int(warp.section_size[0]), int(warp.section_size[1]))
     to_px = 1.0 / warp.mm_per_px
@@ -150,7 +151,7 @@ def warp_transform(warp: DeformableRecord, fit_size: tuple[int, int]) -> Transfo
         (
             AffineTransform(pixel_center_map(fit_size, size)),
             field,
-            AffineTransform(np.linalg.inv(warp.placement.atlas_to_section)),
+            AffineTransform(warp.placement.pixels_to_plane(warp.mm_per_px)),
         )
     )
 
@@ -163,8 +164,7 @@ class SectionFrame:
     the section's millimetres, the fit grid's pixel ``i`` (``fit_size``, the
     oriented grid the fits and the written transforms work on) at ``i *
     fit_mm_per_px``, as :meth:`langslice.library.section.Section.image` is;
-    ``atlas_to_fit`` (pixels) takes native atlas-plane
-    pixel centres onto it under the linear placement
+    ``placement`` is the section's linear placement on those millimetres
     (:func:`~langslice.core.fits.frame.linear_placement_matrix`, normalized
     on the oriented ``render_size`` render at ``render_um_per_px``);
     ``plane`` is the native plane, its ids in atlas micrometres
@@ -181,10 +181,9 @@ class SectionFrame:
     render_um_per_px: float
     file_um_per_px: float
     calibration_source: str
-    cut: PlaneCut
+    placement: Placement
     rotation_deg: int
     flip: bool
-    atlas_to_fit: np.ndarray
     plane: Image
     volume: Image
     atlas: dict[str, Any]
@@ -202,25 +201,18 @@ class SectionFrame:
             mm_per_px=self.fit_mm_per_px,
         )
 
-    @property
-    def mm_to_native(self) -> np.ndarray:
-        """3x3: the section's millimetres to native atlas-plane pixel centres
-        under the linear placement."""
-        to_px = 1.0 / self.fit_mm_per_px
-        return np.linalg.inv(self.atlas_to_fit) @ np.diag([to_px, to_px, 1.0])
-
     def to_native(self, warp: DeformableRecord | None = None) -> Transform:
         """The section's millimetres to native atlas-plane pixels: the linear
         placement, or through *warp*, the applied deformation."""
         if warp is None:
-            return AffineTransform(self.mm_to_native)
-        to_px = 1.0 / self.fit_mm_per_px
-        return warp_transform(warp, self.fit_size) @ AffineTransform(np.diag([to_px, to_px, 1.0]))
+            return self.placement.section_to_plane
+        to_fit = AffineTransform(np.linalg.inv(millimetres(self.fit_mm_per_px)))
+        return warp_transform(warp, self.fit_size) @ to_fit
 
     def file_to_native(self) -> np.ndarray:
         """3x3 on ``[x, y, 1]``: file pixel centres -> native plane pixel
         centres, the linear placement."""
-        return self.mm_to_native @ self.grid().affine
+        return self.placement.section_to_plane.matrix @ self.grid().affine
 
     @property
     def native_to_um(self) -> np.ndarray:
@@ -242,7 +234,7 @@ class SectionFrame:
     def pixel_to_atlas_um(self, size: tuple[int, int] | None = None) -> np.ndarray:
         """3x3: a pixel ``[row, col, 1]`` of the file (or of its resize to
         *size*, width and height) -> atlas micrometres, the linear placement."""
-        to_native = self.mm_to_native @ self.grid(size).affine
+        to_native = self.placement.section_to_plane.matrix @ self.grid(size).affine
         return self.native_to_um @ rowcol(to_native)
 
     def grid_um_per_px(self, size: tuple[int, int] | None = None) -> float:
@@ -426,7 +418,8 @@ def _section_frame(state: Stack, workspace: Workspace, record: Section) -> Secti
     plane = state.plane
     position = record.position_mm
     atlas = workspace.atlas
-    atlas_to_render, geometry = linear_placement_matrix(
+    fit_mm_per_px = float(render_um) * unturned_render[0] / unturned_fit[0] / 1000.0
+    plane_to_render, geometry = linear_placement_matrix(
         render_size,
         render_um,
         atlas,
@@ -444,15 +437,19 @@ def _section_frame(state: Stack, workspace: Workspace, record: Section) -> Secti
         working_size=working,
         working_factor=float(factor),
         fit_size=fit_size,
-        fit_mm_per_px=float(render_um) * unturned_render[0] / unturned_fit[0] / 1000.0,
+        fit_mm_per_px=fit_mm_per_px,
         render_size=render_size,
         render_um_per_px=float(render_um),
         file_um_per_px=float(file_um),
         calibration_source=str(source or ""),
-        cut=PlaneCut(state.plane, position, record.pitch_deg, record.yaw_deg),
+        placement=Placement.from_plane_to_pixels(
+            plane,
+            SlicePlane(position, record.pitch_deg, record.yaw_deg),
+            pixel_center_map(render_size, fit_size) @ plane_to_render,
+            fit_mm_per_px,
+        ),
         rotation_deg=rotation,
         flip=bool(record.flip),
-        atlas_to_fit=pixel_center_map(render_size, fit_size) @ atlas_to_render,
         plane=plane_image(on_plane.pixel_to_um("xy"), np.asarray(geometry.annotation)),
         volume=volume_grid(facts["shape"], facts["resolution_um"]),
         atlas=facts,

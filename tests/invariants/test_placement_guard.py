@@ -25,7 +25,6 @@ import numpy as np
 import pytest
 
 from langslice.core.fits.deformation import fit_grid
-from langslice.core.fits.frame import prepare_linear_registration
 from langslice.core.geometry.affine import IDENTITY_PARAMS
 from langslice.core.maps.section_maps import section_frame
 from langslice.handle.job import opened_behind
@@ -121,27 +120,27 @@ def sample_points(size: tuple[int, int]) -> np.ndarray:
 
 
 def matrices(job: Any, name: str) -> dict[str, Any]:
-    """The matrices that say where section *name* sits, by the name each had."""
+    """The matrices that said where section *name* sits, by the name each
+    had, each made from the one placement on its grid."""
     behind = opened_behind(job).job
     state, workspace = behind.state, behind.workspace
     record = state.by_id(name)
     frame = section_frame(state, workspace, record)
     params = None if record.transform is not None else list(IDENTITY_PARAMS)
     grid = fit_grid(state, workspace, record, params=params)
-    other = prepare_linear_registration(
-        state, workspace, name, long_edge=OTHER_LONG_EDGE, params=params
-    )
+    other = fit_grid(state, workspace, record, params=params, long_edge=OTHER_LONG_EDGE)
     fit = job.section(name).frame()
+    placed = None if fit.placement is None else np.linalg.inv(fit.fit_to_native(fit.placement))
     return {
-        "section_frame.atlas_to_fit": frame.atlas_to_fit,
-        "section_frame.mm_to_native": frame.mm_to_native,
+        "section_frame.atlas_to_fit": frame.placement.plane_to_pixels(frame.fit_mm_per_px),
+        "section_frame.mm_to_native": frame.placement.section_to_plane.matrix,
         "section_frame.fit_mm_per_px": frame.fit_mm_per_px,
-        "fit_grid.atlas_to_section": grid.placement.atlas_to_section,
-        "fit_grid.section_mm_per_px": grid.placement.section_mm_per_px,
-        "other_grid.atlas_to_slice": other.atlas_to_slice,
-        "other_grid.section_um_per_px": other.metadata["section_um_per_px"],
-        "fit_frame.atlas_to_section": fit.atlas_to_section,
-        "fit_frame.placed_atlas_to_section": fit.placed_atlas_to_section,
+        "fit_grid.atlas_to_section": grid.placement.plane_to_pixels(grid.mm_per_px),
+        "fit_grid.section_mm_per_px": grid.mm_per_px,
+        "other_grid.atlas_to_slice": other.placement.plane_to_pixels(other.mm_per_px),
+        "other_grid.section_um_per_px": other.handoff["section_um_per_px"],
+        "fit_frame.atlas_to_section": np.linalg.inv(fit.fit_to_native(fit.identity)),
+        "fit_frame.placed_atlas_to_section": placed,
     }
 
 
@@ -251,6 +250,26 @@ def differences(found: Any, expected: Any, where: str = "") -> list[str]:
     return [] if found == expected else [f"{where}: {found!r} != {expected!r}"]
 
 
+def comparable(value: Any) -> Any:
+    """*value* with the JSON written inside its strings read as JSON (ABBA
+    keeps transforms as text), less the build that wrote it
+    (``registration.json``'s ``source``: version and commit)."""
+    if isinstance(value, dict):
+        return {
+            key: comparable(held)
+            for key, held in value.items()
+            if not (key == "source" and isinstance(held, dict) and "commit" in held)
+        }
+    if isinstance(value, list):
+        return [comparable(held) for held in value]
+    if isinstance(value, str) and value.startswith(("{", "[")):
+        try:
+            return comparable(json.loads(value))
+        except json.JSONDecodeError:
+            return value
+    return value
+
+
 def golden() -> dict[str, Any]:
     return json.loads(GOLDEN.read_text(encoding="utf-8"))
 
@@ -258,7 +277,7 @@ def golden() -> dict[str, Any]:
 def test_the_synthetic_job_sits_where_it_sat() -> None:
     with synthetic() as job:
         found = plain(observed(job, ("quicknii", "visualign")))
-    assert differences(found, golden()["synthetic"]) == []
+    assert differences(comparable(found), comparable(golden()["synthetic"])) == []
 
 
 def test_the_allen_plates_sit_where_they_sat() -> None:
@@ -268,4 +287,4 @@ def test_the_allen_plates_sit_where_they_sat() -> None:
     expected = golden().get("allen")
     if expected is None:
         pytest.skip("the guard file holds no Allen plates")
-    assert differences(found, expected) == []
+    assert differences(comparable(found), comparable(expected)) == []

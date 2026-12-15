@@ -1,4 +1,4 @@
-"""Placement contract and the section/working pixel grids a fit moves between.
+"""The section and working pixel grids a fit moves between.
 
 Coordinates: a section pixel's centre is its integer index (OpenCV's
 convention); physical millimetres on the section are ``index * mm_per_px``,
@@ -10,108 +10,11 @@ in millimetres, which do not change between the two grids.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
 
 import cv2
 import numpy as np
 
-from langslice.core.atlas.planes import AtlasPlanes, PlaneCut
 from langslice.core.geometry.affine import pixel_center_map
-from langslice.core.space import PLANES
-
-if TYPE_CHECKING:
-    from langslice.core.fits.frame import LinearRegistrationInput
-
-
-STORED_KEYS = frozenset(
-    {
-        "atlas_name",
-        "position_mm",
-        "plane",
-        "pitch_deg",
-        "yaw_deg",
-        "atlas_to_section",
-        "section_mm_per_px",
-        "source",
-    }
-)
-
-
-@dataclass(frozen=True)
-class Placement:
-    """A linear placement of an atlas plane on one section image.
-
-    ``atlas_to_section`` maps pixel centres of the display-oriented native
-    atlas plane (:meth:`on`: the plane at this
-    position, plane and cutting angles; native image axes, no mirror) to pixel
-    centres of the section image the fit is given. This is
-    ``core.fits.frame``'s ``atlas_to_slice`` and the image tool's
-    ``atlas_to_canvas``, unchanged.
-    """
-
-    atlas_name: str
-    cut: PlaneCut
-    atlas_to_section: np.ndarray
-    section_mm_per_px: float
-    source: str = "supplied"
-
-    def __post_init__(self) -> None:
-        matrix = np.asarray(self.atlas_to_section, dtype=np.float64)
-        if matrix.shape == (2, 3):
-            matrix = np.vstack([matrix, [0.0, 0.0, 1.0]])
-        if (
-            matrix.shape != (3, 3)
-            or not np.isfinite(matrix).all()
-            or not np.allclose(matrix[2], [0.0, 0.0, 1.0])
-            or abs(np.linalg.det(matrix[:2, :2])) < 1e-12
-        ):
-            raise ValueError("atlas_to_section must be a finite invertible 3x3 affine")
-        if not (np.isfinite(self.section_mm_per_px) and self.section_mm_per_px > 0):
-            raise ValueError("section_mm_per_px must be positive and finite")
-        if self.cut.plane not in PLANES:
-            raise ValueError(f"Unknown plane: {self.cut.plane!r}")
-        object.__setattr__(self, "atlas_to_section", matrix)
-
-    def on(self, atlas: Any) -> AtlasPlanes:
-        """The plane of *atlas* the placement puts on the section."""
-        return self.cut.on(atlas)
-
-    def to_dict(self) -> dict[str, Any]:
-        return {
-            "atlas_name": self.atlas_name,
-            **self.cut.to_dict(),
-            "atlas_to_section": self.atlas_to_section.tolist(),
-            "section_mm_per_px": float(self.section_mm_per_px),
-            "source": self.source,
-        }
-
-    @classmethod
-    def from_dict(cls, value: dict[str, Any]) -> Placement:
-        unknown = sorted(set(value) - STORED_KEYS)
-        if unknown:
-            raise ValueError(f"Unknown placement key(s) {unknown}")
-        return cls(
-            atlas_name=str(value["atlas_name"]),
-            cut=PlaneCut.from_dict(value),
-            atlas_to_section=np.asarray(value["atlas_to_section"], dtype=np.float64),
-            section_mm_per_px=float(value["section_mm_per_px"]),
-            source=str(value.get("source", "supplied")),
-        )
-
-
-def placement_from_handoff(prepared: LinearRegistrationInput) -> Placement:
-    """The placement a ``prepare_linear_registration`` result carries.
-
-    The section image to fit is ``prepared.image`` (the oriented rendered
-    section, not the acquisition TIFF).
-    """
-    return Placement(
-        atlas_name=prepared.atlas_name,
-        cut=PlaneCut(prepared.plane, prepared.position_mm, prepared.pitch_deg, prepared.yaw_deg),
-        atlas_to_section=prepared.atlas_to_slice,
-        section_mm_per_px=float(prepared.metadata["section_um_per_px"]) / 1000.0,
-        source=str(prepared.metadata.get("source", "linear_state")),
-    )
 
 
 @dataclass(frozen=True)

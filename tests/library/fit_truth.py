@@ -8,7 +8,7 @@ import cv2
 import numpy as np
 
 from tests.deformable_synthetic import (
-    ATLAS_TO_SECTION,
+    PIXELS_TO_PLANE,
     SECTION_MM_PER_PX,
     SMOOTH_FIELD,
     SyntheticAtlas,
@@ -26,7 +26,7 @@ def true_native_map(fit_size: tuple[int, int]) -> np.ndarray:
     pushed = cv2.remap(SMOOTH_FIELD().astype(np.float32), grid_x, grid_y, cv2.INTER_LINEAR)
     placed_x = grid_x + pushed[..., 0] / SECTION_MM_PER_PX
     placed_y = grid_y + pushed[..., 1] / SECTION_MM_PER_PX
-    inverse = np.linalg.inv(ATLAS_TO_SECTION)
+    inverse = PIXELS_TO_PLANE
     return np.stack(
         [
             inverse[0, 0] * placed_x + inverse[0, 1] * placed_y + inverse[0, 2],

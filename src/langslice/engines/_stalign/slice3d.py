@@ -80,7 +80,7 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
         frame, _plane_image, resolved = section_frame(
             ctx, sid, call.atlas_image, call.section_image
         )
-        if frame.placed_atlas_to_section is None:
+        if frame.placement is None:
             raise RefusedError(RefusalCode.PRECONDITION, f"{sid} needs a transform first")
         target = section_target(frame, ctx.section(sid), call.section_image, ())
         gw, gh = target.size
