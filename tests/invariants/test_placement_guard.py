@@ -28,7 +28,7 @@ import pytest
 from langslice.core.geometry.affine import IDENTITY_PARAMS
 from langslice.core.maps.section_maps import section_frame
 from langslice.core.stack.record_store import fit_grid
-from langslice.handle.job import opened_behind
+from langslice.verbs.handle import opened_behind
 from tests.allen_plates import allen_job, allen_positions, plates
 from tests.synthetic_job import POSITIONS, synthetic_job
 

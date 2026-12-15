@@ -11,7 +11,7 @@ from unittest import mock
 import numpy as np
 
 from langslice.core.workspace import KEPT_FILES, Workspace
-from langslice.handle.job import opened_behind
+from langslice.verbs.handle import opened_behind
 from tests.synthetic_job import synthetic_job
 
 

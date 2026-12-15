@@ -26,7 +26,6 @@ from hypothesis import strategies as st
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.core.maps import itk
 from langslice.core.maps.section_maps import section_frame
-from langslice.handle.job import opened_behind
 from langslice.job.exports.abba import abba_placement, atlas_um_to_world, rotations
 from langslice.job.exports.dmc_brainmap import dmc_depth, dmc_frame, dmc_placement
 from langslice.job.exports.quint import (
@@ -39,6 +38,7 @@ from langslice.job.exports.quint import (
     quicknii_points_to_atlas_um,
     to_target_grid,
 )
+from langslice.verbs.handle import opened_behind
 from tests.synthetic_job import POSITIONS, synthetic_job
 
 SECTIONS = list(POSITIONS)

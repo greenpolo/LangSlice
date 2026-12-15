@@ -40,21 +40,21 @@ import langslice
 from langslice import engines
 from langslice.core.atlas.planes import AtlasPlanes
 from langslice.engines import stackfit
-from langslice.handle.job import JobHandle
-from langslice.handle.script_context import ScriptContext
 from langslice.job.atlas import Atlas
 from langslice.job.picture import Picture
 from langslice.job.proposal import Proposal
 from langslice.job.proposals import Proposals
 from langslice.job.section import FitFrame, Section
 from langslice.job.settings.tool_table import TOOLS
+from langslice.verbs.handle import JobHandle
+from langslice.verbs.script_context import ScriptContext
 
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / "src" / "langslice"
 PYTHON_TEXT = (
     *sorted((SOURCE / "verbs" / "descriptions").glob("*.py")),
     SOURCE / "verbs" / "reference_card.py",
-    SOURCE / "handle" / "reference.py",
+    SOURCE / "verbs" / "library_reference.py",
 )
 MARKDOWN_TEXT = (
     *sorted((ROOT / "connectors").rglob("*.md")),

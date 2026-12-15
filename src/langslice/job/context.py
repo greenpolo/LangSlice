@@ -1,7 +1,7 @@
 """A script's ``job.context``: what it may read and write.
 
 One :class:`ToolContext` lives as long as its job handle
-(:class:`langslice.handle.script_context.ScriptContext`). Who is calling is a
+(:class:`langslice.verbs.script_context.ScriptContext`). Who is calling is a
 a script's. Reads give plain
 data in LangSlice's documented units and frames; writes go through the same
 operations the native tools use (``tools.positions``, ``tools.transforms``,

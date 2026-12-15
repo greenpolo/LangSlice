@@ -32,13 +32,13 @@ from pathlib import Path
 from typing import Any
 
 from langslice.cli.job import environment
-from langslice.handle.reference import write_library
 from langslice.job.folder.layout import JobLayout
 from langslice.runtime.machine import machine_words
 from langslice.runtime.slots import gpu_slots
 from langslice.verbs.descriptions.door_text import (
     SCRIPTING,
 )
+from langslice.verbs.library_reference import write_library
 
 ROLE = "register"
 

@@ -12,10 +12,10 @@ import pytest
 
 import langslice
 from langslice import engines
-from langslice.handle.reference import PIECE_EXAMPLE, library_text
 from langslice.job.masks import AtlasMask, SectionMask
 from langslice.job.section import Section
 from langslice.verbs.descriptions.door_text import SCRIPTING
+from langslice.verbs.library_reference import PIECE_EXAMPLE, library_text
 
 
 def example_code(text: str) -> str:

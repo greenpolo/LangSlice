@@ -57,10 +57,10 @@ from langslice.cli.job.parsers import (
     verb_parser,
 )
 from langslice.core.refusal import FAILED_STATUSES, RefusalCode, ReplyStatus
-from langslice.handle.reference import write_library
 from langslice.job.folder.lock import JobBusy
 from langslice.verbs.descriptions.door_text import NOTES_KEY
 from langslice.verbs.jobs import Opened
+from langslice.verbs.library_reference import write_library
 from langslice.verbs.served import SERVED
 
 if TYPE_CHECKING:

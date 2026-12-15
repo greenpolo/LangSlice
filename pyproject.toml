@@ -148,12 +148,12 @@ include_external_packages = true
 
 [[tool.importlinter.contracts]]
 id = "layers"
-name = "Layers: cli > mcp | agent | gui | handle > verbs > engines > job > core > runtime"
+name = "Layers: cli > mcp | agent | gui > verbs > engines > job > core > runtime"
 type = "layers"
 containers = ["langslice"]
 layers = [
     "cli",
-    "mcp | agent | gui | handle",
+    "mcp | agent | gui",
     "verbs",
     "engines",
     "job",
@@ -172,13 +172,12 @@ forbidden_modules = ["langslice.providers", "google", "litellm", "openai", "mcp"
 
 [[tool.importlinter.contracts]]
 id = "providers-import-core-only"
-name = "providers import nothing of a job, a tool, the library, an engine or a door"
+name = "providers import nothing of a job, an engine, a verb or a door"
 type = "forbidden"
 source_modules = ["langslice.providers"]
 forbidden_modules = [
-    "langslice.job", "langslice.engines", "langslice.verbs",
-    "langslice.handle", "langslice.mcp", "langslice.agent",
-    "langslice.gui", "langslice.cli",
+    "langslice.job", "langslice.engines", "langslice.verbs", "langslice.mcp",
+    "langslice.agent", "langslice.gui", "langslice.cli",
 ]
 
 [tool.pytest.ini_options]

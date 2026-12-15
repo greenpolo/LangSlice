@@ -218,12 +218,12 @@ def agent_prompt(folder: Path, project: Project, agent: str, *, atlas_loader: An
     :func:`langslice.mcp.server.brains_mcp_statement`.
     """
     from langslice.cli.job import environment
-    from langslice.handle.reference import write_library
     from langslice.job.folder.layout import JobLayout
     from langslice.mcp.server import Session, brains_mcp_statement, open_folder
     from langslice.runtime.machine import machine_words
     from langslice.runtime.slots import gpu_slots
     from langslice.verbs.descriptions.door_text import BRAINS_ROLE, BRAINS_SCRIPTING
+    from langslice.verbs.library_reference import write_library
 
     def no_job(path: str) -> Any:
         raise ValueError(f"No LangSlice job in {path}: run `langslice project {folder} prepare`")

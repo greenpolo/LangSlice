@@ -56,8 +56,6 @@ from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
 from typing import TYPE_CHECKING, Any
 
-from langslice.handle.replies import Reply, library_reply
-from langslice.handle.script_context import ScriptContext
 from langslice.job.atlas import Atlas
 from langslice.job.picture import Picture
 from langslice.job.pictures import Pictures
@@ -66,6 +64,8 @@ from langslice.job.section import Section
 from langslice.job.settings.spec import JobSpec
 from langslice.job.writes import WriteResult, Writes
 from langslice.verbs.jobs import Opened, open_folder
+from langslice.verbs.replies import Reply, library_reply
+from langslice.verbs.script_context import ScriptContext
 
 if TYPE_CHECKING:
     from langslice.core.maps.section_maps import SectionMaps
@@ -134,7 +134,7 @@ class JobHandle:
 
     Tools: every tool this job's settings have is a method, with the same name
     and arguments as the agent's tool (listed below, ``help(job.look)`` for one).
-    Each returns a :class:`~langslice.handle.replies.Reply`: the tool's
+    Each returns a :class:`~langslice.verbs.replies.Reply`: the tool's
     reply as a JSON-safe dict, with its pictures on ``reply.pictures``: each a
     :class:`~langslice.job.picture.Picture`, saved (``path`` is the file
     to open, ``number`` what ``zoom`` takes, ``image`` the PIL image,

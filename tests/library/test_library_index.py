@@ -15,8 +15,6 @@ import pydoc
 from pathlib import Path
 
 import langslice
-from langslice.handle.job import JobHandle, first_sentence, noun_index
-from langslice.handle.script_context import ScriptContext
 from langslice.job.atlas import Atlas
 from langslice.job.exchange import Exchange
 from langslice.job.picture import Picture
@@ -25,6 +23,8 @@ from langslice.job.proposal import Proposal
 from langslice.job.section import Section
 from langslice.job.settings.tool_table import TOOLS
 from langslice.job.writes import Writes
+from langslice.verbs.handle import JobHandle, first_sentence, noun_index
+from langslice.verbs.script_context import ScriptContext
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
 
 SCRIPT_CLASSES = (

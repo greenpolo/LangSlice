@@ -15,7 +15,6 @@ from PIL import Image
 
 import langslice
 from langslice.core.pictures.sizes import PICTURE_EDGES, asked_edge, picture_edge
-from langslice.handle.replies import Reply
 from langslice.job.settings.spec import JobSpec
 from langslice.verbs.build import enabled
 from langslice.verbs.descriptions.description import (
@@ -24,6 +23,7 @@ from langslice.verbs.descriptions.description import (
     DescriptionFacts,
 )
 from langslice.verbs.descriptions.render import declaration
+from langslice.verbs.replies import Reply
 from tests.synthetic_job import PIXEL_SIZE_UM, POSITIONS
 
 FIRST = next(iter(POSITIONS))

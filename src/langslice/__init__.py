@@ -28,7 +28,7 @@ Where everything is:
   ``exchange`` (an outside engine's ITK files, a registration file made
   elsewhere) and ``writes`` (a section image, a layer or damage marks of
   your own).
-- :func:`open_job`, :func:`create_job` (:mod:`langslice.handle.job`):
+- :func:`open_job`, :func:`create_job` (:mod:`langslice.verbs.handle`):
   open a job, or make one from a folder of sections.
 - the types these give back (``langslice.Section``, ``langslice.Proposal``,
   ``langslice.Layer``, ``langslice.SectionMask`` ...), the helpers a script
@@ -58,13 +58,13 @@ __all__ = [
 ]
 
 if TYPE_CHECKING:
-    from langslice.handle.job import create_job as create_job
-    from langslice.handle.job import open_job as open_job
     from langslice.job.proposals import Proposals as Proposals
+    from langslice.verbs.handle import create_job as create_job
+    from langslice.verbs.handle import open_job as open_job
 
 _PUBLIC = {
-    "open_job": ("langslice.handle.job", "open_job"),
-    "create_job": ("langslice.handle.job", "create_job"),
+    "open_job": ("langslice.verbs.handle", "open_job"),
+    "create_job": ("langslice.verbs.handle", "create_job"),
     "Proposals": ("langslice.job.proposals", "Proposals"),
 }
 LIBRARY: dict[str, str] = {

@@ -21,8 +21,8 @@ import pytest
 
 import langslice
 from langslice.core.refusal import RefusedError
-from langslice.handle import job as handle_job
-from langslice.handle.reference import library_text
+from langslice.verbs import handle as handle_job
+from langslice.verbs.library_reference import library_text
 from tests.synthetic_job import POSITIONS, synthetic_job
 
 
@@ -76,8 +76,8 @@ def test_a_native_crash_in_a_script_names_the_line_it_was_on(tmp_path: Path) -> 
     script = tmp_path / "crash.py"
     script.write_text(
         "import faulthandler\n"
-        "from langslice.handle import job\n"
-        "job.tell_crashes()\n"
+        "from langslice.verbs import handle\n"
+        "handle.tell_crashes()\n"
         "def fit():\n"
         "    faulthandler._sigsegv()\n"
         "fit()\n",
