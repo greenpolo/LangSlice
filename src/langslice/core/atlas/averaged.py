@@ -1,11 +1,4 @@
-"""An atlas volume averaged down to a coarser voxel, kept in the atlas disk cache.
-
-A search over many planes reads the atlas at 40 to 100 um, not at its own
-10 or 25 um: :func:`averaged_volume` averages a volume in blocks of whole
-voxels to about the asked size, once per machine
-(:func:`~langslice.core.atlas.disk_cache.cached_volume`), and every process
-reads it memory-mapped after.
-"""
+"""An atlas volume averaged down to a coarser voxel, kept in the atlas disk cache."""
 
 from __future__ import annotations
 
@@ -20,15 +13,14 @@ SLAB_BLOCKS = 8
 
 
 def block_factors(atlas: Any, um: float) -> list[int]:
-    """The whole number of voxels per block along each axis that comes
-    closest to *um* micrometres (at least one)."""
+    """Whole voxels per block along each axis closest to *um* micrometres (at
+    least one).
+    """
     return [max(1, round(float(um) / float(step))) for step in atlas.resolution]
 
 
 def block_mean(data: np.ndarray, factors: list[int]) -> np.ndarray:
-    """Average each whole block of *factors* voxels (a partial block at an
-    axis's far edge is dropped), a slab of blocks at a time (a 10 um volume
-    is gigabytes)."""
+    """Mean of each whole block of *factors* voxels, a slab of blocks at a time."""
     sizes = [int(size) // k * k for size, k in zip(data.shape, factors, strict=True)]
     blocks = [size // k for size, k in zip(sizes, factors, strict=True)]
     out = np.empty(blocks, np.float32)
@@ -45,8 +37,9 @@ def block_mean(data: np.ndarray, factors: list[int]) -> np.ndarray:
 
 
 def averaged_volume(atlas: Any, image: str, factors: list[int]) -> np.ndarray:
-    """The atlas image *image* averaged in blocks of *factors* voxels, kept
-    on disk (an image a script added is averaged afresh each time)."""
+    """The atlas image *image* averaged in blocks of *factors* voxels, kept on
+    disk.
+    """
 
     def build() -> np.ndarray:
         return block_mean(atlas_volume(atlas, image), factors)

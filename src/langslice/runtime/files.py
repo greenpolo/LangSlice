@@ -1,19 +1,5 @@
 """Files another process may hold open: replaced, locked and removed again,
-and the records of work other processes read.
-
-On Windows a file another process has open (a reader that takes no lock,
-the LangSlice window's watcher, a memory-mapped array, a virus scanner)
-cannot be replaced or deleted while that handle lives, and a lock file
-being deleted cannot be opened: the call fails with ``PermissionError``
-(``WinError 5`` or ``32``). Such handles live for milliseconds, so the
-functions here try again for up to :data:`RETRY_S` before the error
-stands. Elsewhere the first try is the answer and they cost nothing.
-
-A piece of work that another process may ask about (a background fit, a
-detached run of a command) is a JSON record in a folder of its kind
-(:class:`Records`), each naming the process that does the work, so any
-process tells running work from work whose process is gone.
-"""
+and the records of work other processes read."""
 
 from __future__ import annotations
 
@@ -37,21 +23,8 @@ RETRY_POLL_S = 0.02
 
 
 def retried(operation: Callable[[], Result]) -> Result:
-    """Run *operation*, again after a ``PermissionError`` for a while.
-
-    The tries go on for up to :data:`RETRY_S` seconds; the last error is
-    raised.
-
-    Parameters
-    ----------
-    operation
-        The call to make, without arguments (a ``functools.partial``).
-
-    Returns
-    -------
-    Result
-        What *operation* returns.
-    """
+    """Run *operation* (no arguments), again after a ``PermissionError`` for up to
+    :data:`RETRY_S`."""
     deadline = time.monotonic() + RETRY_S
     while True:
         try:
@@ -63,15 +36,7 @@ def retried(operation: Callable[[], Result]) -> Result:
 
 
 def replace_file(source: str | os.PathLike[str], target: str | os.PathLike[str]) -> None:
-    """Rename *source* over *target*, retried while another process has it.
-
-    Parameters
-    ----------
-    source
-        The finished temporary file.
-    target
-        The file it replaces, atomically.
-    """
+    """Rename *source* over *target*, retried while another process has it."""
     retried(functools.partial(os.replace, source, target))
 
 
@@ -79,26 +44,11 @@ def replace_file(source: str | os.PathLike[str], target: str | os.PathLike[str])
 def atomic_file(
     path: str | os.PathLike[str], mode: str = "wb", *, permissions: int = 0o644
 ) -> Iterator[IO[Any]]:
-    """Write *path* through a uniquely named temporary file in the same
-    folder and a rename, so two writers never share a temporary and a reader
-    never sees half a file.
+    """Write *path* through a uniquely named temporary file and a rename.
 
-    The file is replaced when the block ends without an error and removed
-    when it ends with one.
-
-    Parameters
-    ----------
-    path
-        The file to write; its folder is made when missing.
-    mode
-        ``"wb"`` or ``"w"`` (UTF-8, LF line ends).
-    permissions
-        The file's permission bits.
-
-    Yields
-    ------
-    IO
-        The open temporary file.
+    Two writers never share a temporary and a reader never sees half a file. The file is replaced
+    when the block ends without an error and removed when it ends with one. *mode* is ``"wb"`` or
+    ``"w"`` (UTF-8, LF); the folder is made when missing. Yields the open temporary file.
     """
     directory = os.path.dirname(os.path.abspath(path))
     os.makedirs(directory, exist_ok=True)
@@ -126,21 +76,7 @@ def write_json_atomic(
     allow_nan: bool = True,
     permissions: int = 0o644,
 ) -> None:
-    """Write *data* as JSON to *path* (:func:`atomic_file`).
-
-    Parameters
-    ----------
-    path
-        The file to write; its folder is made when missing.
-    data
-        The JSON-serialisable value.
-    indent
-        The indent of the text; None writes it compact.
-    allow_nan
-        False raises ``ValueError`` for a NaN or infinity.
-    permissions
-        The file's permission bits.
-    """
+    """Write *data* as JSON to *path* (:func:`atomic_file`); ``allow_nan=False`` refuses NaN."""
     with atomic_file(path, "w", permissions=permissions) as handle:
         if indent is None:
             json.dump(data, handle, separators=(",", ":"), allow_nan=allow_nan)
@@ -149,16 +85,7 @@ def write_json_atomic(
 
 
 def remove_tree(path: str | os.PathLike[str]) -> None:
-    """Delete the folder *path* and everything in it.
-
-    A read-only file is made writable, and a file another process holds
-    is tried again.
-
-    Parameters
-    ----------
-    path
-        The folder to delete.
-    """
+    """Delete the folder *path* and everything in it, retrying files another process holds."""
     shutil.rmtree(path, onerror=_remove_again)
 
 
@@ -167,10 +94,7 @@ def _remove_again(
     path: str,
     error: tuple[type[BaseException], BaseException, object],
 ) -> None:
-    """Make *path* writable and call *function* on it again.
-
-    ``rmtree``'s error handler; any other failure is raised as it was.
-    """
+    """Make *path* writable and call *function* on it again."""
     if not isinstance(error[1], PermissionError):
         raise error[1]
     target = Path(path)
@@ -181,10 +105,9 @@ def _remove_again(
 
 @dataclass(frozen=True)
 class Records:
-    """The records of one kind of work: one JSON file per piece in *folder*,
-    written whole (:func:`write_json_atomic`), so a reader in any process
-    sees a record as it was last written. Each record names the process that
-    does the work under ``pid``."""
+    """The records of one kind of work: one JSON file per piece in *folder*, written whole.
+
+    Each record names the process that does the work under ``pid``."""
 
     folder: Path
 

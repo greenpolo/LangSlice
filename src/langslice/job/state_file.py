@@ -1,26 +1,4 @@
-"""The state checkpoint, ``state.json``: the job's record of truth.
-
-This module is the one place a :class:`~langslice.core.stack.stack.Stack`
-becomes JSON and comes back (:func:`stack_to_json`,
-:func:`stack_from_json`); the stack and its sections declare their own
-JSON form (:mod:`langslice.core.stack.part`). Every write saves the full
-stack there, atomically (temp file + rename) so a crash mid-write cannot
-leave a truncated file. Resume = load the checkpoint and re-seed the agent
-with the state it had. Several writers may share one job folder; they take
-turns under its write lock (:meth:`langslice.job.job.Job.writing`).
-
-The file carries :data:`STATE_FORMAT_VERSION` under ``format_version`` next
-to the state's own fields. A checkpoint of format 5 is read as format 6
-(:func:`state_5_to_6`: every section gets its position's source) and one of
-format 6 as format 7 (:func:`state_6_to_7`: no section holds a border trace,
-the settings name no image model). Format 8 lays a horizontal plane with the
-midline down the picture: an older coronal or sagittal checkpoint is read
-unchanged and an older horizontal one is refused (:func:`state_7_to_8`). Format 10 has no
-named masks: :func:`state_9_to_10` drops the ``masks`` of every section. An
-older
-one was made by a pre-release LangSlice and is refused, as is a newer one,
-which asks for a newer LangSlice.
-"""
+"""The state checkpoint, ``state.json``: the job's record of truth."""
 
 from __future__ import annotations
 
@@ -51,23 +29,7 @@ OPTIONAL_ROW_KEYS = ("layers", "images")
 
 
 def json_object(text: str) -> JsonObject | None:
-    """Return the JSON object a text holds; None for any other JSON value.
-
-    Parameters
-    ----------
-    text
-        One JSON value written as text.
-
-    Returns
-    -------
-    JsonObject or None
-        The object.
-
-    Raises
-    ------
-    ValueError
-        When the text is not JSON.
-    """
+    """The JSON object *text* holds; None for any other JSON value; ``ValueError`` for non-JSON."""
     data = cast("object", json.loads(text))
     if not isinstance(data, dict):
         return None
@@ -75,23 +37,12 @@ def json_object(text: str) -> JsonObject | None:
 
 
 def stack_to_json(state: Stack) -> dict[str, JsonValue]:
-    """Return a stack in its JSON form: the checkpoint's and the result's.
+    """A stack in its JSON form, the checkpoint's and the result's.
 
-    The cutting angles are written once, on the stack
-    (``"cutting_angles_deg": {"pitch", "yaw"}``), when every section shares
-    them; when they differ the stack's is null and each section row carries
-    its own. A section row leaves out its empty ``layers`` and
-    ``images``.
-
-    Parameters
-    ----------
-    state
-        The stack written.
-
-    Returns
-    -------
-    dict
-        The stack's fields in declared order, then ``cutting_angles_deg``.
+    The cutting angles are written once, on the stack (``"cutting_angles_deg":
+    {"pitch", "yaw"}``), when every section shares them; otherwise the stack's is null
+    and each section row carries its own. A section row leaves out its empty ``layers``
+    and ``images``.
     """
     data = state.to_json()
     rows = cast("list[dict[str, JsonValue]]", data["slices"])
@@ -111,26 +62,10 @@ def stack_to_json(state: Stack) -> dict[str, JsonValue]:
 
 
 def stack_from_json(data: JsonObject) -> Stack:
-    """Return the stack a state's JSON form holds.
+    """The stack a state's JSON form holds (without its format version).
 
-    A section row without its own angles carries the stack's
-    (``cutting_angles_deg`` on the stack, flat without), which is how a
-    single-angle state is written.
-
-    Parameters
-    ----------
-    data
-        A form :func:`stack_to_json` writes, without its format version.
-
-    Returns
-    -------
-    Stack
-
-    Raises
-    ------
-    ValueError
-        Naming any unknown key, or a key that holds a value of the wrong
-        type.
+    A section row without its own angles carries the stack's. ``ValueError`` naming any
+    unknown key, or a key of the wrong type.
     """
     shared = data.get(ANGLES_KEY)
     fields: dict[str, object] = {key: value for key, value in data.items() if key != ANGLES_KEY}
@@ -151,8 +86,7 @@ def write_checkpoint(state: Stack, path: str) -> None:
 
 
 def relative_to(root: str | os.PathLike[str]) -> Callable[[str], str]:
-    """A path converter: absolute paths inside *root* become relative to it
-    (POSIX separators); every other path is kept as it is."""
+    """A path converter: paths inside *root* become relative (POSIX separators), others stay."""
     bases = list(dict.fromkeys((os.path.abspath(root), os.path.realpath(root))))
 
     def convert(value: str) -> str:
@@ -172,19 +106,7 @@ def relative_to(root: str | os.PathLike[str]) -> Callable[[str], str]:
 
 
 def older_format(version: int) -> ValueError:
-    """Return the refusal of a checkpoint older than the oldest format read.
-
-    Parameters
-    ----------
-    version
-        The checkpoint's format.
-
-    Returns
-    -------
-    ValueError
-        Its message says a pre-release LangSlice made it and it cannot be
-        opened.
-    """
+    """Return the refusal of a checkpoint older than the oldest format read."""
     return ValueError(
         "This job folder was made by a pre-release LangSlice (state format "
         f"{version}; this version reads formats {OLDEST_FORMAT} to "
@@ -194,26 +116,7 @@ def older_format(version: int) -> ValueError:
 
 
 def state_5_to_6(data: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-5 state's fields (or a history line's ``slices``) as format 6.
-
-    Every section gets who set its position (``position_source``): the host
-    when the job's ``inputs.positions`` names it, else a write. A history
-    line's section without a position keeps none.
-
-    Parameters
-    ----------
-    data
-        The fields at format 5; not changed.
-
-    Returns
-    -------
-    dict
-
-    Raises
-    ------
-    ValueError
-        For a whole state with a section that has no position.
-    """
+    """Return a format-5 state's fields (or a history line's ``slices``) as format 6."""
     fields = dict(data)
     rows = fields.get("slices")
     if not rows:
@@ -237,21 +140,7 @@ def state_5_to_6(data: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def state_6_to_7(data: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-6 state's fields (or a history line's ``slices``) as format 7.
-
-    No section holds a border trace, and the settings the state keeps name no
-    image model (:func:`langslice.job.folder.layout.settings_1_to_2`). A
-    deformation fitted to a trace stays: it is a saved record of its own.
-
-    Parameters
-    ----------
-    data
-        The fields at format 6; not changed.
-
-    Returns
-    -------
-    dict
-    """
+    """Return a format-6 state's fields (or a history line's ``slices``) as format 7."""
     fields = dict(data)
     rows = fields.get("slices")
     if isinstance(rows, list):
@@ -268,29 +157,7 @@ def state_6_to_7(data: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def state_7_to_8(data: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-7 state's fields (or a history line's ``slices``) as format 8.
-
-    Format 8 lays a horizontal plane with the midline down the picture
-    (:func:`langslice.core.space.shown_transposed`); formats up to 7 laid it
-    with the anterior-posterior axis across. A horizontal stack's transforms,
-    deformations, landmarks and masks are written in the plane's layout, and
-    none of them is carried from the old one to the new: such a state is
-    refused. A coronal or sagittal stack is unchanged.
-
-    Parameters
-    ----------
-    data
-        The fields at format 7; not changed.
-
-    Returns
-    -------
-    dict
-
-    Raises
-    ------
-    ValueError
-        For a horizontal stack.
-    """
+    """Return a format-7 state's fields (or a history line's ``slices``) as format 8."""
     if data.get("plane") == "horizontal":
         raise ValueError(
             "This horizontal job folder was made before LangSlice drew horizontal "
@@ -303,23 +170,7 @@ def state_7_to_8(data: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def state_8_to_9(data: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-8 state's fields (or a history line's ``slices``) as format 9.
-
-    From format 9 a region's ``left`` and ``right`` are the animal's
-    hemispheres; up to format 8 they named halves of the section's picture.
-    Every section's ``damaged_regions`` and the settings'
-    ``inputs.damaged_regions`` keep their meaning under the picture halves'
-    new names (:func:`langslice.job.folder.layout.entries_2_to_3`).
-
-    Parameters
-    ----------
-    data
-        The fields at format 8; not changed.
-
-    Returns
-    -------
-    dict
-    """
+    """Return a format-8 state's fields (or a history line's ``slices``) as format 9."""
     fields = dict(data)
     rows = fields.get("slices")
     if isinstance(rows, list):
@@ -336,21 +187,7 @@ def state_8_to_9(data: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def state_9_to_10(data: Mapping[str, Any]) -> dict[str, Any]:
-    """Return a format-9 state's fields (or a history line's ``slices``) as format 10.
-
-    From format 10 a section holds no named masks: every section row's
-    ``masks`` is dropped, as is ``plugins`` and ``plugin_config`` from the
-    settings the state keeps (:func:`langslice.job.folder.layout.settings_6_to_7`).
-
-    Parameters
-    ----------
-    data
-        The fields at format 9; not changed.
-
-    Returns
-    -------
-    dict
-    """
+    """Return a format-9 state's fields (or a history line's ``slices``) as format 10."""
     fields = dict(data)
     rows = fields.get("slices")
     if isinstance(rows, list):
@@ -367,19 +204,7 @@ def state_9_to_10(data: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def dropped_from_6(data: Mapping[str, Any]) -> str:
-    """Return what :func:`state_6_to_7` drops of a state that used an image model.
-
-    Parameters
-    ----------
-    data
-        The fields at format 6.
-
-    Returns
-    -------
-    str
-        One line naming the sections whose border trace is dropped and the
-        image-model settings dropped; empty when the state held neither.
-    """
+    """Return what :func:`state_6_to_7` drops of a state that used an image model."""
     rows = data.get("slices")
     traced = [
         str(row.get("id"))
@@ -402,18 +227,8 @@ def dropped_from_6(data: Mapping[str, Any]) -> str:
 
 
 class Checkpoint(NamedTuple):
-    """Hold a checkpoint's state fields at the current format.
-
-    Parameters
-    ----------
-    fields
-        The state's fields, without the format version.
-    migrations
-        The steps that brought an older file to the current format, in
-        order; empty for a file at the current format.
-    notice
-        What the steps dropped that the job had used, in one line; empty
-        when they dropped nothing in use.
+    """A checkpoint's state fields at the current format, with the ``migrations`` that brought
+    them and a ``notice``.
     """
 
     fields: dict[str, Any]
@@ -427,23 +242,7 @@ class Checkpoint(NamedTuple):
 
 
 def checkpoint_of(data: Mapping[str, Any]) -> Checkpoint:
-    """Return a state file's JSON as the current format.
-
-    Parameters
-    ----------
-    data
-        The file's JSON, with its format version.
-
-    Returns
-    -------
-    Checkpoint
-
-    Raises
-    ------
-    ValueError
-        For a format older than :data:`OLDEST_FORMAT` (a pre-release
-        LangSlice's), a newer one, or an unreadable version.
-    """
+    """Return a state file's JSON as the current format."""
     version = data.get(FORMAT_KEY, 0)
     if not isinstance(version, int) or isinstance(version, bool) or version < 0:
         raise ValueError(f"Unreadable checkpoint format_version {version!r}")
@@ -477,23 +276,10 @@ def checkpoint_of(data: Mapping[str, Any]) -> Checkpoint:
 
 
 def viewer_stack(data: Mapping[str, Any]) -> Stack:
-    """Return the stack a ``state.json`` holds, read as a viewer reads it.
+    """The stack a ``state.json`` holds, read as a viewer reads it.
 
     An older format's file is read as the current one in memory; nothing is written.
-
-    Parameters
-    ----------
-    data
-        The file's JSON, with its format version.
-
-    Returns
-    -------
-    Stack
-
-    Raises
-    ------
-    ValueError
-        For a format that is not read, or a state that does not load.
+    ``ValueError`` for a format that is not read, or a state that does not load.
     """
     return stack_from_json(checkpoint_of(data).fields)
 

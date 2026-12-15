@@ -1,15 +1,4 @@
-"""The job flags: how the commands that open a stack take each setting.
-
-The settings, their flags' spellings, help text and defaults are the job
-spec's (:class:`langslice.job.settings.spec.JobSpec`, walked by
-:func:`langslice.job.settings.walk.leaves`: a flag is derived from a field's
-path, its help is the field's description, its default the field's); this
-module holds what only the commands have: the flags that are no field of the
-spec (:data:`COMMAND_ONLY`), the small converters that read a flag's text
-(:func:`load_json_arg`, :func:`names`) and the arguments' way back into a
-spec (:func:`values_from_args`). :func:`add_flags` adds one group of the
-flags to a command's parser.
-"""
+"""The job flags: how the commands that open a stack take each setting."""
 
 from __future__ import annotations
 
@@ -108,10 +97,9 @@ COMMAND_ONLY: tuple[Flag, ...] = (
 def load_json_arg(value: str | None, flag: str = "JSON argument") -> object | None:
     """A JSON argument, given inline or as a path to a JSON file.
 
-    An inline object or list (``{...}``, ``[...]``) is parsed as JSON whatever
-    its length (never tried as a file name: a real ``--transforms`` map is
-    longer than any). Anything else is a path when that file exists, else
-    inline JSON. Neither is a ``ValueError`` naming *flag*.
+    An inline object or list (``{...}``, ``[...]``) is parsed as JSON, never tried as a file
+    name. Anything else is a path when that file exists, else inline JSON. Neither is a
+    ``ValueError`` naming *flag*.
     """
     if not value:
         return None
@@ -134,8 +122,7 @@ def load_json_arg(value: str | None, flag: str = "JSON argument") -> object | No
 
 
 def names(items: Sequence[str]) -> list[str]:
-    """Split a repeatable ``NAME[,NAME...]`` flag into its names, in the order
-    given, without blanks."""
+    """Split a repeatable ``NAME[,NAME...]`` flag into its names, in order, without blanks."""
     return [name.strip() for item in items for name in item.split(",") if name.strip()]
 
 
@@ -158,8 +145,7 @@ def _flag_of(leaf: Leaf, cli: Cli) -> Flag:
 
 
 def all_flags(group: FlagGroup) -> list[Flag]:
-    """The flags of one group: the spec's settings in declaration order, then
-    the flags that are no setting."""
+    """The flags of one group: the spec's settings in declaration order, then the non-settings."""
     own = [
         _flag_of(leaf, leaf.cli)
         for leaf in leaves(JobSpec)
@@ -176,15 +162,8 @@ def add_flags(
 ) -> None:
     """Add one group's flags to a command's parser.
 
-    Parameters
-    ----------
-    parser
-        The command's parser.
-    group
-        Which commands' flags (:data:`FlagGroup`).
-    choices
-        The values of a flag that the command knows and the spec does not,
-        by spelling (``--viewer``'s viewers belong to the pictures).
+    *group* says which commands' flags (:data:`FlagGroup`); *choices* gives the values of a flag
+    that the command knows and the spec does not, by spelling (``--viewer``'s viewers).
     """
     known = choices or {}
     for flag in all_flags(group):
@@ -199,17 +178,7 @@ def flag_rows(
 ) -> list[dict[str, Any]]:
     """Return the flags of some groups as data, from the walk :func:`add_flags` reads.
 
-    Parameters
-    ----------
-    groups
-        Which commands' flags, in the order the command adds them.
-    choices
-        As :func:`add_flags`.
-
-    Returns
-    -------
-    list of dict
-        Per flag its ``flag``, ``help``, ``default``, ``choices``, ``takes_value`` and ``metavar``.
+    Per flag: ``flag``, ``help``, ``default``, ``choices``, ``takes_value`` and ``metavar``.
     """
     known = choices or {}
     rows: list[dict[str, Any]] = []
@@ -235,26 +204,11 @@ def flag_rows(
 def values_from_args(args: argparse.Namespace) -> dict[str, Any]:
     """The settings the parsed flags give, as :class:`JobSpec` takes them.
 
-    A setting whose flag was not parsed, or not given and with no value of its
-    own, is left out, so the spec's default stands. ``--pitch``, ``--yaw`` and
-    ``--section-angles`` make ``inputs.angles``.
-
-    Parameters
-    ----------
-    args
-        The parsed job flags.
-
-    Returns
-    -------
-    dict
-        Top-level settings, a task's section as its own dict, the answers
-        under ``inputs``.
-
-    Raises
-    ------
-    ValueError
-        For a JSON argument that cannot be read, or angle flags that
-        cannot be combined.
+    A setting whose flag was not parsed, or not given and with no value of its own, is left
+    out, so the spec's default stands. ``--pitch``, ``--yaw`` and ``--section-angles`` make
+    ``inputs.angles``. Returns top-level settings, a task's section as its own dict, the answers
+    under ``inputs``. ``ValueError`` for a JSON argument that cannot be read, or angle flags
+    that cannot be combined.
     """
     values: dict[str, Any] = {}
     for group in ("job", "session", "resume"):
@@ -317,9 +271,7 @@ def _angles(args: argparse.Namespace) -> dict[str, Any] | None:
 
 
 def _default(flag: Flag) -> Any:
-    """The default argparse is given: the setting's own, none for a flag the
-    command works the default out of (``tasks``) or a JSON
-    flag; a flag that is no setting has the one it declares."""
+    """The default argparse is given: the setting's own; none for a deferred or JSON flag."""
     if flag.path is None:
         return flag.default
     if flag.deferred or flag.kind in ("json", "csv"):
@@ -328,10 +280,7 @@ def _default(flag: Flag) -> Any:
 
 
 def _values(listed: Sequence[str] | None, flag: Flag) -> list[str] | None:
-    """Return the values argparse accepts for a flag; None: any.
-
-    *listed* is what the command knows; else the setting's own fixed list.
-    """
+    """Return the values argparse accepts for a flag; None: any."""
     chosen = listed if listed is not None else flag.choices
     return None if chosen is None else list(chosen)
 

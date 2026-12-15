@@ -15,22 +15,8 @@ if TYPE_CHECKING:
 
 
 def mark_damage_tool(run: Run, section: str, regions: list[str], note: str) -> dict[str, Any]:
-    """Run the ``mark_damage`` tool: write, answer, picture.
-
-    Parameters
-    ----------
-    run
-        The run the tool is called in.
-    section, regions, note
-        The declared arguments as the model sent them
-        (``verbs/descriptions/changing.py``).
-
-    Returns
-    -------
-    dict
-        The reply: the section's regions and note after the call, the row
-        the write changed, and the picture of the marked regions on the
-        section and on the atlas.
+    """Write the damage marks of *section* and answer: its regions and note after the call, the row
+    the write changed, and the picture of the marked regions on the section and on the atlas.
     """
     done = mark_damage(
         run.job,

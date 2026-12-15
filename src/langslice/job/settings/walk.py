@@ -1,19 +1,4 @@
-"""The settings of a job as the model declares them, walked once.
-
-Every setting is a field of :class:`~langslice.job.settings.spec.JobSpec` or
-of one of the models inside it, with its type, default and one-line
-description. What a field cannot say, the commands' view of it, rides along
-as a :class:`Cli` in the field's ``Annotated`` metadata. :func:`leaves`
-walks a model, a task's section and the answers in ``inputs`` included, and
-yields each field with its dotted path (``position.thickness_um``,
-``inputs.positions``); the commands' flags, the flags' help, the window's
-form and ``langslice job FOLDER schema init`` are all read from that walk.
-
-Every spelling follows the path: the flag is the path with ``inputs.``
-dropped and ``.`` and ``_`` written ``-`` (``--position-thickness-um``,
-``--positions``), a switch that turns an on setting off is ``--no-`` and the
-name (``--no-debrief``); the job's own key is ``spec.`` and the path.
-"""
+"""The settings of a job as the model declares them, walked once."""
 
 from __future__ import annotations
 
@@ -34,29 +19,16 @@ ANSWER_PREFIX = "inputs."
 
 @dataclass(frozen=True, kw_only=True)
 class Cli:
-    """How the commands take one field.
+    """How the commands take one field; a field without one has no flag.
 
-    A field without one has no flag.
-
-    Attributes
-    ----------
-    group
-        Which commands add the flag: ``job`` every command that opens a stack,
-        ``session`` ``linear run`` alone, ``resume`` the
-        commands that continue a folder's job, ``init`` and ``launch`` the
-        flags of those ``langslice job`` commands.
-    flag
-        The flag when it is not the one the path gives.
-    metavar
-        The value's name in ``--help``.
-    kind
-        How the value is read: ``value`` (the field's own type), ``csv`` (one
-        comma-separated text), ``repeat`` (repeatable, each as given),
-        ``repeat_csv`` (repeatable, each a comma-separated list), ``json``
-        (inline JSON or a JSON file).
-    deferred
-        The command works the default out (it depends on the other flags),
-        so the flag has none of its own.
+    ``group`` says which commands add the flag: ``job`` every command that opens a stack,
+    ``session`` ``linear run`` alone, ``resume`` the commands that continue a folder's job,
+    ``init`` and ``launch`` those ``langslice job`` commands. ``flag`` is the flag when it is
+    not the one the path gives; ``metavar`` the value's name in ``--help``. ``kind`` is how the
+    value is read: ``value`` (the field's own type), ``csv`` (one comma-separated text),
+    ``repeat`` (repeatable, each as given), ``repeat_csv`` (repeatable, each a
+    comma-separated list), ``json`` (inline JSON or a JSON file). ``deferred``: the command
+    works the default out, so the flag has none of its own.
     """
 
     group: FlagGroup = "job"
@@ -145,21 +117,8 @@ def _union(annotation: object) -> tuple[object, ...]:
 
 
 def leaves(model: type[BaseModel], prefix: str = "") -> Iterator[Leaf]:
-    """Yield every setting of *model*, a task's section and the answers in
-    ``inputs`` after the fields that hold them, in declaration order.
-
-    Parameters
-    ----------
-    model
-        The settings model (:class:`~langslice.job.settings.spec.JobSpec`).
-    prefix
-        The path of the model inside another, with its trailing dot.
-
-    Yields
-    ------
-    Leaf
-        One field with its dotted path and its commands' metadata.
-    """
+    """Yield every setting of *model* as a :class:`Leaf` in declaration order, a task's section and
+    the ``inputs`` answers after the fields that hold them; *prefix* is the model's dotted path."""
     for name, info in model.model_fields.items():
         holds = next((item for item in info.metadata if isinstance(item, Holds)), None)
         cli = next((item for item in info.metadata if isinstance(item, Cli)), None)

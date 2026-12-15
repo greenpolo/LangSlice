@@ -1,53 +1,8 @@
-"""Where LangSlice's work runs: a task, with the slots it costs, in the engine
-service, on threads, or in worker processes.
+"""Where LangSlice's work runs: in the engine service, on threads, or in worker processes.
 
-A task is a module-level function and its arguments, pickled when it crosses
-to another process. It declares what it keeps busy (:class:`Cost`) and runs
-inside turns of those slots (:func:`langslice.runtime.slots.turn`), wherever
-it runs, so a script that calls ``turn`` itself shares the same slots.
-
-- :func:`run`: one task in the machine's engine service, fair across callers
-  (``LANGSLICE_SERVICE=off``, or a service that cannot start, runs it here);
-  with *keep*, in this process's kept worker processes of that name.
-- :func:`map`: a task over items in this process, as many at once as the
-  cores hold for its cost, on threads or (*processes*, *keep*) in worker
-  processes.
-- :func:`kept`: a slow model loaded once in the process that runs the task
-  and kept while it is used.
-
-**Worker processes.** A library that holds Python's lock while it works
-(SimpleITK, ITK's Python wrapping) runs several items at once only in
-processes of its own, and a library that may crash its process is kept
-out of the caller's.
-:mod:`multiprocessing`'s ``spawn`` starts each worker by running the parent's
-main module again, so a script that calls LangSlice without an
-``if __name__ == "__main__":`` guard ran itself once per worker. Here each
-worker is ``python -m langslice.runtime.executor worker ADDRESS``: it imports
-only LangSlice, connects back over an authenticated
-:mod:`multiprocessing.connection` pipe, and runs the tasks it is sent, one at
-a time. Its standard input is the null device, so no worker waits on the
-host's stdin; its numerical libraries use as many threads as the task's cost
-has cores. A worker that dies fails its task and the pool
-(``BrokenProcessPool``); a kept pool is then started again for the next call.
-
-**The engine service.** One process per LangSlice build
-(``python -m langslice.runtime.executor service``) runs the engines' fits for
-every script, agent and window on the machine, so the slow parts of an engine
-load once (torch and CUDA, the RoMa matcher, :func:`kept`). The first
-:func:`run` that finds none starts it, and it ends itself after
-:data:`SERVICE` ``idle_exit_s`` with nothing to do. Each caller (a process)
-has its own line in its queue (:class:`FairQueue`); the service takes the
-next task from each line in turn, so an agent that sends forty sections does
-not hold back one that sends one. As many tasks run at once as the GPU has
-slots, each on a thread of the service. A task runs in the turns its caller
-held when it sent it, so a script that holds a GPU turn and calls an engine
-never waits on itself. Where the service cannot be reached or started,
-:func:`run` runs the task here and says why in a warning, with the end of the
-service's log when it ended at start, and tries the service again after
-``retry_s``. Its address and key are in
-``~/.cache/langslice/service/address-<build>.json``
-(``LANGSLICE_SERVICE_FOLDER`` moves it), readable by the user alone.
-"""
+A task is a module-level function and its arguments, pickled when it crosses to another process.
+It declares what it keeps busy (:class:`Cost`) and runs inside turns of those slots, wherever it
+runs, so a script that calls ``turn`` itself shares the same slots."""
 
 from __future__ import annotations
 
@@ -102,9 +57,10 @@ Outcome = tuple[bool, Any]
 
 
 class Cost(NamedTuple):
-    """The slots a task takes while it runs: *cpu* cores it keeps busy and
-    *gpu* slots. Zero of a resource takes no slot of it: a fit that picks its
-    device inside takes its own ``gpu_turn``."""
+    """The slots a task takes while it runs: *cpu* cores it keeps busy and *gpu* slots.
+
+    Zero of a resource takes no slot of it: a fit that picks its device inside takes its own
+    ``gpu_turn``."""
 
     cpu: int = 1
     gpu: int = 0
@@ -121,8 +77,7 @@ def turns(cost: Cost) -> Generator[None, None, None]:
 
 
 def workers_for(items: int, cost: Cost) -> int:
-    """How many of *items* run at once: the cores over *cost*'s, at most
-    *items*, at least one (``LANGSLICE_CPU_CORES=1`` runs them in turn)."""
+    """How many of *items* run at once: the cores over *cost*'s, between one and *items*."""
     if items <= 1:
         return 1
     return max(1, min(items, cpu_cores() // max(1, cost.cpu)))
@@ -140,9 +95,7 @@ def _outcome(
 
 
 def _send_outcome(connection: Any, result: Outcome) -> None:
-    """Send a task's *result* back. A value that cannot be pickled goes back
-    as a ``RuntimeError`` saying so; an error that cannot be, as a
-    ``RuntimeError`` with its text."""
+    """Send a task's *result* back."""
     try:
         connection.send(result)
     except (pickle.PicklingError, TypeError, AttributeError) as unsent:
@@ -172,12 +125,9 @@ class _PoolTask:
 
 
 class WorkerPool(Executor):
-    """*workers* LangSlice worker processes that run the tasks they are sent,
-    one at a time each, every task in *cost*'s turns while its worker runs it.
+    """*workers* LangSlice worker processes that run the tasks they are sent, one at a time each.
 
-    A :class:`concurrent.futures.Executor`: a worker that dies breaks the pool
-    (``BrokenProcessPool``), as :class:`~concurrent.futures.ProcessPoolExecutor`
-    does.
+    A worker that dies breaks the pool (``BrokenProcessPool``).
     """
 
     def __init__(self, workers: int, cost: Cost = ONE_CORE) -> None:
@@ -303,8 +253,7 @@ def _accept(listener: Listener, count: int, connections: list[Any]) -> None:
 
 
 def _serve_worker(address: str) -> None:
-    """A worker's life: connect, then run each task until the pipe closes,
-    each in the turns its dispatcher holds for it."""
+    """A worker's life: connect, then run each task until the pipe closes."""
     key = bytes.fromhex(os.environ.pop(KEY_VARIABLE))
     connection = Client(address, authkey=key)
     while True:
@@ -331,8 +280,7 @@ _ALONE: dict[str, threading.Lock] = {}
 
 
 def _kept_pool(name: str, cost: Cost) -> WorkerPool | None:
-    """This process's kept worker pool *name*, started on first use with the
-    cores over *cost*'s workers; None when one worker would do or none starts."""
+    """This process's kept worker pool *name*; None when one worker would do or none starts."""
     workers = cpu_cores() // max(1, cost.cpu)
     with _KEPT_POOLS_LOCK:
         _ALONE.setdefault(name, threading.Lock())
@@ -355,12 +303,7 @@ def _drop(name: str, pool: WorkerPool) -> None:
 
 
 def _in_kept(name: str, cost: Cost, function: Callable[..., _R], *args: Any, **kwargs: Any) -> _R:
-    """Run a task in the kept pool *name*, or here, one at a time, without one.
-
-    A worker that dies fails the task (``BrokenProcessPool``) and the pool is
-    dropped, so the next task starts a fresh one; the task is not run here
-    instead, where the same crash would take this process down.
-    """
+    """Run a task in the kept pool *name*, or here, one at a time, without one."""
     pool = _kept_pool(name, cost)
     if pool is None:
         with _ALONE[name], turns(cost):
@@ -382,11 +325,10 @@ def run(
 ) -> _R:
     """Run ``function(*args, **kwargs)`` in *cost*'s turns.
 
-    Without *keep*, in the machine's engine service; where it is switched
-    off, cannot start or dies, here. With *keep*, in this process's kept
-    worker processes of that name, which load a slow library once (here, one
-    at a time, when the cores hold one worker). An error the task raises is
-    raised here; a worker that died raises ``BrokenProcessPool``.
+    Without *keep*, in the machine's engine service; where it is switched off, cannot start or
+    dies, here. With *keep*, in this process's kept worker processes of that name, which load a
+    slow library once (here, one at a time, when the cores hold one worker). An error the task
+    raises is raised here; a worker that died raises ``BrokenProcessPool``.
     """
     if keep is not None:
         return _in_kept(keep, cost, function, *args, **kwargs)
@@ -425,22 +367,13 @@ def map(
     processes: bool = False,
     keep: str | None = None,
 ) -> list[_R]:
-    """Run *function* on each item, as many at once as the cores hold for
-    *cost* (:func:`workers_for`), each item in *cost*'s turns.
+    """Run *function* on each item, as many at once as the cores hold for *cost*; results in order.
 
-    On threads, each in a copy of the caller's context, so what the call
-    holds in context variables (the picture size it asked for, its turns)
-    holds for every item. With *processes*, in worker processes started for
-    this call (a function of a library that holds Python's lock), or here
-    when they cannot start; with *keep*, in this process's kept worker
-    processes of that name (:func:`run`). The first exception an item raised
-    is raised once every item has finished; a worker that died raises
-    ``BrokenProcessPool``.
-
-    Returns
-    -------
-    list
-        Each item's result, in order.
+    On threads, each in a copy of the caller's context. With *processes*, in worker processes
+    started for this call (a function of a library that holds Python's lock), or here when they
+    cannot start; with *keep*, in this process's kept worker processes of that name
+    (:func:`run`). The first exception an item raised is raised once every item has finished; a
+    worker that died raises ``BrokenProcessPool``.
     """
     held = list(items)
     if keep is not None:
@@ -478,18 +411,7 @@ def _in_turns(cost: Cost, function: Callable[[_T], _R], item: _T) -> _R:
 
 @dataclass(frozen=True)
 class _Service:
-    """How the service starts, waits and ends.
-
-    ``start_timeout_s`` is how long a caller waits for a service it started
-    to write its address; ``idle_exit_s`` how long the service lives with no
-    task; ``keep_s`` how long a kept model stays loaded after its last use;
-    ``retry_s`` how long a caller that could not reach the service runs its
-    tasks itself before it tries again; ``connect_tries`` and
-    ``connect_pause_s`` how often a refused or reset connect is tried again
-    before the caller starts a service; ``backlog`` how many callers may wait
-    to connect; ``log_lines`` how much of the
-    service's log a failed start reports.
-    """
+    """How the service starts, waits and ends."""
 
     start_timeout_s: float = 120.0
     idle_exit_s: float = 1800.0
@@ -622,8 +544,7 @@ class FairQueue:
             self.ready.notify()
 
     def take(self, timeout: float | None = None) -> Any | None:
-        """The first task of the next caller's line (that caller then goes to
-        the back), or None when *timeout* passes with none."""
+        """The first task of the next caller's line, or None when *timeout* passes with none."""
         with self.ready:
             if not self.ready.wait_for(lambda: bool(self.lines), timeout):
                 return None
@@ -650,11 +571,11 @@ _KEPT_LOCK = threading.Lock()
 
 
 def kept(key: Any, load: Callable[[], _R]) -> _R:
-    """The object *load* makes, kept under *key* for later calls in this
-    process until it goes :data:`SERVICE` ``keep_s`` unused (:func:`let_go_idle`).
+    """The object *load* makes, kept under *key* for later calls until unused for :data:`SERVICE`
+    ``keep_s``.
 
-    A model kept on the GPU holds its memory while it is kept; the engines
-    keep only what is slow to load and fits in one GPU slot.
+    A model kept on the GPU holds its memory while it is kept; the engines keep only what is slow
+    to load and fits in one GPU slot.
     """
     with _KEPT_LOCK:
         found = _KEPT.get(key)
@@ -777,8 +698,7 @@ def serve() -> None:
 
 
 def main(arguments: list[str]) -> None:
-    """``service`` serves the machine's engines; ``worker ADDRESS`` is one
-    worker process."""
+    """``service`` serves the machine's engines; ``worker ADDRESS`` is one worker process."""
     if arguments[:1] == ["service"]:
         serve()
     else:

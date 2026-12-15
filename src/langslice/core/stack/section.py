@@ -1,11 +1,4 @@
-"""One section's state: order, orientation, position, angles, registration.
-
-A section is one image of the stack. Its order and orientation describe
-a view over the discovered file (the file itself is never changed); its
-position, cutting angles and in-plane affine place it on the atlas; a
-deformation, landmark pairs, made images and
-script layers may refine or annotate that placement.
-"""
+"""One section's state: order, orientation, position, angles, registration."""
 
 from __future__ import annotations
 
@@ -64,11 +57,7 @@ SectionLandmarks = Annotated[
 
 
 class MixedAngles(ValueError):
-    """Signal a stack whose sections have different cutting angles.
-
-    There is then no one stack-wide angle to read
-    (:attr:`langslice.core.stack.stack.Stack.stack_angles`).
-    """
+    """Signal a stack whose sections have different cutting angles, so none is stack-wide."""
 
 
 PositionSource = Literal["initial", "input", "written"]
@@ -82,32 +71,29 @@ POSITION_SOURCES: tuple[PositionSource, ...] = (INITIAL, INPUT, WRITTEN)
 class Section(Shape):
     """Hold everything the run knows or proposes about one section image.
 
-    Mutable: it is the job's live state, written under the job folder's
-    lock and refilled in place by undo; its parts are frozen values.
+    Mutable: the job's live state, written under the job folder's lock and
+    refilled in place by undo; its parts are frozen values.
 
     Parameters
     ----------
     id
         The section's filename.
     index_original
-        Its place in the discovered stack.
-    index_corrected
-        Its place in the stack as ordered.
+        Its place in the discovered stack; ``index_corrected`` its place as ordered.
     flip
         Mirror left-right, applied after ``rotation_deg``.
     rotation_deg
         Quarter turn applied before the flip; one of :data:`ROTATIONS`.
     damaged_regions
-        The atlas regions whose tissue this section is missing, or has
-        folded over other anatomy: acronyms or ids, each optionally one
-        side (``"CTX:left"``). Every fit leaves them out.
+        The atlas regions whose tissue this section is missing, or has folded
+        over other anatomy: acronyms or ids, each optionally one side
+        (``"CTX:left"``). Every fit leaves them out.
     damage_note
-        What is wrong with the tissue, in words: the host's note first,
-        then the agent's. A note alone does not make the section damaged.
+        What is wrong with the tissue, in words: the host's note first, then
+        the agent's. A note alone does not make the section damaged.
     position_mm
-        Its atlas position in millimetres. Every section has one from the
-        start: the job's initial spacing until the host supplies one or a
-        tool writes one.
+        Its atlas position in millimetres: the job's initial spacing until the
+        host supplies one or a tool writes one.
     position_source
         Who set the position: ``initial`` (the job's start and spacing),
         ``input`` (the host's ``inputs.positions``) or ``written`` (a tool
@@ -115,22 +101,17 @@ class Section(Shape):
     transform
         Its in-plane affine; None until it has one.
     deformation
-        The deformation it holds, on top of the linear placement it was
-        fitted at; any change to position, orientation, cutting angles
-        or affine clears it.
-    landmarks
-        Its landmark pairs; None until the first pair is made.
-    layers
-        The layers a script left on it.
-    images
-        Its made images, by name.
-    caveats
-        Notes on the section the status lists.
+        The deformation it holds, on top of the linear placement it was fitted
+        at; any change to position, orientation, cutting angles or affine
+        clears it.
+    landmarks, layers, images, caveats
+        Its landmark pairs, the layers a script left on it, its made images by
+        name, and notes the status lists.
     angles
-        Its own cutting angles ``(pitch_deg, yaw_deg)``: the atlas plane
-        every picture, fit and map of it is drawn at. Equal on every
-        section of a stack LangSlice angled itself; a registration
-        supplied per section keeps each its own.
+        Its own cutting angles ``(pitch_deg, yaw_deg)``: the atlas plane every
+        picture, fit and map of it is drawn at. Equal on every section of a
+        stack LangSlice angled itself; a registration supplied per section
+        keeps each its own.
     """
 
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
@@ -153,53 +134,26 @@ class Section(Shape):
     angles: CuttingAngles = Field(default=FLAT, alias="cutting_angles_deg")
 
     def fields_json(self, keys: Sequence[str]) -> dict[str, JsonValue]:
-        """Return some of the section's row fields, as the row holds them.
+        """Return the section's row fields named by *keys*, as the row holds them.
 
-        Parameters
-        ----------
-        keys
-            Row keys (``tuple(Section.model_fields)`` names them, the
-            cutting angles as ``cutting_angles_deg``), in the order wanted.
-
-        Returns
-        -------
-        dict
-            Each key and its value in the row.
+        Keys are those of ``tuple(Section.model_fields)``, the cutting angles
+        as ``cutting_angles_deg``.
         """
         row = self.to_json()
         return {key: row[key] for key in keys}
 
     def with_fields(self, fields: Mapping[str, Any]) -> Section:
-        """Return a copy of the section with some row fields put back.
-
-        Parameters
-        ----------
-        fields
-            Row keys and their values in a row; the other fields are kept.
-
-        Returns
-        -------
-        Section
-            This section is not changed.
-        """
+        """Return a copy with the row *fields* put back and the rest kept."""
         return Section.from_json({**self.to_json(), **fields})
 
     def set_position(self, position_mm: float, *, source: PositionSource = WRITTEN) -> None:
-        """Set the section's position and who set it.
-
-        Parameters
-        ----------
-        position_mm
-            The atlas position in millimetres.
-        source
-            Who sets it (:data:`POSITION_SOURCES`).
-        """
+        """Set the atlas position in millimetres and who set it (:data:`POSITION_SOURCES`)."""
         self.position_mm = float(position_mm)
         self.position_source = source
 
     @property
     def damaged(self) -> bool:
-        """Return whether the section is marked damaged: it has regions."""
+        """Return whether the section has damaged regions."""
         return bool(self.damaged_regions)
 
     @property

@@ -1,16 +1,4 @@
-"""The ``look`` tool, and the pictures change tools show of what they wrote.
-
-Every picture goes through the job's picture store
-(:class:`langslice.job.views.ViewStore`) with its recipe and caption, so it
-gets a picture number at once, and the reply lists ``[{"id", "caption"}]``
-per picture; the tool door sends the pictures with those numbers beside them
-and does not save them again. :func:`langslice.verbs.look.look_tool` turns the model's arguments
-into one :class:`~langslice.core.pictures.options.Look`;
-:func:`look_pictures` checks it once and draws it
-(:mod:`langslice.core.pictures.look`). A call shows every picture drawn, or
-at most ``Job.picture_cap``; the rest are ``not_shown`` with the arguments
-that get them. :func:`show_result` draws the picture a change tool shows.
-"""
+"""The ``look`` tool, and the pictures change tools show of what they wrote."""
 
 from __future__ import annotations
 
@@ -63,8 +51,7 @@ def save_pictures(
     *,
     tiles: bool = False,
 ) -> list[dict[str, Any]]:
-    """Save *drawn* through the job's picture store; ``[{"id", "caption"}]``.
-    *tiles*: a sheet shows them (:meth:`langslice.job.views.ViewStore.save`)."""
+    """Save *drawn* through the job's picture store; ``[{"id", "caption"}]``."""
     if not drawn:
         return []
     placed = any(picture.placed for picture in drawn)
@@ -90,8 +77,7 @@ def split_shown(job: Job, drawn: Sequence[Any]) -> tuple[list[Any], list[Any]]:
 
 
 def not_shown(pictures: Sequence[Picture], mode: str, *, verb: str = "") -> list[dict[str, Any]]:
-    """The pictures left out of a reply, each with the arguments that get it:
-    of this call again, or with *verb* (``look``, for a change tool's picture)."""
+    """The pictures left out of a reply, each with the arguments that get it."""
     out: list[dict[str, Any]] = []
     for picture in pictures:
         args = (picture.recipe or {}).get("args") or {}
@@ -118,11 +104,8 @@ def not_shown(pictures: Sequence[Picture], mode: str, *, verb: str = "") -> list
 
 
 def requested_edge(run: Run, resolution: float | None) -> tuple[int | None, str]:
-    """``(edge, note)``: the long edge a tool's ``resolution`` asks for, held
-    between the smallest picture and the largest the model takes (None: the
-    run's default), and what the reply says when it was clamped. Only a run
-    whose caller sizes the pictures (resolution ``auto``) reads it.
-    ``BAD_ARGUMENT`` when ``resolution`` is not a number."""
+    """``(edge, note)``: the long edge a tool's ``resolution`` asks for, clamped to what the model
+    takes (None: the run's default), and the note when clamped; ``BAD_ARGUMENT`` if not a number."""
     if not resolution or run.level != AUTO_RESOLUTION:
         return None, ""
     try:
@@ -141,17 +124,14 @@ def look_pictures(
     registrations: Mapping[str, int] | None = None,
     sheet_edge: int | None = None,
 ) -> Looked:
-    """Check *request* (sections by any name the stack knows, the other
-    fields the model's values) and draw, save and list its pictures.
+    """Check *request* (sections by any name the stack knows) and draw, save and list its pictures.
 
-    ``layers`` (``"all"``: every one) draws the layers scripts left on the
-    sections, in mode ``section`` or ``overlay``. *registrations*
-    (``{filename: number}``, those modes) draws each section it names under
-    that registration of its own, writing nothing; with no ``sections`` only
-    those sections are drawn. *sheet_edge* shows the pictures tiled into
-    sheets of at most that long edge, every picture saved and numbered as
-    usual. Refused: ``BAD_ARGUMENT``, ``NOT_FOUND``, ``STALE_INPUT``,
-    ``IO_ERROR``.
+    ``layers`` (``"all"``: every one) draws the layers scripts left on the sections, in mode
+    ``section`` or ``overlay``. *registrations* (``{filename: number}``, those modes) draws each
+    section it names under that registration of its own, writing nothing; with no ``sections``
+    only those are drawn. *sheet_edge* shows the pictures tiled into sheets of at most that long
+    edge, every picture saved and numbered as usual. Refused: ``BAD_ARGUMENT``, ``NOT_FOUND``,
+    ``STALE_INPUT``, ``IO_ERROR``.
     """
     state = job.state
     refs = _strings(request.sections, "sections")
@@ -230,9 +210,7 @@ def _under_registrations(
     ids: list[str],
     registrations: Mapping[str, Any],
 ) -> tuple[Any, list[str], tuple[tuple[str, int, bool], ...]]:
-    """``(state, ids, shown)``: a copy of the job's state with each section
-    *registrations* names under that registration of its own, the sections to
-    draw, and ``(section, number, held)`` per section named. Nothing is written."""
+    """A state copy with each named section under its registration, the ids to draw, the notes."""
     from langslice.job.changing import registrations as ops_registrations
 
     if mode not in UNDER_MODES:
@@ -308,9 +286,7 @@ def _sheet_reply(
     arguments: dict[str, Any],
     long_edge: int,
 ) -> Looked:
-    """Every picture saved as usual (as tiles), then shown tiled into sheets of
-    at most :data:`~langslice.core.pictures.sheet.MAX_TILES`, each saved as a
-    picture of its own (mode ``sheet``) whose recipe lists its tiles."""
+    """Show the saved pictures tiled into sheets, each saved as a ``sheet`` picture."""
     entries = save_pictures(job, workspace, LOOK_TOOL, drawn, arguments, tiles=True)
     made: list[Picture] = []
     parts: list[list[dict[str, Any]]] = []
@@ -378,14 +354,14 @@ def show_result(
     resolution: int | None = None,
     images: Sequence[str] = (),
 ) -> Looked:
-    """The pictures a change tool shows of what it wrote, drawn as ``look``
-    draws *mode* and saved under *tool*: ``overlay`` (or ``section``) one per
-    section, zoomed to its *zooms* window (fractions of the unzoomed picture),
-    the *highlight* regions' borders thick; ``positioning`` *sections* and the
-    atlas at *positions_mm*. *resolution* is each picture's long edge (None:
-    the job's level), *images* the section image drawn. At most
-    ``Job.picture_cap`` are shown, the rest ``not_shown``; a failure is
-    ``failed``."""
+    """The pictures a change tool shows of what it wrote, drawn as ``look`` draws *mode*.
+
+    ``overlay`` (or ``section``): one per section, zoomed to its *zooms* window (fractions of
+    the unzoomed picture), the *highlight* regions' borders thick; ``positioning``: *sections*
+    and the atlas at *positions_mm*. *resolution* is each picture's long edge (None: the job's
+    level), *images* the section image drawn. At most ``Job.picture_cap`` are shown, the rest
+    ``not_shown``; a failure is ``failed``.
+    """
     edge = max(int(resolution), MIN_RESOLUTION) if resolution else None
     positions = tuple(float(v) for v in positions_mm)
     requests = (

@@ -1,29 +1,4 @@
-"""FireANTs as registration methods: its affine, SyN and Greedy.
-
-:class:`FireantsAffineRegistration`, :class:`FireantsSyNRegistration` and
-:class:`FireantsGreedyRegistration` register a moving image to a fixed one
-(:mod:`langslice.core.geometry.registration`), each on FireANTs' class of the
-same name: the moving image is read onto the fixed grid through the initial
-transform, FireANTs fits from the identity there (on the GPU when there is
-one, in the engine service), and the result is the initial transform after
-FireANTs'. Images are in millimetres (a section's are). A deformation's
-field points from a fixed point to the matching point of the moving image
-(``moving_point = fixed_point + field(fixed_point)``), its inverse with it.
-
-Every channel is one term of ANTs' multivariate metric, weighed by its
-weight, all under one mask (:func:`_channel_loss`). A metric is a name
-(``mutual_information``, ``local_correlation``, ``mean_squares``) or a
-callable ``metric(warped_moving, fixed, mask)`` of torch tensors
-``(1, 1, H, W)`` that returns a loss; a SyN or Greedy regularizer is a
-callable ``regularizer(displacement)`` of the warp ``(1, H, W, 2)`` (grid
-units) that returns a loss added each step. A method given a callable runs
-in this process.
-
-Determinism: identical inputs give identical results. FireANTs runs with
-torch's deterministic algorithms (:func:`_deterministic`); on the CPU torch
-runs on :data:`~langslice.engines.stain.FIT_THREADS` threads, because
-a multithreaded sum's last bits depend on how the work is split.
-"""
+"""FireANTs as registration methods: its affine, SyN and Greedy."""
 
 from __future__ import annotations
 
@@ -82,11 +57,7 @@ def _no_lock(*_args: object) -> None:
 
 @contextlib.contextmanager
 def _windows_fcntl() -> Iterator[None]:
-    """On Windows, a stand-in ``fcntl`` for the length of FireANTs' import:
-    FireANTs (1.5.0) imports the Unix-only module at the top of
-    ``fireants.io.image`` for a file lock only its multi-GPU training takes,
-    which LangSlice never runs. Removed afterwards, so no other library takes
-    the stand-in for a working lock."""
+    """On Windows, a stand-in ``fcntl`` for the length of FireANTs' import of the Unix module."""
     if sys.platform != "win32" or "fcntl" in sys.modules:
         yield
         return
@@ -103,11 +74,7 @@ _IMPORTING = threading.Lock()
 
 
 def import_fireants() -> Any:
-    """Import torch and FireANTs' registrations (``RuntimeError`` with the install hint).
-
-    Sets ``CUBLAS_WORKSPACE_CONFIG`` first when nothing set it, so the
-    deterministic algorithms can run on the GPU.
-    """
+    """Import torch and FireANTs' registrations (``RuntimeError`` with the install hint)."""
     os.environ.setdefault(*_CUBLAS_ENV)
     _IMPORTING.acquire()
     try:
@@ -142,10 +109,7 @@ def fit_device() -> str:
 
 @dataclass
 class _TorchSettings:
-    """Count this process's running fits; keep torch's settings from before.
-
-    :func:`_deterministic` puts them back after the last fit.
-    """
+    """Count this process's running fits; keep torch's settings from before."""
 
     running: int = 0
     saved: tuple[bool, bool, bool, int] = (False, True, False, 1)
@@ -156,13 +120,7 @@ _TORCH_SETTINGS = _TorchSettings()
 
 @contextlib.contextmanager
 def _deterministic(device: str) -> Generator[None, None, None]:
-    """Hold torch's deterministic settings while any fit of this process runs.
-
-    Several fits run at once on threads: the first sets the deterministic
-    algorithms, the seed and (CPU) thread count, the last puts the process's
-    own back. No fit draws a random number, so the fits beside it never
-    change its result.
-    """
+    """Hold torch's deterministic settings while any fit of this process runs."""
     import torch
 
     settings = _TORCH_SETTINGS
@@ -198,11 +156,7 @@ def _deterministic(device: str) -> Generator[None, None, None]:
 
 @contextlib.contextmanager
 def _own_stream(device: str) -> Generator[None, None, None]:
-    """Run a GPU fit on a CUDA stream of its own.
-
-    Fits on several threads then overlap on the GPU; on the shared default
-    stream they would queue behind each other.
-    """
+    """Run a GPU fit on a CUDA stream of its own."""
     if not on_gpu(device):
         yield
         return
@@ -218,9 +172,7 @@ def _global_step_sgd() -> type:
     from fireants.registration.optimizers.sgd import WarpSGD
 
     class GlobalStepSGD(WarpSGD):
-        """ANTs' gradient step: the gradient scaled so its largest vector is one,
-        so FireANTs' SGD (one composition per step, ``compose_n`` 1) moves that
-        pixel lr half-resolutions and every other pixel in proportion."""
+        """ANTs' gradient step: the gradient scaled so its largest vector is one."""
 
         def step(self, loss: Any = None) -> None:
             grad = self.warp.grad
@@ -231,23 +183,14 @@ def _global_step_sgd() -> type:
 
 
 def _sgd_options() -> dict[str, int]:
-    """Return FireANTs' SGD options for one composition per step.
-
-    FireANTs 1.5.0's SGD composes each step once and takes no
-    ``compose_n``; a newer FireANTs takes ``compose_n`` and composes ten
-    times by default.
-    """
+    """Return FireANTs' SGD options for one composition per step."""
     if "compose_n" in inspect.signature(_global_step_sgd()).parameters:
         return {"compose_n": 1}
     return {}
 
 
 def _invert(displacement: Any) -> Any:
-    """v with v(x) = -u(x + v(x)) for a (1, H, W, 2) normalized displacement u,
-    by sampling only (:func:`~langslice.core.geometry.inversion.invert_normalized`).
-    FireANTs' own inversion (``compositive_warp_inverse``) is an optimization
-    whose gradient scatters into the field it samples, which differs run to run
-    on the GPU."""
+    """v with v(x) = -u(x + v(x)) for a normalized displacement u, by sampling only."""
     height, width = displacement.shape[1:3]
     return invert_normalized(displacement, -displacement, (width, height))
 
@@ -258,21 +201,11 @@ def _channel_loss(
     kernel_px: int,
     regularizer: Callable[[Any], Any] | None = None,
 ) -> Any:
-    """ANTs' multivariate metric on FireANTs' images: one metric per channel
-    (``terms``: metric and weight, in channel order), weights normalized,
-    every term measured under one mask, the last channel of both images
-    (fixed x warped moving). FireANTs' own losses apply one metric to every
-    channel, and its masked local correlation sums each window over masked pixels
-    too, so a blanked excluded region still pulled the tissue around it; here,
-    as in ITK's neighbourhood correlation, a window counts only the pixels
-    inside the mask. Mutual information reads each image of a channel scaled
-    to 0..1 by its own minimum and maximum over the compared pixels, as ITK's
-    Mattes metric bins each image over its own range: FireANTs' own divides
-    both images by their joint maximum, so a section of 0..255 beside an
-    atlas image of 0..25666 fell into one bin of 32 and the metric was blind
-    to alignment. A callable metric is called as ``metric(p, t, mask)``;
-    *regularizer* adds ``regularizer(displacement)`` of each warp in the
-    module's ``warps`` (set once the registration exists)."""
+    """ANTs' multivariate metric on FireANTs' images: one metric and weight per channel in
+    ``terms``, every term under one mask (the last channel); a local-correlation window counts only
+    mask pixels, and mutual information scales each image to 0..1 by its own range over the compared
+    pixels.
+    """
     from fireants.losses.cc import separable_filtering
     from fireants.losses.mi import GlobalMutualInformationLoss
 
@@ -284,8 +217,7 @@ def _channel_loss(
         return separable_filtering(x, [ones, ones])
 
     def own_range(x: Any, mask: Any) -> Any:
-        """*x* scaled so its compared pixels span 0..1 (the range is held
-        fixed for the step, so no gradient runs through it)."""
+        """*x* scaled so its compared pixels span 0..1 (range held fixed, no gradient)."""
         inside = x.detach()[mask >= 0.5]
         if inside.numel() == 0:
             return x
@@ -333,8 +265,7 @@ def _channel_loss(
 
 
 def _metrics(metric: Metric | Sequence[Metric | None] | None, count: int) -> tuple[Metric, ...]:
-    """One metric per channel (mutual information by default), each a name of
-    :data:`METRICS` or a callable."""
+    """One metric per channel (default mutual information): a name in METRICS or a callable."""
     held = per_channel(metric, count, "mutual_information")
     for one in held:
         if not callable(one) and one not in METRICS:
@@ -351,10 +282,7 @@ def _batched(
     *,
     mask_channel: bool = True,
 ) -> Any:
-    """The channels and the mask (the last channel, every pixel without one)
-    as FireANTs' images on the grid; without *mask_channel* (a loss of
-    FireANTs' own, which compares every channel), the channels zero where
-    the mask excludes."""
+    """The channels and the mask as FireANTs' images on the grid (excluded pixels zeroed)."""
     import SimpleITK as sitk
     from fireants.io.image import BatchedImages
     from fireants.io.image import Image as FireantsImage
@@ -375,17 +303,14 @@ def _kernel_px(radius_um: float, grid: FixedGrid) -> int:
 
 
 def _called(run: Callable[..., Any], local: bool, *args: Any) -> Any:
-    """*run* in the engine service, or here when a callable of the caller's
-    rides along (it does not travel to another process)."""
+    """*run* in the engine service, or here when a callable of the caller's rides along."""
     if local:
         return run(*args)
     return executor.run(run, *args, cost=executor.Cost(cpu=0))
 
 
 def _parallel_fits() -> int:
-    """How many fits a call runs together: as many as the GPU has slots (the
-    engine service queues them fairly with other callers' fits), one at a
-    time without a GPU."""
+    """How many fits a call runs together: the GPU's slots, one at a time without a GPU."""
     return gpu_slots() if fit_device() == "cuda" else 1
 
 
@@ -404,7 +329,6 @@ class FireantsAffineRegistration:
 
     @property
     def parallel_fits(self) -> int:
-        """How many sections a call fits together (:func:`_parallel_fits`)."""
         return _parallel_fits()
 
     def register(
@@ -419,8 +343,6 @@ class FireantsAffineRegistration:
         regularizer: Any = None,
         weights: Sequence[float] | None = None,
     ) -> RegistrationResult:
-        """Register *moving* to *fixed*
-        (:class:`~langslice.core.geometry.registration.RegistrationMethod`)."""
         if regularizer is not None:
             raise ValueError("FireANTs' affine takes no regularizer")
         grid = on_fixed_grid(
@@ -526,7 +448,6 @@ class _WarpRegistration:
 
     @property
     def parallel_fits(self) -> int:
-        """How many sections a call fits together (:func:`_parallel_fits`)."""
         return _parallel_fits()
 
     def register(
@@ -541,8 +462,6 @@ class _WarpRegistration:
         regularizer: Callable[[Any], Any] | None = None,
         weights: Sequence[float] | None = None,
     ) -> RegistrationResult:
-        """Register *moving* to *fixed*
-        (:class:`~langslice.core.geometry.registration.RegistrationMethod`)."""
         if regularizer is not None and not callable(regularizer):
             raise ValueError("a FireANTs regularizer is a callable of the warp")
         grid = on_fixed_grid(

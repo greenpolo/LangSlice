@@ -1,12 +1,4 @@
-"""emlddmm's plane fit as a script calls it: what ``langslice.engines.emlddmm_plane`` returns.
-
-emlddmm's own joint fit of a serial-section stack (``slice_matching``: one 3-D
-affine for the stack, a rigid motion per section) is run with the stack's
-plane free (``lock_slice_axis`` off) and no warp, from the sections' written
-placements. The 3-D affine it ends at is read as the stack's cutting angles
-and each section's position on them; the sections' rigid in-plane motions are
-not proposed.
-"""
+"""emlddmm's plane fit as a script calls it: what ``langslice.engines.emlddmm_plane`` returns."""
 
 from __future__ import annotations
 
@@ -39,14 +31,8 @@ from langslice.job.proposal import Proposal
 
 @dataclass(frozen=True)
 class FoundPlane:
-    """Hold the plane emlddmm found for the stack.
-
-    Parameters
-    ----------
-    pitch_deg, yaw_deg
-        The stack's cutting angles.
-    positions
-        Each section's position on that plane, mm, in the stack's order.
+    """The plane emlddmm found for the stack: its cutting angles (``pitch_deg``, ``yaw_deg``) and
+    each section's ``positions`` on it, mm, in the stack's order.
     """
 
     pitch_deg: float
@@ -76,8 +62,7 @@ def found_plane(ctx: ToolContext, stack: Stack, result: engine.FitResult) -> Fou
 def plane_proposals(
     ctx: ToolContext, ask: Ask, iterations: int
 ) -> tuple[list[Proposal], list[tuple[str, RefusedError]]]:
-    """The stack's found plane as one position proposal per section, each held
-    at it, and each section that could not enter the stack with its refusal."""
+    """The stack's found plane as one position proposal per section, and each refused one."""
     steps = check_iterations(iterations)
     options = Options().resolved()
     stack = build_stack(ctx, options, ask)
@@ -120,12 +105,12 @@ def free_plane_proposals(
     sorting: Sorting,
     out_of_plane: bool,
 ) -> tuple[list[Proposal], list[tuple[str, RefusedError]]]:
-    """emlddmm's whole slice-matching fit with the plane free: the stack's 3-D
-    affine, each section's rigid motion and the 3-D warp together, from the
-    sections' written placements. Each section's map is read on its plane at
-    the stack's found angles (:func:`found_plane`) as a deformation held
-    there, which moves the section to that plane's position when written; how
-    far the map lies off that plane travels with it."""
+    """emlddmm's whole slice-matching fit with the plane free: the stack's 3-D affine, each
+    section's rigid motion and the 3-D warp together, from the sections' written placements. Each
+    section's map is read on its plane at the stack's found angles as a deformation held there,
+    which moves the section to that plane's position when written; how far the map lies off that
+    plane travels with it.
+    """
     steps = check_iterations(iterations)
     options = Options().resolved()
     stack = build_stack(ctx, options, ask)

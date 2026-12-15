@@ -23,21 +23,7 @@ def set_landmarks_tool(
     *,
     view: bool = True,
 ) -> dict[str, Any]:
-    """Run the ``set_landmarks`` tool: write the pairs, answer, picture.
-
-    Parameters
-    ----------
-    run
-        The run the tool is called in.
-    section, pairs, delete, view
-        The declared arguments as the model sent them
-        (``verbs/descriptions/landmarks.py``).
-
-    Returns
-    -------
-    dict
-        The reply (:meth:`LandmarksEdited.reply`), with its pictures.
-    """
+    """Write the landmark pairs and answer with :meth:`LandmarksEdited.reply` and its pictures."""
     job, workspace = run.job, run.workspace
     if run.shows(view) and len(pairs) > MAX_PAIR_PICTURES:
         raise RefusedError(

@@ -1,16 +1,4 @@
-"""The window's pictures of a section alone and of the atlas, from the core's renders.
-
-A section's thumbnail is its raw channels, oriented. The 3D view's cut-out is
-a thumbnail in one of two tones cut to its tissue (:func:`cut_out`): ``calm``,
-the main stain (:func:`main_channel`) as a cool grey on the dark stage, and
-``paper``, a brightfield section in its own colours balanced to the paper or a
-darkfield one as ink on paper. Both cut the tissue out of the scanner's floor
-(:func:`langslice.core.sections.tissue.tissue_mask`) and compress its brightest
-spots with one :class:`ToneCurve`. The window shows a section as its file holds
-it, not the ``preprocessed`` image the fits read, whose contrast enhancement
-makes a scanner's tile mosaic stand out. Read-only like every drawing of the
-window.
-"""
+"""The window's pictures of a section alone and of the atlas, from the core's renders."""
 
 from __future__ import annotations
 
@@ -87,10 +75,9 @@ class ToneCurve:
 
 @dataclass(frozen=True)
 class BorderInk:
-    """The atlas borders as a soft layer of one colour: a border pixel takes
-    *colour* at *strength* times how much of it the line covers, full from
-    *full_coverage*; a small picture's lines are fainter, the strength scaled
-    by ``min(1, small_floor + long side / full_size_px)``."""
+    """The atlas borders as a soft layer of one colour: a border pixel takes *colour* at *strength*
+    times how much of it the line covers, full from *full_coverage*; a small picture's lines are
+    fainter, the strength scaled by ``min(1, small_floor + long side / full_size_px)``."""
 
     colour: Rgb
     strength: float
@@ -101,8 +88,7 @@ class BorderInk:
 
 @dataclass(frozen=True)
 class Stage:
-    """The dark look: the window's stage *ground*, the tissue's cool *tint* at
-    full brightness, and the borders' ink."""
+    """The dark look: the stage *ground*, the tissue's cool *tint*, the borders' ink."""
 
     ground: Rgb = (18, 18, 19)
     tint: Rgb = (206, 210, 232)
@@ -152,8 +138,7 @@ def raw_channels(opened: Opened, section: Section) -> tuple[str, ...]:
 
 
 def main_channel(names: list[str]) -> str:
-    """The channel a fluorescent section is drawn from in one tone: one named
-    for a nuclear or Nissl stain, else an RGB file's ``blue``, else the first."""
+    """The channel a fluorescent section is drawn from: nuclear or Nissl, else blue, else first."""
     for name in names:
         if NUCLEAR.search(name):
             return name
@@ -163,8 +148,7 @@ def main_channel(names: list[str]) -> str:
 def render_channels(
     opened: Opened, section: Section, edge: int, channels: tuple[str, ...]
 ) -> Image.Image:
-    """The section alone, oriented, at *edge* (at most its working copy's):
-    several raw channels in their colours, one in grey."""
+    """The section alone, oriented, at *edge*: raw channels in their colours, one in grey."""
     look: dict[str, object] = {"overlay": list(channels)}
     if len(channels) == 1:
         look = {"image": channels[0]}
@@ -195,8 +179,7 @@ def draw_cutout(opened: Opened, section: Section, edge: int, *, paper: bool) -> 
 
 
 def tone(signal: npt.NDArray[np.float32], weight: npt.NDArray[np.float32]) -> np.ndarray:
-    """A stain's signal (0 to 255) as a brightness, 0 to 1, by :data:`TONE`
-    over the tissue's *weight*."""
+    """A stain's signal (0 to 255) as a brightness, 0 to 1, by :data:`TONE`."""
     inside = signal[weight > TONE.inside_weight]
     low = float(np.percentile(inside, TONE.low_percentile)) if inside.size else 0.0
     high = float(np.percentile(inside, TONE.high_percentile)) if inside.size else GREY_MAX
@@ -217,8 +200,7 @@ def calm(section: Image.Image) -> Image.Image:
 
 
 def on_paper(section: Image.Image, *, brightfield: bool) -> Image.Image:
-    """The tissue on the paper ground: a *brightfield* section in its own
-    colours, else its one channel as ink."""
+    """The tissue on the paper ground: a *brightfield* section in its own colours, else ink."""
     rgb = np.asarray(section.convert("RGB")).astype(np.float32)
     ground = cast("npt.NDArray[np.bool_]", np.max(rgb, axis=2) <= SLIDE.unscanned_level)
     paper_rgb = np.array(PAGE.ground, np.float32)
@@ -240,8 +222,7 @@ def on_paper(section: Image.Image, *, brightfield: bool) -> Image.Image:
 
 
 def cut_out(painted: Image.Image, weight: npt.NDArray[np.float32]) -> Image.Image:
-    """RGBA: *painted* cut to the tissue of *weight* (0 to 1, same grid) by
-    :data:`EDGE`, the ground's colour replaced by the nearest tissue's."""
+    """RGBA: *painted* cut to the tissue of *weight* by :data:`EDGE`, ground colour replaced."""
     rgb = np.asarray(painted.convert("RGB"))
     tissue = weight >= EDGE.tissue_weight
     depth = np.asarray(distance_transform_edt(tissue), dtype=np.float32)

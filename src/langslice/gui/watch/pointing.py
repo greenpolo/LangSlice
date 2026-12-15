@@ -1,22 +1,4 @@
-"""What the agent's words point at, so the viewer can show it.
-
-Nearly three in four of an agent's messages and reasoning summaries point at
-something the stage can show: sections by name ("B_09", "s0426", "slices
-62-71"), atlas regions ("the hippocampus", "pontine grey", "CA1"), places
-along the cutting axis ("9.4 mm") or the cutting angles ("pitch 7.3°").
-:func:`pointed` reads one text against the job's own sections and atlas and
-returns them; the page rings the sections, outlines the regions on the
-section pictures and marks the places and angles on the axis while those
-words are shown.
-
-A section is named by its file name's stem or by a piece of it that no other
-section shares (one to three of its ``_``, ``-`` or ``.`` separated parts
-holding a digit: ``s0426``, ``B_09``), or as "slice 12", "sections 2, 3 and
-62-71": the sections whose file names carry that number ("slice12"), else
-the sections at those places in the stack, counted from 1. A region is named by its full name
-or its acronym as the atlas lists them, or by a common word for it
-(:data:`COMMON_WORDS`) when the atlas has that region.
-"""
+"""What the agent's words point at, so the viewer can show it."""
 
 from __future__ import annotations
 
@@ -116,9 +98,8 @@ ANGLE_WORDS = re.compile(
 
 @dataclass(frozen=True)
 class Pointed:
-    """What one text points at: sections (ids, stack order), region acronyms,
-    places in mm and the cutting angles it names (None for an angle it does
-    not); *angled* when it speaks of the cutting angles at all."""
+    """What one text points at: sections (ids, stack order), region acronyms, places in mm and the
+    cutting angles it names (None for an angle it does not); *angled* when it names any angle."""
 
     sections: list[str]
     regions: list[str]
@@ -134,25 +115,7 @@ def first_paragraph(text: str) -> str:
 
 
 def pointed(text: str, section_ids: Sequence[str], atlas: Any) -> Pointed:
-    """Read what *text* points at among a job's sections and its atlas.
-
-    Parameters
-    ----------
-    text
-        The agent's words, as the viewer shows them.
-    section_ids
-        The job's sections in stack order.
-    atlas
-        The job's atlas (BrainGlobe's: its ``structures``); None reads no
-        regions.
-
-    Returns
-    -------
-    Pointed
-        The sections in stack order (at most :data:`MAX_SECTIONS`), the
-        regions in the order the words name them (at most
-        :data:`MAX_REGIONS`), the places and the angles.
-    """
+    """Read what *text* points at among a job's sections and its atlas (None reads no regions)."""
     sections = _sections(text, tuple(section_ids))
     regions = _regions(text, _lexicon(id(atlas), atlas)) if atlas is not None else []
     places = [float(v) for v in MILLIMETRES.findall(text)]
@@ -186,9 +149,7 @@ def _sections(text: str, ids: tuple[str, ...]) -> list[str]:
 
 @lru_cache(maxsize=8)
 def _numbered(ids: tuple[str, ...]) -> dict[int, tuple[str, ...]]:
-    """The sections whose file names number them ("slice12", "section_3"), by
-    that number; empty when the names do not, and "slice N" is then the Nth in
-    the stack."""
+    """The sections whose file names number them ("slice12"), by that number; empty otherwise."""
     out: dict[int, list[str]] = {}
     for section in ids:
         found = NUMBERED_NAME.search(PurePosixPath(section).stem)
@@ -199,8 +160,7 @@ def _numbered(ids: tuple[str, ...]) -> dict[int, tuple[str, ...]]:
 
 @lru_cache(maxsize=8)
 def _section_keys(ids: tuple[str, ...]) -> dict[str, str]:
-    """Every name a section is called by: its stem, and each run of one to
-    three of its parts that holds a digit and belongs to it alone."""
+    """Every name a section is called by: its stem, and each run of its parts with a digit."""
     owners: dict[str, set[str]] = {}
     for section in ids:
         stem = PurePosixPath(section).stem
@@ -219,8 +179,7 @@ def _section_keys(ids: tuple[str, ...]) -> dict[str, str]:
 
 @lru_cache(maxsize=4)
 def _lexicon(_key: int, atlas: Any) -> tuple[tuple[str, str, bool], ...]:
-    """``(phrase, acronym, by acronym)`` for every name the atlas's regions go
-    by, the longest phrases first."""
+    """``(phrase, acronym, by acronym)`` for every name the atlas's regions go by, longest first."""
     table = structure_table(atlas)
     acronyms = {str(record["acronym"]) for record in table.values()}
     entries: list[tuple[str, str, bool]] = []
@@ -239,8 +198,7 @@ def _lexicon(_key: int, atlas: Any) -> tuple[tuple[str, str, bool], ...]:
 
 
 def _regions(text: str, lexicon: Iterable[tuple[str, str, bool]]) -> list[str]:
-    """The regions *text* names, in the order it names them; a phrase inside a
-    longer one already found does not count again."""
+    """The regions *text* names, in order; a phrase inside a longer one found does not count."""
     lowered = text.lower()
     taken: list[tuple[int, int]] = []
     found: list[tuple[int, str]] = []

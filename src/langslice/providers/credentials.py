@@ -1,7 +1,7 @@
 """Local setup operations for desktop hosts; responses never contain credentials.
 
-Configuration status is deliberately offline and is not an account validation.
-Saved API keys are loaded only where a model runs (:func:`load_credentials`).
+Configuration status is offline and is not an account validation. Saved API keys are loaded only
+where a model runs (:func:`load_credentials`).
 """
 
 from __future__ import annotations
@@ -30,8 +30,7 @@ def _credentials_path() -> Path:
 
 
 def _key_file_present(provider: str) -> bool:
-    """Whether the provider's key file (the Anthropic one
-    ``providers/anthropic_api.py`` also reads) holds a key."""
+    """Whether the provider's key file holds a key."""
     found = find(provider)
     path = None if found is None else found.key_file_path()
     if path is None:
@@ -43,8 +42,7 @@ def _key_file_present(provider: str) -> bool:
 
 
 def _read_saved() -> dict[str, Any]:
-    """The saved-key file as written (every entry, known or not); ``ValueError``
-    when it cannot be read as a JSON object."""
+    """The saved-key file as written; ``ValueError`` when it cannot be read as a JSON object."""
     path = _credentials_path()
     if not path.exists():
         return {}
@@ -60,9 +58,7 @@ def _read_saved() -> dict[str, Any]:
 
 
 def _read_keys() -> dict[str, str]:
-    """The saved keys of the providers this version knows; an entry for
-    another provider (a newer version's) or without a usable key is skipped
-    with a warning. ``ValueError`` when the file cannot be read."""
+    """The saved keys of the providers this version knows; others are skipped with a warning."""
     keys: dict[str, str] = {}
     for provider, key in _read_saved().items():
         if provider in _KEY_ENV and isinstance(key, str) and key.strip():
@@ -111,10 +107,7 @@ def save_api_key(provider: str, api_key: str) -> dict[str, object]:
 
 
 def apply_saved_credentials() -> None:
-    """Load saved keys into this worker, respecting explicit environment
-    settings. A settings file that cannot be read is skipped with a warning
-    (:func:`connections` reports it): every command still runs on the keys in
-    the environment."""
+    """Load saved keys into this worker, respecting explicit environment settings."""
     try:
         keys = _read_keys()
     except ValueError as exc:
@@ -127,20 +120,18 @@ def apply_saved_credentials() -> None:
 
 
 def load_credentials() -> None:
-    """The one place the model keys are loaded: a ``.env`` file's keys
-    (``GEMINI_API_KEY``, ``OPENAI_API_KEY``, ...), then the keys saved by
-    setup (:func:`apply_saved_credentials`; an explicit environment setting
-    wins). ``langslice linear run``, the one command that runs a model, calls
-    it; opening a job loads no key."""
+    """The one place the model keys are loaded: a ``.env`` file's keys, then the keys saved by
+    setup.
+
+    An explicit environment setting wins. ``langslice linear run`` calls it; opening a job loads no
+    key."""
     dotenv.load_dotenv()
     apply_saved_credentials()
 
 
 def connections() -> dict[str, Any]:
-    """Each connection's presence, checked offline (nothing validated, no
-    provider contacted),
-    and the saved-key file's read error: ``{"providers": {name:
-    {"configured", "source", "validated"}}, "credentials_error"}``. No key is in it."""
+    """Each connection's presence, checked offline, and the saved-key file's read error; no key is
+    in it."""
     error = None
     try:
         keys = _read_keys()

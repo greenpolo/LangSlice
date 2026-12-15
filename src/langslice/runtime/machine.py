@@ -1,20 +1,4 @@
-"""The machine LangSlice runs on: its cores, memory and GPU.
-
-A per-section step that runs a multithreaded filter (ITK's N4, Elastix) keeps a
-fixed thread count per call, because the count changes a multithreaded
-filter's last bits. What scales with the machine is how many sections run at
-once: the cores (:func:`cpu_cores`) over the threads one call takes
-(:func:`langslice.runtime.executor.map`). ``LANGSLICE_CPU_CORES`` sets the core
-count by hand (``1`` runs every section in turn, in this process).
-
-What grows with the machine besides (:class:`MachineScale`): the threads that
-open images and run separable filters (:func:`io_threads`), the entries the
-in-memory caches keep (:func:`memory_scaled`, by this process's share of the
-machine's memory) and the atlas volumes kept on the GPU (:func:`gpu_scaled`,
-by its share of the GPU's memory). The share is the memory over the live
-LangSlice processes that keep caches (:func:`sharers`), so several agents
-running at once keep no more between them than one would alone.
-"""
+"""The machine LangSlice runs on: its cores, memory and GPU."""
 
 from __future__ import annotations
 
@@ -38,14 +22,7 @@ GIB = 2**30
 
 
 def cpu_cores() -> int:
-    """Count the logical cores this process may run on.
-
-    Returns
-    -------
-    int
-        ``LANGSLICE_CPU_CORES`` when it is set to a positive integer, else
-        the cores the process's affinity allows (all of them on Windows).
-    """
+    """The logical cores this process may run on: ``LANGSLICE_CPU_CORES`` or its affinity's."""
     given = os.environ.get(CORES_VARIABLE, "").strip()
     if given.isdigit() and int(given) > 0:
         return int(given)
@@ -55,8 +32,7 @@ def cpu_cores() -> int:
 
 
 def first_gpu() -> tuple[str | None, float]:
-    """The first GPU PyTorch can use: its name and its memory in GiB, or
-    ``(None, 0.0)`` when there is none (or no PyTorch)."""
+    """The first GPU PyTorch can use: its name and memory in GiB, or ``(None, 0.0)``."""
     try:
         import torch
 
@@ -104,13 +80,10 @@ def memory_gib() -> float | None:
 class MachineScale:
     """How caches and thread pools grow with the machine.
 
-    A cache keeps its base count of entries per *gib_per_step* of the
-    machine's memory (at least one step, at most *max_steps*): a 128 GB
-    machine keeps four times what a 32 GB one does. An atlas volume cache on
-    the GPU keeps its base count per *gpu_gib_per_step* of the GPU's memory
-    (at least one step, at most *max_steps*). Threads that open images or run
-    a separable filter (work that splits without changing a value) take every
-    core, up to *max_io_threads*.
+    A cache keeps its base count of entries per *gib_per_step* of the machine's memory (one to
+    *max_steps* steps); an atlas volume cache on the GPU per *gpu_gib_per_step* of the GPU's
+    memory. Threads that open images or run a separable filter take every core, up to
+    *max_io_threads*.
     """
 
     gib_per_step: float = 32.0
@@ -141,16 +114,14 @@ def gpu_memory_gib() -> float:
 
 
 def memory_scaled(base: int) -> int:
-    """*base* cache entries times the memory steps of this process's share of
-    the machine's memory (:class:`MachineScale`, :func:`sharers`)."""
+    """*base* cache entries times the memory steps of this process's share of the machine."""
     total = machine_memory_gib()
     share = total / sharers() if total else None
     return base * _steps(share, SCALE.gib_per_step)
 
 
 def gpu_scaled(base: int) -> int:
-    """*base* GPU cache entries times the steps of this process's share of the
-    GPU's memory (:class:`MachineScale`, :func:`sharers`)."""
+    """*base* GPU cache entries times the steps of this process's share of the GPU's memory."""
     return base * _steps(gpu_memory_gib() / sharers(), SCALE.gpu_gib_per_step)
 
 
@@ -162,8 +133,7 @@ _COUNTED: list[float] = []
 
 
 def sharers_folder() -> Path:
-    """The folder where each LangSlice process that keeps caches leaves its
-    process id (``LANGSLICE_SHARERS_FOLDER`` moves it)."""
+    """The folder where each LangSlice process that keeps caches leaves its process id."""
     given = os.environ.get(SHARERS_FOLDER_VARIABLE, "").strip()
     return Path(given) if given else Path.home() / ".cache" / "langslice" / "sharers"
 
@@ -199,17 +169,7 @@ def _count() -> int:
 
 
 def sharers() -> int:
-    """Count the live LangSlice processes that keep caches, this one among them.
-
-    A process joins on its first ask and leaves when it ends; a marker left
-    by a process that ended without leaving is removed. The count is read
-    again at most every :data:`SHARERS_COUNT_S` (caches ask on every insert).
-
-    Returns
-    -------
-    int
-        At least one.
-    """
+    """Count the live LangSlice processes that keep caches, this one among them."""
     _join()
     with _COUNT_LOCK:
         now = time.monotonic()
@@ -225,14 +185,12 @@ def forget_sharers() -> None:
 
 
 def io_threads() -> int:
-    """Threads for opening images and splitting a separable filter: every
-    core, at most ``MachineScale.max_io_threads``."""
+    """Threads for opening images and splitting a separable filter: every core, up to the cap."""
     return max(1, min(SCALE.max_io_threads, cpu_cores()))
 
 
 def machine_words() -> str:
-    """The machine as an agent is told it: cores, memory and the first GPU
-    PyTorch can use (its name and memory), or that GPU code runs on the CPU."""
+    """The machine as an agent is told it: cores, memory and the first GPU PyTorch can use."""
     parts = [f"{cpu_cores()} CPU cores"]
     memory = memory_gib()
     if memory is not None:
@@ -253,13 +211,7 @@ class Threader(Protocol):
         ...
 
     def SetGlobalDefaultNumberOfThreads(self, count: int, /) -> None:
-        """Set the count.
-
-        Parameters
-        ----------
-        count
-            The threads every component built from now on runs on.
-        """
+        """Set the count the components built from now on run on."""
         ...
 
 
@@ -271,21 +223,7 @@ _THREAD_COUNTS_LOCK = threading.Lock()
 def global_threads(threader: Threader, count: int) -> Generator[None, None, None]:
     """Hold a library's global thread count at *count* while any call runs.
 
-    Several sections' calls on threads overlap; the count before the first
-    comes back after the last, so no call sees another's restore.
-
-    Parameters
-    ----------
-    threader
-        The library's thread settings (ITK's ``MultiThreaderBase``,
-        SimpleITK's ``ProcessObject``).
-    count
-        The threads every call runs on.
-
-    Yields
-    ------
-    None
-        While the count is held.
+    Calls on threads overlap; the count before the first comes back after the last.
     """
     key = id(threader)
     with _THREAD_COUNTS_LOCK:
@@ -306,16 +244,7 @@ def global_threads(threader: Threader, count: int) -> Generator[None, None, None
 
 
 def simpleitk_threader() -> Threader:
-    """Return SimpleITK's thread settings, for :func:`global_threads`.
-
-    Some of its filters ignore their own thread count and run on the
-    global one.
-
-    Returns
-    -------
-    Threader
-        ``SimpleITK.ProcessObject``.
-    """
+    """SimpleITK's thread settings (``ProcessObject``), for :func:`global_threads`."""
     import SimpleITK as sitk
 
     return sitk.ProcessObject

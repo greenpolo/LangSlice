@@ -25,15 +25,10 @@ def script_provenance(call: str, note: str, meta: Any) -> dict[str, Any]:
 class Call:
     """One call of a context: its id and its write bookkeeping.
 
-    The parts of a context that record the call's id or write share one
-    :class:`Call`. ``depth`` counts the nested ``writing()`` blocks open. A script's call is
-    numbered: its id changes to ``script-<pid>-<n>`` when a write or a
-    proposal begins and stays until the outermost write ends.
-
-    Parameters
-    ----------
-    call_id
-        The call's id, which the layers and records it makes keep.
+    The parts of a context that record the call's id or write share one :class:`Call`.
+    ``depth`` counts the nested ``writing()`` blocks open. A script's call is numbered:
+    its id changes to ``script-<pid>-<n>`` when a write or a proposal begins and stays
+    until the outermost write ends.
     """
 
     def __init__(self, call_id: str) -> None:

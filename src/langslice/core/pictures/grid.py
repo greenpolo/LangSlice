@@ -1,14 +1,4 @@
-"""The coordinate grid every zoom carries.
-
-Lines at round steps are labelled with the pixel numbers of the WHOLE
-(unzoomed) picture the zoom was cut from, so a position read off the grid is a
-coordinate that ``zoom`` boxes and ``set_landmarks`` endpoints take on the zoom
-or on its source alike. Thin dashed lines in one colour no other drawing uses
-(atlas borders are black or white cased in the other, named in the caption;
-landmark markers are cyan with white and black rings, folds magenta, a stale
-marker orange), labels on a dark chip at every edge. Drawn on the content only,
-never on the caption band.
-"""
+"""The coordinate grid every zoom carries."""
 
 from __future__ import annotations
 
@@ -26,9 +16,7 @@ GRID_LINES = 12
 
 
 class SourceFrame:
-    """Where a zoom's pixels lie in the pixels of the whole (unzoomed) picture
-    it was cut from: ``source = origin + (pixel + 0.5) * scale - 0.5`` per
-    axis (pixel centres at integers, as every picture coordinate here)."""
+    """Where a zoom's pixels lie in the whole picture: ``origin + (pixel + 0.5) * scale - 0.5``."""
 
     def __init__(self, origin: Any, scale: Any, shown: Any) -> None:
         self.origin = np.asarray(origin, dtype=float)
@@ -42,8 +30,7 @@ class SourceFrame:
         return (np.asarray(xy, dtype=float) + 0.5 - self.origin) / self.scale - 0.5
 
     def edge_to_picture(self, xy: Any) -> np.ndarray:
-        """A box corner (a pixel EDGE: the left edge of pixel 0 is 0) in the
-        whole picture's numbers, as the zoom's own edge coordinate."""
+        """A box corner (a pixel edge) in the whole picture's numbers, as the zoom's own."""
         return (np.asarray(xy, dtype=float) - self.origin) / self.scale
 
     @property
@@ -52,9 +39,7 @@ class SourceFrame:
         return Frame((int(self.shown[0]), int(self.shown[1])))
 
     def paint(self, image: Image.Image, frame: Frame) -> dict[str, int]:
-        """The grid drawn on *image* in place over *frame*'s content (a
-        :class:`~langslice.core.pictures.layer.Layer`); ``{"step": ...}`` in
-        source pixels."""
+        """The grid drawn on *image* in place; ``{"step": ...}`` in source pixels."""
         return draw_grid(image, self, frame.size)
 
     def covers(self) -> list[float]:
@@ -64,9 +49,7 @@ class SourceFrame:
 
 
 def source_frame(recipe: dict[str, Any] | None) -> SourceFrame | None:
-    """The :class:`SourceFrame` of a zoomed picture's *recipe* (its window on
-    the unzoomed picture, else the box a crop was cut at); None for a picture
-    that is itself whole, whose pixels are its own."""
+    """The :class:`SourceFrame` of a zoomed picture's *recipe*; None for a whole picture."""
     if not recipe:
         return None
     shown = recipe.get("shown")
@@ -89,8 +72,7 @@ def source_frame(recipe: dict[str, Any] | None) -> SourceFrame | None:
 
 
 def grid_step(extent: float) -> int:
-    """The round step (pixels) that puts at most :data:`GRID_LINES` lines along
-    *extent* source pixels, and so about six or more."""
+    """The round step (pixels) giving at most :data:`GRID_LINES` lines along *extent*."""
     for step in GRID_STEPS:
         if extent / step <= GRID_LINES:
             return step
@@ -127,8 +109,7 @@ def _label(
 
 
 def draw_grid(image: Image.Image, frame: SourceFrame, size: tuple[int, int]) -> dict[str, int]:
-    """Draw the grid on *image* in place, over its content (*size* pixels
-    from the top left); returns ``{"step": ...}`` in source pixels."""
+    """Draw the grid on *image* in place; returns ``{"step": ...}`` in source pixels."""
     width, height = size
     low, high = frame.to_source([-0.5, -0.5]), frame.to_source([width - 0.5, height - 0.5])
     step = grid_step(float(max(high - low)))

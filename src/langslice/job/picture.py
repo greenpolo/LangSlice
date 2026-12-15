@@ -1,11 +1,4 @@
-"""A picture of the job's: the :class:`Picture`, and the job's saved ones.
-
-One type for every picture a script holds (:class:`langslice.core.pictures.picture.Picture`):
-one a section or a proposal drew, a sheet, a captioned picture, one a tool's
-reply carried and one saved in the job folder. It keeps what it shows with the
-image, so whoever saves it (a tool's door with its reply, ``job.pictures.show``
-at once) saves the same thing.
-"""
+"""A picture of the job's: the :class:`Picture`, and the job's saved ones."""
 
 from __future__ import annotations
 

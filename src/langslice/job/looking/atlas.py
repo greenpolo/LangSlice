@@ -1,5 +1,4 @@
-"""The atlas region under a point of a section's atlas plane, for the
-landmark pairs' replies (:mod:`langslice.job.landmarks`)."""
+"""The atlas region under a point of a section's atlas plane, for the landmark pairs' replies."""
 
 from __future__ import annotations
 
@@ -16,8 +15,7 @@ if TYPE_CHECKING:
 
 
 def plane_annotation(workspace: Workspace, plane: dict[str, Any]) -> np.ndarray:
-    """The annotation slice of a section's atlas *plane* (``position_mm``,
-    ``plane``, optional ``angles``: ``landmarks.plane_context``), in atlas-native pixels."""
+    """The annotation slice of a section's atlas *plane*, in atlas-native pixels."""
 
     angles = plane.get("angles") or [0, 0]
     return AtlasPlanes.at(

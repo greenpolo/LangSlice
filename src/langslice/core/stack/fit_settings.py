@@ -1,20 +1,4 @@
-"""The few settings a deformable fit exposes, and what each named level means.
-
-Every knob is a short named ladder rather than a raw engine number, so an agent
-or a host dialog can pick "firmer" without knowing that FireANTs and Elastix
-regularize in different units. Physical units (millimetres) are used wherever
-an engine allows it, so changing the detail level does not change how stiff a
-fit is. The similarity metric follows from the engine and ``stain_metric``
-(:func:`metric_for`); the step size is fixed.
-The smoothness of the warp is one number in micrometres (``smoothness_um``).
-
-Every distance here is the adult mouse brain's. A fit multiplies them by the
-atlas's brain scale (``core.atlas.brain_size.brain_scale``: 1.0 for the adult
-CCFv3 brain, about 1.7 for the Waxholm rat, 0.7 for DeMBA P4), working pixels
-included, so a rat section is fitted as a mouse section drawn at a smaller
-scale: the same number of working pixels across the brain, the same smoothing,
-margins and capture range relative to its anatomy.
-"""
+"""The few settings a deformable fit exposes, and what each named level means."""
 
 from __future__ import annotations
 
@@ -38,12 +22,7 @@ SMOOTHNESS_BOUNDS_UM = (5.0, 2000.0)
 
 @dataclass(frozen=True)
 class DetailLevel:
-    """Working resolution and optimization effort.
-
-    The fit runs on the section resampled to *working_um* times the brain
-    scale (never finer than the section's own pixels); the field is
-    interpolated back to the section grid afterwards.
-    """
+    """Working resolution (*working_um* times the brain scale, not below pixel size) and effort."""
 
     working_um: float
     iterations: tuple[int, ...]
@@ -62,18 +41,19 @@ DEFAULT_NEIGHBOURHOOD_UM = 300.0
 
 @dataclass(frozen=True)
 class FitSettings:
-    """One candidate's choices. ``exclude`` names regions (BrainGlobe acronyms
-    or ids) left out of the fit with all their descendants; an entry may name
-    one side only (``"<acronym>:left"``, :mod:`langslice.core.atlas.regions`),
-    as may a ``structures`` entry.
+    """One candidate's choices.
+
+    ``exclude`` names regions (BrainGlobe acronyms or ids) left out of the fit
+    with all their descendants; an entry may name one side only
+    (``"<acronym>:left"``), as may a ``structures`` entry.
 
     A fit is made of the section's stain image with no label channels
-    (``section_image`` ``stain``, ``labels`` ``none``); a deformation record
-    from a LangSlice that traced the section's borders with an image model
-    keeps the ``lines`` and ``model`` it was made with. ``method`` is the
-    FireANTs registration: ``syn`` (two half-warps meeting in the middle,
-    inverse-consistent) or ``greedy`` (one forward warp, faster and lighter
-    on the GPU)."""
+    (``section_image`` ``stain``, ``labels`` ``none``); a record that traced
+    borders with an image model keeps its ``lines`` and ``model``. ``method``
+    is the FireANTs registration: ``syn`` (two half-warps meeting in the
+    middle, inverse-consistent) or ``greedy`` (one forward warp, faster and
+    lighter on the GPU).
+    """
 
     engine: Engine = "fireants"
     smoothness_um: float = DEFAULT_SMOOTHNESS_UM
@@ -144,17 +124,7 @@ def metric_for(
     engine: str = "fireants",
     stain_metric: str = "mutual_information",
 ) -> Metric:
-    """The similarity metric of a stain fit, by engine and stain metric.
-
-    A photograph against a grayscale atlas image has an unknown intensity
-    relationship (brightfield tissue is dark where the template is bright, and
-    stains differ region by region): mutual information over the section by
-    default, which asks only that intensities be predictable from each other,
-    or local correlation, which asks that they agree up to a scale and offset
-    within each small window. Elastix has no local correlation metric, so its
-    stain fits use :data:`ELASTIX_STAIN_METRIC`. Only a stain is fitted:
-    ``ValueError`` for another section image.
-    """
+    """The similarity metric of a stain fit, by engine and stain metric."""
     if section_image != "stain":
         raise ValueError(f"Only the section's stain image is fitted, not {section_image!r}")
     if stain_metric == "mutual_information":

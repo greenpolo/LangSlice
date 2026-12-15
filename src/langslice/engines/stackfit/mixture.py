@@ -1,17 +1,11 @@
 """Per-pixel weights from a three-class mixture: :func:`mixture_weights`.
 
-A section holds things no atlas has: bare slide where tissue is missing, a
-fold, a bubble, a bright label. A fit that compares every pixel bends the
-atlas toward them. The EM step of STalign and emlddmm models each pixel of
-the fixed image instead as a mixture of three classes, by how well each
-explains it: *matching* (the moving image, as the fit has it now, predicts
-the pixel: a small residual), *background* (the pixel has the slide's
-intensity) and *artifact* (it has some other intensity). Each pixel's
-posterior probability of the matching class is a weight for any metric,
-recomputed every few steps as the fit moves.
-
-Nothing calls it unless the script does: a fit without it compares every
-pixel it is given.
+The EM step of STalign and emlddmm models each pixel of the fixed image as
+*matching* (the moving image predicts it), *background* (the slide's
+intensity) or *artifact* (some other intensity), so a fit does not bend the
+atlas toward bare slide, folds, bubbles or labels. Each pixel's posterior
+probability of matching is a weight for any metric, recomputed every few
+steps; nothing calls it unless the script does.
 """
 
 from __future__ import annotations
@@ -24,17 +18,6 @@ import torch.nn.functional as F
 
 @dataclass(frozen=True)
 class _Mixture:
-    """The numbers of the three-class mixture left at their defaults
-    (STalign's).
-
-    The classes' standard deviations stand in the ratio ``spreads``
-    (matching, background, artifact): the matching class's is measured from
-    the residual and the others follow it. ``priors`` are the classes'
-    starting shares; the matching share never falls below ``matching_floor``
-    nor any share below ``share_floor``; ``rounds`` EM rounds run per call;
-    ``variance_floor`` keeps a perfect fit's variance above zero.
-    """
-
     spreads: tuple[float, float, float] = (1.0, 2.0, 5.0)
     priors: tuple[float, float, float] = (0.9, 0.05, 0.05)
     matching_floor: float = 0.5
@@ -64,7 +47,8 @@ def border_intensity(fixed: torch.Tensor, observed: torch.Tensor) -> torch.Tenso
     """``(n, C)``: the median of each fixed image's outermost *observed*
     pixels (those beside an unobserved pixel or the image's edge), per
     channel: the slide's intensity where the section does not fill its
-    image (STalign's background)."""
+    image (STalign's background).
+    """
     seen = (observed > 0).to(fixed.dtype)
     inner = -F.max_pool2d(F.pad(-seen, (1, 1, 1, 1)), 3, 1)
     edge = (seen - inner) > 0
@@ -101,8 +85,9 @@ def mixture_weights(
     :func:`border_intensity`, and there is no artifact class. *spreads*,
     *priors*, *matching_floor* and *rounds* are the mixture's (the module's
     defaults are STalign's). *variance* is the matching class's variance per
-    channel when it is known; None measures it from the residual each round
-    (the first over every observed pixel). The result holds no gradient."""
+    channel when it is known; None measures it from the residual each round.
+    The result holds no gradient.
+    """
     with torch.no_grad():
         channels = residual.shape[1]
         seen = (observed > 0).to(residual.dtype)
@@ -136,8 +121,6 @@ def mixture_weights(
 
 
 def _distance(fixed: torch.Tensor, intensity: torch.Tensor | float) -> torch.Tensor:
-    """``(n, 1, H, W)``: each pixel's squared distance from a class's
-    *intensity* (a number, or ``(n, C)``)."""
     level = torch.as_tensor(intensity, dtype=fixed.dtype, device=fixed.device)
     if level.dim() == 2:
         level = level[:, :, None, None]
@@ -147,8 +130,7 @@ def _distance(fixed: torch.Tensor, intensity: torch.Tensor | float) -> torch.Ten
 def _log_share(
     share: torch.Tensor, distance: torch.Tensor, variance: torch.Tensor, channels: int
 ) -> torch.Tensor:
-    """A class's log likelihood of each pixel, its prior *share* ``(n,)``
-    included: a Gaussian of *variance* per channel about the class."""
+    """A class's log likelihood of each pixel, its prior *share* ``(n,)`` included."""
     prior = share.log()[:, None, None, None]
     return prior - distance / (2.0 * variance) - 0.5 * channels * variance.log()
 
@@ -156,8 +138,7 @@ def _log_share(
 def _shares(
     posterior: torch.Tensor, seen: torch.Tensor, total: torch.Tensor, matching_floor: float
 ) -> torch.Tensor:
-    """``(n, 3)``: the classes' shares of the observed pixels, none under the
-    floor, the matching share at least *matching_floor*."""
+    """``(n, 3)``: the classes' shares of the observed pixels, none under the floor."""
     share = (posterior * seen).sum(dim=(2, 3)) / total[:, None]
     share = share.clamp_min(MIXTURE.share_floor)
     share = share / share.sum(dim=1, keepdim=True)

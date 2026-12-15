@@ -1,8 +1,5 @@
-"""Processes of LangSlice's own: the command and environment that start one
-on the caller's LangSlice, one started apart from its caller, and whether a
-process still runs. The worker processes and the engine service
-(:mod:`langslice.runtime.executor`), the monitor and the detached commands
-start this way.
+"""Processes of LangSlice's own: the command and environment that start one on the caller's
+LangSlice, one started apart from its caller, and whether a process still runs.
 """
 
 from __future__ import annotations
@@ -19,11 +16,10 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Detached:
-    """The ``subprocess.Popen`` options of a process that runs on past the one
-    that started it: a session of its own on Linux and macOS; on Windows a
-    process group (``CREATE_NEW_PROCESS_GROUP``) and a console of its own with
-    no window (``CREATE_NO_WINDOW``), which no console signal of the caller's
-    reaches."""
+    """The ``subprocess.Popen`` options of a process that runs on past the one that started it.
+
+    A session of its own on Linux and macOS; on Windows a process group and a console of its own
+    with no window."""
 
     creationflags: int
     start_new_session: bool
@@ -38,10 +34,7 @@ DETACHED = (
 
 @functools.cache
 def build() -> str:
-    """This process's LangSlice build: its Python, its package folder and its
-    newest source file's time, hashed. The engine service runs only the tasks
-    of callers of its own build, so one started before LangSlice changed is
-    never sent a task; the bytecode compiled for scripts is marked per build."""
+    """This process's LangSlice build: its Python, package folder and newest source time, hashed."""
     package = Path(__file__).resolve().parents[1]
     newest = max((path.stat().st_mtime_ns for path in package.rglob("*.py")), default=0)
     text = f"{Path(sys.executable).resolve()}|{package}|{newest}"
@@ -54,16 +47,10 @@ def module_command(module: str, *arguments: str) -> list[str]:
 
 
 def child_environment(extra: Mapping[str, str] | None = None) -> dict[str, str]:
-    """This process's environment for a LangSlice process it starts, with
-    this process's LangSlice first on ``PYTHONPATH``.
+    """This process's environment for a LangSlice child, its LangSlice first on ``PYTHONPATH``.
 
-    A caller that runs a newer LangSlice source than the one its Python has
-    installed (a script beside a checkout, ``PYTHONPATH`` set by a harness)
-    would otherwise start a child that imports the older one: a module the
-    caller names may not exist there, and the child's :func:`build` differs
-    from the caller's, so the caller never finds it. An installed LangSlice
-    (in ``site-packages``) is the child's own already and is left off.
-    """
+    Otherwise a caller running a newer source than its Python has installed would start a child
+    that imports the older one. An installed LangSlice is left off."""
     root = Path(__file__).resolve().parents[2]
     environment = {**os.environ, **(extra or {})}
     if root.name == "site-packages":
@@ -74,9 +61,7 @@ def child_environment(extra: Mapping[str, str] | None = None) -> dict[str, str]:
 
 
 def start_detached(command: Sequence[str], log: Path) -> subprocess.Popen[bytes]:
-    """Start *command* as a process that outlives this one: its standard input
-    the null device, its output and errors appended to *log*, the caller's
-    LangSlice on its path (:func:`child_environment`)."""
+    """Start *command* as a process that outlives this one: no stdin, output appended to *log*."""
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("ab") as out:
         return subprocess.Popen(
@@ -104,11 +89,7 @@ WINDOWS_PROCESS = _WindowsProcess()
 
 
 def process_alive(pid: object) -> bool:
-    """Tell whether the process *pid* runs on this machine; it is sent nothing.
-
-    A process that exists but is not this user's to look at counts as running.
-    Anything but a positive integer is no process.
-    """
+    """Whether the process *pid* runs on this machine; one not this user's counts as running."""
     if not isinstance(pid, int) or isinstance(pid, bool) or pid <= 0:
         return False
     if sys.platform == "win32":

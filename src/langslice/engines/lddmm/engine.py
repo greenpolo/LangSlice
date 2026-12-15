@@ -1,60 +1,4 @@
-"""LDDMM as a registration method: :class:`LDDMMRegistration`.
-
-Large deformation diffeomorphic metric mapping (Beg et al. 2005), as STalign
-2.0 runs it in 2-D (Clifton et al. 2023), built on ``stackfit``'s pieces: the
-transform is a :class:`~langslice.engines.stackfit.velocity.VelocityField`
-(smooth velocities flowed in a few steps, so it bends without folding), the
-moving image is matched to the fixed one in the fixed image's intensities
-(:func:`~langslice.engines.stackfit.losses.intensity_matched`, a gain and an
-offset per channel) and compared by mean squares
-(:func:`~langslice.engines.stackfit.losses.mean_squares`), and the
-regularizer charges the velocity's ``(1 - a^2 Laplacian)^p`` norm. The
-energy is STalign's,
-
-``E = sum_x W (f(I(phi(x))) - J(x))^2 / (2 sigmaM^2)
-+ DV / (2 sigmaR^2) sum_t |L v_t|^2``,
-
-and the fit is STalign's gradient descent: the parameters are the whitened
-velocity, so a plain step on them is the kernel-smoothed step on the
-velocity.
-
-The velocity lives in the moving image's frame, as STalign's does: a fixed
-point is carried by the initial transform into the moving image's plane, in
-micrometres along its rows and columns (the frame), the flow moves it there,
-and the moving image is read at the result. The result is a
-:class:`~langslice.engines.stackfit.velocity.VelocityTransform` of the fixed
-space (the frame, the flow, the frame back), the initial transform after it.
-An initial transform that is not affine (a deformation the section holds)
-reads the moving image onto the fixed grid through it first, and the
-velocity lives on the fixed grid in micrometres at the initial transform's
-scale.
-
-With *refit_affine* the affine that carries the fixed image's points into
-the moving image is fitted with the velocity, a plain gradient step on its
-linear part and on its shift (STalign's ``epL`` and ``epT``, chosen from
-the images as STalign chooses them unless given; taken ten times smaller
-while the velocity moves, as STalign takes them), and the result is that
-affine's inverse after the velocity's transform. Landmark pairs
-(*fixed_points*, *moving_points*) add STalign's point term
-``sum |A phi^-1(p) - q|^2 / (2 sigmaP^2)``: each moving point flowed
-forward (the velocity's exact inverse) and taken by the affine into the
-fixed space, near its fixed point. Both need an affine initial transform.
-
-A 3-D moving image (an atlas volume) is fitted to the 2-D fixed one as
-STalign's ``LDDMM_3D_to_slice`` fits it: the initial transform embeds the
-fixed plane in the volume, the velocity is 3-D (the volume bends, and each
-fixed pixel reads it where the flow carries its point, on the plane or off
-it), the regularizer's weight is the 3-D one, the steps are STalign's fixed
-3-D steps, and a refitted affine is the volume's 3-D affine (the fixed
-plane lifted to ``z = 0``, its normal the third axis). The result is the
-volume's flow after the initial transform.
-
-The matching weights ``W`` are 1 (a fixed mask's where one is given) unless
-a *mixture* weighs each pixel as matching, background or artifact
-(:func:`~langslice.engines.stackfit.mixture.mixture_weights`, STalign's and
-emlddmm's EM step, or a callable of the same arguments), every
-*mixture_every* steps from step *mixture_start*.
-"""
+"""LDDMM as a registration method: :class:`LDDMMRegistration`."""
 
 from __future__ import annotations
 
@@ -100,11 +44,11 @@ VERSION = "LangSlice LDDMM (STalign 2.0 energy and steps)"
 
 @dataclass(frozen=True)
 class _Frame:
-    """Where a fit samples: the source image ``(K, *spatial)`` (2 or 3 axes,
-    numpy order) with its origin and pixel step in the field's micrometres
-    (x first), and the affine *to_field* from fixed points to those
-    micrometres; when the initial transform is affine, *start* (it) and
-    *from_moving* (moving points to the field's micrometres)."""
+    """Where a fit samples: the source image ``(K, *spatial)`` with its origin and pixel step in the
+    field's micrometres (x first), the affine *to_field* from fixed points to those micrometres,
+    and, for an affine initial transform, *start* (it) and *from_moving* (moving points to the
+    field's micrometres).
+    """
 
     source: np.ndarray
     origin_um: tuple[float, ...]
@@ -121,70 +65,75 @@ class _Frame:
 
 @dataclass(frozen=True)
 class LDDMMRegistration:
-    """LDDMM of a 2-D moving image to a 2-D fixed one (module text).
+    """LDDMM (STalign 2.0's fit) of a 2-D moving image, or a 3-D volume, to a 2-D fixed one.
+
+    The transform is a ``stackfit`` velocity field (smooth velocities flowed in a few steps, so it
+    bends without folding) in the moving image's frame, taken after the initial transform; the
+    moving image is matched to the fixed one in the fixed image's intensities (a gain and an
+    offset per channel) and compared by mean squares, and the regularizer charges the velocity's
+    ``(1 - a^2 Laplacian)^p`` norm. A 3-D moving image (an atlas volume) needs an affine initial
+    transform that embeds the fixed plane in it: the velocity is then 3-D, the regularizer's
+    weight and the steps are STalign's 3-D ones. An initial transform that is not affine reads
+    the moving image onto the fixed grid first. Pixels are weighted 1 (a fixed mask's where
+    given), or by a *mixture* of matching, background and artifact classes.
 
     Parameters
     ----------
     kernel_um
-        The width ``a`` of the kernel that smooths the velocity, um: the
-        scale below which the transform does not bend.
+        The width ``a`` of the kernel that smooths the velocity, um: the scale below which the
+        transform does not bend.
     displacement_um
-        The expected displacement, um: the regularizer's weight is chosen so
-        the prior allows displacements of about this size (STalign's
-        ``sigma_disp``), whatever the pixel size and intensities.
+        The expected displacement, um: the regularizer's weight is chosen so the prior allows
+        displacements of about this size (STalign's ``sigma_disp``).
     time_steps
         The velocity fields flowed through, one after another (``nt``).
     iterations
         Gradient steps.
     matching_sd
-        The matching term's standard deviation (``sigmaM``), in the fixed
-        image's intensity.
+        The matching term's standard deviation (``sigmaM``), in the fixed image's intensity.
     learning_rate
-        The velocity's gradient step (``epV``); None takes STalign's: the
-        step scaled to the matching term's curvature, lowered to what keeps
-        the descent stable.
+        The velocity's gradient step (``epV``); None takes STalign's: scaled to the matching
+        term's curvature, lowered to what keeps the descent stable.
     regularizer_sd
-        The regularizer's standard deviation (``sigmaR``) when given; None
-        takes it from *displacement_um*.
+        The regularizer's standard deviation (``sigmaR``); None takes it from *displacement_um*.
     power
         The regularizer's power ``p`` of ``(1 - a^2 Laplacian)``.
     expand
-        How far the velocity grid reaches: the moving image's box grown by
-        this factor about its centre; its nodes are half a kernel apart.
+        How far the velocity grid reaches: the moving image's box grown by this factor about its
+        centre; its nodes are half a kernel apart.
     contrast_order
-        The order of the polynomial that maps the moving image into the
-        fixed image's intensities (1: a gain and an offset).
+        The order of the polynomial that maps the moving image into the fixed image's intensities
+        (1: a gain and an offset).
     contrast_ridge
-        The ridge added to that least-squares fit; its coefficients are held
-        through each step's gradient, as STalign holds them.
+        The ridge added to that least-squares fit; its coefficients are held through each step's
+        gradient, as STalign holds them.
     mixture
-        The pixel weighting (module text); None weighs every pixel alike.
+        The pixel weighting (``stackfit.mixture.mixture_weights``, or a callable of the same
+        arguments); None weighs every pixel alike.
     mixture_start, mixture_every
-        The first step after which the mixture weighs the pixels, and the
-        steps between weighings.
+        The first step after which the mixture weighs the pixels, and the steps between weighings.
     starting_weight
         The matching weight before the mixture's first weighing.
     refit_affine
-        Whether the affine initial transform is fitted with the velocity
-        (module text).
+        Whether the affine initial transform is fitted with the velocity (a plain gradient step on
+        its linear part and shift, ten times smaller while the velocity moves); the result is that
+        affine's inverse after the velocity's transform. Needs an affine initial transform.
     affine_learning_rate
-        The steps on the affine's linear part and on its shift (``epL``,
-        ``epT``); None takes STalign's, chosen from the images in 2-D,
-        fixed in 3-D.
+        The steps on the affine's linear part and shift (``epL``, ``epT``); None takes STalign's,
+        chosen from the images in 2-D, fixed in 3-D.
     affine_step_control
         Whether each affine parameter's step is scaled by its own multiplier
-        (:data:`~langslice.engines.lddmm.steps.VOLUME`), halved when its
-        gradient turns and grown while it keeps its sign: STalign's 3-D
-        default.
+        (:data:`~langslice.engines.lddmm.steps.VOLUME`), halved when its gradient turns and grown
+        while it keeps its sign: STalign's 3-D default.
     fixed_points, moving_points
-        Landmark pairs, ``(n, 2)`` physical points of the fixed and the
-        moving image, the same pair on each row; None without landmarks.
+        Landmark pairs, ``(n, 2)`` physical points of the fixed and the moving image, the same pair
+        on each row; None without landmarks. They add STalign's point term (each moving point flowed
+        forward and taken by the affine, near its fixed point); needs an affine initial transform.
     landmark_sd_um
-        How far a landmark pair may stay apart (``sigmaP``), in the fixed
-        image's units.
+        How far a landmark pair may stay apart (``sigmaP``), in the fixed image's units.
     device
-        ``auto`` (the GPU when torch sees one), ``cpu``, ``cuda`` or a
-        numbered GPU; float32 on a GPU, float64 on the CPU.
+        ``auto`` (the GPU when torch sees one), ``cpu``, ``cuda`` or a numbered GPU; float32 on a
+        GPU, float64 on the CPU.
     """
 
     kernel_um: float = 500.0
@@ -227,20 +176,17 @@ class LDDMMRegistration:
         """Register *moving* to *fixed*
         (:class:`~langslice.core.geometry.registration.RegistrationMethod`).
 
-        *fixed* is 2-D on an axis-aligned grid, one channel or several;
-        *moving* any 2-D image, or a 3-D volume under an affine initial
-        transform that embeds the fixed plane in it, with any number of
-        channels, all of them mapped into each fixed channel's intensity. *metric* is None or
-        ``mean_squares`` (one for every channel), or a callable
-        ``metric(moving, fixed, weight)`` of torch tensors ``(1, C, H, W)``
-        (``weight`` ``(1, 1, H, W)``) returning a ``(1,)`` loss in place of
-        mean squares. *regularizer* is a callable of the
-        :class:`~langslice.engines.stackfit.velocity.VelocityField` whose loss
-        is added each step. *weights* weigh the fixed channels (each 1).
-        *fixed_mask* (an array on the fixed grid or an ``Image`` in fixed
-        space) and *moving_mask* (an array on the moving grid or an ``Image``
-        in moving space, read where each fixed pixel lands) leave pixels out
-        of the matching term."""
+        *fixed* is 2-D on an axis-aligned grid, one channel or several; *moving* any 2-D image, or a
+        3-D volume under an affine initial transform that embeds the fixed plane in it, with any
+        number of channels, all mapped into each fixed channel's intensity. *metric* is None or
+        ``mean_squares`` (one for every channel), or a callable ``metric(moving, fixed, weight)`` of
+        torch tensors ``(1, C, H, W)`` (``weight`` ``(1, 1, H, W)``) returning a ``(1,)`` loss in
+        place of mean squares. *regularizer* is a callable of the
+        :class:`~langslice.engines.stackfit.velocity.VelocityField` whose loss is added each step.
+        *weights* weigh the fixed channels (each 1). *fixed_mask* (an array on the fixed grid or an
+        ``Image`` in fixed space) and *moving_mask* (an array on the moving grid or an ``Image`` in
+        moving space, read where each fixed pixel lands) leave pixels out of the matching term.
+        """
         if metric is not None and metric != "mean_squares" and not callable(metric):
             raise ValueError("an LDDMM metric is mean_squares or a callable")
         if regularizer is not None and not callable(regularizer):
@@ -308,7 +254,7 @@ class LDDMMRegistration:
 
 
 def _frame(fixed: Image, moving: Image, initial: Transform) -> _Frame:
-    """The source a fit samples and the frame of its velocity (module text)."""
+    """The source a fit samples and the frame of its velocity."""
     affine = collapsed(initial)
     if affine is not None and moving.dimension in (2, 3):
         reads, axes = moving.physical_dimension, moving.dimension
@@ -346,8 +292,7 @@ def _frame(fixed: Image, moving: Image, initial: Transform) -> _Frame:
 
 
 def _scale(initial: Transform, fixed: Image) -> float:
-    """Moving units per fixed unit at the fixed image's centre: the square
-    root of the area a fixed pixel there takes in the moving space."""
+    """Moving units per fixed unit at the fixed image's centre."""
     centre = fixed.index_to_physical((np.asarray(fixed.shape[::-1], np.float64) - 1.0) / 2.0)
     step = np.diag(fixed.affine[:2, :2])
     points = np.stack([centre, centre + [step[0], 0.0], centre + [0.0, step[1]]])
@@ -393,8 +338,7 @@ def _fit(
     metric: Callable[..., Any] | None,
     regularizer: Callable[[Any], Any] | None,
 ) -> tuple[Any, AffineTransform | None, dict[str, Any]]:
-    """The fitted velocity field, the fitted affine (fixed points to moving
-    ones) when it was refitted, and the record of how it ran."""
+    """The fitted velocity field, the refitted affine if any, and the record of how it ran."""
     import torch
 
     from langslice.engines.stackfit.velocity import VelocityField
@@ -499,9 +443,9 @@ def _fit(
 
 @dataclass(frozen=True)
 class Rates:
-    """The steps a fit takes: on the velocity, on the affine's linear part
-    and shift (used when the affine is refitted and none were given), and
-    the regularizer's standard deviation."""
+    """The steps a fit takes: on the velocity, on the affine's linear part and shift, and the
+    regularizer's standard deviation.
+    """
 
     velocity: float
     affine: tuple[float, float]
@@ -523,8 +467,7 @@ def _descend(
     regularizer: Callable[[Any], Any] | None,
     pairs: _Pairs | None,
 ) -> tuple[Any, AffineTransform | None, dict[str, Any]]:
-    """STalign's gradient descent of the energy (module text) from the
-    chosen steps: the velocity, and the affine when it is refitted."""
+    """STalign's gradient descent of the energy from the chosen steps."""
     import torch
     import torch.nn.functional as F
 
@@ -673,9 +616,7 @@ def _descend(
 
 
 def _lifted(start: np.ndarray) -> np.ndarray:
-    """A square affine from the fixed plane lifted to the moving space's
-    axes (``z = 0``) to the moving space: *start* itself in 2-D; in 3-D its
-    two columns, the unit normal they span, and its shift."""
+    """A square affine from the fixed plane lifted to the moving space's axes (*start* in 2-D)."""
     if start.shape[0] == start.shape[1]:
         return start
     normal = np.cross(start[:3, 0], start[:3, 1])
@@ -687,8 +628,7 @@ def _lifted(start: np.ndarray) -> np.ndarray:
 
 @dataclass
 class _StepControl:
-    """STalign's affine step control (:data:`~langslice.engines.lddmm.steps.VOLUME`):
-    one multiplier per affine parameter and the gradient before."""
+    """STalign's affine step control: a multiplier per affine parameter and the gradient before."""
 
     scale: Any
     before: Any
@@ -712,9 +652,7 @@ class _StepControl:
 
 @dataclass(frozen=True)
 class _Pairs:
-    """Landmark pairs as a fit uses them: the moving points in the field's
-    micrometres (x, y), the fixed points, and their curvature for the step
-    choices (row, column)."""
+    """Landmark pairs as a fit uses them: moving points in um, fixed points, their curvature."""
 
     field_points: np.ndarray
     fixed_points: np.ndarray
@@ -747,8 +685,7 @@ def _affine_rates(
     pixel_um: tuple[float, float],
     frame: _Frame,
 ) -> tuple[float, float]:
-    """STalign's steps on the affine (:func:`~langslice.engines.lddmm.steps.affine_steps`)
-    in (row, column) order."""
+    """STalign's steps on the affine in (row, column) order."""
     assert frame.start is not None and frame.from_moving is not None
     swap = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
     to_moving = swap @ np.linalg.inv(frame.from_moving.matrix) @ swap
@@ -770,10 +707,7 @@ def _affine_rates(
 
 
 def _nodes(frame: _Frame, expand: float, kernel_um: float) -> list[np.ndarray]:
-    """The velocity grid's nodes (numpy order: rows, columns, or planes, rows,
-    columns), micrometres: the source's box grown by *expand* about its
-    centre, a node every half kernel from its low corner (STalign's
-    ``velocity_grid``)."""
+    """The velocity grid's nodes, um: the source's box grown by *expand*, a node per half kernel."""
     held = []
     dims = frame.dimension
     for axis in reversed(range(dims)):

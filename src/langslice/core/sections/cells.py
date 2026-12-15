@@ -1,48 +1,4 @@
-"""Cell maps: the cells a host segmented on each section, by channel.
-
-A host may hand LangSlice the cells it found on the sections
-(``inputs.cells``): one entry per channel, each a set of files (centroid
-tables or label masks) with the channel's name, an optional marker text
-("TH: dopamine neurons") and how the files' coordinates map onto the section
-image's pixels. :func:`cell_channels` checks that shape once, where the job's
-settings enter; :func:`section_cells` reads one channel's cells of one
-section as points in the section FILE's pixels (``x`` the column, ``y`` the
-row, pixel centres at integers, before any quarter turn or flip).
-
-A channel is drawn only when an image is made from it: ``make_image``'s
-``cells`` recipe blends the channels' densities (:func:`cell_plane`,
-:func:`density_plane`: a Gaussian of the recipe's kernel around each cell on
-the working copy's grid, scaled to 8 bits) into a made section image the agent
-names, which every reader of section images (pictures, the fits) then reads
-as it reads a stain.
-
-Files are read in these shapes:
-
-- a table (``.csv``, ``.tsv``, ``.csv.gz``, ``.tsv.gz``, ``.parquet``) with one row per
-  cell.
-  Its coordinate columns are ``columns`` when given, else the first pair
-  present of :data:`COORDINATE_COLUMNS`: ``x``/``y``, Xenium's
-  ``x_centroid``/``y_centroid`` and MERSCOPE's ``center_x``/``center_y``
-  (both micrometres), ``px_x``/``px_y``. A table for the whole stack names
-  each row's section in ``section_column``; ``sections`` maps each section
-  image to its value there.
-- a label mask (``.tif``, ``.tiff``, ``.png``, ``.npy``): an integer image,
-  0 the background, one label per cell; each label's centroid is one cell.
-
-Coordinates map to the section file's pixels in three steps: ``transform``
-(a 3x3 or 2x3 affine, or a file holding one such as MERSCOPE's
-``micron_to_mosaic_pixel.csv``) takes the file's coordinates to the pixels of
-the image they were measured on; with ``units`` ``um`` and no transform they
-are divided by the section file's micrometres per pixel; then pixels of an
-image of ``pixel_size_um`` are scaled to the section file's (a mask whose size
-differs from the section file's, with no pixel size given, is scaled by the
-ratio of the widths).
-
-:func:`fitting_channels` says which channels a section's current registration
-was fitted with, so an export that assigns those same cells to atlas regions
-can say the assignment is circular: each image a fit read is traced through its
-recipe to the channels it was made from (:func:`image_channels`).
-"""
+"""Cell maps: the cells a host segmented on each section, by channel."""
 
 from __future__ import annotations
 
@@ -94,14 +50,11 @@ NAME_SEPARATORS = re.compile(r"[_\-. ]+")
 class CellDensity:
     """How a channel's cells become a density image.
 
-    Each cell adds a Gaussian of standard deviation ``blur_um`` (or, on a
-    section with no pixel size, ``blur_working_px`` working pixels) at its
-    own place (:func:`cell_density`); the sum is divided by its
-    ``top_percentile`` over the pixels that hold any density and written as 8
-    bits. The default kernel is STalign's own: ``rasterize`` at its default
-    ``blur`` 1 on its 30 um tutorial grid draws a Gaussian of standard
-    deviation 2 x 1 x 30 = 60 um, so an image made from cells at the defaults
-    is the image STalign fits.
+    Each cell adds a Gaussian of standard deviation ``blur_um`` (or
+    ``blur_working_px`` working pixels on a section with no pixel size); the
+    sum is divided by its ``top_percentile`` over the pixels holding any
+    density and written as 8 bits. The default kernel is STalign's own: a
+    Gaussian of standard deviation 60 um.
     """
 
     blur_um: float = 60.0
@@ -117,33 +70,18 @@ DENSITY = CellDensity()
 class CellChannel:
     """One channel of cells, as ``inputs.cells`` names it.
 
-    Parameters
-    ----------
-    name
-        The channel's name, as an image made from cells names it.
-    marker
-        What the channel marks, in the host's words; None when not given.
-    files
-        Section filename -> its file, for files named one by one.
-    folder
-        A folder of files, each matched to a section by name.
-    table
-        One table holding the cells of every section.
-    section_column
-        The table's column that names each row's section.
-    sections
-        Section filename -> its value in ``section_column``; a section
-        missing here is matched by its filename's stem.
-    columns
-        The coordinate columns ``(x, y)``; None: the first pair of
-        :data:`COORDINATE_COLUMNS` the table has.
-    units
-        ``px`` or ``um``; None: the coordinate columns' own.
-    pixel_size_um
-        Micrometres per pixel of the image the coordinates were measured on;
-        None: the section file's own pixels.
-    transform
-        A 3x3 affine (rows of ``[x, y, 1]``) or a file holding one; None.
+    ``name`` is how an image made from cells names the channel; ``marker``
+    what it marks, in the host's words. The cells come from one of ``files``
+    (section filename -> its file), ``folder`` (files matched to sections by
+    name) or ``table`` (one table of every section's cells), whose
+    ``section_column`` names each row's section and ``sections`` maps a
+    section filename to its value there (a section missing is matched by its
+    filename's stem). ``columns`` are the coordinate columns ``(x, y)`` (None:
+    the first pair of :data:`COORDINATE_COLUMNS` the table has), in ``units``
+    ``px`` or ``um`` (None: the columns' own), measured on an image of
+    ``pixel_size_um`` micrometres per pixel (None: the section file's own
+    pixels). ``transform`` is a 3x3 affine (rows of ``[x, y, 1]``) or a file
+    holding one.
     """
 
     name: str
@@ -167,18 +105,8 @@ class CellChannel:
 class SectionCells:
     """One channel's cells on one section.
 
-    Parameters
-    ----------
-    channel
-        The channel.
-    section_id
-        The section's filename.
-    files
-        The files read, as given.
-    xy_px
-        ``(N, 2)`` float64, ``(x, y)`` in the section file's pixels.
-    rows
-        ``(N,)`` int64, each cell's row in its table (a mask's label).
+    ``xy_px`` is ``(N, 2)`` float64, ``(x, y)`` in the section file's pixels;
+    ``rows`` is ``(N,)`` int64, each cell's row in its table (a mask's label).
     """
 
     channel: CellChannel
@@ -289,23 +217,7 @@ def _channel(value: object, index: int) -> CellChannel:
 
 
 def cell_channels(value: object) -> tuple[CellChannel, ...]:
-    """Read ``inputs.cells``: a list of channel entries (see the module text).
-
-    Parameters
-    ----------
-    value
-        ``inputs.cells`` as given; None or empty: no cells.
-
-    Returns
-    -------
-    tuple of CellChannel
-        The channels, in the order given.
-
-    Raises
-    ------
-    ValueError
-        For an entry of the wrong shape or two channels of one name.
-    """
+    """Read ``inputs.cells`` (empty: no cells); ``ValueError`` for a bad or repeated channel."""
     if value is None or value == []:
         return ()
     if not isinstance(value, list):
@@ -341,31 +253,6 @@ def _shared(a: list[str], b: list[str]) -> int:
 
 
 def match_files(files: Sequence[str], section_ids: Sequence[str]) -> dict[str, str]:
-    """Each section's file among *files*, matched by name.
-
-    A file belongs to the section whose name shares the longest run of leading
-    words with it (words split at ``_``, ``-``, ``.`` and spaces, extensions
-    left off), when that run holds every word of the section's name, or all but
-    its last (``s01_dapi.tif`` and ``s01_cells.csv``), and no other section
-    shares as many.
-
-    Parameters
-    ----------
-    files
-        The candidate files' names.
-    section_ids
-        The sections' filenames.
-
-    Returns
-    -------
-    dict
-        Section filename -> file name, for the sections matched.
-
-    Raises
-    ------
-    ValueError
-        When two files match one section.
-    """
     matched: dict[str, str] = {}
     for name in files:
         words = _tokens(name)
@@ -545,26 +432,9 @@ def section_cells(
 ) -> SectionCells | None:
     """*channel*'s cells on one section, in the section file's pixels.
 
-    Parameters
-    ----------
-    ws
-        The job's workspace (the image folder, pixel sizes, working copies).
-    channel
-        The channel.
-    section_id
-        The section's filename.
-    section_ids
-        Every section's filename, to match files by name.
-
-    Returns
-    -------
-    SectionCells or None
-        None when the channel has no file for the section.
-
-    Raises
-    ------
-    ValueError, OSError
-        For a file that cannot be read or does not fit its description.
+    *section_ids* is every section's filename, to match files by name. None
+    when the channel has no file for the section; ``ValueError`` or ``OSError``
+    for a file that cannot be read or does not fit its description.
     """
     path = channel_files(ws, channel, section_ids).get(section_id)
     if path is None:
@@ -595,29 +465,7 @@ def density_plane(
     kernel_um: float = DENSITY.blur_um,
     density: CellDensity = DENSITY,
 ) -> np.ndarray:
-    """The cells' density on the working copy's grid: ``(H, W)`` uint8.
-
-    Parameters
-    ----------
-    cells
-        The section's cells, in its file's pixels.
-    working_size
-        The working copy's ``(width, height)``.
-    file_px_per_working_px
-        The working copy's scale.
-    file_um_per_px
-        The section file's micrometres per pixel; None when unknown.
-    kernel_um
-        The Gaussian's standard deviation around each cell, micrometres.
-    density
-        The scaling, and the kernel of a section with no pixel size
-        (:class:`CellDensity`).
-
-    Returns
-    -------
-    numpy.ndarray
-        The density image.
-    """
+    """The cells' density on the working copy's grid: ``(H, W)`` uint8."""
     width, height = working_size
     at = (cells.xy_px + 0.5) / file_px_per_working_px - 0.5
     sigma = density.blur_working_px
@@ -633,13 +481,7 @@ def density_plane(
 
 
 def cell_density(points: np.ndarray, grid: Image, sd: float) -> np.ndarray:
-    """The density of cells at *points* ``(n, 2)`` (physical ``(x, y)``) on
-    the axis-aligned 2-D *grid*, ``(H, W)`` float64: each cell adds a Gaussian
-    of standard deviation *sd* (the grid's units) over the pixels within
-    ``2 sd`` of the pixel nearest it (the window clipped to the grid),
-    scaled to sum 1 there, row and column apart, as STalign's ``rasterize``
-    draws a cell (Clifton et al. 2023). Cells off the grid's reach add
-    nothing."""
+    """``(H, W)`` density of cells at *points* ``(n, 2)`` on a 2-D *grid*, as in STalign."""
     from scipy import sparse
 
     linear = grid.affine[:2, :2]
@@ -686,9 +528,10 @@ def channel_named(ws: Workspace, name: str) -> CellChannel:
 def cell_plane(
     ws: Workspace, name: str, section_id: str, section_ids: Sequence[str], kernel_um: float
 ) -> np.ndarray:
-    """Cell channel *name*'s density on one section, at the working copy's size (uint8),
-    a source of an image made from cells. ``ValueError`` when the channel has no file for
-    the section: name the sections that have one."""
+    """Cell channel *name*'s density on one section, uint8 at the working copy's size.
+
+    ``ValueError`` when the channel has no file for the section.
+    """
     channel = channel_named(ws, name)
     cells = section_cells(ws, channel, section_id, section_ids)
     if cells is None:
@@ -718,9 +561,7 @@ def _string_values(value: object) -> list[str]:
 
 
 def image_channels(section: Section, name: str, seen: frozenset[str] = frozenset()) -> set[str]:
-    """The cell channels section image *name* of *section* was made from: those its
-    recipe's ``cells`` weights above zero, and those of every made image its recipe
-    blends, in turn."""
+    """The cell channels image *name* was made from, through its recipe and blended images."""
     entry = section.images.get(name)
     if entry is None or name in seen:
         return set()
@@ -743,13 +584,7 @@ def image_channels(section: Section, name: str, seen: frozenset[str] = frozenset
 
 
 def fitting_channels(section: Section, channels: Sequence[CellChannel]) -> list[str]:
-    """The cell channels a fit of the section's current registration read.
-
-    The section's in-plane transform (``fit_images``) and every step of its
-    applied deformation (its settings) record the section images their fits
-    read; each of those images is traced to the cell channels it was made from
-    (:func:`image_channels`).
-    """
+    """The cell channels the section's current registration was fitted on."""
     held: list[str] = []
     if section.transform is not None:
         held += _string_values(section.transform.model_dump(mode="json"))

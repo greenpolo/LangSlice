@@ -1,17 +1,4 @@
-"""The ``langslice`` command, one module per command group.
-
-``langslice.cli:main`` (the installed entry point) is :func:`main` here.
-Groups: :mod:`~langslice.cli.linear` (``linear run`` and the shared
-job flags), :mod:`~langslice.cli.project` (``project FOLDER COMMAND``: a
-project as the main agent edits it), :mod:`~langslice.cli.job.calls` (``job FOLDER COMMAND``:
-the commands of a coding agent that sets a job up and checks it, one JSON
-envelope on stdout and an exit code), :mod:`~langslice.cli.mcp` (``mcp``),
-:mod:`~langslice.cli.transcripts` (``session-end``, the harness
-plugins' hook) and :mod:`~langslice.cli.gui` (``gui``, the LangSlice
-window). ``job`` starts no agent, server or host and
-signs nobody in, so a coding agent allowed to run ``langslice job`` can
-register a brain without being able to start another agent.
-"""
+"""The ``langslice`` command, one module per command group."""
 
 from __future__ import annotations
 
@@ -60,8 +47,8 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int | None:
-    """Run one ``langslice`` command; ``job`` returns its exit code (0, 2, 3
-    or 4; a script's own under ``python``)."""
+    """Run one ``langslice`` command; ``job`` returns its exit code (a script's own under
+    ``python``)."""
     parser = build_parser()
     args = parser.parse_args(argv)
 

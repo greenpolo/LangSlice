@@ -41,51 +41,7 @@ def _unit(v: Array) -> Array:
 
 @dataclass(frozen=True)
 class _Section:
-    """Hold what one section contributes, taken from its fit frame (which is then dropped).
-
-    Parameters
-    ----------
-    view
-        The section as the job holds it.
-    digest
-        The frame's digest: the section's registration when it was read.
-    placed
-        The linear placement, native atlas pixels to fit-grid pixels (3 x 3).
-    has_transform
-        Whether the section has a written transform.
-    applied
-        The section's deformation as native atlas pixels at every fit-grid
-        pixel, when it holds one.
-    size
-        The fit grid, ``(width, height)``.
-    white_slide
-        Whether the slide is white.
-    soft
-        The section mask's weights at the stack grid's pixel, or None.
-    resolved
-        The atlas image that was used.
-    inputs
-        The ``inputs`` block of the section's reply.
-    down
-        ``(channels, h, w)`` area-averaged to the stack's pixel: the section image in [0, 1],
-        then each further section image (0 where it holds nothing, 1 at its top).
-    down_scale
-        ``(sx, sy)``: the fit-grid pixels one down pixel spans.
-    centre, dx, dy
-        The plane's centre and its column and row directions, atlas um.
-    to_plane, from_plane
-        Native atlas pixels to in-plane um (2 x 2), and back.
-    shift_um
-        The in-plane um of the native origin about the plane's centre.
-    native_mm
-        The native plane's pixel, mm.
-    tissue_native
-        The atlas's annotated plane.
-    outline
-        The placed atlas outline on the fit grid.
-    damage
-        The marked damage on the native plane, or None.
-    """
+    """Hold what one section contributes, taken from its fit frame (which is then dropped)."""
 
     view: Section
     digest: str
@@ -116,18 +72,14 @@ class _Section:
         return self.view.id
 
     def registered(self, pts: Array) -> Array:
-        """Carry fit-grid pixels ``(..., 2)`` through the current registration to native atlas
-        pixels."""
+        """Carry fit-grid pixels ``(..., 2)`` through the current registration to native pixels."""
         if self.applied is not None:
             return sample_pixels(self.applied, pts).astype(np.float64)
         inv = np.linalg.inv(self.placed)
         return np.asarray(pts, np.float64) @ inv[:2, :2].T + inv[:2, 2]
 
     def unregistered(self, p: Array) -> Array:
-        """Carry native atlas pixels to the fit-grid pixels the registration sends there.
-
-        Linear: the placement. With a deformation: a fixed-point iteration from the placement.
-        """
+        """Carry native atlas pixels to the fit-grid pixels the registration sends there."""
         lin = self.placed[:2, :2]
         g = p @ lin.T + self.placed[:2, 2]
         if self.applied is None:
@@ -137,14 +89,12 @@ class _Section:
         return g
 
     def plane_um(self, p: Array) -> Array:
-        """Carry native atlas pixels to in-plane micrometres (column, row) about the plane's
-        centre."""
+        """Carry native atlas pixels to in-plane um (column, row) about the plane's centre."""
         flat = np.asarray(p, np.float64).reshape(-1, 2).T
         return (self.to_plane @ flat).T.reshape(p.shape) + self.shift_um
 
     def native_from_atlas(self, atlas_um: Array, shape: tuple[int, int]) -> tuple[Array, Array]:
-        """Carry atlas um ``(N, 3)`` to native pixels of the section's own plane ``(nh, nw, 2)``,
-        and the distance off that plane, um."""
+        """Carry atlas um ``(N, 3)`` to native pixels of the section's plane, and the um off it."""
         d = np.asarray(atlas_um, np.float64) - self.centre
         uv = np.stack([d @ self.dx, d @ self.dy], -1)
         normal = _unit(np.cross(self.dy, self.dx))
@@ -153,22 +103,9 @@ class _Section:
 
 @dataclass(frozen=True)
 class Ask:
-    """Hold what a call asked of the stack.
-
-    Parameters
-    ----------
-    names
-        The sections named; empty means every section.
-    slot_um
-        The slot spacing, um.
-    section_image, atlas_image
-        The images asked for.
-    extra_images
-        The further section images fitted with the section image, one channel each.
-    need_transform
-        Whether every section must have a transform.
-    masks
-        Each masked section's fit-grid weights, by section id.
+    """What a call asked of the stack: the ``names`` of sections (empty: every one), ``slot_um``,
+    the ``section_image``, ``atlas_image`` and further ``extra_images``, whether every section must
+    have a transform (``need_transform``) and each masked section's fit-grid weights (``masks``).
     """
 
     names: list[str]
@@ -181,8 +118,7 @@ class Ask:
 
 
 def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) -> _Section:
-    """Read one section: its registration, its plane, its image in [0, 1] area-averaged to the
-    stack's pixel, its tissue outline and its damage."""
+    """Read one section: registration, plane, image in [0, 1], tissue and damage."""
     sid = view.id
     frame: FitFrame = blocks.frame_for(
         ctx, sid, ask.atlas_image, ask.section_image, ask.extra_images
@@ -247,20 +183,9 @@ def _read_section(ctx: ToolContext, view: Section, ask: Ask, section_um: float) 
 
 @dataclass(frozen=True)
 class Placed:
-    """Hold one section on the stack: where it sits and what it holds.
-
-    Parameters
-    ----------
-    section
-        The section.
-    offset_um
-        The section's plane centre's place in the stack's (column, row) um.
-    slot
-        The slot it sits in.
-    snap_um
-        How far it moved to its slot, um along its normal.
-    tissue
-        The atlas tissue on the stack grid where the section holds data.
+    """One section on the stack: the ``section``, its plane centre's place in the stack's (column,
+    row) um (``offset_um``), its ``slot``, how far it moved to the slot (``snap_um``, along its
+    normal) and the atlas ``tissue`` on the stack grid where it holds data.
     """
 
     section: _Section
@@ -277,45 +202,17 @@ class Placed:
 
 @dataclass(frozen=True)
 class Stack:
-    """Hold the stack of the placed sections: geometry, slots and images on the stack grid.
+    """The stack of the placed sections: geometry, slots and images on the stack grid.
 
-    Parameters
-    ----------
-    sections
-        The sections in order along the slicing axis.
-    refused
-        The sections that could not enter, each with its refusal.
-    normal, dx, dy
-        The stack's cutting direction and its column and row directions.
-    origin_um
-        The most anterior section's plane centre, atlas um.
-    spacing_um
-        The slot spacing along the normal, um.
-    depths_um
-        Each section's distance from the first plane, um.
-    slots
-        Each section's slot.
-    slot_um
-        The slot spacing asked for, um.
-    n_slots
-        The number of slots.
-    tilt_deg
-        The largest angle between two sections' planes.
-    rows_um, cols_um
-        The stack grid's coordinates, um.
-    images, weights
-        The sections on the grid, ``(channels, slots, rows, cols)``, and where they hold data
-        ``(slots, rows, cols)``.
-    memory_gb
-        The memory the stack is estimated to take.
-    weight_um
-        The thickness one section stands for, um.
-    white_slide
-        Whether the first section's slide is white.
-    resolved
-        The atlas image that was used.
-    section_um
-        The stack grid's pixel, um.
+    ``sections`` run along the slicing axis; ``refused`` could not enter, each with its refusal.
+    ``normal``, ``dx``, ``dy`` are the cutting direction and the column and row directions;
+    ``origin_um`` is the most anterior plane's centre (atlas um); ``spacing_um`` the slot spacing,
+    ``slot_um`` the one asked for, ``n_slots`` their number; ``depths_um`` and ``slots`` are per
+    section; ``tilt_deg`` the largest angle between two planes; ``rows_um`` and ``cols_um`` the
+    grid's coordinates; ``images`` ``(channels, slots, rows, cols)`` and ``weights`` ``(slots,
+    rows, cols)`` the sections and where they hold data; ``memory_gb`` the estimate; ``weight_um``
+    the thickness one section stands for; ``white_slide`` of the first section; ``resolved`` the
+    atlas image used; ``section_um`` the grid's pixel.
     """
 
     sections: list[Placed]
@@ -431,15 +328,7 @@ def _gather(
 
 @dataclass(frozen=True)
 class _Axes:
-    """Hold the one cutting direction of a stack and how far its sections' planes differ.
-
-    Parameters
-    ----------
-    dx, dy, normal
-        The column direction, the row direction and the normal.
-    tilt_deg
-        The largest angle between a section's directions and the mean.
-    """
+    """Hold the one cutting direction of a stack and how far its sections' planes differ."""
 
     dx: Array
     dy: Array

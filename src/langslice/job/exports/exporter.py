@@ -1,14 +1,4 @@
-"""What every export shares: the stack it reads, what it wrote, the interface.
-
-An export reads a :class:`Placed`: a copy of the job's stack taken under the
-job lock (:func:`placed`), with the job (its folder, its deformation store,
-whether it persists anything) and its workspace (atlas and section files).
-Each format is one :class:`Exporter` in its own module, listed in
-:data:`langslice.job.exports.formats.EXPORTERS`, and answers a
-:class:`Written`. Nothing in the state changes; a job that persists nothing
-(``Job.persist`` False, a dry run) writes nothing and lists what it would
-write.
-"""
+"""What every export shares: the stack it reads, what it wrote, the interface."""
 
 from __future__ import annotations
 
@@ -49,10 +39,7 @@ class Written:
     seconds
         How long the export took.
     facts
-        The format's own facts, as its record file keeps them (ABBA:
-        ``warped``, ``warp_error_um``, ``landmarks``; DMC-BrainMap:
-        ``warps_left_out``, ``channel``, ``section_image``; the maps:
-        ``full_resolution``, ``circular``, ``cells_skipped``).
+        The format's own facts, as its record file keeps them.
     """
 
     path: str = ""
@@ -86,12 +73,10 @@ class Placed:
 class Exporter(Protocol):
     """One format: its name, what people read of it, and its writer.
 
-    ``menu`` says whether the window's Export menu offers it, ``slow`` what
-    people are told while a format that takes minutes is written.
-    :meth:`write` writes the format from *placed* under the exports folder
-    *out* (the maps and ``registration.json`` belong to the job folder).
-    Options are the exporter's own fields, given by
-    :func:`langslice.job.exports.formats.export`.
+    ``menu`` says whether the window's Export menu offers it, ``slow`` what people are told
+    while a format that takes minutes is written. :meth:`write` writes the format from
+    *placed* under the exports folder *out* (the maps and ``registration.json`` belong to the
+    job folder).
     """
 
     @property
@@ -132,8 +117,7 @@ def applied_deformation(state: Stack, section: Section) -> DeformationRef | None
 def applied_warp(
     job: Job, state: Stack, section: Section
 ) -> tuple[DeformableRecord | None, str | None]:
-    """The section's applied deformation record (None: linear) and its
-    stored folder; ``ValueError`` when one is applied but cannot be read."""
+    """The section's applied deformation record (None: linear) and folder; ValueError if unread."""
     held = applied_deformation(state, section)
     if held is None:
         return None, None

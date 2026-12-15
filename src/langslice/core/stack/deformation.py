@@ -1,11 +1,4 @@
-"""A section's applied deformation, as the stack refers to it.
-
-The deformation itself is a saved fit on disk (a ``DeformableRecord`` in
-its folder, ``record.json`` and its warp). The section holds a
-:class:`DeformationRef` to it: where it is, the linear placement it was
-fitted on (any change to that placement clears it), the steps that made
-it and a summary of its displacement.
-"""
+"""A section's applied deformation, as the stack refers to it."""
 
 from __future__ import annotations
 
@@ -19,8 +12,7 @@ from langslice.core.stack.part import Object, Part, omitted
 class LandmarkWarp(Part):
     """Hold what a landmark warp was built from.
 
-    Stored beside the deformation's own keys, each under its name with
-    ``landmark_`` before it.
+    Stored beside the deformation's own keys, each prefixed ``landmark_``.
 
     Parameters
     ----------
@@ -31,13 +23,11 @@ class LandmarkWarp(Part):
     folds
         The pairs whose triangles folded, by id, with what folded.
     holds
-        The automatic hold points a warp built with them kept, as section
-        fractions; None for a warp of the pairs and the four corners alone.
-    baseline_key
-        The deformation the landmark warp was composed on; None when it
-        was built on the linear placement.
-    baseline_steps
-        The steps of that deformation.
+        The automatic hold points the warp kept, as section fractions; None
+        for a warp of the pairs and the four corners alone.
+    baseline_key, baseline_steps
+        The deformation it was composed on and its steps; None key when built
+        on the linear placement.
     """
 
     revision: str
@@ -57,22 +47,20 @@ class DeformationRef(Part):
     Parameters
     ----------
     record
-        The saved fit's folder, relative to the job folder; None for a
-        proposal drawn before it is saved.
-    key
-        The saved fit's key (its digest).
-    linear_key
-        The digest of the linear placement it was fitted on.
+        The saved fit's folder relative to the job folder; None for a proposal
+        drawn before it is saved.
+    key, linear_key
+        The saved fit's key (its digest) and that of the linear placement it
+        was fitted on.
     steps
-        The steps that made it, first first: each step's method, its
-        start (``linear`` or ``current``) and its settings.
-    summary
-        Its displacement and fold numbers; None for a proposal.
-    inverse_source
-        How the saved fit's inverse was made; None for a proposal.
+        The steps that made it, first first: each step's method, its start
+        (``linear`` or ``current``) and its settings.
+    summary, inverse_source
+        Its displacement and fold numbers, and how its inverse was made; None
+        for a proposal.
     landmark
-        What a landmark warp was built from; None for every other fit.
-        Stored flat among the reference's keys.
+        What a landmark warp was built from, stored flat among the reference's
+        keys; None for every other fit.
 
     Other keys the reference carried are kept as they came.
     """

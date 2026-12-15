@@ -7,23 +7,12 @@ from dataclasses import dataclass, fields
 
 @dataclass(frozen=True)
 class Sorting:
-    """Hold the values a call sets for STalign's and emlddmm's pixel classes.
+    """The values a call sets for STalign's and emlddmm's pixel classes (None: the engine's own).
 
-    A value left out (None) is the engine's own. Brightness runs from 0, black,
-    to 1, white (STalign: slide 0, typical tissue 1).
-
-    Parameters
-    ----------
-    match_sd
-        The matching class's spread (``sigmaM``).
-    background_sd
-        The background class's spread (``sigmaB``).
-    artifact_sd
-        The artifact class's spread (``sigmaA``).
-    background_mean
-        The background class's brightness (``muB``).
-    artifact_mean
-        The artifact class's brightness (``muA``).
+    Brightness runs from 0, black, to 1, white (STalign: slide 0, typical tissue 1). The spreads
+    are the matching class's ``match_sd`` (``sigmaM``), the background's ``background_sd``
+    (``sigmaB``) and the artifact's ``artifact_sd`` (``sigmaA``); the brightnesses are
+    ``background_mean`` (``muB``) and ``artifact_mean`` (``muA``).
     """
 
     match_sd: float | None = None

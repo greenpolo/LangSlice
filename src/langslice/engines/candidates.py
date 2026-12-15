@@ -1,6 +1,6 @@
-"""What every engine call of :mod:`langslice.engines` shares: the sections
-and candidate planes it is given, the masks it takes, and the batch of
-proposals and failed candidates it returns."""
+"""What every engine call of :mod:`langslice.engines` shares: the sections and candidate planes
+it is given, the masks it takes, and the batch of proposals and failed candidates it returns.
+"""
 
 from __future__ import annotations
 
@@ -28,10 +28,9 @@ if TYPE_CHECKING:
 
 
 def section_mask(mask: Any, section: Section) -> tuple[str, np.ndarray | None]:
-    """*mask* as a fit takes it: ``("none", None)`` for None, or a
-    :class:`~langslice.job.masks.SectionMask` of *section* or a fit-grid
-    array (bool, or weights in 0..1, 1 compared) as ``("script", its
-    weights)``. Anything else is ``BAD_ARGUMENT``."""
+    """*mask* as a fit takes it: ``("none", None)`` for None, or a ``SectionMask`` of *section* or a
+    fit-grid array (bool, or weights in 0..1) as ``("script", its weights)``; else ``BAD_ARGUMENT``.
+    """
     from langslice.job.masks import as_section_mask
 
     if mask is None:
@@ -43,9 +42,7 @@ Plane = tuple[float | None, tuple[float, float] | None]
 
 
 def sections_of(sections: Any) -> list[Section]:
-    """*sections* (a ``Section`` or a list of them, all of one job) as a
-    list; anything else is ``BAD_ARGUMENT``: one engine call fits one job's
-    sections (a filename names a section within its job)."""
+    """*sections* (a ``Section`` or a list, all of one job) as a list; else ``BAD_ARGUMENT``."""
     from pathlib import Path
 
     from langslice.job.section import Section
@@ -112,19 +109,15 @@ def fit_each(
     at_once: int = 1,
     engine: str | None = None,
 ) -> Proposals:
-    """``fit(section, position_mm, angles)`` for every section at every plane
-    (*planes*, or a callable giving each section its own): the proposals
-    made, and each candidate refused with its refusal, in the order of the
-    sections and planes.
+    """``fit(section, position_mm, angles)`` for every section at every plane (*planes*, or a
+    callable giving each section its own): the proposals made, and each failed candidate with its
+    refusal, in the order of the sections and planes.
 
-    *at_once* candidates run together on threads (an engine whose fit waits
-    on the engine service, so the service's GPU slots fit a stack's sections
-    side by side rather than one after another). A call of more than one
-    candidate tells how far it is as it goes (:class:`Progress`): a line on
-    standard error as each candidate ends, and each candidate's proposal kept
-    in a folder it names first, which ``Proposals.load(path, job)`` reads
-    while the rest still run. *engine* names the work in those lines (the
-    name of *fit* by default)."""
+    *at_once* candidates run together on threads (so the engine service's GPU slots fit a stack's
+    sections side by side). A call of more than one candidate tells how far it is
+    (:class:`Progress`) and keeps each proposal in a folder, which ``Proposals.load(path, job)``
+    reads while the rest still run. *engine* names the work in those lines (default: *fit*'s name).
+    """
     held = sections_of(sections)
     work = [
         (section, position, angles)
@@ -164,10 +157,9 @@ def fit_each(
 
 @dataclass
 class Progress:
-    """How far an engine call over several candidates is: it writes a line
-    per candidate to standard error (flushed, so a log shows it at once) and
-    keeps each candidate's proposal, once, as its own file in the folder
-    ``logs/partial/<engine>-<time>/`` of the job folder."""
+    """How far an engine call over several candidates is: a line per candidate on standard error
+    (flushed), and each proposal kept once in ``logs/partial/<engine>-<time>/`` of the job folder.
+    """
 
     engine: str
     total: int
@@ -179,9 +171,7 @@ class Progress:
     def start(
         cls, sections: list[Section], total: int, fit: Any, name: str | None = None
     ) -> Progress:
-        """The progress of a call of *fit* (named *name*, else by its own
-        name) over *total* candidates; nothing is told or kept for a single
-        candidate."""
+        """The progress of a call of *fit* over *total* candidates (none kept for one)."""
         engine = name or str(getattr(fit, "__qualname__", "engine")).split(".")[0]
         if total <= 1:
             return cls(engine, total, None)
@@ -203,8 +193,7 @@ class Progress:
         made: Proposal | None,
         failed: Failed | None,
     ) -> int:
-        """Tell that candidate *index* ended and keep what it made; how many
-        candidates have ended."""
+        """Tell that candidate *index* ended and keep what it made; how many have ended."""
         if self.path is not None:
             Proposals(() if made is None else (made,), () if failed is None else (failed,)).save(
                 self.path / f"{index:05d}.pkl"
@@ -218,20 +207,17 @@ class Progress:
 
 
 def _tell(line: str) -> None:
-    """Write *line* to standard error at once, so a log shows it as it happens."""
     sys.stderr.write(line + "\n")
     sys.stderr.flush()
 
 
 def mask_for(value: Any, section: Section) -> Any:
-    """The section mask a fit of *section* takes: *value* as it is, or its
-    entry for the section when it is a dict (None when the dict has none)."""
+    """The section mask a fit of *section* takes: *value*, or its entry when it is a dict."""
     return for_section(value, section)
 
 
 def for_section(value: Any, section: Section) -> Any:
-    """*value*, or its entry for *section* when it is a dict of section ids
-    (each section's own mask); a section without one gets none."""
+    """*value*, or its entry for *section* when it is a dict of section ids; else none."""
     if isinstance(value, dict):
         return value.get(section.id)
     return value

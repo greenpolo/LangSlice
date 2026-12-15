@@ -3,31 +3,7 @@
 :class:`AtlasSampler` holds the atlas's volumes on one torch device and reads
 them at any tensor of points in atlas micrometres (trilinear, through
 ``grid_sample``), so a loss on what it reads sends its gradient back to the
-points and to whatever placed them. It reads:
-
-- the atlas images named (``template``, ``nissl``, ...), each divided by its
-  99th percentile inside the brain;
-- ``inside``: 1 in the brain and 0 outside it, blurred by one voxel so an
-  outline has a slope to follow;
-- for each region named, the distance to it in millimetres (0 inside it,
-  clipped at :attr:`AtlasSampler.clip_mm`): a point a loss wants inside the
-  hippocampus is pulled there by ``sample.distance("HF")``;
-- for a set of classes (``classes=``, a
-  :class:`~langslice.core.atlas.regions.RegionSet` whose entries are the
-  classes, such as ``job.atlas.partition("major_divisions")``), the fraction of
-  each point's neighbourhood in each class (``sample.classes``, last axis one
-  per entry): a section's stain explained by classes
-  (:func:`langslice.engines.stackfit.losses.explained`) needs no intensity
-  model of the stain. A voxel belongs to the entry nearest it on its path to
-  the root; entries' sides are not applied. Each class is a volume on the
-  device (``4`` bytes per voxel of the coarsened grid), so a long list wants a
-  coarser ``um``;
-- the region ids under the points (:meth:`AtlasSampler.labels`, nearest voxel,
-  no gradient).
-
-A coarser ``um`` averages the volumes by a whole number of voxels first, for
-stack-wide fits that need speed more than detail. The region distances are
-kept in the atlas disk cache.
+points and to whatever placed them.
 """
 
 from __future__ import annotations
@@ -48,9 +24,7 @@ from langslice.core.refusal import RefusalCode, RefusedError
 
 @dataclass(frozen=True)
 class _Sampling:
-    """How the volumes are read: ``percentile`` scales each image and
-    ``clip_mm`` caps a region distance (a point farther off is pulled as hard
-    as one at that distance)."""
+    """How volumes are read: ``percentile`` scales images, ``clip_mm`` caps region distance."""
 
     percentile: float = 99.0
     clip_mm: float = 2.0
@@ -61,8 +35,9 @@ SAMPLING = _Sampling()
 
 @dataclass
 class AtlasSample:
-    """What :class:`AtlasSampler` read at a tensor of points: every channel
-    shaped like the points without their last axis."""
+    """What :class:`AtlasSampler` read at a tensor of points: every channel shaped
+    like the points without their last axis.
+    """
 
     images: dict[str, torch.Tensor]
     inside: torch.Tensor
@@ -90,21 +65,17 @@ class AtlasSampler:
 
     Parameters
     ----------
-    atlas
-        The BrainGlobe atlas.
     images
         The atlas images to read (``template``, ``nissl``, ...).
     regions
-        Region names (as ``job.atlas.regions`` takes them) to measure
-        distances to.
+        Region names (as ``job.atlas.regions`` takes them) to measure distances
+        to.
     classes
-        A region set whose entries are the classes ``sample.classes`` reads
-        (module text); None reads none.
-    device
-        The torch device.
+        A region set whose entries are the classes ``sample.classes`` reads;
+        None reads none.
     um
-        Read the volumes averaged to about this many micrometres per voxel
-        (a whole number of the atlas's own); None keeps the atlas's.
+        Read the volumes averaged to about this many micrometres per voxel (a
+        whole number of the atlas's own); None keeps the atlas's.
     find_regions
         Region name to the atlas's ids of it and its descendants.
     read_image
@@ -172,8 +143,7 @@ class AtlasSampler:
         )
 
     def _put(self, volume: np.ndarray, *, mode: str = "mean") -> torch.Tensor:
-        """``(1, 1, D, H, W)`` on the device, averaged by :attr:`factor`
-        (``nearest`` keeps every factor-th voxel)."""
+        """``(1, 1, D, H, W)`` on the device, averaged by :attr:`factor`."""
         return self._put_tensor(
             torch.as_tensor(np.ascontiguousarray(volume), device=self.device), mode=mode
         )
@@ -189,8 +159,7 @@ class AtlasSampler:
         return F.avg_pool3d(tensor, self.factor, self.factor)
 
     def _smoothed(self, volume: torch.Tensor) -> torch.Tensor:
-        """*volume* averaged over each voxel's 3x3x3 neighbourhood: the
-        outline's one-voxel slope."""
+        """*volume* averaged over each voxel's 3x3x3 neighbourhood: the outline's slope."""
         return F.avg_pool3d(volume, 3, 1, 1, count_include_pad=False)
 
     def _distance(
@@ -215,8 +184,7 @@ class AtlasSampler:
         return np.asarray(cached_volume(atlas, f"{key}_{int(wanted.sum())}", build))
 
     def _to_grid(self) -> torch.Tensor:
-        """``(3, 4)``: atlas micrometres ``[a0, a1, a2, 1]`` to ``grid_sample``'s
-        normalized coordinates on these volumes, last axis first."""
+        """``(3, 4)``: atlas micrometres ``[a0, a1, a2, 1]`` to ``grid_sample`` coordinates."""
         resolution = np.asarray(self.resolution_um, dtype=np.float64)
         size = np.asarray(self.shape, dtype=np.float64)
         span = 2.0 / (self.factor * (size - 1.0))
@@ -228,20 +196,19 @@ class AtlasSampler:
         return torch.as_tensor(affine[::-1].copy(), dtype=torch.float32, device=self.device)
 
     def _grid(self, points_um: torch.Tensor) -> torch.Tensor:
-        """*points_um* ``(..., 3)`` as normalized ``grid_sample`` coordinates
-        ``(..., 3)`` on this sampler's volumes."""
+        """*points_um* ``(..., 3)`` as normalized ``grid_sample`` coordinates on these volumes."""
         to_grid = self.to_grid.to(points_um.dtype)
         return points_um.to(self.device) @ to_grid[:, :3].T + to_grid[:, 3]
 
     def __call__(self, points_um: torch.Tensor) -> AtlasSample:
-        """Read the atlas at *points_um* (``(..., 3)``, atlas micrometres in
-        the atlas's axis order, as ``AtlasPlanes.pixel_to_um`` gives them)."""
+        """Read the atlas at *points_um* (``(..., 3)``, atlas micrometres)."""
         return self.at_grid(self._grid(points_um))
 
     def at_grid(self, grid: torch.Tensor) -> AtlasSample:
         """Read the atlas at *grid* (``(..., 3)``): points already mapped by
-        :attr:`to_grid`, so a caller that moves many points by one affine
-        each folds that map into its own and reads with no per-point step."""
+        :attr:`to_grid`, so a caller that moves many points by one affine folds
+        that map into its own and reads with no per-point step.
+        """
         shape = grid.shape[:-1]
         flat = grid.reshape(1, -1, 1, 1, 3)
         read = F.grid_sample(

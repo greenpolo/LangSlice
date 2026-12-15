@@ -1,20 +1,5 @@
 """One section of the job (``job.section(name)``, ``ctx.section(name)``): what
-the job holds of it, its images, its fit grid and its points in the atlas.
-
-:class:`Section` is a section as it stood when it was asked for: its facts
-(position, angles, orientation, transform, marks) are read then and do not
-change, so ask for the section again after a write. Its methods read the
-section as it stands when they are called: its images
-(:meth:`Section.raster`), its masks (:meth:`Section.tissue_mask`,
-:meth:`Section.mask`), its fit grid with the atlas plane it is placed on
-(:meth:`Section.frame`, :class:`FitFrame`), and its points carried to atlas
-micrometres and back through its registration.
-
-Pixel grids, named once: ``file`` is the image as stored (what layers call
-``section_px``); ``fit`` is the fit grid, the section as its orientation sets
-it at the size the fits and maps work on (:attr:`FitFrame.image`); a plane's
-native grid is the atlas's own (:class:`~langslice.core.atlas.planes.AtlasPlanes`).
-"""
+the job holds of it, its images, its fit grid and its points in the atlas."""
 
 from __future__ import annotations
 
@@ -64,14 +49,15 @@ GRIDS = ("file", "fit")
 
 @dataclass(frozen=True)
 class AffineView:
-    """A section's in-plane transform: ``kind`` (``interactive``, ``elastix``,
-    ``script``...), the six normalized numbers ``[a, b, tx, c, d, ty]``
-    (``docs/reference/file_formats.md``), the knobs they are in (``rotation_deg``,
-    ``scale_x``, ``scale_y``, ``shear``, ``translate_x_mm``, ``translate_y_mm``,
-    ``pivot``), and whether it mirrors the section: ``kind``, ``params``
-    (None when it holds no numbers), ``knobs`` (None when it was not made
-    from them) and ``mirrored``; ``note`` is its maker's note and ``fit`` the
-    settings a script's native fit ran at (None for any other transform)."""
+    """A section's in-plane transform.
+
+    ``kind`` (``interactive``, ``elastix``, ``script``...), ``params`` (the six
+    normalized numbers ``[a, b, tx, c, d, ty]`` of ``docs/reference/file_formats.md``;
+    None when it holds no numbers), ``knobs`` (``rotation_deg``, ``scale_x``,
+    ``scale_y``, ``shear``, ``translate_x_mm``, ``translate_y_mm``, ``pivot``; None
+    when it was not made from them) and ``mirrored``. ``note`` is its maker's note and
+    ``fit`` the settings a script's native fit ran at (None for any other transform).
+    """
 
     kind: str | None
     params: tuple[float, ...] | None
@@ -82,7 +68,6 @@ class AffineView:
 
 
 def affine_view(transform: StoredAffine) -> AffineView:
-    """*transform*, a stored in-plane transform, as a caller gets it."""
     held = transform.to_json()
     fit = held.get("fit")
     return AffineView(
@@ -99,24 +84,21 @@ def affine_view(transform: StoredAffine) -> AffineView:
 class SectionRaster:
     """A section image together with its frame and coordinate transforms.
 
-    ``id`` is the section's filename. ``array`` is the image pixels (RGB
-    ``uint8``). When ``oriented`` is True (the default), ``array`` has the
-    section's quarter turn (``rotation_deg``) and left-right ``flip`` applied;
-    when ``oriented`` is False, ``array`` is in the image file's own
-    orientation (what ``ctx.writes.add_image`` takes). ``file_size`` is the
-    image file's ``(width, height)`` and ``fit_size`` is the fit grid's
-    ``(width, height)``. ``pixel_size_um`` is the micrometres of one file
-    pixel (None when the job knows none) and :attr:`um_per_px` those of one
-    pixel of ``array``.
+    ``id`` is the section's filename. ``array`` is the image pixels (RGB ``uint8``).
+    When ``oriented`` is True (the default), ``array`` has the section's quarter turn
+    (``rotation_deg``) and left-right ``flip`` applied; when False, ``array`` is in the
+    image file's own orientation (what ``ctx.writes.add_image`` takes). ``file_size``
+    is the image file's ``(width, height)`` and ``fit_size`` the fit grid's.
+    ``pixel_size_um`` is the micrometres of one file pixel (None when the job knows
+    none) and :attr:`um_per_px` those of one pixel of ``array``.
 
     Coordinate matrices (3x3 ``float64`` on ``[x, y, 1]`` pixel centres):
-    :attr:`to_file` and :attr:`from_file` map between ``array`` pixels and
-    file pixels (``section_px``); :attr:`to_fit` and :attr:`from_fit` map
-    between ``array`` pixels and fit-grid pixels (:attr:`FitFrame.image`).
-    :attr:`grid` places ``array`` in the section's millimetres
-    (``fit_mm_per_px`` a fit-grid pixel), as :meth:`Section.image` is.
-    :meth:`mask_to_section_px` turns a raster in ``array``'s orientation into
-    one in the file's orientation.
+    :attr:`to_file` and :attr:`from_file` map between ``array`` pixels and file pixels
+    (``section_px``); :attr:`to_fit` and :attr:`from_fit` between ``array`` pixels and
+    fit-grid pixels (:attr:`FitFrame.image`). :attr:`grid` places ``array`` in the
+    section's millimetres (``fit_mm_per_px`` a fit-grid pixel), as
+    :meth:`Section.image` is. :meth:`mask_to_section_px` turns a raster in ``array``'s
+    orientation into one in the file's.
     """
 
     id: str
@@ -138,8 +120,9 @@ class SectionRaster:
 
     @property
     def grid(self) -> Image:
-        """``array`` as an image in the section's millimetres: its affine takes
-        ``array``'s pixel centres ``[x, y]`` to the section's millimetres."""
+        """``array`` as an image in the section's millimetres: its affine takes its pixel
+        centres ``[x, y]`` to the section's millimetres.
+        """
         height, width = int(self.array.shape[0]), int(self.array.shape[1])
         placed = section_grid(
             (width, height),
@@ -193,7 +176,6 @@ class SectionRaster:
 
 
 def unorient_raster(raster: np.ndarray, rotation_deg: int, flip: bool) -> np.ndarray:
-    """*raster*, drawn as a section's orientation sets it, in the file's orientation."""
     from langslice.core.sections.native import unorient
 
     kind = "F" if np.issubdtype(raster.dtype, np.floating) else "I"
@@ -203,12 +185,13 @@ def unorient_raster(raster: np.ndarray, rotation_deg: int, flip: bool) -> np.nda
 
 @dataclass(frozen=True)
 class LayerRef:
-    """A layer registered on a section: its ``id``, the ``section``'s
-    filename, its ``name`` (what ``look``'s ``layers`` takes), its ``kind``
-    (``points``, ``lines``, ``labels``, ``scalar`` or ``picture``), the
-    ``frame`` its coordinates are in (``section_px``, ``atlas_um`` or
-    ``oriented``) and the ``file`` that holds it, relative to the job
-    folder."""
+    """A layer registered on a section.
+
+    ``id``; ``section``, its filename; ``name``, what ``look``'s ``layers`` takes;
+    ``kind`` (``points``, ``lines``, ``labels``, ``scalar`` or ``picture``); ``frame``,
+    the coordinates it is in (``section_px``, ``atlas_um`` or ``oriented``); ``file``,
+    what holds it, relative to the job folder.
+    """
 
     id: str
     section: str
@@ -223,55 +206,49 @@ class FitFrame:
     """A section and the atlas plane it is placed on, on the grid LangSlice's
     fits work on.
 
-    ``id`` is the section's file name. ``image`` is the section as its
-    orientation sets it, at its current plane, with no in-plane transform
-    (RGB, ``uint8``). ``atlas`` holds the plane at
-    the section's position and cutting angles on the native atlas grid:
-    ``annotation`` (region ids) and the atlas's images asked for (``template``
-    and any additional reference the BrainGlobe atlas ships, by its name).
-    ``identity`` is the section's placement with no in-plane transform and
-    ``placement`` its current linear placement (its stored in-plane
-    transform, where an engine that refines it starts), None while it has no
-    transform (:class:`~langslice.core.geometry.placement.Placement`: where
-    the plane cuts the atlas and the affine from the section's millimetres to
-    native atlas pixels; ``image`` pixel ``i`` is at ``i * fit_um_per_px /
-    1000`` mm, and :meth:`fit_to_native` gives either on ``image``'s
-    pixels). ``plane`` is that atlas plane
+    ``id`` is the section's file name. ``image`` is the section as its orientation
+    sets it, at its current plane, with no in-plane transform (RGB ``uint8``);
+    ``fit_um_per_px`` is the micrometres of one of its pixels. ``position_mm`` and
+    ``angles`` ``(pitch_deg, yaw_deg)`` are the placement the plane was cut at.
+    ``atlas`` holds that plane on the native atlas grid: ``annotation`` (region ids)
+    and the atlas images asked for (``template`` and any additional reference the
+    BrainGlobe atlas ships, by its name). ``atlas_resolved`` maps each image name asked
+    for to the image it was read as (``"nissl"`` to ``template`` on an atlas whose
+    template is a Nissl), and ``atlas_image_note`` says so in words; None otherwise.
+    ``plane`` is the atlas plane
     (:class:`~langslice.core.atlas.planes.AtlasPlanes`, one plane):
-    ``plane.pixel_to_um()`` says where its native pixels lie in atlas
-    micrometres, ``plane.px_um`` and ``plane.grid_shape`` its grid, and
-    ``plane.sample(what, xy=frame.native_xy())`` reads the atlas on the
-    section's own grid (:meth:`native_xy`).
-    ``excluded`` is the
-    native plane's pixels of the section's marked damage regions (sides
-    included), the regions every native fit leaves out; None while the section
-    has none marked. ``damage_zone`` is ``excluded`` widened by the margin the
-    native fits also leave out of their comparison
-    (:data:`langslice.core.geometry.mask_margins.EXCLUSION_MARGIN_MM`, scaled
-    to the atlas's brain size); None with ``excluded``. ``section_image`` is
-    the section image ``frame(image=)`` asked for, on the same grid as
-    ``image`` (RGB ``uint8``, three equal planes) and ``section_image_ref``
-    what names it (``{name, kind, file, digest}``, a fit reply's
-    ``inputs.section_image``); ``stain`` is the section's ``preprocessed``
-    image the same way (``stain=True`` is ``image="preprocessed"``), the
-    picture the native fits read by default; each None unless asked for.
-    ``position_mm`` and ``angles`` ``(pitch_deg, yaw_deg)`` are the placement
-    the plane was cut at. ``applied_map`` is the applied deformation as a
-    ``(H, W, 2)`` map giving each ``image`` pixel's native atlas ``(x, y)``;
-    None without a deformation. ``damage_margin_mm`` is the margin that
-    widens ``excluded`` into ``damage_zone``. ``atlas_resolved`` maps each
-    atlas image name asked for to the image it was read as (``"nissl"`` to
-    ``template`` on an atlas whose template is a Nissl), and
-    ``atlas_image_note`` says so in words; None otherwise. ``channels`` holds
-    the further section images ``frame(channels=)`` asked for, by name, on
-    the same grid as ``image`` (gray ``uint8``, ``(H, W)``), for an engine that
-    fits several images of the section at once, and ``channel_refs`` what names
-    each (as ``section_image_ref``); both empty unless asked for.
-    ``digest`` is the digest of the section as the frame read it (placement,
-    images, damage marks, deformation): a proposal made with it
-    (``section.transform_from(matrix, digest=frame.digest)``) is refused by a
-    write when the section has changed since. ``fit_um_per_px`` is the
-    micrometres of one pixel on ``image``.
+    ``plane.sample(what, xy=frame.native_xy())`` reads the atlas on the section's own
+    grid (:meth:`native_xy`).
+
+    ``identity`` is the section's placement with no in-plane transform and
+    ``placement`` its current linear placement (its stored in-plane transform, where an
+    engine that refines it starts), None while it has no transform
+    (:class:`~langslice.core.geometry.placement.Placement`: where the plane cuts the
+    atlas and the affine from the section's millimetres to native atlas pixels;
+    :meth:`fit_to_native` gives either on ``image``'s pixels). ``applied_map`` is the
+    applied deformation as a ``(H, W, 2)`` map giving each ``image`` pixel's native
+    atlas ``(x, y)``; None without a deformation.
+
+    ``excluded`` is the native plane's pixels of the section's marked damage regions
+    (sides included), which every native fit leaves out; None while none is marked.
+    ``damage_zone`` is ``excluded`` widened by ``damage_margin_mm``, the margin the
+    native fits also leave out (:data:`langslice.core.geometry.mask_margins.EXCLUSION_MARGIN_MM`,
+    scaled to the atlas's brain size); None with ``excluded``.
+
+    ``section_image`` is the section image ``frame(image=)`` asked for, on the grid of
+    ``image`` (RGB ``uint8``, three equal planes) and ``section_image_ref`` what names
+    it (``{name, kind, file, digest}``, a fit reply's ``inputs.section_image``);
+    ``stain`` is the ``preprocessed`` image the same way (``stain=True`` is
+    ``image="preprocessed"``), which the native fits read by default; each None unless
+    asked for. ``channels`` holds the further images ``frame(channels=)`` asked for, by
+    name, on the same grid (gray ``uint8``, ``(H, W)``), for an engine that fits
+    several images at once, and ``channel_refs`` what names each; both empty unless
+    asked for.
+
+    ``digest`` is the digest of the section as the frame read it (placement, images,
+    damage marks, deformation): a proposal made with it
+    (``section.transform_from(matrix, digest=frame.digest)``) is refused by a write
+    when the section has changed since.
     """
 
     id: str
@@ -316,20 +293,17 @@ class FitFrame:
         warp: str = "applied",
         stride: int = 1,
     ) -> np.ndarray:
-        """``(H', W', 2)``: the native atlas pixel ``[x, y]`` under each
-        (strided) pixel of ``image``, what ``plane.sample(what, xy=...)``
-        takes to read the atlas on the section's grid (and the map
-        ``Section.deformation_from`` takes at ``stride=1``).
+        """``(H', W', 2)``: the native atlas pixel ``[x, y]`` under each (strided) pixel of
+        ``image``, what ``plane.sample(what, xy=...)`` takes to read the atlas on the
+        section's grid (and the map ``Section.deformation_from`` takes at ``stride=1``).
 
-        *matrix* is a candidate placement: the 2x3 (or 3x3) map from fit-grid
-        pixels to native pixels, the form ``Section.transform_from`` takes and
-        :attr:`Proposal.matrix <langslice.job.proposal.Proposal.matrix>`
-        gives. When *matrix* is None, *warp* ``"applied"`` (the default) uses
-        ``applied_map`` if the section has a deformation, else the current
-        linear placement (:meth:`fit_to_native`); *warp* ``"linear"`` ignores
-        any applied deformation and always evaluates :meth:`fit_to_native`.
-        *stride* subsamples the fit grid by taking every *stride*-th row and
-        column (``>= 1``).
+        *matrix* is a candidate placement: the 2x3 (or 3x3) map from fit-grid pixels to
+        native pixels, the form ``Section.transform_from`` takes and
+        :attr:`Proposal.matrix <langslice.job.proposal.Proposal.matrix>` gives. When
+        *matrix* is None, *warp* ``"applied"`` (the default) uses ``applied_map`` if the
+        section has a deformation, else the current linear placement
+        (:meth:`fit_to_native`); ``"linear"`` always evaluates :meth:`fit_to_native`.
+        *stride* takes every *stride*-th row and column of the fit grid (``>= 1``).
         """
         if warp not in ("applied", "linear"):
             raise RefusedError(
@@ -364,26 +338,13 @@ class FitFrame:
 
 
 class Records:
-    """Finds the job's sections by filename.
-
-    Every part of a context that takes a section names it through one
-    :class:`Records`; a script's reads first pick up what another writer
-    saved.
-
-    Parameters
-    ----------
-    run
-        The run the call belongs to: its job, workspace and spec.
-    """
+    """Finds the job's sections by filename, for every part of a context."""
 
     def __init__(self, run: Run) -> None:
         self._run = run
 
     def fresh(self) -> None:
-        """A script's read first picks up what another writer saved, under
-        the job's lock or as a lock-free read (``Job.reading``): a sync beside
-        another process's save could read its new steps without its new
-        state and take that state for an edit from outside."""
+        """A script's read first picks up what another writer saved."""
         job = self._run.job
         if job.lock.held_here():
             job.sync()
@@ -392,8 +353,7 @@ class Records:
             return
 
     def get(self, section: object) -> SectionRecord:
-        """The section named *section* (a filename, the extension may be left
-        off), after :meth:`fresh`; ``unknown_sections`` when it names none."""
+        """The section named *section* (extension optional); ``unknown_sections`` when none."""
         self.fresh()
         state = self._run.state
         record = state.resolve(section)
@@ -403,18 +363,7 @@ class Records:
 
 
 class Grids:
-    """The fit grid of a section, and where the atlas plane lies on it.
-
-    One per context: the grid of a section is made once per state of its
-    inputs.
-
-    Parameters
-    ----------
-    run
-        The run the call belongs to: its job, workspace and spec.
-    records
-        How a section is found by filename.
-    """
+    """The fit grid of a section, made once per state of its inputs, per context."""
 
     def __init__(self, run: Run, records: Records) -> None:
         self._run = run
@@ -422,9 +371,7 @@ class Grids:
         self._made: dict[tuple[str, str], Any] = {}
 
     def of(self, record: SectionRecord) -> Any:
-        """The fit grid of *record* with no in-plane transform
-        (:func:`langslice.core.stack.record_store.fit_grid`); ``PRECONDITION``
-        when the section cannot have one."""
+        """The fit grid of *record* with no in-plane transform; ``PRECONDITION`` if it has none."""
         from langslice.core.geometry.affine import IDENTITY_PARAMS
         from langslice.core.stack import record_store
 
@@ -439,9 +386,7 @@ class Grids:
         return self._made[key]
 
     def placed(self, record: SectionRecord) -> Any:
-        """The fit grid of *record* under its current placement (its stored
-        transform, else none, :meth:`of`); ``PRECONDITION`` when the
-        placement cannot be made."""
+        """The fit grid of *record* under its current placement; ``PRECONDITION`` if it has none."""
         from langslice.core.stack import record_store
 
         if not record.transform:
@@ -454,10 +399,7 @@ class Grids:
 
 @dataclass(frozen=True)
 class Reach:
-    """How a :class:`Section` reaches the job it belongs to: the ``run`` (its
-    job, workspace and spec), the ``records`` that find a section by filename,
-    the fit ``grids`` of the context and the ``call`` its results are recorded
-    under."""
+    """How a :class:`Section` reaches the job: its run, records, grids and call."""
 
     run: Run
     records: Records
@@ -467,10 +409,7 @@ class Reach:
 
 @dataclass(frozen=True)
 class _Moments:
-    """A shape's spread (the root mean square distance of its weight from its
-    centre, pixels), centre ``[x, y]``, long-axis angle (radians) and whether
-    it is long enough for that angle to mean anything (:data:`ELONGATED`: the
-    axes' ratio of spread)."""
+    """A shape's spread, centre, long-axis angle and whether that angle means anything."""
 
     spread: float
     centre: np.ndarray
@@ -482,7 +421,6 @@ ELONGATED = 1.15
 
 
 def _moments(weight: np.ndarray) -> _Moments:
-    """The moments of *weight* (a mask, or any non-negative image)."""
     held = np.clip(np.asarray(weight, dtype=np.float64), 0.0, None)
     rows, cols = np.mgrid[0 : held.shape[0], 0 : held.shape[1]]
     total = float(held.sum())
@@ -509,9 +447,7 @@ def _moments(weight: np.ndarray) -> _Moments:
 
 
 def _image_weight(raster: np.ndarray) -> np.ndarray:
-    """An image's weight for its moments, no tissue cut: its grey, inverted
-    when its border is bright (a slide's white glass), above the median of
-    its border (the ground)."""
+    """An image's moment weight: its grey above its border's median, inverted if bright."""
     grey = np.asarray(raster, dtype=np.float32)
     grey = grey.mean(axis=-1) if grey.ndim == 3 else grey
     border = np.concatenate([grey[0], grey[-1], grey[:, 0], grey[:, -1]])
@@ -541,8 +477,8 @@ class Section:
     pixel_size_um
         Micrometres per file pixel; None when the job knows none.
     pixel_size_source
-        Where that size came from: ``host`` (given when the job was made),
-        ``file`` (the image file's own tags) or empty (none).
+        ``host`` (given when the job was made), ``file`` (the image file's own
+        tags) or empty (none).
     position_mm
         Atlas millimetres along the slicing axis from the anterior edge.
     angles
@@ -552,25 +488,18 @@ class Section:
     affine
         Its in-plane transform (:class:`AffineView`); None before it has one.
     deformation
-        The applied deformation's ``key``, ``kind`` and ``steps``; None
-        without one.
+        The applied deformation's ``key``, ``kind`` and ``steps``; None without one.
     damaged_regions, damage_note
         The atlas regions ``mark_damage`` marked as lost, and its note.
     layers
-        The names of the layers it shows (:meth:`layer_refs` gives each one's
-        file and kind).
+        The names of the layers it shows (:meth:`layer_refs` gives each one's file
+        and kind).
 
-    The methods read the section as it stands when they are called:
-    :attr:`plane` (its atlas plane), :attr:`fit_size` and
-    :attr:`fit_um_per_px` (its fit grid), :meth:`frame` (its fit grid and the
-    atlas on it), :meth:`raster` (its pixels at a requested scale or
-    orientation), :attr:`image_names`, :attr:`channels`, :meth:`tissue_mask`,
-    :meth:`mask`, :meth:`to_atlas_um`, :meth:`from_atlas_um`,
-    :meth:`plane_distance_um`, :meth:`region_at` (points), :meth:`layer_refs`.
-    A result for the section is a :class:`~langslice.job.proposal.Proposal`,
-    which ``job.write([proposal])`` writes: :meth:`placed_at`,
-    :meth:`transform_from`, :meth:`deformation_from`, :meth:`fit`;
-    :meth:`overlay` draws the section as it stands or with a proposal.
+    The methods read the section as it stands when they are called. A result for the
+    section is a :class:`~langslice.job.proposal.Proposal`, which
+    ``job.write([proposal])`` writes (:meth:`placed_at`, :meth:`transform_from`,
+    :meth:`deformation_from`, :meth:`fit`); :meth:`overlay` draws the section as it
+    stands or with a proposal.
     """
 
     id: str
@@ -612,8 +541,7 @@ class Section:
 
     @property
     def plane(self) -> AtlasPlanes:
-        """The atlas plane the section is placed on now
-        (:class:`~langslice.core.atlas.planes.AtlasPlanes`, one plane)."""
+        """The atlas plane the section is placed on now (one plane of ``AtlasPlanes``)."""
         record = self._record()
         return AtlasPlanes.at(
             self._at.run.workspace.atlas,
@@ -625,18 +553,20 @@ class Section:
 
     @property
     def channels(self) -> tuple[str, ...]:
-        """The names of the section's raw channels, in file order (``red``,
-        ``green``, ``blue``, or ``gray``, for a colour file; the host's names or
-        ``ch1``, ``ch2``... for a multi-page file)."""
+        """The names of the section's raw channels, in file order (``red``, ``green``,
+        ``blue``, or ``gray``, for a colour file; the host's names or ``ch1``,
+        ``ch2``... for a multi-page file).
+        """
         record = self._record()
         names, _planes = self._at.run.workspace.section_channels(record.id)
         return tuple(str(name) for name in names)
 
     @property
     def image_names(self) -> tuple[str, ...]:
-        """Every section image a fit or a picture can read on the section, by
-        name: its raw channels (:meth:`channels`), then ``preprocessed`` and
-        the images made since (``make_image``, ``ctx.writes.add_image``)."""
+        """Every section image a fit or a picture can read, by name: its raw channels
+        (:meth:`channels`), ``preprocessed`` and the images made since (``make_image``,
+        ``ctx.writes.add_image``).
+        """
         from langslice.core.sections.images import image_names
 
         return tuple(image_names(self._at.run.workspace, self._record()))
@@ -672,31 +602,27 @@ class Section:
         threshold: float = 0.5,
         **settings: Any,
     ) -> np.ndarray:
-        """Cut the section's tissue out of one of its images with LangSlice's
-        tissue cut (:func:`langslice.core.sections.tissue.tissue_alpha`), any
-        of its settings changed.
+        """Cut the section's tissue out of one of its images with LangSlice's tissue cut
+        (:func:`langslice.core.sections.tissue.tissue_alpha`), any of its settings changed.
 
-        *image* names the section image to cut (default ``"preprocessed"``,
-        or any name in :attr:`image_names`), or *images* several raw channels
-        drawn together; *signal* is a signal of your own instead, ``(H, W)``
-        on *grid*, 0 to 255, tissue high (cell density, local contrast, a
-        channel sum: anything that stands above its ground), every pixel of
-        it read as scanned: the floor is read over all of it and every large
-        piece above the floor is tissue, as on a brightfield slide. *grid*
-        picks the output grid: ``"fit"`` (the oriented fit grid, default),
-        ``"working"`` (the unoriented working grid), or a
-        :class:`SectionRaster` of this section. Returns a boolean
-        mask thresholded at *threshold*, or ``float32`` weights in ``[0, 1]``
-        when *soft* is True.
+        *image* names the section image to cut (default ``"preprocessed"``, or any name
+        in :attr:`image_names`), or *images* several raw channels drawn together;
+        *signal* is a signal of your own instead, ``(H, W)`` on *grid*, 0 to 255, tissue
+        high (cell density, local contrast, a channel sum: anything that stands above its
+        ground), every pixel of it read as scanned: the floor is read over all of it and
+        every large piece above the floor is tissue, as on a brightfield slide. *grid*
+        picks the output grid: ``"fit"`` (the oriented fit grid, default), ``"working"``
+        (the unoriented working grid), or a :class:`SectionRaster` of this section.
+        Returns a boolean mask thresholded at *threshold*, or ``float32`` weights in
+        ``[0, 1]`` when *soft* is True.
 
         *settings* change the cut's settings by name
-        (:class:`~langslice.core.sections.tissue.TissueRules`:
-        ``brightfield=False``, ``floor_factor=1.2``, ``grain_fraction=0``,
-        ``fill_holes=False``, ``debris=False``, ``piece_fraction=0.001`` ...);
-        ``RULES.settings()`` there lists every one with its default. No
-        setting fits every stain: when the cut misses tissue, change one, or
-        cut a *signal* of your own, or make the mask yourself (scikit-image,
-        scipy) and hand it on as ``SectionMask.from_array``.
+        (:class:`~langslice.core.sections.tissue.TissueRules`: ``brightfield=False``,
+        ``floor_factor=1.2``, ``grain_fraction=0``, ``fill_holes=False``,
+        ``debris=False``, ``piece_fraction=0.001`` ...); ``RULES.settings()`` there lists
+        every one with its default. No setting fits every stain: when the cut misses
+        tissue, change one, or cut a *signal* of your own, or make the mask yourself
+        (scikit-image, scipy) and hand it on as ``SectionMask.from_array``.
         """
         from langslice.core.sections.images import image_plane
         from langslice.core.sections.native import unorient
@@ -788,22 +714,22 @@ class Section:
         raw: bool = False,
         oriented: bool = True,
     ) -> SectionRaster:
-        """Read section pixels (RGB ``uint8`` ``array``, never larger than the
-        working source) with coordinate maps (:class:`SectionRaster`).
+        """Read section pixels (RGB ``uint8`` ``array``, never larger than the working
+        source) with coordinate maps (:class:`SectionRaster`).
 
-        *image* names one section image (:attr:`image_names`; gray, three
-        equal planes), or *images* names several raw channels drawn together in
-        their colours; omitting both reads ``preprocessed`` (or, with *raw*
-        True, the file as an image viewer shows it). *oriented* True (default)
-        applies the section's quarter turn and flip; False returns pixels in
-        the image file's own orientation (what ``ctx.writes.add_image`` takes).
+        *image* names one section image (:attr:`image_names`; gray, three equal planes),
+        or *images* names several raw channels drawn together in their colours; omitting
+        both reads ``preprocessed`` (or, with *raw* True, the file as an image viewer
+        shows it). *oriented* True (default) applies the section's quarter turn and flip;
+        False returns pixels in the image file's own orientation (what
+        ``ctx.writes.add_image`` takes).
 
-        Give at most one size argument: *um_per_px* (requested physical pixel
-        size in micrometres; requires a known ``pixel_size_um``), *long_edge*
-        (maximum long edge in pixels), or *level* (pixel size or ``low`` /
-        ``medium`` / ``high`` / ``auto``). When none is given, *oriented* True
-        uses the job's picture size and *oriented* False uses the working
-        copy's full size."""
+        Give at most one size argument: *um_per_px* (physical pixel size in micrometres;
+        needs a known ``pixel_size_um``), *long_edge* (maximum long edge in pixels), or
+        *level* (pixel size or ``low`` / ``medium`` / ``high`` / ``auto``). With none,
+        *oriented* True uses the job's picture size and False the working copy's full
+        size.
+        """
         from langslice.core.maps.section_maps import render_sizes
         from langslice.core.pictures.sizes import picture_edge
         from langslice.core.sections.images import kind_of
@@ -940,18 +866,17 @@ class Section:
         stain: bool = False,
         channels: Sequence[str] = (),
     ) -> FitFrame:
-        """The section and its atlas plane on the fit grid (:class:`FitFrame`).
-        Needs a position. *atlas* picks the atlas planes to sample:
-        ``annotation`` and any of the atlas's images
-        (:func:`langslice.core.atlas.images.atlas_images`), and ``"nissl"``,
-        the atlas's Nissl image where it has one, else its template
-        (:func:`langslice.core.atlas.images.default_image`), under the name
-        asked for and under the image's own; a name the atlas does not have is
-        skipped. *image* adds that section image on the grid: a raw channel,
-        ``"preprocessed"`` or another made image (:attr:`image_names`);
-        ``RefusedError`` ``NOT_FOUND`` for another. *stain* True is
-        ``image="preprocessed"`` and also fills ``stain``. *channels* adds
-        further section images on the grid, by name, the same way."""
+        """The section and its atlas plane on the fit grid (:class:`FitFrame`). Needs a
+        position. *atlas* picks the atlas planes to sample: ``annotation`` and any of the
+        atlas's images (:func:`langslice.core.atlas.images.atlas_images`), and
+        ``"nissl"``, the atlas's Nissl image where it has one, else its template
+        (:func:`langslice.core.atlas.images.default_image`), under the name asked for and
+        under the image's own; a name the atlas does not have is skipped. *image* adds
+        that section image on the grid: a raw channel, ``"preprocessed"`` or another made
+        image (:attr:`image_names`); ``RefusedError`` ``NOT_FOUND`` for another. *stain*
+        True is ``image="preprocessed"`` and also fills ``stain``. *channels* adds
+        further section images on the grid, by name, the same way.
+        """
         from langslice.core.atlas.brain_size import brain_scale
         from langslice.core.atlas.images import atlas_images, nissl_note, resolve_image
         from langslice.core.geometry.mask_margins import (
@@ -1065,20 +990,19 @@ class Section:
         dst: Frame | str | SectionRaster,
         proposal: Proposal | None = None,
     ) -> np.ndarray:
-        """Points *xy* (``(..., 2)`` ``[x, y]`` pixels, or ``(..., 3)`` atlas
-        micrometres for ``atlas_um``) carried from frame *src* to frame *dst*:
-        the one route between every frame of
-        :class:`~langslice.core.geometry.frames.Frame` and any
+        """Points *xy* (``(..., 2)`` ``[x, y]`` pixels, or ``(..., 3)`` atlas micrometres
+        for ``atlas_um``) carried from frame *src* to frame *dst*: the one route between
+        every frame of :class:`~langslice.core.geometry.frames.Frame` and any
         :class:`SectionRaster`'s own pixels.
 
-        Between a section frame and the atlas the points go through the
-        section's current registration, its deformation included, or through
-        *proposal* when given (at its candidate plane, if it has one). From
-        the atlas back to the section a proposal that holds a deformation is
-        refused (``PRECONDITION``): its inverse is not worked out; the
-        section's own registration is inverted, deformation and all. Points
-        off the atlas volume come back NaN in ``atlas_um``; atlas points are
-        projected onto the plane."""
+        Between a section frame and the atlas the points go through the section's current
+        registration, its deformation included, or through *proposal* when given (at its
+        candidate plane, if it has one). From the atlas back to the section a proposal
+        that holds a deformation is refused (``PRECONDITION``): its inverse is not worked
+        out; the section's own registration is inverted, deformation and all. Points off
+        the atlas volume come back NaN in ``atlas_um``; atlas points are projected onto
+        the plane.
+        """
         source, target = _frame_ref(src), _frame_ref(dst)
         points = np.asarray(xy, dtype=np.float64)
         width = 3 if source == Frame.ATLAS_UM else 2
@@ -1113,7 +1037,6 @@ class Section:
         )
 
     def _grid(self, frame: Frame | SectionRaster) -> Image:
-        """The grid of a section frame or a raster, in the section's millimetres."""
         from langslice.core.geometry.affine import turned
         from langslice.core.maps.section_maps import render_sizes
 
@@ -1154,9 +1077,7 @@ class Section:
         return section_frame(state, self._at.run.workspace, record)
 
     def _placed(self) -> tuple[SectionFrame, Transform]:
-        """The section's frame and its transform from the fit grid to the
-        native plane, its applied deformation included; ``IO_ERROR`` when
-        that deformation cannot be read."""
+        """The section's frame and its fit-grid to native-plane transform, deformation included."""
         from langslice.job.exports.exporter import applied_warp
         from langslice.job.refusal import PUT_BACK
 
@@ -1169,9 +1090,7 @@ class Section:
         return frame, frame.to_native(warp)
 
     def _to_atlas(self, proposal: Proposal | None) -> tuple[Transform, Image, Image]:
-        """The transform from the section's millimetres to the native plane, the plane in
-        atlas micrometres and the volume's grid: the section's own, or
-        *proposal*'s at its plane."""
+        """The transform from section millimetres to the native plane, the plane in um, the grid."""
         from langslice.core.maps.section_maps import volume_grid
         from langslice.core.space import atlas_space_context
 
@@ -1194,8 +1113,7 @@ class Section:
         return to_native, plane, volume_grid(context.shape, context.resolution_um)
 
     def _inverse(self, to_native: Transform, proposal: Proposal | None) -> Transform:
-        """*to_native*'s inverse: ``PRECONDITION`` for a proposal's
-        deformation, ``IO_ERROR`` for a section's deformation without one."""
+        """*to_native*'s inverse: ``PRECONDITION`` for a proposal's deformation."""
         from langslice.job.refusal import PUT_BACK
 
         try:
@@ -1211,13 +1129,11 @@ class Section:
 
     @property
     def reach(self) -> Reach:
-        """What the section's proposals read the job through (a loaded
-        ``Proposals`` batch binds to it)."""
+        """What the section's proposals read the job through."""
         return self._at
 
     def context(self) -> ToolContext:
-        """The context the section was read through, as a tool's handler gets
-        it: what an engine called from a script works in."""
+        """The context the section was read through, as a tool's handler gets it."""
         from langslice.job.context import ToolContext
 
         return ToolContext(self._at.run, self._at.call.id)
@@ -1238,18 +1154,20 @@ class Section:
 
     @property
     def fit_to_native(self) -> np.ndarray:
-        """2x3: fit-grid pixels ``[x, y, 1]`` to native atlas pixels under the
-        section's written transform at its plane (the identity placement
-        when it has none); its deformation is not in it."""
+        """2x3: fit-grid pixels ``[x, y, 1]`` to native atlas pixels under the section's
+        written transform at its plane (the identity when it has none); its deformation is
+        not in it.
+        """
         frame = self._frame()
         return frame.placement.pixels_to_plane(frame.fit_mm_per_px)[:2]
 
     def to_atlas_um(self, xy: Any, *, grid: str = "file") -> np.ndarray:
-        """Section points *xy* (``(N, 2)`` ``[x, y]`` pixels: of the image file
-        as stored with *grid* ``file``, the ``section_px`` of layers; of the
-        fit grid, :attr:`FitFrame.image`, with ``fit``) in atlas micrometres,
-        ``(N, 3)`` in the atlas's axis order, through the section's current
-        registration, its deformation included; NaN outside the atlas volume."""
+        """Section points *xy* (``(N, 2)`` ``[x, y]`` pixels: of the image file as stored
+        with *grid* ``file``, the ``section_px`` of layers; of the fit grid,
+        :attr:`FitFrame.image`, with ``fit``) in atlas micrometres, ``(N, 3)`` in the
+        atlas's axis order, through the section's current registration, its deformation
+        included; NaN outside the atlas volume.
+        """
         return self._atlas_points(xy, grid)[0]
 
     def from_atlas_um(
@@ -1258,12 +1176,12 @@ class Section:
         *,
         grid: str = "file",
     ) -> np.ndarray:
-        """Atlas points *xyz_um* (``(N, 3)`` micrometres, the atlas's axis
-        order) as ``[x, y]`` pixels of the section (*grid* as
-        :meth:`to_atlas_um`), each projected onto the section's atlas plane
-        and carried back through its current registration, its deformation's
-        inverse included. :meth:`plane_distance_um` says how far off the
-        plane each point lies."""
+        """Atlas points *xyz_um* (``(N, 3)`` micrometres, the atlas's axis order) as
+        ``[x, y]`` pixels of the section (*grid* as :meth:`to_atlas_um`), each projected
+        onto the section's atlas plane and carried back through its current registration,
+        its deformation's inverse included. :meth:`plane_distance_um` says how far off the
+        plane each point lies.
+        """
         on = _grid_name(grid)
         points = _point_rows(xyz_um, 3, "xyz_um")
         frame, to_native = self._placed()
@@ -1281,8 +1199,6 @@ class Section:
         )
 
     def _atlas_points(self, xy: Any, grid: str) -> tuple[np.ndarray, np.ndarray]:
-        """Section points *xy* on *grid* as atlas micrometres and atlas ids
-        (:meth:`~langslice.core.maps.section_maps.SectionFrame.place`)."""
         on = _grid_name(grid)
         points = _point_rows(xy, 2, "xy")
         frame, to_native = self._placed()
@@ -1358,12 +1274,12 @@ class Section:
         return history(self._at.run.job, self.id)
 
     def undo(self) -> WriteResult:
-        """Put back the registration listed before the one the section holds
-        in its :attr:`history`, as one write that touches no other section;
-        refused ``NOT_FOUND`` when it holds the first. The history lists each
-        distinct registration once, in the order first written, so a section
-        written back to an earlier registration steps from that one;
-        ``job.write([section.history[n]])`` puts any entry back."""
+        """Put back the registration listed before the one the section holds in its
+        :attr:`history`, as one write that touches no other section; refused ``NOT_FOUND``
+        when it holds the first. The history lists each distinct registration once, in the
+        order first written, so a section written back to an earlier registration steps
+        from that one.
+        """
         from langslice.job.history import previous
 
         entry = previous(self.history)
@@ -1388,7 +1304,6 @@ class Section:
         return made if digest is None else replace(made, digest=str(digest))
 
     def _fit_grid_image(self) -> np.ndarray:
-        """The preprocessed image on the fit grid, as ``tissue_mask`` reads it."""
         from langslice.core.sections.renders import render_slice
         from langslice.core.stack.record_store import FIT_LONG_EDGE
 
@@ -1414,23 +1329,20 @@ class Section:
         angles: tuple[float, float] | None = None,
         note: str = "",
     ) -> Proposal:
-        """A first in-plane transform from the section's shape, as a proposal
-        not written: the section's centre on the centre of *regions* on the
-        section's atlas plane (a ``RegionSet``, region names, or None for the
-        whole brain), its size matched to theirs by spread, or held at *size*
-        times its physical size when given (``search_depths``' ``scale``), and
-        turned so the two shapes' long axes agree (the smaller of the two
-        turns that do; none when either shape is near round, or *turn* is
-        False). A start for Elastix or FireANTs' affine where the identity
-        lies too far off, and for a piece of tissue placed on its own regions
-        (``regions=["Cx:left"]``, *tissue* that piece). *tissue* is the
-        tissue whose shape is matched (a ``SectionMask`` or a fit-grid array);
-        without it no tissue is cut and the shape is the preprocessed image's
-        own, its brightness over its ground (inverted on a white slide).
-        *position_mm* and *angles* match it to
-        the atlas at that candidate plane instead of the section's own: the
-        proposal holds there (``proposal.at``), a start for a fit at that
-        plane."""
+        """A first in-plane transform from the section's shape, as a proposal not written:
+        the section's centre on the centre of *regions* on the section's atlas plane (a
+        ``RegionSet``, region names, or None for the whole brain), its size matched to
+        theirs by spread, or held at *size* times its physical size when given
+        (``search_depths``' ``scale``), and turned so the two shapes' long axes agree (the
+        smaller of the two turns that do; none when either shape is near round, or *turn*
+        is False). A start for Elastix or FireANTs' affine where the identity lies too far
+        off, and for a piece of tissue placed on its own regions (``regions=["Cx:left"]``,
+        *tissue* that piece). *tissue* is the tissue whose shape is matched (a
+        ``SectionMask`` or a fit-grid array); without it no tissue is cut and the shape is
+        the preprocessed image's own, its brightness over its ground (inverted on a white
+        slide). *position_mm* and *angles* match it to the atlas at that candidate plane
+        instead of the section's own: the proposal holds there (``proposal.at``).
+        """
         from langslice.job.masks import as_section_mask
 
         weight = (
@@ -1495,19 +1407,19 @@ class Section:
         start: str | Proposal = "current",
         note: str = "",
     ) -> Proposal:
-        """The section's in-plane transform moved by knobs in plain units, as
-        a proposal not written.
+        """The section's in-plane transform moved by knobs in plain units, as a proposal
+        not written.
 
-        *shift_mm* ``(x, y)`` moves the section right and down in millimetres
-        of tissue, *rotate_deg* turns it counter-clockwise on screen, *scale*
-        is one factor or ``(sx, sy)`` per axis and *shear* the slant
-        ``decompose_affine`` reads (``0.1`` shifts each row by a tenth of its
-        distance below the centre); rotation, scale and shear are about the
-        section's centre. *start* is what they move: ``"current"`` (the
-        written transform, the identity when there is none), ``"identity"``
-        (the knobs are the whole transform) or an unwritten transform
-        proposal, so adjustments chain without writing. ``BAD_ARGUMENT`` for a
-        start that holds no transform, or a deformation."""
+        *shift_mm* ``(x, y)`` moves the section right and down in millimetres of tissue,
+        *rotate_deg* turns it counter-clockwise on screen, *scale* is one factor or
+        ``(sx, sy)`` per axis and *shear* the slant ``decompose_affine`` reads (``0.1``
+        shifts each row by a tenth of its distance below the centre); rotation, scale and
+        shear are about the section's centre. *start* is what they move: ``"current"``
+        (the written transform, the identity when there is none), ``"identity"`` (the
+        knobs are the whole transform) or an unwritten transform proposal, so adjustments
+        chain without writing. ``BAD_ARGUMENT`` for a start that holds no transform, or a
+        deformation.
+        """
         from langslice.core.geometry.affine import (
             IDENTITY_PARAMS,
             denormalized_affine,
@@ -1556,8 +1468,7 @@ class Section:
 
     @property
     def slice_plane(self) -> SlicePlane:
-        """The atlas plane the section is placed on now, as a
-        :class:`~langslice.core.atlas.planes.SlicePlane`."""
+        """The atlas plane the section is placed on now, as a ``SlicePlane``."""
         record = self._record()
         return SlicePlane(float(record.position_mm), float(record.pitch_deg), float(record.yaw_deg))
 
@@ -1567,12 +1478,12 @@ class Section:
         return float(self._at.grids.of(self._record()).mm_per_px)
 
     def image(self, name: str = "preprocessed") -> Image:
-        """The section image *name* (:attr:`image_names`) on its fit grid,
-        grey levels 0..255 as float32, as an
-        :class:`~langslice.core.geometry.image.Image` in the section's
-        millimetres (pixel ``(0, 0)``'s centre at the origin, :attr:`mm_per_px`
-        apart): the fixed image of a registration. ``NOT_FOUND`` for a name
-        the section lacks."""
+        """The section image *name* (:attr:`image_names`) on its fit grid, grey levels
+        0..255 as float32, as an :class:`~langslice.core.geometry.image.Image` in the
+        section's millimetres (pixel ``(0, 0)``'s centre at the origin, :attr:`mm_per_px`
+        apart): the fixed image of a registration. ``NOT_FOUND`` for a name the section
+        lacks.
+        """
         from langslice.core.stack import record_store
 
         record = self._record()
@@ -1594,15 +1505,14 @@ class Section:
         start: Any = None,
         deformation: bool = False,
     ) -> Transform:
-        """The section's placement as a transform from its millimetres
-        (:meth:`image`'s points) to atlas micrometres: the initial transform
-        of a registration. At *plane* (a
-        :class:`~langslice.core.atlas.planes.SlicePlane`; the section's own by
-        default) with its written in-plane transform (the identity before it
-        has one), or *start*: a transform proposal of the section or a 2x3 /
-        3x3 map from fit-grid pixels to native atlas pixels. *deformation*
-        adds the deformation the section holds (its own plane only).
-        ``PRECONDITION`` when the section cannot be placed there."""
+        """The section's placement as a transform from its millimetres (:meth:`image`'s
+        points) to atlas micrometres: the initial transform of a registration. At *plane*
+        (a :class:`~langslice.core.atlas.planes.SlicePlane`; the section's own by default)
+        with its written in-plane transform (the identity before it has one), or *start*:
+        a transform proposal of the section or a 2x3 / 3x3 map from fit-grid pixels to
+        native atlas pixels. *deformation* adds the deformation the section holds (its own
+        plane only). ``PRECONDITION`` when the section cannot be placed there.
+        """
         from langslice.core.geometry.affine import IDENTITY_PARAMS
         from langslice.job.proposal import Proposal, placement_matrix
 
@@ -1651,18 +1561,17 @@ class Section:
         digest: str | None = None,
         taper: Any = None,
     ) -> Proposal:
-        """A registration's *result* (its transform from the section's
-        millimetres to atlas micrometres at *plane*, the section's own by
-        default) as a proposal for the section, not written: an affine as the
-        in-plane transform, anything else as the deformation over the
-        section's fit grid, held at *plane* when one is given
-        (:meth:`Proposal.at`). Its record keeps the method, its version, runtime
-        and parameters, and *record* (what the caller wants kept of how it
-        ran). *digest* is the section's as the registration read it (now
-        by default). *taper* (a ``SectionMask`` of the section or fit-grid
-        weights, ``SectionMask.taper``) weighs the deformation the method
-        added over its initial transform: 1 keeps it, 0 keeps the initial
-        transform (``BAD_ARGUMENT`` for an affine result)."""
+        """A registration's *result* (its transform from the section's millimetres to
+        atlas micrometres at *plane*, the section's own by default) as a proposal for the
+        section, not written: an affine as the in-plane transform, anything else as the
+        deformation over the section's fit grid, held at *plane* when one is given
+        (:meth:`Proposal.at`). Its record keeps the method, its version, runtime and
+        parameters, and *record* (what the caller wants kept of how it ran). *digest* is
+        the section's as the registration read it (now by default). *taper* (a
+        ``SectionMask`` of the section or fit-grid weights, ``SectionMask.taper``) weighs
+        the deformation the method added over its initial transform: 1 keeps it, 0 keeps
+        the initial transform (``BAD_ARGUMENT`` for an affine result).
+        """
         from langslice.core.geometry.registration import collapsed
         from langslice.job.proposal import map_proposal, matrix_proposal
 
@@ -1724,27 +1633,25 @@ class Section:
         position_mm: float | None = None,
         angles: Sequence[float] | None = None,
     ) -> Proposal:
-        """A method's linear result as a proposal for the section's in-plane
-        transform, not written. With *position_mm* and/or *angles*
-        ``(pitch_deg, yaw_deg)`` the *matrix* holds at that candidate plane
-        (the proposal is held there; write the plane with ``placed_at`` and
-        ``job.write(..., angles=)``).
+        """A method's linear result as a proposal for the section's in-plane transform, not
+        written. With *position_mm* and/or *angles* ``(pitch_deg, yaw_deg)`` the *matrix*
+        holds at that candidate plane (the proposal is held there; write the plane with
+        ``placed_at`` and ``job.write(..., angles=)``).
 
-        *matrix* is the 2x3 (or 3x3) map from section pixels to native atlas
-        pixels (:attr:`FitFrame.atlas`), the form registration engines return:
-        the result is a refinement of the section's current placement exactly
-        as an Elastix fit is. *from_grid* names the pixel grid *matrix* maps
-        from: ``"fit"`` (the fit grid, :attr:`FitFrame.image`, default) or a
-        :class:`SectionRaster` of this section (composed with
-        ``from_grid.from_fit`` automatically). Or give *params*, the six
-        normalized numbers ``[a, b, tx, c, d, ty]`` on the section as its
-        orientation sets it (what ``read_registration`` gives). *images* names
-        the section images the method read, recorded with the transform so a
-        later step can tell what the placement was fitted on. *digest* is the
-        ``FitFrame.digest`` of the frame the answer was computed from; without
-        it the proposal takes the section as it stands now. ``BAD_ARGUMENT``
-        for a degenerate map, an invalid *from_grid*, or both or neither of
-        *matrix* and *params*."""
+        *matrix* is the 2x3 (or 3x3) map from section pixels to native atlas pixels
+        (:attr:`FitFrame.atlas`), the form registration engines return: the result is a
+        refinement of the section's current placement exactly as an Elastix fit is.
+        *from_grid* names the pixel grid *matrix* maps from: ``"fit"`` (the fit grid,
+        :attr:`FitFrame.image`, default) or a :class:`SectionRaster` of this section
+        (composed with ``from_grid.from_fit`` automatically). Or give *params*, the six
+        normalized numbers ``[a, b, tx, c, d, ty]`` on the section as its orientation sets
+        it (what ``read_registration`` gives). *images* names the section images the
+        method read, recorded with the transform so a later step can tell what the
+        placement was fitted on. *digest* is the ``FitFrame.digest`` of the frame the
+        answer was computed from; without it the proposal takes the section as it stands
+        now. ``BAD_ARGUMENT`` for a degenerate map, an invalid *from_grid*, or both or
+        neither of *matrix* and *params*.
+        """
         from langslice.job.proposal import matrix_proposal, params_proposal
 
         if (matrix is None) == (params is None):
@@ -1824,46 +1731,42 @@ class Section:
         position_mm: float | None = None,
         angles: Sequence[float] | None = None,
     ) -> Proposal:
-        """A method's deformable result as a proposal for the section's
-        deformation, not written.
+        """A method's deformable result as a proposal for the section's deformation, not
+        written.
 
-        *native_xy* is a float ``(H, W, 2)`` array giving, for each pixel
-        centre ``(x, y)`` of its grid, the native atlas pixel ``(x, y)``
-        (:attr:`FitFrame.atlas`) it corresponds to: the whole map, linear
-        placement and deformation composed (``FitFrame.native_xy()`` is the
-        section as it stands). *from_grid* names the grid *native_xy* is
-        defined on: ``"fit"`` (the fit grid, :attr:`FitFrame.image`, default),
-        a :class:`SectionRaster` of this section, or ``"oriented"`` (any
-        oriented grid covering the full section, resampled to the fit grid by
-        pixel-centre scaling). It is stored as every deformation is, the
-        residual over the section's current linear placement, with an inverse
-        LangSlice computes. *start* ``linear`` (the map was made from the
-        linear placement): it replaces whatever deformation the section holds;
-        ``current`` (the map was made on top of the deformation the section
-        holds, as read through :attr:`FitFrame.applied_map`): that deformation
-        is its record's parent and its steps stay before this one, as a native
-        fit chains, and it is written only while the section still holds it
-        (``STALE_INPUT``); ``BAD_ARGUMENT`` when it holds none. *settings* (the
-        call's settings, by the tool's names) are the step's, which ``status``
-        and the registration list show; *engine_settings* (what the engine ran
-        at, in its own units) and *engine_version* go to the record's
-        ``engine``. *note* and *meta* (JSON values) are kept with it.
-        *weights*: the weighting the engine estimated for itself, a float
-        ``(H, W)`` array in [0, 1] (resampled to the fit grid when it matches
-        *native_xy*'s shape); None when it estimated none. *provenance*: JSON values added to the
-        record's provenance (the ``inputs`` and ``estimated`` blocks of a fit). *digest*
-        is the ``FitFrame.digest`` of the frame the map was computed from;
-        without it the proposal takes the section as it stands now.
-        With *position_mm* and/or *angles* ``(pitch_deg, yaw_deg)`` the map is
-        on that candidate plane (its native atlas pixels are that plane's, the
-        section's in-plane transform kept, *start* ``linear``): the proposal
-        holds there (``at_position_mm``, ``at_angles``) and moves the section
+        *native_xy* is a float ``(H, W, 2)`` array giving, for each pixel centre ``(x, y)``
+        of its grid, the native atlas pixel ``(x, y)`` (:attr:`FitFrame.atlas`) it
+        corresponds to: the whole map, linear placement and deformation composed
+        (``FitFrame.native_xy()`` is the section as it stands). *from_grid* names the grid
+        *native_xy* is defined on: ``"fit"`` (default), a :class:`SectionRaster` of this
+        section, or ``"oriented"`` (any oriented grid covering the full section, resampled
+        to the fit grid by pixel-centre scaling). It is stored as every deformation is, the
+        residual over the section's current linear placement, with an inverse LangSlice
+        computes. *start* ``linear`` (the map was made from the linear placement) replaces
+        whatever deformation the section holds; ``current`` (made on top of the deformation
+        the section holds, as read through :attr:`FitFrame.applied_map`) makes that
+        deformation its record's parent, keeps its steps before this one as a native fit
+        chains, and is written only while the section still holds it (``STALE_INPUT``);
+        ``BAD_ARGUMENT`` when it holds none. *settings* (the call's settings, by the tool's
+        names) are the step's, which ``status`` and the registration list show;
+        *engine_settings* (what the engine ran at, in its own units) and *engine_version*
+        go to the record's ``engine``. *note* and *meta* (JSON values) are kept with it.
+        *weights*: the weighting the engine estimated for itself, a float ``(H, W)`` array
+        in [0, 1] (resampled to the fit grid when it matches *native_xy*'s shape); None
+        when it estimated none. *provenance*: JSON values added to the record's provenance
+        (the ``inputs`` and ``estimated`` blocks of a fit). *digest* is the
+        ``FitFrame.digest`` of the frame the map was computed from; without it the proposal
+        takes the section as it stands now.
+
+        With *position_mm* and/or *angles* ``(pitch_deg, yaw_deg)`` the map is on that
+        candidate plane (its native atlas pixels are that plane's, the section's in-plane
+        transform kept, *start* ``linear``): the proposal holds there and moves the section
         to *position_mm* when written; the stack's angles are written with
-        ``job.write(..., angles=)``, and the deformation is written only if the
-        section then sits at that plane (``STALE_INPUT`` otherwise).
-        ``BAD_ARGUMENT`` for an array of another shape, not float or not
-        finite; ``PRECONDITION`` for a section without a position or a
-        transform."""
+        ``job.write(..., angles=)``, and the deformation is written only if the section
+        then sits at that plane (``STALE_INPUT`` otherwise). ``BAD_ARGUMENT`` for an array
+        of another shape, not float or not finite; ``PRECONDITION`` for a section without a
+        position or a transform.
+        """
         from langslice.job.proposal import map_proposal
 
         record = self._record()
@@ -1965,25 +1868,23 @@ class Section:
         regions: Any = None,
         **look: Any,
     ) -> Picture:
-        """The section with the atlas borders on it, as it stands, or with
-        *proposal* applied and not written: its position or candidate plane,
-        its transform, or its deformation on the section's current placement.
-        *resolution* is the picture's long edge (None: the job's level).
+        """The section with the atlas borders on it, as it stands, or with *proposal*
+        applied and not written: its position or candidate plane, its transform, or its
+        deformation on the section's current placement. *resolution* is the picture's long
+        edge (None: the job's level).
 
-        *space* ``atlas`` (the default) is the overlay ``look`` draws: the
-        section carried onto the atlas plane, with every option ``look``
-        takes in *look* (``images``, ``atlas_layers``, ``atlas_opacity``,
-        ``warp="none"`` for the linear placement alone, ``zoom``,
-        ``highlight``, ``region_only``, ``layers``, ``depth``).
-        *space* ``section`` draws the section's own pixels, never resampled,
-        with the borders its registration puts on them (``image`` or
-        ``images`` pick what is drawn, ``depth`` how fine the regions are).
-        *acronyms* writes each region's name in it; *regions* (a
-        ``RegionSet`` or names) names and borders those regions only.
-        Nothing is saved or written here: a tool returns the picture,
-        ``job.pictures.show`` saves it at once (saying in a caption band that
-        a proposal is not written), and ``job.pictures.sheet`` tiles several
-        candidates into one first."""
+        *space* ``atlas`` (the default) is the overlay ``look`` draws: the section carried
+        onto the atlas plane, with every option ``look`` takes in *look* (``images``,
+        ``atlas_layers``, ``atlas_opacity``, ``warp="none"`` for the linear placement
+        alone, ``zoom``, ``highlight``, ``region_only``, ``layers``, ``depth``). *space*
+        ``section`` draws the section's own pixels, never resampled, with the borders its
+        registration puts on them (``image`` or ``images`` pick what is drawn, ``depth``
+        how fine the regions are). *acronyms* writes each region's name in it; *regions*
+        (a ``RegionSet`` or names) names and borders those regions only. Nothing is saved
+        or written here: a tool returns the picture, ``job.pictures.show`` saves it at
+        once (saying in a caption band that a proposal is not written), and
+        ``job.pictures.sheet`` tiles several candidates into one first.
+        """
         from langslice.job.pictures import (
             Pictures,
             overlay_picture,
@@ -2022,7 +1923,7 @@ class Section:
 
 
 def section_of(reach: Reach, record: SectionRecord) -> Section:
-    """*record* as the :class:`Section` a caller gets: its facts as they stand."""
+    """*record* as the :class:`Section` a caller gets."""
     from langslice.core.maps.section_maps import render_sizes
 
     run = reach.run
@@ -2053,7 +1954,6 @@ def section_of(reach: Reach, record: SectionRecord) -> Section:
 
 
 def _taper_weights(taper: Any, section: Section) -> np.ndarray | None:
-    """*taper* as fit-grid weights (None for none)."""
     from langslice.job.masks import as_section_mask
 
     if taper is None:
@@ -2062,9 +1962,7 @@ def _taper_weights(taper: Any, section: Section) -> np.ndarray | None:
 
 
 def _tapered(transform: Transform, fit: Image, weights: np.ndarray | None) -> np.ndarray:
-    """*transform* of every pixel of *fit*; with *weights*, its first step's
-    displacement (the method's own, before its initial transform) scaled by
-    them."""
+    """*transform* of every pixel of *fit*; with *weights*, its first step scaled by them."""
     points = fit.index_to_physical(fit.index_grid())
     if weights is None:
         return transform.transform_points(points)
@@ -2079,16 +1977,12 @@ def _tapered(transform: Transform, fit: Image, weights: np.ndarray | None) -> np
 
 
 def _plane_affine(planes: AtlasPlanes) -> np.ndarray:
-    """``(4, 3)``: one plane's native pixel ``[x, y, 1]`` to its point in atlas
-    micrometres."""
     to_um = np.asarray(planes.pixel_to_um(), dtype=np.float64).reshape(3, 3)
     return homogeneous(to_um[:, :2], to_um[:, 2])
 
 
 def _bilinear_extended(values: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
-    """*values* ``(H, W, C)`` read at pixel positions *x*, *y*, bilinear inside
-    the grid and carried on linearly past its edge: a map of atlas positions
-    keeps its slope beyond the last sample instead of repeating it."""
+    """*values* read at *x*, *y*: bilinear inside the grid, linear past its edge."""
     rows, cols = values.shape[:2]
     if rows < 2 or cols < 2:
         row = np.clip(np.rint(y), 0, rows - 1).astype(np.intp)
@@ -2111,8 +2005,7 @@ def _grid_name(grid: object) -> Frame:
 
 
 def _point_rows(value: Any, width: int, name: str) -> np.ndarray:
-    """*value* as ``(N, width)`` finite points (one point may be 1-D);
-    ``BAD_ARGUMENT`` otherwise."""
+    """*value* as ``(N, width)`` finite points (one may be 1-D); ``BAD_ARGUMENT`` otherwise."""
     array = np.asarray(value, dtype=np.float64)
     if array.ndim == 1:
         array = array[None, :]
@@ -2122,7 +2015,6 @@ def _point_rows(value: Any, width: int, name: str) -> np.ndarray:
 
 
 def _frame_ref(value: object) -> Frame | SectionRaster:
-    """*value* as a frame, or the raster it names; ``BAD_ARGUMENT`` otherwise."""
     if isinstance(value, SectionRaster):
         return value
     try:

@@ -31,25 +31,7 @@ DELETE_ALL = "all"
 
 
 def landmark_section(job: Job, section: str) -> Section:
-    """Return the section a landmark call names.
-
-    Parameters
-    ----------
-    job
-        The job whose stack holds the section.
-    section
-        The section's filename, or its stem.
-
-    Returns
-    -------
-    Section
-        The section, which may take pairs and a landmark warp.
-
-    Raises
-    ------
-    RefusedError
-        ``NOT_FOUND``.
-    """
+    """The section a landmark call names (a filename or its stem); ``NOT_FOUND`` if none."""
     return named_section(job.state, section)
 
 
@@ -58,8 +40,7 @@ def _span(low: float, high: float) -> str:
 
 
 def _content(seq: int, frames: Sequence[Frame], frame: Any = None) -> str:
-    """Where picture *seq*'s image content lies, from its frames' bounds (on a
-    zoom, in the grid's numbers: the whole picture's pixels)."""
+    """Where picture *seq*'s image content lies, from its frames' bounds."""
     boxes = []
     for held in frames:
         x0, y0, x1, y1 = held.bounds
@@ -80,8 +61,7 @@ def _plane_words(plane: dict[str, Any]) -> str:
 def _endpoint(
     job: Job, record: Section, point: dict[str, Any], role: str, label: str = "the pair"
 ) -> Endpoint:
-    """The saved endpoint of *point* (``picture``, ``x``, ``y``) in *role*;
-    *label* says which pair of the call it is, for the refusals."""
+    """The saved endpoint of *point* in *role*; *label* names its pair for refusals."""
     here = f"{label}, {role} endpoint"
     if not isinstance(point, dict):
         raise RefusedError(
@@ -213,8 +193,7 @@ def _endpoint(
 def _atlas_regions(
     workspace: Workspace, plane: dict[str, Any], items: Sequence[Pair]
 ) -> dict[str, str]:
-    """The region drawn at each of *items*' atlas endpoint on the atlas *plane*
-    (``plane_context``), as ``ACRONYM (name)`` by pair id."""
+    """The ``ACRONYM (name)`` drawn at each of *items*' atlas endpoints on *plane*, by pair id."""
     from langslice.job.looking.atlas import (
         label_at,
         plane_annotation,
@@ -237,10 +216,7 @@ INSIDE_MARGIN_PX = 1.5
 def _refuse_outside(
     job: Job, workspace: Workspace, plane: dict[str, Any], placed: Sequence[tuple[str, Pair]]
 ) -> None:
-    """Refuse the call (``BAD_ARGUMENT``, nothing written) when an
-    atlas endpoint of *placed* (``(label, pair)``) lies outside the atlas on
-    *plane*, naming for each the nearest point inside it in the numbers it
-    was given in (a zoom's: the whole picture's)."""
+    """Refuse (``BAD_ARGUMENT``) an atlas endpoint of *placed* off the atlas on *plane*."""
     from scipy.ndimage import distance_transform_edt
 
     from langslice.job.looking.atlas import label_at, plane_annotation
@@ -296,9 +272,6 @@ def _refuse_outside(
 
 
 def _listing(job: Job, record: Section) -> list[dict[str, Any]]:
-    """One compact record per pair: id, the endpoints as the call gave them
-    (picture, x, y) and the state (``applied``, ``moved``, ``pending`` or
-    ``stale``)."""
     states = geometry.pair_states(job.state, record)
     rows: list[dict[str, Any]] = []
     for pair in geometry.section_pairs(record):
@@ -319,11 +292,6 @@ def _edited_pair(
     edit: JsonObject,
     label: str,
 ) -> Pair:
-    """Return pair *pair_id* after *edit* (a new pair without *previous*).
-
-    Each endpoint the edit gives is read off its picture and the others
-    kept; the atlas plane is the section's now when the atlas end moved.
-    """
     atlas_end = None if previous is None else previous.atlas
     section_end = None if previous is None else previous.section
     if "atlas" in edit:
@@ -372,15 +340,9 @@ class LandmarksEdited:
     warp: JsonObject
 
     def reply(self) -> dict[str, Any]:
-        """Return the tool's reply: the write, the pairs and their states.
-
-        Returns
-        -------
-        dict
-            ``status``, ``section``, ``written``, a ``note`` for a listing,
-            ``changed``, ``atlas_endpoint_regions``, ``deleted``, ``counts``
-            (pairs per state), ``landmarks`` and ``warp``; the empty ones
-            left out.
+        """The tool's reply: ``status``, ``section``, ``written``, a ``note`` for a listing,
+        ``changed``, ``atlas_endpoint_regions``, ``deleted``, ``counts`` (pairs per state),
+        ``landmarks`` and ``warp``; the empty ones left out.
         """
         reply: dict[str, Any] = {"status": "ok", "section": self.section, "written": self.written}
         if self.listing:
@@ -411,13 +373,12 @@ def set_landmarks(
 ) -> LandmarksEdited:
     """Atomically add/edit/delete pairs without applying any deformation.
 
-    ``delete=["all"]`` clears the section's pairs (pair IDs are never reused).
-    With no pairs and no delete nothing is written and the reply is the
-    listing: one record per pair with its state (``applied``: in the landmark
-    warp applied now; ``moved``: in it at other endpoints; ``pending``: saved
-    but not in it; ``stale``: placed against an atlas plane the section has
-    left), and ``warp``: the pairs the current warp was built from, those not
-    in it, those deleted but still shaping it.
+    ``delete=["all"]`` clears the section's pairs (pair IDs are never reused). With no
+    pairs and no delete nothing is written and the reply is the listing: one record per
+    pair with its state (``applied``: in the landmark warp applied now; ``moved``: in it
+    at other endpoints; ``pending``: saved but not in it; ``stale``: placed against an
+    atlas plane the section has left), and ``warp``: the pairs the current warp was
+    built from, those not in it, those deleted but still shaping it.
     """
     if (
         isinstance(pairs, (str, bytes))

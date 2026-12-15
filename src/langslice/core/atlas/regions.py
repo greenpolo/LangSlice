@@ -1,34 +1,4 @@
-"""Atlas regions by name: which ids they hold, and which side of them.
-
-A region entry, anywhere a tool or a script takes regions, is an acronym or an
-id, descendants included, optionally with a side: ``"X"`` is both
-hemispheres, ``"X:left"`` and ``"X:right"`` one of them. :class:`RegionSet`
-resolves entries against an atlas once and answers what every caller asks: the
-ids, the pixels of a label map they cover, their rows of a lookup table.
-
-Two kinds of side:
-
-* ``left`` and ``right`` are the ANIMAL'S hemispheres. They come from the
-  atlas alone (:meth:`langslice.core.atlas.planes.AtlasPlanes.left_hemisphere`),
-  so they mean the same on every plane, on every picture, however a section
-  is turned or mirrored, and need no section at all. Damage is often
-  one-sided (cortex torn off one hemisphere, a brain cut down the midline),
-  and excluding a region by name alone also drops the side that is present.
-* ``shown_left``, ``shown_right``, ``shown_top`` and ``shown_bottom`` are
-  halves of a PICTURE of a placed section: the oriented section render
-  (rotation and flip applied) that ``look`` and the fits' pictures show. The
-  linear placement (native plane to section pixels) carries the atlas's
-  medio-lateral direction into the section frame. When the midline is closer
-  to vertical there, the halves are ``shown_left`` and ``shown_right`` (the
-  half toward smaller section x is the left); when it is closer to
-  horizontal, as on a section turned a quarter against its atlas plane, they
-  are ``shown_top`` and ``shown_bottom``. A mirrored placement thus swaps the
-  halves, as it swaps the tissue. Naming the pair the picture does not have,
-  and a midline at 45 degrees (within :data:`DIAGONAL_TOLERANCE`), are
-  refused with ``PRECONDITION``; the message names the pair to use.
-
-A sagittal plane lies within one hemisphere: every side is refused there.
-"""
+"""Atlas regions by name: which ids they hold, and which side of them."""
 
 from __future__ import annotations
 
@@ -81,9 +51,8 @@ class PlaneSides:
     """Which pixels of one native atlas plane lie on each side.
 
     ``left`` marks the animal's left hemisphere. ``shown_first`` marks the
-    first half of the picture's pair ``shown_names``
-    (:data:`SHOWN_LEFT_RIGHT` or :data:`SHOWN_TOP_BOTTOM`: its left or its
-    top); both are None when no placement was given to tell them by.
+    first half of the picture's pair ``shown_names`` (:data:`SHOWN_LEFT_RIGHT`
+    or :data:`SHOWN_TOP_BOTTOM`); both are None when no placement was given.
     """
 
     left: np.ndarray
@@ -97,12 +66,12 @@ def plane_sides(
     """The sides of one plane.
 
     *native_to_display* is the placement's linear part (2x2, or the 3x3/2x3
-    matrix; only its first two columns of the first two rows are read)
-    mapping native plane pixels to the displayed section frame; *shown* asks
-    for the picture's halves too, which need it. ``PRECONDITION`` for a
-    sagittal plane, a plane too small to have sides, and, for the picture's
-    halves, a degenerate placement, a plane that does not cross the midline
-    and a midline at 45 degrees.
+    matrix; only the first two columns of the first two rows are read) mapping
+    native plane pixels to the displayed section frame; *shown* asks for the
+    picture's halves too, which need it. ``PRECONDITION`` for a sagittal plane,
+    a plane too small to have sides, and, for the picture's halves, a
+    degenerate placement, a plane that does not cross the midline and a midline
+    at 45 degrees.
     """
     if planes.plane == UNSIDED_PLANE:
         raise RefusedError(
@@ -146,8 +115,8 @@ def sides_for(
     native_to_display: np.ndarray | None = None,
 ) -> PlaneSides | None:
     """The sides of one plane that *entries* need: None when no entry names a
-    side, the picture's halves only when one names them
-    (:func:`plane_sides`)."""
+    side, the picture's halves only when one names them.
+    """
     named = [split_side(entry)[1] for entry in entries]
     if not any(named):
         return None
@@ -193,9 +162,10 @@ def _effective_sides(
 
 @dataclass(frozen=True, eq=False)
 class Region:
-    """One resolved entry: ``entry`` as it was given, the ``name`` and
-    ``side`` it splits into, the id it names (``root``) and its ``ids``
-    (sorted 1-D ``int64`` numpy array, descendants included)."""
+    """One resolved entry: ``entry`` as given, the ``name`` and ``side`` it splits
+    into, the id it names (``root``) and its ``ids`` (sorted 1-D ``int64``
+    array, descendants included).
+    """
 
     entry: str
     name: str
@@ -221,8 +191,6 @@ class RegionSet:
 
     Attributes
     ----------
-    atlas
-        The BrainGlobe atlas.
     entries
         One :class:`Region` per entry, in the order given.
     """
@@ -232,10 +200,13 @@ class RegionSet:
 
     @classmethod
     def of(cls, atlas: Any, entries: str | int | Iterable[str | int]) -> RegionSet:
-        """*entries* (acronyms, full names or ids, any case, each optionally
-        with a side) resolved against *atlas*. ``ValueError`` for an unknown side, and
-        :class:`RefusedError` ``NOT_FOUND`` for unknown structures, listing the
-        closest structures in this atlas."""
+        """*entries* (acronyms, full names or ids, any case, each optionally with
+        a side) resolved against *atlas*.
+
+        ``ValueError`` for an unknown side, and :class:`RefusedError`
+        ``NOT_FOUND`` for unknown structures, listing the closest in this
+        atlas.
+        """
         table = structure_table(atlas)
         by_acronym = {str(r.get("acronym", "")).lower(): sid for sid, r in table.items()}
         by_name = {str(r.get("name", "")).lower(): sid for sid, r in table.items()}
@@ -345,8 +316,9 @@ class RegionSet:
 
     def merged(self, name: str = "") -> RegionSet:
         """The entries as one region, the union of their ids; ``ValueError``
-        unless they share one side. *name* is what it is called (default: the
-        entries joined by ``+``)."""
+        unless they share one side. *name* defaults to the entries joined by
+        ``+``.
+        """
         sides = set(self.sides)
         if len(sides) != 1:
             raise ValueError("regions merge when there is one at least and all name the same side")
@@ -490,8 +462,7 @@ class RegionSet:
         return self.of_ids((r.root, r.side) for r in self.entries if r.root in held)
 
     def present_in(self, labels: np.ndarray) -> RegionSet:
-        """The members with at least one pixel in the label map *labels*,
-        themselves or below them; sides are not checked."""
+        """The members with a pixel in the label map *labels*, themselves or below."""
         present = np.unique(np.asarray(labels))
         return self.of_ids((r.root, r.side) for r in self.entries if np.isin(r.ids, present).any())
 
@@ -504,11 +475,11 @@ class RegionSet:
         return self.of_ids((sid, None) for sid in listed if np.isin(sid, inside))
 
     def member_of(self, labels: np.ndarray) -> np.ndarray:
-        """*labels* (label ids, any shape) as the number of the member that
-        holds each (1 for the first entry, 0 where none does), the most
-        specific one (fewest ids) when several do: for regions of the tree
-        the nearest on its path to the root; a merged member holds every id
-        of its parts. Sides are not applied: mask a side afterwards."""
+        """*labels* (label ids, any shape) as the number of the member that holds
+        each (1 for the first entry, 0 where none does), the most specific one
+        (fewest ids) when several do. A merged member holds every id of its
+        parts. Sides are not applied: mask a side afterwards.
+        """
         held = np.asarray(labels)
         found, back = np.unique(held, return_inverse=True)
         out = np.zeros(found.shape, dtype=np.int64)
@@ -521,9 +492,10 @@ class RegionSet:
         return out[back].reshape(held.shape)
 
     def partition_of(self, labels: np.ndarray) -> np.ndarray:
-        """*labels* (label ids, any shape) with each id replaced by the
-        ``root`` of the member that holds it (:meth:`member_of`); 0 where no
-        member does. Sides are not applied: mask a side afterwards."""
+        """*labels* (label ids, any shape) with each id replaced by the ``root``
+        of the member that holds it (:meth:`member_of`); 0 where none does.
+        Sides are not applied.
+        """
         roots = np.array([0, *(region.root for region in self.entries)], dtype=np.int64)
         return roots[self.member_of(labels)]
 

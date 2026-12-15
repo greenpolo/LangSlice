@@ -41,16 +41,11 @@ transforms). :mod:`.stackfit` holds the pieces for fitting a whole stack at
 once in torch. :class:`Proposal` and :class:`Proposals`, what every call
 here returns, are imported from here too.
 
-What the engines share sits beside them, one module each: candidate planes
-and masks (:mod:`.candidates`), the preprocessing steps (:mod:`.stain`), the
-fit's ``inputs`` block (:mod:`.fit_inputs`) and the blocks of the in-tree
-engines (:mod:`.blocks`, :mod:`.pixels`, :mod:`.devices`, :mod:`.sorting`,
-:mod:`.atlas_average`). Every engine runs in LangSlice's own
-process or its engine service (:mod:`langslice.runtime.executor`), each
-library imported when a call runs; STalign's and emlddmm's methods run on
-LangSlice's own LDDMM (:class:`LDDMMRegistration`,
-:class:`StackLDDMMRegistration`), DeepSlice 1.2.8's inference is ported
-beside its adapter with its MIT ``LICENSE``.
+Every engine runs in LangSlice's own process or its engine service
+(:mod:`langslice.runtime.executor`), each library imported when a call runs; STalign's and
+emlddmm's methods run on LangSlice's own LDDMM (:class:`LDDMMRegistration`,
+:class:`StackLDDMMRegistration`), DeepSlice 1.2.8's inference is ported beside its adapter
+with its MIT ``LICENSE``.
 """
 
 from __future__ import annotations

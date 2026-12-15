@@ -1,12 +1,4 @@
-"""The ``machine`` tool: what the computer is doing now and over the last minutes.
-
-Several agents share one computer; a fit that crawls may be waiting on
-another's. :func:`machine_state` answers the machine monitor's newest sample
-(:func:`langslice.runtime.monitor.machine_now`: the GPU's use and memory and
-who holds it, the processors, memory, disks and the processes using the most,
-each with its job) and a minute-by-minute history, so an agent asks once
-instead of polling. Writes nothing.
-"""
+"""The ``machine`` tool: what the computer is doing now and over the last minutes."""
 
 from __future__ import annotations
 

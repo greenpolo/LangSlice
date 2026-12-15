@@ -1,21 +1,4 @@
-"""Fit SPOmiAlign's transforms to RoMa's matches, in LangSlice's process.
-
-SPOmiAlign (Wang et al. 2026, Brief Bioinform; wangyiyuyang/SPOmiAlign at
-commit c7f8b7a) matches points between two images with RoMa
-(``matching.py``) and fits a transform to the matched pairs. Its repository
-carries no licence, so none of its code is copied here: each step is
-written from what its ``align_and_process_images`` does. The transform the
-mode names: ``rigid`` a least-squares rotation and shift (Kabsch),
-``affine`` least squares, ``warp`` the displacement field alone. The field is
-SPOmiAlign's ``bspline`` mode: each pair's displacement on the grid (pairs
-that share a pixel averaged), filled in between the pairs by TELEA
-inpainting and smoothed by a Gaussian of ``smoothing_px``.
-
-Matches whose atlas end lies in the damage zone (``keep`` False), or whose
-section end lies where the section mask is below one half (``section_keep``
-False), are dropped before the ``top_k`` most confident are taken. Coordinates on the way in and out
-are canvas pixels (pixel centres); RoMa's grid is corner based.
-"""
+"""Fit SPOmiAlign's transforms to RoMa's matches, in LangSlice's process."""
 
 from __future__ import annotations
 
@@ -58,13 +41,10 @@ Result = TypeVar("Result")
 
 @dataclass(frozen=True)
 class EnginePair:
-    """Hold one section's inputs: the two canvases and what may match.
-
-    ``target`` is the atlas image and ``source`` the section, both
-    ``(h, w, 3)`` uint8 on one canvas; ``keep`` is ``(h, w)`` bool, False
-    in the damage zone; ``section_keep`` is ``(h, w)`` bool, False where
-    the section mask is below one half, or None without a mask;
-    ``smoothing_px`` is the field's Gaussian sigma, px of the grid.
+    """One section's inputs: the two canvases (``target``, the atlas image, and ``source``, the
+    section, both ``(h, w, 3)`` uint8) and what may match: ``keep`` (``(h, w)`` bool, False in the
+    damage zone), ``section_keep`` (False where the section mask is below one half, or None) and
+    ``smoothing_px`` (the field's Gaussian sigma).
     """
 
     target: npt.NDArray[np.uint8]
@@ -76,13 +56,10 @@ class EnginePair:
 
 @dataclass(frozen=True)
 class EngineAnswer:
-    """Hold what the engine fitted for one section.
-
-    ``matrix`` (2 x 3) takes source canvas px to target canvas px: the
-    linear part, the identity for ``warp``; ``residual`` (h x w x 2, the
-    warp mode) is the full map minus the linear part at every source
-    canvas pixel, target canvas px. ``pairs`` counts the pairs fitted.
-    ``error`` says why the section failed, empty when it did not.
+    """What the engine fitted for one section: ``matrix`` (2 x 3, source canvas px to target canvas
+    px; the linear part, the identity for ``warp``), ``residual`` (h x w x 2, the warp mode: the
+    full map minus the linear part), ``pairs`` fitted and ``error`` (why it failed, empty if it did
+    not).
     """
 
     pairs: int = 0
@@ -94,30 +71,12 @@ class EngineAnswer:
 def fit_pairs(
     pairs: list[EnginePair], *, mode: str, top_k: int, device_name: str = AUTO
 ) -> list[EngineAnswer]:
-    """Match and fit every section's pair with one load of the matcher.
+    """Match and fit every section's pair (*mode* ``rigid``, ``affine`` or ``warp``, from the
+    *top_k* most confident matches) with one load of the matcher on the torch *device_name*.
 
-    The whole call, the matcher's loading included, holds the machine's
-    GPU queue. The matcher is kept loaded between calls
-    (:func:`langslice.runtime.executor.kept`), so the engine service loads it
-    once for every caller.
-
-    Parameters
-    ----------
-    pairs
-        Each section's two canvases and what may match on them.
-    mode : {"rigid", "affine", "warp"}
-        The transform each section is fitted with.
-    top_k
-        How many of the most confident pairs each fit uses.
-    device_name
-        The torch device to run on: ``auto`` (the first GPU when torch sees
-        one, else the CPU), ``cpu``, ``cuda`` or a numbered GPU.
-
-    Returns
-    -------
-    list of EngineAnswer
-        One answer per pair; a section that failed carries its error and
-        leaves the others.
+    The whole call, the matcher's loading included, holds the machine's GPU queue; the matcher is
+    kept loaded between calls. Returns one answer per pair; a section that failed carries its error
+    and leaves the others.
     """
     import torch
 
@@ -159,26 +118,7 @@ def fit_pair(
     mode: str,
     top_k: int,
 ) -> EngineAnswer:
-    """Match one section's pair and fit the transform *mode* names.
-
-    Parameters
-    ----------
-    model
-        RoMa's matcher, from :func:`load_matcher`.
-    device
-        The torch device the matcher runs on.
-    pair
-        The section's two canvases and what may match on them.
-    mode : {"rigid", "affine", "warp"}
-        The transform fitted.
-    top_k
-        How many of the most confident pairs the fit uses.
-
-    Returns
-    -------
-    EngineAnswer
-        The fit, or an error when fewer than :data:`MIN_MATCHES` pairs are left.
-    """
+    """Match one section's pair and fit the transform *mode* names."""
     h, w = cast("tuple[int, int]", pair.target.shape[:2])
     to_grid = CORNER @ resize_map((w, h), (W, H))
     from_grid = np.linalg.inv(resize_map((w, h), (W, H))) @ np.linalg.inv(CORNER)
@@ -203,35 +143,15 @@ def fit_pair(
 
 
 def resize_map(size_from: tuple[int, int], size_to: tuple[int, int]) -> npt.NDArray[np.float64]:
-    """Map pixel centres through a plain resize between two sizes.
-
-    Parameters
-    ----------
-    size_from, size_to : (width, height)
-        The image's size before and after the resize, px.
-
-    Returns
-    -------
-    ndarray, shape (3, 3)
-        The homogeneous map from the first image's px to the second's.
+    """The homogeneous 3 x 3 map from the first image's px to the second's through a plain resize
+    between two ``(width, height)`` sizes.
     """
     sx, sy = size_to[0] / size_from[0], size_to[1] / size_from[1]
     return np.array([[sx, 0, 0.5 * sx - 0.5], [0, sy, 0.5 * sy - 0.5], [0, 0, 1.0]])
 
 
 def homogeneous(matrix: npt.ArrayLike) -> npt.NDArray[np.float64]:
-    """Extend a 2 x 3 (or 3 x 3) affine to its 3 x 3 homogeneous form.
-
-    Parameters
-    ----------
-    matrix
-        The affine; rows past the second are replaced.
-
-    Returns
-    -------
-    ndarray, shape (3, 3)
-        The affine with the row ``[0, 0, 1]``.
-    """
+    """Extend a 2 x 3 (or 3 x 3) affine to its 3 x 3 homogeneous form."""
     rows = np.asarray(matrix, np.float64)[:2]
     return np.vstack([rows, [0.0, 0.0, 1.0]])
 
@@ -244,24 +164,7 @@ def choose_pairs(
     *,
     top_k: int,
 ) -> npt.NDArray[np.intp]:
-    """Drop the matches in the damage zone or off the mask, then take top_k.
-
-    Parameters
-    ----------
-    pair
-        The section's canvases, damage zone and section mask.
-    atlas_grid, section_grid : ndarray, shape (n, 2)
-        The ranked matches' two ends, px of the grid, most confident first.
-    from_grid : ndarray, shape (3, 3)
-        The map from grid px to canvas px.
-    top_k
-        How many of the most confident remaining matches are taken.
-
-    Returns
-    -------
-    ndarray
-        The indices of the matches taken, most confident first.
-    """
+    """Drop the matches in the damage zone or off the mask, then take top_k."""
     h, w = cast("tuple[int, int]", pair.keep.shape)
     atlas_at = atlas_grid @ from_grid[:2, :2].T + from_grid[:2, 2]
     section_at = section_grid @ from_grid[:2, :2].T + from_grid[:2, 2]
@@ -284,22 +187,7 @@ def linear_fit(
     section_grid: npt.NDArray[np.float64],
     mode: str,
 ) -> npt.NDArray[np.float64]:
-    """Fit the linear part *mode* names, section to atlas, on the grid.
-
-    Parameters
-    ----------
-    atlas_grid, section_grid : ndarray, shape (n, 2)
-        The pairs' two ends, px of the grid.
-    mode : {"rigid", "affine", "warp"}
-        ``rigid``: a least-squares rotation and shift; ``warp``: the
-        identity (SPOmiAlign's ``bspline`` mode has no linear step);
-        otherwise an affine by least squares.
-
-    Returns
-    -------
-    ndarray, shape (2, 3)
-        The map from section grid px to atlas grid px.
-    """
+    """Fit the linear part *mode* names, section to atlas, on the grid."""
     if mode == RIGID:
         return rigid_fit(atlas_grid, section_grid)
     if mode == WARP:
@@ -313,20 +201,7 @@ def linear_fit(
 def rigid_fit(
     fixed: npt.NDArray[np.float64], moving: npt.NDArray[np.float64]
 ) -> npt.NDArray[np.float64]:
-    """Fit the rotation and shift that best take *moving* onto *fixed*.
-
-    Parameters
-    ----------
-    fixed, moving : ndarray, shape (n, 2)
-        Corresponding points, one row per pair, in one pixel frame.
-
-    Returns
-    -------
-    ndarray, shape (2, 3)
-        ``[R | t]`` minimizing the squared distances (the Kabsch
-        algorithm, a reflection ruled out), rounded through float32 as
-        SPOmiAlign returns it.
-    """
+    """Fit the rotation and shift that best take *moving* onto *fixed*."""
     fixed_centre = cast("npt.NDArray[np.float64]", fixed.mean(axis=0))
     moving_centre = cast("npt.NDArray[np.float64]", moving.mean(axis=0))
     covariance = (moving - moving_centre).T @ (fixed - fixed_centre)
@@ -345,27 +220,7 @@ def smoothed_field(
     moving: npt.NDArray[np.float64],
     smoothing_px: float,
 ) -> npt.NDArray[np.float64]:
-    """Make SPOmiAlign's smoothed match field on the grid.
-
-    Parameters
-    ----------
-    fixed, moving : ndarray, shape (n, 2)
-        Each pair's two ends, px of the grid: the field at the pixel nearest
-        a pair's *fixed* end is its displacement to its *moving* end.
-    smoothing_px
-        The Gaussian's sigma, px of the grid.
-
-    Returns
-    -------
-    ndarray, shape (H, W, 2)
-        The displacement (x, y) at every grid pixel, zero without a pair.
-
-    Notes
-    -----
-    Pairs that land on one pixel are averaged; the pixels without a pair
-    are filled by TELEA inpainting (radius :data:`INPAINT_RADIUS`) and the
-    field blurred by a Gaussian whose kernel spans six sigmas.
-    """
+    """Make SPOmiAlign's smoothed match field on the grid."""
     means: dict[tuple[int, int], tuple[float, float, int]] = {}
     moving_rows = cast("list[list[float]]", moving.tolist())
     fixed_rows = cast("list[list[float]]", fixed.tolist())
@@ -410,26 +265,7 @@ def field_on_canvas(
     matrix: npt.NDArray[np.float64],
     size: tuple[int, int],
 ) -> npt.NDArray[np.float32]:
-    """Read the grid's field at every canvas pixel, less the linear part.
-
-    Parameters
-    ----------
-    displacement : ndarray, shape (H, W, 2)
-        The field on the grid, from :func:`smoothed_field`.
-    affine_raw : ndarray, shape (3, 3)
-        Canvas px to the linearly moved grid px.
-    from_grid : ndarray, shape (3, 3)
-        Grid px to canvas px.
-    matrix : ndarray, shape (2, 3)
-        The linear part, canvas px to canvas px.
-    size : (w, h)
-        The canvas, px.
-
-    Returns
-    -------
-    ndarray, shape (h, w, 2)
-        The full map minus the linear part, target canvas px.
-    """
+    """Read the grid's field at every canvas pixel, less the linear part."""
     w, h = size
     xs, ys = np.meshgrid(np.arange(w), np.arange(h))
     canvas = np.column_stack((xs.ravel(), ys.ravel())).astype(np.float64)
@@ -444,12 +280,7 @@ def _read_field(
     from_grid: npt.NDArray[np.float64],
     points: npt.NDArray[np.float64],
 ) -> npt.NDArray[np.float64]:
-    """Map canvas points through the linear part and the field, as ITK does.
-
-    ITK's displacement-field transform interpolates linearly (edge-clamped)
-    inside the field's buffer, continuous index in [-0.5, size - 0.5], and
-    displaces nothing outside it.
-    """
+    """Map canvas points through the linear part and the field, as ITK does."""
     grid = points @ affine_raw[:2, :2].T + affine_raw[:2, 2]
     inside = (
         (grid[:, 0] >= -0.5)

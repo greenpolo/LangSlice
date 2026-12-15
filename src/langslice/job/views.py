@@ -1,42 +1,7 @@
 """Every picture the model was shown, saved in the job folder with its layers.
 
 Per picture, one folder ``<seq>_<tool>[_<mode>]`` (``seq`` zero-padded, one
-number per picture across the job's life):
-
-- ``view.jpg`` — the exact JPEG bytes the model received (the doors' one
-  encoding, :func:`langslice.core.pictures.jpeg.encode_jpeg`; a door that sends
-  its own bytes, the opening, hands them over);
-- for a placement picture (a section on its physical canvas), lossless layers
-  on the same pixel grid (:mod:`langslice.core.pictures.layers`):
-  ``labels.tif`` (atlas ids, uint32, deflate-compressed) and ``borders.png``
-  (the drawn borders' coverage, 8-bit);
-- ``view.json`` — the tool, call, arguments, sections and mode, the picture's
-  size and, for a placement picture, its frame: plane, µm/px, placement,
-  ``pixel_to_atlas_um`` (BrainGlobe µm, atlas axis order) and the applied
-  deformation's folder (relative to the job folder);
-  :func:`langslice.core.pictures.layers.coordinate_map` turns it into a
-  per-pixel atlas coordinate map. It also holds the ``caption``, the ``step``
-  (the history depth when saved) and the ``recipe``
-  (``{"renderer": name, "args": {...}}``, enough to redraw it; None when the
-  caller gave none).
-
-A picture of one section goes under ``sections/<name>/views/``, one of several
-(or none: an atlas section) under ``views/``. ``views.jsonl`` at the top of the
-job folder lists every saved picture, one line each, appended in order, with
-the same ``caption``, ``step`` and ``recipe`` (left out while None).
-
-:meth:`ViewStore.lookup` and :meth:`ViewStore.latest` find a picture by its
-``seq`` (:class:`PictureRecord`); :class:`DiscardedViews` (a dry run) keeps the
-same index in memory, with the newest pictures themselves.
-
-Saving never touches what the doors send and never slows a tool: the tool
-thread only numbers the pictures and queues them; one background thread per
-store encodes and writes, in order, and ends when the queue is empty.
-:meth:`ViewStore.flush` waits for it (the job calls it at submit, results and
-close; the library after every verb; :func:`flush_all` runs at interpreter exit
-through :func:`at_exit`, while the writer can still start the threads its
-encoders use). A failed write is logged and skipped; it never reaches a tool.
-"""
+number per picture across the job's life):"""
 
 from __future__ import annotations
 
@@ -96,9 +61,7 @@ class Saved:
     view_kind: str = "view"
 
     def files(self) -> list[tuple[Path, str]]:
-        """``(path, kind)`` of every file the picture's folder will hold:
-        ``view`` (the JPEG; ``tile`` for a sheet's tile), ``view_json``, for a
-        placement or deformable-fit picture ``labels`` and ``borders``."""
+        """``(path, kind)`` of every file the picture's folder will hold."""
         listed = [
             (self.folder / PICTURE_FILE, self.view_kind),
             (self.folder / VIEW_FILE, "view_json"),
@@ -160,12 +123,7 @@ def _newest(records: Iterable[PictureRecord], exclude_tool: str | None) -> Pictu
 
 
 def artifacts(saved: Iterable[Saved], tool: str) -> tuple[list[dict[str, Any]], list[str]]:
-    """``(artifacts, warnings)`` of a call's saved pictures, once the store
-    is flushed: every file a picture's folder holds, ``{"path", "kind",
-    "index"}`` (``index`` its place among the call's pictures, the number a
-    reply's ``image_indexes`` give), the ``view`` with a ``label`` (the
-    sections and mode it shows, else *tool*); a warning per picture whose
-    JPEG is missing. What the doors that answer with file paths report."""
+    """``(artifacts, warnings)`` of a call's saved pictures once flushed."""
     listed: list[dict[str, Any]] = []
     warnings: list[str] = []
     for picture in saved:
@@ -187,9 +145,7 @@ def artifacts(saved: Iterable[Saved], tool: str) -> tuple[list[dict[str, Any]], 
 
 @contextlib.contextmanager
 def captured() -> Iterator[list[Saved]]:
-    """Collect every picture any store queues in this block (this thread or
-    task), in order: what a door that answers with file paths (the CLI)
-    reports. The files exist once the store is flushed."""
+    """Collect every picture any store queues in this block, in order."""
     found: list[Saved] = []
     token = _CAPTURES.set((*_CAPTURES.get(), found))
     try:
@@ -207,12 +163,10 @@ def flush_all() -> None:
 def at_exit(function: Callable[[], None]) -> None:
     """Run *function* when the interpreter exits, while threads still run.
 
-    ``atexit`` is too late for work that starts threads: by then
-    ``concurrent.futures`` takes no new work, and the picture writer's TIFF
-    encoder uses a thread pool. Python's threading exit hooks run before that
-    one, last registered first; ``concurrent.futures.thread`` is imported above
-    so that its hook is registered before any of ours. Falls back to ``atexit``
-    where the hook does not exist."""
+    ``atexit`` is too late for work that starts threads: by then ``concurrent.futures``
+    takes no new work. Falls back to ``atexit`` where the threading exit hook does not
+    exist.
+    """
     register = getattr(threading, "_register_atexit", None)
     if register is None:
         atexit.register(function)
@@ -228,7 +182,6 @@ atexit.register(flush_all)
 
 
 def _items(seq: int, tool: str, pictures: Sequence[Picture], step: int | None) -> list[_Queued]:
-    """The numbered pictures of one call, the first numbered *seq*."""
     return [
         _Queued(seq + index, view_name(seq + index, tool, picture.mode), index, picture, step)
         for index, picture in enumerate(pictures)
@@ -270,8 +223,7 @@ class _Call:
 
 @dataclass
 class Shown:
-    """What one door call showed (:meth:`ViewStore.shown`): the pictures, in
-    the order the model receives them, the call's arguments and its id."""
+    """What one door call showed (:meth:`ViewStore.shown`): its pictures, arguments and id."""
 
     pictures: list[Picture] = field(default_factory=list)
     arguments: Any = None
@@ -304,9 +256,7 @@ class ViewStore:
         self._index_read = 0
 
     def _next_numbers(self) -> tuple[int, int]:
-        """The next picture and call numbers, continuing the index's: a
-        reopened job's, and another store's on the same folder (a running
-        agent and a CLI call), read as the index grows."""
+        """The next picture and call numbers, continuing the index's, read as it grows."""
         if self._seq is None:
             self._seq, self._call, self._index_read = 1, 0, 0
         try:
@@ -328,13 +278,7 @@ class ViewStore:
 
     @contextlib.contextmanager
     def _numbering(self) -> Iterator[tuple[int, int]]:
-        """The next picture and call numbers, reserved across processes.
-
-        Recorded in ``views.seq`` (the next picture and the last call) under
-        its own file lock before any picture is written, so two stores on one
-        folder that queue pictures before either writes never share a number.
-        The block records the numbers it used (``self._seq`` / ``self._call``)
-        on exit. Without a usable folder: the index alone."""
+        """The next picture and call numbers, reserved across processes."""
         from filelock import FileLock, Timeout
 
         from langslice.runtime.files import write_json_atomic
@@ -371,12 +315,12 @@ class ViewStore:
         step: int | None = None,
         tiles: bool = False,
     ) -> list[str]:
-        """Queue one call's pictures (in the order the model received them),
-        each encoded as the doors encode it unless it holds the bytes a door
-        sent. Returns the pictures' names at once; the files follow in the
-        background. *atlas* draws placement pictures' layers; *step* is the
-        history depth (default: ``step_source()``); *tiles*: the pictures are a
-        sheet's tiles (their JPEGs are artifacts of kind ``tile``)."""
+        """Queue one call's pictures (in the order the model received them), each encoded as
+        the doors encode it unless it holds the bytes a door sent. Returns the pictures'
+        names at once; the files follow in the background. *atlas* draws placement pictures'
+        layers; *step* is the history depth (default: ``step_source()``); *tiles*: the
+        pictures are a sheet's tiles (their JPEGs are artifacts of kind ``tile``).
+        """
         if not pictures:
             return []
         step = self._step(step)
@@ -417,9 +361,7 @@ class ViewStore:
         call_id: str | None = None,
         atlas: Any = None,
     ) -> list[str]:
-        """Queue the pictures of one call that are not saved yet (:meth:`save`)
-        and return every picture's name, in order: one already saved
-        (``saved_as``) keeps its name and is not saved a second time."""
+        """Queue the call's pictures not saved yet; every picture's name, in order."""
         fresh = [picture for picture in pictures if picture.saved_as is None]
         made = iter(
             self.save(tool=tool, pictures=fresh, arguments=arguments, call_id=call_id, atlas=atlas)
@@ -427,10 +369,7 @@ class ViewStore:
         return [picture.saved_as or next(made) for picture in pictures]
 
     def _registrations(self, picture: Picture) -> dict[str, int] | None:
-        """The registration each section of a picture is drawn under: its
-        ``noted["registrations"]`` (a picture of a registration the section
-        does not hold; empty for a proposal not written, which shows none),
-        else the ones its sections hold now."""
+        """The registration each section of a picture is drawn under."""
         if not picture.sections:
             return None
         named = picture.noted.get("registrations")
@@ -486,12 +425,10 @@ class ViewStore:
     ) -> Iterator[Shown]:
         """Save the pictures a door shows from this block, with their layers.
 
-        The one hook every door uses: run the operation inside the block, then
-        hand the pictures it shows to :meth:`Shown.show`. What each picture
-        shows (:class:`~langslice.core.pictures.picture.Picture`) decides its
-        folder, its mode and, for a placement picture, its layers (the atlas
-        from *atlas_of*, asked only then). A block that raises saves nothing;
-        saving never raises into the door.
+        The one hook every door uses: run the operation inside the block, then hand the
+        pictures it shows to :meth:`Shown.show`. What each picture shows decides its folder,
+        its mode and, for a placement picture, its layers (the atlas from *atlas_of*). A
+        block that raises saves nothing; saving never raises into the door.
         """
         call = Shown()
         yield call
@@ -516,7 +453,6 @@ class ViewStore:
         self._queue.join()
 
     def _work(self) -> None:
-        """Write queued calls in order; end once the queue is empty."""
         while True:
             with self._lock:
                 try:
@@ -610,12 +546,12 @@ class ViewStore:
 
 
 class DiscardedViews(ViewStore):
-    """A store that saves nothing to disk: a job that writes nothing
-    (``Job.persist`` False: the CLI's dry run). It reads the pictures the job
-    folder already holds (so picture numbers resolve as in a real call) and
-    indexes the ones drawn in this process in memory, numbered after them; the
-    newest :data:`KEPT_PICTURES` of those keep the picture itself
-    (``PictureRecord.image``)."""
+    """A store that saves nothing to disk (``Job.persist`` False: the CLI's dry run).
+
+    It reads the pictures the job folder already holds and indexes the ones drawn in
+    this process in memory, numbered after them; the newest :data:`KEPT_PICTURES` keep
+    the picture itself (``PictureRecord.image``).
+    """
 
     KEPT_PICTURES = 24
 

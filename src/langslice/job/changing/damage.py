@@ -1,16 +1,4 @@
-"""Damage marks: the atlas regions a section is missing, which the native fits leave out.
-
-A section is damaged exactly when it has marked regions
-(``Section.damaged_regions``). :func:`mark_damage` sets a section's regions
-and note; the fits read them
-(:func:`langslice.core.sections.damage.exclusions`). A host's note
-(``inputs.damaged``, ``{filename: note}``) is the section's ``damage_note``
-alone: it stays first in the note, and the agent marks the regions. A host
-may also supply the regions themselves and freeze them (the ``damage``
-property): then a change of them is refused. The
-tool (:mod:`langslice.verbs.mark_damage`) adds its row and the picture of the
-marked regions.
-"""
+"""Damage marks: the atlas regions a section is missing, which the native fits leave out."""
 
 from __future__ import annotations
 
@@ -76,24 +64,19 @@ def mark_damage(
 ) -> DamageRegions:
     """Set *section*'s marked regions to *regions*, with *note*; one write.
 
-    *regions* are atlas region entries (acronyms or ids, ``"<acronym>:left"``
-    for one side), checked against the atlas and stored normalized
-    (:func:`langslice.core.sections.damage.checked_entries`). They replace
-    the section's regions; empty clears them and the agent's note. A note the
-    host gave stays first, the agent's after it, and clearing leaves the host's
-    note. The same mark again writes nothing (``written`` False).
+    *regions* are atlas region entries (acronyms or ids, ``"<acronym>:left"`` for one side),
+    checked against the atlas and stored normalized. They replace the section's regions; empty
+    clears them and the agent's note. A note the host gave stays first, the agent's after it,
+    and clearing leaves the host's note. The same mark again writes nothing (``written`` False).
 
-    With *picture_edge* (its long edge), the result carries the picture
-    of the marked regions on the section and on the atlas
-    (:func:`langslice.core.sections.damage.damage_picture`); a picture that
-    fails is ``render_failed``, the write standing.
+    With *picture_edge* (its long edge), the result carries the picture of the marked regions on
+    the section and on the atlas; a picture that fails is ``render_failed``, the write standing.
 
-    Refused (nothing written): ``NOT_FOUND`` (a section, a region);
-    ``BAD_ARGUMENT`` (regions not a list, or a side that does not exist);
-    ``PRECONDITION`` (a side on a sagittal stack, or a side the
-    section's placement does not have: ``left``/``right`` where its midline runs
-    horizontally, ``top``/``bottom`` where it runs vertically), and the other
-    side refusals of :func:`langslice.core.atlas.regions.plane_sides`.
+    Refused (nothing written): ``NOT_FOUND`` (a section, a region); ``BAD_ARGUMENT`` (regions
+    not a list, or a side that does not exist); ``PRECONDITION`` (a side on a sagittal stack, or
+    a side the section's placement does not have: ``left``/``right`` where its midline runs
+    horizontally, ``top``/``bottom`` where it runs vertically), and the other side refusals of
+    :func:`langslice.core.atlas.regions.plane_sides`.
     """
     if isinstance(regions, (str, bytes)) or not isinstance(regions, Sequence):
         raise RefusedError(

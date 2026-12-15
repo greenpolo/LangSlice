@@ -18,13 +18,9 @@ if TYPE_CHECKING:
 def zoom_tool(
     run: Run, box: Sequence[float], picture: int, *, region: str = "", resolution: int = 0
 ) -> dict[str, object]:
-    """Draw a box of an earlier picture again; return the ``zoom`` reply.
-
-    The arguments are the declared ones as the model sent them
-    (``verbs/descriptions/looking.py``). The reply holds the picture the box
-    was read on, whether it was redrawn, the sheet and the box on its tile for
-    a box given on a sheet, ``stale`` when the stack changed since, and the new
-    picture.
+    """Draw a box of an earlier picture again; return the ``zoom`` reply: the picture the box was
+    read on, whether it was redrawn, the sheet and the box on its tile for a box given on a
+    sheet, ``stale`` when the stack changed since, and the new picture.
     """
     try:
         number = int(picture or 0) or None

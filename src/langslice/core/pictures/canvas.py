@@ -1,15 +1,4 @@
-"""The physical canvas: a section and its atlas section at true scale, drawn.
-
-:func:`canvas_geometry` places the atlas on the section's frame,
-:func:`physical_layers` draws the picture's layers in one of
-:data:`VIEW_MODES` (:class:`PlacementLayers`, with the
-:class:`~langslice.core.pictures.frame.Frame` of their pixels) and
-:func:`compose_view` composes the finished, captioned picture.
-:func:`canvas_layers` draws one section at one placement (the render a zoom
-needs, the applied deformation) and :func:`placement_layers` one section
-under its complete current registration: the core of ``look``'s ``overlay``
-pictures, every change tool's picture of what it wrote and ``mark_damage``'s.
-"""
+"""The physical canvas: a section and its atlas section at true scale, drawn."""
 
 from __future__ import annotations
 
@@ -85,9 +74,8 @@ SectionDetail = Callable[[np.ndarray, np.ndarray], "tuple[np.ndarray, np.ndarray
 class CanvasGeometry:
     """Where the section and the atlas sit on one millimetre-true canvas.
 
-    The canvas IS the section's frame, grown symmetrically when the atlas
-    anatomy at true scale would not fit, so both frames share a centre (the
-    transform's rotation centre is then the same in either).
+    The canvas is the section's frame, grown symmetrically when the atlas anatomy at true scale
+    would not fit, so both frames share a centre.
     """
 
     size: tuple[int, int]
@@ -98,9 +86,7 @@ class CanvasGeometry:
     annotation: np.ndarray
 
     def plane_to_section_frame(self) -> np.ndarray:
-        """3x3 from native atlas-plane pixels to the section's own frame (the
-        canvas less the section's offset): the unplaced section, the other
-        way round."""
+        """3x3 from native atlas-plane pixels to the section's own frame."""
         sx, sy = self.section_offset
         ax, ay = self.atlas_offset
         return np.array(
@@ -120,14 +106,11 @@ def canvas_geometry(
     *,
     margin: float = WORKING_MARGIN,
 ) -> CanvasGeometry:
-    """Place an atlas section on a section's frame at TRUE physical scale.
+    """Place an atlas section on a section's frame at true physical scale (``atlas um/px / canvas
+    um/px``, never fitted).
 
-    The atlas is scaled by ``atlas um/px / canvas um/px``, never fitted to the
-    canvas (fit-to-canvas can make the atlas plate two thirds of the tissue's
-    size). Its ANATOMY (the annotation's bounding box, not the empty margins
-    of the atlas frame) is centred on the canvas centre, and the canvas grows
-    to hold the larger of section and anatomy plus *margin* of black on every
-    side, so the atlas does not run out of frame during x/y moves.
+    The atlas anatomy is centred on the canvas centre, and the canvas grows to hold the larger of
+    section and anatomy plus *margin* of black on every side.
     """
     ann = AtlasPlanes.at(atlas, plane, position_mm, pitch_deg, yaw_deg).sample(ANNOTATION)
     scale = atlas_um_per_px(atlas) / float(section_um_per_px)
@@ -176,11 +159,7 @@ def _as_3x3(matrix: np.ndarray) -> np.ndarray:
 def _patch_window(
     shape: tuple[int, int], patch: np.ndarray, offset: tuple[float, float]
 ) -> tuple[int, int, np.ndarray]:
-    """``(y, x, clipped patch)`` for pasting *patch* at *offset* on *shape*.
-
-    Clips on every edge, since the atlas frame's empty margins may hang over
-    any of them; the patch is empty when nothing lands.
-    """
+    """``(y, x, clipped patch)`` for pasting *patch* at *offset* on *shape*."""
     x0, y0 = (int(round(v)) for v in offset)
     sx0, sy0 = max(0, -x0), max(0, -y0)
     x0, y0 = max(0, x0), max(0, y0)
@@ -197,11 +176,7 @@ def _template_patch(
     geometry: CanvasGeometry,
     picture: Image.Image | None = None,
 ) -> tuple[int, int, np.ndarray]:
-    """The atlas image resized to the canvas's scale, ready to paste.
-
-    *picture* is the atlas image on the native plane grid; None is the atlas
-    reference template.
-    """
+    """The atlas image resized to the canvas's scale, ready to paste."""
     template = (
         picture
         if picture is not None
@@ -246,11 +221,7 @@ def _blend_template(
 def _to_screen(
     canvas: np.ndarray, box: tuple[int, int, int, int], long_edge: int | None
 ) -> tuple[np.ndarray, float]:
-    """Crop to *box* then resize, returning ``(rgb, canvas px -> output px)``.
-
-    Cropping BEFORE the resize makes a zoom real magnification. Lines and the
-    bar are drawn after this, at output resolution.
-    """
+    """Crop to *box* then resize, returning ``(rgb, canvas px -> output px)``."""
     x0, y0, x1, y1 = box
     cropped = canvas[y0:y1, x0:x1]
     image = Image.fromarray(cropped, mode="RGB")
@@ -270,14 +241,7 @@ def placement_matrices(
     pivot: tuple[float, float] | None = None,
     pivot_in_section: tuple[float, float] | None = None,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """``(section matrix, canvas matrix)`` of one placement on its canvas.
-
-    The section matrix maps the section's own frame (pixels of the render of
-    *section_size*, x/y) onto itself, from the knobs about the pivot or a
-    ready 2x3; the canvas matrix (2x3) is the same map with the section
-    pasted at *section_offset*. *pivot* is on the canvas, *pivot_in_section*
-    on the section's frame (it wins).
-    """
+    """``(section matrix, canvas matrix)`` of one placement on its canvas."""
     ox, oy = (float(v) for v in section_offset)
     if isinstance(params, np.ndarray):
         section_matrix = np.asarray(params, dtype=np.float64)
@@ -300,26 +264,18 @@ def placement_matrices(
 class PlacementLayers:
     """A placement picture as layers, before anything is burned into it.
 
-    *section* is the section on the canvas (atlas image under it at the asked
-    opacity, an applied warp in it), cropped and sized to the content: RGB, no
-    atlas border, scale bar or caption. The atlas borders are float32 [0, 1]
-    coverage arrays on that grid: *borders* the context lines and
-    *highlighted* the highlighted outlines (zeros without any), at
-    *line_width* (highlighted ones
-    :data:`~langslice.core.atlas.borders.HIGHLIGHT_WIDTH` times as thick),
-    before colour; *borders_casing* and *highlighted_casing* the same lines
-    :data:`CASING_PX` wider each side. :func:`compose_view` lays them cased in
-    *border_color* (None when no line is drawn; the casing is the other of
-    black and white), the context ones at *context_alpha*. *frame* is where
-    the content's pixels are (the section view is the render's, before any
-    deformation), *geometry* the canvas it was cut from, *lines* and
-    *highlighted_lines* the atlas outlines drawn (native plane pixels).
-    *um_per_px* is the content's scale, *from_file* (a zoom whose section was
-    read from the image file) how many content pixels one file pixel spans,
-    *warp* the deformation drawn and *deformation* its folder (relative to the
-    job folder). *scale_bar* is where the bar is drawn (None when it does not
-    fit); *caption* the words under the picture, at least *caption_width*
-    wide.
+    *section* is the section on the canvas (atlas image under it at the asked opacity, an applied
+    warp in it), cropped and sized to the content: RGB, no atlas border, scale bar or caption. The
+    atlas borders are float32 [0, 1] coverage arrays on that grid: *borders* the context lines and
+    *highlighted* the highlighted outlines, at *line_width* (highlighted ones
+    :data:`~langslice.core.atlas.borders.HIGHLIGHT_WIDTH` times as thick); *borders_casing* and
+    *highlighted_casing* the same lines :data:`CASING_PX` wider each side. :func:`compose_view` lays
+    them cased in *border_color* (None when no line is drawn), the context ones at *context_alpha*.
+    *frame* is where the content's pixels are, *geometry* the canvas it was cut from, *lines* and
+    *highlighted_lines* the atlas outlines drawn. *from_file* is how many content pixels one file
+    pixel spans (a zoom read from the image file); *warp* the deformation drawn and *deformation*
+    its folder. *scale_bar* is where the bar is drawn (None when it does not fit); *caption* the
+    words under the picture, at least *caption_width* wide.
     """
 
     section: Image.Image
@@ -344,8 +300,7 @@ class PlacementLayers:
 
     @property
     def border_word(self) -> str:
-        """How the drawn lines are worded in a caption (``black,
-        white-edged``); empty when none are drawn."""
+        """How the drawn lines are worded in a caption; empty when none are drawn."""
         return border_words(self.border_color) if self.border_color else ""
 
     @property
@@ -355,9 +310,7 @@ class PlacementLayers:
 
 
 def content_edge(long_edge: int | None, box: tuple[int, int, int, int], zoomed: bool) -> int | None:
-    """The long edge a crop of the canvas at *box* is sized to: *long_edge*,
-    or the crop's own when smaller (never upsampled) unless the crop is a
-    zoom, which is enlarged to *long_edge*; None keeps canvas pixels."""
+    """The long edge a crop at *box* is sized to: *long_edge*, or the crop's own when smaller."""
     if long_edge is None:
         return None
     if zoomed:
@@ -366,9 +319,7 @@ def content_edge(long_edge: int | None, box: tuple[int, int, int, int], zoomed: 
 
 
 def content_size(box: tuple[int, int, int, int], edge: int | None) -> tuple[int, int]:
-    """The ``(width, height)`` a crop at *box* has when sized to *edge*
-    (:func:`content_edge`), as
-    :func:`langslice.core.geometry.affine.resize_long_edge` gives it."""
+    """The ``(width, height)`` a crop at *box* has when sized to *edge*."""
     width, height = box[2] - box[0], box[3] - box[1]
     if edge is None or max(width, height) == edge:
         return (width, height)
@@ -377,8 +328,7 @@ def content_size(box: tuple[int, int, int, int], edge: int | None) -> tuple[int,
 
 
 def unzoomed_content_size(canvas_size: tuple[int, int], long_edge: int) -> tuple[int, int]:
-    """The content size of the whole canvas of *canvas_size* at *long_edge*,
-    which a zoom's window is given against: computed, not drawn."""
+    """The content size of the whole canvas of *canvas_size* at *long_edge*, computed, not drawn."""
     whole = (0, 0, canvas_size[0], canvas_size[1])
     return content_size(whole, content_edge(long_edge, whole, False))
 
@@ -415,49 +365,36 @@ def physical_layers(
 ) -> PlacementLayers:
     """The alignment screen in one of :data:`VIEW_MODES`, as layers.
 
-    Every view is built on the SAME millimetre-true canvas and crop, so a
-    number read off one is the number on the others:
+    Every view is built on the same millimetre-true canvas and crop, so a number read off one is the
+    number on the others:
 
-    * ``overlay``: the warped section with the atlas region outlines, and the
-      atlas image blended under them at *atlas_opacity*.
+    * ``overlay``: the warped section with the atlas region outlines, and the atlas image blended
+      under them at *atlas_opacity*.
     * ``section``: the warped section alone, no lines.
     * ``template``: the atlas image alone; *template_lines* adds *outlines*.
 
-    *zoom* is ``[x0, y0, x1, y1]`` in fractions of the CANVAS (the tools take
-    pixels; see :func:`langslice.core.pictures.options.zoom_fractions`). The
-    crop happens before sizing, so it is real magnification up to the canvas's
-    own pixels: the long edge is *long_edge*, or the crop's when smaller
-    (never upsampled; ``None`` is canvas pixels one to one). A caller wanting
-    a magnified zoom draws the canvas from a larger render. The scale bar is
-    for the magnified micrometres per pixel. *zoom_pixels* is the zoom as the
-    caller gave it (pixels of the unzoomed picture), for the caption.
+    *zoom* is ``[x0, y0, x1, y1]`` in fractions of the canvas. The crop happens before sizing, so it
+    is real magnification up to the canvas's own pixels: the long edge is *long_edge*, or the
+    crop's when smaller (``None`` is canvas pixels one to one). The scale bar is for the magnified
+    micrometres per pixel. *zoom_pixels* is the zoom as the caller gave it, for the caption.
 
-    *outlines* picks which atlas lines are drawn: every boundary between
-    regions at ontology *depth* (``all``) or none (``none``). *border_color*
-    is the core colour of the cased line: "black", "white" or
-    :data:`AUTO_BORDER_COLOR` ("auto", the default; from the lightness under
-    the lines). *border_thickness* (the core) is 0.25..8 output pixels,
-    unchanged by zoom or canvas resolution.
+    *outlines* picks which atlas lines are drawn: every boundary between regions at ontology *depth*
+    (``all``) or none (``none``). *border_color* is the core colour of the cased line: "black",
+    "white" or :data:`AUTO_BORDER_COLOR` (from the lightness under the lines). *border_thickness*
+    is 0.25..8 output pixels, unchanged by zoom or canvas resolution.
 
-    *pivot* is the rotation/scale centre in CANVAS pixels (``None``: the
-    centre). *pivot_in_section* gives it on the SECTION's frame instead and
-    wins: a picture drawn from a larger render knows its pivot only relative
-    to the section.
+    *pivot* is the rotation/scale centre in canvas pixels (``None``: the centre).
+    *pivot_in_section* gives it on the section's frame instead and wins.
 
-    *atlas_picture* is the atlas image on the native plane grid (None: the
-    reference template), named *atlas_name* in captions. *regions* (``[(name,
-    ids)]``) are drawn at full strength and
-    :data:`~langslice.core.atlas.borders.HIGHLIGHT_WIDTH` times as thick in
-    every mode, the *outlines* layer then at :data:`REGION_CONTEXT_ALPHA`.
-    *matrix_label* names a ready matrix in the caption.
+    *atlas_picture* is the atlas image on the native plane grid (None: the reference template),
+    named *atlas_name* in captions. *regions* (``[(name, ids)]``) are drawn at full strength and
+    :data:`~langslice.core.atlas.borders.HIGHLIGHT_WIDTH` times as thick in every mode, the
+    *outlines* layer then at :data:`REGION_CONTEXT_ALPHA`. *matrix_label* names a ready matrix in
+    the caption.
 
-    *detail*, for a zoom of the ``overlay`` or ``section`` view, gives the
-    section's pixels at points of *section* (pixels, centres at integers):
-    the zoom shows them in place of *section*'s own. It answers ``(rgb,
-    inside, enlarged)`` or None (the section's own pixels then).
-
-    *oriented* (``(section id, quarter turn, flip)``) gives the frame its
-    section view, on *section*'s pixels.
+    *detail*, for a zoom of the ``overlay`` or ``section`` view, gives the section's pixels at
+    points of *section*; it answers ``(rgb, inside, enlarged)`` or None. *oriented* is
+    ``(section id, quarter turn, flip)``.
     """
     geometry = canvas_geometry(
         section.size,
@@ -673,8 +610,7 @@ def physical_layers(
 
 
 def compose_view(layers: PlacementLayers) -> Image.Image:
-    """The finished picture of *layers*: the section with the cased atlas
-    borders painted on it, then the scale bar, then the caption band."""
+    """The finished picture of *layers*: cased atlas borders, scale bar, then caption band."""
     image = layers.section.convert("RGB").copy()
     core = layers.border_color
     drawn: list[Layer] = []
@@ -690,9 +626,7 @@ def compose_view(layers: PlacementLayers) -> Image.Image:
 
 
 def knob_words(params: Any, sep: str = "  ") -> str:
-    """An in-plane transform's knobs for a caption: ``rot 0.3  scale
-    0.990/1.086  shift -0.14/+0.00 mm`` (and the shear when not 0), the
-    parts joined by *sep*."""
+    """An in-plane transform's knobs for a caption (``rot 0.3  scale 0.990/1.086  shift ...``)."""
     parts = [
         f"rot {float(params['rotation_deg']):.1f}",
         f"scale {float(params['scale_x']):.3f}/{float(params['scale_y']):.3f}",
@@ -711,9 +645,7 @@ def _detailed_screen(
     offset: tuple[int, int],
     detail: SectionDetail,
 ) -> tuple[np.ndarray, float] | None:
-    """The zoom of *bare* (the section alone on the canvas) with the
-    section's pixels from *detail* wherever it has them, and how far they
-    are enlarged; None when *detail* has none."""
+    """The zoom of *bare* with the section's pixels from *detail*, and how far they are enlarged."""
     screen, _factor = _to_screen(bare, box, edge)
     rows, cols = screen.shape[:2]
     x0, y0, x1, y1 = box
@@ -738,8 +670,7 @@ def _blend_screen(
     edge: int | None,
     opacity: float,
 ) -> None:
-    """The atlas image *plate* (zero where it has none) blended under
-    *screen* at *opacity*, as :func:`_blend_template` blends it on the canvas."""
+    """The atlas image *plate* blended under *screen* at *opacity*."""
     shown, _factor = _to_screen(plate, box, edge)
     x0, y0, x1, y1 = box
     lit = (plate[y0:y1, x0:x1].max(axis=2) > 0).astype(np.uint8)
@@ -760,8 +691,7 @@ WARPED_PLACEMENT_MODES = ("overlay", "section")
 
 
 def canvas_label(label: str, look: Look, ws: Workspace, record: Section) -> str:
-    """A physical picture's caption head: what of the section, and any atlas
-    image under it (an overlay's)."""
+    """A physical picture's caption head: what of the section, and any atlas image under it."""
     under = ""
     opacity = look.opacity(ws)
     if look.mode == "overlay" and look.atlas_picture_layers(ws) and opacity > 0:
@@ -779,9 +709,7 @@ def _shown_render(
     edge: int,
     span: float,
 ) -> tuple[Image.Image, float, tuple[float, float]]:
-    """The render a picture of *record* at *edge* is drawn from when its
-    window spans *span* of the canvas: large enough that the window comes out
-    at *edge*, never past the working copy."""
+    """The render a window spanning *span* of the canvas is drawn from."""
     render_edge = int(math.ceil(edge / span))
     if render_edge > PREVIEW_LONG_EDGE:
         render_edge = min(render_edge, max(ws.working_source(record.id)[0].size))
@@ -813,16 +741,11 @@ def canvas_layers(
 ) -> PlacementLayers:
     """The physical canvas layers of one section at one placement.
 
-    *section* is the working frame a transform is computed on; the picture is
-    drawn in physical *mode* from the render *look* asks for, large enough
-    that the picture, zoom included, comes out at its long edge unless the
-    working copy has fewer pixels, with the matrix carried onto it. *zoom_px*
-    is the window in pixels of the unzoomed picture (empty: the whole). *warp_record* (a
-    `DeformableRecord` on this placement) resamples the section into its
-    placed-atlas frame first, so the picture shows linear placement plus
-    deformation. A zoom's window is given against the unzoomed picture's
-    content size, which comes from the canvas geometry and the long edge
-    without drawing it.
+    *section* is the working frame a transform is computed on; the picture is drawn in physical
+    *mode* from the render *look* asks for, large enough that the picture, zoom included, comes out
+    at its long edge unless the working copy has fewer pixels. *zoom_px* is the window in pixels of
+    the unzoomed picture (empty: the whole). *warp_record* resamples the section into its
+    placed-atlas frame first, so the picture shows linear placement plus deformation.
     """
     edge = look.edge(ws)
     window: list[float] = []
@@ -900,8 +823,7 @@ def canvas_layers(
 
 
 def compose_canvas(layers: PlacementLayers, mode: str, **facts: Any) -> Picture:
-    """The captioned picture of *layers* (:func:`compose_view`) in *mode*,
-    with its frame and borders; *facts* is what a reply tells of it."""
+    """The captioned picture of *layers* in *mode*, with its frame and borders."""
     section = layers.frame.section
     return Picture(
         compose_view(layers),
@@ -922,12 +844,7 @@ def _file_detail(
     size: tuple[int, int],
     warp_record: DeformableRecord | None,
 ) -> SectionDetail:
-    """A zoom's section pixels from the image file
-    (:mod:`langslice.core.sections.native`): points of the *size* render the
-    canvas is drawn from (with *warp_record*, its warped picture), carried
-    back through the warp and the turn to the working copy and read from the
-    file at its own resolution, in *look*. None (the render's own pixels)
-    when the file cannot be read."""
+    """A zoom's section pixels read from the image file, or None when it cannot be read."""
     from langslice.core.sections import native
 
     def detail(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray, float] | None:
@@ -959,10 +876,7 @@ def _file_detail(
 
 
 def transform_words(section: Section, kind: str, *, warp: bool = False, index: bool = False) -> str:
-    """The placement a picture of *section* is drawn under, for its caption:
-    the transform's kind and, for a stored one, its knobs (in parentheses for
-    the index caption, *index*); then ``+ deformation`` when *warp* is
-    drawn."""
+    """The placement a picture of *section* is drawn under, for its caption."""
     words = f"{kind} transform"
     transform = section.transform
     knobs = {}
@@ -974,8 +888,7 @@ def transform_words(section: Section, kind: str, *, warp: bool = False, index: b
 
 
 def orientation_words(record: Section) -> str:
-    """The section's quarter turn and mirror for a caption (`` turned 90
-    flipped``), empty when it has neither."""
+    """The section's quarter turn and mirror for a caption, empty when it has neither."""
     words = (f" turned {record.rotation_deg}" if record.rotation_deg else "") + (
         " flipped" if record.flip else ""
     )
@@ -986,12 +899,7 @@ def stored_placement(
     section: Section,
     rendered: Image.Image,
 ) -> tuple[Any, str]:
-    """``(params or matrix, kind)`` of the section's in-plane transform.
-
-    The six stored numbers are the exact map (shear included); a section
-    without a transform is drawn at identity. *rendered* is the section's
-    render the map is drawn on.
-    """
+    """``(params or matrix, kind)`` of the section's in-plane transform (identity without one)."""
     transform = section.transform
     if transform is not None and len(transform.params) == 6:
         return (denormalized_affine(transform.params, rendered.size), transform.kind or "stored")
@@ -1003,9 +911,7 @@ def current_warp(
     state: Stack,
     section: Section,
 ) -> DeformableRecord | None:
-    """The section's applied deformation record from *store* (a
-    :class:`~langslice.core.stack.record_store.RecordStore`), or None (none held,
-    stale, or unreadable)."""
+    """The section's applied deformation record from *store*, or None."""
     if section.deformation is None:
         return None
     try:
@@ -1026,14 +932,13 @@ def placement_layers(
     store: RecordStore | None = None,
     label_note: str = "",
 ) -> tuple[PlacementLayers, dict[str, Any]]:
-    """One section-position pair's layers and the pair's facts
-    (calibration, the transform drawn, whether a deformation was drawn): the
-    physical canvas of *look* (*zoom_px*: :func:`canvas_layers`), with
-    the section under its complete current registration: the stored in-plane
-    transform (identity when it has none) and, at the position it was fitted
-    at, the applied deformation from *store* (unless *look*'s ``warp`` is
-    ``none``). *label_note* follows the section's name in the burned
-    label (``look``'s ``, registration 3 (not held)``).
+    """One section-position pair's layers and facts (calibration, transform drawn, deformation
+    drawn).
+
+    The section is drawn under its complete current registration: the stored in-plane transform
+    (identity when it has none) and, at the position it was fitted at, the applied deformation from
+    *store* (unless *look*'s ``warp`` is ``none``). *label_note* follows the section's name in the
+    burned label.
     """
     section = render_slice(ws, record, long_edge=PREVIEW_LONG_EDGE)
     um_per_px, source = calibrate(state, ws, record, section)

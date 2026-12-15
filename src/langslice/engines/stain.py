@@ -1,27 +1,8 @@
 """Preprocessing steps a caller names, and the engines' shared numbers.
 
-Each step is a callable of a
-:class:`~langslice.core.geometry.registration.RegistrationInputs` that
-returns one (``register``'s *preprocess*), usable alone and in any order;
-none runs unless a caller names it:
-
-- :class:`RescaleMovingIntensity`: each moving channel scaled to 0..1 by a
-  high percentile inside the atlas brain;
-- :class:`MaskMovingImage`: the moving pixels the moving mask leaves out
-  set to 0;
-- :class:`Regrid`: both images, the labels and the masks on one working
-  grid of about ``spacing_um``;
-- :class:`FootprintMasks`: the placed atlas footprint, widened, as the
-  masks;
-- :class:`WindowFixedIntensity`: each fixed channel stretched to 0..1
-  between two percentiles inside the fixed mask;
-- :class:`EdgeChannel`: a gradient-magnitude channel added after the first
-  on both sides, at a weight of its own.
-
-:class:`StainPreparation` is these six in that order, LangSlice's stain-fit
-preparation, kept as one name. The engines' shared numbers are here too:
-:data:`FIT_THREADS` (the CPU threads of a fit, fixed so a fit is the same on
-every machine), :data:`RANDOM_SEED` and :data:`MUTUAL_INFORMATION_BINS`.
+Each step is a callable of a :class:`~langslice.core.geometry.registration.RegistrationInputs`
+that returns one (``register``'s *preprocess*), usable alone and in any order; none runs unless
+a caller names it.
 """
 
 from __future__ import annotations
@@ -54,13 +35,7 @@ RANDOM_SEED = 20261002
 
 
 def edge_image(image: np.ndarray, region: np.ndarray, sigma_px: float) -> np.ndarray:
-    """Gradient magnitude after a light Gaussian, scaled to [0, 1] inside *region*.
-
-    The magnitude ignores which side of an edge is brighter, so a fluorescent
-    section (bright tissue), a brightfield one (dark tissue) and the atlas
-    image all show the same pial surface, ventricle walls, fibre-tract and
-    layer boundaries, whatever their intensities do region by region.
-    """
+    """Gradient magnitude after a light Gaussian, scaled to [0, 1] inside *region*."""
     smooth = cv2.GaussianBlur(np.asarray(image, dtype=np.float32), (0, 0), max(sigma_px, 0.5))
     gx = cv2.Sobel(smooth, cv2.CV_32F, 1, 0, ksize=3)
     gy = cv2.Sobel(smooth, cv2.CV_32F, 0, 1, ksize=3)
@@ -157,14 +132,13 @@ class MaskMovingImage:
 
 @dataclass(frozen=True)
 class Regrid:
-    """Both images on one working grid of about *spacing_um* over the fixed
-    image (never finer than it): the fixed image area-averaged onto it, the
-    moving image read there through the initial transform (an affine;
-    bilinear), the labels and the moving mask by the nearest pixel, the
-    fixed mask's weights area-averaged. The moving image's grid is the
-    working grid placed in the moving space, so the initial transform still
-    maps fixed points to moving points and a method reads the moving image
-    there unresampled. The fixed image is 2-D on a square-pixel grid."""
+    """Both images on one working grid of about *spacing_um* over the fixed image (never finer than
+    it): the fixed image area-averaged onto it, the moving image read there through the initial
+    transform (an affine; bilinear), the labels and the moving mask by the nearest pixel, the
+    fixed mask's weights area-averaged. The moving image's grid is the working grid placed in the
+    moving space, so the initial transform still maps fixed points to moving points. The fixed
+    image is 2-D on a square-pixel grid.
+    """
 
     spacing_um: float = 20.0
 
@@ -224,11 +198,11 @@ class Regrid:
 
 @dataclass(frozen=True)
 class FootprintMasks:
-    """The masks from the atlas footprint (``labels`` not 0) on the images'
-    one pixel grid (as :class:`Regrid` leaves them): the fixed mask is the
-    footprint widened by *margin_um* (narrowed by a given fixed mask); the
-    moving mask is that footprint less the pixels a given moving mask leaves
-    out, widened by *damage_margin_um*. ``ValueError`` when either is empty."""
+    """The masks from the atlas footprint (``labels`` not 0) on the images' one pixel grid (as
+    :class:`Regrid` leaves them): the fixed mask is the footprint widened by *margin_um* (narrowed
+    by a given fixed mask); the moving mask is that footprint less the pixels a given moving mask
+    leaves out, widened by *damage_margin_um*. ``ValueError`` when either is empty.
+    """
 
     margin_um: float = 200.0
     damage_margin_um: float = 100.0
@@ -280,15 +254,12 @@ class WindowFixedIntensity:
 
 @dataclass(frozen=True)
 class EdgeChannel:
-    """A second channel on each side after the first: the gradient
-    magnitude of the first after a Gaussian of *sigma_um*
-    (:func:`edge_image`, scaled inside each side's mask), both images on one
-    pixel grid (*sigma_um* in the fixed grid's spacing). Before the moving
-    side's, the pixels the moving mask leaves out inside the atlas brain
-    (``labels`` not 0, where given) are filled from their surroundings, so
-    a masked-out patch draws no edge of its own. The channel is compared at
-    *weight* by the first channel's metric; a caller's ``weights`` name the
-    channels before it is added."""
+    """A second channel on each side after the first: the gradient magnitude of the first after a
+    Gaussian of *sigma_um* (scaled inside each side's mask), both images on one pixel grid. On the
+    moving side, the pixels the moving mask leaves out inside the atlas brain are first filled from
+    their surroundings, so a masked-out patch draws no edge. The channel is compared at *weight*
+    by the first channel's metric; a caller's ``weights`` name the channels before it is added.
+    """
 
     sigma_um: float = 30.0
     weight: float = 1.0
@@ -339,16 +310,15 @@ class EdgeChannel:
 
 @dataclass(frozen=True)
 class StainPreparation:
-    """LangSlice's stain-fit preparation: :attr:`steps`, run in order,
-    the same as ``preprocess=StainPreparation().steps``:
-    :class:`RescaleMovingIntensity`, :class:`MaskMovingImage`,
-    :class:`Regrid` (*spacing_um*), :class:`FootprintMasks` (*margin_um*,
-    *damage_margin_um*), :class:`WindowFixedIntensity` (*percentiles*) and,
-    with *edges*, :class:`EdgeChannel` (*edge_sigma_um*, *edge_weight*). It
-    takes a section image as the fixed image, the atlas plane as the moving
-    one, the atlas's region ids there (``labels``) and an affine initial
-    transform. The distances are the adult mouse brain's; :meth:`scaled`
-    gives them for a brain of another size."""
+    """LangSlice's stain-fit preparation: :attr:`steps`, run in order, the same as
+    ``preprocess=StainPreparation().steps``: :class:`RescaleMovingIntensity`,
+    :class:`MaskMovingImage`, :class:`Regrid` (*spacing_um*), :class:`FootprintMasks` (*margin_um*,
+    *damage_margin_um*), :class:`WindowFixedIntensity` (*percentiles*) and, with *edges*,
+    :class:`EdgeChannel` (*edge_sigma_um*, *edge_weight*). It takes a section image as the fixed
+    image, the atlas plane as the moving one, the atlas's region ids there (``labels``) and an
+    affine initial transform. The distances are the adult mouse brain's; :meth:`scaled` gives them
+    for a brain of another size.
+    """
 
     spacing_um: float = 20.0
     margin_um: float = 200.0

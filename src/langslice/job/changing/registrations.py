@@ -1,21 +1,4 @@
-"""Sections back to registrations they held before.
-
-Every write's registrations are numbered in each section's history
-(:mod:`langslice.job.steps.history`: a section's orientation, transform and
-deformation, numbered per section). :func:`listing` gives a section's list
-(numbering the registration it holds now when it never was, which writes no
-state), each row naming its transform, the method and settings of its
-deformation and the pictures the write that left it saved: what
-``section.history`` reads (:mod:`langslice.job.history`). :func:`restore`
-puts one registration of each section named back, as ONE write, the other
-sections untouched: what ``job.write`` does with a history entry. A section is
-refused, as its own row, when it names no
-registration of the section (``NOT_FOUND``), or holds
-a deformation fitted with the section at another position or cutting angles
-(``STALE_INPUT``: its linear placement would not be the one it was fitted
-on), or one whose record is gone (``IO_ERROR``). :func:`entry_for` is the
-registration ``look`` draws a section under without writing it.
-"""
+"""Sections back to registrations they held before."""
 
 from __future__ import annotations
 
@@ -46,8 +29,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class Listed:
-    """A section's registrations, oldest first (:func:`row` each), and the
-    number of the one it holds now (None when it holds none)."""
+    """A section's registrations, oldest first, and the number of the one it holds now."""
 
     id: str
     held: int | None
@@ -56,10 +38,9 @@ class Listed:
 
 @dataclass(frozen=True)
 class Restored:
-    """What :func:`restore` did for one section: the registration it holds
-    now, the one that replaced (None: none, or never numbered) and whether
-    anything was written (False: it held that one already); or why it was
-    not restored."""
+    """What :func:`restore` did for one section: the registration it holds now, the one it
+    replaced (None: none, or never numbered), whether anything was written (False: it held that
+    one already); or why it was not restored."""
 
     id: str
     registration: int = 0
@@ -70,8 +51,7 @@ class Restored:
 
 @dataclass(frozen=True)
 class RestoredMany:
-    """What :func:`restore` did: one :class:`Restored` per section named, in
-    call order, and the sections written (one write)."""
+    """What :func:`restore` did: one :class:`Restored` per section named, and those written."""
 
     rows: list[Restored]
     written: list[str]
@@ -84,8 +64,7 @@ def _where(position_mm: float | None, angles: Angles) -> str:
 
 
 def _elsewhere(state: Stack, section: Section, entry: Row) -> str | None:
-    """Why *entry* cannot be put back on *section* as it stands now (its
-    deformation was fitted at another position or cutting angles), else None."""
+    """Why *entry* cannot be put back on *section* (fitted elsewhere), else None."""
     deformation = entry.deformation
     if deformation is None:
         return None
@@ -106,19 +85,7 @@ def _elsewhere(state: Stack, section: Section, entry: Row) -> str | None:
 
 
 def made_by(entry: Row) -> str:
-    """Return the tool a registration's listing names.
-
-    Parameters
-    ----------
-    entry
-        The first line of the registration in the section's history.
-
-    Returns
-    -------
-    str
-        The tool whose write numbered it; for a ``host`` line (a state
-        LangSlice found), what its content says made it.
-    """
+    """Return the tool a registration's listing names."""
     return guessed_maker(entry) if entry.by == HOST else entry.by
 
 
@@ -129,15 +96,8 @@ def row(
     held: int | None,
     pictures: list[int] | None = None,
 ) -> dict[str, Any]:
-    """One registration as the listing shows it: its number, the tool that
-    made it and when (:func:`made_by`; no time for one LangSlice found), its
-    transform (kind and knobs,
-    :func:`langslice.core.stack.status.transform_entry`), its deformation
-    (method,
-    steps and settings, :func:`langslice.core.stack.status.deformation_entry`),
-    the
-    *pictures* the write that left it saved, whether the section holds it now,
-    and why it cannot be put back as the section stands."""
+    """One registration as the listing shows it: number, tool and time, transform, deformation,
+    saved *pictures*, whether the section holds it now, and why it cannot be put back."""
     transform = transform_entry(entry.transform)
     deformation = deformation_entry(entry.deformation)
     by_host = entry.by == HOST
@@ -163,10 +123,7 @@ def _resolve(job: Job, section: str) -> Section:
 
 
 def saved_pictures(job: Job, section: str) -> dict[int, list[int]]:
-    """The pictures the writes of *section*'s registrations saved: per
-    registration number, the numbers of the pictures drawn by the tool that
-    made it showing the section under it (``views.jsonl``'s
-    ``registrations``), oldest first."""
+    """Per registration number, the pictures its tool drew of the section under it, oldest first."""
     made = {
         cast("int", entry.registration): made_by(entry)
         for entry in job.histories.registrations(section)
@@ -180,8 +137,7 @@ def saved_pictures(job: Job, section: str) -> dict[int, list[int]]:
 
 
 def listing(job: Job, section: str) -> Listed:
-    """The section's registrations; the one it holds now numbered first when
-    it never was. Writes no state."""
+    """The section's registrations; the one it holds now is numbered first when it never was."""
     with job.writing():
         record = _resolve(job, section)
         held = job.journal.number_registration(record)
@@ -216,9 +172,7 @@ def _unknown(job: Job, record: Section, number: object) -> RefusedError:
 
 
 def _number(section: Section, number: object) -> int:
-    """Return a registration number the model gave; ``BAD_ARGUMENT`` for
-    anything but a whole number from 1.
-    """
+    """Return the registration number given; ``BAD_ARGUMENT`` unless a whole number from 1."""
     if isinstance(number, bool) or not isinstance(number, int) or number < 1:
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
@@ -228,11 +182,9 @@ def _number(section: Section, number: object) -> int:
 
 
 def entry_for(job: Job, section: object, number: object) -> tuple[Section, Row, int | None]:
-    """``(record, entry, held)``: registration *number* of *section* as it
-    can be drawn on the section as it stands (what ``look`` draws a section
-    under without writing it), and the number the section holds. Refused:
-    ``NOT_FOUND``,
-    ``STALE_INPUT``, ``IO_ERROR``, ``BAD_ARGUMENT``."""
+    """``(record, entry, held)``: registration *number* as ``look`` draws the section under it, and
+    the number the section holds. Refused: ``NOT_FOUND``, ``STALE_INPUT``, ``IO_ERROR``,
+    ``BAD_ARGUMENT``."""
     record = _resolve(job, str(section))
     entry = _listed(job, record, number)
     held = job.histories.registration_number(job.state, record)
@@ -243,9 +195,7 @@ def entry_for(job: Job, section: object, number: object) -> tuple[Section, Row, 
 
 
 def _listed(job: Job, section: Section, number: object) -> Row | None:
-    """Return the first line of registration *number* of a section; None
-    without one; ``BAD_ARGUMENT`` for a number that is not one.
-    """
+    """Return the first line of registration *number*; None without one."""
     given = _number(section, number)
     for entry in job.histories.registrations(section.id):
         if entry.registration == given:
@@ -281,8 +231,7 @@ def _check_entry(job: Job, record: Section, entry: Row) -> None:
 
 
 def _restore_one(job: Job, record: Section, number: object) -> Restored:
-    """Put registration *number* back on *record* (the caller holds the lock
-    and commits); refused as :func:`restore` says."""
+    """Put registration *number* back on *record*; the caller holds the lock and commits."""
     held = job.journal.number_registration(record)
     entry = _listed(job, record, number)
     if entry is None:
@@ -313,15 +262,14 @@ def _record_key(registration: JsonObject | None) -> str | None:
 
 
 def restore(job: Job, sections: Any) -> RestoredMany:
-    """Put back one registration of each section named (*sections*:
-    ``[{"id": filename, "registration": number}]``; orientation, transform
-    and deformation as the section held them), as ONE write (see the
-    module text). A section that cannot be restored is its own row and the
-    others are written; any other failure partway puts back the sections
-    already changed and raises (nothing written, in memory or on disk).
-    Refused, nothing written: ``BAD_ARGUMENT`` (no entries,
-    an entry that is not ``{"id", "registration"}``),
-    ``NOT_FOUND``."""
+    """Put back one registration of each section named, as ONE write.
+
+    *sections* is ``[{"id": filename, "registration": number}]``; orientation, transform and
+    deformation come back as the section held them. A section that cannot be restored is its
+    own row and the others are written; any other failure partway puts back the sections
+    already changed and raises. Refused, nothing written: ``BAD_ARGUMENT`` (no entries, an entry
+    that is not ``{"id", "registration"}``), ``NOT_FOUND``.
+    """
     entries = list(sections or [])
     if not entries or not all(
         isinstance(e, dict) and set(e) == {"id", "registration"} for e in entries

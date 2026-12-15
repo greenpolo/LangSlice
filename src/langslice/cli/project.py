@@ -1,18 +1,4 @@
-"""``langslice project FOLDER COMMAND``: a project, as the main agent edits it.
-
-The person edits a project in the LangSlice window; their main agent edits the
-same project file (:mod:`langslice.job.project`) with these commands, and the
-window shows the change as the file changes. Each command checks its change,
-writes the file whole and prints one JSON envelope on stdout
-(:mod:`langslice.cli.job.envelope`) whose ``result`` is the project as it now
-stands, with what keeps it from a run (``problems``) and the brains no agent
-registers yet (``unassigned``).
-
-Commands: ``new``, ``show``, ``add``, ``move``, ``order``, ``rename``, ``set``,
-``assign``, ``prepare`` (each brain's job folder made, or continued, from the
-project) and ``launch`` (the agents' brains prepared and one launch prompt per
-agent written into its folder; a brain no agent has is left out of the run).
-"""
+"""``langslice project FOLDER COMMAND``: a project, as the main agent edits it."""
 
 from __future__ import annotations
 
@@ -126,11 +112,9 @@ def _listed(text: str) -> list[str]:
 
 
 def _set(project: Project, args: argparse.Namespace) -> Project:
-    """*project* with the settings ``set`` names: the project's, or with
-    ``--brain`` that brain's (``--stain``, ``--registration``, ``--notes`` and
-    ``--cells``, a JSON list of cell maps, are a brain's only); the steps, the
-    instructions and the exports are the project's. Every value is checked
-    (:func:`langslice.job.project.set_project`, ``set_brain``)."""
+    """*project* with the settings ``set`` names: the project's, or with ``--brain`` that brain's.
+
+    ``--stain``, ``--registration``, ``--notes`` and ``--cells`` are a brain's only."""
     shared = {key: getattr(args, key) for key in SHARED if getattr(args, key) is not None}
     own: dict[str, Any] = {
         key: getattr(args, key) for key in BRAIN_ONLY if getattr(args, key) is not None
@@ -158,8 +142,7 @@ def _set(project: Project, args: argparse.Namespace) -> Project:
 
 
 def pixel_sizes(text: str, *, brain: bool) -> object:
-    """``--pixel-size-um``: one number, or for a brain whose files differ JSON
-    ``{file name: um}`` (inline or a file's path)."""
+    """``--pixel-size-um``: one number, or JSON ``{file name: um}`` when a brain's files differ."""
     try:
         return float(text)
     except ValueError:
@@ -182,8 +165,7 @@ def _assign(project: Project, args: argparse.Namespace) -> Project:
 
 
 def prepare(folder: Path, project: Project, *, atlas_loader: Any = None) -> dict[str, Any]:
-    """Make or continue each brain's job folder from *project*; each brain's
-    folder and section count, and the brains that failed with why."""
+    """Make or continue each brain's job folder from *project*; report each and the failures."""
     from langslice.verbs.jobs import create, with_registration
 
     made: dict[str, Any] = {}
@@ -210,13 +192,9 @@ def prepare(folder: Path, project: Project, *, atlas_loader: Any = None) -> dict
 
 
 def agent_prompt(folder: Path, project: Project, agent: str, *, atlas_loader: Any = None) -> str:
-    """The prompt that launches agent *agent* of the project in *folder* on its
-    brains, each brain's job folder already made (:func:`prepare`).
+    """The prompt that launches agent *agent* of the project in *folder* on its brains.
 
-    Its Python environment, scripts and scratch are the agent's own folder
-    (``agents/<agent>/``), shared by its brains; the rest is
-    :func:`langslice.mcp.server.brains_mcp_statement`.
-    """
+    Its Python environment, scripts and scratch are the agent's own folder (``agents/<agent>/``)."""
     from langslice.cli.job import environment
     from langslice.job.folder.layout import JobLayout
     from langslice.mcp.server import Session, brains_mcp_statement, open_folder
@@ -272,10 +250,9 @@ def agent_prompt(folder: Path, project: Project, agent: str, *, atlas_loader: An
 
 
 def launch(folder: Path, project: Project, agent: str, *, atlas_loader: Any = None) -> Envelope:
-    """``launch``: the agents' brains prepared, and each agent's prompt (or
-    *agent*'s) saved in its folder's ``launches/``; the result names each
-    prompt and its file. A brain no agent has is left out of the run: the
-    person gives each agent its brains."""
+    """``launch``: the agents' brains prepared, and each agent's prompt saved in its ``launches/``.
+
+    A brain no agent has is left out of the run: the person gives each agent its brains."""
     from langslice.cli.job import launch as launches
 
     found = projects.problems(project)

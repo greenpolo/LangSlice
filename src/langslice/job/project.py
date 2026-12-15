@@ -1,28 +1,10 @@
 """A project: one experiment's brains, the agents that register them, and what they are asked.
 
 A person makes a project in the LangSlice window, or their main agent does with
-``langslice project FOLDER ...``. Both edit one file, ``langslice-project.json``
-in the folder the person chose, and each sees the other's changes as the file
-changes. The folder holds::
-
-    langslice-project.json   the brains (each one's image files in section order),
-                             the agents (the brains each registers), the steps asked
-                             for and the person's instructions
-    brains/<brain>/          each brain's registration: a job folder
-    agents/<agent>/          each agent's own folder: scripts, scratch, launch prompts
-
-Images are listed where they are, never copied or linked: a symbolic link needs
-Developer Mode or administrator rights on Windows, a shortcut is not a file other
-programs follow, and a hard link fails across drives and network shares. A lab
-keeps its own folders (one per slide, one per scan session) and groups the files
-into brains here.
-
-A :class:`Project` is frozen: every edit is a function that returns a new one,
-so a caller checks it (:func:`problems`) before writing it (:func:`write_project`).
-The window and the main agent both write the file, so every write names the
-revision it was made from and is refused when the file has moved on
-(:class:`StaleProject`). The steps and instructions reach the agents in their
-launch prompts, never as switches that take a tool away.
+``langslice project FOLDER ...``. Both edit one file, ``langslice-project.json`` in
+the folder the person chose, and each sees the other's changes as the file changes.
+The folder also holds ``brains/`` (one folder per brain) and ``agents/`` (one per
+agent).
 """
 
 from __future__ import annotations
@@ -85,11 +67,11 @@ EXPORT_PROGRAMS: tuple[ExportProgram, ...] = ("quint", "dmc-brainmap", "abba")
 
 class ProjectCells(Strict):
     """One channel of a brain's cell maps, its job's ``inputs.cells`` entry
-    (:mod:`langslice.core.sections.cells`): the channel's name, what it marks,
-    its cells as a folder of files (each matched to a section by name) or as
-    one table (each row's section in ``section_column``), and the units of
-    their coordinates: pixels of the section images (``px``), micrometres
-    (``um``), or pixels of another size (``px`` with ``pixel_size_um``).
+    (:mod:`langslice.core.sections.cells`): the channel's name, what it marks, its
+    cells as a folder of files (each matched to a section by name) or as one table
+    (each row's section in ``section_column``), and the units of their coordinates:
+    pixels of the section images (``px``), micrometres (``um``), or pixels of another
+    size (``px`` with ``pixel_size_um``).
     """
 
     channel: str
@@ -121,7 +103,6 @@ class ProjectCells(Strict):
         return entry
 
     def place(self) -> str:
-        """The folder or table the channel's cells are in."""
         return self.table or self.folder
 
 
@@ -157,16 +138,15 @@ class ProjectAgent(Strict):
 class Project(Strict):
     """The project file's contents.
 
-    ``thickness_um``, ``interval_um`` and ``pixel_size_um`` hold for every
-    brain that sets none of its own. ``tasks`` are the steps asked for
-    (``position`` places, ``transform`` aligns in plane, ``nonlinear``
-    warps); ``instructions`` is the person's own text to the agents, given
-    as written; ``exports`` are the programs the person will open the results
-    in (:data:`EXPORT_PROGRAMS`: the QUINT tools and VERSO, DMC-BrainMap,
-    ABBA), which the main agent prepares once a brain is checked.
-    ``unsorted`` are image files added to the project but put in no brain yet
-    (the window's **Add images**); no agent registers them.
-    ``revision`` counts the writes (:func:`write_project`).
+    ``thickness_um``, ``interval_um`` and ``pixel_size_um`` hold for every brain that
+    sets none of its own. ``tasks`` are the steps asked for (``position`` places,
+    ``transform`` aligns in plane, ``nonlinear`` warps); ``instructions`` is the
+    person's own text to the agents, given as written; ``exports`` are the programs the
+    person will open the results in (:data:`EXPORT_PROGRAMS`: the QUINT tools and
+    VERSO, DMC-BrainMap, ABBA), which the main agent prepares once a brain is checked.
+    ``unsorted`` are image files added to the project but put in no brain yet (the
+    window's **Add images**); no agent registers them. ``revision`` counts the writes
+    (:func:`write_project`).
     """
 
     format: int = PROJECT_FORMAT
@@ -208,30 +188,19 @@ _UNSAFE = re.compile(r"[^A-Za-z0-9 _.\-]+")
 
 
 def project_file(folder: str | os.PathLike[str]) -> Path:
-    """The project file of the project in *folder*."""
     return Path(folder) / PROJECT_FILE
 
 
 def brain_folder(folder: str | os.PathLike[str], brain: str) -> Path:
-    """Where brain *brain* of the project in *folder* keeps its registration."""
     return Path(folder) / BRAINS_DIR / brain
 
 
 def agent_folder(folder: str | os.PathLike[str], agent: str) -> Path:
-    """Agent *agent*'s own folder in the project in *folder*."""
     return Path(folder) / AGENTS_DIR / agent
 
 
 def read_project(folder: str | os.PathLike[str]) -> Project:
-    """Read the project in *folder*.
-
-    Raises
-    ------
-    FileNotFoundError
-        When the folder holds no project file.
-    ValueError
-        When the file is not a project this LangSlice reads.
-    """
+    """Read the project in *folder*; ``FileNotFoundError`` or ``ValueError`` if unreadable."""
     path = project_file(folder)
     text = path.read_text(encoding="utf-8")
     try:
@@ -249,19 +218,9 @@ def read_project(folder: str | os.PathLike[str]) -> Project:
 def write_project(folder: str | os.PathLike[str], project: Project) -> Project:
     """Write *project* into *folder* in one step, so a reader never sees half of it.
 
-    *project* carries the revision it was read at; the file is written only
-    while it still holds that revision, at the next one.
-
-    Returns
-    -------
-    Project
-        The project as written, at its new revision.
-
-    Raises
-    ------
-    StaleProject
-        When the file holds another revision: someone wrote it since (the
-        window or the main agent). Read it again and redo the change.
+    *project* carries the revision it was read at; the file is written only while it
+    still holds that revision, at the next one, and the project is returned at it.
+    ``StaleProject`` when someone wrote it since: read it again and redo the change.
     """
     path = project_file(folder)
     with FileLock(str(Path(folder) / PROJECT_LOCK), timeout=30):
@@ -278,14 +237,10 @@ def write_project(folder: str | os.PathLike[str], project: Project) -> Project:
 
 
 def new_project(folder: str | os.PathLike[str], name: str = "") -> Project:
-    """Make a project in *folder* (made when missing), named *name* or after the
-    folder, and add it to the projects this computer lists
-    (:func:`~langslice.job.folder.recent.remember_project`).
-
-    Raises
-    ------
-    FileExistsError
-        When the folder already holds a project.
+    """Make a project in *folder* (made when missing), named *name* or after the folder,
+    and add it to the projects this computer lists
+    (:func:`~langslice.job.folder.recent.remember_project`). ``FileExistsError`` when
+    the folder already holds a project.
     """
     where = Path(folder).expanduser().resolve()
     if project_file(where).exists():
@@ -298,8 +253,7 @@ def new_project(folder: str | os.PathLike[str], name: str = "") -> Project:
 
 
 def image_files(paths: list[str]) -> list[str]:
-    """The image files *paths* name: each file as given, each folder's images in
-    natural order; absolute, each once, in the order given."""
+    """The image files *paths* name (each folder's in natural order), absolute, each once."""
     found: list[str] = []
     for given in paths:
         path = os.path.abspath(os.path.expanduser(given))
@@ -326,25 +280,7 @@ def safe_name(text: str) -> str:
 
 
 def propose_brains(files: list[str]) -> dict[str, list[str]]:
-    """Group image files into brains.
-
-    A file's brain is its name without the section number at its end
-    (``F38_BDA_s001.png`` is F38_BDA's). Files whose names carry no brain
-    (``s001.tif``) take their folder's name. One name found in several
-    folders is one brain filed by slide when its section numbers do not
-    repeat, and one brain per folder when they do (``img_001.tif`` in every
-    brain's folder): within a brain, a section number is used once.
-
-    Parameters
-    ----------
-    files
-        Image files, absolute.
-
-    Returns
-    -------
-    dict
-        Brain name to its files in natural order, the brains in natural order.
-    """
+    """Group image files into brains."""
     by_key: dict[str, list[str]] = {}
     for path in files:
         key = _stem_key(path) or Path(path).parent.name
@@ -451,14 +387,9 @@ def unsort_images(project: Project, images: list[str]) -> Project:
 
 
 def order_images(project: Project, brain: str, images: list[str]) -> Project:
-    """Put brain *brain*'s images in the order *images* gives (the same files).
-
-    Raises
-    ------
-    KeyError
-        When the project has no such brain.
-    ValueError
-        When *images* is not exactly the brain's images.
+    """Put brain *brain*'s images in the order *images* gives (the same files);
+    ``KeyError`` for no such brain, ``ValueError`` when *images* is not exactly its
+    images.
     """
     held = project.brains[brain]
     wanted = [os.path.abspath(path) for path in images]
@@ -469,14 +400,8 @@ def order_images(project: Project, brain: str, images: list[str]) -> Project:
 
 
 def rename_brain(project: Project, old: str, new: str) -> Project:
-    """Call brain *old* *new*, on its agent too.
-
-    Raises
-    ------
-    KeyError
-        When the project has no brain *old*.
-    ValueError
-        When a brain is already called *new*.
+    """Call brain *old* *new*, on its agent too; ``KeyError`` for no brain *old*,
+    ``ValueError`` when a brain is already called *new*.
     """
     if new in project.brains and new != old:
         raise ValueError(f"a brain is already called {new}")
@@ -569,22 +494,16 @@ def problems(project: Project) -> list[str]:
 
 
 def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> JobSpec:
-    """The job settings of brain *brain* of the project in *folder*.
+    """The job settings of brain *brain* of the project in *folder*; ``KeyError`` for no such brain.
 
-    The brain's folder is both its job folder and its image folder: its
-    images are the files it lists (:func:`section_ids`), wherever they are,
-    so the job stays the brain's however the files are filed. Thickness,
-    interval and pixel size are the brain's, else the project's (a brain's
-    pixel size is one number, or ``{file name: um}`` for files that differ, a
-    file it does not name reading its own tags); the steps
-    asked for are the project's; its cell maps are the job's
-    ``inputs.cells``. A brain's ``registration`` file is imported by the
-    caller (``langslice.verbs.jobs.with_registration``).
-
-    Raises
-    ------
-    KeyError
-        When the project has no such brain.
+    The brain's folder is both its job folder and its image folder: its images are the
+    files it lists (:func:`section_ids`), wherever they are, so the job stays the
+    brain's however the files are filed. Thickness, interval and pixel size are the
+    brain's, else the project's (a brain's pixel size is one number, or ``{file name:
+    um}`` for files that differ, a file it does not name reading its own tags); the
+    steps asked for are the project's; its cell maps are the job's ``inputs.cells``. A
+    brain's ``registration`` file is imported by the caller
+    (``langslice.verbs.jobs.with_registration``).
     """
     held = project.brains[brain]
     where = str(brain_folder(Path(folder).resolve(), brain))
@@ -619,8 +538,7 @@ def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> 
 
 
 def _checked(model: type[_Model], held: _Model, changes: dict[str, object]) -> _Model:
-    """*held* with *changes*, validated as a whole (a value of the wrong kind
-    is refused)."""
+    """*held* with *changes*, validated as a whole (a value of the wrong kind is refused)."""
     try:
         return model.model_validate({**held.model_dump(), **changes})
     except ValidationError as exc:
@@ -628,13 +546,7 @@ def _checked(model: type[_Model], held: _Model, changes: dict[str, object]) -> _
 
 
 def set_project(project: Project, **settings: object) -> Project:
-    """Change the project's settings (:data:`PROJECT_SETTINGS`).
-
-    Raises
-    ------
-    ValueError
-        For another setting or a value it cannot take.
-    """
+    """Change the project's settings (:data:`PROJECT_SETTINGS`); ``ValueError`` if bad."""
     unknown = set(settings) - set(PROJECT_SETTINGS)
     if unknown:
         raise ValueError(f"a project has no setting {', '.join(sorted(unknown))}")
@@ -642,15 +554,8 @@ def set_project(project: Project, **settings: object) -> Project:
 
 
 def set_brain(project: Project, brain: str, **facts: object) -> Project:
-    """Change brain *brain*'s facts (:data:`BRAIN_FACTS`); None gives a fact
-    back to the project's.
-
-    Raises
-    ------
-    KeyError
-        When the project has no such brain.
-    ValueError
-        For another fact or a value it cannot take.
+    """Change brain *brain*'s facts (:data:`BRAIN_FACTS`); None gives a fact back to the
+    project's. ``KeyError`` for no such brain, ``ValueError`` for another fact or value.
     """
     held = project.brains[brain]
     unknown = set(facts) - set(BRAIN_FACTS)
@@ -661,13 +566,7 @@ def set_brain(project: Project, brain: str, **facts: object) -> Project:
 
 
 def set_agent(project: Project, agent: str, **settings: object) -> Project:
-    """Change agent *agent*'s ``model`` or ``effort`` (made when new).
-
-    Raises
-    ------
-    ValueError
-        For another setting (its brains change through :func:`assign`).
-    """
+    """Change agent *agent*'s ``model`` or ``effort`` (made when new)."""
     unknown = set(settings) - {"model", "effort"}
     if unknown:
         raise ValueError(f"an agent has no setting {', '.join(sorted(unknown))}")

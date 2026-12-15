@@ -1,23 +1,4 @@
-"""The job spec: one filled form per ``langslice linear`` run.
-
-A host (the commands, MCP, the library) fills a :class:`JobSpec` and hands
-it to :func:`langslice.agent.engine.run`. Every checkbox a user sees maps
-to a field here; nothing else is user-facing. ``tasks`` are the steps asked
-of the agent; a step left out takes its answer from ``inputs``, and the job
-statement says so with the reason. Every tool is there in every run: what the
-person wants left alone reaches the agent as an instruction, never as a tool
-taken away or a write refused.
-
-Every setting is defined once, here, as a field of a frozen Pydantic model:
-its type, its default, its validation, a one-line description (the help of its
-flag) and, in ``Annotated`` metadata, what the commands add
-(:class:`~langslice.job.settings.walk.Cli`). The doors derive from it
-(:func:`~langslice.job.settings.walk.leaves`): the same default on every door.
-A spec is never changed in place; ``model_copy(update=...)`` makes the one
-that differs.
-
-See ``docs/reference/settings.md`` for the design this mirrors.
-"""
+"""The job spec: one filled form per ``langslice linear`` run."""
 
 from __future__ import annotations
 
@@ -92,15 +73,12 @@ def supplied_angles(
 ) -> tuple[tuple[float, float] | None, dict[str, tuple[float, float]]]:
     """``inputs.angles`` read: ``(stack, per_section)``.
 
-    Two forms. Stack-wide, ``{"pitch": deg, "yaw": deg}`` (the CLI's
-    ``--pitch``/``--yaw``): every section gets that plane, returned as
-    ``((pitch, yaw), {})``. Per section, ``{filename: {"pitch": deg,
-    "yaw": deg}, ...}`` (a registration made elsewhere, each section's own
-    plane): returned as ``(None, {filename: (pitch, yaw)})``; a section it
-    does not name keeps the flat plane. A missing part is 0. The form is
-    read from the values (numbers or objects); a mapping that mixes the two
-    is refused, as are other keys in an angle, and non-finite or
-    non-numeric degrees (``ValueError``). Empty or None: ``(None, {})``.
+    Stack-wide, ``{"pitch": deg, "yaw": deg}`` (the CLI's ``--pitch``/``--yaw``): every section
+    gets that plane, returned as ``((pitch, yaw), {})``. Per section,
+    ``{filename: {"pitch": deg, "yaw": deg}, ...}``: returned as
+    ``(None, {filename: (pitch, yaw)})``; a section it does not name keeps the flat plane. A
+    missing part is 0. A mapping that mixes the two forms is refused, as are other keys in an
+    angle and non-finite or non-numeric degrees (``ValueError``). Empty or None: ``(None, {})``.
     """
     if value is None or value == {}:
         return None, {}
@@ -135,15 +113,7 @@ def _micrometres(value: Any, where: str) -> float:
 
 
 def supplied_pixel_sizes(value: Any) -> tuple[float | None, dict[str, float]]:
-    """``inputs.pixel_size_um`` read: ``(stack, per_section)``.
-
-    Two forms. One number (the CLI's ``--pixel-size-um``): every file has that
-    µm per pixel, returned as ``(um, {})``. Per file, ``{filename: um, ...}``
-    (files of one stack scanned or exported at different sizes): returned as
-    ``(None, {filename: um})``; a file it does not name falls back to its own
-    tags. Non-numeric, non-finite or non-positive sizes are refused
-    (``ValueError``). None or empty: ``(None, {})``.
-    """
+    """``inputs.pixel_size_um`` read: ``(stack, per_section)``."""
     if value is None or value == {}:
         return None, {}
     if isinstance(value, dict):
@@ -157,27 +127,11 @@ def supplied_pixel_sizes(value: Any) -> tuple[float | None, dict[str, float]]:
 def supplied_damaged_regions(value: object, plane: str) -> dict[str, list[str]]:
     """Read ``inputs.damaged_regions``: ``{filename: [region entry, ...]}``.
 
-    The host's damage marks per section: atlas region acronyms or ids, each
-    optionally one hemisphere of the animal (``"root:right"``), as
-    ``mark_damage`` takes them. The atlas checks the names when the job
-    opens; here the shape and the sides.
-
-    Parameters
-    ----------
-    value
-        ``inputs.damaged_regions`` as given (None or empty: none).
-    plane
-        The job's plane: a side on a sagittal job is refused.
-
-    Returns
-    -------
-    dict
-        Filename -> its entries, as given.
-
-    Raises
-    ------
-    ValueError
-        For another shape, an unknown side, or a side on a sagittal job.
+    The host's damage marks per section: atlas region acronyms or ids, each optionally one
+    hemisphere of the animal (``"root:right"``), as ``mark_damage`` takes them. The atlas checks
+    the names when the job opens; here the shape and the sides. *plane* is the job's plane: a
+    side on a sagittal job is refused. ``ValueError`` for another shape, an unknown side, or a
+    side on a sagittal job.
     """
     if value is None or value == {}:
         return {}
@@ -559,9 +513,7 @@ class JobSpec(Strict):
         return data
 
     def has(self, task: str) -> bool:
-        """Whether *task* is asked of this run (in ``tasks``). A task left out is
-        said in the job statement, with what the host supplied for it; nothing
-        takes a tool away or refuses a write for it."""
+        """Whether *task* is asked of this run. A task left out is said in the job statement."""
         return task in self.tasks
 
     @property
@@ -570,16 +522,7 @@ class JobSpec(Strict):
         return [task for task in ALL_TASKS if self.has(task)]
 
     def image_settings(self) -> ImageSettings:
-        """Return the settings of this job the core reads.
-
-        Returns
-        -------
-        ImageSettings
-            The atlas and plane, how the sections are shown, the pixel
-            sizes and channel names the host gave, the picture level, the
-            whole form as text and
-            what a fit says of a section with no written transform.
-        """
+        """Return the settings of this job the core reads (:class:`ImageSettings`)."""
         inputs: dict[str, object] = self.inputs
         supplied = inputs.get("pixel_size_um")
         stack_um, file_um = supplied_pixel_sizes(supplied)
@@ -605,14 +548,7 @@ class JobSpec(Strict):
         )
 
     def missing_transform(self) -> str:
-        """Return what a fit says of a section with no written transform.
-
-        Returns
-        -------
-        str
-            :data:`NO_TRANSFORM`; for a job whose Linear task is off,
-            :data:`NO_TRANSFORM_LINEAR_OFF`.
-        """
+        """Return what a fit says of a section with no written transform (:data:`NO_TRANSFORM`)."""
         if self.has("transform"):
             return NO_TRANSFORM
         return NO_TRANSFORM_LINEAR_OFF
@@ -634,18 +570,12 @@ class JobSpec(Strict):
         return float(value) if value is not None else None
 
     def to_dict(self) -> dict[str, Any]:
-        """The spec as ``job.json`` holds it: JSON values, a setting at its
-        empty value left out where the file never listed it."""
+        """The spec as ``job.json`` holds it: JSON values, never-listed empty settings left out."""
         return self.model_dump(mode="json")
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> JobSpec:
-        """Rebuild from :meth:`to_dict` output.
-
-        ``ValueError`` naming each problem in a sentence: an unknown key as
-        ``Unknown job setting(s) [...]`` (a nested one as ``section.key``), a
-        refused value by its own message, a wrong type by its place.
-        """
+        """Rebuild from :meth:`to_dict` output; ``ValueError`` naming each problem in a sentence."""
         try:
             return cls.model_validate(data)
         except ValidationError as exc:
@@ -682,16 +612,13 @@ class JobSpec(Strict):
         job_dir: str | os.PathLike[str] | None = None,
         **settings: Any,
     ) -> JobSpec:
-        """The spec of a new job, the one way every door makes it (the
-        commands' job flags, ``create_job``, ``langslice job FOLDER init``).
+        """The spec of a new job, the one way every door makes it.
 
-        *image_folder* and *job_dir* are made absolute. *inputs* are read
-        once (:func:`supplied_inputs`). *registration* says a linear
-        registration file made elsewhere will be imported
-        (``langslice.verbs.jobs.with_registration``): it supplies every
-        section's placement, so inputs that do too are refused. *tasks* None
-        takes :func:`default_tasks`. *settings* are any other fields, checked
-        as :meth:`from_dict` checks them (``ValueError``).
+        *image_folder* and *job_dir* are made absolute. *inputs* are read once
+        (:func:`supplied_inputs`). *registration* says a linear registration made elsewhere will
+        be imported: it supplies every section's placement, so inputs that do too are refused.
+        *tasks* None takes :func:`default_tasks`. *settings* are any other fields, checked as
+        :meth:`from_dict` checks them (``ValueError``).
         """
         folder = _absolute(image_folder)
         supplied = supplied_inputs(inputs or {})
@@ -730,13 +657,12 @@ def _absolute(path: str | os.PathLike[str]) -> str:
 
 
 def supplied_inputs(inputs: Mapping[str, Any]) -> dict[str, Any]:
-    """*inputs* (``JobSpec.inputs``) as a job keeps them: positions as
-    millimetres, a transform given as six numbers ``[a, b, tx, c, d, ty]``
-    (LangSlice's normalized in-plane affine on the oriented section,
-    ``langslice.core.geometry.affine``) as a transform dictionary (one given
-    as a dictionary kept as it is), the cutting angles in either form as plain
-    degrees (:func:`supplied_angles`), each orientation as a dictionary; the
-    other keys as given. ``ValueError`` saying which entry is wrong."""
+    """*inputs* (``JobSpec.inputs``) as a job keeps them; ``ValueError`` names a wrong entry.
+
+    Positions become millimetres, a transform given as six numbers ``[a, b, tx, c, d, ty]``
+    (the normalized in-plane affine on the oriented section) a transform dictionary, cutting
+    angles in either form plain degrees, each orientation a dictionary; other keys as given.
+    """
     held = dict(inputs)
     if held.get("positions"):
         held["positions"] = {
@@ -798,12 +724,10 @@ def default_tasks(
 ) -> list[str]:
     """The tasks of a job whose ``tasks`` are not given, the same on every door.
 
-    Every task is on unless the job's supplied answers already settle it:
-    ``position`` is off when ``inputs.positions`` names every section of
-    *image_folder*, ``transform`` when ``inputs.transforms`` does, and both
-    when a linear registration made elsewhere is given (*registration*: it
-    supplies every section's position and transform), leaving ``nonlinear``,
-    which nothing a host supplies settles.
+    Every task is on unless the supplied answers settle it: ``position`` is off when
+    ``inputs.positions`` names every section of *image_folder*, ``transform`` when
+    ``inputs.transforms`` does, and both when a linear *registration* made elsewhere is given,
+    leaving ``nonlinear``, which nothing a host supplies settles.
     """
     if registration:
         return ["nonlinear"]

@@ -1,18 +1,4 @@
-"""Atlas sections for the toolbox, rendered at a plane's cutting angles.
-
-:func:`template_picture` and :func:`brain_mask` draw one plane
-(:class:`langslice.core.atlas.planes.AtlasPlanes`) as a picture and as a
-silhouette. One entry point for a job, :func:`atlas_section`, so the sections
-the agent looks at, the sections a fit is measured against and the sections a
-preview overlays are the
-same pixels. A plane with angles 0/0 at a position on a voxel plane is that
-voxel plane; any other is resampled
-(:data:`langslice.core.atlas.load.VOXEL_PLANE_TOLERANCE`). *angles* is the ``(pitch, yaw)`` to
-draw at: a section's own (``Section.angles``) for a picture of that section,
-``Stack.view_angles`` for one without a section; None reads
-``Stack.stack_angles``, which refuses a stack whose sections differ
-(:class:`langslice.core.stack.section.MixedAngles`).
-"""
+"""Atlas sections for the toolbox, rendered at a plane's cutting angles."""
 
 from __future__ import annotations
 
@@ -67,13 +53,10 @@ the brightest plane, and far above both kinds of leftover.
 
 
 def template_picture(planes: AtlasPlanes) -> Image.Image:
-    """The template on one plane as a grayscale PIL image, stretched to its
-    own brightest value.
+    """The template on one plane as a grayscale PIL image, stretched to its own brightest value.
 
-    A plane on a voxel plane is read off the grid; any other is resliced with
-    a cubic spline (:data:`langslice.core.atlas.load.VOXEL_PLANE_TOLERANCE`) and is
-    black where it holds nothing (:data:`EMPTY_PLANE_PEAK_FRACTION`), as the empty
-    voxel planes around it are.
+    A plane on a voxel plane is read off the grid; any other is resliced with a cubic spline and is
+    black where it holds nothing (:data:`EMPTY_PLANE_PEAK_FRACTION`).
     """
     values = planes.sample("template", order=3)
     touched = float(planes.sample("template", order=1).max(initial=0.0))
@@ -83,12 +66,7 @@ def template_picture(planes: AtlasPlanes) -> Image.Image:
 
 
 def brain_mask(planes: AtlasPlanes, target_size: tuple[int, int]) -> np.ndarray:
-    """Binary tissue silhouette of the atlas on one plane, at *target_size*
-    ``(width, height)``.
-
-    Non-zero annotation ids are opaque (255), background (0) transparent (0).
-    Resized NEAREST so the mask stays binary (bilinear would leave a halo).
-    """
+    """Binary tissue silhouette of the atlas on one plane at *target_size* (annotated 255)."""
     mask = (planes.sample(ANNOTATION) != 0).astype(np.uint8) * 255
     mask_img = Image.fromarray(mask, mode="L").resize(
         target_size, resample=Image.Resampling.NEAREST
@@ -117,14 +95,11 @@ def atlas_plane(
     frame: bool = False,
     angles: Angles | None = None,
 ) -> Rendered:
-    """The atlas template section at *position_mm*, at the plane's angles,
-    with the map from its pixels to the native plane's (:class:`Rendered`).
+    """The atlas template section at *position_mm*, at the plane's angles, with the map from its
+    pixels to the native plane's.
 
-    *frame* crops to the brain silhouette plus a margin. The silhouette comes
-    from the ANNOTATION, not the render's non-zero pixels: reference volumes
-    carry faint background noise that would put the bounding box back at the
-    canvas edges. The image is the caller's own copy: the cached plane is
-    never shared.
+    *frame* crops to the brain silhouette plus a margin, taken from the annotation (reference
+    volumes carry faint background noise). The image is the caller's own copy.
     """
     pitch, yaw = plane_angles(state, angles)
     key = (float(position_mm), str(state.plane), float(pitch), float(yaw), bool(frame))
@@ -163,17 +138,12 @@ def atlas_section(
     frame: bool = False,
     angles: Angles | None = None,
 ) -> Image.Image:
-    """The image of :func:`atlas_plane`: the atlas template section at
-    *position_mm*, at the plane's angles, the caller's own copy."""
+    """The image of :func:`atlas_plane`, the caller's own copy."""
     return atlas_plane(ctx, state, position_mm, frame=frame, angles=angles).image
 
 
 def atlas_sized(picture: Image.Image, long_edge: int) -> Image.Image:
-    """*picture*, an atlas render at its own voxel size, at most *long_edge*.
-
-    Shrunk to *long_edge* when larger; never upsampled, since the plane holds
-    no detail finer than its voxels. The same object when nothing changes.
-    """
+    """*picture* shrunk to at most *long_edge*, never upsampled; the same object when unchanged."""
     if max(picture.size) <= int(long_edge):
         return picture
     return resize_long_edge(picture, int(long_edge))

@@ -1,28 +1,4 @@
-"""One emlddmm stack fit, checked and built: what ``langslice.engines.emlddmm`` runs.
-
-The fit runs on LangSlice's own
-:class:`~langslice.engines.lddmm.stack.StackLDDMMRegistration` (``engine.py``
-builds it), in LangSlice's process or its engine service. It is
-emlddmm's joint fit of the placed sections against the 3-D atlas on the
-stack's current plane (``lock_slice_axis``): one 3-D warp read in each
-section's own plane, proposed per section. The warp moves points within the
-planes (``out_of_plane=False``), or with ``out_of_plane`` along the slicing
-axis too, emlddmm's default; each section then keeps the part in its plane.
-
-Frames. The stack frame has z along the planes' normal and (row, column) along the displayed
-atlas rows and columns, origin at the most anterior section's plane centre. Section k sits at its
-distance from that plane, snapped to a slot grid ``slot_um`` apart along the slicing axis (the
-agent's choice, no default; emlddmm needs evenly spaced slices, an empty slot carries no data,
-``W0`` 0). Each section enters already placed: its section image (by name), grey, read as it is in
-[0, 1], area-averaged to ``section_um``, resampled through the
-section's current registration (its
-deformation included, ``FitFrame.applied_map``) onto the stack's in-plane grid, which is the union
-of the sections' footprints. Marked damage (with the native margin) and everything outside the
-image get weight 0. The background mean muB is 1 on a white slide (the median of the image
-border over 0.5: brightfield, with muA 0) or 0 on a black one (fluorescence). The atlas
-image is read from BrainGlobe at 50 um
-(``_atlas_average.py``), divided by its mean.
-"""
+"""One emlddmm stack fit, checked and built: what ``langslice.engines.emlddmm`` runs."""
 
 from __future__ import annotations
 
@@ -58,8 +34,7 @@ def stack_call(
     view: bool,
     out_of_plane: bool = False,
 ) -> StackCall:
-    """One stack fit, checked and built: the stack, the engine's request and
-    how each section's result lands."""
+    """One stack fit, checked and built: the stack, the engine's request and the landing."""
     if fit not in FITS:
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT, f"fit is one of {', '.join(FITS)}; got {fit!r}"

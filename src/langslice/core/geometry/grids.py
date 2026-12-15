@@ -1,11 +1,4 @@
-"""The section and working pixel grids a fit moves between.
-
-Coordinates: a section pixel's centre is its integer index (OpenCV's
-convention); physical millimetres on the section are ``index * mm_per_px``,
-so pixel (0, 0)'s centre is at (0, 0) mm. The fit itself runs on a coarser
-*working* grid over the same physical area, and its displacement fields are
-in millimetres, which do not change between the two grids.
-"""
+"""The section and working pixel grids a fit moves between."""
 
 from __future__ import annotations
 

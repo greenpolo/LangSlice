@@ -1,21 +1,4 @@
-"""``look``'s pictures, one :class:`Look` in, :class:`Picture` objects out.
-
-Modes: ``section`` (each section alone, oriented, the whole image: a section
-image, ``preprocessed`` by default, or several raw channels together),
-``atlas`` (the plane at each position at the stack's view angles, or a
-section's own plane), ``overlay`` (each section under its current
-registration with the atlas borders, the applied deformation drawn unless
-``warp`` is ``none``), ``positioning`` (the stack along its slicing axis,
-ABBA's layout, in runs of positions) and ``planes`` (one section beside the
-atlas at candidate positions, one scale). Defaults never read the job's
-state, so one request draws the same kind of picture at every stage of a run.
-
-Each picture's recipe, ``{"renderer": "look", "args", "state", "base",
-"shown", "um_per_px"}``, holds the request, the facts of the stack it was
-drawn from (:func:`snapshot`), the unzoomed and shown content sizes and the
-micrometres per pixel shown; :func:`redraw` draws it again at a zoom window,
-from the stack as it was when it has changed since.
-"""
+"""``look``'s pictures, one :class:`Look` in, :class:`Picture` objects out."""
 
 from __future__ import annotations
 
@@ -102,9 +85,7 @@ UNCALIBRATED = " (uncalibrated)"
 
 
 def snapshot(state: Stack, ids: Sequence[str], *, view_angles: bool = False) -> dict[str, Any]:
-    """The facts of *state* a picture of *ids* depends on: each section's
-    :data:`SECTION_FIELDS` (their section images included), and with
-    *view_angles* the angles an atlas picture without a section is drawn at."""
+    """The facts of *state* a picture of *ids* depends on, plus *view_angles* for atlas pictures."""
     sections: dict[str, Any] = {}
     for section_id in ids:
         section = state.by_id(section_id)
@@ -129,8 +110,7 @@ def _without_annotations(data: dict[str, Any]) -> dict[str, Any]:
 
 
 def differs_since(state: Stack, held: dict[str, Any]) -> bool:
-    """Whether *state* differs from the snapshot *held* at all, landmark
-    markers included: then an old picture is drawn from the restored snapshot."""
+    """Whether *state* differs from the snapshot *held* at all, landmark markers included."""
     ids = list((held.get("sections") or {}).keys())
     return snapshot(state, ids, view_angles="view_angles" in held) != to_jsonable(held)
 
@@ -139,12 +119,12 @@ REGISTRATION_FIELDS: tuple[str, ...] = ("flip", "rotation_deg", "transform", "de
 
 
 def changed_since(state: Stack, held: dict[str, Any], *, besides: Collection[str] = ()) -> bool:
-    """Whether *state* differs from the snapshot *held* in anything the
-    picture depends on (a section gone included). Landmark markers and
-    damage marks are not part of it (:data:`ANNOTATION_FIELDS`): editing pairs
-    or marking damage changes nothing a picture shows of the stack. The
-    sections of *besides* were drawn under a registration they did not hold:
-    their :data:`REGISTRATION_FIELDS` are not compared."""
+    """Whether *state* differs from *held* in anything a picture depends on.
+
+    Landmark markers and damage marks are not part of it (:data:`ANNOTATION_FIELDS`). The sections
+    of *besides* were drawn under a registration they did not hold: their
+    :data:`REGISTRATION_FIELDS` are not compared.
+    """
     ids = list((held.get("sections") or {}).keys())
     now = _without_annotations(snapshot(state, ids, view_angles="view_angles" in held))
     then = _without_annotations(to_jsonable(held))
@@ -170,9 +150,7 @@ class SectionGone(RefusedError):
 
 
 def restored(state: Stack, held: dict[str, Any]) -> Stack:
-    """A copy of *state* with the snapshot *held* put back; *state* is
-    untouched. :class:`SectionGone` when a section of the
-    snapshot is no longer in the stack."""
+    """A copy of *state* with the snapshot *held* put back; :class:`SectionGone` if one is gone."""
     out = copy.deepcopy(state)
     snapshots = cast("dict[str, JsonObject]", held.get("sections") or {})
     for section_id in snapshots:
@@ -205,9 +183,7 @@ def image_words(
     names: Sequence[str],
     image: str,
 ) -> tuple[str, str]:
-    """``(short, full)``: what of the section is drawn, for a burned label and
-    for the index caption: the section image and what it is, or the raw
-    channels in their colours."""
+    """``(short, full)``: what of the section is drawn, for a burned label and the index caption."""
     if names:
         words = "raw " + colour_words(names)
         return words, f"{words}, each with automatic contrast"
@@ -224,8 +200,7 @@ def _orientation(record: Section) -> str:
 
 
 def _registration_words(request: Look, record: Section) -> str:
-    """``, registration 3 (not held)``: the registration a picture draws the
-    section under, when the request names one; empty otherwise."""
+    """``, registration 3 (not held)``: the registration a picture draws, empty if none is named."""
     named = request.registration_of(record.id)
     if named is None:
         return ""
@@ -287,8 +262,7 @@ def _marks(
     frame: Frame,
     warp: DeformableRecord | None = None,
 ) -> list[dict[str, Any]]:
-    """*record*'s landmarks and the script layers *request* names painted on
-    *image* through *frame*; the layers' notes."""
+    """*record*'s landmarks and requested script layers painted on *image*; the layers' notes."""
     layers: list[Layer] = [Landmarks(state, record, warp)]
     if request.layers:
         layers.append(ScriptLayers(state, record, request.layers, ws, warp))
@@ -387,12 +361,7 @@ def overlay_layers(
     *,
     store: RecordStore | None = None,
 ) -> PlacementLayers:
-    """The layers of *record*'s ``overlay`` picture under *request*, before
-    anything is burned into them: the section on the canvas, the atlas
-    borders' coverage, the frame and the scale bar's place
-    (:func:`langslice.core.pictures.canvas.placement_layers`), from the
-    options :func:`look` draws the same overlay with (its images, atlas
-    layers, highlighted regions, warp and long edge; no zoom)."""
+    """The layers of *record*'s ``overlay`` picture under *request*, before anything is burned."""
     request.shown_images(ws, record)
     request.atlas_channels(ws)
     request.regions(ws)
@@ -409,10 +378,7 @@ def overlay_layers(
 
 
 def atlas_image(ws: Workspace, state: Stack, position_mm: float, long_edge: int) -> Image.Image:
-    """The atlas plane at *position_mm* as :func:`look`'s ``atlas`` picture
-    draws it, without its caption: the default atlas layers at the stack's
-    view angles, framed to its anatomy, at most *long_edge* and never
-    enlarged past the plane's own voxels."""
+    """The atlas plane at *position_mm* as :func:`look`'s ``atlas`` picture draws it, no caption."""
     request = Look(mode="atlas", positions_mm=(position_mm,), long_edge=long_edge)
     return framed_atlas(
         ws, state, position_mm, request, long_edge=long_edge, angles=state.view_angles
@@ -511,12 +477,7 @@ def overlay_region_window(
     *,
     store: RecordStore | None = None,
 ) -> tuple[dict[str, Any], tuple[float, ...]]:
-    """A single region's bounds on the saved overlay's full canvas.
-
-    Use its snapshot and the renderer's side-aware contours, including the
-    registration's mirror, rather than a box measured on today's placement.
-    The margin is 5% of the region's extent on each axis.
-    """
+    """A single region's bounds (5% margin) on the saved overlay's full canvas."""
     request = Look.from_args(recipe["args"])
     request = replace(request, zoom=(), highlight=(region,), region_only=True)
     held = recipe.get("state") or {}
@@ -748,17 +709,13 @@ def look(
     base_um: float | None = None,
     zoom_edge: int | None = None,
 ) -> list[Picture]:
-    """The pictures of *request*: one per section (``section``,
-    ``overlay``), one per position (``atlas``), one per run of positions
-    (``positioning``: one for a short stack; with ``part``, that one).
+    """The pictures of *request*: one per section (``section``, ``overlay``), one per position
+    (``atlas``), one per run of positions (``positioning``; with ``part``, that one).
 
-    *store* (a :class:`~langslice.core.stack.record_store.RecordStore`) gives an
-    overlay its applied deformation. *angles* is the plane an atlas picture
-    without a section is drawn at (None: ``Stack.view_angles``). *base* /
-    *base_um* are the unzoomed picture's content size and scale when the
-    request zooms (:func:`redraw` passes the recipe's); without them the
-    unzoomed picture is measured first. *zoom_edge* is a positioning zoom's
-    long edge (None: the unzoomed picture's).
+    *store* gives an overlay its applied deformation. *angles* is the plane an atlas picture
+    without a section is drawn at (None: ``Stack.view_angles``). *base* / *base_um* are the unzoomed
+    picture's content size and scale when the request zooms; without them the unzoomed picture is
+    measured first. *zoom_edge* is a positioning zoom's long edge.
     """
     if request.mode not in MODES:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, f"mode must be one of {', '.join(MODES)}")
@@ -838,8 +795,7 @@ pixel, the section at its registered size)."""
 
 
 def section_size(record: Section) -> float:
-    """The section's registered size over its physical size: the geometric
-    mean of its transform's two scales, 1 without a transform that says."""
+    """The section's registered size over its physical size (1 without a transform)."""
     held = record.transform.physical if record.transform is not None else None
     across = None if held is None else held.scale_x
     down = None if held is None else held.scale_y
@@ -906,10 +862,11 @@ def redraw(
     store: RecordStore | None = None,
     zoom_edge: int | None = None,
 ) -> Picture:
-    """The picture of *recipe* drawn again at *window* (fractions of its
-    unzoomed content; empty: whole), from the stack as it was when the
-    recipe was made (``stale`` when it has changed since).
-    :class:`SectionGone` when a section it showed is gone.
+    """The picture of *recipe* drawn again at *window* from the stack as it was when the recipe was
+    made.
+
+    ``stale`` when the stack has changed since; :class:`SectionGone` when a section it showed is
+    gone.
     """
     request = replace(Look.from_args(recipe["args"]), zoom=tuple(float(v) for v in window))
     held = recipe.get("state") or {}
@@ -935,8 +892,7 @@ def redraw(
 
 
 def _base_um(recipe: dict[str, Any]) -> float | None:
-    """The unzoomed picture's micrometres per pixel, from a recipe drawn at
-    any window."""
+    """The unzoomed picture's micrometres per pixel, from a recipe drawn at any window."""
     um = recipe.get("um_per_px")
     window = (recipe.get("args") or {}).get("zoom") or []
     base, shown = recipe.get("base"), recipe.get("shown")

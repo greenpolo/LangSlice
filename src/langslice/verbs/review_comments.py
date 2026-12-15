@@ -16,10 +16,8 @@ if TYPE_CHECKING:
 
 
 def review_comments_tool(run: Run) -> dict[str, Json | list[Image.Image]]:
-    """Run the ``review_comments`` tool.
-
-    The reply holds ``status``, ``open`` (how many comments are open),
-    ``comments`` (each :class:`ReviewRow`'s fields) and the pictures.
+    """Answer with ``status``, ``open`` (how many comments are open), ``comments`` (each
+    :class:`ReviewRow`'s fields) and the pictures.
     """
     reviewed = review_pictures(run.job, run.workspace)
     count = sum(1 for row in reviewed.rows if row.state == OPEN)

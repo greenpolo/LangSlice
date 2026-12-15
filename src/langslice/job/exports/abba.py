@@ -1,120 +1,4 @@
-"""A job's registrations as an ABBA project file (``.abba``).
-
-:class:`Abba` (the Export menu's ``abba`` and ``abba_linear``,
-``job.export("abba")``; not written at submit) writes, from the stack as it
-stands, ``exports/<image folder>.abba``, which ABBA 0.25's File > Load State
-opens on its Allen CCFv3 atlas with the job's own image files. Each placed
-section is a slice at its position and the stack's cutting angles, with
-LangSlice's in-plane placement as ABBA's affine registration and an applied
-deformation as a BigWarp landmark registration on top, so the project
-reopens and edits in ABBA without LangSlice. Beside it,
-``exports/abba_export.json`` records what was written, the sections left
-out and why, and each warp's distance from the deformation.
-
-ABBA slices a whole stack at one pair of angles, so a stack whose sections'
-angles differ is refused (``BAD_ARGUMENT``); so is an atlas other than the
-Allen mouse CCFv3 or a plane other than coronal. A section without a
-placement, or that cannot be carried, is left out with its reason. The
-deformations' landmark pairs are placed in worker processes side by side,
-one per core and one thread each (each takes 10 to 20 s): most of the work
-is numpy's element-wise kernels, which use one thread.
-
-ABBA's world.
-A project file written from a job opens the job's own images in ABBA, so
-the section's pixels are carried into ABBA's world here.
-
-ABBA's frame, for its Allen CCFv3 atlas started coronal (x "RL", y "SI",
-z "AP"), as read off the transforms ABBA 0.25 writes into a QuPath project
-(``ABBA-Transform-*.json``) and checked against the lab's saves::
-
-    world = A(rx, ry) (atlas_mm - c) + (0, 0, AXIS_OFFSET_MM)
-
-``atlas_mm`` is the atlas point in millimetres in the order (ML, DV, AP),
-the BrainGlobe ``asr`` axes reversed; ``c`` is :data:`CENTRE_MM`; ``A`` is
-:func:`reslice_matrix` of ABBA's slicing rotations ``rx``, ``ry`` (radians),
-which are LangSlice's ``-pitch`` and ``-yaw``. A coronal section of the
-stack's cutting angles lies in one world plane ``z = location``, the slice's
-position in ABBA; its file pixels go to world ``x, y`` by an affine map.
-
-In ABBA the section's file pixel ``(x, y)`` (centres at integers) is first
-a source point in millimetres, ``((x - (W - 1) / 2) v, (y - (H - 1) / 2)
-v)`` (ABBA centres a source whose view transform is a bare voxel scale
-``v``), then placed by the registrations. :func:`abba_placement` returns
-the affine step that takes those source millimetres to the world, and the
-two world maps a deformation's landmark pairs are placed with.
-
-The file.
-ABBA 0.25 opens it with File > Load State. The file is a zip of three files,
-laid out as ABBA's own ``MultiSlicePositioner.saveState`` writes them:
-
-- ``_bdvdataset_0.xml``: a BigDataViewer dataset opening each section's
-  image file with Bio-Formats (one view setup per channel; the view
-  transform a bare voxel scale, which ABBA centres on the world origin);
-- ``sources.json``: one entry per channel source, naming its view setup;
-- ``state.json``: ABBA's version, the slicing rotations, and per slice its
-  actions: ``CreateSliceAction`` (its channel sources), ``MoveSliceAction``
-  (its location) and the registrations, LangSlice's affine step as ABBA's
-  ``AffineRegistration`` and an applied deformation as a
-  ``BigWarpSource2DRegistration`` (a thin-plate spline through landmark
-  pairs, which ABBA's "Edit last registration" opens in BigWarp).
-
-The geometry is computed by the caller; this module lays it out in ABBA's
-format only.
-
-The warp's landmark pairs.
-The file export (:class:`Abba`) writes a section's
-deformation as a SECOND ABBA registration step (a BigWarp thin-plate spline,
-``BigWarpSource2DRegistration``) on top of the affine step that
-:func:`abba_placement` gives it. ABBA applies
-the affine first, so the warp step maps points ALREADY PLACED by the affine.
-This module computes that step's landmark pairs.
-
-The caller passes two 3x3 maps on ``[x, y, 1]``: ``file_to_world`` takes a
-section's file pixel to ABBA's centred world millimetres after the affine
-step (the section side of a pair), and ``native_to_world`` takes a native
-atlas-plane pixel to the same millimetres. The atlas point the deformation
-gives a file pixel ``f`` is ``n_w(f)``
-(:meth:`langslice.core.maps.section_maps.SectionFrame.to_native`: the record's field
-on its fit grid, the working-grid resize and the orientation handled there).
-The warp step moves ``file_to_world(f)`` to ``native_to_world(n_w(f))``. Its
-landmark pairs are returned as ``source`` = the point before (the section
-side of the step) and ``target`` = where it goes (the atlas side), centred
-ABBA world millimetres. ABBA resamples with the pull-back ``target ->
-source``, a TPS interpolating these pairs.
-
-Where the pairs go. The region that matters is the atlas overlap: the
-section points inside the record's footprint (the placed atlas brain the
-fit worked on, widened by its margin) or that the deformation carries into
-the atlas brain, where ABBA draws atlas borders over the section. A job
-holds no tissue mask of its own, so the overlap stands for the tissue; a
-record with no overlap (none on the snapshot) uses the whole snapshot. At
-most :data:`MAX_POINTS` pairs (1089: ABBA's cost grows fast with the point
-count; in ABBA 0.24.1 building the step takes ~3 s at 1089 points against
-~5 min at 4225) are placed by :func:`langslice.core.maps.tps_landmarks.refine`:
-an even grid of about :data:`START_POINTS` over the overlap's bounding box and
-a coarse :data:`FRAME_SIDE` x :data:`FRAME_SIDE` grid over the rest of the
-snapshot, then pairs added where the spline's estimated atlas-side error
-(its section-side error times the deformation's local stretch) is largest
-at a search grid of :data:`SEARCH_SIDE` points along the snapshot's long
-side, until the budget
-or the tolerance (5 um at the search grid) is reached. A round whose new
-pairs fold the spline anywhere on the snapshot (tested on the search grid
-and on a finer lattice around each new pair) drops them near the fold.
-When that start already folds a smaller start is tried, then the even
-snapshot grids of 33x33 down to 9x9 points; only when every one folds is
-``ValueError`` raised.
-
-Accuracy. The sent pairs' spline is measured against the exact map at
-held-out probes inside the overlap (a lattice of twice the search grid's
-step, halfway between its points, never used to choose pairs), on both
-sides: on the atlas side, how far ABBA draws a section point from where
-LangSlice draws it (ABBA's inverse of the pull-back, by Newton's method),
-and on the section side. The exact map's own smallest sampled Jacobian (a
-65x65 screen) is reported, not enforced.
-
-``MIN_POINTS`` is the fewest pairs a warp takes and ``MIN_GRID_SIDE`` the
-even grid of that smallest budget.
-"""
+"""A job's registrations as an ABBA project file (``.abba``)."""
 
 from __future__ import annotations
 
@@ -186,32 +70,7 @@ MIN_REGION_FRACTION = 0.01
 
 @dataclass(frozen=True)
 class WarpLandmarks:
-    """Hold a deformation's landmark pairs for ABBA and their accuracy.
-
-    Parameters
-    ----------
-    source_mm
-        N-by-2 centred ABBA world millimetres: section points as the affine
-        step places them.
-    target_mm
-        Where the deformation takes them.
-    placement
-        ``adaptive`` (the greedy placement) or ``grid`` (an even snapshot
-        grid, the fallback).
-    region
-        Where the accuracy is measured and pairs are sought: ``atlas
-        overlap`` or ``whole snapshot``.
-    accuracy
-        The spline's measured difference from the deformation.
-    tolerance_mm
-        The tolerance the placement grew towards.
-    min_exact_jacobian
-        The deformation's own smallest sampled Jacobian (reported).
-    rounds
-        Greedy rounds run.
-    dropped
-        Pairs dropped because they folded the spline.
-    """
+    """A deformation's landmark pairs for ABBA, with the spline's accuracy and placement details."""
 
     source_mm: FloatArray
     target_mm: FloatArray
@@ -243,11 +102,7 @@ class _WorldMap:
         return to_native.transform_points(points_px)
 
     def stretch(self, points_px: FloatArray) -> FloatArray:
-        """Differentiate the deformation's target by its source.
-
-        Central differences a quarter of a fit-grid pixel apart, within
-        one cell of the record's bilinear field.
-        """
+        """Differentiate the deformation's target by its source (central differences)."""
         epsilon = _half_cell_px(self.frame, self.record)
         source_columns: list[FloatArray] = []
         target_columns: list[FloatArray] = []
@@ -260,11 +115,7 @@ class _WorldMap:
         return np.stack(target_columns, axis=2) @ per_source
 
     def in_overlap(self, points_px: FloatArray) -> BoolArray:
-        """Mark the points the atlas overlaps.
-
-        A point is in the overlap when it lies in the record's footprint
-        or the deformation carries it into the atlas brain.
-        """
+        """Mark the points inside the record's footprint or carried into the atlas brain."""
         footprint = np.asarray(self.record.footprint, dtype=bool)
         fit_size = (footprint.shape[1], footprint.shape[0])
         to_px = 1.0 / self.frame.fit_mm_per_px
@@ -292,12 +143,7 @@ class _WorldMap:
 
 @dataclass(frozen=True)
 class Budget:
-    """How many pairs a placement may use, and its starts and fallbacks.
-
-    The default is :data:`MAX_POINTS`; a smaller budget (a warp a person
-    will edit in BigWarp) scales the start grids by the same fraction and
-    keeps only the even fallback grids that fit.
-    """
+    """How many pairs a placement may use, with its start grids and even fallback grids."""
 
     max_points: int
     start_points: int
@@ -307,23 +153,7 @@ class Budget:
 
 
 def budget(*, max_points: int = MAX_POINTS) -> Budget:
-    """Size a placement's starts for at most *max_points* pairs.
-
-    Parameters
-    ----------
-    max_points
-        The most pairs, at least :data:`MIN_POINTS`.
-
-    Returns
-    -------
-    Budget
-        :data:`MAX_POINTS`'s starts scaled by ``max_points / MAX_POINTS``.
-
-    Raises
-    ------
-    ValueError
-        For fewer than :data:`MIN_POINTS` or more than :data:`MAX_POINTS`.
-    """
+    """Size a placement's starts for at most *max_points* pairs; ValueError outside the limits."""
     if not MIN_POINTS <= max_points <= MAX_POINTS:
         raise ValueError(f"A warp takes {MIN_POINTS} to {MAX_POINTS} landmark pairs")
     share = max_points / MAX_POINTS
@@ -346,37 +176,7 @@ def world_landmarks(
     tolerance_mm: float = TOLERANCE_MM,
     max_points: int = MAX_POINTS,
 ) -> WarpLandmarks:
-    """Place a warp step's landmark pairs in any ABBA world frame.
-
-    Parameters
-    ----------
-    frame
-        The section's frame.
-    record
-        The applied deformation.
-    file_to_world
-        3x3 on ``[x, y, 1]``: a file pixel to ABBA world millimetres after
-        the affine step (the section side of the pairs).
-    native_to_world
-        3x3 on ``[x, y, 1]``: a native atlas-plane pixel to the same world
-        millimetres (the atlas side).
-    tolerance_mm
-        The search error at which pairs stop being added.
-    max_points
-        The most pairs (:func:`budget`): fewer are easier to edit by hand
-        and follow the deformation less closely.
-
-    Returns
-    -------
-    WarpLandmarks
-        The pairs (module text) and their measured accuracy.
-
-    Raises
-    ------
-    ValueError
-        When the tolerance is not positive, the budget out of range, or
-        the spline folds at every start and every grid.
-    """
+    """Place a warp step's landmark pairs in any ABBA world frame."""
     if not np.isfinite(tolerance_mm) or tolerance_mm <= 0:
         raise ValueError("Export tolerance must be positive and finite")
     sizes = budget(max_points=max_points)
@@ -441,10 +241,7 @@ def _apply(matrix: FloatArray, points: FloatArray) -> FloatArray:
 
 
 def _lattice(size: tuple[int, int], step_px: float, first_px: float) -> FloatArray:
-    """Lay a square lattice of file points over the snapshot.
-
-    The points are *step_px* apart, the first *first_px* inside the edge.
-    """
+    """Lay a square lattice of file points over the snapshot."""
     xs = np.arange(-0.5 + first_px, size[0] - 0.5, step_px)
     ys = np.arange(-0.5 + first_px, size[1] - 0.5, step_px)
     grid_x, grid_y = np.meshgrid(xs, ys)
@@ -458,11 +255,7 @@ def _samples(
     *,
     region: str | None = None,
 ) -> tuple[Samples, str]:
-    """Sample the deformation on a lattice and mark the region.
-
-    The region is *region*, or else the atlas overlap unless it is too
-    small; its name is returned with the samples.
-    """
+    """Sample the deformation on a lattice and mark the region."""
     points = _lattice(exact.frame.file_size, step_px, first_px)
     source, target = exact.pairs(points)
     overlap = exact.in_overlap(points)
@@ -483,10 +276,7 @@ def _adaptive(
     tolerance_mm: float,
     sizes: Budget,
 ) -> PlacedPairs | None:
-    """Place pairs greedily from the first start that does not fold.
-
-    None when every start folds.
-    """
+    """Place pairs greedily from the first start that does not fold."""
     for count in (sizes.start_points, sizes.small_start_points):
         start = _start(exact.frame.file_size, search, count, sizes.frame_side)
         adaptive = refine(
@@ -503,11 +293,7 @@ def _adaptive(
 
 
 def _start(size: tuple[int, int], search: Samples, count: int, frame_side: int) -> FloatArray:
-    """Lay the start's file points.
-
-    About *count* points evenly spaced over the region's bounding box, and
-    a coarse snapshot grid of *frame_side* per side outside it.
-    """
+    """Lay the start's file points."""
     inside = search.points_px[search.in_region]
     x_low, x_high = _padded(inside[:, 0], size[0])
     y_low, y_high = _padded(inside[:, 1], size[1])
@@ -526,10 +312,7 @@ def _start(size: tuple[int, int], search: Samples, count: int, frame_side: int) 
 
 
 def _padded(values: FloatArray, length: int) -> tuple[float, float]:
-    """Find the span of *values* widened by the start margin.
-
-    The span is kept within the snapshot's *length* pixels.
-    """
+    """Find the span of *values* widened by the start margin."""
     low, high = float(np.min(values)), float(np.max(values))
     margin = START_MARGIN * (high - low)
     return max(low - margin, -0.5), min(high + margin, length - 0.5)
@@ -575,10 +358,7 @@ def _even_grid(exact: _WorldMap, search: Samples, sizes: Budget) -> Pairs:
 
 
 def _exact_jacobian(exact: _WorldMap) -> float:
-    """Find the deformation's smallest Jacobian on a snapshot screen.
-
-    The Jacobian is the residual's, in file pixels.
-    """
+    """Find the deformation's smallest Jacobian on a snapshot screen."""
     frame = exact.frame
     screen = _even(*_snapshot(frame.file_size), SCREEN_SIDE, SCREEN_SIDE)
     epsilon = _half_cell_px(frame, exact.record)
@@ -597,11 +377,7 @@ def _exact_jacobian(exact: _WorldMap) -> float:
 
 
 def _half_cell_px(frame: SectionFrame, record: DeformableRecord) -> float:
-    """Give a finite-difference step: a quarter of a fit-grid pixel.
-
-    The step is in file pixels, so both points of a central difference lie
-    in one cell of the record's bilinear field.
-    """
+    """Give a finite-difference step: a quarter of a fit-grid pixel."""
     fit_px = frame.file_size[0] / max(1, record.section_size[0])
     return 0.25 * max(float(fit_px), 1e-3)
 
@@ -629,19 +405,7 @@ MM_PER_UM = 1e-3
 
 
 def reslice_matrix(rotation_x: float, rotation_y: float) -> np.ndarray:
-    """Build ABBA's linear map from atlas (ML, DV, AP) mm to world mm.
-
-    Parameters
-    ----------
-    rotation_x, rotation_y
-        ABBA's slicing rotations, in radians.
-
-    Returns
-    -------
-    numpy.ndarray, shape (3, 3)
-        The world z is the atlas AP sheared by the tangents of the two
-        rotations; x and y are rescaled so the plane keeps its metric.
-    """
+    """Build ABBA's linear map from atlas (ML, DV, AP) mm to world mm."""
     tan_x, tan_y = math.tan(rotation_x), math.tan(rotation_y)
     cos_x, cos_y = math.cos(rotation_x), math.cos(rotation_y)
     return np.array(
@@ -655,34 +419,12 @@ def reslice_matrix(rotation_x: float, rotation_y: float) -> np.ndarray:
 
 
 def rotations(pitch_deg: float, yaw_deg: float) -> tuple[float, float]:
-    """Convert LangSlice's cutting angles to ABBA's slicing rotations.
-
-    Parameters
-    ----------
-    pitch_deg, yaw_deg
-        The stack's cutting angles, in degrees.
-
-    Returns
-    -------
-    tuple of float
-        ABBA's ``(rx, ry)``, in radians.
-    """
+    """Convert LangSlice's cutting angles in degrees to ABBA's slicing rotations in radians."""
     return -math.radians(pitch_deg), -math.radians(yaw_deg)
 
 
 def atlas_um_to_world(rotation_x: float, rotation_y: float) -> np.ndarray:
-    """Build the map from BrainGlobe ``asr`` micrometres to ABBA's world.
-
-    Parameters
-    ----------
-    rotation_x, rotation_y
-        ABBA's slicing rotations, in radians.
-
-    Returns
-    -------
-    numpy.ndarray, shape (3, 4)
-        Atlas micrometres (AP, DV, ML) to world millimetres.
-    """
+    """Build the map from BrainGlobe ``asr`` micrometres to ABBA's world."""
     reorder = np.zeros((3, 3))
     reorder[0, 2] = reorder[1, 1] = reorder[2, 0] = MM_PER_UM
     matrix = reslice_matrix(rotation_x, rotation_y)
@@ -695,21 +437,7 @@ def atlas_um_to_world(rotation_x: float, rotation_y: float) -> np.ndarray:
 
 @dataclass(frozen=True)
 class AbbaPlacement:
-    """One section's linear placement in ABBA's world frame.
-
-    Attributes
-    ----------
-    location_mm
-        The slice's position on ABBA's slicing axis (its world z).
-    affine_mm
-        3x3 on ``[x, y, 1]``: ABBA's centred source millimetres to world
-        ``x, y`` (the affine registration step).
-    file_to_world, native_to_world
-        3x3 on ``[x, y, 1]``: a file pixel, and a native atlas-plane pixel,
-        to world ``x, y`` after that step.
-    voxel_mm
-        The source's voxel size.
-    """
+    """One section's linear placement: slicing-axis position, source and file maps to world."""
 
     location_mm: float
     affine_mm: np.ndarray
@@ -719,20 +447,7 @@ class AbbaPlacement:
 
 
 def check_atlas(name: str, orientation: str, plane: str) -> None:
-    """Refuse an atlas or plane ABBA's frame here does not hold.
-
-    Parameters
-    ----------
-    name, orientation
-        The BrainGlobe atlas's name and axis orientation.
-    plane
-        The stack's plane.
-
-    Raises
-    ------
-    ValueError
-        Saying what ABBA cannot open.
-    """
+    """Refuse an atlas or plane ABBA's frame here does not hold."""
     if name not in ABBA_ATLASES or orientation not in ABBA_ORIENTATIONS:
         raise ValueError(f"ABBA's Allen CCFv3 atlas cannot hold a registration to {name}")
     if plane not in ABBA_PLANES:
@@ -745,27 +460,7 @@ def _planar(matrix: np.ndarray) -> np.ndarray:
 
 
 def abba_placement(frame: SectionFrame, rotation_x: float, rotation_y: float) -> AbbaPlacement:
-    """Carry a section's linear placement into ABBA's world.
-
-    Parameters
-    ----------
-    frame
-        The placed section's frame.
-    rotation_x, rotation_y
-        The stack's slicing rotations in ABBA (:func:`rotations`).
-
-    Returns
-    -------
-    AbbaPlacement
-        The slice's location, its affine step and its world maps.
-
-    Raises
-    ------
-    ValueError
-        When the atlas is not ABBA's Allen atlas, the section is not
-        coronal, it does not lie in one ABBA slice at these rotations, or
-        it has no pixel size.
-    """
+    """Carry a section's linear placement into ABBA's world."""
     facts = cast("dict[str, object]", frame.atlas)
     check_atlas(
         str(facts.get("name", "")),
@@ -836,17 +531,7 @@ SOURCE_CLASS = "bdv.SpimSource"
 
 @dataclass(frozen=True)
 class AbbaWarp:
-    """One section's warp step: landmark pairs in world millimetres.
-
-    Attributes
-    ----------
-    source_mm
-        N-by-2 section points as the affine step places them.
-    target_mm
-        Where the deformation takes them.
-    parameters
-        Kept with the registration, as text.
-    """
+    """One section's warp step: landmark pairs in world millimetres."""
 
     source_mm: np.ndarray
     target_mm: np.ndarray
@@ -855,29 +540,7 @@ class AbbaWarp:
 
 @dataclass(frozen=True)
 class AbbaSlice:
-    """One section as ABBA opens it.
-
-    Attributes
-    ----------
-    path
-        The section's image file.
-    size
-        Its width and height in pixels.
-    channels
-        The channel sources Bio-Formats opens it as.
-    rgb
-        Whether the file is RGB (split into its channels).
-    voxel_mm
-        Its pixel size in millimetres.
-    location_mm
-        Its position on ABBA's slicing axis.
-    atlas_z_mm
-        The atlas position ABBA's slice list gives for that location.
-    affine_mm
-        3x3 on ``[x, y, 1]``: centred source millimetres to world.
-    warp
-        The deformation's landmark pairs, or None.
-    """
+    """One section as ABBA opens it: file, channels, voxel size, placement and warp pairs."""
 
     path: Path
     size: tuple[int, int]
@@ -985,18 +648,7 @@ def _display(setup: int, color: tuple[int, int, int]) -> str:
 
 
 def dataset_xml(slices: list[AbbaSlice]) -> str:
-    """Write the BigDataViewer dataset that opens every section's channels.
-
-    Parameters
-    ----------
-    slices
-        The sections, in the order their sources are numbered.
-
-    Returns
-    -------
-    str
-        The dataset XML.
-    """
+    """Write the BigDataViewer dataset that opens every section's channels."""
     openers = json.dumps([_opener(item) for item in slices], separators=(",", ":"))
     setups: list[str] = []
     registrations: list[str] = []
@@ -1056,18 +708,7 @@ def _argb(color: tuple[int, int, int]) -> int:
 
 
 def sources_json(slices: list[AbbaSlice]) -> list[JsonObject]:
-    """List every channel source, as ABBA's ``sources.json``.
-
-    Parameters
-    ----------
-    slices
-        The sections, in the order their sources are numbered.
-
-    Returns
-    -------
-    list of JsonObject
-        One entry per channel source.
-    """
+    """List every channel source, as ABBA's ``sources.json``."""
     rows: list[JsonObject] = []
     for item in slices:
         for channel in range(item.channels):
@@ -1118,12 +759,7 @@ def _affine_action(affine_mm: np.ndarray, name: str) -> JsonObject:
 
 
 def _warp_action(warp: AbbaWarp, location_mm: float, name: str) -> JsonObject:
-    """Write the warp step as ABBA's ``BigWarpSource2DRegistration``.
-
-    ABBA resamples with the pull-back, world to section: ``srcPts`` are
-    where the deformation takes the points (the atlas side), ``tgtPts`` the
-    points as the affine step placed them.
-    """
+    """Write the warp step as ABBA's ``BigWarpSource2DRegistration``."""
     atlas_side = cast("Json", np.asarray(warp.target_mm).T.tolist())
     section_side = cast("Json", np.asarray(warp.source_mm).T.tolist())
     spline: JsonObject = {
@@ -1184,20 +820,7 @@ def _slice_entry(item: AbbaSlice, first: int) -> JsonObject:
 
 
 def state_json(slices: list[AbbaSlice], rotation_x: float, rotation_y: float) -> JsonObject:
-    """Write ABBA's ``state.json`` for the slices at these rotations.
-
-    Parameters
-    ----------
-    slices
-        The sections, in the order their sources are numbered.
-    rotation_x, rotation_y
-        ABBA's slicing rotations, in radians.
-
-    Returns
-    -------
-    JsonObject
-        The state document.
-    """
+    """Write ABBA's ``state.json`` for the slices at these rotations."""
     entries: list[Json] = []
     first = 0
     for item in slices:
@@ -1213,25 +836,7 @@ def state_json(slices: list[AbbaSlice], rotation_x: float, rotation_y: float) ->
 
 
 def project_bytes(slices: list[AbbaSlice], rotation_x: float, rotation_y: float) -> bytes:
-    """Write the whole ``.abba`` file.
-
-    Parameters
-    ----------
-    slices
-        The sections, in any order (ABBA orders them by location).
-    rotation_x, rotation_y
-        ABBA's slicing rotations, in radians.
-
-    Returns
-    -------
-    bytes
-        The zip ABBA's File > Load State opens.
-
-    Raises
-    ------
-    ValueError
-        When there is no section.
-    """
+    """Write the whole ``.abba`` file."""
     if not slices:
         raise ValueError("no placed section to write")
     state = state_json(slices, rotation_x, rotation_y)
@@ -1256,23 +861,7 @@ def _tiff_channels(path: Path) -> tuple[int, bool]:
 
 
 def image_channels(path: Path) -> tuple[int, bool]:
-    """Count the channels Bio-Formats opens an image file as.
-
-    Parameters
-    ----------
-    path
-        The section's image file.
-
-    Returns
-    -------
-    tuple
-        The number of channel sources, and whether the file is RGB.
-
-    Raises
-    ------
-    ValueError
-        When the file is neither a TIFF nor an image PIL reads.
-    """
+    """Count the channel sources Bio-Formats opens a file as, and whether it is RGB."""
     if path.suffix.lower() in {".tif", ".tiff"}:
         return _tiff_channels(path)
     try:
@@ -1308,18 +897,7 @@ class _Section:
 
 
 def project_name(state: Stack) -> str:
-    """Name the project file after the image folder.
-
-    Parameters
-    ----------
-    state
-        The stack, whose image folder names the file.
-
-    Returns
-    -------
-    str
-        ``<image folder>.abba``, or ``langslice.abba`` without a folder.
-    """
+    """Name the project file after the image folder."""
     stem = Path(str(state.image_folder or "")).name or "langslice"
     return f"{stem}.abba"
 
@@ -1330,24 +908,7 @@ def warp_pairs(
     placement: AbbaPlacement,
     landmarks: int,
 ) -> WarpLandmarks:
-    """Place one section's warp landmarks (run in a worker process).
-
-    Parameters
-    ----------
-    frame
-        The section's frame.
-    record
-        Its applied deformation.
-    placement
-        Its placement in ABBA's world.
-    landmarks
-        The most landmark pairs.
-
-    Returns
-    -------
-    WarpLandmarks
-        The pairs and their measured accuracy.
-    """
+    """Place one section's warp landmarks (run in a worker process)."""
     return world_landmarks(
         frame,
         record,
@@ -1415,10 +976,7 @@ def _prepare(
     angles: tuple[float, float],
     warps: bool,
 ) -> _Section:
-    """Carry one section's placement and file into ABBA's terms.
-
-    Raises ``OSError`` or ``ValueError`` saying why it cannot be.
-    """
+    """Carry one section's placement and file into ABBA's terms."""
     section, frame = framed
     placement = abba_placement(frame, *angles)
     path = Path(placed.workspace.image_path(section.id))
@@ -1482,8 +1040,7 @@ def _with_warps(prepared: list[_Section], landmarks: int) -> _Warped:
 def _placed_pairs(
     task: tuple[SectionFrame, DeformableRecord, AbbaPlacement, int],
 ) -> WarpLandmarks | OSError | ValueError:
-    """:func:`warp_pairs` of one section in a worker process, or the error that
-    leaves the section without a warp."""
+    """:func:`warp_pairs` of one section in a worker process, or its error."""
     try:
         return warp_pairs(*task)
     except (OSError, ValueError) as exc:
@@ -1492,7 +1049,7 @@ def _placed_pairs(
 
 @dataclass(frozen=True)
 class Abba:
-    """The ABBA project file (see the module text).
+    """The ABBA project file.
 
     Attributes
     ----------

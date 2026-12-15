@@ -1,20 +1,4 @@
-"""Where a section sits in the atlas: one plane and one affine.
-
-A section's linear placement is a :class:`~langslice.core.atlas.planes.SlicePlane`
-(its position along the slicing axis and its cutting angles) and one
-:class:`~langslice.core.geometry.transforms.AffineTransform`,
-``section_to_plane``, from the section's millimetres to pixel centres of the
-native atlas plane that SlicePlane cuts (ITK's direction: the fixed section to
-the moving atlas). Every holder of a placement holds this; every matrix on a
-grid of pixels is made from it at that grid.
-
-Pixel convention (ITK's): a pixel's centre is its integer index. A section's
-fit grid puts pixel ``i``'s centre at ``i * mm_per_px`` millimetres, so pixel
-``(0, 0)``'s centre is at ``(0, 0)`` mm. Fractions of an image (the stored
-six numbers, QuickNII's anchoring) run edge to edge from 0 to 1 and are
-converted at that one boundary
-(:func:`langslice.core.geometry.affine.pixel_fraction_map`).
-"""
+"""Where a section sits in the atlas: one plane and one affine."""
 
 from __future__ import annotations
 

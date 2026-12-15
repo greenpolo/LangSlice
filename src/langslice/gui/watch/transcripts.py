@@ -1,24 +1,4 @@
-"""A coding agent's own words, read from Claude Code's transcript of the run.
-
-A registration run by a coding agent leaves only its tool calls in the job
-folder: the agent's messages and reasoning summaries stay in its app. Claude
-Code writes every session as JSON lines under
-``~/.claude/projects/<project>/`` (``<session>.jsonl``; a subagent's under
-``<session>/subagents/``), appended while the session runs.
-:class:`TranscriptWords` finds the transcript whose ``start_job`` call names
-a job's folder and tails it, giving the viewer the records LangSlice's own
-agent trace would hold: one ``session`` record, then a ``model`` record per
-message (``text``) and per reasoning summary (``thought``), from that call
-on. The agent's own calls (a script it writes or runs, a wait, a picture or
-file it opens) are ``agent_call`` records, with the one-line description the
-agent gave a shell command, and ``agent_call_end`` records when their result
-comes (a background command's when its notice comes): most of an agent's work
-happens there, out of LangSlice's sight. LangSlice's own MCP calls are not
-among them: the job's event log has those.
-
-Read-only, and only on this computer. ``LANGSLICE_CLAUDE_TRANSCRIPTS`` names
-another folder of projects, or ``off``.
-"""
+"""A coding agent's own words, read from Claude Code's transcript of the run."""
 
 from __future__ import annotations
 
@@ -88,21 +68,8 @@ class Line(StrEnum):
 
 @dataclass(frozen=True)
 class Turn:
-    """One assistant turn of a transcript.
-
-    Parameters
-    ----------
-    at
-        When it was written, as the trace writes times (:func:`local_time`).
-    model
-        The model's id.
-    summaries
-        The reasoning summaries that are not empty.
-    messages
-        The messages the agent wrote, in order.
-    opened
-        The folders its ``start_job`` calls name (:func:`folder_key`).
-    """
+    """One assistant turn of a transcript: ``at`` when written, non-empty ``summaries``, the folders
+    its ``start_job`` calls name as ``opened``."""
 
     at: str
     model: str
@@ -114,31 +81,16 @@ class Turn:
 
 @dataclass(frozen=True)
 class Ended:
-    """Results of the agent's own calls: the user line that carries them, or a
-    background command's notice.
-
-    Parameters
-    ----------
-    at
-        When it was written, as :func:`local_time` writes times.
-    calls
-        Each ended call: ``id``, ``failed``, and ``background`` when the
-        result only says the command now runs in the background.
-    """
+    """Results of the agent's own calls: each ended call holds ``id``, ``failed`` and
+    ``background``."""
 
     at: str
     calls: tuple[JsonObject, ...]
 
 
 def projects_root() -> Path | None:
-    """Find the folder of Claude Code's projects.
-
-    Returns
-    -------
-    Path or None
-        ``~/.claude/projects``, the folder ``LANGSLICE_CLAUDE_TRANSCRIPTS``
-        names, or None when that is ``off`` or the folder is not there.
-    """
+    """The folder of Claude Code's projects, or None when ``LANGSLICE_CLAUDE_TRANSCRIPTS`` is
+    ``off`` or it is absent."""
     named = os.environ.get(ENV, "").strip()
     if named.lower() == OFF:
         return None
@@ -147,37 +99,12 @@ def projects_root() -> Path | None:
 
 
 def folder_key(path: str) -> str:
-    """Write a folder path the way two spellings of it compare equal.
-
-    Parameters
-    ----------
-    path
-        A folder path, with either slash and in any case.
-
-    Returns
-    -------
-    str
-        The path in lower case with forward slashes and no trailing slash.
-    """
+    """Write a folder path the way two spellings of it compare equal."""
     return path.replace("\\", "/").rstrip("/").lower()
 
 
 def job_folders(folder: Path, job_file: object) -> frozenset[str]:
-    """Name the folders a ``start_job`` call for a job may give.
-
-    Parameters
-    ----------
-    folder
-        The job folder.
-    job_file
-        What its ``job.json`` holds, or None before it is read.
-
-    Returns
-    -------
-    frozenset of str
-        The job folder, the images folder it sits in and the one its
-        ``job.json`` names, each as :func:`folder_key` writes it.
-    """
+    """The folders a ``start_job`` call for a job may give, each as :func:`folder_key` writes it."""
     named = {folder}
     if folder.name == JOB_DIRNAME:
         named.add(folder.parent)
@@ -189,18 +116,7 @@ def job_folders(folder: Path, job_file: object) -> frozenset[str]:
 
 
 def model_name(model_id: str) -> str:
-    """Write a Claude model id as the model's name.
-
-    Parameters
-    ----------
-    model_id
-        The id a transcript holds, such as ``claude-opus-4-1-20250805``.
-
-    Returns
-    -------
-    str
-        ``Claude Opus 4.1``; an id that is not Claude's as it is.
-    """
+    """Write a Claude model id as the model's name: ``Claude Opus 4.1``; another id as it is."""
     parts = model_id.split("-")
     if parts[0] != CLAUDE:
         return model_id
@@ -210,19 +126,7 @@ def model_name(model_id: str) -> str:
 
 
 def local_time(stamp: str) -> str:
-    """Write a transcript's UTC time as the trace writes times: local.
-
-    Parameters
-    ----------
-    stamp
-        An ISO time with its offset (``2026-01-02T03:04:05.678Z``).
-
-    Returns
-    -------
-    str
-        The same moment as a local ISO time without an offset, to the
-        second; *stamp* as it is when it cannot be read.
-    """
+    """Write a transcript's UTC time as the trace writes times: local."""
     try:
         moment = datetime.fromisoformat(stamp.replace("Z", "+00:00"))
     except ValueError:
@@ -258,10 +162,7 @@ def _opened(content: object) -> frozenset[str]:
 
 
 def _own_calls(content: object) -> tuple[JsonObject, ...]:
-    """The agent's own tool calls in a turn (:data:`OWN_TOOLS`), as
-    ``agent_call`` fields: ``id``, ``tool``, ``words`` (a shell command's
-    description), ``background``, ``path`` (the file a read or write names)
-    and ``command`` (a shell command's start and end: :func:`_ends`)."""
+    """The agent's own tool calls in a turn (:data:`OWN_TOOLS`), as ``agent_call`` fields."""
     calls: list[JsonObject] = []
     for block in _objects(content):
         name = str(block.get("name") or "")
@@ -282,14 +183,12 @@ def _own_calls(content: object) -> tuple[JsonObject, ...]:
 
 
 def _ends(command: str, keep: int = 400) -> str:
-    """A shell command's start and end, each *keep* characters at most: what a
-    script it writes and the command that runs it show, without the script."""
+    """A shell command's start and end, each *keep* characters at most."""
     return command if len(command) <= 2 * keep else command[:keep] + "\n...\n" + command[-keep:]
 
 
 def _results(content: object) -> tuple[JsonObject, ...]:
-    """The results a user line carries: each call's id, whether it failed, and
-    whether it only says the command went to the background."""
+    """The results a user line carries: each call's id, whether it failed, or went to background."""
     ended: list[JsonObject] = []
     for block in _objects(content):
         if block.get("type") != "tool_result":
@@ -336,8 +235,7 @@ def _record(line: bytes) -> JsonObject | None:
 
 
 def _turn(line: bytes) -> Turn | Ended | None:
-    """Parse one line: an assistant turn, the results of the agent's own
-    calls, or None for anything else."""
+    """Parse one line: an assistant turn, the results of the agent's own calls, or None."""
     if ASSISTANT_LINE not in line and RESULT_LINE not in line and NOTICE_LINE not in line:
         return None
     record = _record(line)
@@ -400,19 +298,7 @@ def _candidates(root: Path, since: float, until: float) -> list[Path]:
 
 
 def first_call_at(job_folder: Path) -> float | None:
-    """Read when a job's first tool call was made.
-
-    Parameters
-    ----------
-    job_folder
-        The job folder, whose ``logs/events.jsonl`` holds the calls.
-
-    Returns
-    -------
-    float or None
-        The first event's time in seconds since the epoch; None while the
-        file holds no event with a time.
-    """
+    """Read when a job's first tool call was made."""
     try:
         with (job_folder / LOGS_DIR / EVENTS_FILE).open("rb") as handle:
             first = _record(handle.readline()) or {}
@@ -426,15 +312,7 @@ def first_call_at(job_folder: Path) -> float | None:
 
 
 class TranscriptWords:
-    """The words of the Claude Code session that runs one job.
-
-    Parameters
-    ----------
-    root
-        The folder of Claude Code's projects; None reads nothing.
-    clock
-        The seconds that pace the search.
-    """
+    """The words of the Claude Code session that runs one job; *root* None reads nothing."""
 
     def __init__(self, root: Path | None, *, clock: Callable[[], float] = time.monotonic) -> None:
         self.root = root
@@ -446,24 +324,8 @@ class TranscriptWords:
         self._readers: dict[Path, _Reader] = {}
 
     def read(self, job_folder: Path, job_file: object, until: float) -> list[JsonObject]:
-        """Read the records written since the last call.
-
-        Parameters
-        ----------
-        job_folder
-            The folder the job's files are in (``<images>/langslice``).
-        job_file
-            What its ``job.json`` holds, or None before it is read.
-        until
-            When the job's files last changed (seconds since the epoch).
-
-        Returns
-        -------
-        list of JsonObject
-            Trace records (``session``, ``model``) in the order written;
-            empty until the job has made a tool call and its transcript is
-            known.
-        """
+        """Read the records written since the last call, in order; empty until the job has made a
+        tool call."""
         if self.root is None:
             return []
         if self._job is not None:

@@ -1,20 +1,4 @@
-"""Damage by atlas region: what the native fits leave out, and the picture of a mark.
-
-A section's damage is the atlas regions whose tissue it is missing, or has
-folded over other anatomy (``Section.damaged_regions``):
-acronyms or ids, each optionally one side (``"<acronym>:left"``,
-:mod:`langslice.core.atlas.regions`, the section's displayed left and right).
-Named by atlas region, a mark moves with the registration. The STalign,
-emlddmm and SPOmiAlign fits read it (a section frame's damage zone, from
-:func:`exclusions`) and leave its regions out without the caller repeating
-them; ``langslice.register``
-reads no mark (its ``moving_mask`` says what it leaves out).
-
-:func:`damage_picture` shows a mark: the marked regions hatched on the
-section under its current registration (stored transform and applied
-deformation) and on the atlas at the section's plane, side by side, on one
-canvas and one crop, so the two panels match pixel for pixel.
-"""
+"""Damage by atlas region: what the native fits leave out, and the picture of a mark."""
 
 from __future__ import annotations
 
@@ -56,16 +40,13 @@ HATCH_ALPHA = 0.8
 
 
 def entry_key(entry: str | int) -> tuple[str, str | None]:
-    """``(region lowercased, side or None)``: two entries name the same thing
-    exactly when their keys are equal. ``ValueError`` for an unknown side."""
+    """``(region lowercased, side or None)``: equal keys name the same thing."""
     region, side = split_side(entry)
     return region.lower(), side
 
 
 def normalized_entries(entries: Iterable[str | int]) -> list[str]:
-    """Region entries stripped, the side lowercased (``"<acronym>:left"``),
-    blanks and repeats (case-insensitive) dropped, in order. ``ValueError``
-    for an unknown side."""
+    """Region entries stripped, sides lowercased, blanks and case-insensitive repeats dropped."""
     out: dict[tuple[str, str | None], str] = {}
     for entry in entries:
         if not str(entry).strip():
@@ -78,31 +59,12 @@ def normalized_entries(entries: Iterable[str | int]) -> list[str]:
 
 
 def checked_entries(atlas: object, regions: Sequence[str | int], plane: Plane) -> list[str]:
-    """Check region entries against the atlas and return them normalized.
+    """Check a section's damage marks against the atlas and return them normalized.
 
-    The one check of a section's damage marks, whoever gives them (the
-    agent's ``mark_damage``, a host's ``inputs.damaged_regions``).
-
-    Parameters
-    ----------
-    atlas
-        The job's atlas.
-    regions
-        Acronyms or ids, each optionally with a side (``"<acronym>:left"``).
-    plane
-        The stack's plane: a side on a sagittal stack is refused.
-
-    Returns
-    -------
-    list of str
-        The entries as :func:`normalized_entries` gives them.
-
-    Raises
-    ------
-    RefusedError
-        ``BAD_ARGUMENT`` (a side that does not exist, an entry naming no
-        region), ``NOT_FOUND``, ``PRECONDITION`` (a side on a sagittal
-        stack).
+    *regions* are acronyms or ids, each optionally with a side
+    (``"<acronym>:left"``). Refuses with ``BAD_ARGUMENT`` (a side that does not
+    exist, an entry naming no region), ``NOT_FOUND`` or ``PRECONDITION`` (a
+    side on a sagittal stack).
     """
     try:
         names = normalized_entries(regions)
@@ -126,27 +88,10 @@ def side_pair_refusal(
     """Refuse a side the section's current placement does not have.
 
     ``left`` and ``right`` are the animal's hemispheres and fit every
-    placement. A half of the picture is the section's as it is shown:
-    ``shown_left`` and ``shown_right`` where its placement runs the atlas
-    midline closer to vertical, ``shown_top`` and ``shown_bottom`` where
-    closer to horizontal.
-
-    Parameters
-    ----------
-    state
-        The stack the section is in.
-    workspace
-        The job's workspace: its atlas and the section's files.
-    section
-        The section the entries mark.
-    names
-        Normalized region entries.
-
-    Returns
-    -------
-    RefusedError or None
-        ``PRECONDITION`` naming the pair to use; None when every side
-        fits, or the section has no usable placement (not checked).
+    placement. ``shown_left`` and ``shown_right`` fit where the placement runs
+    the atlas midline closer to vertical, ``shown_top`` and ``shown_bottom``
+    where closer to horizontal. Returns a ``PRECONDITION`` naming the pair to
+    use; None when every side fits or the section has no usable placement.
     """
     try:
         grid = fit_grid(state, workspace, section)
@@ -182,11 +127,9 @@ def exclusions(
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """``(restrict_to, exclude)`` one fit of *record* runs with.
 
-    *restrict_to* (a fit by these regions only; empty: every region) is kept as
-    given. *exclude* is the section's marked regions, except a marked entry
-    that *restrict_to* names exactly (same region, same side or none): an
-    explicit request for that region wins. Repeats are dropped
-    (case-insensitive). Every fit takes its regions through here.
+    *restrict_to* (empty: every region) is kept as given. *exclude* is the
+    section's marked regions, except an entry *restrict_to* names exactly (same
+    region and side): an explicit request wins. Repeats are dropped.
     """
     restrict = tuple(str(name).strip() for name in restrict_to if str(name).strip())
     named = {entry_key(name) for name in restrict}
@@ -203,10 +146,7 @@ def exclusions(
 
 
 def marked_area(ws: Workspace, record: Section, frame: Frame, size: tuple[int, int]) -> np.ndarray:
-    """Where *record*'s marked regions fall on a picture of *size* whose
-    content is *frame* (a placement picture of the section): bool, True
-    inside the marked regions (nearest native pixel, as the labels layer),
-    all False without marks or off the content."""
+    """Bool mask of *record*'s marked regions on a picture of *size* whose content is *frame*."""
     width, height = size
     entries = list(record.damaged_regions)
     if not entries:
@@ -222,9 +162,7 @@ def marked_area(ws: Workspace, record: Section, frame: Frame, size: tuple[int, i
 
 @dataclass(frozen=True, eq=False)
 class DamageHatch:
-    """*record*'s marked regions as a picture layer
-    (:class:`~langslice.core.pictures.layer.Layer`): diagonal
-    :data:`HATCH_COLOR` lines inside them, the tissue visible between."""
+    """*record*'s marked regions as a picture layer of diagonal hatch lines."""
 
     ws: Workspace
     record: Section
@@ -261,19 +199,13 @@ def damage_picture(
 ) -> Picture:
     """The section's marked regions, hatched, on the section and on the atlas.
 
-    Left: the section under its current registration (the stored transform,
-    identity without; the applied deformation from *store*, a
-    ``deformation.RecordStore``, when it is current) with the atlas borders
-    faint and the marked regions' outlines strong. Right: the atlas template
-    at the section's position and angles, on the same canvas and crop, with
-    the same lines. Inside the marked regions both panels carry diagonal
-    :data:`HATCH_COLOR` lines, the tissue visible between them. Each panel
-    is *long_edge* on its long side (512 pixels
-    when None). Captioned with the marked regions and the note.
-
-    :class:`RefusedError` ``PRECONDITION`` for one without marked regions;
-    ``NOT_FOUND`` (unknown regions) and the side refusals (a side the
-    placement cannot define) pass through.
+    Left: the section under its current registration (identity without a
+    transform; the applied deformation from *store* when current) with faint
+    atlas borders and strong outlines of the marked regions. Right: the atlas
+    template at the section's position and angles, same canvas and lines. Each
+    panel is *long_edge* on its long side (512 when None), captioned with the
+    regions and the note. ``PRECONDITION`` for a section without marked
+    regions; ``NOT_FOUND`` and the side refusals pass through.
     """
     from langslice.core.geometry.calibration import calibrate
     from langslice.core.pictures.canvas import (

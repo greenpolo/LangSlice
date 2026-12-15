@@ -1,64 +1,8 @@
 """The GUI's loopback server: the page, the job list, snapshots and pictures.
 
-One ``ThreadingHTTPServer`` on 127.0.0.1, every path under a random token
-(``/<token>/``), the ``Host`` header checked against the port (a page on
-another site cannot reach it through a rebound name), a strict
-Content-Security-Policy and ``no-store``. GET endpoints:
-
-- ``""`` (``index.html``, served at that one address) and every other file
-  directly in ``static/`` whose name :data:`STATIC_NAME` matches (the page's
-  scripts, styles, fonts and logo), its type from its extension
-  (:data:`STATIC_TYPES`);
-- ``jobs``: the job list (``JobList.listing``);
-- ``jobs/<n>/snapshot?since=&gen=&sv=``: ``JobWatcher.snapshot``;
-- ``jobs/<n>/picture/<number>``: a saved ``view.jpg`` by its picture number,
-  read from disk, never by path;
-- ``jobs/<n>/strip``: the positioning strip's facts (``JobRenderer.strip``);
-- ``jobs/<n>/space`` and ``jobs/<n>/shell``: the 3D view's sections and
-  atlas brain (``JobRenderer.space``, ``JobRenderer.shell``);
-- ``jobs/<n>/render/overlay/<section>?edge=&key=&part=``,
-  ``jobs/<n>/render/thumb/<section>?edge=&key=`` and
-  ``jobs/<n>/render/cutout/<section>?edge=&key=&style=``: one part of a
-  section under its current registration (``part`` ``tissue``, ``borders``,
-  ``marks`` or ``regions``; ``image=`` a made image for the tissue,
-  ``regions=`` the names outlined), its raw thumbnail, or its thumbnail cut
-  to its tissue in the dark look or, with ``style=paper``, the light one (the
-  3D view's), drawn now (``render.py``); the section is its filename,
-  URL-encoded, and must be one of the job's; ``key`` is the page's own (the
-  current state is drawn whatever it says);
-- ``jobs/<n>/render/atlas/<k>?edge=``: the strip's *k*-th atlas thumbnail;
-- ``settings``: the Settings tab's state (``Settings.state``);
-- ``jobs/<n>/export``: the job's last export (``export.Exports.state``);
-- ``projects``: the project list (``ProjectList.listing``);
-  ``projects/choices``: the Start page's choices (``forms.projects.choices``);
-- ``projects/<n>?v=``: the project (``ProjectWatch.view``), or only
-  ``{"version"}`` while it is still version *v*;
-- ``projects/<n>/run``: its brains' jobs and its agents (``ProjectList.run``);
-- ``projects/<n>/thumb?image=&edge=``: a thumbnail of one of the images the
-  project lists (``pictures.files``), never of another file;
-- ``browse?path=``: a folder's sub-folders and images (``watch.folders``).
-
-The snapshot carries the job's review comments (``review.json``,
-:mod:`langslice.job.review`).
-
-A render that is refused answers 409 with ``{"error"}``, one not drawn
-within ``render.WAIT_S`` 503. Only the folders the job list holds are
-read, and the viewer writes nothing of the registration: every job endpoint
-is GET only but ``jobs/<n>/comments`` and the export's, and a render writes
-nothing to the job folder. Four kinds of POST, all through
-:meth:`GuiServer.post`, which also needs this server's ``Origin``: the
-Settings tab's (``settings.POSTS``); the review comments'
-(``jobs/<n>/comments``: ``{"section", "box", "text"}`` keeps a comment,
-``{"remove": id}`` takes one away; the job's ``review.json``); and the
-Export menu's, ``jobs/<n>/export`` (``{"format"}``: start writing the job's
-export, under its ``exports/`` folder only) and ``jobs/<n>/export/reveal``
-(open that folder in the system's file browser). The project pages write
-the project file only, through :mod:`langslice.job.project`:
-``projects/new`` (``{"folder", "name"}``), ``projects/open``
-(``{"folder"}``) and ``projects/<n>/edit`` (one edit,
-:mod:`.forms.projects`), each answered with the project as it now stands.
-An add with ``preview: true`` only counts new images by brain.
-"""
+One ``ThreadingHTTPServer`` on 127.0.0.1, every path under a random token (``/<token>/``), the
+``Host`` header checked against the port (a page on another site cannot reach it through a
+rebound name), a strict Content-Security-Policy and ``no-store``."""
 
 from __future__ import annotations
 
@@ -153,32 +97,15 @@ def _exports(exports: Exports | None) -> Exports:
 
 
 def port_in_use(exc: OSError) -> bool:
-    """Tell whether a server failed to bind because the port is taken.
-
-    Windows refuses a port another program listens on as forbidden
-    (WSAEACCES), not as in use.
-
-    Parameters
-    ----------
-    exc
-        The error binding the server's socket raised.
-
-    Returns
-    -------
-    bool
-        True when another socket holds the port.
-    """
+    """Whether a server failed to bind because the port is taken (Windows says forbidden, not in
+    use)."""
     if sys.platform == "win32":
         return exc.winerror in (errno.WSAEADDRINUSE, errno.WSAEACCES)
     return exc.errno == errno.EADDRINUSE
 
 
 class GuiServer:
-    """The server of one ``langslice gui`` process (see the module text).
-
-    *renders* draws the viewer's pictures (one pool for the server; None
-    makes one on BrainGlobe's atlases).
-    """
+    """The server of one ``langslice gui`` process; *renders* draws the viewer's pictures."""
 
     def __init__(
         self,
@@ -294,16 +221,14 @@ class GuiServer:
             return 404
 
     def _browse(self, query: dict[str, list[str]]) -> Answer:
-        """A folder's listing for the window's file browser; 400 with
-        ``{"error"}`` for a path that is not a readable folder."""
+        """A folder's listing for the window's file browser; 400 for a path that is not a folder."""
         try:
             return self._json(folder_listing(query.get("path", [""])[0]))
         except OSError as exc:
             return self._error(exc, 400)
 
     def _project(self, index: int, part: str, query: dict[str, list[str]]) -> Answer:
-        """Answer ``projects/<n>``, its ``/run`` or a ``/thumb``; 404 for an
-        index the list does not hold or an image the project does not list."""
+        """Answer ``projects/<n>``, its ``/run`` or a ``/thumb``; 404 for an unknown one."""
         watch = self.projects.get(index)
         if watch is None:
             return 404
@@ -329,8 +254,7 @@ class GuiServer:
         return self._json({**view, "index": index})
 
     def _project_post(self, resource: str, request: object) -> Answer:
-        """Make, open or edit a project; the project as it now stands, or
-        ``{"error"}`` with 400."""
+        """Make, open or edit a project; the project as it now stands, or ``{"error"}`` with 400."""
         fields = cast("dict[str, object]", request) if isinstance(request, dict) else {}
         try:
             if resource == "projects/new":
@@ -359,10 +283,7 @@ class GuiServer:
         return self._json({**watch.view(), "index": index})
 
     def _job_route(self, resource: str, query: dict[str, list[str]]) -> Answer:
-        """Answer a ``jobs/<n>/...`` route.
-
-        404 for another path, or an index the job list does not hold.
-        """
+        """Answer a ``jobs/<n>/...`` route."""
         for pattern, route in self._routes:
             match = pattern.fullmatch(resource)
             if match is None:
@@ -387,9 +308,7 @@ class GuiServer:
         return self._json(data)
 
     def _point(self, watcher: JobWatcher, items: list[dict[str, Any]]) -> None:
-        """Add to each of the agent's words what they point at
-        (:func:`.watch.pointing.pointed`), once: the sections, places and angles
-        always, the regions once the job's atlas has been read for its pictures."""
+        """Add to each of the agent's words what they point at (:func:`.watch.pointing.pointed`)."""
         words = [i for i in items if i.get("kind") in WORDS and "pointed" not in i]
         if not words:
             return
@@ -494,11 +413,7 @@ class GuiServer:
         return self.renders.renderer(watcher.folder, watcher.current_stack)
 
     def _drawn(self, draw: Callable[[], bytes], kind: str = "image/jpeg") -> Answer:
-        """Answer with a drawn picture of content type *kind*, or why there is none.
-
-        404 for a section or atlas position the job does not have, 409 with
-        ``{"error"}`` for a refusal, 503 when the picture took too long.
-        """
+        """Answer with a drawn picture of content type *kind*, or why there is none."""
         try:
             return draw(), kind
         except UnknownSection:
@@ -515,13 +430,11 @@ class GuiServer:
     def post(
         self, raw_path: str, headers: Any, body: bytes | None
     ) -> int | tuple[bytes, str] | tuple[bytes, str, int]:
-        """A POST to a Settings, Export, review comment or project resource:
-        the token, the ``Host``, an ``Origin`` of this server (a page of
-        another site cannot send one), ``Sec-Fetch-Site`` same-origin when
-        sent, a JSON body of at most :data:`MAX_BODY` bytes (project edits
-        can list many paths, up to :data:`MAX_PROJECT_EDIT`). Every other path
-        is GET only (405). A refused request is answered ``{"error"}`` with
-        400."""
+        """A POST to a Settings, Export, review comment or project resource.
+
+        It needs the token, ``Host``, an ``Origin`` of this server and a JSON body of at most
+        :data:`MAX_BODY` bytes (:data:`MAX_PROJECT_EDIT` for project edits); other paths are GET
+        only."""
         parsed = urlsplit(raw_path)
         prefix = f"/{self.token}/"
         origin = f"http://127.0.0.1:{self.port}"
@@ -572,11 +485,7 @@ class GuiServer:
     def _comment(
         self, index: int, request: object
     ) -> int | tuple[bytes, str] | tuple[bytes, str, int]:
-        """Keep or remove a review comment of job *index*.
-
-        A refused one is ``{"error"}`` with 400; else the answer is the
-        comments as they now stand.
-        """
+        """Keep or remove a review comment of job *index*."""
         watcher = self.jobs.get(index)
         if watcher is None:
             return 404
@@ -601,10 +510,7 @@ class GuiServer:
         return self._json({"comments": [asdict(row) for row in rows]})
 
     def _comment_rows(self, watcher: JobWatcher) -> list[CommentRow]:
-        """Return a job's review comments as the page gets them.
-
-        The file is read again only when it or the job's state changed.
-        """
+        """Return a job's review comments as the page gets them."""
         with self._comments_lock:
             watch = self._comments.setdefault(watcher.folder, CommentWatch(watcher.folder))
             return watch.rows(watcher.current_stack(), watcher.state_version)

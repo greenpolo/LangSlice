@@ -1,57 +1,4 @@
-"""emlddmm's stack fit as a registration method: :class:`StackLDDMMRegistration`.
-
-emlddmm (Tward et al., Front Neurosci 14:52, 2020; its slice-matching fit of
-serial sections, twardlab/emlddmm) registers a 3-D moving image (the atlas
-volume) to a fixed stack of sections in one energy, built here on
-``stackfit``'s pieces. A fixed point ``(depth, row, column)`` of slice ``k``
-is moved in its plane by the slice's rigid motion (``A2d``, a 2-D affine
-projected onto rotations after every step), then by the stack's 3-D affine
-(``A``, a moving point to a fixed one, so its inverse is taken), then by the
-inverse of the flow of a 3-D :class:`~langslice.engines.stackfit.velocity.VelocityField`,
-and the moving image is read there. The energy is emlddmm's,
-
-``E = DJ / 2 sum_x W0 WM (f(I(phi^-1 A^-1 A2d^-1 x)) - J(x))^2 / sigmaM^2
-+ DV / (2 nt sigmaR^2) sum_t |L v_t|^2``,
-
-with ``f`` the moving image mapped into the fixed intensities in blocks of
-the stack (``contrast_block``, one gain and offset per channel and block,
-:func:`~langslice.engines.stackfit.losses.intensity_matched`, held through
-each step's gradient), ``W0`` the fixed mask and ``WM`` each pixel's share
-of the matching class of a three-class mixture recomputed every
-``mixture_every`` steps (:func:`~langslice.engines.stackfit.mixture.mixture_weights`,
-one round, the classes' spreads fixed, their shares the last weighing's, the
-background and artifact means given or the fixed image's 0.1 and 99.9
-percentiles).
-
-The steps are emlddmm's gradient descent: the velocity steps by
-``learning_rate`` along its gradient smoothed by the kernel and by a second,
-narrow kernel a tenth of a moving voxel wide; the affine and each slice
-motion step by ``affine_learning_rate`` and ``slice_learning_rate`` along
-their gradients raised by the metric the moving grid's voxel positions pull
-back (``sum_x (E_i x) . (E_j x)`` over the voxels, so the affine's step is
-measured about the moving space's origin: centre the moving image's physical
-points). Every ``reduce_every`` steps the velocity's and the affine's steps
-shrink by ``reduce_factor`` when the largest velocity, the affine's shift or
-its linear part has turned back and forth. With ``lock_slice_axis`` the
-affine's first row (the stack's depth) keeps its start, so the planes stay
-where the initial transform puts them; without ``out_of_plane`` the velocity
-is projected onto the planes after every step; an ``up_vector`` (a moving
-direction) is turned back to point up the stack's rows after every step, the
-turn taken out of the slice motions. Each slice motion takes the affine's
-in-plane shift after every step.
-
-The fit runs over a pyramid: level ``l`` shrinks the moving image by
-``moving_shrink_factors[l]`` (block means) and the fixed stack and its mask
-by ``fixed_shrink_factors[l]`` (means weighed by the mask) and takes
-``iterations[l]`` steps from where the level before ended.
-
-Both images are 3-D with physical axis ``k`` along array axis ``k`` (the
-stack's ``(depth, row, column)`` micrometres; the slices evenly spaced along
-the first). The result's transform carries a fixed point to the moving
-image: :class:`SliceAffineTransform`, the affine's inverse, then the flow
-(a :class:`~langslice.engines.stackfit.velocity.VelocityTransform`); its
-parameters hold the affine, the slice motions, the weights and the energy.
-"""
+"""emlddmm's stack fit as a registration method: :class:`StackLDDMMRegistration`."""
 
 from __future__ import annotations
 
@@ -80,15 +27,7 @@ REVERSED = np.array(
 
 @dataclass(frozen=True)
 class _Numbers:
-    """emlddmm's constants the method does not expose.
-
-    ``contrast_ridge`` scales the identity added to each block's
-    least-squares system (by its largest entry plus one); ``mixture_start``
-    are the starting shares of the matching, artifact and background classes;
-    ``mean_quantiles`` the fixed image's quantiles taken for the background
-    and the artifact mean when none is given; ``turn_history`` the records a
-    turn back and forth is read from.
-    """
+    """emlddmm's constants the method does not expose."""
 
     contrast_ridge: float = 1e-7
     mixture_start: tuple[float, float, float] = (0.8, 0.1, 0.1)
@@ -100,10 +39,10 @@ NUMBERS = _Numbers()
 
 
 class SliceAffineTransform(Transform):
-    """A 2-D affine per slice of a stack, ITK's ``Transform`` of 3-D stack
-    points ``(depth, row, column)``: each point's ``(row, column)`` moved by
-    the affine (``(3, 3)``, on ``(row, column)``) of the slice whose depth is
-    nearest, its depth kept."""
+    """A 2-D affine per slice of a stack, ITK's ``Transform`` of 3-D stack points ``(depth, row,
+    column)``: each point's ``(row, column)`` is moved by the affine (``(3, 3)``) of the slice whose
+    depth is nearest, its depth kept.
+    """
 
     def __init__(self, depths_um: npt.ArrayLike, matrices: npt.ArrayLike) -> None:
         self.depths_um = np.asarray(depths_um, dtype=np.float64)
@@ -127,9 +66,16 @@ class SliceAffineTransform(Transform):
 
 @dataclass(frozen=True)
 class StackLDDMMRegistration:
-    """emlddmm's slice-matching LDDMM of a 3-D moving image to a fixed stack
-    (module text). The defaults are emlddmm's published mouse serial-section
-    example's.
+    """emlddmm's slice-matching LDDMM of a 3-D moving image to a fixed stack, with emlddmm's
+    published mouse serial-section example's defaults.
+
+    A fixed point ``(depth, row, column)`` of slice ``k`` is moved in its plane by the slice's
+    rigid motion, then by the stack's 3-D affine (moving point to fixed one, so its inverse is
+    taken), then by the inverse of the flow of a 3-D velocity field, and the moving image is read
+    there. The moving image is mapped into the fixed intensities in blocks of the stack, and each
+    pixel is weighted by its share of the matching class of a three-class mixture. The fit runs
+    over a pyramid of levels. The result's transform carries a fixed point to the moving image;
+    its parameters hold the affine, the slice motions, the weights and the energy.
 
     Parameters
     ----------
@@ -138,8 +84,8 @@ class StackLDDMMRegistration:
     velocity_spacing_um
         The velocity grid's node spacing (``dv``), um.
     velocity_expand
-        How far the velocity grid reaches past the moving image, a fraction
-        of its extent on each side (``v_expand_factor``).
+        How far the velocity grid reaches past the moving image, a fraction of its extent on each
+        side (``v_expand_factor``).
     regularizer_sd
         The regularizer's standard deviation (``sigmaR``).
     time_steps
@@ -163,23 +109,31 @@ class StackLDDMMRegistration:
     slice_start
         The motions step after this step of each level.
     contrast_block
-        The block of the contrast map, voxels per stack axis; None maps each
-        slice whole.
+        The block of the contrast map, voxels per stack axis; None maps each slice whole.
     mixture_every
         The steps between weighings of the mixture.
     matching_sd, background_sd, artifact_sd
         The classes' spreads (``sigmaM``, ``sigmaB``, ``sigmaA``).
     background_mean, artifact_mean
-        The classes' means, one number or one per channel (``muB``, ``muA``);
-        None takes the fixed image's quantile (module text).
+        The classes' means, one number or one per channel (``muB``, ``muA``); None takes the fixed
+        image's 0.1 and 99.9 percentiles.
     lock_slice_axis, out_of_plane, up_vector
-        The plane's constraints (module text).
+        The plane's constraints: ``lock_slice_axis`` keeps the affine's first row (the stack's
+        depth) at its start, so the planes stay where the initial transform puts them; without
+        ``out_of_plane`` the velocity is projected onto the planes after every step; an
+        ``up_vector`` (a moving direction) is turned back to point up the stack's rows after every
+        step.
     reduce_every, reduce_factor
-        The step reduction (module text).
+        Every ``reduce_every`` steps the velocity's and the affine's steps shrink by
+        ``reduce_factor`` when the largest velocity, the affine's shift or its linear part has
+        turned back and forth.
     device
         ``auto``, ``cpu``, ``cuda`` or a numbered GPU.
     dtype
         ``float64`` or ``float32``.
+
+    The affine's step is measured about the moving space's origin: centre the moving image's
+    physical points.
     """
 
     kernel_um: float = 500.0
@@ -229,12 +183,12 @@ class StackLDDMMRegistration:
         """Register the 3-D *moving* image to the *fixed* stack
         (:class:`~langslice.core.geometry.registration.RegistrationMethod`).
 
-        Both are 3-D, physical axis ``k`` along array axis ``k``, a trailing
-        channel axis or none; every moving channel maps into each fixed
-        channel. *initial_transform* is a 3-D affine (fixed points to moving
-        points; None: the identity). *fixed_mask* is an array on the fixed
-        grid, weights 0 to 1. The metric is mean squares; no other metric,
-        regularizer, channel weights or moving mask is taken."""
+        Both are 3-D, physical axis ``k`` along array axis ``k``, a trailing channel axis or none;
+        every moving channel maps into each fixed channel. *initial_transform* is a 3-D affine
+        (fixed points to moving points; None: the identity). *fixed_mask* is an array on the fixed
+        grid, weights 0 to 1. The metric is mean squares; no other metric, regularizer, channel
+        weights or moving mask is taken.
+        """
         if metric not in (None, "mean_squares") or regularizer is not None:
             raise ValueError("the stack LDDMM compares by mean squares with its own regularizer")
         if weights is not None or moving_mask is not None:
@@ -281,9 +235,7 @@ class StackLDDMMRegistration:
 
 
 def _axes(image: Image, name: str) -> list[np.ndarray]:
-    """The physical coordinate of each array axis of a 3-D image whose
-    physical axis ``k`` runs along array axis ``k`` (:func:`_steps` its
-    spacing)."""
+    """The physical coordinate of each array axis of a 3-D image."""
     linear = image.affine[:-1, :-1]
     if image.dimension != 3 or image.physical_dimension != 3:
         raise ValueError(f"the {name} image is 3-D in a 3-D space")
@@ -313,8 +265,7 @@ def _values(image: Image) -> np.ndarray:
 
 
 def _shrunk_axis(axis: np.ndarray, factor: int) -> np.ndarray:
-    """An axis's coordinates averaged in blocks of *factor*, a partial block
-    dropped."""
+    """An axis's coordinates averaged in blocks of *factor*, a partial block dropped."""
     count = len(axis) // factor
     return axis[: count * factor].reshape(count, factor).mean(axis=1)
 
@@ -330,8 +281,7 @@ def _shrunk(values: Any, factors: Sequence[int]) -> Any:
 
 
 def _shrunk_weighed(values: Any, weight: Any, factors: Sequence[int]) -> tuple[Any, Any]:
-    """``(C, ...)`` block means weighed by *weight*, one axis after another,
-    and the weight's block means."""
+    """``(C, ...)`` block means weighed by *weight*, and the weight's block means."""
     for axis, factor in enumerate(factors):
         if factor > 1:
             count = values.shape[axis + 1] // factor
@@ -364,19 +314,18 @@ def _moments(axes: Sequence[np.ndarray]) -> np.ndarray:
 
 
 def affine_metric(axes: Sequence[np.ndarray]) -> np.ndarray:
-    """``(d (d + 1), d (d + 1))``: the metric an affine's step is raised by,
-    emlddmm's: ``sum_x (E_i x) . (E_j x)`` times the voxel's volume over the
-    grid the *axes* span, ``E_i`` the affine's parameters in row order."""
+    """``(d (d + 1), d (d + 1))``: the metric an affine's step is raised by, emlddmm's: ``sum_x
+    (E_i x) . (E_j x)`` times the voxel's volume over the grid the *axes* span.
+    """
     cell = math.prod(float(axis[1] - axis[0]) for axis in axes)
     return np.kron(np.eye(len(axes)), _moments(axes)) * cell
 
 
 @dataclass
 class _Level:
-    """One level of the pyramid: the moving image ``(K, n0, n1, n2)`` with
-    its box (``low``, ``high``, the velocity's ``(x, y, z)`` order), the
-    fixed stack ``(C, S, R, Cc)``, its mask, its points ``(S, R, Cc, 3)``,
-    the voxel's volume, the two metrics and the narrow kernel."""
+    """One level of the pyramid: the moving image with its box, the fixed stack, its mask and
+    points, the voxel's volume, the two metrics and the narrow kernel.
+    """
 
     moving: Any
     low: Any
@@ -520,8 +469,7 @@ class _Fit:
         }
 
     def means(self, level: _Level) -> tuple[Any, Any]:
-        """The background and artifact means per channel: given, or the
-        fixed image's quantiles where it is observed."""
+        """The background and artifact means per channel: given, or the fixed image's quantiles."""
         method = self.method
         seen = (level.mask > 0).cpu().numpy()
         found = []
@@ -539,9 +487,7 @@ class _Fit:
         return found[0], found[1]
 
     def descend(self, index: int, steps: int) -> tuple[tuple[Any, Any, Any], tuple[Any, Any]]:
-        """Level *index*'s gradient descent from where the fit stands; the
-        mixture's final weights (matching, artifact, background) and the
-        means it took."""
+        """Level *index*'s gradient descent; the mixture's final weights and the means it took."""
         import torch
 
         from langslice.engines.stackfit import losses
@@ -636,11 +582,10 @@ class _Fit:
         )
 
     def contrast(self, read: Any, fixed: Any, weight: Any) -> Any:
-        """The moving image read on the stack ``(S, K, R, Cc)`` in the fixed
-        intensities ``(S, C, R, Cc)``: a gain and an offset per channel and
-        block (per slice without blocks), fitted where *weight*
-        ``(S, 1, R, Cc)`` holds, with emlddmm's ridges (:func:`_slice_ridge`,
-        :func:`_block_ridge`)."""
+        """The moving image read on the stack in the fixed intensities: a gain and an offset per
+        channel and block (per slice without blocks), fitted where *weight* holds, with emlddmm's
+        ridges.
+        """
         from langslice.engines.stackfit import losses
 
         block = self.method.contrast_block
@@ -664,8 +609,7 @@ class _Fit:
         velocity_step: float,
         affine_step: float,
     ) -> tuple[float, float]:
-        """The velocity's and the affine's steps after step *step*: each
-        shrunk when its record turned back and forth (module text)."""
+        """The velocity's and the affine's steps after step *step*, shrunk if they turned back."""
         method = self.method
         every = method.reduce_every
         if not every or step <= every or step % every:
@@ -692,7 +636,7 @@ class _Fit:
         slices: Any,
         undone: Any,
     ) -> None:
-        """One step of every parameter from this step's gradients (module text)."""
+        """One step of every parameter from this step's gradients."""
         import torch
 
         method = self.method
@@ -742,16 +686,14 @@ class _Fit:
 
 
 def _slice_ridge(gram: Any) -> Any:
-    """emlddmm's ridge of each slice's contrast system ``(S, k, k)``: its
-    largest entry plus one, times :data:`NUMBERS`' ``contrast_ridge``."""
+    """emlddmm's ridge of each slice's contrast system: largest entry plus one, times the ridge."""
     return (gram.amax(dim=(1, 2), keepdim=True) + 1.0) * NUMBERS.contrast_ridge
 
 
 def _block_ridge(gram: Any, slots: int) -> Any:
-    """emlddmm's ridge of each block's contrast system ``(blocks, k, k)``,
-    the blocks of *slots* slice blocks in turn: each diagonal entry's largest
-    value over the slice block's blocks, plus one, times :data:`NUMBERS`'
-    ``contrast_ridge``."""
+    """emlddmm's ridge of each block's contrast system: each diagonal entry's largest value over the
+    slice block's blocks, plus one, times the ridge.
+    """
     size = gram.shape[-1]
     per_slice = gram.reshape(slots, -1, size, size).amax(dim=1, keepdim=True)
     ridge = (per_slice + 1.0) * NUMBERS.contrast_ridge
@@ -759,8 +701,7 @@ def _block_ridge(gram: Any, slots: int) -> Any:
 
 
 def _blocks(values: Any, block: tuple[int, int, int]) -> Any:
-    """``(S, K, R, Cc)`` as ``(blocks, K, b0 b1, b2)``, padded with zeros at
-    the far ends to whole blocks."""
+    """``(S, K, R, Cc)`` as ``(blocks, K, b0 b1, b2)``, zero-padded to whole blocks."""
     import torch.nn.functional as F
 
     slots, count, rows, cols = values.shape

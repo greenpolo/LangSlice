@@ -2,12 +2,9 @@
 
 :func:`plane_to_um` gives the same 3x3 map from a plane's native pixels
 ``[x, y, 1]`` to atlas micrometres as
-:meth:`langslice.core.atlas.planes.AtlasPlanes.pixel_to_um`, built from torch
-tensors of positions and cutting angles, so a loss on atlas samples sends its
-gradient back to where each section is cut. The construction is that module's
-own (the plane through ``position_mm / resolution`` on the normal axis, pitch
-about the plane's column axis, then yaw about its row axis); the tests hold
-the two equal.
+:meth:`langslice.core.atlas.planes.AtlasPlanes.pixel_to_um`, from torch
+tensors of positions and cutting angles, so a loss on atlas samples sends
+its gradient back to where each section is cut.
 """
 
 from __future__ import annotations
@@ -42,7 +39,6 @@ class PlaneFrame:
 
     @classmethod
     def of(cls, atlas: Any, plane: Plane) -> PlaneFrame:
-        """The frame of *atlas* (a BrainGlobe atlas) cut along *plane*."""
         context = atlas_space_context(atlas)
         normal, row, col = plane_axes(atlas, plane)
         return cls(
@@ -56,8 +52,7 @@ class PlaneFrame:
 
 
 def _turn(axis: int, angle: torch.Tensor) -> torch.Tensor:
-    """``(..., 3, 3)``: right-handed rotations by *angle* (radians) about
-    atlas array axis *axis*."""
+    """``(..., 3, 3)``: right-handed rotations by *angle* (radians) about axis *axis*."""
     c, s = torch.cos(angle), torch.sin(angle)
     one, zero = torch.ones_like(angle), torch.zeros_like(angle)
     rows = {
@@ -72,9 +67,7 @@ def _turn(axis: int, angle: torch.Tensor) -> torch.Tensor:
 def _frame_constants(
     frame: PlaneFrame, dtype: torch.dtype, device: torch.device
 ) -> tuple[Any, ...]:
-    """The tensors :func:`plane_to_um` builds from *frame* alone, made once per
-    frame, dtype and device: a new tensor on a GPU per call copies from the host
-    and waits for the work already queued there."""
+    """The tensors :func:`plane_to_um` builds from *frame* alone, made once per frame."""
     resolution = torch.tensor(frame.resolution_um, dtype=dtype, device=device)
     res_mm = resolution / 1000.0
     unit = torch.eye(3, dtype=dtype, device=device)
@@ -88,7 +81,8 @@ def plane_to_um(
 ) -> torch.Tensor:
     """``(*batch, 3, 3)``: each plane's native pixel ``[x, y, 1]`` to its point
     in atlas micrometres (atlas axis order), as ``AtlasPlanes.pixel_to_um``.
-    The three tensors broadcast against each other."""
+    The three tensors broadcast against each other.
+    """
     position_mm, pitch_deg, yaw_deg = torch.broadcast_tensors(position_mm, pitch_deg, yaw_deg)
     resolution, res_mm, unit, centre, normal_step = _frame_constants(
         frame, position_mm.dtype, position_mm.device
@@ -105,5 +99,4 @@ def plane_to_um(
 
 
 def as_tensor(values: Any, device: Any, dtype: torch.dtype = torch.float32) -> torch.Tensor:
-    """*values* as a tensor on *device*."""
     return torch.as_tensor(np.asarray(values), dtype=dtype, device=device)

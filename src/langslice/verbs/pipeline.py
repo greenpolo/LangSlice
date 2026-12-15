@@ -1,69 +1,4 @@
-"""The tool pipeline: what every tool call goes through, in order.
-
-A door (the built-in agent, MCP, the agent CLI, the library) calls a tool
-as a plain function with the tool's declared signature and description
-(:func:`declared_tool`). Each
-call becomes a :class:`ToolCall` and runs through :data:`TOOL_STEPS`
-(:func:`run_call`): each step's part before the body in the order below,
-then the tool's body, then each step's part after the body in reverse
-order.
-
-``_answer_crashes``
-    After: a call that crashed (a step's or the body's exception that is
-    no refusal) is answered with the refusal its exception makes (``INTERNAL``,
-    the exception's class name and text its message), where the box answers
-    crashes (MCP's);
-    elsewhere it is raised to the door.
-``_answer_busy``
-    After: a call that waited out the job folder's write lock (another
-    writer held it past the timeout) is answered ``BUSY`` with the lock's
-    message, on every door; nothing was written.
-``_hold_job``
-    The job held as the tool needs it, so calls the agent makes together run
-    together: a write runs whole under the job folder's write lock, the
-    state first brought up to date; reads run side by side and see the
-    state as it stands, never waiting for another process's writer; a long
-    tool (a fit) only syncs, computes outside the lock beside the other
-    calls and takes the lock itself to apply, re-checking its sections.
-``_log_events``
-    ``tool_start`` to the observers before; ``tool_end`` after, with the
-    pictures the call saved and whether it failed. A crash is sent as the
-    refusal its exception makes and raised on; an observer's failure never
-    changes the call.
-``_save_pictures``
-    After: the reply's pictures numbered at once and saved in the job
-    folder with their layers in the background, their numbers listed under
-    ``pictures``. A reply that lists ``pictures`` already was saved by its
-    operation (``look``, ``zoom``, the change tools).
-``_name_registrations`` (writes)
-    After: the registrations the write left, named.
-``_clear_stale_deformations`` (writes)
-    After: the deformations whose linear placement changed, dropped in the
-    same write and listed under
-    ``deformation_cleared``.
-``_answer_refusals``
-    A refusal raised by a later step or the body becomes the reply, the
-    tools' one conversion of a refusal, so the steps above see a reply. It
-    sits inside ``_clear_stale_deformations``, so a refused write still runs
-    the sweep, which finds nothing changed.
-``_strict_arguments``
-    Before: unknown or misplaced arguments refused against the signature
-    the model sees: stray top-level names (ADK and MCP drop them before a
-    tool runs) and stray keys inside typed-dict arguments.
-``_opening_gate`` (writes)
-    Before: a write refused while an opening page is unread (MCP).
-``_size_pictures``
-    The picture size the call asked for (``resolution``, where the run
-    offers it) held while the body runs, so every picture the call draws
-    takes it, whichever tool draws it; a size outside the allowed range is
-    clamped and the reply says so under ``resolution_note``.
-
-Tools report data: no advice, no interpretation, no strategy in any reply.
-Their pictures are under ``TOOL_MEDIA_PARTS_KEY``: plain PIL images, or
-:class:`~langslice.core.pictures.picture.Picture` pictures that say what they
-show; each door packages them (ADK message parts, MCP content blocks, file
-paths).
-"""
+"""The tool pipeline: what every tool call goes through, in order."""
 
 from __future__ import annotations
 
@@ -114,8 +49,7 @@ logger = logging.getLogger(__name__)
 
 @dataclass(frozen=True)
 class Verb:
-    """One tool: its name, read or write, its task group, and
-    the rest of its :class:`~langslice.job.settings.tool_table.ToolDef`."""
+    """One tool: its name, read or write, its task group and the rest of its ``ToolDef``."""
 
     name: str
     kind: Kind
@@ -124,27 +58,21 @@ class Verb:
 
     @property
     def long(self) -> bool:
-        """A long verb computes outside the job's write lock and takes it
-        only to apply, re-checking each section's inputs (``tools.stale``);
-        every other verb runs whole under the lock (the doors hold it)."""
+        """A long verb computes outside the job's write lock and takes it only to apply, re-checking
+        each section's inputs (``tools.stale``); every other verb runs whole under the lock.
+        """
         return self.tool.long
 
     @property
     def scripting(self) -> bool:
-        """A scripting verb is offered by the doors a script or a coding agent
-        uses (the agent CLI, the library) and never to a model through the
-        agent tools or MCP (:func:`enabled` with ``scripting``)."""
+        """A scripting verb is offered to a script or a coding agent, never to a model."""
         return self.tool.scripting
 
 
 @dataclass
 class ToolBox:
-    """The tools of one run over its job, and what only the tools keep.
-
-    The job holds the state, the journal, the checkpoint, the submit
-    gates; the toolbox
-    holds the tools, the submission, the opening-read gate and what every
-    call's steps share (the observers, the verbs).
+    """The tools of one run over its job, and what only the tools keep: the submission, the
+    opening-read gate, the observers and the verbs.
     """
 
     job: Job
@@ -161,42 +89,20 @@ class ToolBox:
 
     @property
     def names(self) -> list[str]:
-        """Return the tools' names, in the order they are declared."""
         return [tool.__name__ for tool in self.tools]
 
     def require_opening(self, pages: int) -> None:
-        """Arm the opening-read gate: refuse writes until each page is read.
-
-        Armed once per toolbox; a host that already read the pages is not
-        asked again.
-
-        Parameters
-        ----------
-        pages
-            How many opening pages the host delivers.
-        """
+        """Arm the opening-read gate once per toolbox: writes are refused until *pages* are read."""
         if self.opening_unread is None:
             self.opening_unread = set(range(1, int(pages) + 1))
 
     def opening_read(self, page: int) -> None:
-        """Mark an opening page as read.
-
-        Parameters
-        ----------
-        page
-            The page the host fetched, from 1.
-        """
+        """Mark opening page *page* (from 1) as read."""
         if self.opening_unread is not None:
             self.opening_unread.discard(int(page))
 
     def notify(self, event: dict[str, Any]) -> None:
-        """Send an event to every observer, skipping one that fails.
-
-        Parameters
-        ----------
-        event
-            A call's ``tool_start`` or ``tool_end`` event.
-        """
+        """Send *event* to every observer, skipping one that fails."""
         for observer in self.observers:
             try:
                 observer(event)
@@ -204,14 +110,7 @@ class ToolBox:
                 logger.warning("Tool execution observer failed", exc_info=True)
 
     def opening_refusal(self) -> RefusedError | None:
-        """Return the opening-read gate's refusal.
-
-        Returns
-        -------
-        RefusedError or None
-            ``PRECONDITION`` with the unread pages, or None when the gate
-            is open.
-        """
+        """The gate's ``PRECONDITION`` refusal naming unread pages, or None when open."""
         if not self.opening_unread:
             return None
         pages = sorted(self.opening_unread)
@@ -228,11 +127,7 @@ class ToolBox:
 
 @dataclass(eq=False)
 class ToolCall:
-    """One call of one tool on its way through :data:`TOOL_STEPS`.
-
-    The steps read the call and set its reply; a step that refuses the
-    call before the body leaves the body unrun.
-    """
+    """One call of one tool on its way through :data:`TOOL_STEPS`."""
 
     name: str
     declared: Callable[..., object]
@@ -244,23 +139,10 @@ class ToolCall:
 
     @property
     def verb(self) -> Verb:
-        """Return what the tool is: read or write, long or not."""
         return self.box.verbs[self.name]
 
     def bound(self) -> inspect.BoundArguments:
-        """Bind the arguments to the declaration and fill the defaults.
-
-        Returns
-        -------
-        inspect.BoundArguments
-            Every declared argument by name, ADK's ``tool_context`` among
-            them when the tool takes it.
-
-        Raises
-        ------
-        TypeError
-            When the arguments do not bind to the declared signature.
-        """
+        """Bind the arguments to the declaration and fill the defaults."""
         signature = inspect.signature(self.declared)
         bound = signature.bind(*self.args, **self.kwargs)
         bound.apply_defaults()
@@ -469,18 +351,7 @@ TOOL_STEPS: tuple[Step, ...] = (
 
 
 def run_call(call: ToolCall) -> object:
-    """Run a call through every step that applies to it, then its body.
-
-    Parameters
-    ----------
-    call
-        The call, as the tool's door made it.
-
-    Returns
-    -------
-    object
-        The reply, as the steps left it.
-    """
+    """Run a call through every step that applies to it, then its body; return the reply."""
     writes = call.verb.kind == "write"
     with contextlib.ExitStack() as entered:
         for step in TOOL_STEPS:
@@ -491,24 +362,7 @@ def run_call(call: ToolCall) -> object:
 
 
 def declared_tool(name: str, body: Callable[..., object], box: ToolBox) -> Callable[..., object]:
-    """Return a tool body as a declared tool whose calls run the pipeline.
-
-    Parameters
-    ----------
-    name
-        The tool's name; its declaration in the box's variant gives the
-        signature and the description ADK reads.
-    body
-        The tool's body, taking every declared argument by name.
-    box
-        The toolbox the tool belongs to.
-
-    Returns
-    -------
-    callable
-        The tool: each call is a :class:`ToolCall` through
-        :func:`run_call`.
-    """
+    """A tool body as a declared tool whose calls run the pipeline."""
     declared = declare(name, body, box.variant)
 
     @functools.wraps(declared)
@@ -519,8 +373,7 @@ def declared_tool(name: str, body: Callable[..., object], box: ToolBox) -> Calla
 
 
 def _new_pictures(reply: object) -> list[Picture]:
-    """Return the pictures a reply carries that no operation saved yet, each
-    with what it shows (nothing known of a plain image)."""
+    """The pictures a reply carries that no operation saved yet, each with what it shows."""
     if not isinstance(reply, dict):
         return []
     fields = cast("dict[str, object]", reply)
@@ -532,24 +385,8 @@ def _new_pictures(reply: object) -> list[Picture]:
 
 
 def registrations_named(job: Job, reply: object, mark: int) -> object:
-    """Name the registrations a write left that its reply's rows do not show.
-
-    Parameters
-    ----------
-    job
-        The job the write was made in.
-    reply
-        The write's reply; a reply with a ``registration`` of its own keeps
-        it.
-    mark
-        ``len(job.journal.registered)`` before the write.
-
-    Returns
-    -------
-    object
-        The reply, with ``registration`` ``{section: number}``: the
-        registrations this thread's writes left since *mark*, less the ones
-        its status rows (``changed``, ``rows``) show.
+    """The reply with ``registration`` ``{section: number}`` for the registrations this thread's
+    writes left since *mark* (``len(job.journal.registered)``) that its status rows do not show.
     """
     left = job.journal.registered_since(mark)
     if not left or not isinstance(reply, dict):

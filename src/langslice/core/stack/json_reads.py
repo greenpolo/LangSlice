@@ -1,11 +1,4 @@
-"""Checked reads of JSON values from files that are not the stack's own.
-
-Each reader takes a JSON object and a key and returns the value there,
-checked: a missing value, or one of another type, is a ``ValueError``
-naming the key. A deformation record's metadata, a picture's frame and a
-job's saved settings are read with them; the stack's shapes read themselves
-(:mod:`langslice.core.stack.part`).
-"""
+"""Checked reads of JSON values from files that are not the stack's own."""
 
 from __future__ import annotations
 
@@ -37,7 +30,6 @@ def optional_at(data: JsonObject, key: str, read: Callable[[JsonObject, str], _T
 
 
 def as_number(key: str, value: Json) -> float:
-    """Return *value*, read under *key*, as a number as stored."""
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise _wrong_type(key, "a number", value)
     return value
@@ -62,7 +54,6 @@ def numbers_at(data: JsonObject, key: str) -> tuple[float, ...]:
 
 
 def as_object(key: str, value: Json) -> JsonObject:
-    """Return *value*, read under *key*, as a JSON object."""
     if not isinstance(value, Mapping):
         raise _wrong_type(key, "an object", value)
     return value

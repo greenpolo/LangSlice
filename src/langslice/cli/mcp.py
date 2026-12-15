@@ -1,6 +1,4 @@
-"""``langslice mcp``: the job's tools over MCP, for a host that brings its
-own model. A host opens a job folder made with ``langslice job FOLDER init``
-as it stands."""
+"""``langslice mcp``: the job's tools over MCP, for a host that brings its own model."""
 
 from __future__ import annotations
 

@@ -1,27 +1,4 @@
-"""A script's ``job.context``: what it may read and write.
-
-One :class:`ToolContext` lives as long as its job handle
-(:class:`langslice.verbs.script_context.ScriptContext`). Who is calling is a
-a script's. Reads give plain
-data in LangSlice's documented units and frames; writes go through the same
-operations the native tools use (``tools.positions``, ``tools.transforms``,
-``tools.deformable``, ``tools.damage``), so every write checkpoints the state and
-rewrites ``registration.json``, and a proposal whose section changed since its
-digest was taken is refused (``STALE_INPUT``). A script writes any property.
-
-A context gives the job's things: ``atlas``
-(:class:`~langslice.job.atlas.Atlas`: its planes, regions and volumes),
-``sections`` and ``section(name)``
-(:class:`~langslice.job.section.Section`: one section's facts, images,
-fit grid and points, and the proposals made for it:
-:class:`~langslice.job.proposal.Proposal`, a method's result as LangSlice
-stores it, not written). Its parts hold what is done with them: ``exchange``
-(:class:`~langslice.job.exchange.Exchange`: the files of engines and programs
-outside LangSlice), ``writes`` (:class:`~langslice.job.writes.Writes`:
-``writes.write(proposals)``) and ``pictures``
-(:class:`~langslice.job.pictures.Pictures`). The context itself has what
-is about the call: ``tool``, ``spec``, ``job_dir`` and ``call``.
-"""
+"""A script's ``job.context``: what it may read and write."""
 
 from __future__ import annotations
 
@@ -43,15 +20,7 @@ if TYPE_CHECKING:
 
 
 class ToolContext:
-    """What a script can read and write (see the module text).
-
-    Parameters
-    ----------
-    run
-        The run the call belongs to: its job, workspace and spec.
-    call
-        The call's id, which the layers and records it makes keep.
-    """
+    """What a script can read and write (see the module text)."""
 
     def __init__(self, run: Run, call: str) -> None:
         self._run = run
@@ -72,10 +41,11 @@ class ToolContext:
         return [section_of(self._reach, record) for record in self._run.state.in_order()]
 
     def section(self, name: object) -> Section:
-        """One section as it stands now, by filename (the extension may be
-        left off): its facts, and what reads its images, its fit grid, its
-        atlas plane and its points (:class:`~langslice.job.section.Section`).
-        ``NOT_FOUND`` for a name the job does not hold."""
+        """One section as it stands now, by filename (the extension may be left off): its
+        facts, and what reads its images, its fit grid, its atlas plane and its points
+        (:class:`~langslice.job.section.Section`). ``NOT_FOUND`` for a name the job does not
+        hold.
+        """
         return section_of(self._reach, self._records.get(name))
 
     @property

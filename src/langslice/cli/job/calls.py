@@ -1,25 +1,4 @@
-"""``langslice job FOLDER COMMAND [arguments]``: one command on a job folder, for agents.
-
-The agent CLI: the tools of a session that sets a job up and checks it
-(:data:`langslice.cli.job.catalog.CLI_VERBS`: ``status``, ``review-comments``,
-``export-maps``, snake case accepted; any other tool is a registration tool
-and is refused, ``TOOL_OFF``), plus ``init`` (create the job for a folder of
-images), ``launch`` (the launch prompt of a registration subagent,
-:mod:`langslice.cli.job.launch`), ``schema``, ``env`` and ``python``.
-FOLDER is the job folder or the image folder beside it.
-
-A tool's arguments are flags (:func:`langslice.cli.job.parsers.verb_parser`):
-``export-maps --sections NAME ... --full-resolution``. Options:
-``--dry-run`` (``export-maps`` lists the files it would write and writes none)
-and ``--verbose`` (the whole reply: whole-stack rows, the descriptions written
-for a model). Every verb runs in the foreground of its command.
-
-Each call opens the job as it stands on disk (``langslice.verbs.jobs.open_folder``), runs
-the verb through the same tool a running agent has and closes it, so a call
-sees what a running agent has written (``Job.sync``). The answer is the JSON
-envelope of :mod:`langslice.cli.job.envelope` on stdout; anything a
-library prints goes to stderr.
-"""
+"""``langslice job FOLDER COMMAND [arguments]``: one command on a job folder, for agents."""
 
 from __future__ import annotations
 
@@ -125,8 +104,7 @@ def run(args: argparse.Namespace) -> int:
 
 
 def execute(folder: str, verb: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
-    """One agent-CLI call (see the module text); never raises. Every call on
-    a job is logged in its folder (:func:`record`)."""
+    """One agent-CLI call (see the module text); never raises. Every call on a job is logged."""
     started = time.perf_counter()
     name = canonical_verb(verb)
     try:
@@ -180,11 +158,10 @@ def record(
     *,
     seconds: float,
 ) -> None:
-    """Log one call in the job folder (a ``call`` line of ``logs/events.jsonl``: the verb, its
-    arguments as given, the envelope's outcome and message, the artifacts'
-    paths, and ``reply``: the envelope itself as printed, kept in
-    ``logs/replies/``, :func:`langslice.verbs.call_log.save_reply`). Never
-    raises; a folder without a job logs nothing."""
+    """Log one call in the job folder (a ``call`` line of ``logs/events.jsonl``); never raises.
+
+    It holds the verb, arguments, outcome and message, artifact paths, and ``reply``, the envelope
+    as printed, kept in ``logs/replies/``."""
     from langslice.job.folder.layout import JobLayout
     from langslice.verbs.call_log import log_call, save_reply
     from langslice.verbs.jobs import NoJob, find
@@ -239,8 +216,7 @@ def call(
     *,
     atlas_loader: Any = None,
 ) -> Envelope:
-    """Run the tool *verb* with *arguments* on the job *folder* names (see
-    the module text)."""
+    """Run the tool *verb* with *arguments* on the job *folder* names (see the module text)."""
     from langslice.verbs.catalog import VERBS
 
     dry_run = bool(options.get("dry_run"))
@@ -274,21 +250,7 @@ def call(
 
 
 def _unknown_command(folder: str, name: str) -> Refusal:
-    """Return the refusal of a command ``langslice job`` does not have.
-
-    Parameters
-    ----------
-    folder
-        The folder the call named.
-    name
-        The command as given (snake case).
-
-    Returns
-    -------
-    Refusal
-        ``TOOL_OFF`` for a registration tool, its message saying where the
-        tool is; else ``BAD_ARGUMENT``, naming the commands.
-    """
+    """Return the refusal of a command ``langslice job`` does not have."""
     from langslice.verbs.catalog import VERBS
 
     tools = ", ".join(sorted(name.replace("_", "-") for name in CLI_VERBS))
@@ -380,12 +342,10 @@ def _run(
 
 
 def shape(verb: str, reply: Any, *, verbose: bool) -> Any:
-    """A tool reply for the CLI: pictures out (they are artifacts); status
-    rows uniform (every field, null where absent:
-    :func:`langslice.core.stack.status.with_uniform_rows`); concise unless
-    *verbose* (no whole-stack rows on a write; a reply with pictures keeps
-    what they are as one line, ``picture_note``; *verbose* keeps the
-    description and the pictures' text lines as written for a model)."""
+    """A tool reply for the CLI: pictures out (they are artifacts), status rows uniform.
+
+    Concise unless *verbose*; a reply with pictures keeps what they are as one line,
+    ``picture_note``."""
     from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
     from langslice.core.stack.status import with_uniform_rows
 
@@ -410,13 +370,11 @@ def shape(verb: str, reply: Any, *, verbose: bool) -> Any:
 
 
 def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
-    """Create (or continue) the job for the image folder *folder*: the job
-    flags of ``langslice linear run``; ingest as every host does. With
-    ``--registration FILE`` the file's linear registration is the job's
-    supplied placement (``langslice.verbs.jobs.with_registration``): the result's
-    ``registration`` says what was placed and what was not, and its
-    warnings are the envelope's (``BAD_ARGUMENT`` when it cannot be
-    read, matched one to one, or places no section)."""
+    """Create (or continue) the job for the image folder *folder*, from the ``linear run`` flags.
+
+    With ``--registration FILE`` its linear registration is the job's supplied placement: the
+    result's ``registration`` says what was placed, and ``BAD_ARGUMENT`` when it cannot be read,
+    matched one to one, or places no section."""
     from langslice.cli.linear import spec_from_args
     from langslice.core.sections.discovery import discover_slices
     from langslice.job.host_inputs import InputsChanged
@@ -536,8 +494,7 @@ def init(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
 
 
 def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
-    """``launch``: the exact prompt that launches the registering agent, saved
-    in ``logs/launches/`` (:mod:`langslice.cli.job.launch`)."""
+    """``launch``: the prompt that launches the registering agent, saved in ``logs/launches/``."""
     from langslice.cli.job import launch as launches
     from langslice.job.folder.layout import JobLayout
     from langslice.verbs.jobs import NoJob, find

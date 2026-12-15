@@ -1,21 +1,4 @@
-"""One DeepSlice run in LangSlice's process, on the images the call wrote.
-
-DeepSlice 1.2.8's inference is vendored beside this module (``network.py``,
-``alignment.py``; MIT, ``LICENSE``). TensorFlow and ``tf_keras`` are
-dependencies of LangSlice, imported when a run starts, never when LangSlice
-loads. TensorFlow runs on the CPU (:func:`hidden_gpus`), with
-``TF_USE_LEGACY_KERAS=1`` and ``TF_CPP_MIN_LOG_LEVEL=2``, each set unless the
-environment sets them. One run at a time in a process (``RUN_LOCK``), in a
-fresh Keras session (:func:`fresh_keras_session`).
-
-The run, in the order of DeepSlice's own pipeline: each image's anchoring
-(``DSModel.predict``), the table sorted by cutting index when an order is
-given and by predicted depth otherwise, the angle vote over the good sections
-applied to every section (``propagate_angles``), and with an order the
-spacing along it (``enforce_index_spacing``). ``interval_um`` is DeepSlice's
-``section_thickness`` in micrometres, signed: positive when the predicted
-depth (QuickNII y) grows with the index; None lets DeepSlice estimate it.
-"""
+"""One DeepSlice run in LangSlice's process, on the images the call wrote."""
 
 from __future__ import annotations
 
@@ -56,14 +39,7 @@ class Anchored:
 
 
 def fetched_weights(cache_folder: Path) -> Weights:
-    """Return DeepSlice's weight files, fetching them on first use.
-
-    Raises
-    ------
-    RefusedError
-        ``ENGINE_UNAVAILABLE`` when a file cannot be fetched or is not
-        DeepSlice's.
-    """
+    """DeepSlice's weight files, fetched on first use (``ENGINE_UNAVAILABLE`` if that fails)."""
     try:
         return network.fetch_weights(cache_folder)
     except (OSError, ValueError) as error:
@@ -86,16 +62,11 @@ def run_deepslice(
 ) -> list[Anchored]:
     """Run DeepSlice on *images* (section id and file), in this process.
 
-    *order* is the cutting order, anterior to posterior, listing every image
-    once, or empty for no index step; *bad_sections* are left out of the
-    angle vote and spacing fit; *interval_um* is DeepSlice's signed
-    ``section_thickness`` (None: its own estimate; given only with *order*).
-    Returns each section's final anchoring, in DeepSlice's final order.
-
-    Raises
-    ------
-    RefusedError
-        ``FIT_FAILED`` for a failure of DeepSlice or TensorFlow.
+    *order* is the cutting order, anterior to posterior, listing every image once, or empty for no
+    index step; *bad_sections* are left out of the angle vote and spacing fit; *interval_um* is
+    DeepSlice's signed ``section_thickness`` (None: its own estimate; given only with *order*).
+    Returns each section's final anchoring, in DeepSlice's final order; ``FIT_FAILED`` for a
+    failure of DeepSlice or TensorFlow.
     """
     with RUN_LOCK, contextlib.redirect_stdout(io.StringIO()):
         try:
@@ -110,8 +81,7 @@ def run_deepslice(
 
 
 def _failures() -> tuple[type[Exception], ...]:
-    """Name what a DeepSlice run raises: the engines' failures and TensorFlow's own errors
-    (``tensorflow.errors.OpError``, an ``Exception`` of no other family)."""
+    """The failures a DeepSlice run raises: the engines' own and TensorFlow's ``OpError``."""
     try:
         hidden_gpus()
         import tensorflow as tf
@@ -164,11 +134,8 @@ def _pipeline(
 def fresh_keras_session() -> None:
     """Clear Keras's global session, so the next model is built anew.
 
-    Keras keeps every model built in a process in one session and names a
-    rebuilt model's layers apart from the earlier ones; DeepSlice loads its
-    weights by layer name, so a second model in a process, built without
-    this, answers otherwise than the first (by up to 32 atlas voxels on a
-    test stack) and raises nothing.
+    DeepSlice loads weights by layer name, and Keras renames the layers of a model rebuilt in the
+    same session, so a second model would answer otherwise than the first and raise nothing.
     """
     os.environ.setdefault("TF_USE_LEGACY_KERAS", "1")
     from tf_keras.backend import clear_session
@@ -177,13 +144,7 @@ def fresh_keras_session() -> None:
 
 
 def hidden_gpus() -> None:
-    """Import TensorFlow with every GPU hidden from it.
-
-    TensorFlow takes a GPU's whole memory when it sees one, which the fits
-    on torch in the same process need; DeepSlice runs on the CPU. Once
-    TensorFlow has set up its devices they cannot change: then they were
-    set by an earlier run, which hid them.
-    """
+    """Import TensorFlow with every GPU hidden from it."""
     os.environ.setdefault("TF_USE_LEGACY_KERAS", "1")
     os.environ.setdefault("TF_CPP_MIN_LOG_LEVEL", "2")
     import tensorflow as tf

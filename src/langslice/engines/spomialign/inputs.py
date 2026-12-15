@@ -1,8 +1,7 @@
 """What a fit records of what it read: its ``inputs`` block.
 
-:func:`inputs_block` names the section image, atlas image, mask, damage and
-regions a fit read (:mod:`langslice.engines.fit_inputs`), with the atlas image
-it resolved to.
+:func:`inputs_block` names the section image, atlas image, mask, damage and regions a fit read
+(:mod:`langslice.engines.fit_inputs`), with the atlas image it resolved to.
 """
 
 from __future__ import annotations
@@ -25,8 +24,7 @@ if TYPE_CHECKING:
 
 
 def damage_margin_mm(workspace: Workspace) -> float:
-    """The margin every native fit leaves around the marked damage regions, in
-    millimetres at the atlas's brain size."""
+    """The margin every native fit leaves around marked damage, mm at the atlas's brain size."""
     from langslice.core.geometry.mask_margins import EXCLUSION_MARGIN_MM
 
     return float(EXCLUSION_MARGIN_MM * workspace.brain_scale)
@@ -45,10 +43,10 @@ def inputs_block(
     resolved: str | None = None,
     channels: Sequence[Channel] = (),
 ) -> InputsBlock:
-    """What one native fit of *record* read, named: the section image (name,
-    kind, file, digest), the atlas image as asked and as resolved, the section mask
-    (``"none"`` or ``"script"``), the atlas-side damage, the regions the fit
-    was restricted to and the *channels* it compared besides the first pair."""
+    """What one native fit of *record* read, named: the section image, the atlas image as asked and
+    as resolved, the section mask (``"none"`` or ``"script"``), the atlas-side damage, the regions
+    the fit was restricted to and the *channels* it compared besides the first pair.
+    """
     from langslice.core.atlas.images import nissl_note
 
     return InputsBlock(

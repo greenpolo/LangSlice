@@ -1,18 +1,5 @@
 """The pairs of images a fit compares besides its first: the *channels* of
-:func:`langslice.register`.
-
-A channel pairs one of the section's images (a raw channel, ``preprocessed``
-or one a script made with ``c.writes.add_image``) with one of the atlas's (its
-own or one added with ``job.atlas.add_image``); both are placed on the fit's
-grid as its first pair is, with its masks, and the method adds a loss term
-for the pair, weighted *weight* and compared by *metric* (None: the fit's
-own). With *normalize* (the default) the steps that rescale intensities
-(``WindowFixedIntensity``, ``RescaleMovingIntensity``) rescale each image as
-the first pair's (the section's 1st to 99th percentile in the fixed mask,
-the atlas image's high percentile in the brain, to 0 to 1); without it each
-keeps its own values (the section image's 0 to 255 read as 0 to 1, the atlas
-image as painted), as a mask or a painted map needs.
-"""
+:func:`langslice.register`."""
 
 from __future__ import annotations
 
@@ -84,9 +71,7 @@ def _one(given: Any) -> Channel:
 
 
 def channels_of(given: Any) -> tuple[Channel, ...]:
-    """*given* as channels: None or empty for none, a list of pairs,
-    triples, dicts or :class:`Channel`. ``BAD_ARGUMENT`` for another form, a
-    weight that is not above 0 or an unknown metric."""
+    """*given* as channels (``BAD_ARGUMENT``: a bad form, a weight not above 0, a bad metric)."""
     if given is None:
         return ()
     if isinstance(given, (str, Mapping, Channel)) or not isinstance(given, Sequence):

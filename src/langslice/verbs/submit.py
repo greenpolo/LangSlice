@@ -19,21 +19,8 @@ def submit_tool(
     *,
     tool_context: Any = None,
 ) -> dict[str, Any]:
-    """Run the ``submit`` tool: end the run and answer with the whole table.
-
-    Parameters
-    ----------
-    run
-        The run the tool is called in.
-    summary, notes, interval_breaks, tool_context
-        The declared arguments as the model sent them
-        (``verbs/descriptions/bookkeeping.py``).
-
-    Returns
-    -------
-    dict
-        ``status`` and every section's row, the cutting angles and the
-        interval breaks.
+    """End the run and answer with ``status`` and every section's row, the cutting angles and the
+    interval breaks.
     """
     done = submit(
         run.job,

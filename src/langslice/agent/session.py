@@ -1,15 +1,7 @@
 """The ADK session: one agent, its tools, and the loop that drives it.
 
-Tools mutate the stack state as they are called, so a session that never
-submits still leaves its writes behind; a post-submit debrief, when asked
-for, runs on the same loop.
-
-The session's start, each model turn, each spend warning, a model error and
-its end are lines of the job folder's ``logs/events.jsonl`` (door ``agent``),
-beside its tool calls. With ``LANGSLICE_TRACE_DIR`` set, everything the agent
-is shown, says, calls and gets back is also appended to a JSONL trace
-(:mod:`langslice.agent.trace`).
-"""
+Tools mutate the stack state as they are called, so a session that never submits still leaves its
+writes behind; a post-submit debrief, when asked for, runs on the same loop."""
 
 from __future__ import annotations
 
@@ -47,8 +39,7 @@ logger = logging.getLogger(__name__)
 
 
 class _NonTextPartsFilter(logging.Filter):
-    """Drop google-genai's warning that a response holds parts other than text:
-    the session reads every part of a response itself."""
+    """Drop google-genai's warning that a response holds parts other than text."""
 
     def filter(self, record: logging.LogRecord) -> bool:
         return "non-text parts in the response" not in record.getMessage()
@@ -76,13 +67,7 @@ def build_plugins(run_label: str) -> list[BasePlugin]:
 
 
 def _with_reasoning(model: str | BaseLlm, reasoning: str | None) -> str | BaseLlm:
-    """Set a resolved model's reasoning effort, when it has one to set.
-
-    Providers that expose the knob carry a ``reasoning_effort`` field; every
-    ADK model is a pydantic model, so the copy carries the new value. A model
-    named by a plain string and a backend without the field are left as
-    they were.
-    """
+    """Set a resolved model's reasoning effort, when it has one to set."""
     if not reasoning or isinstance(model, str) or not hasattr(model, "reasoning_effort"):
         return model
     return model.model_copy(update={"reasoning_effort": reasoning})
@@ -131,17 +116,10 @@ async def run_agent_session(
 ) -> tuple[int, int]:
     """Drive one agent pass; return ``(tool_calls, turns)``.
 
-    Ends when *done* reports the session's submit tool has fired. There is no
-    turn, tool-call, token or time limit, and nothing here stops a run for what
-    it has spent: *spend* (a
-    :class:`~langslice.agent.spend.UsageMeter`, made from the agent's
-    model when not given) only warns the operator, through *progress*, the
-    ``spend`` line and the trace, never the model. *on_spend* is called with
-    it after every model call it counted (the engine keeps
-    ``exports/spend.json`` current through it). *log_event* writes one line of
-    the job folder's ``logs/events.jsonl``
-    (:meth:`langslice.job.folder.layout.JobLayout.log_event`).
-    """
+    Ends when *done* reports the submit tool has fired. There is no turn, tool-call, token or time
+    limit: *spend* (a :class:`~langslice.agent.spend.UsageMeter`, made from the model when not
+    given) only warns the operator, never the model. *on_spend* is called after every model call it
+    counted; *log_event* writes one line of the job folder's ``logs/events.jsonl``."""
 
     def note(kind: str, **fields: Any) -> None:
         if log_event is not None:
@@ -172,8 +150,7 @@ async def run_agent_session(
     turns = 0
 
     def count(usage: Any, turn: int) -> None:
-        """Add one call's usage to the meter; the warnings go to the
-        operator."""
+        """Add one call's usage to the meter; the warnings go to the operator."""
         counted = spend.add(usage)
         (progress or logger.info)(f"[tokens] {counted.line}")
         if on_spend is not None:

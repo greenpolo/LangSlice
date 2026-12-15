@@ -1,21 +1,4 @@
-"""The stack's angles, size and depths refined together: :func:`refine_stack`.
-
-:func:`~langslice.engines.stackfit.search.search_angles` compares a grid of
-cutting angles, each one its own fit of every section; on the default loss
-the totals of neighbouring angles differ by less than the fits' own noise, so
-a grid tells angles apart poorly. :func:`refine_stack` starts from one
-placement (the job's, a search's or an earlier refinement's) and moves every
-section's position, the stack's pitch and yaw, the stack's size and every
-section's in-plane map together, in one gradient descent over the whole
-stack: every section's gradient pulls on the same two angles, so the stack's
-anatomy decides them rather than one section's noise, and nothing is
-quantized to a grid step.
-
-A descent finds the well nearest where it starts. Several starting angles
-(*seeds_deg*, offsets from the start's) run side by side in the same descent;
-seeds that end at the same angles say the answer does not hang on the start,
-and seeds that end apart at close totals are a tie to settle by looking.
-"""
+"""The stack's angles, size and depths refined together: :func:`refine_stack`."""
 
 from __future__ import annotations
 
@@ -56,31 +39,27 @@ class RefineSettings:
     (``refine_stack(..., refine=replace(REFINE, iterations=400))``).
 
     *iterations* Adam steps (Adam's *adam_eps*), each part at its own rate,
-    every rate falling on a cosine to *final_rate_share* of itself by the
-    last step; the descent answers its best step per seed, not its last.
-    The rates are the size of one step: *rate_angle_deg* for pitch and yaw,
-    *rate_depth_mm* for each section's position, *rate_size* for the stack's
-    log size, *rate_spacing* for the log of the stack's spacing when it is
-    free, *rate_shape* for each section's rotation (radians), log size off
-    the stack's, stretch and shear, and *rate_shift_px* (fit pixels) for its
-    shift.
+    every rate falling on a cosine to *final_rate_share* of itself; the descent
+    answers its best step per seed, not its last. The rates are the size of one
+    step: *rate_angle_deg* for pitch and yaw, *rate_depth_mm* for each section's
+    position, *rate_size* for the stack's log size, *rate_spacing* for the log of
+    the stack's spacing when it is free, *rate_shape* for each section's rotation
+    (radians), log size off the stack's, stretch and shear, and *rate_shift_px*
+    (fit pixels) for its shift.
 
     The total a seed is judged by is the depth search's: each section's loss
     plus *keep_shape* times its squared rotation, stretch and shear from
-    where it started (a section does not twist onto a plane it does not
-    belong to), *keep_size* times the square of its log size off the
+    where it started, *keep_size* times the square of its log size off the
     stack's (sections of one brain shrank or swelled together), and
     *spacing_weight* times the squared relative error of each step between
-    neighbours from the spacing (:func:`~.search.ordered_cost`). A batch
-    of pairs takes as many as fit in one GPU fit's share of memory at
-    *bytes_per_pair_pixel*; the descent runs over the whole stack, so a
-    stack larger than that runs in several batches per step. With a tissue
-    mask given, a section whose mask covers less than *least_tissue_share*
-    of its image is refused: its
-    outline term grows without bound and would pull the whole stack's angles
-    and size. After every step each section is put at least
-    *least_step_share* of its wanted step past the one before it, so the
-    cutting order holds.
+    neighbours from the spacing (:func:`~.search.ordered_cost`). A batch of
+    pairs takes as many as fit in one GPU fit's share of memory at
+    *bytes_per_pair_pixel*; a larger stack runs in several batches per step.
+    With a tissue mask given, a section whose mask covers less than
+    *least_tissue_share* of its image is refused: its outline term grows
+    without bound and would pull the whole stack's angles and size. After every
+    step each section is put at least *least_step_share* of its wanted step past
+    the one before it, so the cutting order holds.
 
     After the descent, each angle that moves is probed *probe_deg* either
     side of the best seed's, the angles held there and everything else
@@ -89,7 +68,8 @@ class RefineSettings:
     rises there (:attr:`StackRefinement.angle_rise`) says how sharply the
     loss decides each angle. On the default loss yaw rose by 0.1 to 0.5
     two degrees off on rodent coronal stacks and pitch by 0.01 or less on
-    some of them: a flat angle is one to judge by eye."""
+    some of them: a flat angle is one to judge by eye.
+    """
 
     iterations: int = 200
     rate_angle_deg: float = 0.25
@@ -177,7 +157,8 @@ class StackRefinement:
         """Two proposals per section, its position then its in-plane
         transform held at its plane, from *seed* (default :attr:`best`):
         ``job.write(found.proposals(), angles=found.angles)``, with the
-        angles of the same seed."""
+        angles of the same seed.
+        """
         k = self.best if seed is None else int(seed)
         angles = (float(self.angles_deg[k, 0]), float(self.angles_deg[k, 1]))
         label = note or "stack refinement"
@@ -203,10 +184,7 @@ Start = DepthSearch | AngleSearch | StackRefinement | None
 
 @dataclass(frozen=True)
 class _StartBatch:
-    """Where a refinement starts, as the optimizer holds it: ``(n,)``
-    positions, the ``(pitch, yaw)`` and ``(n, 2, 3)`` fit-grid to
-    native-pixel maps (each section's placement on its fit grid,
-    ``Section.fit_to_native``; ``Section.transform_from`` takes it back)."""
+    """Where a refinement starts: positions, ``(pitch, yaw)`` and fit-grid to native maps."""
 
     positions_mm: np.ndarray
     angles_deg: np.ndarray
@@ -238,9 +216,7 @@ def refine_stack(
     Parameters
     ----------
     sections, images, sampler
-        As :func:`~.search.search_depths` takes them: the sections in
-        cutting order (rising positions, falling with *descending*) and
-        their images in the same order.
+        As :func:`~.search.search_depths` takes them, in cutting order.
     start
         Where to start: a :class:`~.search.DepthSearch` (its kept size's
         choice), an :class:`~.search.AngleSearch` (its best pair's), an
@@ -258,7 +234,7 @@ def refine_stack(
         Kondo rat brain a descent started at a search's depths and angles
         with the unplaced job's maps ended 5 degrees of pitch from the
         curators' with the front sections a millimetre off; from the
-        search's own maps it ended within two degrees, the depths where they were.
+        search's own maps it ended within two degrees.
     spacing_mm
         The expected step between neighbours, one number or one per step
         (``(n - 1,)``, for gaps); None lets the stack's spacing move, with
@@ -272,13 +248,11 @@ def refine_stack(
         What does not move: any of ``"pitch"``, ``"yaw"``, ``"depths"``,
         ``"spacing"``, ``"size"``, ``"in_plane"``.
     loss
-        ``loss(sample, pair_images) -> (m,)``, as :func:`~.search.fit_at_planes`
-        takes it.
+        As :func:`~.search.fit_at_planes` takes it.
     shear
         Also fit a shear per section.
     settings
-        What the loss reads (``template_weight``,
-        :class:`~.search.SearchSettings`).
+        What the loss reads (``template_weight``, :class:`~.search.SearchSettings`).
     refine
         The descent and its priors (:class:`RefineSettings`).
     """
@@ -345,8 +319,7 @@ def _angle_rise(
     settings: SearchSettings,
     refine: RefineSettings,
 ) -> np.ndarray:
-    """:attr:`StackRefinement.angle_rise` of *found*, the angles *moving*
-    (0 pitch, 1 yaw) probed."""
+    """The angle rise of *found* for the angles *moving* (0 pitch, 1 yaw)."""
     step = refine.probe_deg
     offsets = [(0.0, 0.0)]
     for axis in moving:
@@ -381,9 +354,7 @@ def _start_batch(
     angles: Sequence[float] | None,
     linear: Any = None,
 ) -> _StartBatch:
-    """Where *start* (as :func:`refine_stack` takes it) puts *sections*,
-    with *positions_mm*, *angles* and *linear* in place of its own when
-    given."""
+    """Where *start* puts *sections*, with any given *positions_mm*, *angles*, *linear* instead."""
     n = len(sections)
     ids = [section.id for section in sections]
     if isinstance(start, AngleSearch):
@@ -453,9 +424,7 @@ def _start_batch(
 
 @dataclass
 class _Descent:
-    """One refinement's tensors and parameters: ``b`` seeds of ``n``
-    sections, ``m = b * n`` pairs, pair ``j`` section ``j % n`` of seed
-    ``j // n``."""
+    """One refinement's tensors: ``b`` seeds of ``n`` sections; pair ``j`` is section ``j % n``."""
 
     sections: list[Section]
     frame: PlaneFrame
@@ -490,7 +459,6 @@ class _Descent:
         settings: SearchSettings,
         refine: RefineSettings,
     ) -> _Descent:
-        """The descent from *placed*, one seed per row of *seeds*."""
         device = sampler.device
         n, b = len(sections), len(seeds)
         stain = images.stain.to(device)
@@ -602,8 +570,7 @@ class _Descent:
     def _batch(
         self, pairs: torch.Tensor, images: PairImages, loss: Loss
     ) -> tuple[torch.Tensor, ...]:
-        """``(k,)`` loss and prior terms of the pairs *pairs*, and their
-        ``(k, 2, 2)`` moves."""
+        """``(k,)`` loss and prior terms of *pairs* and their ``(k, 2, 2)`` moves."""
         p = self.params
         n = self.n
         seed, row = pairs // n, pairs % n
@@ -645,7 +612,6 @@ class _Descent:
         return value + keep, move, shift, centre, held
 
     def _wanted_steps(self) -> torch.Tensor:
-        """``(b, n - 1)``: the step each pair of neighbours is held near."""
         positions = self.params["positions"]
         if self.spacing is None:
             wanted = torch.exp(self.params["log_spacing"])[:, None]
@@ -654,9 +620,7 @@ class _Descent:
         return wanted.expand(positions.shape[0], self.n - 1)
 
     def keep_order(self) -> None:
-        """Put each section at least ``least_step_share`` of its wanted step
-        past the one before it, in cutting order: a spacing prior alone lets
-        two sections that both fit one plane meet or pass each other."""
+        """Put each section at least ``least_step_share`` of its wanted step past the last."""
         positions = self.params["positions"]
         if self.n < 2 or not positions.requires_grad:
             return
@@ -670,7 +634,6 @@ class _Descent:
                 )
 
     def _spacing_cost(self) -> torch.Tensor:
-        """``(b,)``: the spacing prior of each seed's positions."""
         positions = self.params["positions"]
         if self.n < 2:
             return torch.zeros(positions.shape[0], device=positions.device)
@@ -679,9 +642,7 @@ class _Descent:
         return self.refine.spacing_weight * ((step - wanted) / wanted).square().sum(dim=1)
 
     def _evaluate(self, loss: Loss, backward: bool) -> tuple[torch.Tensor, torch.Tensor]:
-        """``(b, n)`` per-section values and ``(b,)`` totals at the
-        parameters as they are, the gradients summed into them with
-        *backward*."""
+        """``(b, n)`` per-section values and ``(b,)`` totals; gradients summed in if *backward*."""
         b = len(self.seeds)
         values = torch.empty(b * self.n, device=self.centre.device)
         for pairs, images in zip(self.batches, self.pair_images, strict=True):
@@ -697,9 +658,7 @@ class _Descent:
         return per_section, per_section.sum(dim=1) + spacing.detach()
 
     def check(self, loss: Loss) -> None:
-        """``RefusedError`` ``BAD_ARGUMENT`` when *loss* does not give each pair a
-        value of its own: the first pair's value alone and among its batch
-        differ (``PROBE``)."""
+        """``RefusedError`` ``BAD_ARGUMENT`` when a pair's loss depends on its batch."""
         pairs, images = self.batches[0], self.pair_images[0]
         if int(pairs.shape[0]) < 2:
             return
@@ -723,7 +682,6 @@ class _Descent:
             )
 
     def run(self, loss: Loss) -> StackRefinement:
-        """The descent, its best step per seed kept."""
         self.check(loss)
         refine = self.refine
         p = self.params
@@ -787,7 +745,6 @@ class _Descent:
             return self._result(loss, start_totals)
 
     def _result(self, loss: Loss, start_totals: torch.Tensor) -> StackRefinement:
-        """The parameters as they stand, as a :class:`StackRefinement`."""
         b, n = len(self.seeds), self.n
         device = self.centre.device
         per_section, totals = self._evaluate(loss, backward=False)
@@ -827,8 +784,7 @@ class _Descent:
 def _spacing(
     spacing_mm: Any, positions_mm: np.ndarray, sign: float, n: int, device: Any
 ) -> torch.Tensor:
-    """The expected steps ``(n - 1,)`` as given, or, with *spacing_mm* None,
-    the mean step of the start's positions (at least a micrometre)."""
+    """The expected steps ``(n - 1,)`` as given, or the start's mean step when None."""
     if spacing_mm is not None:
         steps = np.broadcast_to(np.asarray(spacing_mm, dtype=np.float64), (max(n - 1, 0),))
         return torch.as_tensor(steps.copy(), dtype=torch.float32, device=device)

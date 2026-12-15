@@ -1,21 +1,11 @@
 """``anthropic-api``: Claude models through the Anthropic API with an API key.
 
-A thin layer over ADK's own ``AnthropicLlm`` (google.adk.models.anthropic_llm),
-which converts ADK requests to the Messages API. Four things it adds:
-
-- **The key**: ``ANTHROPIC_API_KEY`` when set, else the file
-  ``~/.langslice/anthropic_api_key``.
-- **Reasoning effort**: LangSlice sets ``reasoning_effort`` on a resolved model
-  (``langslice.agent.session._with_reasoning``); here it becomes Claude's
-  ``output_config.effort`` with adaptive thinking, the API's way to set effort.
-- **Readable reasoning**: adaptive thinking asks for ``display: "summarized"``.
-  On Opus 4.7 and later the API default is ``"omitted"`` (empty thinking text,
-  only an encrypted signature), which leaves run traces with no reasoning.
-- **Prompt caching**: the Messages API caches only up to blocks marked
-  ``cache_control``; ADK marks none. The system prompt and the newest message's
-  last block are marked, so each turn reads the previous turn's prefix
-  (tools, system, history) from the cache instead of paying for it again.
-"""
+A thin layer over ADK's own ``AnthropicLlm``, which converts ADK requests to the Messages API. It
+adds the key (``ANTHROPIC_API_KEY``, else ``~/.langslice/anthropic_api_key``), reasoning effort
+as Claude's ``output_config.effort`` with adaptive thinking, readable reasoning (the API default
+on Opus 4.7 and later omits the thinking text, so ``display: "summarized"`` is asked for) and
+prompt caching (the system prompt and the newest message's last block are marked, so each turn
+reads the previous turn's prefix from the cache)."""
 
 from __future__ import annotations
 

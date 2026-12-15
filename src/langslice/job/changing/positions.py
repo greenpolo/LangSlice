@@ -1,10 +1,4 @@
-"""Where sections sit: positions along the slicing axis, the cutting angles,
-and the stack's order, which follows the positions.
-
-:func:`position_sections` is the write (one write) a script's
-``job.write`` makes of its position proposals and cutting angles;
-:func:`checked_request` holds its checks.
-"""
+"""Where sections sit: positions along the slicing axis, cutting angles, and the stack's order."""
 
 from __future__ import annotations
 
@@ -25,8 +19,7 @@ def _write_positions(
     workspace: Workspace,
     positions: Iterable[tuple[object, float]],
 ) -> tuple[list[tuple[str, float]], list[tuple[str, float, float]], list[str]]:
-    """Write each pair into the state, clamped; ``(written, clamped, unknown)``.
-    Writes no history line: :func:`position_sections` does."""
+    """Write each pair into the state, clamped; ``(written, clamped, unknown)``."""
     low, high = workspace.position_range
     written: list[tuple[str, float]] = []
     clamped: list[tuple[str, float, float]] = []
@@ -45,8 +38,7 @@ def _write_positions(
 
 
 def _write_angles(job: Job, workspace: Workspace, pitch_deg: float, yaw_deg: float) -> None:
-    """Give the stack one plane and drop every render cached at the old angles.
-    Writes no history line."""
+    """Give the stack one plane and drop every render cached at the old angles."""
     job.state.set_angles((float(pitch_deg), float(yaw_deg)))
     workspace.render_cache.clear()
 
@@ -69,11 +61,7 @@ class SectionsPositioned:
 
 
 def renumber(order: Sequence[Section]) -> list[str]:
-    """Give *order* corrected indices 0..n-1; the ids whose index changed.
-
-    Only ``index_corrected`` moves; positions and transforms stay where they
-    are. Writes no history line.
-    """
+    """Give *order* corrected indices 0..n-1; the ids whose index changed."""
     moved: list[str] = []
     for index, record in enumerate(order):
         if record.index_corrected != index:
@@ -83,11 +71,7 @@ def renumber(order: Sequence[Section]) -> list[str]:
 
 
 def order_by_position(job: Job) -> list[str]:
-    """Number the stack in the order of the sections' positions; the ids moved.
-
-    The sections run by increasing position (ties keep their order). Writes
-    no history line.
-    """
+    """Number the stack in the order of the sections' positions; the ids moved."""
     ordered = job.state.in_order()
     return renumber(sorted(ordered, key=lambda record: record.position_mm))
 
@@ -97,10 +81,10 @@ def checked_request(
     sections: Iterable[Any],
     cutting_angles: Any = None,
 ) -> tuple[list[tuple[object, float]], tuple[float, float] | None]:
-    """The positions and cutting angles :func:`position_sections` would
-    write, read from its arguments, or its whole-call refusal: a caller that
-    writes something else in the same step checks here first, so a refusal
-    leaves that write undone too."""
+    """The positions and angles :func:`position_sections` would write, or its whole-call refusal.
+
+    A caller that writes something else in the same step checks here first.
+    """
     import math
 
     pairs: list[tuple[object, float]] = []
@@ -161,19 +145,16 @@ def position_sections(
 ) -> SectionsPositioned:
     """Set where sections sit and the stack's cutting angles; ONE write.
 
-    *sections* is a list of ``{"id", "position_mm"}`` (an id is a filename,
-    ``Stack.resolve``; values are clamped into the atlas range
-    (``workspace.position_range``) and reported) and *cutting_angles* ``{"pitch_deg",
-    "yaw_deg"}`` for the whole stack, or None. Afterwards the stack runs in
-    the order of the positions (:func:`order_by_position`); the answer lists
-    that order. Either part may be left out; nothing written commits nothing.
+    *sections* is a list of ``{"id", "position_mm"}`` (an id is a filename, ``Stack.resolve``;
+    values are clamped into the atlas range and reported) and *cutting_angles*
+    ``{"pitch_deg", "yaw_deg"}`` for the whole stack, or None. Afterwards the stack runs in the
+    order of the positions; the answer lists that order. Either part may be left out. Unknown
+    ids are reported (``unknown``), the rest written.
 
-    Refused, nothing written: ``BAD_ARGUMENT`` (an entry that is not an id with a
-    finite number, angles that are not two finite numbers, nothing asked, angles
-    asked together with the positions of only some sections: they would move
-    every section, which a call naming a few does not mean). Unknown ids are reported (``unknown``),
-    the rest written. The tool door draws the picture of what was written
-    (:func:`langslice.job.looking.look.show_result`).
+    Refused, nothing written: ``BAD_ARGUMENT`` (an entry that is not an id with a finite number,
+    angles that are not two finite numbers, nothing asked, angles asked together with the
+    positions of only some sections: they would move every section, which a call naming a few
+    does not mean).
     """
     pairs, angles = checked_request(job, sections, cutting_angles)
     low, high = workspace.position_range
@@ -203,18 +184,7 @@ SAME_POSITION_MM = 0.02
 
 
 def distinct_positions(values: Sequence[float]) -> list[float]:
-    """Return *values* in order, each once (within :data:`SAME_POSITION_MM`).
-
-    Parameters
-    ----------
-    values
-        Positions along the slicing axis, in mm.
-
-    Returns
-    -------
-    list of float
-        The positions a positioning picture draws an atlas plane at.
-    """
+    """Return the positions *values* (mm) in order, each once (within :data:`SAME_POSITION_MM`)."""
     out: list[float] = []
     for value in values:
         if all(abs(value - kept) > SAME_POSITION_MM for kept in out):

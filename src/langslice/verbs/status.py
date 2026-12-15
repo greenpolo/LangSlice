@@ -12,10 +12,8 @@ if TYPE_CHECKING:
 
 
 def status_tool(run: Run) -> dict[str, object]:
-    """Describe the stack and the run; return the ``status`` reply.
-
-    It holds the status rows, the cutting angles and interval breaks, the raw
-    channels, the section images and what the run lets the agent change.
+    """Describe the stack and the run: the status rows, the cutting angles and interval breaks,
+    the raw channels, the section images and what the run lets the agent change.
     """
     job = run.job
     reply: dict[str, object] = {"status": "ok", **run.rows()}

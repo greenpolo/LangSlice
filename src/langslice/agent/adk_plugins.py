@@ -30,13 +30,10 @@ _DROPPED_TOOL = (
 class WorkingSetImages:
     """Keep tool images in context until there are too many, then cut once.
 
-    One instance per session: the cut only moves forward, oldest media-bearing
-    tool calls first, so the prefix before it is byte-identical from one
-    request to the next and the upstream prompt cache pays for everything but
-    the newest tail. Tool images before the cut are dropped and their JSON
-    says so. The seed strip (user-message images) is never touched: it sits
-    at the head of the prefix, cached, and is the one picture of every
-    section the model always has.
+    One instance per session: the cut only moves forward, oldest media-bearing tool calls first, so
+    the prefix before it is byte-identical request to request and the prompt cache pays for all but
+    the newest tail. Tool images before the cut are dropped and their JSON says so; the seed strip
+    (user-message images) is never touched.
     """
 
     def __init__(
@@ -110,13 +107,9 @@ class ModelCallPacingPlugin(BasePlugin):
 class StrictArgumentsPlugin(BasePlugin):
     """Refuse a tool call that carries arguments the tool does not take.
 
-    ADK's ``FunctionTool`` keeps only the arguments its function names and
-    drops the rest without a word, so a misplaced argument used to run the tool
-    with its default. This answers such a call instead, before it runs, with
-    :func:`langslice.verbs.arguments.argument_refusal`: the stray keys named
-    and the accepted ones listed. Tools without a Python function are left
-    alone.
-    """
+    ADK's ``FunctionTool`` drops them without a word; this answers before the call runs with
+    :func:`langslice.verbs.arguments.argument_refusal`. Tools without a Python function are left
+    alone."""
 
     def __init__(self, *, name: str = "langslice_strict_arguments") -> None:
         super().__init__(name)
@@ -143,11 +136,7 @@ class StrictArgumentsPlugin(BasePlugin):
 
 
 def part_summary(part: types.Part) -> dict[str, Any]:
-    """Describe a part without copying its payload (media stays out of traces).
-
-    Also used by the linear session tracer, which passes
-    ``FunctionResponsePart``s here — same duck-typed attributes.
-    """
+    """Describe a part without copying its payload (media stays out of traces)."""
     inline = getattr(part, "inline_data", None)
     if inline is not None:
         data = getattr(inline, "data", None)

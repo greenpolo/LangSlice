@@ -1,17 +1,4 @@
-"""Watching project files: what the window's project pages show.
-
-A project (:mod:`langslice.job.project`) is one file, ``langslice-project.json``,
-which the window and the person's main agent both edit. :class:`ProjectWatch`
-rereads it when its size or modification time changes and keeps a version that
-moves on every change, so the page asks for the project again only when it
-moved. A change the window did not write itself (the main agent's, through
-``langslice project ...``) is kept for :data:`MARK_S` as :class:`Mark` rows, so
-the page can show what the agent changed. The view also says what pixel size
-each brain's image files record (:class:`PixelSizes`), so a field the person
-left empty shows the value that will be used. :class:`ProjectList` is the set of
-projects one window serves: the folders it was given and the projects
-``~/.langslice/recent_projects.jsonl`` names.
-"""
+"""Watching project files: what the window's project pages show."""
 
 from __future__ import annotations
 
@@ -48,13 +35,8 @@ WRITE_TRIES = 3
 
 @dataclass(frozen=True)
 class Mark:
-    """One thing the main agent changed in the project, seen at *at* (epoch seconds).
-
-    ``kind`` is ``project`` (a project setting, ``name`` the setting), ``brain``
-    (a brain made or given images, ``images`` the new ones), ``order`` (a brain's
-    images reordered), ``facts`` (a brain's facts), ``removed`` (a brain
-    dropped), ``agent`` (an agent made or changed) or ``removed-agent``.
-    """
+    """One thing the main agent changed in the project, seen at *at* (epoch seconds); ``kind`` is
+    ``project``, ``brain``, ``order``, ``facts``, ``removed``, ``agent`` or ``removed-agent``."""
 
     kind: str
     name: str
@@ -93,15 +75,13 @@ def changes(old: Project, new: Project, at: float) -> list[Mark]:
 
 
 class PixelSizes:
-    """Micrometres per pixel that image files record, each file read again only
-    when its size or modification time changed (the view is asked for often)."""
+    """Micrometres per pixel that image files record, each file reread only when it changed."""
 
     def __init__(self) -> None:
         self.known: dict[str, tuple[tuple[int, int], float | None]] = {}
 
     def of(self, path: str) -> float | None:
-        """What *path* records (:func:`read_pixel_size_um`), None for a file that
-        records none or cannot be read."""
+        """What *path* records, None for a file that records none or cannot be read."""
         try:
             info = os.stat(path)
         except OSError:
@@ -115,8 +95,7 @@ class PixelSizes:
         return size
 
     def recorded(self, images: list[str]) -> dict[str, Any]:
-        """What a brain's *images* record: the distinct sizes (micrometres, to
-        six significant digits), how many files record one and how many there are."""
+        """What a brain's *images* record: the distinct sizes, files that record one, files."""
         sizes = [self.of(path) for path in images]
         found = sorted({float(f"{size:.6g}") for size in sizes if size is not None})
         return {
@@ -182,18 +161,11 @@ class ProjectWatch:
         self.version += 1
 
     def write(self, edit: Callable[[Project], Project]) -> Project:
-        """Apply *edit* to the project as its file holds it now and write the
-        result; the change is the window's own, so it is not marked. When the
-        main agent wrote the file in between (:class:`StaleProject`), the
-        edit is applied again to what it wrote, up to :data:`WRITE_TRIES` times.
+        """Apply *edit* to the project as its file holds it now and write the result.
 
-        Raises
-        ------
-        FileNotFoundError
-            When the folder holds no project file.
-        ValueError
-            When the file cannot be read, *edit* refuses, or the file kept
-            changing.
+        The change is the window's own, so it is not marked. When the main agent wrote the file in
+        between (:class:`StaleProject`), the edit is applied again, up to :data:`WRITE_TRIES` times.
+        ``ValueError`` when the file cannot be read, *edit* refuses, or the file kept changing.
         """
         with self.lock:
             for _ in range(WRITE_TRIES):
@@ -248,8 +220,7 @@ class ProjectWatch:
         }
 
     def brain_jobs(self, jobs: JobList) -> dict[str, tuple[int, JobWatcher]]:
-        """The brains whose registration has begun, each with its job's index in
-        *jobs* (added there when new) and its watcher."""
+        """The brains whose registration has begun, each with its job's index and watcher."""
         project = self.read()
         if project is None:
             return {}
@@ -269,9 +240,8 @@ def handoff(folder: Path) -> str:
 
 
 def run_state(words: list[str], brains: int) -> str:
-    """A project's or an agent's state from its brains' status words (*brains*
-    in all): ``Setting up`` before any registration began, ``Running`` while one
-    runs, ``Finished`` once every brain was submitted, else ``Waiting``."""
+    """A project's or an agent's state from its brains' status words: ``Setting up``, ``Running``,
+    ``Finished`` once every brain was submitted, else ``Waiting``."""
     if not words:
         return "Setting up"
     if "Running" in words:
@@ -282,8 +252,7 @@ def run_state(words: list[str], brains: int) -> str:
 
 
 class ProjectList:
-    """The projects one window serves: the folders it was given (first) and the
-    recent projects file's (*recent*, None for none), newest first."""
+    """The projects one window serves, newest first: its given folders and the recent file's."""
 
     def __init__(self, folders: list[Path] | None = None, *, recent: Path | None = None) -> None:
         self.recent = recent
@@ -330,15 +299,8 @@ class ProjectList:
             return self.watches[index] if 0 <= index < len(self.watches) else None
 
     def open(self, folder: str) -> int:
-        """List the project in *folder* and remember it; its index.
-
-        Raises
-        ------
-        FileNotFoundError
-            When the folder holds no project.
-        ValueError
-            When its file is not a project this LangSlice reads.
-        """
+        """List the project in *folder* and remember it; its index (``ValueError`` if
+        unreadable)."""
         where = Path(os.path.abspath(os.path.expanduser(folder)))
         read_project(where)
         remember_project(where)
@@ -346,15 +308,7 @@ class ProjectList:
             return self._add(where)
 
     def new(self, folder: str, name: str) -> int:
-        """Make a project in *folder* named *name*, and list it; its index.
-
-        Raises
-        ------
-        FileExistsError
-            When the folder already holds a project.
-        OSError
-            When the folder cannot be made.
-        """
+        """Make a project in *folder* named *name*, and list it; its index."""
         where = Path(os.path.abspath(os.path.expanduser(folder)))
         new_project(where, name)
         with self.lock:
@@ -394,10 +348,8 @@ class ProjectList:
         return rows
 
     def run(self, index: int, jobs: JobList) -> dict[str, Any] | None:
-        """The Watch tab's view of a project's run: each brain's job (its index
-        in *jobs*, status, progress and what its agent is doing now,
-        :meth:`JobWatcher.doing`) and each agent's state, current brain and
-        activity; None for an index the list does not hold."""
+        """The Watch tab's view of a project's run: each brain's job (status, progress, what its
+        agent is doing) and each agent's state, brain and activity; None for an unknown index."""
         watch = self.get(index)
         project = None if watch is None else watch.read()
         if watch is None or project is None:

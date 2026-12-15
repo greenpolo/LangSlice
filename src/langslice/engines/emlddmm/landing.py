@@ -25,34 +25,12 @@ from langslice.job.proposal import Proposal
 
 @dataclass(frozen=True)
 class StackCall:
-    """Hold what one ``langslice.engines.emlddmm`` call shares across its landing.
-
-    Parameters
-    ----------
-    options
-        The call's options, the device resolved.
-    stack
-        The stack.
-    request
-        The engine's request.
-    lattices
-        Where each section's map is read.
-    settings
-        The call's settings, as the reply and the deformation record them.
-    asked
-        What the call asked, for ``settings.json``.
-    chosen
-        What the call picked, for ``settings.json`` and the deformation record.
-    routes
-        How each section's result is written.
-    digests
-        Each section's registration digest when the call began.
-    rigid, warp
-        Whether the in-plane transform and the warp are fitted.
-    view
-        Whether pictures are sent.
-    note
-        The words the registration's record carries.
+    """What one ``langslice.engines.emlddmm`` call shares across its landing: the ``options``
+    (device resolved), ``stack``, engine ``request``, ``lattices`` (where each section's map is
+    read), ``settings`` (as the reply and the deformation record them), ``asked`` and ``chosen``
+    (for ``settings.json``), ``routes`` (how each result is written), ``digests`` (each section's
+    registration digest when the call began), ``rigid`` and ``warp`` (what is fitted), ``view``
+    (whether pictures are sent) and ``note`` (the words the record carries).
     """
 
     options: Options
@@ -71,34 +49,14 @@ class StackCall:
 
     @property
     def images(self) -> tuple[str, ...]:
-        """Return the section images the fit read: its section image, then the further ones."""
+        """The section images the fit read: its section image, then the further ones."""
         extra = self.settings.get("extra_images") or ()
         return (str(self.settings["section_image"]), *(str(name) for name in extra))
 
 
 @dataclass(frozen=True)
 class _Record:
-    """Hold one section's result of the fit, read on its own plane.
-
-    Parameters
-    ----------
-    placed
-        The section on the stack.
-    native
-        The native atlas pixels at the lattice, ``(nh, nw, 2)``, with the warp if fitted.
-    matrix
-        The in-plane transform the fit implies, fit-grid pixels to native atlas pixels.
-    weights
-        The final sorting on the fit grid, or None without a warp.
-    estimated
-        The ``estimated`` block.
-    off_plane_um
-        The most the section's points lie off its own plane, um.
-    moved_mm
-        The median and the largest move inside the tissue, mm.
-    set_aside
-        The share of the tissue set aside as background and as artifact.
-    """
+    """Hold one section's result of the fit, read on its own plane."""
 
     placed: Placed
     native: Array
@@ -160,11 +118,9 @@ class _StackLanding:
         return records
 
     def proposal(self, lctx: ToolContext, record: _Record, *, from_current: bool) -> Proposal:
-        """Propose the section's cut of the 3-D warp as its deformation.
-
-        On top of what the section held when the call began (*from_current*)
-        the proposal keeps that moment's digest; after the call's own
-        transform it is the section as it now stands.
+        """Propose the section's cut of the 3-D warp as its deformation, on top of what the section
+        held when the call began (*from_current*, keeping that moment's digest); after the call's
+        own transform it is the section as it now stands.
         """
         call = self.call
         section = record.placed.section
@@ -190,12 +146,11 @@ class _StackLanding:
 def stack_proposals(
     ctx: ToolContext, call: StackCall
 ) -> tuple[list[Proposal], list[tuple[str, RefusedError]]]:
-    """The stack's fit as one proposal per section, not written, and each
-    section that gave none with its refusal: what ``langslice.engines.emlddmm``
-    returns. A section's slice motion alone (``fit`` ``transform``, on a section
-    with no deformation) is its transform; otherwise its cut of the fit, the
-    slice motion folded in, is its deformation on top of what it held. Run in
-    this process."""
+    """The stack's fit as one proposal per section, not written, and each section that gave none
+    with its refusal. A section's slice motion alone (``fit`` ``transform``, on a section with no
+    deformation) is its transform; otherwise its cut of the fit, the slice motion folded in, is its
+    deformation on top of what it held.
+    """
     landing = _StackLanding(call)
     result = run_engine(call.request)
     made: list[Proposal] = []

@@ -1,11 +1,4 @@
-"""Name the torch device an engine runs on in LangSlice's process.
-
-STalign and emlddmm take a ``device`` option: ``auto`` (the GPU
-when torch sees one, else the CPU), ``cpu``, ``cuda`` or a numbered GPU such
-as ``cuda:1``. A fit on a GPU takes the machine's GPU queue
-(``langslice.runtime.slots.gpu_turn``); whether a device is a GPU is the core's
-:func:`~langslice.runtime.slots.on_gpu`.
-"""
+"""Name the torch device an engine runs on in LangSlice's process."""
 
 from __future__ import annotations
 
@@ -33,32 +26,17 @@ DEVICE_OPTION = re.compile(r"auto|cpu|cuda(:\d+)?")
 
 
 def cuda_available() -> bool:
-    """Say whether torch sees a GPU.
-
-    Returns
-    -------
-    bool
-        True when torch can run on CUDA here.
-    """
+    """Say whether torch sees a GPU."""
     import torch
 
     return torch.cuda.is_available()
 
 
 def resolve_device(option: str) -> str:
-    """Resolve a device option to the device a run takes.
+    """Resolve a device option (``auto``, ``cpu``, ``cuda`` or ``cuda:1``) to the device a run
+    takes.
 
-    Parameters
-    ----------
-    option
-        ``auto``, ``cpu``, ``cuda`` or a numbered GPU such as ``cuda:1``.
-
-    Returns
-    -------
-    str
-        ``cuda:0`` for ``cuda`` (and for ``auto`` when torch sees a GPU),
-        a numbered GPU as given, else the option as given (``cpu`` for
-        ``auto`` without a GPU).
+    ``cuda`` is ``cuda:0``, and so is ``auto`` when torch sees a GPU, else ``cpu``.
     """
     if option == AUTO:
         option = GPU if cuda_available() else CPU
@@ -68,18 +46,7 @@ def resolve_device(option: str) -> str:
 
 
 def gpu_name(device: str) -> str | None:
-    """Name the GPU a device runs on.
-
-    Parameters
-    ----------
-    device
-        A device as :func:`resolve_device` names it.
-
-    Returns
-    -------
-    str or None
-        The GPU's name for a GPU device; None for the CPU.
-    """
+    """Name the GPU a device runs on."""
     import torch
 
     if not on_gpu(device):

@@ -15,10 +15,6 @@ STRICT_INTERVAL_TOLERANCE = 0.10
 
 
 def _gate(code: RefusalCode, message: str, **facts: object) -> RefusedError:
-    """Return a submit gate's refusal: status ``refused``, then *message*.
-
-    The call is valid; the stack is not ready for it.
-    """
     return RefusedError(code, message, status=ReplyStatus.REFUSED, **facts)
 
 
@@ -81,13 +77,7 @@ def strict_interval_error(state: Stack, breaks: list[int]) -> RefusedError | Non
 
 
 def unsupported_breaks(state: Stack, breaks: list[int]) -> RefusedError | None:
-    """Check reported interval breaks against the spacing that was WRITTEN.
-
-    A break at the section of corrected index *i* (``submit`` names it by
-    filename) claims the gap between *i-1* and *i* is larger than the rest
-    of the stack's; the positions on the state make that
-    claim checkable without an image.
-    """
+    """Check reported interval breaks against the spacing that was WRITTEN."""
     if not breaks:
         return None
     ordered = state.in_order()

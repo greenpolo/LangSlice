@@ -1,12 +1,4 @@
-"""Region borders and names drawn from a label image on any picture.
-
-A picture that knows the atlas region under each of its pixels (a placement
-picture's labels layer, :func:`langslice.core.pictures.layers.labels_layer`,
-or a section's own pixels carried through its registration) can show where
-its regions meet (:func:`label_borders`) and what each one is
-(:func:`with_acronyms`): each region's name written once in each of its
-parts large enough, at the point deepest inside it.
-"""
+"""Region borders and names drawn from a label image on any picture."""
 
 from __future__ import annotations
 
@@ -22,9 +14,7 @@ from langslice.core.pictures.captions import font
 
 @dataclass(frozen=True)
 class AcronymStyle:
-    """How names are written: *size_px* high, *fill* with a *stroke_px*
-    outline of *stroke*, in each part of a region of at least *min_area_px*
-    pixels whose deepest point lies *size_px* / 2 inside it."""
+    """How names are written: size, fill, stroke, and the smallest region part that gets one."""
 
     size_px: int = 13
     fill: tuple[int, int, int] = (255, 255, 255)
@@ -49,8 +39,7 @@ BORDERS = BorderStyle()
 
 
 def label_borders(labels: np.ndarray) -> np.ndarray:
-    """Bool, the label image's size: the pixels whose right or lower
-    neighbour holds another label."""
+    """Bool mask of pixels whose right or lower neighbour holds another label."""
     held = np.asarray(labels)
     edge = np.zeros(held.shape, dtype=bool)
     edge[:, :-1] |= held[:, :-1] != held[:, 1:]
@@ -79,9 +68,7 @@ def with_acronyms(
     names: Mapping[int, str],
     style: AcronymStyle = ACRONYMS,
 ) -> Image.Image:
-    """A copy of *image* with each region of *labels* (its size; 0 is none)
-    named by *names* (id to name; an id without one is left unnamed), once in
-    each part of it that is large enough."""
+    """A copy of *image* with each region of *labels* named by *names* (id to name)."""
     held = np.asarray(labels)
     out = image.convert("RGB").copy()
     draw = ImageDraw.Draw(out)

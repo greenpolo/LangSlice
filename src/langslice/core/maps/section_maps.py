@@ -1,44 +1,4 @@
-"""Section pixels to atlas micrometres: the linear frame, the residual and the maps.
-
-The geometry behind the job folder's public files: ``registration.json`` and,
-per section, ``coords.tif``, ``labels.tif`` and ``residual.tif`` (written by
-:mod:`langslice.job.exports.public_files`). One path from the stored parameters
-to the
-atlas, the one every picture and fit uses: the six stored numbers are placed by
-:func:`langslice.core.geometry.linear_placement.linear_placement_matrix` on the section's
-:data:`~langslice.core.sections.renders.PREVIEW_LONG_EDGE` working frame (the
-frame they are normalized against), the native atlas plane is mapped to
-BrainGlobe micrometres by
-:meth:`langslice.core.atlas.planes.AtlasPlanes.pixel_to_index` times the resolution
-(as :func:`langslice.core.pictures.layers.frame_record` does for a picture),
-and an applied deformation is the record's own field and placement
-(:class:`langslice.core.stack.deformable_record.DeformableRecord`), composed
-exactly as its pictures compose it (residual first, then the linear placement
-undone).
-
-Conventions (BrainGlobe's): atlas micrometres in the atlas's
-own axis order, voxel ``i``'s centre at ``i * resolution``; image pixels are
-``[row, col]`` with pixel centres at integers, row 0 the top of the image
-FILE as stored (no rotation or flip applied: those are part of the mapping).
-
-- :class:`SectionFrame` / :func:`section_frame`: one placed section's
-  geometry (memoized on the workspace, so every write can rewrite
-  ``registration.json`` cheaply): its grids as
-  :class:`~langslice.core.geometry.image.Image` grids on the fit grid's
-  pixels (:func:`section_grid`), the transform from the fit grid to the
-  native atlas plane (:meth:`SectionFrame.to_native`, linear or through an
-  applied deformation, either way), and the plane as an image in atlas
-  micrometres (:meth:`SectionFrame.place` gives a native point's atlas point
-  and id).
-- :func:`section_maps`: the per-pixel maps on a grid (the working copy by
-  default, or the file's own pixels): coordinates (NaN outside the atlas
-  volume), atlas ids (nearest neighbour on the native plane, as the
-  pictures' labels layer and the deformable record's labels), and the
-  residual ``d`` such that ``coords[p] = pixel_to_atlas_um @ [p + d(p), 1]``.
-- :func:`residual_markers`: VisuAlign-style ``[x, y, nx, ny]`` markers of
-  the residual on :func:`marker_grid`'s points (a grid moved slightly off
-  the pixel lattice), in the file's continuous pixel coordinates.
-"""
+"""Section pixels to atlas micrometres: the linear frame, the residual and the maps."""
 
 from __future__ import annotations
 
@@ -99,11 +59,11 @@ def section_grid(
     oriented: bool,
     mm_per_px: float,
 ) -> Image:
-    """A grid of a section's pixels, *size* ``(width, height)``, placed in
-    the section's millimetres: the fit grid of *fit_size*'s pixel ``i`` at
-    ``i * mm_per_px``. The section as stored (*oriented* False) or turned and
-    flipped as the renders are (True), resized either way to the whole
-    section."""
+    """A grid of a section's pixels, *size* ``(width, height)``, placed in the
+    section's millimetres: the fit grid of *fit_size*'s pixel ``i`` at ``i *
+    mm_per_px``. The section as stored (*oriented* False) or turned and flipped
+    as the renders are (True), resized either way to the whole section.
+    """
     width, height = int(size[0]), int(size[1])
     if oriented:
         to_fit = pixel_center_map((width, height), fit_size)
@@ -116,17 +76,18 @@ def section_grid(
 
 
 def plane_image(to_um_xy: np.ndarray, labels: np.ndarray) -> Image:
-    """A native atlas plane as an image in atlas micrometres: *labels* (its
-    ids, ``(rows, cols)``) and *to_um_xy* (3x3, a native pixel ``[x, y, 1]``
-    to its atlas point,
-    :meth:`~langslice.core.atlas.planes.AtlasPlanes.pixel_to_um`)."""
+    """A native atlas plane as an image in atlas micrometres: *labels* (its ids,
+    ``(rows, cols)``) and *to_um_xy* (3x3, a native pixel ``[x, y, 1]`` to its
+    atlas point).
+    """
     held = np.asarray(to_um_xy, dtype=np.float64).reshape(3, 3)
     return Image(labels, homogeneous(held[:, :2], held[:, 2]))
 
 
 def volume_grid(shape: Any, resolution_um: Any) -> Image:
-    """The atlas volume's grid (no pixels): voxel ``i`` of array axis ``k``
-    at ``i * resolution_um[k]`` micrometres, the atlas's axis order."""
+    """The atlas volume's grid (no pixels): voxel ``i`` of array axis ``k`` at ``i
+    * resolution_um[k]`` micrometres.
+    """
     dims = len(shape)
     linear = np.zeros((dims, dims))
     for axis, spacing in enumerate(resolution_um):
@@ -135,10 +96,7 @@ def volume_grid(shape: Any, resolution_um: Any) -> Image:
 
 
 def warp_transform(warp: DeformableRecord, fit_size: tuple[int, int]) -> Transform:
-    """A deformation record as the transform from fit-grid pixels (of
-    *fit_size*) to native atlas pixels: onto the record's own grid, displaced
-    by its field (linear, the nearest edge carried on), then its placement.
-    Its inverse goes back through the record's inverse field."""
+    """A deformation record as the transform from fit-grid pixels to native atlas pixels."""
     size = (int(warp.section_size[0]), int(warp.section_size[1]))
     to_px = 1.0 / warp.mm_per_px
     grid = Image.grid((size[1], size[0]), np.eye(3))
@@ -160,15 +118,13 @@ def warp_transform(warp: DeformableRecord, fit_size: tuple[int, int]) -> Transfo
 class SectionFrame:
     """One placed section's geometry, from its image file to the atlas.
 
-    Its grids (:meth:`grid`: the file, its working copy, any resize) lie in
-    the section's millimetres, the fit grid's pixel ``i`` (``fit_size``, the
+    Its grids (:meth:`grid`: the file, its working copy, any resize) lie in the
+    section's millimetres, the fit grid's pixel ``i`` (``fit_size``, the
     oriented grid the fits and the written transforms work on) at ``i *
-    fit_mm_per_px``, as :meth:`langslice.job.section.Section.image` is;
-    ``placement`` is the section's linear placement on those millimetres
-    (:func:`~langslice.core.geometry.linear_placement.linear_placement_matrix`, normalized
-    on the oriented ``render_size`` render at ``render_um_per_px``);
-    ``plane`` is the native plane, its ids in atlas micrometres
-    (:func:`plane_image`), and ``volume`` the atlas volume's grid.
+    fit_mm_per_px``; ``placement`` is the section's linear placement on those
+    millimetres (normalized on the oriented ``render_size`` render at
+    ``render_um_per_px``); ``plane`` is the native plane, its ids in atlas
+    micrometres (:func:`plane_image`), and ``volume`` the atlas volume's grid.
     """
 
     section_id: str
@@ -189,8 +145,9 @@ class SectionFrame:
     atlas: dict[str, Any]
 
     def grid(self, size: tuple[int, int] | None = None, *, oriented: bool = False) -> Image:
-        """The section's pixels at *size* (the file's own by default), as
-        stored or *oriented*, on the fit grid (:func:`section_grid`)."""
+        """The section's pixels at *size* (the file's own by default), as stored
+        or *oriented*, on the fit grid (:func:`section_grid`).
+        """
         held = self.file_size if size is None else size
         return section_grid(
             held,
@@ -210,8 +167,9 @@ class SectionFrame:
         return warp_transform(warp, self.fit_size) @ to_fit
 
     def file_to_native(self) -> np.ndarray:
-        """3x3 on ``[x, y, 1]``: file pixel centres -> native plane pixel
-        centres, the linear placement."""
+        """3x3 on ``[x, y, 1]``: file pixel centres to native plane pixel centres,
+        the linear placement.
+        """
         return self.placement.section_to_plane.matrix @ self.grid().affine
 
     @property
@@ -220,10 +178,10 @@ class SectionFrame:
         return self.plane.affine[:-1] @ SWAP
 
     def place(self, native: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
-        """Native atlas-plane points ``(..., 2)`` as atlas micrometres
-        ``(..., 3)`` (NaN outside the atlas volume) and atlas ids ``(...)``
-        (the plane's nearest pixel, 0 outside), as the maps, the pictures'
-        labels layer and a script's ``to_atlas_um`` give them."""
+        """Native atlas-plane points ``(..., 2)`` as atlas micrometres ``(...,
+        3)`` (NaN outside the atlas volume) and atlas ids ``(...)`` (the
+        plane's nearest pixel, 0 outside).
+        """
         um = self.plane.index_to_physical(native)
         inside = self.volume.contains(um)
         um[~inside] = np.nan
@@ -232,8 +190,9 @@ class SectionFrame:
         return um, ids
 
     def pixel_to_atlas_um(self, size: tuple[int, int] | None = None) -> np.ndarray:
-        """3x3: a pixel ``[row, col, 1]`` of the file (or of its resize to
-        *size*, width and height) -> atlas micrometres, the linear placement."""
+        """3x3: a pixel ``[row, col, 1]`` of the file (or of its resize to *size*)
+        to atlas micrometres, the linear placement.
+        """
         to_native = self.placement.section_to_plane.matrix @ self.grid(size).affine
         return self.native_to_um @ rowcol(to_native)
 
@@ -260,8 +219,9 @@ def stored_params(section: Section) -> tuple[float, ...]:
 
 
 def placement_problem(state: Stack, section: Section) -> str | None:
-    """Why *section* has no linear map yet (None: it has one). A section
-    without a transform is placed by the identity, as its pictures show it."""
+    """Why *section* has no linear map yet (None: it has one). A section without a
+    transform is placed by the identity.
+    """
     if not np.isfinite(section.position_mm):
         return "no finite position"
     transform = section.transform
@@ -280,8 +240,9 @@ def placement_problem(state: Stack, section: Section) -> str | None:
 
 
 def placed_sections(state: Stack) -> list[Section]:
-    """The sections that have a linear map (:func:`placement_problem`), in
-    the stack's order."""
+    """The sections that have a linear map (:func:`placement_problem`), in the
+    stack's order.
+    """
     return [section for section in state.in_order() if placement_problem(state, section) is None]
 
 
@@ -325,9 +286,9 @@ _FRAME_LOCK = threading.Lock()
 
 def section_frame(state: Stack, workspace: Workspace, record: Section) -> SectionFrame:
     """The section's linear frame (``ValueError`` when it has none:
-    :func:`placement_problem`). Memoized on the workspace
-    (``Workspace.frame_cache``: one frame per section, at the key of
-    everything it depends on; bounded, ``FRAME_CACHE_SECTIONS``)."""
+    :func:`placement_problem`). Memoized on the workspace, one frame per
+    section at the key of everything it depends on.
+    """
     problem = placement_problem(state, record)
     if problem is not None:
         raise ValueError(f"{record.id}: {problem}")
@@ -352,11 +313,12 @@ def section_frame(state: Stack, workspace: Workspace, record: Section) -> Sectio
 
 @dataclass(frozen=True)
 class RenderSizes:
-    """The sizes one section file is mapped through (:func:`render_sizes`):
-    the file, its working copy (``working_factor`` file pixels per working
-    pixel), the unturned :data:`PREVIEW_LONG_EDGE` render the six stored
-    numbers are normalized against (before the quarter turn), and
-    ``render_scale``, file pixels per render pixel along x."""
+    """The sizes one section file is mapped through (:func:`render_sizes`): the
+    file, its working copy (``working_factor`` file pixels per working pixel),
+    the unturned :data:`PREVIEW_LONG_EDGE` render the six stored numbers are
+    normalized against, and ``render_scale``, file pixels per render pixel
+    along x.
+    """
 
     file_size: tuple[int, int]
     working_size: tuple[int, int]
@@ -366,8 +328,9 @@ class RenderSizes:
 
 
 def render_sizes(workspace: Workspace, section_id: str) -> RenderSizes:
-    """The section file's sizes (see :class:`RenderSizes`), from the file
-    header when it can (nothing decoded), else from its working copy."""
+    """The section file's sizes (see :class:`RenderSizes`), from the file header
+    when it can, else from its working copy.
+    """
     from PIL import Image
 
     path = workspace.image_path(section_id)
@@ -460,9 +423,10 @@ POINT_ROW = 1024
 
 
 def point_rows(values: np.ndarray) -> np.ndarray:
-    """A 1-D array of point coordinates laid out as rows of :data:`POINT_ROW`
-    (the last padded with its last value), for a 2-D sampler; ``[:n]`` of
-    the result's ravel gives the points back."""
+    """A 1-D array of point coordinates laid out as rows of :data:`POINT_ROW` (the
+    last padded with its last value), for a 2-D sampler; ``[:n]`` of the
+    result's ravel gives the points back.
+    """
     flat = np.ravel(np.asarray(values, dtype=np.float64))
     pad = (-len(flat)) % POINT_ROW if len(flat) > POINT_ROW else 0
     if pad:
@@ -474,11 +438,11 @@ def point_rows(values: np.ndarray) -> np.ndarray:
 class SectionMaps:
     """One section's maps on one grid (the file resized to ``grid_size``).
 
-    ``coords`` (rows, cols, 3) float32 atlas micrometres, NaN outside the
-    atlas volume; ``labels`` (rows, cols) uint32 atlas ids, 0 there;
-    ``residual`` (rows, cols, 2) float32 ``(drow, dcol)`` in grid pixels, None
-    without a deformation, such that ``coords[r, c] =
-    pixel_to_atlas_um @ [r + drow, c + dcol, 1]``.
+    ``coords`` (rows, cols, 3) float32 atlas micrometres, NaN outside the atlas
+    volume; ``labels`` (rows, cols) uint32 atlas ids, 0 there; ``residual``
+    (rows, cols, 2) float32 ``(drow, dcol)`` in grid pixels, None without a
+    deformation, such that ``coords[r, c] = pixel_to_atlas_um @ [r + drow, c +
+    dcol, 1]``.
     """
 
     section_id: str
@@ -498,9 +462,10 @@ def section_maps(
     *,
     full_resolution: bool = False,
 ) -> SectionMaps:
-    """The section's coordinate, label and residual maps (see
-    :class:`SectionMaps`) on its working copy's grid (what every picture is
-    drawn from), or with *full_resolution* on the file's own pixels."""
+    """The section's coordinate, label and residual maps (:class:`SectionMaps`) on
+    its working copy's grid, or with *full_resolution* on the file's own
+    pixels.
+    """
     size = frame.file_size if full_resolution else frame.working_size
     width, height = int(size[0]), int(size[1])
     grid = frame.grid((width, height))
@@ -534,23 +499,15 @@ def marker_grid(
     *,
     divisions: int = MARKER_DIVISIONS,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Lay out the section points of VisuAlign markers over an image.
+    """Lay out the section points of VisuAlign markers over an image of *size*
+    ``(width, height)``.
 
-    Parameters
-    ----------
-    size
-        The image's ``(width, height)`` in pixels.
-    divisions
-        Steps along the long edge (fewer when a step would be shorter
-        than :data:`MARKER_MIN_SPACING_PX`).
-
-    Returns
-    -------
-    x, y : numpy.ndarray
-        Flat arrays of continuous pixel coordinates (top-left corner at
-        0): a grid from :data:`MARKER_MARGIN_PX` outside the image on
-        every side, each point moved by up to :data:`MARKER_JITTER` of a
-        step (the same every call), the outline's points along it only.
+    *divisions* is the steps along the long edge (fewer when a step would be
+    shorter than :data:`MARKER_MIN_SPACING_PX`). Returns flat ``x``, ``y``
+    arrays of continuous pixel coordinates (top-left corner at 0): a grid from
+    :data:`MARKER_MARGIN_PX` outside the image on every side, each point moved
+    by up to :data:`MARKER_JITTER` of a step (the same every call), the
+    outline's points along it only.
     """
     width, height = (float(value) for value in size)
     margin = MARKER_MARGIN_PX
@@ -577,30 +534,14 @@ def residual_markers(
     frame: SectionFrame,
     warp: DeformableRecord,
 ) -> list[list[float]]:
-    """Make VisuAlign markers of a section's deformation.
+    """Make VisuAlign markers of a section's deformation (*frame*: its linear
+    placement, *warp*: its applied deformation record).
 
-    Parameters
-    ----------
-    frame
-        The section's linear placement.
-    warp
-        Its applied deformation record.
-
-    Returns
-    -------
-    list of list of float
-        ``[x, y, nx, ny]`` per point of :func:`marker_grid`, in the file's
-        continuous pixel coordinates (the top-left corner at 0; a pixel
-        centre at index + 0.5): the section point ``(nx, ny)`` corresponds
-        to the point ``(x, y)`` of the linearly anchored atlas plane
-        (VisuAlign's direction: its triangulation is built on ``(nx, ny)``
-        and maps them to ``(x, y)``, which the anchoring then takes into
-        the atlas).
-
-    Raises
-    ------
-    ValueError
-        When a marker is not finite.
+    Returns ``[x, y, nx, ny]`` per point of :func:`marker_grid`, in the file's
+    continuous pixel coordinates (top-left corner at 0; a pixel centre at index
+    + 0.5): the section point ``(nx, ny)`` corresponds to the point ``(x, y)``
+    of the linearly anchored atlas plane (VisuAlign's direction).
+    ``ValueError`` when a marker is not finite.
     """
     grid_x, grid_y = marker_grid(frame.file_size)
     to_file = AffineTransform(frame.grid().affine)

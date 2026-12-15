@@ -1,26 +1,4 @@
-"""Zoom: a box of an earlier picture, drawn again at more detail.
-
-:func:`redraw` takes the picture's recipe (kept by the picture index,
-:mod:`langslice.job.views`) and a box ``[x0, y0, x1, y1]`` in that picture's
-pixels (top-left origin; the caption band lies below the content, so a pixel of
-the content is the picture's own). It re-runs the recipe's renderer on that box
-at the picture's own long edge (:mod:`langslice.core.pictures.look`): a
-section from its image file at the file's own resolution
-(:mod:`langslice.core.sections.native`), a positioning picture's sections from
-their working copies, the atlas past its voxels by at most
-:data:`langslice.core.pictures.positioning.ATLAS_UPSAMPLE`. A zoom's recipe
-holds its window as fractions of the unzoomed picture, so a zoom of a zoom maps
-back onto the first picture and is redrawn from the source, never enlarged from
-the zoom. Every zoom carries a coordinate grid labelled in the whole picture's
-pixels (:mod:`langslice.core.pictures.grid`).
-
-When the stack has changed since the picture was drawn, it is redrawn as it was
-(the recipe's snapshot) and flagged ``stale``. A picture without a recipe (the
-opening strips), or whose sections are no longer in the stack, is cropped from
-its saved image and enlarged, ``redrawn`` False; its recipe is a ``crop``
-recipe (the box on the source picture), so a crop of a crop maps back the same
-way, given the source picture again.
-"""
+"""Zoom: a box of an earlier picture, drawn again at more detail."""
 
 from __future__ import annotations
 
@@ -52,10 +30,7 @@ MAX_CROP_ENLARGE = 4.0
 
 
 def box_fractions(box: Sequence[float], shown: Sequence[float]) -> tuple[float, ...]:
-    """*box* (``[x0, y0, x1, y1]`` pixels of a picture whose content is
-    *shown* ``(width, height)``) as fractions of that content, ordered and
-    clamped. :class:`RefusedError` for a box that is not four numbers or that
-    leaves no area."""
+    """*box* (pixels) as ordered, clamped fractions of the *shown* content; refuses a bad box."""
     try:
         values = [float(v) for v in box]
     except (TypeError, ValueError):
@@ -84,9 +59,7 @@ def box_fractions(box: Sequence[float], shown: Sequence[float]) -> tuple[float, 
 
 
 def compose(window: Sequence[float], inner: Sequence[float]) -> tuple[float, ...]:
-    """*inner* (fractions of a picture drawn at *window*, itself fractions
-    of the unzoomed picture; empty: whole) as fractions of the unzoomed
-    picture."""
+    """*inner* (fractions of a picture drawn at *window*) as fractions of the unzoomed picture."""
     x0, y0, x1, y1 = window if window else (0.0, 0.0, 1.0, 1.0)
     return (
         x0 + inner[0] * (x1 - x0),
@@ -139,20 +112,16 @@ def redraw(
 ) -> Picture:
     """*box* of the picture *recipe* describes, drawn again.
 
-    *size* is the long edge the caller chose for the new picture (None: as
-    large as the picture the box was read on). With a ``look`` recipe and the
-    stack *state*, the box is redrawn from the source (*store*: an overlay's
-    applied deformations); *long_edge* is a positioning zoom's long edge (None:
-    the picture's own). Otherwise *picture* (the saved picture: image, bytes or
-    path; for a ``crop`` recipe, the picture it was cropped from) is cropped
-    and enlarged towards *long_edge* (None: the run's picture size,
-    :func:`langslice.core.pictures.sizes.picture_edge`). The zoom carries its
-    recipe and caption.
+    *size* is the long edge the caller chose (None: as large as the picture the box was read on).
+    With a ``look`` recipe and the stack *state*, the box is redrawn from the source (*store*: an
+    overlay's applied deformations); *long_edge* is a positioning zoom's long edge. Otherwise
+    *picture* (the saved picture, or for a ``crop`` recipe the one it was cropped from) is cropped
+    and enlarged towards *long_edge* (None: the run's picture size). The zoom carries its recipe and
+    caption.
 
-    *region* replaces *box* for an overlay: one atlas region, its entire
-    bounds with a small margin and only its border, using the saved placement
-    even when the source picture is already cropped. Other modes, a missing
-    region, or both selections together are refused.
+    *region* replaces *box* for an overlay: one atlas region, its entire bounds with a small margin
+    and only its border, using the saved placement. Other modes, a missing region, or both
+    selections together are refused.
     """
     renderer = (recipe or {}).get("renderer")
     if not isinstance(region, str):
@@ -246,9 +215,7 @@ def _crop(
     stale: bool = False,
     note_text: str = "",
 ) -> Picture:
-    """*box* cropped from *source* and enlarged towards *long_edge* (at
-    most :data:`MAX_CROP_ENLARGE`, never shrunk); *recipe* a ``crop``
-    recipe when *source* is the picture an earlier crop was cut from."""
+    """*box* cropped from *source* and enlarged towards *long_edge*, never shrunk."""
     parent = (
         (recipe or {}).get("args", {}).get("box")
         if (recipe or {}).get("renderer") == CROP_RENDERER

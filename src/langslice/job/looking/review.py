@@ -1,11 +1,4 @@
-"""The ``review_comments`` tool: what a person marked in the LangSlice window.
-
-A person flipping through the sections can draw a box on a part that looks
-wrong and type a short comment (:mod:`langslice.job.review`, ``review.json``).
-:func:`review_pictures` draws, for each section with an open comment, the
-overlay as the person saw it with each box outlined and numbered;
-:mod:`langslice.verbs.review_comments` is the tool. Writes no state and no history line.
-"""
+"""The ``review_comments`` tool: what a person marked in the LangSlice window."""
 
 from __future__ import annotations
 
@@ -67,12 +60,10 @@ class _Picture:
 def review_pictures(job: Job, workspace: Workspace, *, long_edge: int | None = None) -> Reviewed:
     """Read the job's review comments and draw the open ones.
 
-    *long_edge* is the pictures' long edge (None: the run's size). Returns each
-    comment with its state (:data:`OPEN`: the section is as it was when the
-    person commented; :data:`REVISED`: it has changed since) and, per section
-    with open comments, the ``look`` overlay with its boxes outlined, numbered
-    by comment, saved like a ``look`` picture. At most ``Job.picture_cap``
-    pictures; the rest ``not_shown``.
+    Returns each comment with its state (:data:`OPEN`: the section is as it was when the person
+    commented; :data:`REVISED`: it has changed since) and, per section with open comments, the
+    ``look`` overlay with its boxes outlined, numbered by comment. *long_edge*: None is the
+    run's size. At most ``Job.picture_cap`` pictures; the rest ``not_shown``.
     """
     state = job.state
     comments = read_comments(job.layout)

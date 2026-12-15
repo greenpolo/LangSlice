@@ -1,26 +1,4 @@
-"""``langslice job FOLDER env``: the job's own Python environment.
-
-A coding agent that wants a package LangSlice does not ship installs it here,
-never into LangSlice's environment: ``env/`` in the job folder, a virtual
-environment that also sees every package of the environment LangSlice runs in
-(a ``.pth`` file adds that environment's site-packages, so ``import
-langslice`` works in the agent's scripts), with its own packages first.
-Installing goes through ``env install`` (uv when it is on the PATH, else the
-environment's pip); uv links each package from its cache, so the same package
-in many jobs is stored once.
-
-The packages installed are listed in ``scripts/requirements.txt`` after every
-install, and ``env remove`` deletes ``env/`` and keeps that list, from which
-the next ``env`` (or ``env install``) rebuilds it. The harness plugins remove
-it when the agent's session ends (:mod:`langslice.cli.transcripts`).
-
-Subcommands: ``env`` (make it when missing; its paths and packages),
-``env install PACKAGE [PACKAGE ...]`` (pip requirement strings),
-and ``env remove``.
-
-``langslice job FOLDER python SCRIPT [ARGS ...]`` (:func:`python`) runs the
-agent's script with the environment's python (made first when missing).
-"""
+"""``langslice job FOLDER env``: the job's own Python environment."""
 
 from __future__ import annotations
 
@@ -82,9 +60,7 @@ READY = ".langslice-ready"
 
 
 def ensure(layout: JobLayout) -> bool:
-    """Make the job's environment when it is missing (once, under
-    :data:`ENV_LOCK`, however many calls ask at once); True when it was
-    rebuilt from ``scripts/requirements.txt``."""
+    """Make the job's environment when missing, once under :data:`ENV_LOCK`; True when rebuilt."""
     from filelock import FileLock
 
     compile_bytecode()
@@ -127,8 +103,7 @@ def install(layout: JobLayout, packages: list[str]) -> None:
 
 
 def remove(layout: JobLayout) -> bool:
-    """Delete the job's environment, its package list kept; False when there
-    was none."""
+    """Delete the job's environment, its package list kept; False when there was none."""
     folder = env_dir(layout)
     if not folder.exists():
         return False
@@ -138,8 +113,7 @@ def remove(layout: JobLayout) -> bool:
 
 
 def installed(folder: Path) -> list[tuple[str, str]]:
-    """The packages installed in the environment in *folder* itself (not the
-    ones it sees through LangSlice's), as (name, version)."""
+    """The packages installed in the environment in *folder* itself, as (name, version)."""
     try:
         site_dir = _site_packages(folder)
     except OSError:
@@ -180,23 +154,10 @@ def describe(layout: JobLayout) -> dict[str, Any]:
 
 
 def install_command(layout: JobLayout) -> str:
-    """Return the command that installs packages into the job's environment.
+    """The command an agent types in its shell to install packages into the job's environment.
 
-    It is what an agent types in its shell, without the packages: uv's when
-    uv is on the PATH (a uv environment has no pip of its own), else the
-    environment's pip. ``scripts/requirements.txt`` lists what it installed
-    when the environment is removed (:func:`remove`).
-
-    Parameters
-    ----------
-    layout
-        The job folder.
-
-    Returns
-    -------
-    str
-        The command, the interpreter's path quoted.
-    """
+    uv's when uv is on the PATH (a uv environment has no pip of its own), else the environment's
+    pip."""
     python = python_of(env_dir(layout))
     if shutil.which("uv"):
         return f'uv pip install --python "{python}"'
@@ -235,17 +196,12 @@ def _site_packages(folder: Path) -> Path:
 
 
 def compile_bytecode() -> bool:
-    """Compile the bytecode of LangSlice's environment once per LangSlice
-    build, in a process of its own that outlives this one; True when it was
-    started.
+    """Compile LangSlice's bytecode once per build, in a process of its own; True when started.
 
-    A coding agent's shell often runs Python with ``PYTHONDONTWRITEBYTECODE``
-    set, so every script compiled LangSlice, torch and BrainGlobe from source
-    again (about two seconds of each script's start). Python still reads
-    bytecode it did not write, so compiling it once ends that for every later
-    script. A file under ``~/.cache/langslice`` names the build compiled; a
-    failure only leaves scripts as slow as before. ``LANGSLICE_COMPILE=off``
-    skips it."""
+    A coding agent's shell often sets ``PYTHONDONTWRITEBYTECODE``, so every script compiled
+    LangSlice, torch and BrainGlobe from source again (about two seconds each). A file under
+    ``~/.cache/langslice`` names the build compiled; ``LANGSLICE_COMPILE=off`` skips it.
+    """
     if os.environ.get("LANGSLICE_COMPILE", "on").strip().lower() in ("off", "0", "false"):
         return False
 
@@ -275,10 +231,8 @@ PYTHON_USAGE = "langslice job FOLDER python SCRIPT [ARGS ...]"
 
 
 def script_path(layout: JobLayout, script: str) -> str:
-    """The script ``python SCRIPT`` runs: *script* as given when it names a
-    file from the working folder, else a relative one in the job folder when
-    it is there (the card keeps an agent's scripts in ``<job>/scripts/``, and
-    an agent's working folder is often another), as an absolute path."""
+    """The script ``python SCRIPT`` runs, as an absolute path: as given, else relative to the job
+    folder."""
     path = Path(script)
     if path.is_absolute() or path.is_file():
         return script
@@ -287,18 +241,11 @@ def script_path(layout: JobLayout, script: str) -> str:
 
 
 def python(folder: str, rest: list[str]) -> int:
-    """``langslice job FOLDER python SCRIPT [ARGS ...]``: *rest*
-    (the script and its arguments, verbatim) run by the job's environment's
-    python, the
-    environment made first when missing (:func:`ensure`). A relative SCRIPT
-    the working folder does not hold is read from the job folder
-    (:func:`script_path`). Its stdout, stderr
-    and exit code are the script's, as ``env/bin/python SCRIPT ARGS``
-    (``env/Scripts/python.exe`` on Windows) gives them, and the call is logged
-    with that exit code and its duration once it ends. A call that cannot
-    start the script prints the envelope of its
-    refusal (``NOT_FOUND``, ``BAD_ARGUMENT``, ``IO_ERROR``) and returns its exit
-    code."""
+    """``langslice job FOLDER python SCRIPT [ARGS ...]``: *rest* run by the job's python.
+
+    The environment is made first when missing. Stdout, stderr and exit code are the script's, and
+    the call is logged. A call that cannot start the script prints the envelope of its refusal and
+    returns its exit code."""
     from langslice.cli.job.envelope import emit
     from langslice.verbs.call_log import log_call
     from langslice.verbs.jobs import NoJob, find

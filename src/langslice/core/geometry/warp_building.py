@@ -1,19 +1,4 @@
-"""How a deformation becomes a record: an engine's field, a landmark mesh, a map.
-
-:class:`PreparedFit` is one fit as an engine is handed it (the placed atlas
-plane on the section's working grid) and
-:func:`finish_fit` turns the :class:`EngineResult` back into a
-:class:`~langslice.core.stack.deformable_record.DeformableRecord`, composed
-onto the deformation it was fitted on top of, its inverse checked. A warp no
-engine computes (:func:`prepare_warp`, the landmark triangulation's) and a
-whole map made elsewhere (:func:`warp_from_native_map`) end the same way.
-Which images and masks a stain fit reads is the engines' own
-(:class:`langslice.engines.stain.StainPreparation`).
-
-Every distance is the adult mouse brain's times the atlas's brain scale
-(:func:`langslice.core.atlas.brain_size.brain_scale`, 1.0 for the adult CCFv3
-brain), the working grid's micrometres included (``settings`` module text).
-"""
+"""How a deformation becomes a record: an engine's field, a landmark mesh, a map."""
 
 from __future__ import annotations
 
@@ -58,11 +43,7 @@ from langslice.core.stack.ome_warp import at_storage_precision
 
 @dataclass
 class PreparedFit:
-    """Everything a fit needs, with the engine's part as plain arrays: the
-    section grid is ``grid.section_size`` pixels at ``grid.section_mm_per_px``.
-    A warp no engine computes (:func:`prepare_warp`) has no *settings*.
-    *working_native_xy* is the native atlas ``[x, y]`` under each working-grid
-    pixel, where the moving image was read (None for a warp)."""
+    """Everything a fit needs, with the engine's part as plain arrays; a warp has no *settings*."""
 
     settings: FitSettings | None
     placement: Placement
@@ -135,10 +116,10 @@ def prepare_warp(
     *,
     previous: DeformableRecord | None = None,
 ) -> PreparedFit:
-    """What :func:`finish_fit` reads for a warp no engine computes (the
-    landmark warp): the native plane, the placed atlas footprint (as a
-    :class:`~langslice.engines.stain.StainPreparation` has it), the ventricles and the atlas
-    facts. No images, masks or settings: nothing excluded, no details."""
+    """What :func:`finish_fit` reads for a warp no engine computes (the landmark
+    warp): the native plane, the placed atlas footprint, the ventricles and the
+    atlas facts. No images, masks or settings.
+    """
     scale = brain_scale(atlas)
     grid, native, _coords, _current, footprint = placed_atlas(
         atlas, placement, size, mm_per_px, detail, previous, scale
@@ -169,19 +150,18 @@ def warp_from_native_map(
     native_parameters: dict[str, Any] | None = None,
     runtime_s: float = 0.0,
 ) -> DeformableRecord:
-    """The record of a full map made elsewhere: *native_xy* ``(H, W, 2)``
-    gives, for each pixel centre ``(x, y)`` of the section grid at
-    *mm_per_px*, the native atlas-plane pixel ``(x, y)`` it corresponds to.
+    """The record of a full map made elsewhere: *native_xy* ``(H, W, 2)`` gives,
+    for each pixel centre ``(x, y)`` of the section grid at *mm_per_px*, the
+    native atlas-plane pixel ``(x, y)`` it corresponds to.
 
     Stored as every record is, a residual over *placement*: ``field_mm =
-    (plane_to_pixels @ native - pixel) * mm_per_px``, so ``native =
-    pixels_to_plane @ (pixel + field_mm / mm_per_px)`` gives the map
-    back. The inverse field is the fixed-point inversion
-    :func:`~langslice.core.geometry.inversion.invert_px` makes of a
-    tapered step (its error is the record's
+    (plane_to_pixels @ native - pixel) * mm_per_px``. The inverse field is the
+    fixed-point inversion :func:`~langslice.core.geometry.inversion.invert_px`
+    makes of a tapered step (its error is the record's
     ``inverse_consistency_mm``). Labels, footprint and diagnostics as
     :func:`finish_fit` makes them for any warp (:func:`prepare_warp` at
-    *detail*); ``engine["name"]`` is *engine*."""
+    *detail*); ``engine["name"]`` is *engine*.
+    """
     native = np.asarray(native_xy, dtype=np.float64)
     height, width = native.shape[:2]
     size = (width, height)
@@ -215,7 +195,6 @@ def warp_from_native_map(
 
 
 def previous_offset(grid: WorkingGrid, previous: DeformableRecord | None) -> np.ndarray | None:
-    """Where *previous* left the atlas on the working grid, in pixels (None: placed)."""
     if previous is None:
         return None
     prev_w = cv2.resize(previous.field_mm, grid.size, interpolation=cv2.INTER_LINEAR)
@@ -233,11 +212,7 @@ def placed_atlas(
     previous: DeformableRecord | None,
     scale: float,
 ) -> tuple[WorkingGrid, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """``(grid, native labels, working-grid native coordinates, labels there,
-    footprint)``: the atlas's current frame on the working grid of *detail*
-    over the section grid of *size* at *mm_per_px*
-    times the brain *scale* (placed, or where *previous* left it) and its
-    footprint widened by :data:`MASK_MARGIN_MM` times *scale*, on that grid."""
+    """``(grid, native labels, working native coords, labels there, footprint)`` of the atlas."""
     if previous is not None and (
         tuple(previous.section_size) != tuple(size)
         or previous.mm_per_px != mm_per_px
@@ -272,12 +247,14 @@ def finish_fit(
     *,
     landmark_warp: bool = False,
 ) -> DeformableRecord:
-    """Interpolate the engine's fields to the section, compose, label and diagnose.
+    """Interpolate the engine's fields to the section, compose, label and
+    diagnose.
 
     DISPLACEMENT_OUTSIZED counts only what the dense fits add beyond the
     agent's landmark warp: *landmark_warp* marks this record as that warp
-    (nothing added, so it never raises the flag); otherwise a chain holding a
-    landmark application is measured from the latest one."""
+    (nothing added); otherwise a chain holding a landmark application is
+    measured from the latest one.
+    """
     grid = prepared.grid
     mm = grid.section_mm_per_px
     width, height = grid.section_size

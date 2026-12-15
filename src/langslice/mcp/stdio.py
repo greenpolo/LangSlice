@@ -1,18 +1,4 @@
-"""The host's input, read by a door's protocol away from the process's stdin.
-
-A door that serves a host over stdio (the MCP server, ``langslice mcp``)
-waits on its input in a thread for as long as it runs. On
-Windows a synchronous read of a pipe blocks every other call on the same
-pipe, and the runtime of many compiled modules asks about the standard
-handles when it loads (numpy's, scipy's Fortran ones such as ``_odepack``):
-importing one in any thread then never returns while the read waits. The
-engines import such modules on their first call, so the first fit of a
-server would hang.
-
-:func:`protocol_input` gives the protocol a duplicate of the input of its
-own and puts the null device on the standard input, so nothing else in the
-process reads, or asks about, the pipe the host writes to.
-"""
+"""The host's input, read by a door's protocol away from the process's stdin."""
 
 from __future__ import annotations
 
@@ -26,15 +12,10 @@ STDIN = 0
 
 @contextmanager
 def protocol_input() -> Generator[BinaryIO]:
-    """Hold the host's input for the protocol alone while the block runs.
+    """Hold the host's input for the protocol alone while the block runs; yields it, unbuffered.
 
-    Yields
-    ------
-    BinaryIO
-        The host's input, unbuffered. Meanwhile the process's standard input
-        (file descriptor 0, the handle Windows gives a loading module and
-        ``sys.stdin``) reads the null device; both are put back after.
-    """
+    The process's standard input (file descriptor 0 and ``sys.stdin``) reads the null device
+    meanwhile."""
     saved = os.dup(STDIN)
     wire = os.fdopen(os.dup(saved), "rb", buffering=0)
     null = os.open(os.devnull, os.O_RDONLY)

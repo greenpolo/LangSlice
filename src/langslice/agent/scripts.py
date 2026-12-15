@@ -1,14 +1,4 @@
-"""The built-in agent's ``python`` tool: a script of its own, run against the job.
-
-The agent has no shell, so this tool is its way into the library, as a coding
-agent's shell is: the code is saved as ``scripts/agent_<n>.py`` in the job
-folder and run there by the Python LangSlice runs in, which imports
-LangSlice and every package it is installed with. The script opens the job
-with ``langslice.open_job`` and writes through it; the agent's own tools read
-what it wrote at their next call (:meth:`langslice.job.job.Job.sync`). The
-reply holds the exit code, the end of the script's output, and every picture
-the script saved (``job.pictures.show``), as images.
-"""
+"""The built-in agent's ``python`` tool: a script of its own, run against the job."""
 
 from __future__ import annotations
 
@@ -31,13 +21,8 @@ from langslice.verbs.call_log import log_call
 
 @dataclass(frozen=True)
 class ScriptRun:
-    """How a script runs and what of it comes back.
-
-    ``output_chars`` is how much of the end of the script's printed output
-    (stdout and stderr together) the reply holds; the whole of it stays in
-    ``logs/scripts/<script>.log``. ``timeout_s`` is the default time a script
-    may run before it is stopped; the agent gives its own per call.
-    """
+    """How a script runs and what of it comes back: ``output_chars`` of the end of its output (the
+    whole stays in ``logs/scripts/<script>.log``) and the default ``timeout_s``."""
 
     output_chars: int = 20_000
     timeout_s: float = 3600.0
@@ -75,8 +60,7 @@ def python_tool(layout: JobLayout) -> Callable[..., dict[str, Any]]:
 def run_script(
     layout: JobLayout, code: str, *, timeout_s: float = SCRIPT_RUN.timeout_s
 ) -> dict[str, Any]:
-    """Save *code* as the job's next agent script, run it (see the module
-    text) and return the tool's reply."""
+    """Save *code* as the job's next agent script, run it and return the tool's reply."""
     script = _next_script(layout)
     script.write_text(code, encoding="utf-8", newline="\n")
     log_folder = layout.logs_dir / "scripts"

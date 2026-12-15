@@ -1,19 +1,4 @@
-"""In-plane transforms: their calibration and the arithmetic every route shares.
-
-A transform comes from the Elastix affine (:mod:`langslice.engines.elastix`)
-or a script's own knobs (``section.adjusted``,
-:mod:`langslice.job.changing.transforms`); its calibration and the
-decomposition it reports live here.
-
-Parameters are ABBA's: rotation about the canvas centre (or a chosen pivot),
-per-axis scales, translations in MILLIMETRES, which only mean anything once
-the canvas is calibrated, so every transform carries the calibration and
-where it came from.
-
-Everything here is a PROPOSAL: six normalized numbers recorded on the state,
-never applied to the user's images (see :mod:`langslice.core.geometry.affine`
-for the convention).
-"""
+"""In-plane transforms: their calibration and the arithmetic every route shares."""
 
 from __future__ import annotations
 
@@ -46,8 +31,8 @@ def calibrate(
 
     The file's tags or the host answer first (``"file"`` / ``"host"``). With
     neither, the section image's width is mapped onto the width of the atlas
-    plane's native grid at the section's position and angles,
-    reported as ``"uncalibrated"``.
+    plane's native grid at the section's position and angles, reported as
+    ``"uncalibrated"``.
     """
     known, source = canvas_um_per_px(ctx, record, long_edge=PREVIEW_LONG_EDGE)
     if known is not None:
@@ -65,11 +50,10 @@ def physical_params(
 
     The inverse of
     :func:`langslice.core.geometry.affine.physical_affine_matrix`: rotation,
-    scales and ``shear`` come out of the linear part
-    (:func:`langslice.core.geometry.affine.decompose_affine`'s convention, the
-    one the ``shear`` knob of ``section.adjusted`` takes), and the shift
-    is what is left of the translation once the pivot's own displacement is
-    taken out.
+    scales and ``shear`` come out of the linear part (the convention of
+    :func:`~langslice.core.geometry.affine.decompose_affine`), and the shift is
+    what is left of the translation once the pivot's own displacement is taken
+    out.
     """
     values = np.asarray(matrix, dtype=np.float64).reshape(2, 3)
     linear, offset = values[:, :2], values[:, 2]

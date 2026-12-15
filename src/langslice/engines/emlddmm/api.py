@@ -32,30 +32,26 @@ def emlddmm(
     out_of_plane: bool = False,
     plane: str = "held",
 ) -> Proposals:
-    """emlddmm's joint fit of the placed *sections* (``slice_matching``: one
-    3-D affine, each section's rigid motion in its plane and, with the warp,
-    one 3-D warp), at their written transforms, proposed per section and not
-    written (*slot_um* is the slot grid along the slicing axis: the section
-    thickness, or about half the interval between neighbours). *fit* ``warp``
-    holds each section's motion and proposes its cut of the warp as its
-    deformation; ``transform`` fits the motions alone and proposes each as the
-    section's transform (folded into the deformation of a section that holds
-    one); ``both`` fits them together and proposes the whole map as the
-    deformation. *out_of_plane* lets the warp move points along the slicing
-    axis too (emlddmm's default); each section keeps the part in its plane,
-    and ``proposal.meta["off_plane_um"]`` says how far the map lies off it.
-    *plane* ``held`` keeps the stack's plane (``lock_slice_axis``); ``free``
-    fits it too, with ``fit`` ``both``: each proposal is the section's map on
-    the stack's found plane, a deformation held there (``at_position_mm``,
-    ``at_angles``) that moves the section when written (the stack's angles go
-    in the same ``job.write(..., angles=)``). *mask* weights each section's
-    pixels in the fit (a ``SectionMask`` or a fit-grid array, bool or 0..1; a
-    dict ``{section id: mask}`` gives each section its own); None weights
-    every pixel alike. *match_sd*, *background_sd*, *artifact_sd*,
-    *background_mean* and *artifact_mean* set emlddmm's pixel classes
-    (``sigmaM``, ``sigmaB``, ``sigmaA``, ``muB``, ``muA``; None is its own).
-    One fit over the whole stack, in this process; a
-    section left out of the stack is in ``.failed``."""
+    """emlddmm's joint fit of the placed *sections* (``slice_matching``: one 3-D affine, each
+    section's rigid motion in its plane and, with the warp, one 3-D warp), at their written
+    transforms, proposed per section and not written (*slot_um* is the slot grid along the slicing
+    axis: the section thickness, or about half the interval between neighbours). *fit* ``warp``
+    holds each section's motion and proposes its cut of the warp as its deformation; ``transform``
+    fits the motions alone and proposes each as the section's transform (folded into the
+    deformation of a section that holds one); ``both`` fits them together and proposes the whole
+    map as the deformation. *out_of_plane* lets the warp move points along the slicing axis too
+    (emlddmm's default); each section keeps the part in its plane, and
+    ``proposal.meta["off_plane_um"]`` says how far the map lies off it. *plane* ``held`` keeps the
+    stack's plane (``lock_slice_axis``); ``free`` fits it too, with ``fit`` ``both``: each proposal
+    is the section's map on the stack's found plane, a deformation held there (``at_position_mm``,
+    ``at_angles``) that moves the section when written (the stack's angles go in the same
+    ``job.write(..., angles=)``). *mask* weights each section's pixels in the fit (a
+    ``SectionMask`` or a fit-grid array, bool or 0..1; a dict ``{section id: mask}`` gives each
+    section its own); None weights every pixel alike. *match_sd*, *background_sd*, *artifact_sd*,
+    *background_mean* and *artifact_mean* set emlddmm's pixel classes (``sigmaM``, ``sigmaB``,
+    ``sigmaA``, ``muB``, ``muA``; None is its own). One fit over the whole stack, in this
+    process; a section left out of the stack is in ``.failed``.
+    """
     from langslice.engines import blocks
     from langslice.engines.emlddmm.call import stack_call
     from langslice.engines.emlddmm.landing import stack_proposals
@@ -131,17 +127,15 @@ def emlddmm_plane(
     atlas_image: str = "nissl",
     iterations: int = 100,
 ) -> Proposals:
-    """emlddmm's own stack fit with the plane free and no warp, from the
-    *sections*' written placements, as position proposals not written: the
-    stack's cutting angles and each section's position on them. Each proposal
-    holds at the plane found (``proposal.at_position_mm``, and the stack's
-    pair as ``proposal.at_angles``; ``proposal.picture()`` draws the section
-    there); ``job.write(proposals, angles=proposals[0].at_angles)`` keeps it.
-    *slot_um* is the slot grid along the slicing axis, as for
-    :func:`emlddmm`. A gradient descent that ends where it began measured
-    nothing: fits from angles either side that end together are the answer.
-    One fit over the whole stack, in this process; a section left out of the
-    stack is in ``.failed``."""
+    """emlddmm's own stack fit with the plane free and no warp, from the *sections*' written
+    placements, as position proposals not written: the stack's cutting angles and each section's
+    position on them. Each proposal holds at the plane found (``proposal.at_position_mm``, and the
+    stack's pair as ``proposal.at_angles``; ``proposal.picture()`` draws the section there);
+    ``job.write(proposals, angles=proposals[0].at_angles)`` keeps it. *slot_um* is as for
+    :func:`emlddmm`. A gradient descent that ends where it began measured nothing: fits from
+    angles either side that end together are the answer. One fit over the whole stack, in this
+    process; a section left out of the stack is in ``.failed``.
+    """
     from langslice.engines.emlddmm.plane import plane_proposals
     from langslice.engines.emlddmm.stack import Ask
 

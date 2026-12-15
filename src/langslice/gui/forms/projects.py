@@ -1,18 +1,4 @@
-"""The window's edits of a project, and the choices its Start page offers.
-
-Every change the person makes on the Start page is POSTed as one edit
-(``{"op": ..., ...}``) and applied with :mod:`langslice.job.project`'s
-functions to the project as its file holds it at that moment
-(:meth:`langslice.gui.watch.projects.ProjectWatch.write`), so an edit the main
-agent made a moment earlier is kept. An edit is refused (:class:`EditError`,
-its sentence for the person) when its fields are not what the op takes, when a
-project function refuses it, or when it would add a problem
-(:func:`langslice.job.project.problems`) the project did not have.
-
-``choices`` gives the page the atlases BrainGlobe describes, the planes, the
-steps a run can be asked for, with their people's labels, and the engines the
-Advanced part lists.
-"""
+"""The window's edits of a project, and the choices its Start page offers."""
 
 from __future__ import annotations
 
@@ -36,8 +22,7 @@ SPECIES: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 @dataclass(frozen=True)
 class Engine:
-    """An engine the Start page's Advanced part lists: turning it off adds
-    :attr:`line` to the instructions the agents are given."""
+    """An engine the Start page lists: turning it off adds :attr:`line` to the instructions."""
 
     name: str
     about: str
@@ -260,14 +245,8 @@ EDITS: dict[str, Callable[[Project, dict[str, Any]], Project]] = {
 
 
 def edit(request: object) -> Callable[[Project], Project]:
-    """The change *request* (the POSTed body) asks for, as a function of the
-    project it applies to.
-
-    Raises
-    ------
-    EditError
-        When the request names no edit the window makes.
-    """
+    """The change *request* asks for, as a function of the project; ``EditError`` for an unknown
+    edit."""
     if not isinstance(request, dict):
         raise EditError("An edit is a JSON object.")
     fields: dict[str, Any] = {str(k): v for k, v in request.items()}

@@ -1,39 +1,5 @@
 """Atlas planes: where a cut lies in a BrainGlobe atlas, and what the atlas
-holds there.
-
-:class:`AtlasPlanes` is the one definition of a plane through the atlas: a
-position along the slicing axis and two cutting angles, or many of them at
-once. Every plane LangSlice draws, fits against or maps is one of these, and
-its geometry (:meth:`AtlasPlanes.pixel_to_index`, :meth:`AtlasPlanes.pixel_to_um`)
-and its samples (:meth:`AtlasPlanes.sample`) are derived here and nowhere
-else.
-
-The rotation construction is adapted from `brainglobe-registration
-<https://github.com/brainglobe/brainglobe-registration>`_, copyright the
-BrainGlobe developers, BSD-3-Clause: the Euler-angle rotation matrix of
-``brainglobe_registration.utils.transforms.create_rotation_matrix``. One
-deliberate departure from upstream: **sample the plane, don't rotate the
-volume.** Upstream rotates the whole atlas volume (dask ``affine_transform``)
-and then takes a z slice; here the points of a plane are sampled
-(:mod:`langslice.core.atlas.sampling`), three orders of magnitude cheaper.
-
-Angle convention (defined on the raw atlas axes, before any display swap):
-
-* ``pitch_deg`` rotates about the plane's **column** axis. For a coronal plane
-  in an ``asr``-style atlas that is the ML axis, i.e. the usual "cutting angle"
-  that makes the section tilt anterior-dorsal / posterior-ventral. A pitched
-  plane is still left-right symmetric.
-* ``yaw_deg`` rotates about the plane's **row** axis (DV for coronal), i.e. the
-  section samples a more anterior AP level on one side than the other. This is
-  the *only* component that breaks left-right symmetry.
-
-Both are right-handed rotations in the atlas index frame, applied pitch first.
-
-Pixels: a plane's native grid is the atlas's own voxel grid on that plane,
-oriented for display (:func:`langslice.core.space.shown_transposed`). A pixel
-is ``[x, y]``, ``x`` along the columns and ``y`` down the rows, pixel centres
-at whole numbers, the convention every placement matrix uses.
-"""
+holds there."""
 
 from __future__ import annotations
 
@@ -93,9 +59,8 @@ _annotation_plane_lock = threading.RLock()
 def plane_axes(atlas: Any, plane: Plane = "coronal") -> tuple[int, int, int]:
     """``(normal_axis, row_axis, col_axis)`` of *plane* in atlas array order.
 
-    Row/col are the two non-normal axes in ascending index order, which is the
-    layout :func:`numpy.take` produces and therefore what
-    :func:`langslice.core.atlas.load.voxel_plane` starts from.
+    Row and col are the two non-normal axes in ascending index order, the
+    layout :func:`numpy.take` produces.
     """
     context = atlas_space_context(atlas)
     normal = slice_axis_index(context, plane)
@@ -106,10 +71,11 @@ def plane_axes(atlas: Any, plane: Plane = "coronal") -> tuple[int, int, int]:
 def build_rotation_matrix(
     pitch_deg: float, yaw_deg: float, *, row_axis: int, col_axis: int
 ) -> np.ndarray:
-    """3x3 rotation: *pitch_deg* about *col_axis*, then *yaw_deg* about *row_axis*.
+    """3x3 rotation: *pitch_deg* about *col_axis*, then *yaw_deg* about
+    *row_axis*.
 
-    Extrinsic (fixed-frame) composition, so the returned matrix is
-    ``R_yaw @ R_pitch``. Axes are atlas array axes, not anatomical names.
+    Extrinsic composition, ``R_yaw @ R_pitch``, about atlas array axes (not
+    anatomical names).
     """
     letters = "".join("xyz"[axis] for axis in (col_axis, row_axis))
     return np.asarray(
@@ -145,11 +111,7 @@ class SlicePlane:
 
 @dataclass(frozen=True)
 class _Basis:
-    """One plane in volume index coordinates: raw plane pixel ``(r, c)`` (the
-    lower in-plane atlas axis down the rows, before any display swap) sits at
-    ``centre + (r - (H - 1) / 2) * step_row + (c - (W - 1) / 2) * step_col``.
-    ``on_voxel_plane`` is the voxel plane a flat plane lies on, None for any
-    other (:class:`langslice.core.atlas.load.VOXEL_PLANE_TOLERANCE`)."""
+    """One plane in volume index coordinates; ``on_voxel_plane`` is the voxel plane it lies on."""
 
     centre: np.ndarray
     step_row: np.ndarray
@@ -163,17 +125,15 @@ class AtlasPlanes:
 
     Make them with :meth:`at`. ``position_mm``, ``pitch_deg`` and ``yaw_deg``
     are arrays of one shape, the planes' :attr:`batch_shape` (``()`` for one
-    plane made from plain numbers); every result leads with that shape.
+    plane); every result leads with that shape.
 
     Attributes
     ----------
-    atlas
-        The BrainGlobe atlas.
     plane
-        The slicing plane: ``coronal``, ``sagittal`` or ``horizontal``.
+        ``coronal``, ``sagittal`` or ``horizontal``.
     position_mm
-        Atlas millimetres along the slicing axis, where each plane crosses
-        the volume's in-plane centre.
+        Atlas millimetres along the slicing axis, where each plane crosses the
+        volume's in-plane centre.
     pitch_deg, yaw_deg
         The cutting angles, in the module's convention.
     """
@@ -268,13 +228,6 @@ class AtlasPlanes:
             yield float(position), float(pitch), float(yaw)
 
     def _basis(self, position_mm: float, pitch_deg: float, yaw_deg: float) -> _Basis:
-        """One plane's basis. In-plane unit directions in physical space,
-        expressed on the atlas axes, are converted to index steps one voxel
-        wide along their own axis; dividing component-wise by the per-axis
-        resolution keeps anisotropic atlases square. The plane sits at
-        ``position_mm / resolution`` along the normal axis
-        (:func:`langslice.core.atlas.load.plane_normal_index`), between voxel
-        planes when the position is, at every cutting angle, zero included."""
         context = atlas_space_context(self.atlas)
         normal_axis, row_axis, col_axis = plane_axes(self.atlas, self.plane)
         shape = context.shape
@@ -385,9 +338,7 @@ class AtlasPlanes:
         return np.ascontiguousarray(coords)
 
     def _point_coords(self, basis: _Basis, xy: np.ndarray, *, snapped: bool) -> np.ndarray:
-        """``(3, ...)`` index coordinates of native pixels *xy* (``(..., 2)``);
-        *snapped* puts a plane the voxel rule reads off the grid on its voxel
-        plane, as its samples are."""
+        """``(3, ...)`` index coordinates of native pixels *xy*, voxel-rule planes *snapped*."""
         height, width = self._raw_shape()
         down, across = (
             (xy[..., 0], xy[..., 1])
@@ -411,9 +362,7 @@ class AtlasPlanes:
         )
 
     def _per_plane(self, shape: tuple[int, ...], per_plane: bool) -> tuple[int, ...]:
-        """The shape of one plane's points for an *xy* of *shape*: all of it
-        but the last axis when every plane shares the points, the axes after
-        the batch's when each plane has its own."""
+        """The shape of one plane's points for an *xy* of *shape*."""
         if not shape or shape[-1] != 2:
             raise ValueError("xy is (..., 2) native pixels [x, y]")
         lead = len(self.batch_shape) if per_plane else 0
@@ -425,8 +374,7 @@ class AtlasPlanes:
         return tuple(shape[lead:-1])
 
     def _points(self, xy: np.ndarray, per_plane: bool) -> tuple[list[np.ndarray], tuple[int, ...]]:
-        """*xy* as one ``(..., 2)`` array per plane of the flattened batch,
-        and the shape of the points of one plane."""
+        """*xy* as one ``(..., 2)`` array per plane of the flat batch, and one plane's shape."""
         shape = self._per_plane(tuple(xy.shape), per_plane)
         count = int(np.prod(self.batch_shape))
         if per_plane:
@@ -499,8 +447,7 @@ class AtlasPlanes:
         return self._batched(sampled)
 
     def _source(self, what: Any) -> tuple[str, Any]:
-        """``(kind, held)`` of *what*: ``ids``, ``image`` (its real name),
-        ``regions`` or ``volume``."""
+        """``(kind, held)`` of *what*: ``ids``, ``image``, ``regions`` or ``volume``."""
         if isinstance(what, str):
             if what == ANNOTATION:
                 return "ids", None
@@ -523,7 +470,6 @@ class AtlasPlanes:
         placement: tuple[float, float, float],
         order: int,
     ) -> np.ndarray:
-        """One plane's whole native grid."""
         kind, held = source
         if kind == "ids":
             ids, _index = compact_annotation(self.atlas)
@@ -552,13 +498,13 @@ class AtlasPlanes:
         xy_per_plane: bool = False,
         device: str = CPU,
     ) -> Any:
-        """``(*batch, R, *grid_or_points)`` bool: per-region membership masks
-        with each entry's hemisphere side applied.
+        """``(*batch, R, *grid_or_points)`` bool: per-region membership masks with
+        each entry's hemisphere side applied.
 
         *regions* is a :class:`~langslice.core.atlas.regions.RegionSet` or
-        region names/ids resolved against this atlas. *xy*, *xy_per_plane*
-        and *device* work as in :meth:`sample` (returns a bool torch tensor
-        when *xy* is a tensor, else a bool numpy array).
+        region names/ids resolved against this atlas. *xy*, *xy_per_plane* and
+        *device* work as in :meth:`sample` (a bool torch tensor when *xy* is a
+        tensor, else a numpy array).
         """
         resolved = self._resolve_regions(regions)
         if len(resolved.sides) == 0:
@@ -597,9 +543,7 @@ class AtlasPlanes:
     def _index_plane(
         self, basis: _Basis, placement: tuple[float, float, float], *, cache: bool = True
     ) -> np.ndarray:
-        """One plane's dense annotation indices on the native grid, the last
-        :data:`ANNOTATION_PLANE_CACHE_BASE` planes (times the machine's memory
-        steps) kept when *cache* is True."""
+        """One plane's dense annotation indices on the native grid, the latest kept if *cache*."""
         _ids, index_volume = compact_annotation(self.atlas)
         if basis.on_voxel_plane is not None:
             return np.asarray(
@@ -652,8 +596,7 @@ class AtlasPlanes:
         return np.asarray(sampled, dtype=np.float32)
 
     def _occupancy(self, regions: RegionSet, coords: np.ndarray, order: int) -> np.ndarray:
-        """``(R, ...)`` float32: how much of each point of *coords* each of
-        *regions* covers, its side applied at the point."""
+        """``(R, ...)`` float32: how much of each point of *coords* each of *regions* covers."""
         ids, index_volume = compact_annotation(self.atlas)
         member = regions.membership(ids).astype(np.float32)
         if order == 0:
@@ -675,9 +618,7 @@ class AtlasPlanes:
     def _sample_on_device(
         self, source: tuple[str, Any], xy: Any, order: int, device: str, per_plane: bool
     ) -> Any:
-        """:meth:`sample` with torch: the planes in chunks of at most
-        :data:`DEVICE_CHUNK_POINTS` points, on *xy*'s device when it is a
-        tensor, else on *device*."""
+        """:meth:`sample` with torch, in chunks of at most :data:`DEVICE_CHUNK_POINTS` points."""
         import torch
 
         kind, held = source
@@ -749,8 +690,7 @@ class AtlasPlanes:
         return result if kind == "ids" else result.astype(np.float32)
 
     def _device_values(self, kind: str, held: Any, coords: Any, order: int, where: Any) -> Any:
-        """*kind* at index coordinates *coords* (``(3, planes, ...)`` tensor);
-        regions lead with their own axis."""
+        """*kind* at index coordinates *coords* (``(3, planes, ...)`` tensor)."""
         import torch
 
         if kind in ("ids", "regions"):
@@ -803,12 +743,11 @@ class AtlasPlanes:
         The medio-lateral axis and which of its ends is the left come from the
         atlas orientation through ``brainglobe_space``
         (:func:`langslice.core.space.atlas_space_context`). The halves are
-        split where BrainGlobe splits a symmetric atlas
-        (``BrainGlobeAtlas.hemispheres``: index ``round(n_ml / 2)`` starts the
-        second half); an atlas whose metadata says it is not symmetric is
-        split by its own ``hemispheres`` volume. Which half BrainGlobe's
-        volume numbers as "left" is not used: its own docstring and code
-        disagree about it."""
+        split where BrainGlobe splits a symmetric atlas (index ``round(n_ml /
+        2)`` starts the second half); an atlas whose metadata says it is not
+        symmetric is split by its own ``hemispheres`` volume. Which half BrainGlobe's
+        volume numbers as "left" is not used: its own docstring and code disagree about it.
+        """
         if xy is None:
             return self._batched(
                 [
@@ -827,8 +766,9 @@ class AtlasPlanes:
         )
 
     def left_of_voxels(self, coords: np.ndarray) -> np.ndarray:
-        """Which atlas voxel index coordinates *coords* (``(3, ...)``, the
-        atlas's axis order) lie in the animal's left hemisphere."""
+        """Which atlas voxel index coordinates *coords* (``(3, ...)``) lie in the
+        animal's left hemisphere.
+        """
         context = atlas_space_context(self.atlas)
         axis = context.ml_axis_index
         ml = np.asarray(coords[axis], dtype=np.float64)
@@ -858,8 +798,7 @@ class AtlasPlanes:
 
     def areas_mm2(self, regions: Any, *, device: str = CPU) -> np.ndarray:
         """``(*batch, R)``: the area each of *regions* (descendants and side
-        included) covers on each plane, in square millimetres: its pixels on
-        the native grid times a pixel's area.
+        included) covers on each plane, in square millimetres.
 
         *regions* is a :class:`~langslice.core.atlas.regions.RegionSet` or
         region names/ids resolved against this atlas. *device* defaults to
@@ -905,7 +844,6 @@ class AtlasPlanes:
         return self._batched(areas)
 
     def _areas_mm2_on_device(self, resolved: Any, device: str) -> np.ndarray:
-        """Chunked torch implementation of :meth:`areas_mm2`."""
         import torch
 
         where = torch.device(device)
@@ -1007,8 +945,7 @@ class AtlasPlanes:
 
 
 def _gathered(volume: np.ndarray, coords: np.ndarray) -> np.ndarray:
-    """*volume*'s voxels nearest index coordinates *coords* (``(3, ...)``),
-    gathered as stored (integer ids keep every bit); 0 off the volume."""
+    """*volume*'s voxels nearest *coords* (``(3, ...)``), as stored; 0 off the volume."""
     nearest = np.rint(np.asarray(coords)).astype(np.int64)
     shape = np.asarray(volume.shape).reshape((3,) + (1,) * (nearest.ndim - 1))
     inside = np.all((nearest >= 0) & (nearest < shape), axis=0)

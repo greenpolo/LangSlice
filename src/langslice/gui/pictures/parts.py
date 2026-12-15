@@ -1,25 +1,8 @@
 """A section's overlay as parts the page lays over one another.
 
-The viewer shows what the agent does to a section by moving one part of its
-picture and not the others: the atlas borders breathe while a fit runs over
-still tissue, a damage mark is drawn over both. So the window's overlay is
-served as parts on one pixel grid, drawn once from the core's layers:
-
-- ``tissue``: the section as its file holds it (its raw channels in their own
-  colours, or a made image), nothing cut away and no tone curve, as ABBA shows
-  a section; clear only where the image does not reach (the scanner's black,
-  :data:`langslice.core.sections.tissue.SLIDE`'s unscanned level), so the
-  window's ground (the job's slide ground, :func:`slide_ground`) shows there;
-- ``borders``: the atlas borders alone, dark ink on a bright slide and light on
-  a dark one, the rest clear;
-- ``marks``: the regions marked damaged
-  (:func:`langslice.core.sections.damage.marked_area`) hatched in a warm ink
-  and edged, the rest clear;
-- ``regions``: the outlines of the atlas regions the agent's words name.
-
-The parts are the same in the window's light and dark looks. Read-only like
-every drawing of the window.
-"""
+The viewer shows what the agent does to a section by moving one part of its picture and not the
+others: the atlas borders breathe while a fit runs over still tissue, a damage mark is drawn over
+both. So the overlay is served as parts on one pixel grid, drawn once from the core's layers."""
 
 from __future__ import annotations
 
@@ -57,9 +40,8 @@ class Part(StrEnum):
 
 @dataclass(frozen=True)
 class RegionInk:
-    """The outline of regions the agent's words name: the window's accent
-    (``--lavender`` in each look, *dark* on a bright slide, *light* on a dark
-    one) at *strength*, full from *full_coverage* of a pixel."""
+    """The outline of regions the agent's words name: the window's accent at *strength*, full from
+    *full_coverage* of a pixel (*dark* on a bright slide, *light* on a dark one)."""
 
     dark: Rgb = (79, 91, 181)
     light: Rgb = (164, 173, 223)
@@ -69,10 +51,9 @@ class RegionInk:
 
 @dataclass(frozen=True)
 class Hatch:
-    """A damage mark: diagonal lines *spacing* pixels apart (at a 1024 px
-    picture; in proportion on others, never under *min_spacing*),
-    *width_share* of them inked, in *colour* at *alpha*, and the mark's edge
-    at *edge_alpha*."""
+    """A damage mark: diagonal lines *spacing* pixels apart (at a 1024 px picture, in proportion on
+    others, never under *min_spacing*), *width_share* of them inked, in *colour* at *alpha*, the
+    mark's edge at *edge_alpha*."""
 
     colour: Rgb
     alpha: float = 0.7
@@ -96,8 +77,7 @@ def placed_layers(
     channels: tuple[str, ...],
     highlight: tuple[str, ...] = (),
 ) -> PlacementLayers:
-    """The section's layers under its current registration, as ``look``'s
-    overlay draws them from *channels*, *highlight*'s outlines apart."""
+    """The section's layers under its current registration, as ``look``'s overlay draws them."""
     request = Look(
         mode="overlay",
         sections=(section.id,),
@@ -111,8 +91,7 @@ def placed_layers(
 def draw_parts(
     opened: Opened, state: Stack, section: Section, edge: int, image: str = ""
 ) -> dict[Part, Image.Image]:
-    """The tissue, borders and marks of the section's overlay, RGBA on one
-    grid; *image* a made image to draw the tissue from (blank: raw channels)."""
+    """The tissue, borders and marks of the section's overlay, RGBA on one grid."""
     channels = (image,) if image else raw_channels(opened, section)
     layers = placed_layers(opened, state, section, edge, channels)
     rgb = np.asarray(layers.section.convert("RGB"))
@@ -131,8 +110,7 @@ def draw_parts(
 def draw_regions(
     opened: Opened, state: Stack, section: Section, edge: int, regions: tuple[str, ...]
 ) -> Image.Image:
-    """RGBA on the parts' grid: the outlines of *regions* (names or acronyms)
-    where the section meets them, in :data:`REGION_INK`, the rest clear."""
+    """RGBA on the parts' grid: the outlines of *regions* where the section meets them."""
     layers = placed_layers(
         opened, state, section, edge, raw_channels(opened, section), highlight=regions
     )
@@ -146,9 +124,7 @@ def draw_regions(
 
 
 def slide_ground(rgb: npt.NDArray[np.uint8]) -> Rgb:
-    """The ground of a section's picture as its file holds it: the median of
-    its outermost :data:`SLIDE` ``rim_px`` pixels (the glass of a slide, or the
-    black a file was saved on)."""
+    """The ground of a section's picture: the median of its outermost ``SLIDE.rim_px`` pixels."""
     rim = SLIDE.rim_px
     edge = np.concatenate(
         [

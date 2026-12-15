@@ -1,7 +1,4 @@
-"""The kinds and groups a tool is listed under: plain names, no imports.
-
-The names are here alone so the tool table stays light to import.
-"""
+"""The kinds and groups a tool is listed under, apart so the tool table stays light to import."""
 
 from __future__ import annotations
 

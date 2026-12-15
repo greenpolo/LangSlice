@@ -1,7 +1,5 @@
-"""``langslice linear run``: the registration run of an agent LangSlice drives
-itself, and the job spec every command that opens a stack makes from the job
-flags (``linear run``, ``mcp``, ``langslice job FOLDER init``; the flags are
-:mod:`langslice.job.settings.flags`)."""
+"""``langslice linear run``: the registration run of an agent LangSlice drives itself, and the job
+spec every command that opens a stack makes from the job flags."""
 
 from __future__ import annotations
 
@@ -68,12 +66,10 @@ def build_job_spec(
     atlas_loader: Callable[[str], Any] | None = None,
     emit: Callable[[str], None] | None = None,
 ) -> tuple[JobSpec, dict[str, Any] | None]:
-    """The spec the job flags give every command that opens a stack
-    (``linear run``, ``mcp``; :func:`spec_from_args`), with a
-    ``--registration`` file imported (its report, None without one:
-    ``langslice.verbs.jobs.with_registration``; its warnings said through
-    *emit*). ``ValueError`` for flags that cannot be combined, an unreadable
-    or ambiguous registration, or one that places no section."""
+    """The spec the job flags give every command that opens a stack, ``--registration`` imported.
+
+    Returns its report (None without one). ``ValueError`` for flags that cannot be combined, an
+    unreadable or ambiguous registration, or one that places no section."""
     spec = spec_from_args(args, image_folder)
     registration = getattr(args, "registration", None)
     if not registration:
@@ -84,8 +80,7 @@ def build_job_spec(
 
 
 def spec_from_args(args: argparse.Namespace, image_folder: str) -> JobSpec:
-    """The spec the parsed job flags give (:meth:`JobSpec.make`),
-    ``--registration`` not yet imported."""
+    """The spec the parsed job flags give, ``--registration`` not yet imported."""
     from langslice.job.settings.spec import JobSpec
 
     registration = bool(getattr(args, "registration", None))
@@ -93,9 +88,7 @@ def spec_from_args(args: argparse.Namespace, image_folder: str) -> JobSpec:
 
 
 def open_gui(spec: Any) -> None:
-    """Start ``langslice gui`` on the run's job folder in a process of its own:
-    the window needs its process's main thread while the run goes on in this
-    one, and the run never waits for it (its output: ``logs/gui.log``)."""
+    """Start ``langslice gui`` on the run's job folder in its own process (``logs/gui.log``)."""
     from langslice.job.folder.layout import locate_job_folder
 
     folder = locate_job_folder(spec.image_folder, spec.job_dir, register=False)
@@ -106,10 +99,9 @@ def open_gui(spec: Any) -> None:
 
 
 def apply_saved_agent_choice(args: argparse.Namespace) -> bool:
-    """Fill ``--model`` (and ``--reasoning`` when it too is unset) from the
-    user's settings file (:func:`langslice.providers.user_settings.agent_choice`)
-    when the command names no model; True when it did. Without the file,
-    a chosen connection or a model saved for it, *args* is left as given."""
+    """Fill ``--model`` (and ``--reasoning``) from the user's settings when none is named.
+
+    True when it did; without the file, a chosen connection or a saved model, *args* stays."""
     if getattr(args, "model", None):
         return False
     from langslice.providers.user_settings import agent_choice

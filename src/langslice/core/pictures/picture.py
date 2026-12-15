@@ -1,13 +1,4 @@
-"""The one picture type: a drawn image and what it shows, saved or not.
-
-Every picture the core draws, a door sends, a script holds or the job folder
-keeps is a :class:`Picture`: the image (caption bands burned in), the words of
-its caption, the sections and mode it shows, the recipe it can be drawn again
-from, the :class:`~langslice.core.pictures.frame.Frame` its content's pixels
-are in and its drawn parts (``borders``: the atlas lines' coverage), from
-which the job's picture store computes its saved layers. Once saved it has a
-``number`` and a ``path``; drawn again, the same type comes back.
-"""
+"""The one picture type: a drawn image and what it shows, saved or not."""
 
 from __future__ import annotations
 
@@ -34,19 +25,14 @@ MIN_GRID_STEP = 10
 class Picture:
     """One picture.
 
-    ``image`` is the picture with its caption bands, ``caption`` what it says
-    in words. ``sections``, ``mode``, ``recipe`` (``{"renderer", "args", ...}``,
-    enough to draw it again), ``frame`` (where its content's pixels are),
-    ``parts`` (its drawn layers on the frame's grid, ``borders`` the atlas
-    lines' coverage), ``deformation`` (the record drawn) and ``um_per_px`` say
-    what it shows. ``facts`` is what a
-    reply tells of it, ``noted`` what the job's picture index records of it
-    besides. ``jpeg``: the exact bytes a door sent, saved as they are.
-    ``stale``: drawn from the stack as it was, which has changed since;
-    ``redrawn`` False: a zoom cropped from the saved picture. ``number``,
-    ``path`` (its ``view.jpg``) and ``saved_as`` (its folder's name) once the
-    job saved it: a door then sends it under that number and does not save it
-    again.
+    ``image`` is the picture with its caption bands, ``caption`` what it says in words.
+    ``sections``, ``mode``, ``recipe`` (enough to draw it again), ``frame`` (where its content's
+    pixels are), ``parts`` (its drawn layers on the frame's grid), ``deformation`` and ``um_per_px``
+    say what it shows. ``facts`` is what a reply tells of it, ``noted`` what the job's picture index
+    records besides. ``jpeg``: the exact bytes a door sent. ``stale``: drawn from the stack as it
+    was, which has changed since; ``redrawn`` False: a zoom cropped from the saved picture.
+    ``number``, ``path`` and ``saved_as`` are set once the job saved it: a door then sends it under
+    that number and does not save it again.
     """
 
     image: Image.Image
@@ -86,11 +72,11 @@ class Picture:
         return replace(self, image=held, number=None, path=None, saved_as=None, jpeg=jpeg)
 
     def atlas_um(self) -> np.ndarray:
-        """Every pixel of the saved picture in atlas micrometres, ``(rows,
-        cols, 3)`` float32: the atlas axes in the atlas's own order, voxel
-        ``i``'s centre at ``i * resolution``; NaN where the picture shows no
-        atlas plane (its caption band). ``RefusedError`` ``PRECONDITION`` for a
-        picture that is not saved or shows no placement."""
+        """Every pixel of the saved picture in atlas micrometres, ``(rows, cols, 3)`` float32: the
+        atlas axes in the atlas's own order, voxel ``i``'s centre at ``i * resolution``; NaN where
+        the picture shows no atlas plane. ``RefusedError`` ``PRECONDITION`` for a picture that is
+        not saved or shows no placement.
+        """
         from langslice.core.pictures.layers import coordinate_map
 
         if self.path is None:
@@ -104,11 +90,10 @@ class Picture:
             raise RefusedError(RefusalCode.PRECONDITION, str(exc)) from exc
 
     def gridded(self, step: int = 100) -> Picture:
-        """The picture with a light grid every *step* of its pixels, each line
-        labelled with its pixel coordinate: read a point's ``[x, y]`` off it,
-        then :meth:`to_section` of the saved gridded picture carries it onto
-        the section. Not saved yet; its pixels are this one's, so its
-        coordinates are too."""
+        """The picture with a light grid every *step* of its pixels, each line labelled with its
+        pixel coordinate: read a point's ``[x, y]`` off it, then :meth:`to_section` of the saved
+        gridded picture carries it onto the section. Not saved yet.
+        """
         size = max(MIN_GRID_STEP, int(step))
         image = self.image.convert("RGB").copy()
         draw = ImageDraw.Draw(image, "RGBA")
@@ -122,10 +107,10 @@ class Picture:
         return self.unsaved(image)
 
     def to_section(self, xy: Any, section: Any, *, grid: str = "fit") -> np.ndarray:
-        """Pixels *xy* (``(N, 2)`` ``[x, y]``) of this saved picture as pixels
-        of *section* (``grid`` ``fit`` or ``file``), through the atlas point
-        under each and the section's registration. NaN for a pixel that shows
-        no atlas plane."""
+        """Pixels *xy* (``(N, 2)`` ``[x, y]``) of this saved picture as pixels of *section*
+        (``grid`` ``fit`` or ``file``), through the atlas point under each and the section's
+        registration. NaN for a pixel that shows no atlas plane.
+        """
         held = self.atlas_um()
         points = np.asarray(xy, dtype=np.float64).reshape(-1, 2)
         rows = np.clip(np.round(points[:, 1]).astype(int), 0, held.shape[0] - 1)
@@ -139,8 +124,7 @@ class Picture:
 
 
 def picture_of(item: object) -> Picture | None:
-    """A reply's media item as a :class:`Picture`: one as it is, a PIL image
-    as a picture nothing more is known about; None for anything else."""
+    """A reply's media item as a :class:`Picture`, or None for anything else."""
     if isinstance(item, Picture):
         return item
     return Picture(item) if isinstance(item, Image.Image) else None

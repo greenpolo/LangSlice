@@ -1,11 +1,11 @@
-"""Transforms and resampling, ITK's: a transform maps FIXED points to MOVING points.
+"""Transforms and resampling, ITK's: a transform maps FIXED points to MOVING
+points.
 
-The section is the fixed image and the atlas the moving one: a transform
-takes a point of the section to the atlas point it shows, and
-:func:`resample` reads the moving image at the transformed points of the
-reference grid. Points are ``(..., n)`` in any number of axes (2-D section
-points, 3-D atlas points). ``outer @ inner`` is ``outer`` after ``inner``,
-as for matrices; two affines compose into one.
+The section is the fixed image and the atlas the moving one: a transform takes
+a point of the section to the atlas point it shows, and :func:`resample` reads
+the moving image at the transformed points of the reference grid. Points are
+``(..., n)`` in any number of axes. ``outer @ inner`` is ``outer`` after
+``inner``; two affines compose into one.
 """
 
 from __future__ import annotations

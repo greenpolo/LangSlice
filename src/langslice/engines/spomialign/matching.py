@@ -1,18 +1,4 @@
-"""Match two images with RoMa as SPOmiAlign does, in LangSlice's process.
-
-RoMa (Edstedt et al. 2024; its package ``romatch``, MIT) is the dense feature
-matcher SPOmiAlign (Wang et al. 2026, Brief Bioinform) builds on; LangSlice
-runs the release SPOmiAlign vendors (0.1.2), a dependency of LangSlice
-imported, with torch, only when a call runs. SPOmiAlign's repository carries
-no licence, so none of its code is copied: each step is written from what
-its ``align_and_process_images`` does. Both images are resized to its
-1152 x 864 grid; RoMa outdoor matches every pixel (coarse resolution 560,
-upsampled to the grid; RoMa's plain torch local correlation, its optional
-fused CUDA kernel left off); each match's certainty is weighted by the
-section's edge map (an FFT band-pass binarised by Otsu's threshold: weight
-1 on an edge, 0.1 off it), thinned by a 3 x 3 grid non-maximum
-suppression, and the matches are ranked by it.
-"""
+"""Match two images with RoMa as SPOmiAlign does, in LangSlice's process."""
 
 from __future__ import annotations
 
@@ -61,37 +47,19 @@ class Matcher(Protocol):
         *,
         device: torch.device,
     ) -> tuple[torch.Tensor, torch.Tensor]:
-        """Match every pixel of one image pair (RoMa's ``match``).
+        """Match every pixel of one image pair (RoMa's ``match``, *atlas* as image A, *section* as
+        B, RGB).
 
-        Parameters
-        ----------
-        atlas
-            The atlas image, RGB, RoMa's image A.
-        section
-            The section, RGB, RoMa's image B.
-        device
-            The torch device the matcher runs on.
-
-        Returns
-        -------
-        warp : torch.Tensor, shape (1, H, 2 W, 4)
-            Both directions' matches in normalized coordinates (-1 to 1):
-            the left half A to B, the right half B to A.
-        certainty : torch.Tensor, shape (1, H, 2 W)
-            Each match's certainty.
+        Returns ``(warp, certainty)``: ``warp`` ``(1, H, 2 W, 4)`` both directions' matches in
+        normalized coordinates (the left half A to B, the right half B to A) and each match's
+        ``certainty`` ``(1, H, 2 W)``.
         """
         ...
 
 
 def weights_missing() -> list[str]:
-    """List RoMa's weight files that are not in torch's hub cache.
-
-    Returns
-    -------
-    list of str
-        The names (keys of :data:`WEIGHTS`) of the files missing from
-        ``<hub>/checkpoints``, the hub folder torch's own ``get_dir``
-        names (``TORCH_HOME``, else ``~/.cache/torch``).
+    """The names (keys of :data:`WEIGHTS`) of RoMa's weight files missing from torch's hub cache
+    (``<hub>/checkpoints``).
     """
     import torch
 
@@ -100,23 +68,9 @@ def weights_missing() -> list[str]:
 
 
 def torch_device(option: str) -> torch.device:
-    """Name the torch device a call runs on, as SPOmiAlign resolves it.
-
-    Parameters
-    ----------
-    option
-        ``auto`` (the first GPU when torch sees one, else the CPU), ``cpu``,
-        ``cuda``, a numbered GPU such as ``cuda:1``, or ``mps``.
-
-    Returns
-    -------
-    torch.device
-        The device.
-
-    Raises
-    ------
-    RuntimeError
-        When the device named is not available.
+    """The torch device a call runs on, as SPOmiAlign resolves it: ``auto`` (the first GPU when
+    torch sees one, else the CPU), ``cpu``, ``cuda``, a numbered GPU or ``mps``; ``RuntimeError`` if
+    not available.
     """
     import torch
 
@@ -134,19 +88,9 @@ def torch_device(option: str) -> torch.device:
 
 
 def load_matcher(device: torch.device) -> Matcher:
-    """Build RoMa outdoor as SPOmiAlign builds it, its weights loaded.
-
-    Parameters
-    ----------
-    device
-        The torch device the matcher runs on.
-
-    Returns
-    -------
-    Matcher
-        RoMa outdoor at coarse resolution 560, upsampled to the 1152 x 864
-        grid, with RoMa's plain torch local correlation. The weights come
-        from torch's hub cache, downloaded there on first use.
+    """RoMa outdoor as SPOmiAlign builds it (coarse resolution 560, upsampled to 1152 x 864, plain
+    torch local correlation), its weights loaded from torch's hub cache, downloaded there on first
+    use.
     """
     import romatch
 
@@ -167,24 +111,9 @@ def ranked_matches(
     target: npt.NDArray[np.uint8],
     source: npt.NDArray[np.uint8],
 ) -> tuple[npt.NDArray[np.float64], npt.NDArray[np.float64]]:
-    """Rank every match of the pair by its edge-weighted certainty, most
-    confident first.
-
-    Parameters
-    ----------
-    model
-        RoMa's matcher.
-    device
-        The torch device it runs on.
-    target, source : ndarray, shape (h, w, 3)
-        The atlas image and the section, uint8 RGB on one canvas.
-
-    Returns
-    -------
-    atlas_grid : ndarray, shape (n, 2)
-        Each match's atlas end, px of the grid (corner based).
-    section_grid : ndarray, shape (n, 2)
-        Its section end, px of the grid (corner based).
+    """Every match of the pair, most confident first by its edge-weighted certainty: the atlas ends
+    and the section ends, each ``(n, 2)`` px of the grid (corner based); *target* and *source* are
+    uint8 RGB on one canvas.
     """
     import torch
 
@@ -219,21 +148,9 @@ def _grid_px(normalized: torch.Tensor) -> torch.Tensor:
 
 
 def edge_weight(section: Image.Image, device: torch.device) -> torch.Tensor:
-    """Map the section's edges on the grid, as SPOmiAlign weights matches.
-
-    Parameters
-    ----------
-    section
-        The section, RGB, at its canvas size.
-    device
-        The torch device the map is made on.
-
-    Returns
-    -------
-    torch.Tensor, shape (H, W)
-        1.0 on an edge, 0.0 elsewhere: the luminance band-passed in the
-        Fourier domain, normalized to 0-1, raised to :data:`EDGE_POWER`
-        and binarised by Otsu's threshold.
+    """The section's edges on the grid as SPOmiAlign weights matches ``(H, W)``: 1.0 on an edge,
+    else 0.0 (the luminance band-passed in the Fourier domain, normalized, raised to
+    :data:`EDGE_POWER`, binarised by Otsu's threshold).
     """
     import torch
 
@@ -264,19 +181,7 @@ def edge_weight(section: Image.Image, device: torch.device) -> torch.Tensor:
 
 
 def grid_suppression(certainty: torch.Tensor) -> torch.Tensor:
-    """Keep each certainty that is the largest of its 3 x 3 window.
-
-    Parameters
-    ----------
-    certainty : torch.Tensor, shape (h, w)
-        The weighted certainty of every match.
-
-    Returns
-    -------
-    torch.Tensor, shape (h, w)
-        The certainty where it is its window's maximum and above
-        :data:`NMS_FLOOR`, zero elsewhere.
-    """
+    """Keep each certainty that is the largest of its 3 x 3 window."""
     import torch
 
     batch = certainty.unsqueeze(0).unsqueeze(0)

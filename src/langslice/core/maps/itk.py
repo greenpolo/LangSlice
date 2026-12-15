@@ -1,18 +1,5 @@
 """Images and transforms in the ITK world (SimpleITK): what an outside engine
 reads and writes.
-
-An engine run outside LangSlice (``antsRegistration``, ``elastix`` /
-``transformix``, SimpleITK, FireANTs in another environment) reads images
-from files and answers with a transform file (an affine ``.mat`` / ``.txt`` /
-``.tfm``, a composite ``.h5``) or a displacement-field image (``.nii.gz``,
-``.mha``, ``.nrrd``). Here those are written and read on a 2-D pixel grid
-with ``spacing`` per pixel and ``origin`` at pixel ``(0, 0)`` (the defaults,
-1 and 0, make physical units pixels), identity direction.
-
-ITK's convention throughout: a transform maps a point of the FIXED image to
-the point of the MOVING image it corresponds to, and a displacement field
-holds, at each fixed point, that point's offset ``(dx, dy)`` in physical
-units (``x`` the column, ``y`` the row).
 """
 
 from __future__ import annotations
@@ -30,10 +17,10 @@ LINEAR_TOLERANCE_PX = 1e-3
 
 
 def write_image(path: str | os.PathLike[str], array: np.ndarray, *, spacing: float = 1.0) -> Path:
-    """Write *array* (``(H, W)`` or ``(H, W, C)``) at *path*: a TIFF with
-    tifffile (RGB stays RGB), any other suffix with SimpleITK on the grid
-    (``spacing`` per pixel, origin 0, identity direction; a multi-channel
-    array as a vector image)."""
+    """Write *array* (``(H, W)`` or ``(H, W, C)``) at *path*: a TIFF with tifffile
+    (RGB stays RGB), any other suffix with SimpleITK on the grid (``spacing``
+    per pixel; a multi-channel array as a vector image).
+    """
     target = Path(path)
     target.parent.mkdir(parents=True, exist_ok=True)
     data = np.ascontiguousarray(array)
@@ -54,8 +41,7 @@ def write_image(path: str | os.PathLike[str], array: np.ndarray, *, spacing: flo
 
 
 def _transform(source: Any) -> Any:
-    """*source* as a SimpleITK transform: a transform file, a displacement
-    field image file, a ``sitk.Transform`` or a ``sitk.Image`` (vector)."""
+    """*source* as a SimpleITK transform: a file, a ``sitk.Transform`` or a vector image."""
     import SimpleITK as sitk
 
     if isinstance(source, sitk.Transform):
@@ -93,11 +79,11 @@ def mapped_points(
     origin: Sequence[float] = (0.0, 0.0),
 ) -> np.ndarray:
     """Where *source* sends each pixel centre of a grid of *size* ``(width,
-    height)``: ``(H, W, 2)`` ``[x, y]`` pixels of the same grid units
-    (physical ``origin + pixel * spacing`` there and back). *source* is a
-    transform or displacement-field file, a ``sitk.Transform`` or
+    height)``: ``(H, W, 2)`` ``[x, y]`` pixels of the same grid units. *source*
+    is a transform or displacement-field file, a ``sitk.Transform`` or
     ``sitk.Image``, or a float array ``(H, W, 2)`` of displacements ``(dx,
-    dy)`` in pixels."""
+    dy)`` in pixels.
+    """
     width, height = (int(v) for v in size)
     if isinstance(source, np.ndarray):
         array = np.asarray(source, dtype=np.float64)
@@ -123,9 +109,10 @@ def mapped_points(
 
 
 def inverted(points: np.ndarray, *, iterations: int = 50) -> np.ndarray:
-    """The inverse of a map *points* ``(H, W, 2)`` (where each pixel centre
-    of a grid goes, on the same grid): for each pixel centre, the point that
-    goes there (SimpleITK's ``InvertDisplacementField``, fixed-point)."""
+    """The inverse of a map *points* ``(H, W, 2)`` (where each pixel centre of a
+    grid goes, on the same grid): for each pixel centre, the point that goes
+    there (SimpleITK's ``InvertDisplacementField``).
+    """
     import SimpleITK as sitk
 
     height, width = points.shape[:2]
@@ -148,9 +135,10 @@ def linear_matrix(
     spacing: float = 1.0,
     origin: Sequence[float] = (0.0, 0.0),
 ) -> np.ndarray:
-    """*source* (a transform file or ``sitk.Transform``) as a 3x3 affine on
-    ``[x, y, 1]`` pixels of a grid of *size*; ``ValueError`` when it is not
-    affine there (a deformable transform)."""
+    """*source* (a transform file or ``sitk.Transform``) as a 3x3 affine on ``[x,
+    y, 1]`` pixels of a grid of *size*; ``ValueError`` when it is not affine
+    there.
+    """
     transform = _transform(source)
     width, height = (int(v) for v in size)
     probe = np.array(

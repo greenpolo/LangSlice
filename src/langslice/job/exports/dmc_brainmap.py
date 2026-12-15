@@ -1,57 +1,4 @@
-"""A job's linear registrations as a DMC-BrainMap project.
-
-DMC-BrainMap (napari-dmc-brainmap, written against 0.2.0b2) keeps a
-section's registration in its SHARPy-track step: one ``registration.json``
-per channel folder, ``<animal>/sharpy_track/<channel>/registration.json``,
-beside the section images resized to the atlas plane's voxel grid
-(``X`` x ``Y``). Per section, keyed by the image's place in the folder's
-natural-sorted ``*.tif`` listing:
-
-- ``atlasLocation``: ``[x_angle_deg, y_angle_deg, z_mm]``, the cutting
-  plane. ``z_mm`` is millimetres from DMC's bregma voxel along the plane's
-  normal axis, positive towards index 0 (``round(-z_mm / res) + bregma``
-  is the plane's centre voxel). The plane is a SHEAR of the volume, not a
-  rotation: the depth voxel at atlas-plane pixel ``(x, y)`` is
-  ``int(z + ys * (y - Y/2) / (Y/2) + xs * (x - X/2) / (X/2 - 1))`` with
-  the whole-voxel shifts ``xs = int(tan(x_angle) * X/2)`` and
-  ``ys = int(tan(y_angle) * Y/2)`` (``SliceHandle.get_z_plane``).
-- ``atlasDots`` / ``sampleDots``: at least five ``[x, y]`` point pairs on
-  the atlas plane and on the resized image, from which DMC fits one
-  projective transform (``fitGeoTrans``); an atlas point ``(x, y)`` is the
-  voxel ``(int(x), int(y))``.
-- ``imgName``: the image's filename.
-
-A cell measured on an image of ``W`` x ``H`` pixels at ``(c, r)`` (pixel
-centres at integers) is read by DMC at ``ceil(c * (X - 1) / (W - 1))`` on the
-resized image (``results_creator._scale_positions``).
-
-:func:`dmc_placement` writes a section's linear map (``registration.json``'s
-``pixel_to_atlas_um``) in these terms. LangSlice's plane is exact; DMC's
-holds it to whole voxels: its depth is a whole-voxel centre plus whole-voxel
-shifts, and every index is truncated. The pairs reproduce the in-plane
-map exactly (an affine is a projective transform), each placed half a voxel
-(and half a resized pixel) on, so DMC's truncations land on average where
-LangSlice's nearest voxel is. The shifts are the nearest whole voxels to
-LangSlice's slopes, the centre voxel the one that agrees best with
-LangSlice's depth over the section. DMC holds no deformation.
-
-:class:`DmcBrainmap` is the exporter: from the stack as it stands, under
-``exports/dmc_brainmap/<animal>/`` (``<animal>`` the image folder's name,
-which DMC-BrainMap reads as the animal id):
-
-- ``params.json``: the atlas and its section frame as DMC's params widget
-  writes them;
-- ``sharpy_track/<channel>/<name>_downsampled.tif``: each section image,
-  8-bit gray, resized to the atlas plane (``<name>`` the section folder's
-  name);
-- ``sharpy_track/<channel>/registration.json``: each placed section's plane
-  and point pairs (:func:`dmc_placement`);
-- ``langslice_export.json``: what was written, the sections left
-  unregistered and why, and the sections whose deformation was left out.
-
-DMC-BrainMap holds a linear registration only, so a section's deformation
-is never written: it is listed under ``warps_left_out``.
-"""
+"""A job's linear registrations as a DMC-BrainMap project."""
 
 from __future__ import annotations
 
@@ -124,12 +71,7 @@ class DmcAxis:
 
 @dataclass(frozen=True)
 class DmcFrame:
-    """DMC's frame of an atlas cut in one plane.
-
-    ``x`` is the columns and ``y`` the rows of its atlas plane, ``z`` the
-    plane's normal (``utils/atlas_utils.get_xyz``); ``bregma`` its bregma
-    voxel.
-    """
+    """DMC's frame of an atlas cut in one plane: ``x`` columns, ``y`` rows, ``z`` normal."""
 
     atlas: str
     plane: str
@@ -151,31 +93,7 @@ def dmc_frame(
     resolution_um: Sequence[float],
     plane: str,
 ) -> DmcFrame:
-    """Build DMC's frame of an atlas cut in *plane*, as DMC builds it.
-
-    Parameters
-    ----------
-    atlas
-        The BrainGlobe atlas name DMC opens the atlas by.
-    orientation
-        The atlas's BrainGlobe origin string, such as ``asr``.
-    shape
-        The atlas volume's shape in its own axis order.
-    resolution_um
-        The voxel size of each axis, in micrometres.
-    plane : {"coronal", "horizontal", "sagittal"}
-        The cutting plane.
-
-    Returns
-    -------
-    DmcFrame
-        The axes and the bregma voxel DMC uses for this atlas and plane.
-
-    Raises
-    ------
-    ValueError
-        When the atlas's axes are not ones DMC names (``ap``, ``si``, ``rl``).
-    """
+    """Build DMC's frame of an atlas cut in *plane*, as DMC builds it."""
     names = tuple(_AXIS_NAMES[letter] for letter in orientation)
     if frozenset(names) != DMC_AXES:
         raise ValueError(
@@ -197,23 +115,7 @@ def dmc_frame(
 
 
 def dmc_bregma(atlas: str, names: Sequence[str], shape: Sequence[int]) -> tuple[int, int, int]:
-    """Give the bregma voxel DMC uses for an atlas.
-
-    Parameters
-    ----------
-    atlas
-        The BrainGlobe atlas name.
-    names
-        The atlas's axis names in its own order (``ap``, ``si``, ``rl``).
-    shape
-        The atlas volume's shape in its own axis order.
-
-    Returns
-    -------
-    tuple of int
-        DMC's table entry, else its estimate: half the volume along the
-        two axes other than ``si`` and 0 along ``si``.
-    """
+    """Give the bregma voxel DMC uses for an atlas."""
     if atlas in DMC_BREGMA:
         return DMC_BREGMA[atlas]
     vertical = list(names).index("si")
@@ -224,13 +126,7 @@ def dmc_bregma(atlas: str, names: Sequence[str], shape: Sequence[int]) -> tuple[
 
 @dataclass(frozen=True)
 class DmcPlacement:
-    """One section's registration in DMC's terms.
-
-    ``atlas_dots`` and ``sample_dots`` are ``[x, y]`` pairs on the atlas
-    plane and on the image resized to it; ``x_shift`` and ``y_shift`` are
-    the whole-voxel shifts the angles give DMC, ``z_voxel`` the plane's
-    centre voxel.
-    """
+    """One section's registration in DMC's terms: dot pairs, whole-voxel shifts, centre voxel."""
 
     x_angle_deg: float
     y_angle_deg: float
@@ -242,13 +138,7 @@ class DmcPlacement:
     sample_dots: list[list[float]]
 
     def location(self) -> list[float]:
-        """Give ``atlasLocation``'s entry.
-
-        Returns
-        -------
-        list of float
-            ``[x_angle_deg, y_angle_deg, z_mm]``.
-        """
+        """``atlasLocation``'s entry: ``[x_angle_deg, y_angle_deg, z_mm]``."""
         return [self.x_angle_deg, self.y_angle_deg, self.z_mm]
 
 
@@ -257,31 +147,7 @@ def dmc_placement(
     file_size: tuple[int, int],
     frame: DmcFrame,
 ) -> DmcPlacement:
-    """Write a section's linear map as DMC's plane and point pairs.
-
-    Parameters
-    ----------
-    pixel_to_atlas_um : array, shape (3, 3)
-        The image file's pixel ``[row, col, 1]`` (centres at integers) to
-        BrainGlobe atlas micrometres in the atlas's axis order.
-    file_size
-        The image file's ``(width, height)`` in pixels.
-    frame
-        DMC's frame of the atlas and plane (:func:`dmc_frame`).
-
-    Returns
-    -------
-    DmcPlacement
-        The angles, depth and pairs DMC reads.
-
-    Raises
-    ------
-    ValueError
-        When the section's plane contains the normal axis, when fewer than
-        five pairs fall on the atlas plane, or when the plane leaves the
-        atlas volume somewhere on DMC's atlas plane (DMC refuses that
-        section).
-    """
+    """Write a section's linear map as DMC's plane and point pairs."""
     width, height = int(file_size[0]), int(file_size[1])
     size_x, size_y = frame.x.size, frame.y.size
     voxels = _voxel_map(pixel_to_atlas_um, frame)
@@ -316,11 +182,7 @@ def dmc_placement(
 
 
 def _voxel_map(pixel_to_atlas_um: np.ndarray, frame: DmcFrame) -> np.ndarray:
-    """Map file pixels ``[col, row, 1]`` to DMC's voxels (3x3).
-
-    The continuous voxel coordinates (centres at integers) along DMC's x, y
-    and z.
-    """
+    """Map file pixels ``[col, row, 1]`` to DMC's voxels (3x3)."""
     matrix = np.asarray(pixel_to_atlas_um, dtype=np.float64)
     atlas_rows = cast("list[list[float]]", matrix.tolist())
     rows: list[list[float]] = []
@@ -337,12 +199,7 @@ def _project(voxels: np.ndarray, cols: np.ndarray, rows: np.ndarray) -> list[np.
 
 
 def _shift_angle(shift: int, size: int) -> float:
-    """Give the angle whose ``int(tan(angle) * size / 2)`` is *shift*.
-
-    Its tangent puts the shift just past the whole voxel
-    (``ANGLE_MARGIN``), so truncation never lands short and the angle reads
-    as the slope it stands for.
-    """
+    """Give the angle whose ``int(tan(angle) * size / 2)`` is *shift*."""
     if shift == 0:
         return 0.0
     target = shift + math.copysign(ANGLE_MARGIN, shift)
@@ -358,24 +215,7 @@ def dmc_depth(
     frame: DmcFrame,
     xy: tuple[np.ndarray, np.ndarray],
 ) -> np.ndarray:
-    """Give DMC's plane depth at atlas-plane pixels, before truncation.
-
-    Parameters
-    ----------
-    z_voxel
-        The plane's centre voxel along the normal axis.
-    x_shift, y_shift
-        The whole-voxel shifts DMC's angles give.
-    frame
-        DMC's frame of the atlas and plane.
-    xy
-        The atlas-plane pixels ``(x, y)``, whole numbers, as arrays.
-
-    Returns
-    -------
-    numpy.ndarray
-        The depth, in voxels, computed as ``SliceHandle.get_z_plane`` does.
-    """
+    """Give DMC's plane depth at atlas-plane pixels, before truncation."""
     grid_x, grid_y = xy
     if x_shift == 0 and y_shift == 0:
         return np.full(np.shape(grid_x), float(z_voxel))
@@ -392,11 +232,7 @@ def dmc_depth(
 def _points(
     voxels: np.ndarray, width: int, height: int, n: int, frame: DmcFrame
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Sample the file on an n x n grid of pixels on DMC's atlas plane.
-
-    Returns the continuous voxel x, y and depth of each pixel that maps onto
-    the plane.
-    """
+    """Sample the file on an n x n grid of pixels on DMC's atlas plane."""
     cols, rows = np.meshgrid(np.linspace(0.0, width - 1.0, n), np.linspace(0.0, height - 1.0, n))
     x, y, z = _project(voxels, cols.ravel(), rows.ravel())
     inside = _on_plane(x + 0.5, y + 0.5, frame)
@@ -430,11 +266,7 @@ def _best_centre(
 
 
 def _check_inside(z_voxel: int, x_shift: int, y_shift: int, frame: DmcFrame) -> None:
-    """Refuse a plane DMC refuses.
-
-    That is a plane whose depth leaves the volume anywhere on DMC's atlas
-    plane (the depth is linear, so at a corner).
-    """
+    """Refuse a plane DMC refuses."""
     corners_x = np.array([0.0, frame.x.size - 1.0, 0.0, frame.x.size - 1.0])
     corners_y = np.array([0.0, 0.0, frame.y.size - 1.0, frame.y.size - 1.0])
     depth = dmc_depth(z_voxel, x_shift, y_shift, frame, (corners_x, corners_y))
@@ -448,11 +280,7 @@ def _check_inside(z_voxel: int, x_shift: int, y_shift: int, frame: DmcFrame) -> 
 def _pairs(
     voxels: np.ndarray, width: int, height: int, frame: DmcFrame
 ) -> tuple[list[list[float]], list[list[float]]]:
-    """Give point pairs (atlas plane, resized image) of the linear map.
-
-    The pairs lie on the first grid of :data:`PAIR_GRIDS` that puts enough
-    of them on the atlas plane.
-    """
+    """Give point pairs (atlas plane, resized image) of the linear map."""
     size_x, size_y = frame.x.size, frame.y.size
     scale_x = (size_x - 1) / max(width - 1, 1)
     scale_y = (size_y - 1) / max(height - 1, 1)
@@ -494,19 +322,7 @@ def _z_mm(z_voxel: int, frame: DmcFrame) -> float:
 
 
 def dmc_decimals(resolution_um: float) -> int:
-    """Give the decimals DMC writes a millimetre position with.
-
-    Parameters
-    ----------
-    resolution_um
-        The voxel size along the plane's normal axis, in micrometres.
-
-    Returns
-    -------
-    int
-        The fewest decimals (two at least) within 1% of one voxel
-        (``utils/atlas_utils.get_decimal``).
-    """
+    """Give the decimals DMC writes a millimetre position with."""
     step = resolution_um / 1000.0
     decimals = 2
     while abs(round(step, decimals) - step) >= 0.01 * step:
@@ -515,18 +331,10 @@ def dmc_decimals(resolution_um: float) -> int:
 
 
 def natural_key(name: str) -> tuple[str | int, ...]:
-    """Give a filename's natural sort key, as ``natsort.natsorted`` orders.
+    """A filename's natural sort key, as ``natsort.natsorted`` orders.
 
-    Parameters
-    ----------
-    name
-        The filename to sort.
-
-    Returns
-    -------
-    tuple
-        The text and the runs of digits in turn, text first (empty when the
-        name starts with a digit), the digits as numbers.
+    The text and the runs of digits in turn, text first (empty when the name starts with a
+    digit), the digits as numbers.
     """
     key: list[str | int] = []
     for i, part in enumerate(re.split(r"(\d+)", name)):
@@ -570,10 +378,7 @@ def _warped(state: Stack) -> list[str]:
 
 
 def _frame(state: Stack, workspace: Workspace) -> DmcFrame:
-    """Give DMC's frame of the job's atlas and plane.
-
-    ``BAD_ARGUMENT`` when DMC cannot read the atlas.
-    """
+    """Give DMC's frame of the job's atlas and plane."""
     context = atlas_space_context(cast("object", workspace.atlas))
     try:
         return dmc_frame(
@@ -617,21 +422,14 @@ def _row(
 
 
 def _remove_stale_images(channel_folder: Path, names: set[str]) -> None:
-    """Remove the images an earlier export left that this one does not write.
-
-    DMC numbers a section by its place among the folder's images.
-    """
+    """Remove the images an earlier export left that this one does not write."""
     for path in channel_folder.glob("*.tif"):
         if path.name not in names:
             path.unlink()
 
 
 def _write_registration(path: Path, rows: list[_Row], names: list[str]) -> None:
-    """Write SHARPy-track's ``registration.json``.
-
-    Every image is named, and each placed section has its plane and pairs,
-    keyed by the image's place in the folder.
-    """
+    """Write SHARPy-track's ``registration.json``."""
     location: dict[str, list[float]] = {}
     atlas_dots: dict[str, list[list[float]]] = {}
     sample_dots: dict[str, list[list[float]]] = {}
@@ -675,7 +473,7 @@ def _write_params(path: Path, frame: DmcFrame, animal: str, channel: str) -> Non
 
 @dataclass(frozen=True)
 class DmcBrainmap:
-    """The DMC-BrainMap animal folder (see the module text).
+    """The DMC-BrainMap animal folder.
 
     Attributes
     ----------
@@ -697,9 +495,11 @@ class DmcBrainmap:
     section_image: str = "preprocessed"
 
     def write(self, placed: Placed, out: Path) -> Written:
-        """Write the animal folder under *out*. ``BAD_ARGUMENT`` for a
-        channel DMC-BrainMap does not offer, or an atlas whose axes it
-        cannot read."""
+        """Write the animal folder under *out*.
+
+        ``BAD_ARGUMENT`` for a channel DMC-BrainMap does not offer, or an atlas whose axes it
+        cannot read.
+        """
         if self.channel not in DMC_CHANNELS:
             raise RefusedError(
                 RefusalCode.BAD_ARGUMENT,

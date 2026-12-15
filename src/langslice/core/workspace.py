@@ -1,16 +1,4 @@
-"""The core workspace: one job's sections and atlas, and their caches.
-
-:class:`Workspace` is everything the core operations (renders, atlas sections,
-fits, deformations, the image-correction handoff) need that is not stack state:
-the few settings the core reads (:class:`ImageSettings`), the image folder,
-the atlas, each section's working copy, raw channels and pixel size, and the
-render caches. It knows nothing of the agent: no model, no message images,
-and nothing of the job's form beyond its :class:`ImageSettings`. The agent
-driver wraps it (:class:`langslice.agent.engine.EngineContext` adds the
-model and the cache of encoded message images), and every core module takes
-a ``Workspace``, so a script can build one and call them without the agent
-framework loaded.
-"""
+"""The core workspace: one job's sections and atlas, and their caches."""
 
 from __future__ import annotations
 
@@ -48,11 +36,7 @@ HostPreprocessing = Mapping[str, str | bool | float | Sequence[float]]
 
 @dataclass(frozen=True)
 class ImageSettings:
-    """The settings of a job the core reads, and only those.
-
-    The job makes one from its form and hands it to the workspace; the core
-    knows nothing else of the job's settings (its tasks, its facts).
-    """
+    """The settings of a job the core reads, and only those."""
 
     atlas: str
     plane: Plane
@@ -70,11 +54,10 @@ class ImageSettings:
 
 @dataclass(frozen=True)
 class KeptFiles:
-    """What a job keeps of its sections' images as files, so a process that
-    starts later reads them instead of decoding every image again: under
-    *folder* of the job folder, each named by what it holds and its image
-    file's size and time; *version* changes every name when what they hold
-    changes."""
+    """What a job keeps of its sections' images as files, under *folder* of the job folder.
+
+    Names hold what each file keeps and its image's size and time; *version* changes every name.
+    """
 
     folder: str = "cache/renders"
     version: int = 1
@@ -85,8 +68,7 @@ KEPT_FILES = KeptFiles()
 
 @dataclass
 class Workspace:
-    """One job's sections and atlas: everything a core operation needs that
-    is not stack state."""
+    """One job's sections and atlas: what a core operation needs that is not stack state."""
 
     settings: ImageSettings
     image_folder: str
@@ -124,8 +106,7 @@ class Workspace:
         logger.info(message)
 
     def image_path(self, slice_id: str) -> str:
-        """Absolute path of a section image: the file the job lists for it, else
-        its name in the image folder."""
+        """The file of a section image: the job's listed one, else its name in the image folder."""
         return self.images.get(slice_id) or os.path.join(self.image_folder, slice_id)
 
     def working_source(self, slice_id: str) -> tuple[Image.Image, float]:
@@ -146,9 +127,7 @@ class Workspace:
         return cached
 
     def kept_file(self, slice_id: str, what: object, suffix: str) -> Path | None:
-        """The file the job keeps *what* (anything JSON shows) of section
-        *slice_id* in (:class:`KeptFiles`); None without a job folder or an
-        image file to read."""
+        """The file keeping *what* (JSON-able) of *slice_id*; None without a job folder or image."""
         if self.job_folder is None:
             return None
         try:
@@ -174,8 +153,7 @@ class Workspace:
         return Path(self.job_folder) / KEPT_FILES.folder / f"{digest}{suffix}"
 
     def channel_names(self, slice_id: str) -> tuple[str, ...]:
-        """The names of one section's raw channels (:meth:`section_channels`),
-        from the job's kept file when an earlier process read them."""
+        """One section's raw channel names, from the kept file when an earlier process read them."""
         cached = self.channel_cache.get(slice_id)
         if cached is not None:
             return cached[0]
@@ -216,10 +194,7 @@ class Workspace:
 
     @property
     def brain_scale(self) -> float:
-        """The atlas brain's size next to the adult mouse's
-        (:func:`langslice.core.atlas.brain_size.brain_scale`): what the
-        deformable
-        fits and the positioning ruler multiply their distances by."""
+        """The atlas brain's size next to the adult mouse's, which distances are multiplied by."""
         from langslice.core.atlas.brain_size import brain_scale
 
         return brain_scale(self.atlas)
@@ -238,13 +213,8 @@ class Workspace:
     def calibration(self, slice_id: str) -> tuple[float | None, str]:
         """``(micrometres per pixel of the FILE, source)`` for one section.
 
-        The host's pixel size wins when it is given — that is what
-        ``--pixel-size-um`` is for — for the whole stack or per file
-        (``ImageSettings.file_pixel_sizes_um`` over its
-        ``stack_pixel_size_um``); otherwise the file's own tags answer
-        (:func:`langslice.core.sections.reading.read_pixel_size_um`). ``(None,
-        "")`` when nothing says; the caller then reports the section as
-        uncalibrated.
+        The host's pixel size wins when given, per file over the whole stack;
+        otherwise the file's own tags answer. ``(None, "")`` when nothing says.
         """
         host = self.settings.file_pixel_sizes_um.get(slice_id, self.settings.stack_pixel_size_um)
         if host is not None:
@@ -261,9 +231,7 @@ class Workspace:
 
 
 def write_whole(path: Path, data: bytes) -> None:
-    """Write *data* to *path* whole or not at all, so a reader in another
-    process never sees half a file; a failure leaves no file and is not an
-    error (a kept file is only ever a shortcut)."""
+    """Write *data* to *path* whole or not at all; a failure leaves no file and raises nothing."""
     part = path.with_name(f"{path.name}.{os.getpid()}.{id(data)}.part")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)

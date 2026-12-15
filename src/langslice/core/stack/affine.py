@@ -1,11 +1,4 @@
-"""A section's in-plane affine, as the stack stores it.
-
-The affine is stored as six normalized numbers ``[a, b, tx, c, d, ty]``
-(x as a fraction of the image width, y of its height, so the same numbers
-apply at any resolution: :mod:`langslice.core.geometry.affine`), on the
-section as the run sees it, after its quarter turn and flip. Its readable
-form is a :class:`PhysicalAffine`: the knobs the alignment tools take.
-"""
+"""A section's in-plane affine, as the stack stores it."""
 
 from __future__ import annotations
 
@@ -18,29 +11,13 @@ from langslice.core.stack.part import Flag, Number, Object, Part, Point, omitted
 class PhysicalAffine(Part):
     """Hold an affine as rotation, two scales, shear and shift about a pivot.
 
-    The five knobs the alignment tools take, plus the shear an affine can
-    have and they cannot, about a pivot given as fractions of the canvas.
+    The five knobs the alignment tools take, plus the shear they cannot set.
     Every affine LangSlice makes gives all of them; a host's transform may
-    give some, and a knob it leaves out is None.
-
-    Parameters
-    ----------
-    rotation_deg
-        Rotation in degrees, counter-clockwise on the picture.
-    scale_x
-        Scale along the canvas's x axis, 1 for none.
-    scale_y
-        Scale along the canvas's y axis, 1 for none.
-    translate_x_mm
-        Shift along x in millimetres of the section.
-    translate_y_mm
-        Shift along y in millimetres of the section.
-    shear
-        Shear factor the knobs cannot set, 0 for none.
-    pivot
-        The rotation and scale centre as ``(x, y)`` canvas fractions.
-
-    Other keys a host's knobs carried are kept as they came.
+    give some, and a knob it leaves out is None. Rotation is in degrees,
+    counter-clockwise on the picture; scales are 1 for none; shifts are in
+    millimetres of the section; shear is 0 for none; *pivot* is the rotation
+    and scale centre as ``(x, y)`` canvas fractions. Other keys a host's knobs
+    carried are kept as they came.
     """
 
     rotation_deg: Number | None = omitted()
@@ -53,15 +30,11 @@ class PhysicalAffine(Part):
 
 
 class Calibration(Part):
-    """Hold the section's scale an affine's millimetres are measured at.
+    """Hold the scale an affine's millimetres are measured at.
 
-    Parameters
-    ----------
-    section_um_per_px
-        Micrometres per pixel of the section's working frame; None for an
-        imported placement of a section without a pixel size.
-    source
-        Where that scale came from (the supplied pixel size, an estimate).
+    *section_um_per_px* is micrometres per working-frame pixel (None for an
+    imported placement of a section without a pixel size); *source* where the
+    scale came from.
     """
 
     section_um_per_px: Number | None = None
@@ -69,15 +42,7 @@ class Calibration(Part):
 
 
 class FitRegions(Part):
-    """Hold the atlas regions an affine fit was restricted to.
-
-    Parameters
-    ----------
-    include
-        Region entries the fit used alone; empty for all.
-    exclude
-        Region entries the fit left out.
-    """
+    """The regions an affine fit used alone (*include*, empty for all) or left out (*exclude*)."""
 
     include: tuple[str, ...] = ()
     exclude: tuple[str, ...] = ()
@@ -89,37 +54,31 @@ class StoredAffine(Part):
     Parameters
     ----------
     kind
-        What made it: ``elastix``, ``interactive``, ``host``, ``imported``,
-        a script's label; None for a host's transform that
-        does not say.
+        What made it: ``elastix``, ``interactive``, ``host``, ``imported``, a
+        script's label; None for a host's transform that does not say.
     params
         The six normalized numbers ``[a, b, tx, c, d, ty]``.
     physical
-        The same affine as knobs; None when it was supplied as numbers only.
+        The same affine as knobs; None when supplied as numbers only.
     calibration
-        The scale the knobs' millimetres are measured at; None without
-        knobs.
+        The scale the knobs' millimetres are measured at; None without knobs.
     mirrored
-        Whether the affine's 2 x 2 part has a negative determinant; None
-        when the maker did not say.
+        Whether the 2 x 2 part has a negative determinant; None if not said.
     note
-        The maker's note (an interactive or a script's transform); None
-        when it wrote none.
+        The maker's note.
     in_plane
         An imported placement's six numbers read on its render (rotation,
         scales, shear); None for every other kind.
     regions
-        The regions an Elastix fit was restricted to; None when it used
-        all.
+        The regions an Elastix fit was restricted to; None when it used all.
     fit_atlas
         The atlas image an Elastix fit read, when not the template.
     fit_images
-        The section images the fit that made it read (the section image, then
-        any further ones), when not ``preprocessed`` alone; None for a
-        transform no fit made.
+        The section images the fit read, when not ``preprocessed`` alone; None
+        for a transform no fit made.
     orientation
-        A host's record of the orientation its affine was made at, which
-        must match the section's (``flip``, ``rotation_deg``).
+        A host's record of the orientation its affine was made at, which must
+        match the section's (``flip``, ``rotation_deg``).
     stale
         A host's mark that the affine no longer holds.
     """
@@ -138,8 +97,7 @@ class StoredAffine(Part):
     stale: Flag | None = omitted()
 
     def arranged(self, data: dict[str, Any]) -> dict[str, Any]:
-        """Write an imported affine's reading on the render and ``mirrored``
-        before its calibration; every other one writes the calibration first."""
+        """Write an imported affine's render reading and ``mirrored`` before its calibration."""
         if self.in_plane is None:
             return data
         first = ("kind", "params", "physical", "in_plane", "mirrored", "calibration")
@@ -148,16 +106,12 @@ class StoredAffine(Part):
 
 
 def fit_images_read(images: Sequence[str]) -> tuple[str, ...] | None:
-    """``StoredAffine.fit_images`` for a fit that read *images*: None for none or for
-    ``preprocessed`` alone, the default every fit reads."""
+    """``fit_images`` for a fit that read *images*: None for none or ``preprocessed`` alone."""
     held = tuple(dict.fromkeys(str(name) for name in images))
     return None if held in ((), ("preprocessed",)) else held
 
 
 def affine_fields(affine: StoredAffine | None, keys: Sequence[str]) -> dict[str, Any]:
-    """Return some keys of a stored affine's JSON form, null where unset.
-
-    What a digest of a placement hashes (its six numbers, its calibration).
-    """
+    """Return *keys* of a stored affine's JSON form, null where unset."""
     form = {} if affine is None else affine.to_json()
     return {key: form.get(key) for key in keys}

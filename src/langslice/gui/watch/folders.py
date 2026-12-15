@@ -1,13 +1,4 @@
-"""A folder's contents for the window's own file browser.
-
-The window is a page, and a page's file picker gives it files without their
-paths, so the window lists folders itself: where a new project goes, which
-images or folders of images go into it, and where a brain's cell maps are.
-:func:`listing` gives one folder's sub-folders, image files and cell tables
-(names and absolute paths, hidden entries left out), its parent and the places
-to start from (the home folder, and each drive on Windows). It reads names
-only, never a file's contents.
-"""
+"""A folder's contents for the window's own file browser."""
 
 from __future__ import annotations
 
@@ -36,19 +27,8 @@ def roots() -> list[str]:
 
 
 def listing(asked: str) -> dict[str, Any]:
-    """Folder *asked* (the home folder when empty): its ``folders``,
-    ``images`` and cell ``tables`` (each ``{"name", "path"}``, naturally
-    sorted), ``parent``
-    (None at a root) and ``roots``; at most :data:`MAX_ENTRIES` entries, with
-    ``more`` true when there were others.
-
-    Raises
-    ------
-    FileNotFoundError
-        When *asked* is not a folder.
-    PermissionError
-        When it cannot be read.
-    """
+    """Folder *asked* (the home folder when empty): its ``folders``, ``images`` and cell ``tables``,
+    ``parent`` and ``roots``, at most :data:`MAX_ENTRIES` entries with ``more`` true when cut."""
     where = Path(os.path.abspath(os.path.expanduser(asked or str(Path.home()))))
     if not where.is_dir():
         raise FileNotFoundError(f"{where} is not a folder")

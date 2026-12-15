@@ -1,9 +1,9 @@
 """The atlas structure table and walks over its hierarchy.
 
 BrainGlobe's ``atlas.structures`` holds one record per region: ``id``,
-``acronym``, ``name`` and ``structure_id_path`` (root first, the region
-itself last). Records are read in place and never copied: a copy of a
-BrainGlobe record reads every key, which loads its lazy ``mesh``.
+``acronym``, ``name`` and ``structure_id_path`` (root first, the region itself
+last). Records are read in place, never copied: a copy reads every key, which
+loads the lazy ``mesh``.
 """
 
 from __future__ import annotations

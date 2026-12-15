@@ -13,13 +13,11 @@ if TYPE_CHECKING:
 
 
 class Reply(dict[str, Any]):
-    """A verb's reply: a plain dict of JSON values (``json.dumps(reply)``
-    works) with the reply's pictures, in the order a model receives them, on
-    :attr:`pictures`, which is not a key: each a saved
-    :class:`~langslice.job.picture.Picture` (``image``, ``number``,
-    ``path``, ``caption``). The key ``reply["pictures"]`` is the tool's own
-    list of them (``id`` is the picture's ``number``), each entry with the
-    ``path`` of its file."""
+    """A verb's reply: a plain dict of JSON values with the reply's pictures, in the order a model
+    receives them, on :attr:`pictures` (not a key): each a saved
+    :class:`~langslice.job.picture.Picture`. The key ``reply["pictures"]`` is the tool's own
+    list of them (``id`` is the picture's ``number``), each entry with the ``path`` of its file.
+    """
 
     pictures: list[Picture]
 
@@ -31,14 +29,10 @@ class Reply(dict[str, Any]):
 
 
 def library_reply(job: Job, reply: Any) -> Reply:
-    """A tool's reply for a script: the pictures out of it (as
-    :class:`~langslice.job.picture.Picture` objects on
-    :attr:`Reply.pictures`, their files named in the reply's ``pictures``
-    entries; their lines of text under ``media_texts``), the status rows
-    uniform (:func:`langslice.core.stack.status.with_uniform_rows`),
-    everything else JSON values
-    (:func:`~langslice.core.jsonable.to_jsonable`); a picture that could
-    not be saved is a line under ``warnings``."""
+    """A tool's reply for a script: pictures out of it onto :attr:`Reply.pictures` (their lines of
+    text under ``media_texts``), status rows uniform, the rest JSON values; a picture that could
+    not be saved is a line under ``warnings``.
+    """
     from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
     from langslice.core.stack.status import with_uniform_rows
 

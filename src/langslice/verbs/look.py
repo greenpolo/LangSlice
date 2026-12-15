@@ -32,8 +32,7 @@ def look_tool(
     sheet: bool = False,
     cutting_angles: Mapping[str, Any] | None = None,
 ) -> dict[str, object]:
-    """Draw and save the pictures of one ``look`` call (the arguments as
-    ``verbs/descriptions/looking.py`` declares them); return its reply."""
+    """Draw and save the pictures of one ``look`` call; return its reply."""
     edge, note = requested_edge(run, resolution)
     request = Look(
         mode=str(mode or "").strip().lower(),

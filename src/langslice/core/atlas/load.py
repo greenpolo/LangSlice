@@ -38,11 +38,7 @@ def canonicalize_atlas_name(name: str) -> str:
 
 @lru_cache(maxsize=64)
 def load_atlas(name: str) -> BrainGlobeAtlas:
-    """Load and cache a BrainGlobe atlas. First call downloads if needed.
-
-    The cache is generous so a session that moves across many atlases (the
-    per-age developmental ones) does not reload them.
-    """
+    """Load and cache a BrainGlobe atlas; the first call downloads if needed."""
     atlas_name = canonicalize_atlas_name(name)
     skip_latest = os.environ.get("LANGSLICE_ATLAS_SKIP_LATEST_CHECK") not in (None, "", "0")
     checked_lately = not skip_latest and _checked_lately(atlas_name)
@@ -79,12 +75,7 @@ ATLAS_LOCK_TIMEOUT_S = 3600.0
 
 @contextlib.contextmanager
 def atlas_lock(atlas_name: str) -> Iterator[None]:
-    """Hold the machine-wide lock of *atlas_name* (a file under
-    ``~/.cache/langslice/atlas-locks``): BrainGlobe downloads an atlas's
-    files, and the chunks of a volume, the first time any process asks for
-    them, and a process that reads while another downloads reads half a
-    file. One process at a time opens an atlas or reads a whole volume of it
-    from BrainGlobe; the others wait and then read what it left."""
+    """Hold the machine-wide lock of *atlas_name*: one process reads from BrainGlobe at a time."""
     from filelock import FileLock
 
     folder = Path.home() / ".cache" / "langslice" / "atlas-locks"
@@ -95,18 +86,7 @@ def atlas_lock(atlas_name: str) -> Iterator[None]:
 
 @lru_cache(maxsize=1)
 def shared_loader() -> type:
-    """BrainGlobe's atlas class with its whole volumes (:data:`SHARED_VOLUMES`)
-    read memory-mapped from the atlas disk cache
-    (:func:`~langslice.core.atlas.disk_cache.cached_volume`).
-
-    BrainGlobe reads each volume whole into the process's memory on first use,
-    so every LangSlice process on a machine held its own copy of the same
-    annotation and template: agents running side by side, each with its
-    scripts and engine service, ran the machine out of memory. Memory-mapped,
-    the processes share the operating system's one copy, and a process reads
-    only the parts it touches. An atlas the disk cache does not keep (no
-    version, too large) is read as BrainGlobe reads it.
-    """
+    """BrainGlobe's atlas class reading its whole volumes memory-mapped from the disk cache."""
     from brainglobe_atlasapi import BrainGlobeAtlas as BrainGlobeLoader
 
     from langslice.core.atlas.disk_cache import cached_volume
@@ -144,8 +124,7 @@ def _check_mark(atlas_name: str) -> Path | None:
 
 
 def _checked_lately(atlas_name: str) -> bool:
-    """Whether BrainGlobe checked this atlas for a newer version lately and a
-    local copy is there to read."""
+    """Whether BrainGlobe checked this atlas for a newer version lately and a local copy exists."""
     mark = _check_mark(atlas_name)
     try:
         return mark is not None and time.time() - mark.stat().st_mtime < LATEST_CHECK_S
@@ -199,12 +178,12 @@ def plane_normal_index(
     pitch_deg: float = 0.0,
     yaw_deg: float = 0.0,
 ) -> float:
-    """The index along the slice-normal axis of the plane *position_mm* names:
-    ``position_mm / resolution``, continuous, the same at every cutting angle.
+    """The continuous index along the slice-normal axis of the plane *position_mm*
+    names, the same at every cutting angle.
 
     ``ValueError`` for a flat plane (both angles zero) whose nearest voxel
-    plane is outside the volume. A tilted plane is not checked: where it
-    leaves the volume it reads zero.
+    plane is outside the volume. A tilted plane is not checked: where it leaves
+    the volume it reads zero.
     """
     index = position_mm / _resolution_mm_for_plane(atlas, plane)
     if pitch_deg or yaw_deg:
@@ -228,9 +207,10 @@ def voxel_plane_index(
     pitch_deg: float = 0.0,
     yaw_deg: float = 0.0,
 ) -> int | None:
-    """The voxel plane the plane at *position_mm* lies on, or None when it
-    lies on none and is sampled (:data:`VOXEL_PLANE_TOLERANCE`, the one place that
-    decides). ``ValueError`` as :func:`plane_normal_index`."""
+    """The voxel plane the plane at *position_mm* lies on, or None when it lies on
+    none and is sampled (:data:`VOXEL_PLANE_TOLERANCE`). ``ValueError`` as
+    :func:`plane_normal_index`.
+    """
     index = plane_normal_index(atlas, position_mm, plane, pitch_deg, yaw_deg)
     if pitch_deg or yaw_deg:
         return None
@@ -253,12 +233,7 @@ def get_position_range_mm(atlas: _AtlasLike, *, plane: Plane = "coronal") -> tup
 
 
 def orient_slice_for_display(slice_2d: np.ndarray, plane: Plane) -> np.ndarray:
-    """Orient atlas slices for visual comparison with histology images.
-
-    A sagittal slice has its in-plane axes exchanged so the AP axis lies
-    across the image (:func:`langslice.core.space.shown_transposed`); a
-    coronal and a horizontal slice keep the midline down the image.
-    """
+    """Orient atlas slices for visual comparison with histology images."""
     if shown_transposed(plane):
         return np.swapaxes(slice_2d, 0, 1)
     return slice_2d

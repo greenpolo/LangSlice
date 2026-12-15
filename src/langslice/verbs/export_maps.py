@@ -14,22 +14,9 @@ if TYPE_CHECKING:
 
 
 def export_maps_tool(run: Run, sections: Sequence[str], full_resolution: bool) -> dict[str, Any]:
-    """Run the ``export_maps`` verb: write the maps and the stack's files, answer.
-
-    Parameters
-    ----------
-    run
-        The run the tool is called in.
-    sections, full_resolution
-        The declared arguments as the model sent them
-        (``verbs/descriptions/bookkeeping.py``).
-
-    Returns
-    -------
-    dict
-        The reply: ``status`` (``error``, ``PRECONDITION``, when every
-        section named was skipped), the sections written and skipped, the
-        files written, and the time it took.
+    """Write the maps and the stack's files and answer: ``status`` (``error``, ``PRECONDITION``,
+    when every section named was skipped), the sections written and skipped, the files written
+    and the time it took.
     """
     maps = write_format(
         "maps",

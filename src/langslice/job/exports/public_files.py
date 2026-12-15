@@ -3,42 +3,7 @@
 ``docs/reference/file_formats.md`` describes every field. ``state.json`` stays the
 job's one working source; what is written here is derived from it, in
 public units, for scripts and other programs, and is never read back as
-input:
-
-- ``registration.json`` (top of the job folder): every section's
-  registration parameters (atlas, pixel size, plane, orientation, in-plane
-  affine, the applied deformation's record) and, for a placed section, the
-  matrix from the image file's pixels ``[row, col, 1]`` to BrainGlobe atlas
-  micrometres, plus the section's derived files. Small; rewritten atomically
-  on every checkpoint (:func:`write_registration`, called by
-  ``Job.checkpoints``).
-- per section (``sections/<name>/``), on demand only (``export_maps``,
-  :func:`write_section_maps`; submit does not write them): ``coords.tif``,
-  ``labels.tif``, ``labels_fiji.tif`` + ``labels.csv`` (wherever the
-  section maps into the atlas volume), ``residual.tif`` (only with a deformation)
-  and ``maps.json`` (what the maps were written from: grid, matrix, the
-  parameters' digest).
-- ``cells_ccf.csv`` per section, with the maps, when the job has cell maps
-  (``inputs.cells``; :func:`write_cells`): every cell of every channel with
-  its atlas micrometres and region, and whether a fit of the section's
-  current registration read that channel's image (``fitted_on``).
-
-Writers never raise into a write of the state: a failure is logged (and the
-section's entry says why it has no matrix).
-
-Two exporters write them on demand (:mod:`langslice.job.exports.exporter`):
-:class:`Maps` (the ``export_maps`` verb's per-section maps) and
-:class:`Registration` (``registration.json`` again, so it lists the files
-just written, and ``exports/layers/``: a copy of the layers scripts left on
-the sections, with a manifest, :func:`langslice.job.layer_store.export_layers`,
-only when a section has layers). :func:`section_maps` computes one section's
-maps in memory, writing nothing.
-
-The maps are computed OUTSIDE the job lock, from the copy of the stack the
-export read, and each section's are written under it only when that
-section and the stack's plane are as they were read; a changed section is
-skipped as ``STALE_INPUT``.
-"""
+input:"""
 
 from __future__ import annotations
 
@@ -134,9 +99,7 @@ NOTE = (
 
 @functools.lru_cache(maxsize=1)
 def source() -> dict[str, Any]:
-    """The code this process runs, read once: the git commit of the LangSlice
-    checkout it was imported from and whether that checkout had uncommitted
-    changes; ``commit`` null outside a git checkout (an installed package)."""
+    """The git commit of the LangSlice checkout in use and whether it had uncommitted changes."""
     root = Path(langslice.__file__).resolve().parent
 
     def git(*args: str) -> str | None:
@@ -172,8 +135,7 @@ def parameters(
     record: Section,
     atlas: dict[str, Any] | None,
 ) -> dict[str, Any]:
-    """The section's registration parameters in public units (the truth, as
-    ``state.json`` holds it)."""
+    """The section's registration parameters in public units, as ``state.json`` holds them."""
     transform = record.transform
     held = applied_deformation(state, record)
     deformation: dict[str, Any] | None
@@ -360,11 +322,7 @@ def registration_document(
 
 
 def _image_folder(layout: JobLayout, images: str) -> str:
-    """The image folder as ``job.json`` stores it: the job folder's parent
-    (:data:`~langslice.job.folder.layout.IMAGES_ARE_PARENT`) for the default
-    job
-    folder, so the file stays right when the folder moves with its images;
-    else the absolute path."""
+    """The image folder as ``job.json`` stores it: relative to the job folder's parent."""
     if layout.folder == job_folder_for(images):
         return IMAGES_ARE_PARENT
     return str(images)
@@ -395,8 +353,7 @@ def _imagej_resolution(um_per_px: float) -> dict[str, Any]:
 def write_float_channels(
     path: Path, planes: np.ndarray, names: Iterable[str], um_per_px: float, info: dict[str, Any]
 ) -> None:
-    """An ImageJ hyperstack of float32 channels ``(channels, rows, cols)``,
-    calibrated in micrometres, *info* as JSON in its Info property."""
+    """An ImageJ hyperstack of float32 channels in micrometres, *info* as JSON in its Info tag."""
     import tifffile
 
     data = np.ascontiguousarray(planes, dtype=np.float32)
@@ -424,10 +381,7 @@ def write_float_channels(
 def write_labels(
     folder: Path, labels: np.ndarray, atlas: Any, um_per_px: float, info: dict[str, Any]
 ) -> list[tuple[Path, str]]:
-    """``labels.tif`` (uint32 atlas ids), ``labels_fiji.tif`` (uint16 dense
-    index, with an ImageJ lookup table giving indexes 1-255 their atlas
-    colours) and ``labels.csv`` (index, id, acronym, name, r, g, b, every
-    index)."""
+    """Write ``labels.tif``, ``labels_fiji.tif`` (uint16 dense index) and ``labels.csv``."""
     import tifffile
 
     from langslice.core.atlas.tree import structure_table
@@ -495,19 +449,7 @@ def write_labels(
 
 @dataclass(frozen=True)
 class PlacedCells:
-    """One channel's cells of one section, placed in the atlas.
-
-    Parameters
-    ----------
-    cells
-        The cells, in the section file's pixels.
-    atlas_um
-        ``(N, 3)`` atlas micrometres, the atlas's axis order; NaN outside the atlas.
-    region_ids
-        ``(N,)`` atlas ids; 0 outside the atlas.
-    fitted_on
-        Whether a fit of the section's current registration read this channel's image.
-    """
+    """One channel's cells of one section, placed in the atlas, and whether a fit read it."""
 
     cells: SectionCells
     atlas_um: np.ndarray
@@ -518,10 +460,7 @@ class PlacedCells:
 def write_cells(
     layout: JobLayout, section_id: str, placed: Sequence[PlacedCells], atlas: Any
 ) -> list[tuple[Path, str]]:
-    """Write ``cells_ccf.csv`` of one section (:data:`CELLS_COLUMNS`, one row per cell: the
-    channel, its marker, the cell's row in its table or label in its mask, its file pixel,
-    atlas micrometres, atlas id and acronym, and ``fitted_on``); remove one left by an
-    earlier export when the section has no cells now."""
+    """Write ``cells_ccf.csv`` of one section, or remove an earlier one when it has no cells now."""
     from langslice.core.atlas.tree import structure_table
 
     folder = layout.section_dir(section_id)
@@ -564,9 +503,7 @@ def write_section_maps(
     parameters_digest: str,
     deformation_record: str | None,
 ) -> list[tuple[Path, str]]:
-    """Write one section's maps (see the module text); return ``(path, kind)``
-    of every file written. A residual left by an earlier export is removed
-    when the section has no deformation now."""
+    """Write one section's maps; return ``(path, kind)`` of each file, removing a stale residual."""
     folder = layout.section_dir(maps.section_id)
     folder.mkdir(parents=True, exist_ok=True)
     info = {
@@ -658,10 +595,7 @@ def placed_cells(
     frame: SectionFrame,
     warp: DeformableRecord | None,
 ) -> tuple[list[PlacedCells], list[dict[str, str]]]:
-    """Every cell channel's cells of the section, placed in the atlas through its current
-    registration, each marked when a fit of that registration read the channel's image
-    (:func:`langslice.core.sections.cells.fitting_channels`); and each channel whose file
-    could not be read, with why."""
+    """Each cell channel's cells placed in the atlas, and each channel left unread."""
     from langslice.core.geometry.transforms import AffineTransform
     from langslice.core.sections.cells import fitting_channels, section_cells, section_ids_of
 
@@ -685,10 +619,11 @@ def placed_cells(
 
 
 def section_maps(placed: Placed, record: Section, *, full_resolution: bool = False) -> SectionMaps:
-    """One section's maps as :class:`Maps` writes them, in memory and written
-    nowhere (:class:`langslice.core.maps.section_maps.SectionMaps`); ``ValueError``
-    saying why for a section without a placement, or whose applied record or
-    image file cannot be read."""
+    """One section's maps as :class:`Maps` writes them, in memory and written nowhere.
+
+    ``ValueError`` saying why for a section without a placement, or whose applied record or
+    image file cannot be read.
+    """
     from langslice.core.maps import section_maps as maps
 
     problem = placement_problem(placed.state, record)
@@ -712,7 +647,7 @@ def _as_read(placed: Placed, state: Stack, record: Section) -> bool:
 
 @dataclass(frozen=True)
 class Maps:
-    """Each placed section's maps, ``sections/<name>/`` (see the module text).
+    """Each placed section's maps, ``sections/<name>/``.
 
     Attributes
     ----------
@@ -732,10 +667,10 @@ class Maps:
     full_resolution: bool = False
 
     def write(self, placed: Placed, out: Path) -> Written:
-        """Write the maps into the job's section folders (*out* is not
-        used: the maps are the job's own). A section without a placement
-        (no position or transform), or whose files cannot be read, is
-        skipped with its reason."""
+        """Write the maps into the job's section folders (*out* is not used).
+
+        A section without a placement, or whose files cannot be read, is skipped with its reason.
+        """
         from langslice.core.pictures.layers import atlas_facts
 
         started = time.perf_counter()
@@ -841,8 +776,7 @@ class Registration:
     slow: str = ""
 
     def write(self, placed: Placed, out: Path) -> Written:
-        """Write them under the job lock, from the stack as it then stands
-        (``registration.json`` is the job's own: *out* holds the layers)."""
+        """Write them under the job lock from the stack as it then stands."""
         started = time.perf_counter()
         job = placed.job
         layout = job.layout

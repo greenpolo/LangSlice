@@ -1,22 +1,7 @@
 """The window's Export menu: a job's registration as another program's file.
 
-The formats are the registry's with ``menu`` set
-(:data:`langslice.job.exports.formats.EXPORTERS`), written by
-:meth:`langslice.verbs.handle.JobHandle.export`; this module holds no
-format.
-
-An export runs on a thread of its own (an ABBA file with warps takes
-minutes); :class:`Exports` keeps each job's last export, which the page
-polls. The export opens the job as the library does and writes only under
-its ``exports/`` folder, and ``registration.json`` when the format is one it
-lists; the state is never changed. :func:`reveal` opens the
-exports folder in the system's file browser.
-
-``MIN_LANDMARKS`` is the fewest landmarks the menu writes a warp with:
-fewer follow LangSlice's warp less closely than leaving it out (on 331CTX
-the warps move tissue 95 um at the median; 100 landmarks miss them by
-45 um, 50 by 83 um, 16 to 36 by 120 to 140 um).
-"""
+The formats are the registry's with ``menu`` set (:data:`langslice.job.exports.formats.EXPORTERS`);
+this module holds no format."""
 
 from __future__ import annotations
 
@@ -56,23 +41,8 @@ class ExportStatus(StrEnum):
 
 @dataclass(frozen=True)
 class ExportState:
-    """One job's last export, as the page reads it.
-
-    Attributes
-    ----------
-    state
-        Idle, running, done or failed.
-    format
-        The format asked for.
-    path
-        The file written.
-    message
-        What was written, or why it was not.
-    skipped
-        How many sections were left out.
-    started, seconds
-        When it started (seconds since the epoch) and how long it took.
-    """
+    """One job's last export, as the page reads it: ``state`` (idle, running, done or failed),
+    ``message``, ``skipped`` sections and ``started`` (seconds since the epoch)."""
 
     state: ExportStatus = ExportStatus.IDLE
     format: str = ""
@@ -87,22 +57,7 @@ Runner = Callable[[Path, str, int], Written]
 
 
 def run_export(folder: Path, kind: str, landmarks: int) -> Written:
-    """Write one export of the job in *folder*.
-
-    Parameters
-    ----------
-    folder
-        The job folder.
-    kind
-        A name of :data:`MENU`.
-    landmarks
-        An ABBA project's most landmark pairs per warp.
-
-    Returns
-    -------
-    Written
-        The file, what it holds, and the sections left out.
-    """
+    """Write one export of the job in *folder*."""
     with langslice.open_job(folder) as handle:
         if kind == "abba":
             return handle.export(kind, landmarks=landmarks)
@@ -110,13 +65,7 @@ def run_export(folder: Path, kind: str, landmarks: int) -> Written:
 
 
 class Exports:
-    """Each listed job's last export (see the module text).
-
-    Parameters
-    ----------
-    run
-        What writes one export (:func:`run_export`; tests pass their own).
-    """
+    """Each listed job's last export; *run* writes one (tests pass their own)."""
 
     def __init__(self, run: Runner = run_export) -> None:
         self._run = run
@@ -124,43 +73,15 @@ class Exports:
         self._states: dict[Path, ExportState] = {}
 
     def state(self, folder: Path) -> ExportState:
-        """Return the job's last export.
-
-        Parameters
-        ----------
-        folder
-            The job folder.
-
-        Returns
-        -------
-        ExportState
-            Idle when nothing was exported in this window.
-        """
+        """Return the job's last export; idle when nothing was exported in this window."""
         with self._lock:
             return self._states.get(Path(folder), ExportState())
 
     def start(self, folder: Path, kind: str, *, landmarks: int = MAX_POINTS) -> ExportState:
-        """Start an export of *kind* for the job in *folder*.
+        """Start an export of *kind* (a name of :data:`MENU`) for the job in *folder*.
 
-        Parameters
-        ----------
-        folder
-            The job folder.
-        kind
-            A name of :data:`MENU`.
-        landmarks
-            An ABBA project's most landmark pairs per warp.
-
-        Returns
-        -------
-        ExportState
-            The export, running.
-
-        Raises
-        ------
-        ExportError
-            For a format the menu does not offer, a landmark count out
-            of range, or while an export of the job is running.
+        *landmarks* is an ABBA project's most landmark pairs per warp. ``ExportError`` for a format
+        the menu does not offer, a landmark count out of range, or an export already running.
         """
         if kind not in MENU:
             raise ExportError(f"LangSlice cannot export {kind!r}")
@@ -213,18 +134,8 @@ def export_menu() -> list[dict[str, str]]:
 
 
 def reveal(folder: Path) -> None:
-    """Open the job's ``exports/`` folder in the system's file browser.
-
-    Parameters
-    ----------
-    folder
-        The job folder.
-
-    Raises
-    ------
-    ExportError
-        When the job has no exports folder yet.
-    """
+    """Open the job's ``exports/`` folder in the system's file browser (``ExportError`` if none
+    yet)."""
     target = Path(folder) / "exports"
     if not target.is_dir():
         raise ExportError("Nothing has been exported from this job yet.")

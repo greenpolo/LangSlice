@@ -13,14 +13,8 @@ from langslice.engines.sorting import Sorting
 
 @dataclass(frozen=True)
 class Machine:
-    """Hold where and how a fit runs.
-
-    Parameters
-    ----------
-    device
-        ``auto``, ``cpu``, ``cuda`` or a numbered GPU such as ``cuda:1``.
-    threads
-        The threads STalign may use.
+    """Where and how a fit runs: ``device`` (``auto``, ``cpu``, ``cuda`` or a numbered GPU such as
+    ``cuda:1``) and the ``threads`` STalign may use.
     """
 
     device: str
@@ -29,28 +23,12 @@ class Machine:
 
 @dataclass(frozen=True)
 class LddmmSettings:
-    """Hold the settings of the 2-D fit.
-
-    Parameters
-    ----------
-    kernel_um
-        The width of the kernel that smooths the velocity (``a``), um.
-    displacement_um
-        The displacement scale (``sigma_disp``), um.
-    iterations
-        Gradient-descent steps.
-    time_steps
-        The time steps the velocity is integrated over (``nt``).
-    refit_transform
-        Whether the in-plane transform is fitted too; False holds it at the
-        start affine (``epL`` and ``epT`` zero).
-    sorting
-        The values set for the pixel classes' spreads and brightnesses.
-    mixture_classes
-        The classes of STalign's mixture (``MAB``, ``MB`` or ``M``), or None
-        for its published sorting.
-    landmark_sd_um
-        How far a landmark pair may stay apart (``sigmaP``, um; STalign's default).
+    """The settings of the 2-D fit: ``kernel_um`` (the velocity kernel's width ``a``),
+    ``displacement_um`` (``sigma_disp``), ``iterations``, ``time_steps`` (``nt``),
+    ``refit_transform`` (False holds the in-plane transform at the start affine: ``epL`` and ``epT``
+    zero), ``sorting`` (the values set for the pixel classes), ``mixture_classes`` (``MAB``, ``MB``
+    or ``M``; None: STalign's published sorting) and ``landmark_sd_um`` (``sigmaP``, STalign's
+    default).
     """
 
     kernel_um: float
@@ -65,22 +43,10 @@ class LddmmSettings:
 
 @dataclass(frozen=True)
 class LddmmResult:
-    """Hold what a 2-D fit gives back.
-
-    Parameters
-    ----------
-    source_um
-        The source point the map takes each query point to, ``(N, 2)``.
-    match_weights, background_weights, artifact_weights
-        STalign's final sorting of the target's pixels.
-    chosen
-        The settings chosen from the images (plain values).
-    device
-        The device and precision the fit ran at.
-    seconds
-        How long the call took.
-    gpu_wait_s
-        How long it waited for the GPU queue.
+    """What a 2-D fit gives back: ``source_um`` ``(N, 2)`` (the source point the map takes each
+    query point to), STalign's final sorting of the target's pixels (``match_weights``,
+    ``background_weights``, ``artifact_weights``), the settings ``chosen`` from the images, the
+    ``device`` and precision, ``seconds`` and ``gpu_wait_s`` (the wait for the GPU queue).
     """
 
     source_um: np.ndarray

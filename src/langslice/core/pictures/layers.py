@@ -1,22 +1,7 @@
 """A picture's saved layers: what the model saw, and where every pixel sits in the atlas.
 
-A picture that shows an atlas plane is saved with layers on the SAME pixel
-grid as the picture (caption band included, empty there), all computed from
-its :class:`~langslice.core.pictures.frame.Frame` and its drawn parts:
-
-- **labels**: the atlas structure id under every pixel (uint32: the larger
-  Allen ids exceed 16 bits), nearest neighbour through the frame;
-- **borders**: how much of each pixel the drawn atlas borders cover (uint8,
-  0..255; the picture's own rasteriser at full strength);
-- **frame**: a small JSON record: the frame itself, the atlas, the
-  micrometres per pixel and ``pixel_to_atlas_um``, the 3x3 matrix taking a
-  picture pixel ``[row, col, 1]`` to BrainGlobe atlas micrometres (atlas axis
-  order; voxel ``i``'s centre at ``i * resolution``; pixel centres at
-  integers).
-
-No dense coordinate map is stored per picture (the largest layer by far);
-:func:`coordinate_map` computes it from the frame record on demand, exactly
-(a picture pixel is a point on one atlas plane).
+A picture that shows an atlas plane is saved with layers on the same pixel grid as the picture
+(caption band included, empty there), computed from its frame and its drawn parts.
 """
 
 from __future__ import annotations
@@ -54,8 +39,7 @@ def labels_layer(atlas: Any, frame: Frame, picture_size: tuple[int, int]) -> np.
 
 
 def borders_layer(coverage: np.ndarray, frame: Frame, picture_size: tuple[int, int]) -> np.ndarray:
-    """The drawn atlas borders' *coverage* (on the frame's content) at every
-    pixel of a picture of *picture_size*, uint8."""
+    """The drawn atlas borders' *coverage* at every pixel of a picture of *picture_size*, uint8."""
     width, height = picture_size
     out = np.zeros((height, width), dtype=np.uint8)
     x0, y0, x1, y1 = frame.bounds
@@ -80,8 +64,7 @@ def atlas_facts(atlas: Any) -> dict[str, Any]:
 
 
 def frame_record(atlas: Any, picture: Picture) -> dict[str, Any]:
-    """The frame of a picture that shows an atlas plane, as plain JSON (see
-    the module text)."""
+    """The frame of a picture that shows an atlas plane, as plain JSON."""
     frame = picture.frame
     if frame is None or frame.atlas is None:
         raise ValueError("frame_record needs a picture that shows an atlas plane")
@@ -99,8 +82,7 @@ def frame_record(atlas: Any, picture: Picture) -> dict[str, Any]:
 
 
 def picture_layers(atlas: Any, picture: Picture) -> tuple[np.ndarray, np.ndarray, dict[str, Any]]:
-    """``(labels, borders, frame record)`` of one picture that shows an atlas
-    plane and carries its borders part."""
+    """``(labels, borders, frame record)`` of one picture that shows an atlas plane."""
     frame = picture.frame
     if frame is None or "borders" not in picture.parts:
         raise ValueError("picture_layers needs a picture with a frame and its borders")
@@ -113,13 +95,10 @@ def picture_layers(atlas: Any, picture: Picture) -> tuple[np.ndarray, np.ndarray
 
 
 def coordinate_map(view: dict[str, Any] | str | os.PathLike[str]) -> np.ndarray:
-    """Every picture pixel's atlas position, ``(rows, cols, 3)`` float32 µm.
+    """Every picture pixel's atlas position, ``(rows, cols, 3)`` float32 µm (axes in the atlas's own
+    order; NaN off the content).
 
-    *view* is a saved picture's ``view.json`` (its record or its path). The
-    channels are the atlas axes in the atlas's own order, BrainGlobe
-    micrometres (voxel ``i``'s centre at ``i * resolution``); off the content
-    (the caption band) is NaN. A picture shows one atlas plane, so the map is
-    ``pixel_to_atlas_um`` applied to every pixel centre.
+    *view* is a saved picture's ``view.json``.
     """
     if isinstance(view, dict):
         record: dict[str, Any] = view

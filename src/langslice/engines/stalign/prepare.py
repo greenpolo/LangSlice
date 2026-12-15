@@ -37,20 +37,7 @@ from langslice.job.section import FitFrame, Section
 
 @dataclass(frozen=True)
 class _Target:
-    """Hold the section image STalign fits to.
-
-    Parameters
-    ----------
-    image
-        ``(C, h, w)`` at about ``target_um``: the section image (slide 0, tissue 1), then
-        each further section image (0 where it holds nothing, 1 at its top in the tissue).
-    rows_um, cols_um
-        Its pixel centres, um (atlas um at the section's linear scale).
-    um_per_px
-        Micrometres per fit-grid pixel at the section's linear scale.
-    size
-        The fit grid, ``(width, height)``.
-    """
+    """Hold the section image STalign fits to."""
 
     image: np.ndarray
     rows_um: np.ndarray
@@ -61,23 +48,7 @@ class _Target:
 
 @dataclass(frozen=True)
 class _Source:
-    """Hold the atlas image STalign bends.
-
-    Parameters
-    ----------
-    image
-        The atlas image and its squared deviation, ``(2, h, w)``, at about
-        ``source_um``.
-    rows_um, cols_um
-        Its pixel centres, um.
-    start
-        The start affine (3 x 3), source um to target um, row/col order.
-    applied
-        The section's deformation as a map from fit-grid pixels to native
-        atlas pixels, when it holds one (the image is then on the fit grid).
-    atlas_px_um
-        The native atlas plane's pixel, ``(x, y)`` um.
-    """
+    """Hold the atlas image STalign bends."""
 
     image: np.ndarray
     rows_um: np.ndarray
@@ -93,7 +64,7 @@ class _Source:
 
 
 def _axis(n: int, scale: float, um: float) -> np.ndarray:
-    """Return the centres of *n* down pixels of *scale* original pixels of *um*."""
+    """The centres of *n* down pixels of *scale* original pixels of *um*."""
     return ((np.arange(n) + 0.5) * scale - 0.5) * um
 
 
@@ -107,8 +78,9 @@ def section_target(
     frame: FitFrame, section: Section, section_image: str, extra_images: Sequence[str]
 ) -> _Target:
     """The section's images at about ``target_um``, and their frame: the section image (slide 0,
-    tissue 1) and the frame's further section images (``FitFrame.channels``), one channel
-    each, which STalign's contrast map matches to the atlas image together."""
+    tissue 1) and the frame's further section images, one channel each, which STalign's contrast map
+    matches to the atlas image together.
+    """
     grey = blocks.fixed_image(section, section_image)
     gh, gw = grey.shape
     slide = slide_level(grey)
@@ -137,8 +109,7 @@ def _source_image(image: np.ndarray) -> np.ndarray:
 
 
 def _source(frame: FitFrame, plane_image: np.ndarray, um: float) -> _Source:
-    """The atlas image (damage painted as background) at about ``source_um``, its axes and
-    the start affine (source um -> target um, row/col)."""
+    """The atlas image (damage as background) at about ``source_um``, its axes, start affine."""
     atlas = np.asarray(plane_image, np.float32).copy()
     if frame.damage_zone is not None:
         atlas[frame.damage_zone] = 0.0
@@ -194,9 +165,7 @@ def native_map(source_um: np.ndarray, source: _Source, target: _Target) -> np.nd
 
 
 def sorting_classes(method: str, artifact: bool) -> str | None:
-    """STalign's mixture classes for the call's *sorting*: None for its
-    classic sorting, ``MB`` (``MAB`` with *artifact*) for ``em``, ``M`` for
-    ``none``."""
+    """STalign's mixture classes for *sorting*: None, ``MB``/``MAB`` (``em``) or ``M``."""
     if method not in SORTING_METHODS:
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
@@ -214,8 +183,7 @@ def section_frame(
     section_image: str,
     extra_images: Sequence[str] = (),
 ) -> tuple[FitFrame, np.ndarray, str]:
-    """The section's fit frame (with *extra_images* as its channels), the atlas image asked for
-    on it and the name that resolved to."""
+    """The section's fit frame (*extra_images* as channels), the atlas image on it and its name."""
     frame: FitFrame = blocks.frame_for(ctx, name, atlas_image, section_image, extra_images)
     plane_image, resolved = blocks.moving_image(ctx, ctx.section(name), frame, atlas_image)
     return frame, plane_image, resolved
@@ -223,28 +191,11 @@ def section_frame(
 
 @dataclass(frozen=True)
 class LddmmCall:
-    """Hold what every section of one STalign call shares.
-
-    Parameters
-    ----------
-    settings
-        The call's settings, as the reply and the deformation record them.
-    fit
-        STalign's keyword arguments.
-    machine
-        Where STalign runs.
-    atlas_image, section_image
-        The images asked for.
-    extra_images
-        The further section images fitted with the section image, one channel each.
-    folder
-        The call's folder in the job.
-    view
-        Whether pictures are sent.
-    sorts
-        Whether STalign's final sorting is saved with the deformation.
-    landmarks
-        Whether each section's landmark pairs pull the fit (STalign's point term).
+    """What every section of one STalign call shares: the ``settings`` (as the reply and the
+    deformation record them), STalign's keyword arguments (``fit``), ``machine``, the
+    ``atlas_image``, ``section_image`` and ``extra_images`` asked for, the call's ``folder``,
+    ``view`` (whether pictures are sent), ``sorts`` (whether STalign's final sorting is saved with
+    the deformation) and ``landmarks`` (whether each section's landmark pairs pull the fit).
     """
 
     settings: Mapping[str, Any]
@@ -261,23 +212,9 @@ class LddmmCall:
 
 @dataclass(frozen=True)
 class Prepared:
-    """Hold one section ready to fit.
-
-    Parameters
-    ----------
-    sid
-        The section's filename.
-    frame
-        Its fit frame, whose digest is its registration when the call began.
-    resolved
-        The atlas image that was used.
-    inputs
-        The ``inputs`` block of its reply.
-    target, source
-        The two images.
-    points
-        The section's landmark pairs, source um and target um (row/col), when
-        the call fits with landmarks.
+    """One section ready to fit: its ``sid``, ``frame`` (whose digest is its registration when the
+    call began), the ``resolved`` atlas image, the ``inputs`` block of its reply, the ``target`` and
+    ``source`` images and, when fitting with landmarks, its ``points`` (source um and target um).
     """
 
     sid: str
@@ -340,11 +277,11 @@ def prepare_section(ctx: ToolContext, call: LddmmCall, name: str) -> Prepared | 
 def landmark_points(
     record: Any, source: _Source, target: _Target
 ) -> tuple[np.ndarray, np.ndarray] | None:
-    """The section's landmark pairs on its current plane as STalign's points:
-    each atlas end in source um and each section end in target um (row/col);
-    None when it has none. Where the atlas image is on the fit grid through
-    the section's deformation, an atlas end is the fit-grid pixel that
-    deformation takes nearest to it."""
+    """The section's landmark pairs on its current plane as STalign's points (atlas end in source
+    um, section end in target um; None when it has none). Where the atlas image is on the fit grid
+    through the section's deformation, an atlas end is the fit-grid pixel that deformation takes
+    nearest to it.
+    """
     pairs = [pair for pair in section_pairs(record) if not pair.stale]
     if not pairs:
         return None

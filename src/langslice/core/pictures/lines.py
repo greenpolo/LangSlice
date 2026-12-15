@@ -1,9 +1,7 @@
 """Atlas lines drawn on a picture: the one rasteriser and the border colours.
 
-Every atlas border a picture draws is a cased line (a core of black or white
-over a casing of the other) rasterised by :func:`line_coverage` at the
-picture's own resolution, so a drawn line and a saved borders layer cannot
-disagree.
+Every atlas border is a cased line (a black or white core over a casing of the other) rasterised
+by :func:`line_coverage`, so a drawn line and a saved borders layer cannot disagree.
 """
 
 from __future__ import annotations
@@ -41,13 +39,7 @@ def _lab(rgb: np.ndarray) -> np.ndarray:
 
 
 def pick_border_core(rgb: np.ndarray, coverage: np.ndarray) -> str:
-    """``black`` for a pale picture, ``white`` for a dark one.
-
-    Mean CIELAB lightness (0-100) of *rgb* under and around the lines
-    (*coverage* in [0, 1], *rgb*'s shape, dilated here), weighted by coverage;
-    at or above :data:`CORE_LIGHTNESS_SPLIT` the core is black. No coverage:
-    black.
-    """
+    """``black`` for a pale picture, ``white`` for a dark one."""
     if coverage.shape != rgb.shape[:2]:
         coverage = cv2.resize(coverage.astype(np.float32), (rgb.shape[1], rgb.shape[0]))
     weights = cv2.dilate(coverage.astype(np.float32), np.ones((5, 5), np.float32))
@@ -78,9 +70,7 @@ def resolve_border_color(
     rgb: np.ndarray | None = None,
     coverage: np.ndarray | None = None,
 ) -> tuple[str, float]:
-    """``(core, thickness)``: the core colour (``black`` or ``white``) and a
-    validated thickness. :data:`AUTO_BORDER_COLOR` picks the core from *rgb*
-    and *coverage*, which may be omitted only when no line will be drawn."""
+    """``(core, thickness)``: the core colour and a validated thickness (``auto`` from *rgb*)."""
     if not isinstance(color, str):
         raise ValueError("border_color must be 'auto', 'black' or 'white'")
     value = color.strip().lower()
@@ -102,9 +92,7 @@ def composite_cased(
     line: np.ndarray,
     alpha: float = 1.0,
 ) -> np.ndarray:
-    """*base* (float, rows x cols x 3) with a cased line laid on it: the
-    casing coverage in the casing colour, then the core coverage in the core
-    colour, both at *alpha*."""
+    """*base* with a cased line laid on it: casing colour, then core colour, at *alpha*."""
     for coverage, ink in ((casing, casing_of(core)), (line, core)):
         weight = coverage[..., None] * float(alpha)
         base = base * (1.0 - weight) + np.asarray(_CORE_RGB[ink], dtype=np.float32) * weight
@@ -121,9 +109,7 @@ def cased_coverage(
     origin: tuple[int, int] = (0, 0),
     factor: float = 1.0,
 ) -> tuple[np.ndarray, np.ndarray]:
-    """``(line, casing)`` coverage of *polys*: the core line of *thickness*
-    and the casing :data:`CASING_PX` wider on each side, both float32 in
-    [0, 1] from :func:`line_coverage` (zeros without polylines)."""
+    """``(line, casing)`` float32 coverage of *polys*; the casing is :data:`CASING_PX` wider."""
     if not len(polys):
         empty = np.zeros(tuple(shape[:2]), dtype=np.float32)
         return empty, empty.copy()
@@ -141,8 +127,7 @@ def lay_cased(
     casing: np.ndarray,
     alpha: float = 1.0,
 ) -> None:
-    """The cased line (:func:`composite_cased`) laid on *canvas* (uint8, in
-    place) from its coverage, *alpha* below 1 faint."""
+    """The cased line laid on *canvas* (uint8, in place) from its coverage, faint if *alpha* < 1."""
     blended = composite_cased(
         canvas.astype(np.float32), core, casing=casing, line=line, alpha=alpha
     )
@@ -163,11 +148,8 @@ def draw_polys(
 ) -> None:
     """Closed x/y polylines, cased, anti-aliased at OUTPUT resolution.
 
-    Each point runs its own frame -> canvas (*scale*, *offset*), minus the
-    zoom crop's *origin*, times *factor* (canvas px -> output px); sub-pixel
-    via OpenCV's 4-bit shift. The line is the *core* colour of *thickness*
-    over a casing of the other colour :data:`CASING_PX` wider each side;
-    *alpha* below 1 draws both faint (context under highlighted regions).
+    Each point runs its own frame -> canvas (*scale*, *offset*), minus the zoom crop's *origin*,
+    times *factor* (canvas px -> output px). *alpha* below 1 draws both core and casing faint.
     """
     line, casing = cased_coverage(
         canvas.shape[:2],
@@ -191,12 +173,7 @@ def line_coverage(
     origin: tuple[int, int] = (0, 0),
     factor: float = 1.0,
 ) -> np.ndarray:
-    """How much of each output pixel the polylines cover, float32 in [0, 1].
-
-    The one rasteriser of every atlas border a picture draws, in
-    :func:`draw_polys` and the border layer, so the two cannot disagree.
-    *shape* is ``(rows, cols)``; the chain is :func:`draw_polys`'s.
-    """
+    """How much of each output pixel the polylines cover, float32 in [0, 1], for *shape*."""
     ox, oy = float(origin[0]), float(origin[1])
     rows, cols = int(shape[0]), int(shape[1])
     supersample = 8
@@ -235,12 +212,7 @@ def region_polys(
     regions: RegionSet,
     sides: PlaneSides | None = None,
 ) -> list[np.ndarray]:
-    """Smoothed outlines of each highlighted region, in atlas-native pixels.
-
-    Each region is the union of its ids (itself and descendants), traced and
-    smoothed like the region outlines. An entry with a side
-    (``"<acronym>:left"``) keeps only that side of the plane (*sides*).
-    """
+    """Smoothed outlines of each highlighted region in atlas-native pixels."""
     polys: list[np.ndarray] = []
     for mask in regions.masks(annotation, sides):
         if mask.any():
@@ -249,12 +221,7 @@ def region_polys(
 
 
 def zoom_box(zoom: list[float] | None, size: tuple[int, int]) -> tuple[int, int, int, int]:
-    """``[x0, y0, x1, y1]`` fractions of the canvas as a pixel crop box.
-
-    Anything that is not four numbers (an empty list, the default) is the
-    whole canvas. The box is ordered, clamped and at least 8 px, so a
-    mistyped fraction costs magnification, not a crash.
-    """
+    """``[x0, y0, x1, y1]`` canvas fractions as a pixel crop box; else the whole canvas."""
     width, height = size
     if not zoom or len(zoom) != 4:
         return (0, 0, width, height)

@@ -4,28 +4,6 @@ A scanned slide is the section's tissue on a ground: the scanner's tile floor
 and black margin in fluorescence, bright glass in brightfield. The tissue is
 what the window cuts a section out to (its pictures' ground, the 3D view's
 slabs), so the cut is made once, here, for every reader.
-
-:func:`stain_of` turns a picture into the signal the cut reads: brightness for
-a darkfield section, darkness under the slide's white for a brightfield one
-(:func:`is_brightfield`, :class:`SlideTest`). :func:`tissue_mask` finds the
-tissue in that signal in steps, each with its thresholds in a frozen
-dataclass: :class:`Segmentation` (the tissue is textured and stands above the
-scanner's floor, then its edge is closed, filled and feathered),
-:class:`DebrisRules` (small or out-of-focus pieces apart from the tissue and
-pieces at the picture's border are left out), :class:`ScanEdgeRules` (the
-scanner's bright line and smears along the edge of what it scanned are left
-out) and :class:`GlareFilter` (out-of-focus bright patches that stand out of
-the tissue are left out). :func:`tissue_alpha` is the whole cut on a picture.
-
-Nothing here changes a picture a fit reads: the picture a fit measures is the
-core's own ``preprocessed`` image, and the thresholds that read the tissue for
-it (:mod:`langslice.core.sections.reading`) mean something else. No fit,
-search or start runs this cut on its own: a script calls it
-(``section.tissue_mask``) and hands the mask on, and every setting of every
-step is open there by name (:class:`TissueRules`), the slide test overridden
-by ``brightfield``, the debris, scan-edge and glare steps switched off by
-``debris`` or their thresholds, and the stain replaced by a signal of the
-script's own.
 """
 
 from __future__ import annotations
@@ -55,12 +33,11 @@ class SlideTest:
     """Tells a brightfield slide (dark stain on bright glass) from darkfield.
 
     A picture is brightfield when the median of its scanned pixels, and of the
-    rim of what was scanned (the glass around the tissue), is over
-    *bright_median*. A pixel at or under *unscanned_level* (grey, 0 to 255)
-    is the black ground the scanner left around its tiles, not scanned.
-    *rim_px* is the width of the scanned region's rim. A brightfield section is
-    read by its darkness under the slide's white, the *white_percentile* of
-    its scanned pixels.
+    rim of what was scanned (*rim_px* wide, the glass around the tissue), is
+    over *bright_median*. A pixel at or under *unscanned_level* (grey, 0 to
+    255) is the black ground around the scanner's tiles, not scanned. A
+    brightfield section is read by its darkness under the slide's white, the
+    *white_percentile* of its scanned pixels.
     """
 
     unscanned_level: float = 4.0
@@ -170,16 +147,16 @@ GLARE = GlareFilter()
 
 @dataclass(frozen=True)
 class TissueRules:
-    """Every setting of the tissue cut, by step: :class:`SlideTest`,
-    :class:`Segmentation`, :class:`DebrisRules`, :class:`ScanEdgeRules` and
-    :class:`GlareFilter`. *brightfield* True or False reads the picture as
-    that kind of slide whatever :func:`is_brightfield` says; None asks it.
-    *debris* False keeps every large piece, the darkfield rules for debris,
-    the scan's edge and glare skipped.
+    """Every setting of the tissue cut, by step.
 
-    :meth:`with_settings` changes any of them by its field's own name
-    (``floor_factor=1.2``, ``fill_holes=False``, ``part_fraction=0.02``):
-    the names are unique across the steps.
+    The steps are :class:`SlideTest`, :class:`Segmentation`, :class:`DebrisRules`,
+    :class:`ScanEdgeRules` and :class:`GlareFilter`. *brightfield* True or False
+    reads the picture as that kind of slide whatever :func:`is_brightfield`
+    says; None asks it. *debris* False keeps every large piece, skipping the
+    darkfield rules for debris, the scan's edge and glare.
+    :meth:`with_settings` changes any setting by its field's own name
+    (``floor_factor=1.2``, ``fill_holes=False``); the names are unique across
+    the steps.
     """
 
     slide: SlideTest = SLIDE
@@ -191,8 +168,7 @@ class TissueRules:
     debris: bool = field(default=True)
 
     def with_settings(self, **settings: Any) -> TissueRules:
-        """These rules with *settings* changed, each by its field's name;
-        ``ValueError`` names the settings there are for a name that is none."""
+        """These rules with *settings* changed by field name; ``ValueError`` lists valid names."""
         steps = ("slide", "segmentation", "debris_rules", "scan_edge", "glare")
         changes: dict[str, dict[str, Any]] = {step: {} for step in steps}
         own: dict[str, Any] = {}
@@ -230,13 +206,12 @@ class Stain:
 
     *signal* is 0 to 255, float32, the picture's size: brightness for a
     darkfield section; for a brightfield one how far its darkest channel
-    stands under the slide's white (0 where nothing was scanned). *brightfield*
-    says which, and *balanced* is a brightfield picture divided by the white
-    of its slide in each channel (rows by columns by three, 0 to 1; None for
-    darkfield). *scanned* marks a brightfield picture's scanned pixels, the
-    bare glass among them: its signal is 0 there as it is off the scan, so
-    the cut reads the glass from this and not from the signal (None for
-    darkfield, whose dark floor is scanned).
+    stands under the slide's white (0 where nothing was scanned). *balanced*
+    is a brightfield picture divided by its slide's white in each channel
+    (rows by columns by three, 0 to 1). *scanned* marks a brightfield
+    picture's scanned pixels, the bare glass among them, whose signal is 0 as
+    it is off the scan; the cut reads the glass from this. Both are None for
+    darkfield.
     """
 
     signal: npt.NDArray[np.float32]
@@ -248,23 +223,10 @@ class Stain:
 def is_brightfield(picture: Image.Image, slide: SlideTest = SLIDE) -> bool:
     """Tell a brightfield slide (dark stain on bright glass) from darkfield.
 
-    The unscanned ground is the black joined to the picture's border
-    (:func:`off_scan`): black specks inside a brightfield section (a dense
-    stain after contrast equalization) are scanned stain, and read as ground
-    they made the tissue around each one the rim and the slide darkfield.
-
-    Parameters
-    ----------
-    picture
-        A section's picture.
-    slide
-        The thresholds of the test.
-
-    Returns
-    -------
-    bool
-        Whether the median of its scanned pixels, and of the rim of what was
-        scanned, is over ``slide.bright_median``.
+    True when the median of the picture's scanned pixels, and of the rim of
+    what was scanned, is over ``slide.bright_median``. The unscanned ground is
+    only the black joined to the picture's border (:func:`off_scan`): black
+    specks inside a brightfield section are scanned stain.
     """
     grey = np.asarray(picture.convert("L")).astype(np.float32)
     scanned = (~off_scan(grey <= slide.unscanned_level)).astype(np.uint8)
@@ -283,23 +245,12 @@ def is_brightfield(picture: Image.Image, slide: SlideTest = SLIDE) -> bool:
 def stain_of(
     picture: Image.Image, slide: SlideTest = SLIDE, *, brightfield: bool | None = None
 ) -> Stain:
-    """Read a picture as the signal its tissue is cut from.
+    """Read a picture (no borders, caption or scale bar) as the signal its tissue is cut from.
 
-    Parameters
-    ----------
-    picture
-        A section's picture, without atlas borders, caption or scale bar.
-    slide
-        The brightfield test's thresholds.
-    brightfield
-        True or False reads the picture as that kind of slide; None tests it.
-
-    Returns
-    -------
-    Stain
-        Its grey, or for a brightfield slide how far its darkest channel
-        stands under the white of the scanned glass in that channel
-        (``slide.white_percentile``).
+    The signal is its grey, or for a brightfield slide how far its darkest
+    channel stands under the white of the scanned glass in that channel
+    (``slide.white_percentile``). *brightfield* True or False reads the picture
+    as that kind of slide; None tests it.
     """
     grey = np.asarray(picture.convert("L")).astype(np.float32)
     bright = is_brightfield(picture, slide) if brightfield is None else bool(brightfield)
@@ -315,9 +266,7 @@ def stain_of(
 
 
 def off_scan(black: npt.NDArray[np.bool_]) -> npt.NDArray[np.bool_]:
-    """The black pixels the scanner left unscanned: those joined to the
-    picture's border. Black inside a brightfield section is stain the scanner
-    read as black, not ground."""
+    """The black pixels the scanner left unscanned: those joined to the picture's border."""
     count, labels = cv2.connectedComponents(black.astype(np.uint8), connectivity=8)
     if count <= 1:
         return np.zeros_like(black)
@@ -327,20 +276,10 @@ def off_scan(black: npt.NDArray[np.bool_]) -> npt.NDArray[np.bool_]:
 
 
 def tissue_alpha(picture: Image.Image, rules: TissueRules = RULES) -> npt.NDArray[np.float32]:
-    """Cut a section's tissue out of its picture.
+    """Cut a section's tissue out of its picture (without atlas borders, caption or scale bar).
 
-    Parameters
-    ----------
-    picture
-        A section's picture, without atlas borders, caption or scale bar.
-    rules
-        Every setting of the cut.
-
-    Returns
-    -------
-    np.ndarray
-        The tissue's weight, 0 to 1, float32, the picture's size, its edge
-        feathered (``Segmentation.feather_px``).
+    Returns the tissue's weight, 0 to 1, float32, at the picture's size, its
+    edge feathered (``Segmentation.feather_px``).
     """
     stain = stain_of(picture, rules.slide, brightfield=rules.brightfield)
     return tissue_mask(stain.signal, rules.segmentation, scanned=stain.scanned, rules=rules)
@@ -355,32 +294,16 @@ def tissue_mask(
 ) -> npt.NDArray[np.float32]:
     """Find the tissue: textured and brighter than the scanner's tile floor.
 
-    Parameters
-    ----------
-    grey
-        The picture's one channel, 0 to 255.
-    cut
-        The segmentation's thresholds.
-    scanned
-        A brightfield picture's scanned pixels (:attr:`Stain.scanned`): the
-        floor is read over them, the glass included, where the glass's signal
-        is 0, and the tissue is every piece large enough (``piece_fraction``)
-        standing above it as read lightly blurred (``fine_blur_px``): a
-        brightfield signal is already even (a dense stain is even and dark,
-        not grainy), the wide blur would spread the tissue over the glass, and
-        a brightfield section's pictures are cut close to its pieces, so the
-        darkfield rules for blurred pieces and pieces at the border would take
-        tissue off. Without it the floor
-        is read over the signal above ``SLIDE.unscanned_level``, the scanner's
-        floor of a darkfield picture.
-    rules
-        The slide's, the debris', the scan edge's and the glare's settings
-        (*cut* is the segmentation's).
-
-    Returns
-    -------
-    np.ndarray
-        The tissue's weight, 0 to 1, its edge feathered, the picture's size.
+    *grey* is the picture's one channel, 0 to 255; *cut* the segmentation's
+    thresholds; *rules* the other steps' settings. *scanned* is a brightfield
+    picture's scanned pixels (:attr:`Stain.scanned`): the floor is read over
+    them, the glass included, and the tissue is every large enough piece
+    standing above it as read lightly blurred. A brightfield signal is already
+    even, the wide blur would spread the tissue over the glass, and the
+    darkfield rules for blurred pieces and pieces at the border would take
+    tissue off. Without it the floor is read over the signal above
+    ``SLIDE.unscanned_level``. Returns the tissue's weight, 0 to 1, edge
+    feathered, at the picture's size.
     """
     height, width = cast("tuple[int, int]", grey.shape)
     scale = min(1.0, cut.work_edge_px / max(height, width))
@@ -462,42 +385,7 @@ def without_debris(
     glare_rules: GlareFilter = GLARE,
     scan_rules: ScanEdgeRules = SCAN_EDGE,
 ) -> npt.NDArray[np.uint8]:
-    """Keep the tissue's pieces and leave out what lies on the slide beside it.
-
-    Dirt, bubbles and glare are out of focus: bright, with little of the
-    tissue's grain. A piece apart from the largest goes when it is small and
-    either blurred or at the scan's edge, or reaches the picture's border,
-    before and after the scan edge's glow and threads are taken off; a
-    blurred bright patch goes when it stands out of the tissue (most of its
-    surround is not tissue, or part of it is and that part still glows). A
-    blurred patch inside the tissue stays: it is over tissue.
-
-    Parameters
-    ----------
-    labels
-        Each pixel's piece, zero the ground.
-    large
-        Which pieces are large enough to be tissue.
-    smooth
-        The picture, smoothed.
-    texture
-        The picture's fine grain, smoothed.
-    bright
-        Where the picture stands above the scanner's floor.
-    edge
-        The band along the edge of the scan.
-    debris
-        The rules for pieces apart from the tissue.
-    glare_rules
-        The filter for glare patches.
-    scan_rules
-        The scan edge's thresholds.
-
-    Returns
-    -------
-    np.ndarray
-        One on the tissue, zero off it.
-    """
+    """Keep the tissue's pieces and leave out what lies on the slide beside it."""
     pieces = cast("list[int]", np.flatnonzero(large).tolist())
     if not pieces:
         return large[labels].astype(np.uint8)
@@ -548,29 +436,7 @@ def main_and_parts(
     edge: npt.NDArray[np.bool_],
     debris: DebrisRules = DEBRIS,
 ) -> npt.NDArray[np.uint8]:
-    """Keep a mask's largest piece and the pieces that are tissue too.
-
-    A piece apart from the largest goes when it is small and either blurred
-    or at the edge of the scan, or when it reaches the picture's border.
-
-    Parameters
-    ----------
-    mask
-        One on the mask, zero off it.
-    sharp
-        The picture's grain for its brightness.
-    focus
-        The tissue's own grain for its brightness.
-    edge
-        The band along the edge of the scan.
-    debris
-        The rules for pieces apart from the tissue.
-
-    Returns
-    -------
-    np.ndarray
-        The mask without those pieces.
-    """
+    """Keep a mask's largest piece and the pieces that are tissue too."""
     count, labels, stats, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
     if count <= 2:
         return mask
@@ -604,28 +470,7 @@ def without_edge_glow(
     blurred: npt.NDArray[np.bool_],
     rules: ScanEdgeRules = SCAN_EDGE,
 ) -> npt.NDArray[np.uint8]:
-    """Take off a mask what is blurred and reaches the edge of the scan.
-
-    A scanner leaves a bright line and smears along the edge of what it
-    scanned, and they can touch the tissue. Blurred tissue away from that
-    edge stays.
-
-    Parameters
-    ----------
-    mask
-        One on the mask, zero off it.
-    edge
-        The band along the edge of the scan.
-    blurred
-        Where the picture has little of the tissue's grain.
-    rules
-        The edge band's thresholds.
-
-    Returns
-    -------
-    np.ndarray
-        The mask without that glow.
-    """
+    """Take off a mask what is blurred and reaches the edge of the scan."""
     soft = ((mask > 0) & blurred).astype(np.uint8)
     count, labels, _, _ = cv2.connectedComponentsWithStats(soft, connectivity=8)
     marks = np.asarray(labels, dtype=np.int64)
@@ -642,25 +487,7 @@ def without_threads(
     edge: npt.NDArray[np.bool_],
     rules: ScanEdgeRules = SCAN_EDGE,
 ) -> npt.NDArray[np.uint8]:
-    """Take off a mask what is thin and reaches the edge of the scan.
-
-    The scanner's bright line along that edge is sharp where it is not
-    smeared. Thin tissue away from that edge stays.
-
-    Parameters
-    ----------
-    mask
-        One on the mask, zero off it.
-    edge
-        The band along the edge of the scan.
-    rules
-        The edge band's thresholds.
-
-    Returns
-    -------
-    np.ndarray
-        The mask without those threads.
-    """
+    """Take off a mask what is thin and reaches the edge of the scan."""
     thick = np.asarray(
         cv2.morphologyEx(mask, cv2.MORPH_OPEN, disk(rules.thread_px)), dtype=np.uint8
     )
@@ -680,23 +507,7 @@ def scan_edge(
     rules: ScanEdgeRules = SCAN_EDGE,
     slide: SlideTest = SLIDE,
 ) -> npt.NDArray[np.bool_]:
-    """Find the band along the edge of what the scanner covered.
-
-    Parameters
-    ----------
-    picture
-        The picture's one channel, 0 to 255.
-    rules
-        The band's width.
-    slide
-        Which grey is the black ground the scanner left.
-
-    Returns
-    -------
-    np.ndarray
-        True within ``rules.band_fraction`` of the picture's border or of the
-        black ground the scanner left around its tiles.
-    """
+    """Find the band along the edge of what the scanner covered."""
     height, width = cast("tuple[int, int]", picture.shape)
     band = max(1, round(rules.band_fraction * min(height, width)))
     frame = np.ones(picture.shape, np.bool_)
@@ -713,18 +524,7 @@ def scan_edge(
 
 
 def fill_holes(mask: npt.NDArray[np.uint8]) -> npt.NDArray[np.uint8]:
-    """Fill the holes of a binary mask: what the outside cannot reach.
-
-    Parameters
-    ----------
-    mask
-        One on the mask, zero off it.
-
-    Returns
-    -------
-    np.ndarray
-        The mask with its enclosed background set to one.
-    """
+    """Fill the holes of a binary mask (one on it, zero off): background the outside misses."""
     height, width = cast("tuple[int, int]", mask.shape)
     padded = np.zeros((height + 2, width + 2), np.uint8)
     padded[1:-1, 1:-1] = mask
