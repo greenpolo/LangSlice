@@ -68,6 +68,21 @@ def test_a_section_write_refuses_a_non_finite_number_and_writes_nothing() -> Non
         with pytest.raises(RefusedError) as refused:
             store.set_section("s0.png", position_mm=math.nan)
         assert refused.value.code == RefusalCode.BAD_ARGUMENT
+        for numpy_nan in (np.float32(math.nan), np.array([math.nan])):
+            with pytest.raises(RefusedError):
+                store.set_section("s0.png", position_mm=numpy_nan)
         assert job.section("s0.png").position_mm == held
         assert store.set_section("s0.png", position_mm=held + 0.1)
         assert job.section("s0.png").position_mm == pytest.approx(held + 0.1)
+
+
+def test_a_section_s_stored_records_are_its_own_copies() -> None:
+    with slab_job(positions=POSITIONS) as job:
+        assert job.write([job.section("s0.png").adjusted(rotate_deg=1.0)]).ok
+        placed = job.section("s0.png")
+        assert job.write([placed.deformation_from(placed.native_xy(), digest=placed.digest)]).ok
+        seen = job.section("s0.png").deformation
+        assert seen is not None and isinstance(seen.steps[-1], dict)
+        seen.steps[-1]["method"] = "changed by a script"
+        again = job.section("s0.png").deformation
+        assert again is not None and again.steps[-1].get("method") != "changed by a script"

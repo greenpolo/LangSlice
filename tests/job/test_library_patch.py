@@ -9,7 +9,7 @@ import pytest
 
 import langslice
 from langslice.job.job import Job
-from langslice.job.library_patch import LIBRARY_ENV, SUBPACKAGES, release_root
+from langslice.job.library_patch import PATCH, library_patch, release_root
 from langslice.job.submit import submit
 from langslice.verbs.descriptions.door_text import scripting
 from langslice.verbs.jobs import create, read_spec
@@ -31,7 +31,7 @@ def held_job(images: Path) -> Job:
 
 def copy_of_release(into: Path) -> Path:
     root = into / "langslice"
-    for name in SUBPACKAGES:
+    for name in PATCH.subpackages:
         shutil.copytree(
             release_root() / name, root / name, ignore=shutil.ignore_patterns("__pycache__")
         )
@@ -67,7 +67,7 @@ def test_submit_writes_the_diff_of_the_copy_against_the_release(
     changed.write_text(changed.read_text(encoding="utf-8") + "\nAGENT_EDIT = 1\n", encoding="utf-8")
     (root / "engines" / "agent_new.py").write_text("X = 1\n", encoding="utf-8")
     (root / "verbs" / "jobs.py").unlink()
-    monkeypatch.setenv(LIBRARY_ENV, str(tmp_path / "library"))
+    monkeypatch.setenv(PATCH.env, str(tmp_path / "library"))
     job = held_job(images)
     try:
         submit(job, summary="done")
@@ -83,7 +83,7 @@ def test_submit_writes_an_empty_patch_for_an_untouched_copy(
     images: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     copy_of_release(tmp_path / "library")
-    monkeypatch.setenv(LIBRARY_ENV, str(tmp_path / "library"))
+    monkeypatch.setenv(PATCH.env, str(tmp_path / "library"))
     job = held_job(images)
     try:
         submit(job, summary="done")
@@ -95,7 +95,7 @@ def test_submit_writes_an_empty_patch_for_an_untouched_copy(
 def test_submit_without_a_copy_writes_no_patch(
     images: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.delenv(LIBRARY_ENV, raising=False)
+    monkeypatch.delenv(PATCH.env, raising=False)
     job = held_job(images)
     try:
         submit(job, summary="done")
@@ -107,9 +107,22 @@ def test_submit_without_a_copy_writes_no_patch(
 def test_a_broken_copy_never_fails_submit(
     images: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setenv(LIBRARY_ENV, str(tmp_path / "missing"))
+    monkeypatch.setenv(PATCH.env, str(tmp_path / "missing"))
     job = held_job(images)
     try:
         assert submit(job, summary="done").summary == "done"
     finally:
         job.close()
+
+
+def test_a_file_without_a_last_newline_keeps_the_patch_applicable(tmp_path: Path) -> None:
+    release, copy = tmp_path / "release", tmp_path / "copy"
+    for root in (release, copy):
+        (root / "core").mkdir(parents=True)
+    (release / "core" / "a.py").write_text("A = 1\n", encoding="utf-8")
+    (copy / "core" / "a.py").write_text("A = 2", encoding="utf-8")
+    (copy / "core" / "b.py").write_text("B = 1", encoding="utf-8")
+    patch = library_patch(copy, release)
+    lines = patch.splitlines()
+    assert lines.count(PATCH.no_newline) == 2
+    assert "+A = 2" in lines and "--- /dev/null" in lines and "+B = 1" in lines
