@@ -33,9 +33,6 @@ def card_text(layout: JobLayout) -> str:
 One registration job: the sections in `{images}` placed in a BrainGlobe atlas.
 Written by LangSlice {langslice.__version__} from its code; regenerated on open, so do not edit it.
 
-A registering agent's job is the message that launched it, made by
-`langslice job {layout.folder} launch` (its `result.role` names the subagent).
-
 ## Files: settings, state and derived outputs
 - `state.json`: THE TRUTH. Order, positions, flips, transforms and the applied
   deformation of every section. Change it through the verbs below; a direct
@@ -44,18 +41,9 @@ A registering agent's job is the message that launched it, made by
   rewritten on every change): per section its parameters and `pixel_to_atlas_um`
   (image file pixel [row, col, 1] -> atlas um).
 - `job.json`: settings (tasks, atlas, plane); {histories}
-- `sections/<name>/`: per section `deformable/<key>/` (applied deformation
-  records), `views/`, and the
-  maps written by `export_maps` (on the image's working copy; submit does not write them):
-  - `coords.tif`: float32 (3, rows, cols) atlas um per pixel, NaN outside the atlas.
-  - `labels.tif`: uint32 atlas ids per pixel (0 outside the atlas); `labels_fiji.tif`
-    + `labels.csv`: a uint16 index Fiji opens, and index -> id, acronym, name, RGB.
-  - `residual.tif`: float32 (2, rows, cols) (drow, dcol) px of an applied deformation;
-    `maps.json`: the grid, its pixel_to_atlas_um, the parameters they came from.
-- `views/`, `views.jsonl` (pictures, their index); `exports/` (results, `quicknii.json`,
-  `visualign.json`); `logs/` (events, CLI calls, each CLI reply and each MCP tool's full
-  answer in `replies/`).
-Maps and pictures are derived, never read back: editing one changes no registration.
+- `sections/<name>/`: per section `deformable/<key>/` (applied deformation records) and `views/`.
+- `views/`, `views.jsonl` (pictures, their index); `logs/replies/` (each MCP tool's full answer).
+Pictures are derived, never read back: editing one changes no registration.
 
 ## Pictures and coordinates
 Each picture folder holds `view.jpg` (what was shown), `view.json` (its frame) and, for a section
@@ -67,19 +55,9 @@ posterior, 1 superior to inferior, 2 right to left), voxel i's centre at i * res
 are (row, col), centres at integers. Section positions in `state.json` and the verbs are
 millimetres along the slicing axis.
 
-## Command line (JSON on stdout: ok, result, artifacts, warnings, next)
-For the session that sets a job up and checks it, not for registering:
-`langslice job {layout.folder} COMMAND`: `init` (`schema init`: its flags), `launch`,
-`status`, `review_comments` (the window's review comments),
-`export_maps`,
-`env`, `python SCRIPT`.
-Exit codes: 0 ok, 2 bad arguments, 3 refused by the job (`error.code`, `error.message`), 4 internal.
-
 ## Tools
 A script has these as methods (Python, below, `help(job.TOOL)` for one's arguments); a
 registration agent's MCP serves {served} and no other, so the rest are called from a script.
-`langslice job {layout.folder} schema TOOL [TOOL ...]` gives each one's arguments as JSON
-(every tool without one); `{TOOLS_FILE}`, where `init` wrote it, holds the same.
 {verbs}
 
 ## Python
@@ -96,9 +74,8 @@ re-checks each section before it applies (`STALE_INPUT`: run it again for that s
 The job's atlas is `job.atlas` (planes at any depth and cutting angles, regions by name,
 its volumes) and a section is `job.section("<file>")`; `help(job)` indexes both.
 Keep your own files here, never in /tmp: scripts in `scripts/`, the rest in `scratch/`.
-Run a script with the job's own Python, `env/` here (made by `launch`, whose message
-names its interpreter, or by `langslice job {layout.folder} python
-scripts/NAME.py [ARGS]`; `env install PACKAGE ...` adds packages).
+Run a script with the job's own Python, `env/` here; `langslice job {layout.folder} env install
+PACKAGE` adds packages.
 Your own method reads through `job.atlas` and `job.section(...)`. Its result (an affine, a
 warp field, a position) is a proposal the section makes (`.transform_from`, `.deformation_from`,
 `.placed_at`): `proposal.picture()` draws it, `job.write([proposal])` writes it (`help(job)`).

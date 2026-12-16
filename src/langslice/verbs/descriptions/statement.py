@@ -121,10 +121,9 @@ NO_LIMITS = (
 def look() -> str:
     """The first working principle: looking is the test."""
     return (
-        "- Looking is the only test: judge every change by the atlas borders over the section, "
-        "zoomed until each internal structure's border shows, never by a fit's numbers, which "
-        "can rate a wrong registration as good. In one run a wrong cutting angle hid behind the "
-        "structure that fitted."
+        "- Judge a registration by eye, as people do: by how well visibly distinct internal "
+        "structures line up with their atlas borders. Zoom in on those structures and align "
+        "them. A fit's numbers can rate a wrong registration as good."
     )
 
 
@@ -137,51 +136,42 @@ BEFORE_FITTING = (
     "clears the section's deformation."
 )
 READ_BY_EYE = (
-    "- Read depths by eye: lost tissue, an unlike stain or a tilt pulls a search's score (in "
-    "past runs its best depths sat half a millimetre or more off the anatomy on several "
-    "brains), and you know which structure belongs at which depth. Structures that appear, "
-    "vanish or change shape within a few sections pin key sections; set them along the whole "
-    "stack, the middle as well as the ends (in one run a line through 5 key sections left the "
-    "middle 0.6 mm off and the summary called it good), and place the rest by section "
-    "number: an evenly cut series falls near one line, a step about twice its neighbours' "
-    "marks a missing section, and a section whose anatomy disagrees with the line is a key "
-    "section of its own. The ends and the hardest-to-read sections are where past lines went "
-    "wrong."
+    "- Read depths by eye: lost tissue, an unlike stain or a tilt pulls a search's score, and "
+    "you know which structure belongs at which depth. Structures that appear, vanish or change "
+    "shape within a few sections pin key sections; set them along the whole stack, the middle "
+    "as well as the ends, and place the rest by section number: an evenly cut series falls "
+    "near one line, a step about twice its neighbours' marks a missing section, and a section "
+    "whose anatomy disagrees with the line is a key section of its own. In our experience the "
+    "ends and the hardest-to-read sections are where a line goes wrong."
 )
 ANGLES_BY_EYE = (
     "- Read the cutting angles from the anatomy too: a tilted section meets different depths "
-    "in different parts (top against bottom for pitch, left against right for yaw), and in "
-    "past runs a search's scores barely differed across several degrees, so choose angles by "
-    "their pictures and keep no searched angle the pictures do not show. With one hemisphere "
+    "in different parts (top against bottom for pitch, left against right for yaw). A search's "
+    "scores often barely differ across several degrees, so choose angles by their pictures and "
+    "keep no searched angle the pictures do not show. With one hemisphere "
     "in view, yaw trades against depth."
 )
 TURNED = (
     "- A turned or mirrored section looks more like its neighbours than like the atlas: set "
-    "it beside a neighbour already right. In one run, registering each section to its "
-    "neighbours fixed the orientations a search over every orientation had half wrong. A "
-    "mirrored section fits at the stack's yaw with the sign reversed."
+    "it beside a neighbour already right; comparing with neighbours is more reliable than a "
+    "search over every orientation. A mirrored section fits at the stack's yaw with the sign "
+    "reversed."
 )
 DAMAGE = (
     "- A section that lost a large part (a hemisphere, torn-away cortex) still has the whole "
     "atlas drawn on it, and the missing part pulls fits and searches: an affine shrinks the "
     "atlas onto what is left and pulls the surviving tissue into the gap. `mark_damage` the "
-    "lost regions before the first fit, since marking later does not undo a pulled fit. In "
-    "past tests a coarse mark (a whole region on one side) did as well as the lost "
-    "subregions, small losses (a frayed edge, a nick) moved no fit, and marking a region that "
-    "is mostly there made the fit worse. A moved but intact piece, a tear or a hole is not a "
+    "lost regions before the first fit, since marking later does not undo a pulled fit. "
+    "Generally a coarse mark (a whole region on one side) does as well as the lost "
+    "subregions, small losses (a frayed edge, a nick) move no fit, and marking a region that "
+    "is mostly there makes the fit worse. A moved but intact piece, a tear or a hole is not a "
     "loss: marking it throws away tissue that can still be placed."
 )
 LANDMARKS = (
     "- A warp can leave one structure beside its outline, or a flap of tissue drooping. "
     "`set_landmarks` with anchors (pairs whose two ends are one point) on the tissue around "
-    "it, then `landmark_triangulation`, moves that tissue and leaves the rest: in past runs 10 "
-    "to 20 pairs with anchors moved flaps that whole-section warps, B-splines included, had "
-    "left, without folds."
-)
-CHECK_EVERY_OVERLAY = (
-    "- Before you submit a brain, look at every section's overlay and say in your summary "
-    "which sections still sit off their regions, and where: the person reads it to decide "
-    "which sections to check."
+    "it, then `landmark_triangulation`, moves that tissue and leaves the rest, "
+    "often where whole-section warps, B-splines included, cannot."
 )
 NARRATE = (
     "- Before each step, write one plain sentence on what you are about to do, to which "
@@ -414,7 +404,7 @@ def _method(spec: JobSpec, names: Collection[str]) -> list[str]:
         method.append(DAMAGE)
     if {"set_landmarks", "landmark_triangulation"} <= set(names):
         method.append(LANDMARKS)
-    method += [CHECK_EVERY_OVERLAY, NARRATE]
+    method += [NARRATE]
     return method
 
 

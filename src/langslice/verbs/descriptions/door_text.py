@@ -43,17 +43,15 @@ SCRIPT_OPEN = (
 )
 SCRIPT_SEARCHES = (
     "- A search never overrules a clear reading of the anatomy. Two small ones help after "
-    "your own reading: `stackfit.search_depths` over a few positions around your path (one run "
-    "placed a stack to 32 µm that way) and `stackfit.fit_at_planes` at a few pitches or yaws "
-    "at your depths (about half a minute, pictures to judge by eye). One over the whole axis "
-    "or many angles costs sections times positions times angles on the shared GPU, and in 8 of "
-    "12 past runs took half an hour or more and was thrown away: keep it for a section you "
-    "cannot place by eye."
+    "your own reading: `stackfit.search_depths` over a few positions around your path and "
+    "`stackfit.fit_at_planes` at a few pitches or yaws at your depths (about half a minute, "
+    "pictures to judge by eye). One over the whole axis or many angles costs sections times "
+    "positions times angles on the shared GPU and usually takes half an hour or more: keep it "
+    "for a section you cannot place by eye."
 )
 SCRIPT_LEAVE_OUT = (
     "- Tissue the sections lack pulls a search toward planes without it, so leave it out with "
-    "a mask: one run that left a lost olfactory bulb out of its depth search placed its "
-    "sections to 32 µm."
+    "a mask."
 )
 SCRIPT_WAIT = (
     "- Run a long script in your shell's background mode and keep reading sections; an engine "
