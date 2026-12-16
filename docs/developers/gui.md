@@ -3,7 +3,9 @@
 Use the LangSlice window to group section images by brain, choose an atlas
 and assign brains to agents. A project stores the image paths, assignments
 and instructions. Copy the project prompt into Claude Code, Codex or
-Antigravity to start registration.
+Antigravity to start registration. The window and your agent share one picture:
+the project file, and a file that records what you are looking at
+([below](#what-your-agent-sees)).
 
 The viewer reads each brain's job folder and shows current placements,
 agent activity and progress. It also works for jobs run by scripts or
@@ -27,7 +29,10 @@ drawn by WebView2, which Windows 11 includes, through pywebview). When
 pywebview cannot import it opens as
 a browser window without an address bar, using Chrome, Chromium, Edge or
 Brave; without one of those, as a tab in the default browser; if that fails
-too it prints the address to open. `--no-window` only prints the address, and
+too it prints the address to open. Folders and files are chosen in the operating
+system's own dialogs: the window opens them through pywebview, and a page in a
+browser asks the server, which opens them in a process of its own (tkinter; with no
+display it says so). `--no-window` only prints the address, and
 `--port N` serves on a fixed port. The command keeps running until Ctrl-C, or
 until the window has been closed for five seconds.
 
@@ -50,11 +55,17 @@ its folder, its brains, images and agents, and its state: **Setting up**
 before any brain's registration began, **Running** while one runs,
 **Finished** once every brain was submitted, else **Waiting**.
 
-**New project** asks for a name and a location, chosen in the window's own
-file browser, and makes the project in a folder of that name there (its
-`langslice-project.json`, with `brains/` and `agents/` beside it).
-**Open folder** opens a folder that already holds a project. Search by name, folder or atlas. Recent projects open in
-Setup until a brain starts, then in Run. **Open folder** opens Setup.
+With no project known the page shows only **New project**; otherwise it lists
+the projects, with **New project** beside the search (name, folder or atlas).
+Recent projects open in Setup until a brain starts, then in Run.
+
+**New project** is a folder: make a new, empty folder wherever the experiment
+lives and choose it in the system's folder dialog. That folder becomes the
+project (its `langslice-project.json`, with `brains/` and `agents/` beside it).
+The name starts as the folder's name and can be changed. A folder that is not
+empty and holds no project is refused, with a message to make an empty one. A
+folder that already holds a project is opened as it is, whether or not it is on
+the list; that is how to open a project this computer has not seen.
 
 ## Setup
 
@@ -63,11 +74,11 @@ four sections.
 Select the project name to rename it. Edits save to the project file.
 Changes made by an agent are highlighted briefly.
 
-1. **Brains & images.** Choose **Add images**, then select files or folders. To open
-   a folder by path, paste its path and press Enter or **Go**. **Add** puts the
-   images in **Unsorted** at the top, in no brain: LangSlice skips images already
-   in the project and leaves the files in place, and no agent registers an
-   unsorted image. **Make brains…** sorts every unsorted image at once and shows
+1. **Brains & images.** **Add images** opens the system's dialog to select
+   image files (several at once); **Add a folder** opens it to choose a folder,
+   whose images are added. They go in **Unsorted** at the top, in no brain:
+   LangSlice skips images already in the project and leaves the files in place,
+   and no agent registers an unsorted image. **Make brains…** sorts every unsorted image at once and shows
    the image count for each brain before you save: **One brain per folder** for
    separate specimens, **Group by filename** for names like `A_s001` and
    `B_s001`, or **Add to one brain** with a new or existing brain name.
@@ -99,10 +110,10 @@ Changes made by an agent are highlighted briefly.
    reads; "0.65 (2 of 3 files)" when only some record it, a range when they
    differ, "Not in the files" when none does); a pixel size set per file
    reads "Per file (N files)", and a number typed there replaces it. Its
-   **Cell maps** lists the files of the brain's segmented cells: **Add cell
-   maps…** picks a folder of cell files (each named like its section) or one
-   table (`.csv`, `.tsv`, `.parquet`), each a channel named after its file,
-   with **Change…** and a remove button. They become the brain's job's cell
+   **Cell maps** lists the files of the brain's segmented cells: **Add a table…**
+   picks one table (`.csv`, `.tsv`, `.parquet`) and **Add a folder…** a folder
+   of cell files (each named like its section) in the system's dialog, each a
+   channel named after its file, with **Change…** and a remove button. They become the brain's job's cell
    maps ([settings](../reference/settings.md#cell-maps)); what they mark and
    their units go in the brain's notes.
 2. **Registration.** Choose the atlas, cutting plane, section thickness,
@@ -123,6 +134,20 @@ Changes made by an agent are highlighted briefly.
    copies the instruction to send in Claude Code, Codex or Antigravity.
    Sending it there starts registration. The window itself starts no jobs.
    When a job exists, **View run** opens its progress.
+
+## What your agent sees
+
+The window writes what you are looking at to `~/.langslice/window.json`
+(`LANGSLICE_WINDOW` names another file, or `off`): when you last moved, the
+page (`projects`, `setup`, `run`, `jobs` or `settings`), the Setup step
+(`images`, `registration`, `agents` or `launch`), the project's folder, the
+shown job's folder, the brain and section open, the sections on screen, and
+all of it as one sentence in `says`. It is rewritten shortly after you go
+somewhere else and marked `open: false` when the window closes. Your agent
+reads it with `langslice window`, and `langslice project FOLDER show` prints it
+as `result.window` beside the project, so "this brain" and "here" mean
+something to it. The agent can do everything the window does with `langslice
+project`; the window starts no run, and imports none.
 
 ## Run
 
@@ -296,8 +321,12 @@ against the revision it was read at, so an edit your agent made a moment
 earlier is kept. An edit that would add a problem to the project is
 refused. The choices (the atlases, the tasks) come from the installed
 LangSlice. Thumbnails are drawn only of image files the project lists. The
+window lists no folder of its own: the dialogs that choose a folder, images or
+a cell table are the system's, and the server reads only the folder you have
+just chosen for a project, to say whether it is empty, a project or taken. The
 viewer only reads; the project pages' edits, the Settings tab's changes,
-the review comments (`review.json` in the job folder) and the Export menu
-are the only requests that write (Export only under the job's `exports/`
-folder and `registration.json`, never the job's state), and the window
-accepts them only from its own page.
+the review comments (`review.json` in the job folder), the Export menu
+and the view file are the only requests that write (Export only under the
+job's `exports/` folder and `registration.json`, never the job's state);
+`dialogs/pick`, which opens the system's dialog for a page in a browser,
+changes nothing. The window accepts them only from its own page.

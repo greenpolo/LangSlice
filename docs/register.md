@@ -13,20 +13,17 @@ Brain Science ([connectivity.brain-map.org](https://connectivity.brain-map.org))
 
 ## Set up a project
 
-Run `langslice gui` and choose **New project**.
+Run `langslice gui`, choose **New project** and pick a new, empty folder for the
+experiment: it becomes the project.
 
 ```{image} img/window/projects.webp
-:alt: The Projects page, with New project and Open folder at the top right and one project, Exp12 cFos, listed with its 4 brains, 48 images, atlas and the state Running.
+:alt: The Projects page, with New project at the top right and one project, Exp12 cFos, listed with its 4 brains, 48 images, atlas and the state Setting up.
 :class: ls-shot
 ```
 
-**1. Brains and images.** **Add images**, then **Make brains…** to group
-them by folder or file name.
-
-```{image} img/window/add-images.webp
-:alt: The Add images sheet on the folder Microscope/Exp12, with the folders M17, M20, slide01 and slide02 ticked and the Add button at the bottom right.
-:class: ls-shot
-```
+**1. Brains and images.** **Add images** or **Add a folder**, chosen in your
+system's own dialog, then **Make brains…** to group them by folder or file
+name.
 
 ```{image} img/window/make-brains.webp
 :alt: The Make brains sheet set to Group by filename, listing four new brains, M12_cFos, M14_cFos, M17_cFos and M20_cFos, with their image counts.
