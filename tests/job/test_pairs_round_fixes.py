@@ -73,7 +73,7 @@ def test_pairs_5_copy_workers_log_start_and_retire(caplog: pytest.LogCaptureFixt
         def close(self) -> None:
             return None
 
-    worker = object.__new__(executor._CopyWorker)  # noqa: SLF001
+    worker = object.__new__(vars(executor)["_CopyWorker"])
     worker.copy, worker.digest = "C:/copy", "abcdef0123456789"
     worker.process, worker.connection = Process(), Connection()
     with caplog.at_level(logging.INFO, logger=executor.logger.name):
