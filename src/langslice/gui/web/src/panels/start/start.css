@@ -35,7 +35,8 @@
   .rail-link svg { display: none; }
 }
 .brains { display: flex; flex-direction: column; gap: var(--space-3); padding-bottom: 64px; user-select: none; }
-.brains-bar { display: flex; align-items: center; gap: var(--space-3); }
+.brains-bar, .empty-actions { display: flex; align-items: center; gap: var(--space-3); }
+.brains > .said { margin: var(--space-2) 0; overflow-wrap: anywhere; }
 .empty-images {
   padding: clamp(32px, 8vh, 90px) 24px;
   display: grid; gap: 12px; justify-items: center; text-align: center;
@@ -147,6 +148,14 @@
   border: 1px solid color-mix(in srgb, white 13%, transparent);
   box-shadow: inset 0 1px 0 color-mix(in srgb, white 14%, transparent), inset 0 -1px 0 color-mix(in srgb, black 30%, transparent), 0 14px 40px #000a, 0 2px 8px #0006;
 }
+.selection-hint { margin-right: 4px; color: var(--muted); font-size: var(--size-sm); }
+.brain-empty {
+  display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 96px; padding: 16px;
+  color: var(--muted); font-size: var(--size-sm); border: 1px dashed var(--tract); border-radius: 10px;
+}
+.brain-row.over .brain-empty { border-color: var(--lavender); color: var(--lavender); }
+.sheet.remove-brain { width: min(520px, 94vw); }
+.remove-brain .sheet-foot { justify-content: end; }
 .selection-count { margin-right: 8px; color: var(--name); font-weight: var(--weight-strong); font-size: var(--size-sm); font-variant-numeric: tabular-nums; }
 .action-button, .action-menu .popover-button {
   display: inline-flex; align-items: center; gap: 4px; padding: 6px 12px; border: 0; border-radius: 999px; background: none;
@@ -180,6 +189,8 @@
 .detail-label { color: var(--muted); font-size: var(--size-xs); }
 .cell-maps { margin-top: var(--space-4); padding-top: var(--space-3); border-top: 1px solid var(--line); }
 .cell-maps-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: var(--space-2); }
+.cell-adders { display: flex; gap: var(--space-3); }
+.cell-maps > .said { margin-bottom: var(--space-2); }
 .cell-maps .help { margin: 0; }
 .cell-row { overflow: hidden; }
 .cell-place { display: flex; align-items: center; gap: var(--space-3); padding: 6px 0; min-width: 0; }
@@ -226,22 +237,52 @@
 
 .agents { display: grid; gap: 20px; }
 .agents-bar, .lane-head { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
-.agent-board { display: grid; grid-template-columns: minmax(230px, 38%) minmax(0, 1fr); gap: 20px; align-items: start; }
-.agent-lanes { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
-.agent-lane {
+.agent-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(250px, 100%), 1fr)); gap: 12px; align-items: start; }
+.agent-card {
+  min-width: 0; padding: 14px; display: flex; flex-direction: column; gap: 10px;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 14px;
+  transition: border-color var(--dur-quick) ease, background var(--dur-quick) ease;
+}
+.agent-card.over, .agent-card.marked { border-color: var(--lavender); background: var(--tint); }
+.agent-card-head { display: flex; align-items: center; gap: 10px; }
+.agent-card-head h2 { margin: 0; font-size: 15px; font-weight: 600; color: var(--name); overflow-wrap: anywhere; }
+.agent-card-head button { display: flex; margin-left: auto; }
+.agent-mark { width: 22px; height: 22px; flex: none; }
+.agent-summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 34px; padding: 6px 10px;
+  font: inherit; font-size: var(--size-sm); text-align: left; color: var(--text);
+  background: var(--wash); border: 1px solid var(--line); border-radius: 8px; cursor: pointer;
+}
+.agent-summary:hover { border-color: var(--tract); }
+.agent-summary svg { flex: none; color: var(--muted); transition: transform var(--dur-quick) ease; }
+.agent-summary[aria-expanded=true] svg { transform: rotate(180deg); }
+.agent-summary.empty { justify-content: center; color: var(--muted); background: none; border-style: dashed; border-color: var(--tract); cursor: default; }
+.agent-summary.ready { justify-content: center; color: var(--lavender); background: var(--tint); border-color: var(--lavender); }
+.agent-members { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.agent-members li { display: flex; align-items: center; gap: 4px; }
+.agent-members .member {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 5px 6px; border-radius: 6px;
+  font: inherit; font-size: var(--size-sm); color: var(--name); text-align: left; background: none; border: 1px solid transparent;
+  cursor: grab; touch-action: none; user-select: none; overflow-wrap: anywhere;
+}
+.agent-members .member:hover { background: var(--wash); }
+.agent-members .member[aria-pressed=true] { color: var(--lavender); background: var(--tint); border-color: var(--lavender); }
+.agent-members .member svg { flex: none; color: var(--muted); }
+.agent-members small { margin-left: auto; color: var(--muted); white-space: nowrap; }
+.brain-pool {
   min-width: 0; padding: 18px; display: flex; flex-direction: column; gap: 12px;
   background: var(--panel); border: 1px solid var(--line); border-radius: 16px;
   transition: border-color var(--dur-quick) ease, background var(--dur-quick) ease;
 }
-.agent-lane.unassigned { position: sticky; top: 2px; max-height: 64vh; overflow-y: auto; }
-.agent-lane.unassigned .help { margin-top: -8px; }
-.agent-lane.over, .agent-lane.marked { border-color: var(--lavender); background: var(--tint); }
+.brain-pool.over { border-color: var(--lavender); background: var(--tint); }
+.brain-pool .help { margin: -8px 0 0; }
+.brain-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(220px, 100%), 1fr)); gap: 10px; }
 .lane-head { justify-content: start; flex-wrap: wrap; gap: 6px 12px; color: var(--muted); font-size: var(--size-sm); }
 .lane-head h2 { margin: 0; font-size: 17px; font-weight: 600; color: var(--name); overflow-wrap: anywhere; }
 .lane-head button { display: flex; margin-left: auto; }
-.lane-settings { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(146px, 100%), 1fr)); gap: 10px; }
-.lane-settings label { min-width: 0; font-size: var(--size-sm); color: var(--muted); }
-.lane-settings select { margin-top: 5px; font-size: var(--size-sm); }
+.lane-settings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.lane-settings label { min-width: 0; font-size: var(--size-xs); color: var(--muted); }
+.lane-settings select { margin-top: 4px; font-size: var(--size-sm); }
 .brain-chip {
   width: 100%; flex: none; display: flex; text-align: left; align-items: center; gap: 10px; padding: 9px;
   font: inherit; font-weight: 600; background: var(--wash); color: var(--name); border: 1px solid var(--line); border-radius: 10px;
@@ -263,8 +304,7 @@
 .sheet.remove-agent { width: min(450px, 94vw); }
 .remove-agent .sheet-foot { justify-content: end; }
 @container (max-width: 940px) {
-  .agent-board { gap: 10px; }
-  .agent-lane { padding: 12px; }
+  .brain-pool { padding: 12px; }
   .brain-chip img { width: 36px; height: 32px; }
 }
 .handoff { display: flex; flex-direction: column; gap: 16px; max-width: 840px; }
@@ -292,3 +332,13 @@
 .unit:has([aria-invalid="true"]) { border-color: var(--pink); }
 .run-link { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
 .run-link p { margin: 0; color: var(--text); }
+
+.make-brains { height: min(640px, 92vh); }
+.group-options { display: flex; gap: 12px; }
+.group-options .select { flex: none; }
+.group-preview { padding: 0 24px; flex: 1; min-height: 0; overflow: auto; }
+.group-preview .said { margin-top: 16px; }
+.group-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px 96px; align-items: center; gap: 12px; padding: 14px 0; border-bottom: 1px solid var(--line); }
+.group-row strong { color: var(--name); overflow-wrap: anywhere; font-weight: var(--weight-strong); }
+.group-row span { text-align: right; font-variant-numeric: tabular-nums; }
+.group-row span:first-of-type { color: var(--muted); }

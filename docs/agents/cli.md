@@ -60,7 +60,7 @@ langslice project "D:/Exp12 cFos" prepare
 | Command | What it does |
 |---|---|
 | `new [--name NAME]` | Make the project in the folder (made when missing) |
-| `show` | Print the project |
+| `show` | Print the project, and in `window` what the LangSlice window shows now |
 | `add PATH ... [--brain NAME]` | Add images or folders of images; without `--brain` they are grouped into proposed brains by the name before the section number, else by folder |
 | `move IMAGE ... --to BRAIN` | Move images to a brain (made when new); a brain left empty is dropped |
 | `order BRAIN IMAGE ...` | Put a brain's images in order |
@@ -74,6 +74,13 @@ Images the user added in the window but put in no brain are the project's
 
 A write made after someone else changed the file is refused with
 `STALE_INPUT`: run the command again on the project as it now stands.
+
+`langslice window` prints what the user is looking at in the LangSlice window
+(its page and step, the project, the brain and section open, the sections on
+screen: [file formats](../reference/file_formats.md#what-the-window-shows-langslicewindowjson)),
+or `{"open": false}` when no window is open; `show` carries the same as
+`result.window`. The window and `langslice project` do the same things to a
+project, so anything the user can do there you can do here.
 
 ## Launch prompts
 

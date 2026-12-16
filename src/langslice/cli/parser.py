@@ -17,6 +17,7 @@ def build_parser() -> argparse.ArgumentParser:
     from langslice.cli.transcripts import (
         add_parser as add_session_end_parser,
     )
+    from langslice.cli.window import add_window_parser
 
     parser = argparse.ArgumentParser(
         prog="langslice",
@@ -38,6 +39,8 @@ def build_parser() -> argparse.ArgumentParser:
     add_project_parser(subparsers)
 
     add_gui_parser(subparsers)
+
+    add_window_parser(subparsers)
 
     add_mcp_parser(subparsers)
 
@@ -74,6 +77,10 @@ def main(argv: list[str] | None = None) -> int | None:
         from langslice.cli.project import run as run_project
 
         return run_project(args)
+    elif command == "window":
+        from langslice.cli.window import run as run_window
+
+        return run_window(args)
     elif command == "mcp":
         from langslice.cli.mcp import run_mcp
 

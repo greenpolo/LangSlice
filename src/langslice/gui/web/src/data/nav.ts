@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from 'react';
 
-export type Tab = 'projects' | 'start' | 'viewer' | 'settings';
+export type Tab = 'projects' | 'start' | 'viewer';
 export const STEPS = ['images', 'registration', 'agents', 'launch'] as const;
 export type Step = typeof STEPS[number];
-const TABS: Tab[] = ['projects', 'start', 'viewer', 'settings'];
+const TABS: Tab[] = ['projects', 'start', 'viewer'];
 
 const read = () => new URLSearchParams(location.hash.slice(1));
 

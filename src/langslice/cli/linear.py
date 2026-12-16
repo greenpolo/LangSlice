@@ -128,7 +128,7 @@ def run_linear(args: argparse.Namespace) -> None:
         print(
             f"Model: {args.model}"
             + (f"  Reasoning: {args.reasoning}" if args.reasoning else "")
-            + " (from the LangSlice window's Settings)"
+            + " (from ~/.langslice/settings.json)"
         )
     try:
         spec, _report = build_job_spec(args, args.image_folder)

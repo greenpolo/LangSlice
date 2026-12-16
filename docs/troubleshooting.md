@@ -7,7 +7,8 @@ Run `conda activate langslice` (on Windows, in Miniforge Prompt).
 ## The app cannot start LangSlice
 
 In a new conversation, send **Set up LangSlice.**, then quit the app fully
-and reopen it.
+and reopen it. In Claude Code, if the tools are still missing, run `/mcp`,
+pick `plugin:langslice:langslice` and choose **Reconnect**.
 
 ## The first registration takes a long time to start
 

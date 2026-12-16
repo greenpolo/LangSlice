@@ -13,28 +13,27 @@ Brain Science ([connectivity.brain-map.org](https://connectivity.brain-map.org))
 
 ## Set up a project
 
-Run `langslice gui` and choose **New project**.
+Run `langslice gui` and choose **New project**. In your experiment or image
+folder, create a new folder (e.g. `my_experiment/langslice-registrations`) and
+choose it.
 
 ```{image} img/window/projects.webp
-:alt: The Projects page, with New project and Open folder at the top right and one project, Exp12 cFos, listed with its 4 brains, 48 images, atlas and the state Running.
+:alt: The Projects page, with New project at the top right and one project, Exp12 cFos, listed with its 4 brains, 48 images, atlas and the state Setting up.
 :class: ls-shot
 ```
 
-**1. Brains and images.** **Add images**, then **Make brains…** to group
-them by folder or file name.
-
-```{image} img/window/add-images.webp
-:alt: The Add images sheet on the folder Microscope/Exp12, with the folders M17, M20, slide01 and slide02 ticked and the Add button at the bottom right.
-:class: ls-shot
-```
+**1. Brains and images.** **Add images** or **Add a folder**, chosen in your
+system's own dialog, then **Make brains…** to group them by folder or file
+name. Or choose **New brain** and drag images into it.
 
 ```{image} img/window/make-brains.webp
 :alt: The Make brains sheet set to Group by filename, listing four new brains, M12_cFos, M14_cFos, M17_cFos and M20_cFos, with their image counts.
 :class: ls-shot
 ```
 
-Drag images to reorder them or move them between brains. Under a brain, note
-anything its agent should know, such as torn sections.
+Drag images to reorder them or move them between brains. Right-click an image
+or a brain to move, rename or remove it. Under a brain, note anything its
+agent should know, such as torn sections.
 
 ```{image} img/window/move-images.webp
 :alt: Brain M12_cFos open with sections 12 to 14 selected and being dragged onto the row of brain M17_cFos; a New brain drop zone shows below the brains.
@@ -52,7 +51,7 @@ instructions for every agent.
 **3. Agents.** Give each brain to an agent. Agents run in parallel.
 
 ```{image} img/window/agents.webp
-:alt: The Agents step, with all brains assigned: Agent 1 has M12_cFos and M14_cFos, Agent 2 has M17_cFos and M20_cFos, each with Model and Effort set to Session default.
+:alt: The Agents step, with all brains assigned: Agent 1 and Agent 2 as cards at the top, each showing 2 brains and 48 sections with Model and Effort set to Session default, and an empty Unassigned area below.
 :class: ls-shot
 ```
 

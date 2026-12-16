@@ -1,6 +1,6 @@
 # `gui/`: the LangSlice window
 
-A loopback page with Projects, a project's Setup and Run tabs, and Settings.
+A loopback page with Projects and a project's Setup and Run tabs.
 Run shows the project's brains, the current work, an activity log and a 2D
 or 3D viewer. The page is a React app in `web/`
 built into `static/` (fixed names, no inline script or style, so the content
@@ -10,10 +10,12 @@ Node. The user's page is `docs/developers/gui.md`.
 ## Layout
 
 - `server.py` (the loopback HTTP server), `window.py` and `app.py` (the
-  window around the page), `__init__.py` (`serve`).
+  window around the page, and the `Picker` its page calls for the system's
+  dialogs), `dialogs.py` (the same dialogs for a page in a browser: a
+  process of the server's opens them), `__init__.py` (`serve`).
 - `watch/`: what the window learns from files: a project's file and the
-  projects opened on this computer (`projects.py`), a folder's listing for
-  the file browser (`folders.py`), and a job folder's (`jobs.py`, the
+  projects opened on this computer (`projects.py`, with what a chosen folder
+  holds), and a job folder's (`jobs.py`, the
   agent's focus, its words and its own calls from the transcript and what
   they point at (`pointing.py`), what it is doing in plain words (`doing.py`),
   the review comments).
@@ -22,14 +24,15 @@ Node. The user's page is `docs/developers/gui.md`.
   thumbnails and the 3D view's cut-outs in the calm and paper tones
   `drawing.py`), the 3D view's numbers (`space.py`), and the
   thumbnails of a project's image files (`files.py`).
-- `forms/`: the Setup page's edits and choices (`projects.py`), the Settings
-  tab and the Export menu.
+- `forms/`: the Setup page's edits and choices (`projects.py`), what the
+  person is looking at, written for the agent (`looking.py`), and the
+  Export menu.
 - `web/src/`: `data/` (the polled stores, `run.ts` for jobs and `projects.ts`
   for projects, and the picture loader), `ui/`
-  (controls, motion, the window's CSS), `stage/` (what the views share: the
+  (controls, motion, the sheet dialog, the window's CSS), `stage/` (what the views share: the
   section pictures, the cutting axis, the speaker, the 3D stage), `views/`
   (Viewer, Workspace, Journal, Review, the Run tab's brain strip),
-  `panels/` (Projects, Start, the file browser, Settings, Export).
+  `panels/` (Projects, Start, Export).
 - The page computes nothing the library knows: a project's problems,
   section names and handoff line, the export formats, the 3D view's frame
   and the atlas's cross-sections all come from the server.
@@ -42,12 +45,20 @@ Node. The user's page is `docs/developers/gui.md`.
   import of a run. It
   reads a job as the agent CLI does, never opens it, and nothing imports it but
   `cli/gui.py`.
-- It changes no registration. Its only writes: the Settings tab's two POSTs
-  (the user's settings file, a saved key), the review
+- It changes no registration. Its only writes: the review
   comments (`review.json`, through `job.review`) and the Export menu (a job's
   `exports/` folder and its `registration.json`, never its state;
-  `export/reveal` opens that folder) and a project's file. Every other
-  endpoint is GET. A key is never sent back to the page.
+  `export/reveal` opens that folder), a project's file, and the view file
+  (`job/folder/window.py`, written by `forms/looking.py`: what the person is
+  looking at, for the agent to read). `dialogs/pick` opens the system's file
+  dialog for a page in a browser and changes nothing; it is a POST for the
+  token and Origin checks. Every other endpoint is GET. A key is never sent
+  back to the page.
+- The window never lists a folder itself: the folder, image and table
+  choices are the operating system's dialogs (pywebview's, or the server's
+  `dialogs.py` for a browser). The only folder the server reads for the page
+  is the one the person just chose for a project (`projects/folder`: whether
+  it is empty, a project or taken).
 - A project's file is written only through `langslice.job.project`, the
   functions `langslice project` and the main agent use, each write checked
   against the revision it was read at (`ProjectWatch.write` applies the edit
@@ -56,8 +67,10 @@ Node. The user's page is `docs/developers/gui.md`.
   folder and starts no run: the main agent does, from the line the Setup page
   gives to copy. A change the window did not write is marked on the page for
   `watch.projects.MARK_S` seconds.
-- The thumbnails route serves only image files the project lists. The file
-  browser lists folders and image files and reads nothing else.
+- The thumbnails route serves only image files the project lists.
+- The view file is the window's own words about what the person is
+  looking at; it holds folders and names, never a picture or a file's
+  content, and is marked closed when the window ends.
 - Brains go on agents only by the person's explicit choice; nothing splits
   them automatically.
 - Nothing in the window is model-facing. The line it gives to copy is the
@@ -72,9 +85,6 @@ Node. The user's page is `docs/developers/gui.md`.
   agent's words in a serif face, the window's in a sans-serif face
   (`static/tokens.css`). Motion values live in `web/src/ui/motion.ts` and
   `tokens.css` and are the same family.
-- The chosen connection's agent model in the user's settings is read by
-  `langslice linear run` when `--model` is not given, with its effort unless
-  `--reasoning` is.
 - Pictures are read through the page's polled store (`web/src/data/run.ts`): the job
   list every 2 s, the shown job every 300 ms, its positioning strip at most
   every 1.5 s. Projects through `web/src/data/projects.ts`: the list every

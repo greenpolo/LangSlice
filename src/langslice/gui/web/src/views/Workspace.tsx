@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { EASE_OUT } from '../ui/motion';
 import { Icon } from '../ui/Icon';
 import { Select } from '../ui/controls';
+import { look, lookAway } from '../data/looking';
 import { short, useRun, type Row } from '../data/run';
 import { CuttingAxis } from '../stage/CuttingAxis';
 import { Speaker } from '../stage/Speaker';
@@ -33,6 +34,9 @@ export function Workspace({ focus, review, lightbox, onPictures, onReview }: {
   const open = run.comments.filter(c => !c.revised).length;
   const selected = !focus.following && focus.ids.length === 1 ? focus.ids[0] : '';
   const active = run.status === 'Running' && focus.following && focus.ids.length < run.rows.length;
+  const onScreen = onPage.join('\n');
+  useEffect(() => { look({ shown: onPage, section: selected }); }, [onScreen, selected]);
+  useEffect(() => lookAway, []);
   useEffect(() => {
     if (review || lightbox) return;
     const key = (e: KeyboardEvent) => {

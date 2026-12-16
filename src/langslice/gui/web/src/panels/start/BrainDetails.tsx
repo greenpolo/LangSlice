@@ -44,7 +44,7 @@ export function BrainDetails({ name, view, run }: { name: string; view: ProjectV
             fallback={perFile ? `Per file (${perFile} ${perFile === 1 ? 'file' : 'files'})` : inheritedNumber(project.pixel_size_um) ?? recordedLine(view.pixels?.[name])}
             onSet={v => set({ pixel_size_um: v })} />
         </div>
-        <CellMaps name={name} cells={brain.cells} near={brain.images[0] ?? ''} onSet={cells => set({ cells })} />
+        <CellMaps cells={brain.cells} near={brain.images[0] ?? ''} onSet={cells => set({ cells })} />
       </div>
     </motion.div>
   );
