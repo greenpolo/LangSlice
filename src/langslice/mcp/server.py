@@ -377,8 +377,10 @@ class Door:
         *,
         atlas_loader: Callable[[str], Any] | None = None,
         sessions: dict[str, Session] | None = None,
+        harness: str = "",
     ) -> None:
         self.spec_for = spec_for
+        self.harness = harness
         self.atlas_loader = atlas_loader
         self.brains = Brains({} if sessions is None else sessions)
         self.listing: dict[str, Listed] = {
@@ -398,7 +400,10 @@ class Door:
 
     @property
     def antigravity(self) -> bool:
-        """Whether the host is Antigravity, by the ``clientInfo.name`` it sent at ``initialize``."""
+        """Whether the host is Antigravity: ``langslice mcp --harness antigravity`` (as the
+        Antigravity plugin starts it), or the ``clientInfo.name`` it sent at ``initialize``."""
+        if is_antigravity(self.harness):
+            return True
         try:
             params = self.server.request_context.session.client_params
         except LookupError:
@@ -559,9 +564,10 @@ def build_server(
     *,
     atlas_loader: Callable[[str], Any] | None = None,
     sessions: dict[str, Session] | None = None,
+    harness: str = "",
 ) -> Door:
     """The door."""
-    door = Door(spec_for, atlas_loader=atlas_loader, sessions=sessions)
+    door = Door(spec_for, atlas_loader=atlas_loader, sessions=sessions, harness=harness)
     if folder is not None:
         door.install(
             open_folder(os.path.abspath(os.path.expanduser(folder)), spec_for, atlas_loader)
@@ -569,7 +575,7 @@ def build_server(
     return door
 
 
-def serve(spec_for: Callable[[str], JobSpec], folder: str | None = None) -> None:
+def serve(spec_for: Callable[[str], JobSpec], folder: str | None = None, harness: str = "") -> None:
     """Run the server over stdio until the host disconnects.
 
     The protocol gets private duplicates of stdout and stdin
@@ -582,7 +588,7 @@ def serve(spec_for: Callable[[str], JobSpec], folder: str | None = None) -> None
     os.dup2(sys.stderr.fileno(), sys.stdout.fileno())
     with redirect_stdout(sys.stderr), protocol_input() as host_input:
         sessions: dict[str, Session] = {}
-        door = build_server(spec_for, folder, sessions=sessions)
+        door = build_server(spec_for, folder, sessions=sessions, harness=harness)
         try:
             anyio.run(_run_stdio, door.server, wire, host_input)
         finally:

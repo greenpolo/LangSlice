@@ -75,3 +75,24 @@ def test_f0030_a_resolution_the_agent_asks_for_is_kept(images: Path) -> None:
     pictures_of("antigravity-client", images, {"resolution": 600}, asked_edges)
     assert asked_edges != default_edges
     assert all(edge > default_edges[0] for edge in asked_edges)
+
+
+def test_f0030_the_antigravity_plugin_starts_the_server_as_antigravity() -> None:
+    import json
+
+    from langslice.mcp.server import build_server
+
+    config = json.loads(
+        (
+            Path(__file__).resolve().parents[2] / "connectors" / "antigravity" / "mcp_config.json"
+        ).read_text(encoding="utf-8")
+    )
+    args = config["mcpServers"]["mcp"]["args"]
+    harness = args[args.index("--harness") + 1]
+    assert build_server(no_spec, harness=harness).antigravity
+    assert not build_server(no_spec).antigravity
+
+
+def no_spec(folder: str) -> Any:
+    """A spec maker the door never calls before a job is opened."""
+    raise AssertionError(folder)
