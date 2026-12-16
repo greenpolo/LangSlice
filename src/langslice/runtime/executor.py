@@ -759,6 +759,12 @@ class _CopyWorker:
             self.process.wait()
             raise OSError(f"the worker process of the library copy {copy} did not start")
         self.connection = connections[0]
+        logger.info(
+            "library copy worker started: copy=%s hash=%s pid=%d",
+            copy,
+            digest[:12],
+            self.process.pid,
+        )
 
     def ask(self, payload: bytes, cost: Cost, held: frozenset[slots.Resource]) -> bytes:
         """Run a task in the worker; its reply as the bytes it sent."""
@@ -774,6 +780,12 @@ class _CopyWorker:
         except subprocess.TimeoutExpired:
             self.process.kill()
             self.process.wait()
+        logger.info(
+            "library copy worker retired: copy=%s hash=%s pid=%d",
+            self.copy,
+            self.digest[:12],
+            self.process.pid,
+        )
 
 
 class _CopyPool:
