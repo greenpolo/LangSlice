@@ -326,6 +326,32 @@ class SectionMask:
         """Narrowed by *um* micrometres of tissue."""
         return self.grow(-float(um))
 
+    def hull(self, *, per_piece: bool = False, min_area_mm2: float = 0.5) -> SectionMask:
+        """The convex hull of the mask's parts of at least *min_area_mm2* (smaller specks
+        left out), or with *per_piece* each such part's own hull. A tissue cut on a
+        brightfield stain can read pale white matter and ventricles as slide, breaking the
+        outline into a ring and a core; the hull closes it. It fills concave edges too, so
+        use it on a section whose outline is near convex.
+        """
+        import cv2
+
+        inside = self.inside.astype(np.uint8)
+        found, labels = cv2.connectedComponents(inside, connectivity=8)
+        px_mm2 = (self.um_per_px / 1000.0) ** 2
+        sizes = np.bincount(labels.ravel(), minlength=found)[1:] * px_mm2
+        kept = [k + 1 for k in range(found - 1) if sizes[k] >= min_area_mm2]
+        out = np.zeros(inside.shape, np.uint8)
+        groups = [[k] for k in kept] if per_piece else ([kept] if kept else [])
+        for group in groups:
+            points = np.column_stack(np.nonzero(np.isin(labels, group)))[:, ::-1]
+            if len(points) < 3:
+                continue
+            hull = cv2.convexHull(points.astype(np.int32))
+            cv2.fillPoly(out, [hull], 1)
+        return self._made(
+            out.astype(np.float32), f"{self.source} hull{' per piece' if per_piece else ''}"
+        )
+
     def paint(
         self,
         strokes: Any,

@@ -447,8 +447,9 @@ class Section:
         ``ctx.writes.add_image`` takes).
 
         Give at most one size argument: *um_per_px* (physical pixel size in micrometres;
-        needs a known ``pixel_size_um``), *long_edge* (maximum long edge in pixels), or
-        *level* (pixel size or ``low`` / ``medium`` / ``high`` / ``auto``). With none,
+        a section with no known ``pixel_size_um`` reads at the fit grid's scale),
+        *long_edge* (maximum long edge in pixels), or *level* (pixel size or ``low`` / ``medium`` /
+        ``high`` / ``auto``). With none,
         *oriented* True uses the job's picture size and False the working copy's full
         size.
         """
@@ -482,11 +483,9 @@ class Section:
                     f"um_per_px must be a positive finite number; got {um_per_px!r}",
                 )
             if pixel_size is None:
-                raise RefusedError(
-                    RefusalCode.PRECONDITION,
-                    f"{record.id} has no pixel_size_um; pass long_edge or level instead",
-                )
-            edge = max(1, round(max(file_size) * float(pixel_size) / float(um_per_px)))
+                edge = max(1, round(max(self.fit_size) * self.fit_um_per_px / float(um_per_px)))
+            else:
+                edge = max(1, round(max(file_size) * float(pixel_size) / float(um_per_px)))
         elif long_edge is not None:
             if isinstance(long_edge, bool) or not isinstance(long_edge, int) or long_edge < 1:
                 raise RefusedError(

@@ -171,3 +171,28 @@ def test_a_warp_field_starts_flat_and_its_proposal_is_the_map_it_bends() -> None
         assert np.abs(shifts[0][..., 1]).max() < 0.05
         assert np.abs(shifts[1][..., 0]).max() < 1e-3 and np.abs(shifts[1][..., 1]).max() > 1.0
         assert np.abs(shifts[2]).max() < 1e-3
+
+
+def test_planes_exclude_reads_regions_as_outside() -> None:
+    with slab_job(positions=POSITIONS) as job:
+        plane = job.atlas.planes(1.0)
+        y, x = np.mgrid[10:150:5, 10:220:5]
+        xy = np.stack([x, y], axis=-1).astype(np.float64)
+        points = torch.as_tensor(plane.points_um(xy), dtype=torch.float32)
+        whole = job.atlas.sampler(device="cpu")
+        without = job.atlas.sampler(device="cpu", exclude="STR")
+        none = job.atlas.sampler(device="cpu", exclude=())
+        in_str = np.isin(plane.sample("annotation", xy=xy), job.atlas.regions("STR").ids)
+        assert in_str.any() and (~in_str).any()
+        seen, left = whole(points), without(points)
+        assert float(seen.inside.numpy()[in_str].mean()) > 0.9
+        assert float(left.inside.numpy()[in_str].mean()) < 0.1
+        assert float(left["template"].numpy()[in_str].max()) < 0.1 * float(seen["template"].max())
+        assert np.allclose(none(points).inside.numpy(), seen.inside.numpy())
+        far = ~np.isin(
+            plane.sample("annotation", xy=xy),
+            job.atlas.regions("STR").merged().ids,
+        )
+        assert np.allclose(
+            left["template"].numpy()[far][::50], seen["template"].numpy()[far][::50], atol=0.2
+        )

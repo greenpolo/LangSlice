@@ -80,6 +80,9 @@ class AtlasSampler:
         Region name to the atlas's ids of it and its descendants.
     read_image
         Image name to its volume on the atlas grid.
+    exclude
+        Atlas region ids read as outside the brain: ``inside`` 0 and every
+        image 0 there.
     """
 
     def __init__(
@@ -93,6 +96,7 @@ class AtlasSampler:
         find_regions: Any,
         read_image: Any,
         classes: RegionSet | None = None,
+        exclude: Iterable[int] = (),
     ) -> None:
         self.device = torch.device(device)
         self.resolution_um = tuple(float(r) for r in atlas.resolution)
@@ -102,10 +106,17 @@ class AtlasSampler:
         self._ids = torch.as_tensor(np.asarray(ids, dtype=np.int64), device=self.device)
         self._indices = self._put(np.asarray(indices, dtype=np.float32), mode="nearest")
         inside = (np.asarray(indices) != _background_index(ids)).astype(np.float32)
+        excluded = np.asarray(list(exclude), dtype=np.int64)
+        kept = None
+        if excluded.size:
+            kept = ~np.isin(np.asarray(ids, dtype=np.int64), excluded)[np.asarray(indices)]
+            inside = inside * kept
         self.image_names = tuple(images)
         stack = []
         for name in images:
             volume = np.asarray(read_image(name), dtype=np.float32)
+            if kept is not None:
+                volume = volume * kept
             stack.append(self._put(volume / _scale(volume, inside)))
         stack.append(self._smoothed(self._put(inside)))
         self.region_names = tuple(regions)
