@@ -12,6 +12,7 @@ from langslice.engines.pixels import slide_colour
 from langslice.engines.spomialign_fit import engine
 from langslice.engines.spomialign_fit.matching import H as WORK_H
 from langslice.engines.spomialign_fit.matching import W as WORK_W
+from langslice.job.masks import damage_marked, damage_zone
 from langslice.job.section import Section
 
 CANVAS_EDGE = 1536
@@ -200,7 +201,7 @@ def pair_inputs(
     one half.
     """
     picture = _atlas_picture(plane_image, labels, atlas_window)
-    excluded, marked = blocks.damage(section, labels)
+    excluded, marked = damage_marked(section), damage_zone(section)
     if excluded is not None:
         picture[excluded] = 255
     zone = marked if marked is not None else np.zeros(labels.shape, bool)

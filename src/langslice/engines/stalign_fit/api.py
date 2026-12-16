@@ -13,6 +13,7 @@ from langslice.core.plain import plain_numbers
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.engines.blocks import extra_tuple
 from langslice.engines.candidates import sections_of
+from langslice.job.masks import damage_zone
 from langslice.job.proposals import Failed, Proposals
 from langslice.job.section import Section
 
@@ -154,9 +155,7 @@ def _refusal(section: Section, fit: str, landmarks: bool) -> RefusedError | None
 
 def _undamaged(section: Section, _plane: SlicePlane) -> np.ndarray | None:
     """The native plane's pixels outside the section's marked damage and its margin."""
-    from langslice.engines import blocks
-
-    zone = blocks.damage(section, blocks.moving_image(section, "annotation").array)[1]
+    zone = damage_zone(section)
     return None if zone is None else ~zone
 
 
