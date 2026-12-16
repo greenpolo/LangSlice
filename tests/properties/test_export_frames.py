@@ -698,7 +698,6 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
     deformation."""
     from langslice.core.geometry.transforms import AffineTransform
     from langslice.job.exports.abba import world_landmarks
-    from langslice.job.exports.exporter import applied_warp
 
     assume(abs(push_px) >= 0.5)
     section = SECTIONS[1]
@@ -717,7 +716,8 @@ def test_abba_landmark_pairs_lie_on_the_deformation(
         assert section in stored.written, stored
         record = opened_behind(job).job.state.by_id(section)
         frame = section_frame(opened_behind(job).job.state, opened_behind(job).ctx, record)
-        warp, _stored = applied_warp(opened_behind(job).job, opened_behind(job).job.state, record)
+        behind = opened_behind(job).job
+        warp = behind.deformations.applied_record(behind.state, record)
         placed = abba_placement(frame, *rotations(*cut))
         marks = world_landmarks(
             frame, warp, placed.file_to_world, placed.native_to_world, max_points=most

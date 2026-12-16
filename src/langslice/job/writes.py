@@ -253,7 +253,7 @@ class Writes:
         entries: list[int],
         angles: Sequence[float] | None,
     ) -> WriteResult:
-        from langslice.job.history import written_back
+        from langslice.job.changing.registrations import restore
 
         backs = [item for item in asked if isinstance(item, Registration)]
         rest = [item for item in asked if isinstance(item, Proposal)]
@@ -263,7 +263,7 @@ class Writes:
             )
             if refusal is not None:
                 return WriteResult.refused(refusal)
-            back_rows = written_back(self._run.job, backs)
+            back_rows = restore(self._run.job, backs)
             result = self.write(rest, angles=angles) if rest or angles is not None else None
         if result is not None and not result.accepted:
             return result
@@ -309,15 +309,14 @@ class Writes:
 
         _, placed = self._open_rows(proposals, [{"id": p.id} for p in proposals], angles)
         todo = [
-            {"id": proposals[at].id, "position_mm": proposals[at].position_mm}
-            for at in placed
-            if proposals[at].id not in restored
+            (held.id, float(held.position_mm))
+            for held in (proposals[at] for at in placed)
+            if held.id not in restored and held.position_mm is not None
         ]
         if not todo and angles is None:
             return None
-        tilt = None if angles is None else {"pitch_deg": angles[0], "yaw_deg": angles[1]}
         try:
-            positions.checked_request(self._run.job, todo, tilt)
+            positions.checked_request(self._run.job, todo, angles)
         except RefusedError as refusal:
             return refusal
         return None
@@ -328,7 +327,7 @@ class Writes:
         angles: tuple[float, float] | None,
         properties: Sequence[str],
     ) -> WriteResult:
-        from langslice.job.changing import positions, transforms, warps
+        from langslice.job.changing import positions, warps
 
         job, workspace = self._run.job, self._run.workspace
         rows: list[dict[str, Any]] = [{"id": p.id} for p in proposals]
@@ -338,12 +337,12 @@ class Writes:
             open_rows, placed = self._open_rows(proposals, rows, angles)
             if placed or angles is not None:
                 todo = [
-                    {"id": proposals[at].id, "position_mm": proposals[at].position_mm}
-                    for at in placed
+                    (held.id, float(held.position_mm))
+                    for held in (proposals[at] for at in placed)
+                    if held.position_mm is not None
                 ]
-                tilt = None if angles is None else {"pitch_deg": angles[0], "yaw_deg": angles[1]}
                 try:
-                    done = positions.position_sections(job, workspace, todo, tilt)
+                    done = positions.position_sections(job, workspace, todo, angles)
                 except RefusedError as refusal:
                     return WriteResult.refused(refusal)
                 moved = dict(done.written)
@@ -360,10 +359,7 @@ class Writes:
                         rows[at]["position_mm"] = round(float(clamped[name][1]), 4)
                 written += [name for name in moved if name not in written]
                 if done.cutting_angles is not None:
-                    reply.details["angles"] = [
-                        done.cutting_angles["pitch"],
-                        done.cutting_angles["yaw"],
-                    ]
+                    reply.details["angles"] = list(done.cutting_angles)
             if angles is None:
                 for at in open_rows:
                     turned = _new_angles(proposals[at])
@@ -381,13 +377,15 @@ class Writes:
                 if stored is None or "error" in rows[at]:
                     continue
                 name = proposals[at].id
-                try:
-                    done_ids = transforms.set_transforms(job, {name: stored})
-                except RefusedError as refusal:
-                    rows[at] = refusal.payload(section_id=name)
+                record = job.state.by_id(name)
+                if record is None:
+                    rows[at] = unknown_sections(job.state, [name]).payload(section_id=name)
                     rows[at].pop("ids", None)
                     continue
-                written += [held for held in done_ids if held not in written]
+                before = job.snapshot()
+                record.transform = stored
+                job.commit(before)
+                written += [name] if name not in written else []
                 rows[at] = {**rows[at], "id": name, "status": "ok"}
             bent = [
                 at

@@ -172,11 +172,30 @@ class RecordStore:
         return folder
 
     def current(self, state: Stack, section: Section) -> DeformableRecord | None:
-        """The section's applied record, when it still sits on its placement."""
-        held = section.deformation
-        if held is None or held.linear_key != linear_key(state, section):
-            return None
-        return self.get(section.id, held.key)
+        """The section's applied record, when it still sits on its placement (:func:`applied`)
+        and is saved; ``IO_ERROR`` for one saved that cannot be read."""
+        held = applied(state, section)
+        return None if held is None else self.get(section.id, held.key)
+
+    def applied_record(self, state: Stack, section: Section) -> DeformableRecord | None:
+        """:meth:`current`, but ``IO_ERROR`` when the section names a record that is not saved
+        either: what an export or a point carried through the registration must not skip."""
+        record = self.current(state, section)
+        if record is None and applied(state, section) is not None:
+            raise RefusedError(
+                RefusalCode.IO_ERROR,
+                f"{section.id}: its applied deformation record cannot be read",
+                id=section.id,
+            )
+        return record
+
+
+def applied(state: Stack, section: Section) -> DeformationRef | None:
+    """The section's deformation while it still sits on the placement it was fitted on."""
+    held = section.deformation
+    if held is None or held.linear_key != linear_key(state, section):
+        return None
+    return held
 
 
 def summary(record: DeformableRecord, previous: DeformableRecord | None) -> dict[str, Any]:

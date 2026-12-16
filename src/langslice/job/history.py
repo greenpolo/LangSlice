@@ -3,10 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
-
-if TYPE_CHECKING:
-    from langslice.job.job import Job
+from typing import Any
 
 
 @dataclass(frozen=True)
@@ -44,47 +41,9 @@ class Registration:
     pictures: tuple[int, ...] = ()
 
 
-def history(job: Job, section: str) -> tuple[Registration, ...]:
-    """The registrations *section* held, oldest first; the held one is numbered if never."""
-    from langslice.job.changing.registrations import listing
-
-    listed = listing(job, section)
-    return tuple(
-        Registration(
-            id=listed.id,
-            number=int(row["registration"]),
-            by=str(row["by"]),
-            at=str(row.get("at") or ""),
-            transform=dict(row.get("transform") or {}),
-            deformation=dict(row.get("deformation") or {}),
-            held=bool(row.get("held")),
-            not_here=str(row.get("not_here") or ""),
-            pictures=tuple(int(n) for n in row.get("pictures") or ()),
-        )
-        for row in listed.rows
-    )
-
-
 def previous(entries: tuple[Registration, ...]) -> Registration | None:
     """The entry before the one held: what ``section.undo()`` writes."""
     held = [at for at, entry in enumerate(entries) if entry.held]
     if not held or held[0] == 0:
         return None
     return entries[held[0] - 1]
-
-
-def written_back(job: Job, entries: list[Registration]) -> list[dict[str, Any]]:
-    """Put *entries* back (the caller holds the write); one row per entry."""
-    from langslice.job.changing.registrations import restore
-
-    done = restore(job, [{"id": entry.id, "registration": entry.number} for entry in entries])
-    rows: list[dict[str, Any]] = []
-    for row in done.rows:
-        if row.refusal is not None:
-            rows.append(row.refusal.payload(section_id=row.id))
-        else:
-            rows.append(
-                {"id": row.id, "status": "ok", "registration": row.registration}
-                | ({} if row.written else {"unchanged": True})
-            )
-    return rows

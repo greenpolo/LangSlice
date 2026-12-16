@@ -685,15 +685,16 @@ class Section:
 
     def _placed(self) -> tuple[SectionFrame, Transform]:
         """The section's frame and its fit-grid to native-plane transform, deformation included."""
-        from langslice.job.exports.exporter import applied_warp
         from langslice.job.refusal import PUT_BACK
 
         frame = self._frame()
         run = self._at.run
         try:
-            warp = applied_warp(run.job, run.state, self._record())[0]
-        except ValueError as exc:
-            raise RefusedError(RefusalCode.IO_ERROR, f"{self.id}: {exc} {PUT_BACK}") from exc
+            warp = run.job.deformations.applied_record(run.state, self._record())
+        except RefusedError as exc:
+            raise RefusedError(
+                RefusalCode.IO_ERROR, f"{self.id}: {exc.message or exc} {PUT_BACK}"
+            ) from exc
         return frame, frame.to_native(warp)
 
     def _to_atlas(self, proposal: Proposal | None) -> tuple[Transform, Image, Image]:
@@ -942,9 +943,9 @@ class Section:
         """The registrations written to the section, oldest first
         (:class:`~langslice.job.history.Registration`; ``held`` marks the
         one it holds). ``job.write([section.history[n]])`` puts one back."""
-        from langslice.job.history import history
+        from langslice.job.changing.registrations import listing
 
-        return history(self._at.run.job, self.id)
+        return listing(self._at.run.job, self.id)
 
     def undo(self) -> WriteResult:
         """Put back the registration listed before the one the section holds in its
