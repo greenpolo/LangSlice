@@ -512,6 +512,24 @@ def test_a_section_placed_in_the_atlas_lands_back_on_its_own_pixels() -> None:
         assert np.allclose(back, xy) and np.allclose(off, 0.0)
 
 
+def test_stalign_3d_lists_a_section_it_cannot_read_as_failed_and_goes_on(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from langslice.engines.stalign_fit import slice3d
+
+    def unreadable(section: Any, image: str) -> Any:
+        raise ValueError("the fixed image's tissue and slide read alike")
+
+    monkeypatch.setattr(slice3d, "target", unreadable)
+    with slab_job(positions=POSITIONS) as job:
+        for name in POSITIONS:
+            assert job.write([job.section(name).adjusted(rotate_deg=1.0)]).ok
+        made = engines.stalign_3d([job.section(name) for name in POSITIONS], iterations=0)
+        assert not list(made)
+        assert sorted(failed.section for failed in made.failed) == sorted(POSITIONS)
+        assert {failed.refusal.code for failed in made.failed} == {RefusalCode.FIT_FAILED}
+
+
 @pytest.mark.slow
 def test_stalign_3d_fits_the_jobs_atlas_and_holds_each_sections_place(
     monkeypatch: pytest.MonkeyPatch,

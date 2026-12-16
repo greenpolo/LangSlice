@@ -20,14 +20,19 @@ from langslice.job.review import read_comments, revised
 SCRIPTS = "Scripts:"
 SCRIPT_PYTHON = (
     "- You also have a shell and file tools, and you are not limited to LangSlice's tools: "
-    "use any code, package or published method you judge best. The job's own Python is "
-    '`"{python}"`; `{install} PACKAGE` adds a package.'
+    'use any code or package you judge best. The job\'s own Python is `"{python}"`.'
 )
 SCRIPT_LIBRARY = (
     '- `langslice.open_job(r"{brain}")` opens a job in a script, every tool a method of '
     "it. `{brain}/LIBRARY.md` documents every class and function a script uses (the fits, the "
-    "other engines, the stack searches, masks and pieces): read the part you need when you "
-    "need it."
+    "other engines, the stack searches, masks and pieces), one line each: read it first, then "
+    "`help(name)` when you need a name's arguments."
+)
+SCRIPT_OWN_LIBRARY = (
+    "- The library in `{library}` was built and extended by agents doing this same task before "
+    "you. It is yours to read, use and change where it falls short: your edits apply to your next "
+    "import and your next fit, and stay with you. The shared GPU queue, the window and how "
+    "results are saved are not part of it."
 )
 SCRIPT_WRITES = (
     "- `job.section(name)` makes your result for a section as a proposal (`placed_at`, "
@@ -141,15 +146,17 @@ RECENT_NOTES = 12
 NOTES_KEY = "notes"
 
 
-def scripting(*, several: bool) -> str:
+def scripting(*, several: bool, library: bool = False) -> str:
     """Return the paragraph on scripts of a launch prompt, its slots open: ``folder`` the agent's
     own folder (its scripts, scratch and Python), ``brain`` a brain's job folder (the one brain's,
-    or the first of *several*), ``python``, ``install``, ``machine`` and ``slots``."""
+    or the first of *several*), ``python``, ``install``, ``machine`` and ``slots``;
+    with *library*, the line on the agent's own copy adds the slot ``library``."""
     return "\n".join(
         (
             SCRIPTS,
             SCRIPT_PYTHON,
             SCRIPT_LIBRARY,
+            *((SCRIPT_OWN_LIBRARY,) if library else ()),
             *((SCRIPT_BRAINS,) if several else ()),
             SCRIPT_WRITES,
             SCRIPT_PICTURES,

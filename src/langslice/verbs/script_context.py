@@ -31,8 +31,7 @@ class ScriptContext(ToolContext):
     hold the rest: ``c.exchange`` (an outside engine's files, registration files)
     and ``c.writes`` (a made image, a layer, damage marks).
 
-    How (``c = job.context``; ``docs/developers/library.md``, "Your own method", has a
-    worked example):
+    How (``c = job.context``; the worked example in ``LIBRARY.md``):
 
     - ``s = job.section("<file>")``: ``s.image()`` its ``preprocessed`` image on the
       fit grid (what the native fits read by default; ``s.image("<name>")`` another

@@ -19,7 +19,7 @@ from langslice.core.geometry.registration import (
     moving_scale,
     resampled,
 )
-from langslice.core.geometry.transforms import AffineTransform, Transform
+from langslice.core.geometry.transforms import AffineTransform, CompositeTransform, Transform
 from langslice.engines.devices import on_gpu, resolve_device
 from langslice.engines.lddmm.steps import (
     STEPS,
@@ -297,7 +297,10 @@ def _in_plane(
     regularizer: Any,
     weights: Sequence[float] | None,
 ) -> RegistrationResult:
-    """The fit of a moving atlas plane in the plane's own micrometres (:meth:`register`)."""
+    """The fit of a moving atlas plane in the plane's own micrometres (:meth:`register`); the
+    deformation stays the transform's first step, in the fixed image's own units."""
+    from langslice.engines.stackfit.velocity import VelocityTransform
+
     spacing = moving.spacing
     into = AffineTransform(np.diag([*spacing, 1.0])) @ AffineTransform(moving.affine).inverse()
     out = AffineTransform(moving.affine @ np.diag([1.0 / spacing[0], 1.0 / spacing[1], 1.0]))
@@ -305,7 +308,7 @@ def _in_plane(
     scale = moving_scale(initial, fixed)
     fixed_weight = _fixed_weight(fixed_mask, fixed)
     if isinstance(moving_mask, Image):
-        moving_mask = resampled(moving_mask, AffineTransform.identity(3), moving)
+        moving_mask = _read_on(moving_mask, moving)
     points = method.moving_points
     if points is not None and np.shape(points)[-1:] != (3,):
         raise ValueError("moving_points on an atlas plane are (n, 3) points of the atlas")
@@ -326,8 +329,18 @@ def _in_plane(
         regularizer=regularizer,
         weights=weights,
     )
-    whole = out @ result.transform @ AffineTransform(np.diag([scale, scale, 1.0]))
-    return replace(result, transform=whole)
+    to_scaled = AffineTransform(np.diag([scale, scale, 1.0]))
+    assert isinstance(result.transform, CompositeTransform)
+    warp, *rest = result.transform.transforms
+    assert isinstance(warp, VelocityTransform)
+    first = VelocityTransform(
+        warp.velocity,
+        warp.low_um,
+        warp.high_um,
+        AffineTransform(warp.frame.matrix @ to_scaled.matrix),
+        inverted=warp.inverted,
+    )
+    return replace(result, transform=CompositeTransform((first, to_scaled, *rest, out)))
 
 
 def _frame(fixed: Image, moving: Image, initial: Transform) -> _Frame:
@@ -388,9 +401,17 @@ def _moving_weight(
     if mask is None:
         return None
     held = mask if isinstance(mask, Image) else moving.with_array(np.asarray(mask, np.float64))
-    if frame.source.shape[1:] == fixed.shape and frame.to_field.matrix[0, 1] == 0.0:
+    if frame.start is None:
         return np.asarray(resampled(held, initial, fixed), np.float64)
-    return np.asarray(resampled(held, AffineTransform.identity(2), moving), np.float64)
+    return _read_on(held, moving)
+
+
+def _read_on(mask: Image, moving: Image) -> np.ndarray:
+    """*mask*'s values at *moving*'s pixels (0 off the mask), read linearly."""
+    if mask.shape == moving.shape and np.array_equal(mask.affine, moving.affine):
+        return np.asarray(mask.array, np.float64)
+    points = moving.index_to_physical(moving.index_grid())
+    return np.asarray(mask.values_at(points, order=1, fill=0.0), np.float64)
 
 
 def _fit(

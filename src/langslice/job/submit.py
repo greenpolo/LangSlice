@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack.stack import break_ids, normalize_to_atlas_order
+from langslice.job.library_patch import write_library_patch
 from langslice.job.refusal import named_sections
 
 if TYPE_CHECKING:
@@ -91,6 +92,8 @@ def submit(
             exported = export_stack(job, workspace)
         except Exception:
             logger.warning("Could not write the exports at submit", exc_info=True)
+    if job.persist:
+        write_library_patch(job.layout.logs_dir, job.folder)
     return Submitted(
         summary=summary_text,
         notes=clean_notes,

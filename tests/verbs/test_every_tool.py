@@ -76,7 +76,7 @@ def damage_is(regions: tuple[str, ...]) -> Effect:
 
 def landmarks_are(*ids: str) -> Effect:
     def check(job: Any, reply: dict[str, Any]) -> None:
-        assert [pair["id"] for pair in reply["landmarks"]] == list(ids)
+        assert reply["counts"]["total"] == len(ids)
         assert row(job, FIRST)["landmarks"]["total"] == len(ids)
 
     return check

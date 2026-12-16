@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from langslice.cli.job import environment
+from langslice.job import library_copy
 from langslice.job.folder.layout import JobLayout
 from langslice.runtime.machine import machine_words
 from langslice.runtime.slots import gpu_slots
@@ -99,6 +100,7 @@ def launch_prompt(
     notes: Mapping[str, str] | None = None,
     instructions: str = "",
     atlas_loader: Any = None,
+    library: str | Path | None = None,
 ) -> str:
     """The prompt that launches a registering agent on its brains, one or several: the role line,
     the statement, each brain's opening pages, notes, open review comments and status, the MCP
@@ -107,9 +109,12 @@ def launch_prompt(
     *folders* are the brains' job folders; each goes by the name the MCP server gives it when
     opened in this order. *own* is the agent's own folder: its Python environment (made first when
     missing), scripts and scratch; for one brain its job folder. *notes* adds to each brain's
-    notes, by name. ``ImportError`` when the MCP package is missing; ``OSError`` or
+    notes, by its job folder's name. ``ImportError`` when the MCP package is missing; ``OSError`` or
     ``subprocess.SubprocessError`` when the environment cannot be made; ``ValueError`` for a
-    folder without a job.
+    folder without a job. *library* is the agent's own copy of the library, when it has one
+    (:func:`langslice.job.library_copy.make_copy`): the prompt then says so and each brain's job
+    folder names it. The environment's path is written again either way, so its Python imports
+    the copy when *own* holds one.
     """
     from langslice.mcp.server import Brains, open_folder, opening_pages
 
@@ -119,17 +124,23 @@ def launch_prompt(
     for part in (Path(own.folder) / "scripts", Path(own.folder) / "scratch"):
         part.mkdir(parents=True, exist_ok=True)
     environment.ensure(own)
+    environment.write_paths(own)
     write_library(own.folder)
     brains = Brains({})
     try:
+        given_notes: dict[str, str] = {}
         for folder in folders:
             write_library(Path(folder))
-            brains.add(open_folder(str(folder), no_job, atlas_loader))
+            name = brains.add(open_folder(str(folder), no_job, atlas_loader))
+            given_notes[name] = (notes or {}).get(Path(folder).name, "")
+            if library is not None:
+                library_copy.record_copy(folder, Path(library).parent)
         named = list(brains.held.items())
         first = named[0][1]
         several = len(named) > 1
-        paragraph = scripting(several=several).format(
+        paragraph = scripting(several=several, library=library is not None).format(
             folder=own.folder,
+            library=library,
             brain=first.job.folder,
             python=environment.python_of(environment.env_dir(own)),
             install=environment.install_command(own),
@@ -145,9 +156,7 @@ def launch_prompt(
         for name, session in named:
             session.pages = session.pages or opening_pages(session)
             lines.append(opening_line(name, len(session.pages)))
-            said = " ".join(
-                part for part in (session.notes, (notes or {}).get(name, "")) if part.strip()
-            )
+            said = " ".join(part for part in (session.notes, given_notes[name]) if part.strip())
             if said:
                 lines.append(BRAIN_NOTES.format(name=name, notes=said))
             lines += review_lines(name, session.job.layout, session.state)

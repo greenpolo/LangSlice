@@ -19,6 +19,11 @@ SET_LANDMARKS = ToolDescription(
     text=(
         "Add, update, or delete corresponding landmark pairs for a section. Does not apply a warp."
         "\n\n"
+        "Rules: at most 4 pairs per call with view=true; landmark_triangulation needs at least 3 "
+        "pairs in all; an atlas endpoint must lie inside the atlas outline (not on blank "
+        "ground) and a section endpoint on the section's tissue, both read on the picture they "
+        "are drawn on. The reply lists only the pairs this call changed, with a count of all."
+        "\n\n"
         "Endpoints are x,y px from whole-picture top-left (including panel offsets; no "
         "fractions/atlas coords). On a zoom, use grid numbers (whole-picture px), naming zoom "
         "or whole picture. Warped overlay points map back to the section. Refuses "

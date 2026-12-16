@@ -222,7 +222,7 @@ def normalize_to_atlas_order(state: Stack) -> bool:
     return True
 
 
-NAMES_LISTED = 40
+NAMES_LISTED = 8
 
 
 def filename_stem(name: str) -> str:
@@ -265,10 +265,10 @@ def unknown_sections(state: Stack, refs: object) -> dict[str, Any]:
             "this name without its extension; give the whole filename."
         )
     words.append(
-        "Filenames: "
+        "Section ids (status, look and submit use these): "
         + ", ".join(listed)
         + (
-            f" and {len(names) - len(listed)} more (status lists every section)."
+            f" and {len(names) - len(listed)} more (status lists every id)."
             if len(names) > len(listed)
             else "."
         )

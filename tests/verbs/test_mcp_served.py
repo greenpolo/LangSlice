@@ -68,7 +68,7 @@ def test_one_server_holds_two_brains_and_each_call_names_one(images: Path) -> No
         unnamed = json.loads(_text(anyio.run(build.call_tool, "status", {})))
         assert "Several brains are open" in unnamed["message"]
         named = _text(anyio.run(build.call_tool, "status", {"brain": "F38"}))
-        assert '"id": "s0"' in named
+        assert "3 sections, none placed yet" in named
     finally:
         for held in sessions.values():
             held.close()

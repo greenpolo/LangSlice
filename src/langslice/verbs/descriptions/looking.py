@@ -127,7 +127,8 @@ ZOOM = ToolDescription(
         "box": Argument(
             list[float],
             [],
-            "[x0, y0, x1, y1] whole-picture px from top-left (grid numbers on a zoom). "
+            "[x0, y0, x1, y1] in pixels of the picture as shown (not micrometres), from its "
+            "top-left; the grid numbers on a zoom are in the same pixels. "
             "Box or region, not both.",
         ),
         "picture": Argument(
@@ -248,6 +249,9 @@ STATUS = ToolDescription(
     text=(
         "Return stack state (sections, transforms, deformations, damage, images, "
         "angles, writable tasks). Writes nothing."
+        "\n\n"
+        "A section's id is its filename, the same in status, look, zoom and submit. While "
+        "nothing is placed, the reply says so in one line instead of listing every row."
     ),
 )
 
