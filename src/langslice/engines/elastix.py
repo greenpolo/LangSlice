@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 import time
 from collections.abc import Mapping, Sequence
 from concurrent.futures.process import BrokenProcessPool
@@ -51,6 +52,28 @@ TRANSFORMS = {
 BENDING_ENERGY = "TransformBendingEnergyPenalty"
 
 ELASTIX_WORKERS = "elastix"
+
+_ITK_ATTRIBUTES = (
+    "ParameterObject",
+    "ElastixRegistrationMethod",
+    "MultiThreaderBase",
+    "image_from_array",
+    "transformix_deformation_field",
+)
+_itk_lock = threading.Lock()
+
+
+def load_itk() -> Any:
+    """The ``itk`` module with every attribute this engine uses already resolved. ``itk`` loads
+    its submodules lazily, so two threads touching ``itk.ParameterObject`` first can see a
+    half-initialised module; the load runs under a lock.
+    """
+    with _itk_lock:
+        import itk
+
+        for name in _ITK_ATTRIBUTES:
+            getattr(itk, name)
+    return itk
 
 
 @dataclass(frozen=True)
@@ -145,7 +168,7 @@ def elastix_metrics(metric: Metric | Sequence[Metric | None] | None, count: int)
 
 def _image(array: np.ndarray, grid: FixedGrid, pixel: type[np.generic] = np.float32) -> Any:
     """An ITK image on *grid* (x = columns, y = rows, its physical units)."""
-    import itk
+    itk = load_itk()
 
     result = itk.image_from_array(np.ascontiguousarray(array, dtype=pixel))
     result.SetSpacing([float(v) for v in grid.spacing])
@@ -155,7 +178,7 @@ def _image(array: np.ndarray, grid: FixedGrid, pixel: type[np.generic] = np.floa
 
 def _method(grid: FixedGrid, parameter_object: Any, pairs: int) -> tuple[Any, Any]:
     """An ``ElastixRegistrationMethod`` of *grid*'s first pair of *pairs*, and the moving image."""
-    import itk
+    itk = load_itk()
 
     def channel(images: np.ndarray, k: int) -> Any:
         return _image(images[..., k % grid.channels], grid)
@@ -292,7 +315,7 @@ def run_affine(
     moving image's point, the parameters it ran, its runtime and Elastix's version; raises on a
     failed, non-finite or singular run.
     """
-    import itk
+    itk = load_itk()
 
     start = time.perf_counter()
     parameter_object = itk.ParameterObject.New()
@@ -421,7 +444,7 @@ class ElastixBSplineRegistration:
     ) -> RegistrationResult:
         """Register *moving* to *fixed*
         (:class:`~langslice.core.geometry.registration.RegistrationMethod`)."""
-        import itk
+        itk = load_itk()
 
         if regularizer is not None and not isinstance(regularizer, str):
             raise ValueError(
