@@ -22,18 +22,18 @@ With [Miniforge](https://conda-forge.org/download/) installed:
 
 :::{tab-item} Default
 ```bash
-conda create -n langslice python=3.11 git -y
+conda create -n langslice python=3.11 -y
 conda activate langslice
-pip install git+https://github.com/greenpolo/LangSlice.git
+pip install langslice
 ```
 :::
 
 :::{tab-item} Windows with an NVIDIA GPU
 ```bash
-conda create -n langslice python=3.11 git -y
+conda create -n langslice python=3.11 -y
 conda activate langslice
 pip install torch torchvision --index-url https://download.pytorch.org/whl/cu130
-pip install git+https://github.com/greenpolo/LangSlice.git
+pip install langslice
 ```
 :::
 
