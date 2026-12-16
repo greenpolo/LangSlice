@@ -99,6 +99,7 @@ def launch_prompt(
     notes: Mapping[str, str] | None = None,
     instructions: str = "",
     atlas_loader: Any = None,
+    library: str | Path | None = None,
 ) -> str:
     """The prompt that launches a registering agent on its brains, one or several: the role line,
     the statement, each brain's opening pages, notes, open review comments and status, the MCP
@@ -109,7 +110,8 @@ def launch_prompt(
     missing), scripts and scratch; for one brain its job folder. *notes* adds to each brain's
     notes, by name. ``ImportError`` when the MCP package is missing; ``OSError`` or
     ``subprocess.SubprocessError`` when the environment cannot be made; ``ValueError`` for a
-    folder without a job.
+    folder without a job. *library* is the agent's own copy of the library, when it has one: the
+    prompt then says so.
     """
     from langslice.mcp.server import Brains, open_folder, opening_pages
 
@@ -128,8 +130,9 @@ def launch_prompt(
         named = list(brains.held.items())
         first = named[0][1]
         several = len(named) > 1
-        paragraph = scripting(several=several).format(
+        paragraph = scripting(several=several, library=library is not None).format(
             folder=own.folder,
+            library=library,
             brain=first.job.folder,
             python=environment.python_of(environment.env_dir(own)),
             install=environment.install_command(own),
