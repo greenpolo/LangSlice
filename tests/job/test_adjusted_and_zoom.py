@@ -127,7 +127,7 @@ def test_an_adjustment_with_a_bad_start_or_bad_numbers_is_refused() -> None:
         assert three_scales.value.code == RefusalCode.BAD_ARGUMENT
         assert job.write([section.adjusted(rotate_deg=1.0)]).ok
         placed = job.section(SECTION)
-        frame = placed.frame()
+        frame = placed
         bent = placed.deformation_from(frame.native_xy(), digest=frame.digest)
         with pytest.raises(RefusedError) as warp_start:
             placed.adjusted(start=bent)

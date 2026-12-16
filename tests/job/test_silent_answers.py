@@ -33,7 +33,9 @@ def quadrant_on(section: Section, raster: object) -> np.ndarray:
     width, height = section.fit_size
     rows, cols = raster.array.shape[:2]
     y, x = np.mgrid[0:rows, 0:cols].astype(np.float64)
-    fit = np.stack([x, y, np.ones_like(x)], axis=-1) @ raster.to_fit.T
+    to_px = 1.0 / section.mm_per_px
+    to_fit = np.diag([to_px, to_px, 1.0]) @ raster.affine
+    fit = np.stack([x, y, np.ones_like(x)], axis=-1) @ to_fit.T
     return (fit[..., 0] < width / 2) & (fit[..., 1] < height / 2)
 
 

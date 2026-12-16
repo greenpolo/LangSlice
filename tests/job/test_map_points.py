@@ -30,7 +30,9 @@ def test_section_frames_round_trip_and_agree_with_a_rasters_own_matrices() -> No
             assert np.allclose(back, fit, atol=1e-9), frame
         raster = section.raster(long_edge=64, oriented=False)
         on_raster = section.map_points(fit, src="fit", dst=raster)
-        expected = (raster.from_fit @ np.c_[fit, np.ones(len(fit))].T).T[:, :2]
+        to_px = 1.0 / section.mm_per_px
+        from_fit = np.linalg.inv(np.diag([to_px, to_px, 1.0]) @ raster.affine)
+        expected = (from_fit @ np.c_[fit, np.ones(len(fit))].T).T[:, :2]
         assert np.allclose(on_raster, expected, atol=1e-9)
         file_points = section.map_points(fit, src="fit", dst="file")
         assert np.allclose(
@@ -55,7 +57,7 @@ def test_points_go_to_the_atlas_and_back_through_the_registration() -> None:
         width, height = section.fit_size
         fit = _fit_points(width, height)
         native = section.map_points(fit, src="fit", dst="native")
-        frame = section.frame()
+        frame = section
         assert np.allclose(native[1], frame.native_xy()[-1, -1], atol=1e-6)
         um = section.map_points(native, src="native", dst="atlas_um")
         inside = np.isfinite(um).all(axis=1)
@@ -74,10 +76,10 @@ def test_a_proposal_carries_the_points_at_its_own_plane() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
-        frame = section.frame()
+        frame = section
         width, height = section.fit_size
         fit = _fit_points(width, height)
-        moved = frame.fit_to_native()[:2].copy()
+        moved = frame.fit_to_native.copy()
         moved[0, 2] += 3.0
         proposal = section.transform_from(moved, digest=frame.digest)
         shifted = section.map_points(fit, src="fit", dst="native", proposal=proposal)
@@ -108,7 +110,7 @@ def test_a_deformed_section_maps_through_its_deformation_both_ways() -> None:
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
-        frame = section.frame()
+        frame = section
         width, height = section.fit_size
         fit = np.array([[width / 3, height / 2], [width / 2, height / 3]])
         plain_um = section.map_points(fit, src="fit", dst="atlas_um")

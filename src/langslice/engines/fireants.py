@@ -31,7 +31,7 @@ from langslice.core.geometry.registration import (
     per_channel,
 )
 from langslice.core.geometry.transforms import AffineTransform, DisplacementField, Transform
-from langslice.core.stack.fit_settings import TOTAL_SIGMA_FRACTION
+from langslice.engines.devices import AUTO, resolve_device
 from langslice.engines.stain import (
     FIT_THREADS,
     MUTUAL_INFORMATION_BINS,
@@ -44,6 +44,8 @@ logger = logging.getLogger(__name__)
 
 METRICS = ("mutual_information", "local_correlation", "mean_squares")
 MASKED_LOSS = "masked_custom"
+TOTAL_SIGMA_FRACTION = 0.25
+"""The total field's smoothing as a share of the update's (``smoothness_um``)."""
 FIREANTS_VERSION = importlib.metadata.version("fireants")
 _CUBLAS_ENV = ("CUBLAS_WORKSPACE_CONFIG", ":4096:8")
 
@@ -99,12 +101,6 @@ def import_fireants() -> Any:
     finally:
         _IMPORTING.release()
     return torch
-
-
-def fit_device() -> str:
-    """``cuda`` when torch sees a GPU, else ``cpu``."""
-    torch = import_fireants()
-    return "cuda" if torch.cuda.is_available() else "cpu"
 
 
 @dataclass
@@ -304,7 +300,7 @@ def _kernel_px(radius_um: float, grid: FixedGrid) -> int:
 
 def _parallel_fits() -> int:
     """How many fits a call runs together: the GPU's slots, one at a time without a GPU."""
-    return gpu_slots() if fit_device() == "cuda" else 1
+    return gpu_slots() if on_gpu(resolve_device(AUTO)) else 1
 
 
 @dataclass(frozen=True)
@@ -366,7 +362,7 @@ def _run_affine(
     from fireants.registration.affine import AffineRegistration
 
     start = time.perf_counter()
-    device = fit_device()
+    device = resolve_device(AUTO)
     terms = list(zip(metrics, grid.weights, strict=True))
     kernel = _kernel_px(method.correlation_radius_um, grid)
 
@@ -506,7 +502,7 @@ def _run_warp(
     from fireants.utils.util import compose_warp
 
     start = time.perf_counter()
-    device = fit_device()
+    device = resolve_device(AUTO)
     greedy = method.greedy
     voxel_mm = float(np.mean(grid.spacing))
     update_sigma_mm = method.smoothness_um / 1000.0

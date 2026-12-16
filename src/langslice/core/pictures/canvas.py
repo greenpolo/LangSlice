@@ -506,7 +506,7 @@ def canvas_layers(
         else None
     )
     if warp_record is not None:
-        from langslice.core.geometry.warp_render import warp_section_image
+        from langslice.core.stack.record_fields import warp_section_image
 
         shown = warp_section_image(shown, warp_record)
     atlas = ws.atlas
@@ -775,7 +775,7 @@ def _file_detail(
     def detail(x: np.ndarray, y: np.ndarray) -> tuple[np.ndarray, np.ndarray, float] | None:
         try:
             if warp_record is not None:
-                from langslice.core.geometry.warp_render import warp_source_points
+                from langslice.core.stack.record_fields import warp_source_points
 
                 x, y = warp_source_points(warp_record, size, x, y)
             turn = orientation_matrix(

@@ -18,13 +18,16 @@ import numpy as np
 
 from langslice.core.plain import plain
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.engines.fit_inputs import NO_MASK, SCRIPT_MASK
 from langslice.job.activity import Work
 from langslice.job.proposals import Failed, Proposals
 
 if TYPE_CHECKING:
     from langslice.job.proposal import Proposal
     from langslice.job.section import Section
+
+
+NO_MASK = "none"
+SCRIPT_MASK = "script"
 
 
 def section_mask(mask: Any, section: Section) -> tuple[str, np.ndarray | None]:
@@ -178,7 +181,7 @@ class Progress:
         stamp = time.strftime("%Y%m%d-%H%M%S")
         folder = sections[0].reach.run.job.layout.logs_dir / "partial"
         path = folder / f"{engine}-{stamp}"
-        _tell(
+        tell(
             f"[{engine}] {total} candidates; the ones done so far are kept in {path}"
             " (Proposals.load(path, job) reads them while the rest run)"
         )
@@ -202,11 +205,12 @@ class Progress:
             self.done += 1
             done = self.done
         if self.path is not None:
-            _tell(f"[{self.engine}] {done}/{self.total} {section} {outcome} in {seconds:.1f} s")
+            tell(f"[{self.engine}] {done}/{self.total} {section} {outcome} in {seconds:.1f} s")
         return done
 
 
-def _tell(line: str) -> None:
+def tell(line: str) -> None:
+    """Write one progress line on standard error, flushed."""
     sys.stderr.write(line + "\n")
     sys.stderr.flush()
 

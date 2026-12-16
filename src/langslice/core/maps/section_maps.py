@@ -286,8 +286,9 @@ _FRAME_LOCK = threading.Lock()
 
 def section_frame(state: Stack, workspace: Workspace, record: Section) -> SectionFrame:
     """The section's linear frame (``ValueError`` when it has none:
-    :func:`placement_problem`). Memoized on the workspace, one frame per
-    section at the key of everything it depends on.
+    :func:`placement_problem`). Memoized on the workspace by the key of
+    everything it depends on, so a section's frames at candidate planes or
+    transforms are kept beside its own.
     """
     problem = placement_problem(state, record)
     if problem is not None:
@@ -298,14 +299,14 @@ def section_frame(state: Stack, workspace: Workspace, record: Section) -> Sectio
     key = _frame_key(state, workspace, record)
     cache = workspace.frame_cache
     with _FRAME_LOCK:
-        held = cache.get(record.id)
-        if held is not None and held[0] == key:
-            cache.move_to_end(record.id)
-            return cast(SectionFrame, held[1])
+        held = cache.get(key)
+        if held is not None:
+            cache.move_to_end(key)
+            return cast(SectionFrame, held)
     frame = _section_frame(state, workspace, record)
     with _FRAME_LOCK:
-        cache[record.id] = (key, frame)
-        cache.move_to_end(record.id)
+        cache[key] = frame
+        cache.move_to_end(key)
         while len(cache) > FRAME_CACHE_SECTIONS:
             cache.popitem(last=False)
     return frame

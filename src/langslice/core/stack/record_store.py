@@ -1,9 +1,9 @@
-"""A section's deformation as the job keeps it: the fit grid, saved records and their summary.
+"""A section's deformation as the job keeps it: saved records and their summary.
 
 What every deformable fit and the job share, whichever engine made the field:
-the fit grid and the image a fit reads on it, a store of records cached in
-memory and saved under the section's folder, and the linear key that drops a
-deformation when its placement changes.
+the image a fit reads on the fit grid, a store of records cached in memory and
+saved under the section's folder, and the linear key that drops a deformation
+when its placement changes.
 """
 
 from __future__ import annotations
@@ -11,26 +11,16 @@ from __future__ import annotations
 import re
 import threading
 from collections import OrderedDict
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from enum import StrEnum
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 from PIL import Image
 
-from langslice.core.atlas.planes import SlicePlane
-from langslice.core.geometry.affine import pixel_center_map
-from langslice.core.geometry.linear_placement import (
-    digest,
-    linear_placement_matrix,
-    params_after_grid_step,
-)
-from langslice.core.geometry.placement import Placement
-from langslice.core.geometry.warp_building import (
-    warp_from_native_map,
-)
+from langslice.core.geometry.linear_placement import digest
 from langslice.core.jsonable import JsonObject
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.sections import images
@@ -38,13 +28,16 @@ from langslice.core.stack.affine import affine_fields
 from langslice.core.stack.deformable_record import DeformableRecord
 from langslice.core.stack.deformation import DeformationRef
 from langslice.core.stack.flags import SECTION_FLAGS, FitFlag
+from langslice.core.stack.record_build import record_from_native_map
 from langslice.core.stack.section import Section
 from langslice.core.stack.stack import Stack
 from langslice.core.workspace import Workspace
 from langslice.runtime.machine import memory_scaled
 
+if TYPE_CHECKING:
+    from langslice.core.maps.section_maps import SectionFrame
+
 FIT_LONG_EDGE = 1536
-DETAIL_LEVEL = "standard"
 CACHE_BASE = 8
 MAX_FLAGS = 12
 _STORE_LOCK = threading.Lock()
@@ -83,183 +76,13 @@ class FitStart(StrEnum):
     CURRENT = "current"
 
 
-@dataclass
-class Grid:
-    """One section's fit grid: its linear placement and the default image.
-
-    ``image`` is the section's oriented ``preprocessed`` render, its pixel
-    ``i`` at ``i * mm_per_px`` millimetres of the section; ``placement`` puts
-    the native atlas plane on it. ``working_size`` is the working frame the six
-    stored numbers are normalized against and ``working_to_image`` (3x3 on
-    ``[x, y, 1]``) its pixel centres on the image's. ``handoff`` is what the
-    grid was made from, kept in a record's provenance.
-    """
-
-    record: Section
-    placement: Placement
-    mm_per_px: float
-    handoff: dict[str, Any]
-    image: Image.Image
-    working_size: tuple[int, int]
-    working_to_image: np.ndarray
-
-    def params_after(
-        self,
-        start_params: Sequence[float],
-        step: np.ndarray,
-    ) -> list[float]:
-        """The six normalized numbers of the placement *step* finds from *start_params*.
-
-        *start_params* are the six numbers the grid was placed by; *step* is
-        3x3 on the grid's ``[x, y, 1]``, a grid pixel to where it met the atlas.
-        """
-        return params_after_grid_step(start_params, self.working_size, self.working_to_image, step)
-
-
-def fit_grid(
-    state: Stack,
-    ctx: Workspace,
-    section: Section,
-    params: Sequence[float] | None = None,
-    *,
-    long_edge: int = FIT_LONG_EDGE,
-) -> Grid:
-    """The section's fit grid at *long_edge*, placed by its written transform.
-
-    ``ValueError`` says why there is no usable linear placement. A transform's
-    ``orientation`` snapshot or ``stale`` flag is checked first. The scale is
-    the one every placement picture and ``registration.json`` draw the section
-    at, so the placement puts the atlas where the pictures show it.
-
-    *params* stand in for the six numbers of the written transform, for a fit
-    that starts from a placement it has not written (an Elastix fit on a
-    section with no transform starts from the identity).
-    """
-    from langslice.core.sections.images import PREPROCESSED, entry_of, is_opening
-    from langslice.core.sections.renders import (
-        PREVIEW_LONG_EDGE,
-        canvas_um_per_px,
-        render_cache_key,
-        render_slice,
-    )
-
-    if isinstance(long_edge, bool) or not isinstance(long_edge, int) or long_edge <= 0:
-        raise ValueError("long_edge must be a positive integer")
-    orientation = None
-    if params is None:
-        transform = section.transform
-        if transform is None:
-            raise ValueError(ctx.settings.missing_transform)
-        if transform.stale:
-            raise ValueError(
-                "The written affine is marked stale; write the section's transform again"
-            )
-        orientation = transform.orientation
-        params = transform.params
-    if orientation is not None:
-        expected = {"flip": section.flip, "rotation_deg": section.rotation_deg}
-        if any(key in orientation and orientation[key] != value for key, value in expected.items()):
-            raise ValueError(
-                "The written affine has a different section orientation; "
-                "write the section's transform again"
-            )
-    if state.atlas != ctx.settings.atlas or state.plane != ctx.settings.plane:
-        raise ValueError("State and rendering context disagree about the atlas or plane")
-    if state.plane not in ("coronal", "sagittal", "horizontal"):
-        raise ValueError("Unsupported section plane")
-    if not np.isfinite([section.pitch_deg, section.yaw_deg]).all():
-        raise ValueError("Cutting angles must be finite")
-    six = np.asarray(params, dtype=np.float64)
-    if six.shape != (6,) or not np.isfinite(six).all():
-        raise ValueError("The written affine must contain six finite parameters")
-
-    image = render_slice(ctx, section, long_edge=long_edge)
-    held = entry_of(section, PREPROCESSED)
-    remade = None
-    if held is not None and not is_opening(held):
-        remade = {"name": PREPROCESSED, "digest": held.digest}
-    with Image.open(ctx.image_path(section.id)) as source_image:
-        original_size = list(source_image.size)
-
-    working = (
-        image
-        if long_edge == PREVIEW_LONG_EDGE
-        else render_slice(ctx, section, long_edge=PREVIEW_LONG_EDGE)
-    )
-    um_work, source = canvas_um_per_px(ctx, section, long_edge=PREVIEW_LONG_EDGE)
-    if um_work is None:
-        from langslice.core.geometry.calibration import calibrate
-
-        um_work, source = calibrate(state, ctx, section, working)
-    if not np.isfinite(um_work) or um_work <= 0:
-        raise ValueError("Section calibration must be finite and positive")
-    preview_key = render_cache_key(ctx, section, long_edge=PREVIEW_LONG_EDGE)
-    target_key = render_cache_key(ctx, section, long_edge=long_edge)
-    um_per_px = um_work * ctx.render_scale[target_key] / ctx.render_scale[preview_key]
-
-    plane_to_working, geometry = linear_placement_matrix(
-        working.size,
-        um_work,
-        ctx.atlas,
-        float(section.position_mm),
-        state.plane,
-        section.pitch_deg,
-        section.yaw_deg,
-        six,
-    )
-    working_to_image = pixel_center_map(working.size, image.size)
-    mm_per_px = float(um_per_px) / 1000.0
-    placement = Placement.from_plane_to_pixels(
-        state.plane,
-        SlicePlane(float(section.position_mm), section.pitch_deg, section.yaw_deg),
-        working_to_image @ plane_to_working,
-        mm_per_px,
-    )
-    return Grid(
-        record=section,
-        placement=placement,
-        mm_per_px=mm_per_px,
-        handoff={
-            "source": "linear_state",
-            "section_id": section.id,
-            "orientation": {"rotation_deg": section.rotation_deg, "flip": section.flip},
-            "orientation_snapshot_checked": orientation is not None,
-            "preprocess": ctx.settings.preprocess,
-            **({"section_image": remade} if remade is not None else {}),
-            "image_size": list(image.size),
-            "image_frame": "oriented rendered section; not acquisition image pixels",
-            "source_image_size": original_size,
-            "section_um_per_px": float(um_per_px),
-            "calibration_source": source,
-            "linear_params": six.tolist(),
-            "section_to_plane": placement.section_to_plane.matrix.tolist(),
-            "working_size": list(working.size),
-            "working_to_image": working_to_image.tolist(),
-            "atlas_grid_size": list(geometry.annotation.shape[::-1]),
-            "image_axes": "native",
-            "atlas_mirror_lr": False,
-        },
-        image=image.copy(),
-        working_size=(int(working.size[0]), int(working.size[1])),
-        working_to_image=working_to_image,
-    )
-
-
-def _on_grid(image: Image.Image, grid: Grid) -> Image.Image:
-    return (
-        image
-        if image.size == grid.image.size
-        else image.resize(grid.image.size, Image.Resampling.BILINEAR)
-    )
-
-
 def section_image(
     ctx: Workspace,
-    state: Stack,
-    grid: Grid,
+    record: Section,
     name: str,
+    size: tuple[int, int],
 ) -> tuple[Image.Image, Any]:
-    """``(image, identity)`` of section image *name* a fit reads, on the fit grid.
+    """``(image, identity)`` of section image *name* on the fit grid of *size*.
 
     *identity* is ``{name, kind, digest}``, naming it for the record cache so a
     fit is not reused after the image is made again. ``ValueError`` for a name
@@ -267,14 +90,16 @@ def section_image(
     """
     from langslice.core.sections.renders import render_slice
 
-    record = grid.record
     if images.kind_of(ctx, record, name) is None:
         raise ValueError(
             f"{record.id} has no section image {name!r}; its images: "
             f"{', '.join(images.image_names(ctx, record))}"
         )
     image = render_slice(ctx, record, long_edge=FIT_LONG_EDGE, look={"image": name})
-    return _on_grid(image, grid), images.identity(ctx, record, name)
+    wanted = (int(size[0]), int(size[1]))
+    if image.size != wanted:
+        image = image.resize(wanted, Image.Resampling.BILINEAR)
+    return image, images.identity(ctx, record, name)
 
 
 def folder_name(key: str) -> str:
@@ -347,11 +172,30 @@ class RecordStore:
         return folder
 
     def current(self, state: Stack, section: Section) -> DeformableRecord | None:
-        """The section's applied record, when it still sits on its placement."""
-        held = section.deformation
-        if held is None or held.linear_key != linear_key(state, section):
-            return None
-        return self.get(section.id, held.key)
+        """The section's applied record, when it still sits on its placement (:func:`applied`)
+        and is saved; ``IO_ERROR`` for one saved that cannot be read."""
+        held = applied(state, section)
+        return None if held is None else self.get(section.id, held.key)
+
+    def applied_record(self, state: Stack, section: Section) -> DeformableRecord | None:
+        """:meth:`current`, but ``IO_ERROR`` when the section names a record that is not saved
+        either: what an export or a point carried through the registration must not skip."""
+        record = self.current(state, section)
+        if record is None and applied(state, section) is not None:
+            raise RefusedError(
+                RefusalCode.IO_ERROR,
+                f"{section.id}: its applied deformation record cannot be read",
+                id=section.id,
+            )
+        return record
+
+
+def applied(state: Stack, section: Section) -> DeformationRef | None:
+    """The section's deformation while it still sits on the placement it was fitted on."""
+    held = section.deformation
+    if held is None or held.linear_key != linear_key(state, section):
+        return None
+    return held
 
 
 def summary(record: DeformableRecord, previous: DeformableRecord | None) -> dict[str, Any]:
@@ -454,7 +298,7 @@ def reference(
 
 def record_from_map(
     ctx: Workspace,
-    grid: Grid,
+    frame: SectionFrame,
     native_xy: np.ndarray,
     *,
     method: str,
@@ -462,34 +306,37 @@ def record_from_map(
     native_parameters: dict[str, Any] | None = None,
     engine_version: str = "",
 ) -> DeformableRecord:
-    """A deformation made elsewhere as an applied record on *grid*.
+    """A deformation made elsewhere as an applied record on the fit grid of *frame*.
 
     *native_xy* ``(H, W, 2)`` is the full map from the fit grid's pixel
-    centres to native atlas-plane pixels (``(H, W)`` the grid image's size),
-    stored as the residual over the grid's linear placement. The record's
+    centres to native atlas-plane pixels (``(W, H)`` is ``frame.fit_size``),
+    stored as the residual over the frame's linear placement. The record's
     engine is *method*, with *native_parameters* (what the engine ran at, in
     its own units) and *engine_version*; its provenance is *provenance* with
-    the section grid's facts.
+    the section's linear frame.
     """
-    outcome = warp_from_native_map(
+    outcome = record_from_native_map(
         ctx.atlas,
-        grid.placement,
-        grid.mm_per_px,
+        frame.placement,
+        frame.fit_mm_per_px,
         native_xy,
-        DETAIL_LEVEL,
         engine=method,
         native_parameters=native_parameters,
         engine_version=engine_version,
     )
     outcome.provenance = {
         **provenance,
-        "section_id": grid.record.id,
-        "linear_handoff": grid.handoff,
-        "section_grid": {
-            "size": list(grid.image.size),
-            "long_edge": FIT_LONG_EDGE,
-            "frame": "oriented rendered section, unframed; not acquisition "
-            "pixels (see linear_handoff)",
+        "section_id": frame.section_id,
+        "linear_frame": {
+            "file_size": list(frame.file_size),
+            "fit_size": list(frame.fit_size),
+            "fit_mm_per_px": frame.fit_mm_per_px,
+            "file_um_per_px": frame.file_um_per_px,
+            "calibration_source": frame.calibration_source,
+            "rotation_deg": frame.rotation_deg,
+            "flip": frame.flip,
+            "section_to_plane": frame.placement.section_to_plane.matrix.tolist(),
+            "frame": "the oriented fit grid; not acquisition pixels",
         },
     }
     return outcome

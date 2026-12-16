@@ -24,8 +24,9 @@ from langslice.job.picture import Picture
 
 if TYPE_CHECKING:
     from langslice.core.atlas.planes import AtlasPlanes
+    from langslice.core.geometry.image import Image as Grid
     from langslice.job.proposal import Proposal
-    from langslice.job.section import Section, SectionRaster
+    from langslice.job.section import Section
 
 PICTURE_MODE = "masks"
 
@@ -35,7 +36,7 @@ def _grid_points(width: int, height: int) -> np.ndarray:
     return np.stack([x, y], axis=-1)
 
 
-def _on_fit(section: Section, points: Any, grid: Frame | str | SectionRaster) -> np.ndarray:
+def _on_fit(section: Section, points: Any, grid: Frame | str | Grid) -> np.ndarray:
     return np.asarray(section.map_points(points, src=grid, dst=Frame.FIT), dtype=np.float64)
 
 
@@ -198,7 +199,7 @@ class SectionMask:
 
     @classmethod
     def from_polygon(
-        cls, section: Section, points: Any, *, grid: Frame | str | SectionRaster = Frame.FIT
+        cls, section: Section, points: Any, *, grid: Frame | str | Grid = Frame.FIT
     ) -> SectionMask:
         """Inside a polygon whose vertices are pixels of *grid*."""
         inside = polygon_mask(_shape(section), _on_fit(section, points, grid))
@@ -211,7 +212,7 @@ class SectionMask:
         strokes: Any,
         *,
         radius_um: float,
-        grid: Frame | str | SectionRaster = Frame.FIT,
+        grid: Frame | str | Grid = Frame.FIT,
     ) -> SectionMask:
         """Painted: every pixel within *radius_um* of the brush *strokes*
         (one ``(N, 2)`` polyline of *grid* pixels, or a list of them)."""
@@ -223,11 +224,11 @@ class SectionMask:
         section: Section,
         array: Any,
         *,
-        grid: Frame | str | SectionRaster = Frame.FIT,
+        grid: Frame | str | Grid = Frame.FIT,
     ) -> SectionMask:
         """A mask of your own (bool, or weights in 0..1, 1 in the mask) on
         *grid* (the fit grid, a frame ``section.map_points`` knows, or a
-        :class:`SectionRaster` of the section), carried onto the fit grid."""
+        image of the section's, ``section.raster(...)``), carried onto the fit grid."""
         values = np.asarray(array, dtype=np.float32)
         if values.ndim != 2:
             raise RefusedError(RefusalCode.BAD_ARGUMENT, "a mask array is (rows, cols)")
@@ -253,19 +254,15 @@ class SectionMask:
             )
         return cls(section.id, np.clip(held, 0.0, 1.0), section.fit_um_per_px, "array")
 
-    def on(self, raster: SectionRaster) -> np.ndarray:
-        """The mask's weights on *raster*'s grid (a :class:`SectionRaster` of
-        its section, any size or orientation), float32 0 to 1."""
+    def on(self, grid: Grid) -> np.ndarray:
+        """The mask's weights on *grid*, an image of its section's (``section.raster(...)``, any
+        size or orientation), float32 0 to 1."""
         import cv2
 
-        if raster.id != self.section_id:
-            raise RefusedError(
-                RefusalCode.BAD_ARGUMENT,
-                f"the raster is {raster.id}'s, the mask {self.section_id}'s",
-            )
-        height, width = int(raster.array.shape[0]), int(raster.array.shape[1])
+        height, width = int(grid.shape[0]), int(grid.shape[1])
         xy1 = np.concatenate([_grid_points(width, height), np.ones((height, width, 1))], axis=-1)
-        fit = xy1 @ np.asarray(raster.to_fit, dtype=np.float64).T
+        to_px = 1000.0 / self.um_per_px
+        fit = xy1 @ (np.diag([to_px, to_px, 1.0]) @ grid.affine).T
         return np.asarray(
             cv2.remap(
                 self.weights,
@@ -334,7 +331,7 @@ class SectionMask:
         strokes: Any,
         *,
         radius_um: float,
-        grid: Frame | str | SectionRaster = Frame.FIT,
+        grid: Frame | str | Grid = Frame.FIT,
         section: Section | None = None,
     ) -> SectionMask:
         """Brush strokes added to the mask (*grid* pixels; a grid other than
@@ -347,7 +344,7 @@ class SectionMask:
         strokes: Any,
         *,
         radius_um: float,
-        grid: Frame | str | SectionRaster = Frame.FIT,
+        grid: Frame | str | Grid = Frame.FIT,
         section: Section | None = None,
     ) -> SectionMask:
         """Brush strokes taken out of the mask."""
@@ -358,7 +355,7 @@ class SectionMask:
         self,
         strokes: Any,
         radius_um: float,
-        grid: Frame | str | SectionRaster,
+        grid: Frame | str | Grid,
         section: Section | None,
     ) -> np.ndarray:
         try:
@@ -467,7 +464,7 @@ class AtlasMask:
         strokes: Any,
         *,
         radius_um: float,
-        grid: Frame | str | SectionRaster = Frame.NATIVE,
+        grid: Frame | str | Grid = Frame.NATIVE,
     ) -> AtlasMask:
         """Painted on *section*'s native atlas plane (strokes in *grid*: the
         native plane, or any section frame carried through its registration)."""
@@ -475,7 +472,7 @@ class AtlasMask:
 
     @classmethod
     def from_polygon(
-        cls, section: Section, points: Any, *, grid: Frame | str | SectionRaster = Frame.NATIVE
+        cls, section: Section, points: Any, *, grid: Frame | str | Grid = Frame.NATIVE
     ) -> AtlasMask:
         """Inside a polygon on *section*'s native atlas plane."""
         inside = polygon_mask(_native_shape(section), _on_native(section, points, grid))

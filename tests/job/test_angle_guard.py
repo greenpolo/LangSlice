@@ -28,8 +28,8 @@ def test_angles_with_the_positions_of_some_sections_are_refused() -> None:
         position_sections(
             job,
             cast("Workspace", None),
-            [{"id": "a__s01.png", "position_mm": 5.0}],
-            {"pitch_deg": -4.0, "yaw_deg": 0.0},
+            [("a__s01.png", 5.0)],
+            (-4.0, 0.0),
         )
     assert refused.value.code == RefusalCode.BAD_ARGUMENT
     assert "all 3 sections" in str(refused.value)

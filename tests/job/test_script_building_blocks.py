@@ -10,6 +10,7 @@ script's pictures are saved as ``look`` saves its own.
 from __future__ import annotations
 
 import json
+from typing import Any
 
 import numpy as np
 import pytest
@@ -80,7 +81,6 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
             section.plane.sample("annotation"),
             atlas.planes(POSITIONS[SECTION]).sample("annotation"),
         )
-        frame = section.frame()
         points = section.to_atlas_um([[10.0, 10.0]])
         assert points.shape == (1, 3)
         assert points[0, 0] == pytest.approx(POSITIONS[SECTION] * 1000.0)
@@ -88,14 +88,16 @@ def test_a_script_reaches_the_atlas_and_a_section_from_the_job() -> None:
         with pytest.raises(RefusedError, match="grid is one of") as bad_grid:
             section.to_atlas_um([[10.0, 10.0]], grid="canvas")
         assert bad_grid.value.code == RefusalCode.BAD_ARGUMENT
-        assert isinstance(frame.plane, AtlasPlanes) and frame.plane.batch_shape == ()
-        assert float(frame.plane.position_mm) == frame.position_mm
-        assert np.array_equal(frame.plane.sample("annotation"), frame.atlas["annotation"])
-        assert np.array_equal(frame.plane.sample("template"), frame.atlas["template"])
+        assert isinstance(section.plane, AtlasPlanes) and section.plane.batch_shape == ()
+        assert float(section.plane.position_mm) == section.position_mm
+        assert np.array_equal(
+            section.plane.sample("annotation"),
+            atlas.reslice(section.slice_plane, "annotation").array,
+        )
         held = atlas.planes(sections=list(POSITIONS))
         assert held.batch_shape == (3,)
         assert np.allclose(held.position_mm, list(POSITIONS.values()))
-        assert np.array_equal(held[0].sample("annotation"), frame.atlas["annotation"])
+        assert np.array_equal(held[0].sample("annotation"), section.plane.sample("annotation"))
         depths = np.array([0.0, 0.05, 0.1])
         table = atlas.planes(depths[:, None], pitch_deg=np.array([0.0, 3.0])[None, :])
         regions = atlas.regions(["CTX", "CTX:left", "STR"])
@@ -126,26 +128,25 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> No
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
         section = job.section(SECTION)
-        frame = section.frame()
-        height, width = frame.image.shape[:2]
-        stored = frame.fit_to_native()
-        here = frame.native_xy()
+        width, height = section.fit_size
+        stored = np.vstack([section.fit_to_native, [0.0, 0.0, 1.0]])
+        here = section.native_xy()
         assert here.shape == (height, width, 2)
         corner = stored @ np.array([width - 1.0, height - 1.0, 1.0])
         assert np.allclose(here[-1, -1], corner[:2])
         moved = stored[:2].copy()
         moved[0, 2] += 3.0
-        proposal = section.transform_from(moved, note="shifted", digest=frame.digest)
+        proposal = section.transform_from(moved, note="shifted", digest=section.digest)
         assert np.allclose(proposal.matrix, moved, atol=1e-6)
-        assert np.allclose(frame.native_xy(proposal.matrix), here + [3.0, 0.0], atol=1e-6)
+        assert np.allclose(section.native_xy(proposal.matrix), here + [3.0, 0.0], atol=1e-6)
         assert np.allclose(proposal.map, here + [3.0, 0.0], atol=1e-6)
         turned = proposal.transform
         assert turned is not None and turned.params is not None and turned.note == "shifted"
         again = section.transform_from(params=turned.params, note="shifted")
         assert np.allclose(again.matrix, proposal.matrix) and again.transform == turned
-        on_section = frame.plane.sample("annotation", xy=here)
+        on_section = section.plane.sample("annotation", xy=here)
         assert on_section.shape == (height, width)
-        inside = frame.atlas["annotation"] > 0
+        inside = section.plane.sample("annotation") > 0
         assert (
             abs(
                 int((on_section > 0).sum()) - int(inside.sum()) / abs(np.linalg.det(stored[:2, :2]))
@@ -153,7 +154,7 @@ def test_the_atlas_lands_on_the_sections_grid_through_a_proposals_matrix() -> No
             < 0.05 * (on_section > 0).sum()
         )
         with refused(RefusalCode.BAD_ARGUMENT, match="2x3"):
-            frame.native_xy(np.eye(2))
+            section.native_xy(np.eye(2))
 
 
 @pytest.mark.slow
@@ -242,20 +243,11 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
         turned = job.section(SECTION).adjusted(rotate_deg=5.0, scale=(1.05, 1.0))
         assert job.write([turned]).ok
         section = job.section(SECTION)
-        frame = section.frame()
-        fit_h, fit_w = frame.image.shape[:2]
-        assert section.fit_size == (fit_w, fit_h)
-        assert section.fit_um_per_px == pytest.approx(frame.fit_um_per_px)
-        assert frame.fit_um_per_px > 0.0
-
-        assert frame.placement is not None and frame.linear is frame.placement
-        mm_per_px = frame.fit_um_per_px / 1000.0
-        assert np.array_equal(frame.fit_to_native(), frame.placement.pixels_to_plane(mm_per_px))
-        assert np.allclose(
-            frame.fit_to_native(frame.identity) @ frame.identity.plane_to_pixels(mm_per_px),
-            np.eye(3),
-            atol=1e-9,
-        )
+        frame = section
+        fit_w, fit_h = section.fit_size
+        assert section.fit_um_per_px == pytest.approx(section.mm_per_px * 1000.0)
+        assert section.fit_um_per_px > 0.0
+        assert section.affine is not None
 
         strided = frame.native_xy(stride=2)
         assert np.allclose(strided, frame.native_xy()[::2, ::2])
@@ -268,22 +260,21 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
         r_um = section.raster(um_per_px=frame.fit_um_per_px * 2.0)
         r_raw = section.raster(raw=True, oriented=False)
         r_chan = section.raster(section.channels[0], oriented=False)
-        assert not hasattr(r_small, "to_section_px")
-        assert not hasattr(r_small, "from_section_px")
-        assert max(r_small.array.shape[:2]) == 40 and r_small.oriented is True
-        assert r_um.oriented is True and r_um.um_per_px is not None
-        assert r_raw.oriented is False and r_chan.oriented is False
+        assert max(r_small.array.shape[:2]) == 40
+        assert r_um.spacing[0] * 1000.0 == pytest.approx(frame.fit_um_per_px * 2.0, rel=0.02)
         assert r_raw.array.shape[:2] == (section.file_size[1], section.file_size[0])
         assert r_chan.array.shape[:2] == r_raw.array.shape[:2]
+        corners = np.array([[0.0, 0.0], [10.0, 5.0], [3.0, 30.0]])
         for held in (r_small, r_um, r_raw, r_chan):
-            assert np.allclose(held.to_file @ held.from_file, np.eye(3), atol=1e-9)
-            assert np.allclose(held.to_fit @ held.from_fit, np.eye(3), atol=1e-9)
+            there = section.map_points(corners, src=held, dst="fit")
+            assert np.allclose(section.map_points(there, src="fit", dst=held), corners, atol=1e-9)
         assert np.allclose(
-            r_small.to_file @ r_small.from_fit,
-            r_raw.to_file @ r_raw.from_fit,
+            section.map_points(corners, src="fit", dst="file"),
+            section.map_points(
+                section.map_points(corners, src="fit", dst=r_raw), src=r_raw, dst="file"
+            ),
             atol=1e-9,
         )
-        assert r_raw.mask_to_section_px(np.ones((4, 5), dtype=np.uint8)).shape == (4, 5)
         with refused(RefusalCode.BAD_ARGUMENT):
             section.raster(long_edge=40, um_per_px=20.0)
         with refused(RefusalCode.BAD_ARGUMENT):
@@ -311,11 +302,11 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
             section.tissue_mask(grid="invalid")
         assert bad_grid.value.code == RefusalCode.BAD_ARGUMENT
 
-        moved = frame.fit_to_native()[:2].copy()
+        moved = section.fit_to_native.copy()
         moved[0, 2] += 2.5
         moved_3 = np.vstack([moved, [0.0, 0.0, 1.0]])
         for raster in (r_small, r_raw):
-            m_raster = (moved_3 @ raster.to_fit)[:2]
+            m_raster = (moved_3 @ fit_of(section, raster))[:2]
             prop = section.transform_from(m_raster, from_grid=raster, digest=frame.digest)
             assert np.allclose(prop.matrix, moved, atol=1e-6)
         prop3 = section.transform_from(moved_3, digest=frame.digest)
@@ -327,7 +318,7 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
         for raster in (r_small, r_raw):
             rh, rw = raster.array.shape[:2]
             ry, rx = np.mgrid[0:rh, 0:rw].astype(np.float64)
-            m_r = (moved_3 @ raster.to_fit)[:2]
+            m_r = (moved_3 @ fit_of(section, raster))[:2]
             r_xy = np.stack(
                 [
                     m_r[0, 0] * rx + m_r[0, 1] * ry + m_r[0, 2],
@@ -339,7 +330,7 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
             assert np.allclose(prop_def.map, expected_xy, atol=1e-5)
         rh, rw = r_small.array.shape[:2]
         ry, rx = np.mgrid[0:rh, 0:rw].astype(np.float64)
-        m_small = (moved_3 @ r_small.to_fit)[:2]
+        m_small = (moved_3 @ fit_of(section, r_small))[:2]
         small_xy = np.stack(
             [
                 m_small[0, 0] * rx + m_small[0, 1] * ry + m_small[0, 2],
@@ -352,7 +343,7 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
 
         written = job.write([prop_ori])
         assert SECTION in written.written
-        frame_warped = job.section(SECTION).frame()
+        frame_warped = job.section(SECTION)
         assert np.allclose(frame_warped.native_xy(warp="applied"), expected_xy, atol=1e-3)
         assert np.allclose(
             frame_warped.native_xy(warp="linear"), frame.native_xy(warp="linear"), atol=1e-5
@@ -361,10 +352,11 @@ def test_raster_frames_tissue_mask_fit_frame_maps_and_from_grid() -> None:
             frame_warped.native_xy(warp="applied", stride=2),
             frame_warped.native_xy(warp="applied")[::2, ::2],
         )
-        other_raster = job.section("s1.png").raster(long_edge=40)
-        with refused(RefusalCode.BAD_ARGUMENT):
-            section.transform_from(moved, from_grid=other_raster)
-        with refused(RefusalCode.BAD_ARGUMENT):
-            section.deformation_from(small_xy, from_grid=other_raster)
         with refused(RefusalCode.BAD_ARGUMENT):
             section.deformation_from(np.zeros((3, 3, 2)), from_grid=r_small)
+
+
+def fit_of(section: Any, image: Any) -> np.ndarray:
+    """3x3: pixel centres of *image*, an image of *section*'s, to fit-grid pixel centres."""
+    to_px = 1.0 / section.mm_per_px
+    return np.diag([to_px, to_px, 1.0]) @ image.affine

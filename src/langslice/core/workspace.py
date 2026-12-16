@@ -86,9 +86,7 @@ class Workspace:
         default_factory=dict, repr=False
     )
     intensity_cache: dict[str, dict[str, Any]] = field(default_factory=dict, repr=False)
-    frame_cache: OrderedDict[str, tuple[tuple[Any, ...], Any]] = field(
-        default_factory=OrderedDict, repr=False
-    )
+    frame_cache: OrderedDict[tuple[Any, ...], Any] = field(default_factory=OrderedDict, repr=False)
     plane_cache: OrderedDict[tuple[float, str, float, float, bool], Rendered] = field(
         default_factory=OrderedDict, repr=False
     )

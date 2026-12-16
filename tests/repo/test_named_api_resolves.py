@@ -44,7 +44,7 @@ from langslice.job.atlas import Atlas
 from langslice.job.picture import Picture
 from langslice.job.proposal import Proposal
 from langslice.job.proposals import Proposals
-from langslice.job.section import FitFrame, Section
+from langslice.job.section import Section
 from langslice.job.settings.tool_table import TOOLS
 from langslice.verbs.handle import JobHandle
 from langslice.verbs.script_context import ScriptContext
@@ -75,7 +75,6 @@ ROOTS: dict[str, object] = {
     "atlas": Atlas,
     "c": ScriptContext,
     "ctx": ScriptContext,
-    "f": FitFrame,
     "planes": AtlasPlanes,
     "picture": Picture,
     "proposal": Proposal,

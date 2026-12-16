@@ -5,7 +5,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
@@ -20,11 +20,10 @@ from langslice.core.stack.affine import (
 )
 from langslice.core.stack.deformation import DeformationRef
 from langslice.job.caller import SCRIPT_CALLER, script_provenance
-from langslice.job.section import AffineView, Section, affine_view, section_of
+from langslice.job.section import Section, linear_frame, section_of
 from langslice.job.stale import section_inputs
 
 if TYPE_CHECKING:
-    from langslice.core.stack.record_store import Grid
     from langslice.core.stack.section import Section as SectionRecord
     from langslice.job.changing.warps import MappedWarp
     from langslice.job.picture import Picture
@@ -56,7 +55,7 @@ class Proposal:
         The section's filename.
     digest
         The digest of the section the proposal was computed from (the
-        ``FitFrame.digest`` it was made with, else the section when the proposal was
+        ``section.digest`` it was made with, else the section when the proposal was
         made). A write refuses the proposal (``STALE_INPUT``) when the section has
         changed since.
     position_mm
@@ -98,22 +97,20 @@ class Proposal:
         return self._native_xy
 
     @property
-    def transform(self) -> AffineView | None:
+    def transform(self) -> StoredAffine | None:
         """The in-plane transform proposed, as ``section.affine`` gives a section's:
-        ``params`` (the six normalized numbers), ``knobs``, ``mirrored``, ``note`` and,
-        from a native fit, the ``fit`` it ran at; None without one.
+        ``params`` (the six normalized numbers), ``physical`` (knobs), ``mirrored``, ``note``
+        and, from a native fit, the ``fit`` it ran at; None without one.
         """
-        return None if self.stored.transform is None else affine_view(self.stored.transform)
+        return self.stored.transform
 
     @property
-    def deformation(self) -> dict[str, Any] | None:
-        """The deformation proposed, as ``section.deformation`` will give it once written:
-        its ``key`` and its one step (``steps``); its numbers are :attr:`summary` and its
-        pixel map :attr:`map`. None without one.
+    def deformation(self) -> DeformationRef | None:
+        """The deformation proposed, as ``section.deformation`` will give it once written: its
+        ``key`` and its one step (``steps``); its numbers are :attr:`summary` and its pixel map
+        :attr:`map`. None without one.
         """
-        if self.stored.warp is None:
-            return None
-        return {"key": self.stored.warp.key, "steps": [copy.deepcopy(dict(self.stored.warp.step))]}
+        return None if self.stored.warp is None else drawn_reference(self.stored.warp)
 
     @property
     def summary(self) -> dict[str, Any]:
@@ -182,8 +179,8 @@ class Proposal:
     @property
     def matrix(self) -> np.ndarray:
         """The section's linear placement under the proposal, as the 2x3 map from fit-grid
-        pixels (``FitFrame.image``) to native atlas pixels: the form
-        ``section.transform_from`` takes, and what ``FitFrame.native_xy(matrix)`` takes to
+        pixels (``section.image()``) to native atlas pixels: the form
+        ``section.transform_from`` takes, and what ``section.native_xy(matrix)`` takes to
         put the atlas on the section's grid. It holds at the candidate plane (:meth:`at`),
         else at the position proposed, else at the section's own, with the transform
         proposed (else the section's).
@@ -206,7 +203,7 @@ class Proposal:
         if self._native_xy is not None:
             return np.asarray(self._native_xy, dtype=np.float64)
         reach = self._at
-        width, height = reach.grids.of(reach.records.get(self.id)).image.size
+        width, height = linear_frame(reach, reach.records.get(self.id), IDENTITY_PARAMS).fit_size
         to_native = self.matrix
         y, x = np.mgrid[0:height, 0:width].astype(np.float64)
         return np.stack(
@@ -271,26 +268,8 @@ def placement_matrix(
     angles: Sequence[float] | None = None,
 ) -> np.ndarray:
     """The 2x3 map from *record*'s fit-grid pixels to native pixels for the numbers *params*."""
-    from langslice.core.stack import record_store
-
-    state = reach.run.state
-    if position_mm is not None or angles is not None:
-        state = copy.deepcopy(state)
-        held = state.by_id(record.id)
-        assert held is not None
-        if position_mm is not None:
-            held.position_mm = float(position_mm)
-        if angles is not None:
-            held.angles = (float(angles[0]), float(angles[1]))
-        held.deformation = None
-        record = held
-    try:
-        grid = record_store.fit_grid(
-            state, reach.run.workspace, record, params=[float(v) for v in params]
-        )
-    except ValueError as exc:
-        raise RefusedError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
-    return grid.placement.pixels_to_plane(grid.mm_per_px)[:2]
+    frame = linear_frame(reach, record, params, position_mm=position_mm, angles=angles)
+    return frame.placement.pixels_to_plane(frame.fit_mm_per_px)[:2]
 
 
 def matrix_proposal(
@@ -309,11 +288,10 @@ def matrix_proposal(
     a refinement of the section's current placement, held at the candidate plane when
     *position_mm* and/or *angles* are given; ``BAD_ARGUMENT`` for a degenerate map.
     """
-    grid = (
-        reach.grids.of(record)
-        if position_mm is None and angles is None
-        else _grid_at(reach, record, position_mm, angles)
-    )
+    from langslice.core.geometry.affine import pixel_center_map
+    from langslice.core.geometry.linear_placement import params_after_grid_step
+
+    frame = linear_frame(reach, record, IDENTITY_PARAMS, position_mm=position_mm, angles=angles)
     given = np.asarray(matrix, dtype=np.float64)
     if given.shape == (3, 3):
         if not np.allclose(given[2], [0.0, 0.0, 1.0], atol=1e-9):
@@ -331,34 +309,17 @@ def matrix_proposal(
         )
     if not is_invertible(m):
         raise RefusedError(RefusalCode.BAD_ARGUMENT, "the map is degenerate or not finite")
-    step = cast("Grid", grid).placement.plane_to_pixels(grid.mm_per_px) @ m
-    params = cast("Grid", grid).params_after(IDENTITY_PARAMS, step)
+    step = frame.placement.plane_to_pixels(frame.fit_mm_per_px) @ m
+    params = params_after_grid_step(
+        IDENTITY_PARAMS,
+        frame.render_size,
+        pixel_center_map(frame.render_size, frame.fit_size),
+        step,
+    )
     made = params_proposal(reach, record, params, note=note, images=images, digest=digest, fit=fit)
     if position_mm is None and angles is None:
         return made
     return made.at(position_mm=position_mm, angles=angles)
-
-
-def _grid_at(
-    reach: Reach,
-    record: SectionRecord,
-    position_mm: float | None,
-    angles: Sequence[float] | None,
-) -> Any:
-    from langslice.core.stack import record_store
-
-    state = copy.deepcopy(reach.run.state)
-    held = state.by_id(record.id)
-    assert held is not None
-    if position_mm is not None:
-        held.position_mm = float(position_mm)
-    if angles is not None:
-        held.angles = (float(angles[0]), float(angles[1]))
-    held.deformation = None
-    try:
-        return record_store.fit_grid(state, reach.run.workspace, held, params=list(IDENTITY_PARAMS))
-    except ValueError as exc:
-        raise RefusedError(RefusalCode.PRECONDITION, f"{record.id}: {exc}") from exc
 
 
 def params_proposal(

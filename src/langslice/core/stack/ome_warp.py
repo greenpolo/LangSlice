@@ -14,8 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from langslice.core.geometry.fields import EngineStep
-from langslice.core.geometry.grids import WorkingGrid
+from langslice.core.stack.record_fields import EngineStep
 from langslice.runtime.files import remove_tree
 
 if TYPE_CHECKING:
@@ -119,13 +118,13 @@ def _image_attributes(
 
 
 def _field_attributes(
-    name: str, frame: str, mm: float, *, grid: WorkingGrid | None = None
+    name: str, frame: str, mm: float, *, step: EngineStep | None = None
 ) -> dict[str, Any]:
     axes = [{"name": "c", "type": "displacement", "discrete": True}, *_plane_axes("millimeter")]
-    if grid is None:
+    if step is None:
         return _image_attributes(name, _system(frame, axes), [1.0, mm, mm])
-    spacing_x, spacing_y = grid.spacing_mm
-    origin_x, origin_y = grid.origin_mm
+    spacing_x, spacing_y = step.spacing_mm
+    origin_x, origin_y = step.origin_mm
     return _image_attributes(
         name, _system(frame, axes), [1.0, spacing_y, spacing_x], origin=[0.0, origin_y, origin_x]
     )
@@ -262,7 +261,7 @@ def write(directory: str | Path, record: DeformableRecord) -> Path:
             ("step_inverse_field", step.inverse_field_mm, PLACED),
         ]
         for name, field_mm, frame in engine_fields:
-            attributes = _field_attributes(name, frame, mm, grid=step.grid)
+            attributes = _field_attributes(name, frame, mm, step=step)
             group = transforms.create_group(name, attributes=attributes)
             planes = _field_planes(field_mm).astype(STEP_DTYPE)
             _array(group, LEVEL, planes, ("c", "y", "x"))

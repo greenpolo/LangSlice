@@ -11,6 +11,7 @@ import numpy as np
 
 from langslice.core.geometry.linear_placement import digest
 from langslice.core.jsonable import JsonObject
+from langslice.core.maps.section_maps import section_frame
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.core.stack import record_store
 from langslice.job.refusal import PUT_BACK, named_section, unknown_sections
@@ -76,7 +77,7 @@ def warp_from_map(
     """The section's deformation from a full map made elsewhere, not written.
 
     *native_xy* is a float ``(H, W, 2)`` array: for each pixel centre of the section's fit grid
-    (:func:`langslice.core.stack.record_store.fit_grid`; ``(W, H)`` its size), the native
+    (:class:`~langslice.core.maps.section_maps.SectionFrame`; ``(W, H)`` its size), the native
     atlas-plane pixel ``(x, y)`` it corresponds to, linear placement and deformation together.
     It becomes a record as every applied deformation is stored: the residual over the section's
     current linear placement. *start* ``linear``: built on nothing the section held before;
@@ -109,7 +110,9 @@ def warp_from_map(
             )
         state, record = trial_placement(state, record, position_mm, angles)
     try:
-        grid = record_store.fit_grid(state, workspace, record)
+        if record.transform is None:
+            raise ValueError(workspace.settings.missing_transform)
+        frame = section_frame(state, workspace, record)
     except (ValueError, OSError) as exc:
         raise RefusedError(RefusalCode.PRECONDITION, message=f"{record.id}: {exc}") from exc
     previous: record_store.DeformableRecord | None = None
@@ -129,8 +132,8 @@ def warp_from_map(
     parent_key = None
     if previous is not None:
         parent_key = record.deformation_key
-    array = _checked_map(record.id, native_xy, grid.image.size)
-    stored_weights = _stored_weights(record.id, weights, grid.image.size)
+    array = _checked_map(record.id, native_xy, frame.fit_size)
+    stored_weights = _stored_weights(record.id, weights, frame.fit_size)
     linear = record_store.linear_key(state, record)
     array = np.ascontiguousarray(array, dtype=np.float64)
     key = digest(
@@ -148,7 +151,7 @@ def warp_from_map(
     )
     outcome = record_store.record_from_map(
         workspace,
-        grid,
+        frame,
         array,
         method=method,
         provenance={

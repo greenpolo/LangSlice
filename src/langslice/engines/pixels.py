@@ -1,8 +1,8 @@
 """Pixel work the in-tree engines share: area averaging, the placed atlas outline, the slide's
 level and colour, and sampling an image at points.
 
-STalign, emlddmm and SPOmiAlign each read a section on its fit grid
-(:class:`~langslice.job.section.FitFrame`) and put it, or the atlas, on a grid of their own.
+STalign, emlddmm and SPOmiAlign each read a section on its fit grid (``section.image(name)``)
+and put it, or the atlas, on a grid of their own.
 """
 
 from __future__ import annotations
@@ -11,7 +11,6 @@ import cv2
 import numpy as np
 
 from langslice.core.maps.section_maps import point_rows
-from langslice.job.section import FitFrame
 
 
 def area_average(image: np.ndarray, factor: float) -> tuple[np.ndarray, tuple[float, float]]:
@@ -24,13 +23,6 @@ def area_average(image: np.ndarray, factor: float) -> tuple[np.ndarray, tuple[fl
         return image, (1.0, 1.0)
     wd, hd = max(1, round(w / factor)), max(1, round(h / factor))
     return cv2.resize(image, (wd, hd), interpolation=cv2.INTER_AREA), (w / wd, h / hd)
-
-
-def placed_matrix(frame: FitFrame) -> np.ndarray:
-    """The map from native atlas pixels to fit-grid pixels as placed (3 x 3): the inverse of
-    ``frame.fit_to_native()``, or the unplaced one while the section has no transform.
-    """
-    return np.linalg.inv(frame.fit_to_native())
 
 
 def border_pixels(image: np.ndarray) -> np.ndarray:
@@ -47,12 +39,13 @@ def slide_colour(stain: np.ndarray) -> tuple[float, ...]:
     return tuple(float(v) for v in np.median(border_pixels(stain), axis=0))
 
 
-def placed_outline(frame: FitFrame, size: tuple[int, int]) -> np.ndarray:
-    """True where the atlas's annotated plane, at the section's linear placement, covers a
-    fit-grid pixel (*size* is ``(width, height)``).
+def placed_outline(labels: np.ndarray, placed: np.ndarray, size: tuple[int, int]) -> np.ndarray:
+    """True where the atlas's annotated plane (*labels* on its native pixels), moved by *placed*
+    (3 x 3, native pixels to fit-grid pixels), covers a fit-grid pixel (*size* is ``(width,
+    height)``).
     """
-    inside = (frame.atlas["annotation"] > 0).astype(np.uint8)
-    moved = cv2.warpAffine(inside, placed_matrix(frame)[:2], size, flags=cv2.INTER_NEAREST)
+    inside = (np.asarray(labels) > 0).astype(np.uint8)
+    moved = cv2.warpAffine(inside, np.asarray(placed)[:2], size, flags=cv2.INTER_NEAREST)
     return moved > 0
 
 

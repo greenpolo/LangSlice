@@ -28,7 +28,7 @@ def test_a_new_workspace_reads_the_kept_render_and_a_changed_image_is_drawn_agai
         with mock.patch.object(Workspace, "working_source", side_effect=AssertionError):
             again = job.sections[0].raster(um_per_px=50.0)
         assert np.array_equal(first.array, again.array)
-        assert np.allclose(first.to_fit, again.to_fit)
+        assert np.allclose(first.affine, again.affine)
         image = Path(workspace.image_path(section.id))
         held = image.stat()
         os.utime(image, ns=(held.st_atime_ns, held.st_mtime_ns + 10**9))

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
 
 from PIL import Image
@@ -16,7 +15,8 @@ from langslice.core.pictures.frame import frames_of
 from langslice.core.pictures.grid import source_frame
 from langslice.core.refusal import RefusalCode, RefusedError
 from langslice.job.looking.look import save_pictures
-from langslice.job.views import PICTURE_FILE, PictureRecord
+from langslice.job.picture import saved_image
+from langslice.job.views import PictureRecord
 
 if TYPE_CHECKING:
     from langslice.core.workspace import Workspace
@@ -36,20 +36,6 @@ class Zoomed:
     stale: bool = False
     sheet: int | None = None
     box: list[float] = field(default_factory=list)
-
-
-def _saved_image(job: Job, record: PictureRecord) -> Image.Image | None:
-    """The picture as saved: from memory (a dry run's newest), else its JPEG; None when neither."""
-    try:
-        if record.picture is not None:
-            return record.picture.image.convert("RGB")
-        if record.path:
-            path = Path(job.layout.resolve(record.path)) / PICTURE_FILE
-            if path.is_file():
-                return Image.open(path).convert("RGB")
-    except (OSError, ValueError):
-        return None
-    return None
 
 
 def _target(job: Job, picture: int | None) -> PictureRecord:
@@ -143,7 +129,7 @@ def zoom_picture(
     if crop:
         source_number = int((recipe or {}).get("source") or 0)
         original = job.views.lookup(source_number) if source_number else None
-        saved = _saved_image(job, original) if original is not None else None
+        saved = saved_image(job, original) if original is not None else None
         if saved is None:
             raise RefusedError(
                 RefusalCode.PRECONDITION,
@@ -154,7 +140,7 @@ def zoom_picture(
                 ),
             )
     else:
-        saved = _saved_image(job, target)
+        saved = saved_image(job, target)
         if saved is None and renderer != looks.RENDERER:
             raise RefusedError(
                 RefusalCode.PRECONDITION,

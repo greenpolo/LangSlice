@@ -170,7 +170,7 @@ def test_tissue_pieces_and_what_the_tissue_covers_of_each_region() -> None:
         assert sided[0].area_mm2 > 0.0 and sided[1].area_mm2 > 0.0
         assert sided[0].area_mm2 + sided[1].area_mm2 == pytest.approx(full[1].area_mm2)
         assert sided[2].area_mm2 == 0.0 and np.isnan(sided[2].covered)
-        native_x = section.frame().native_xy()[..., 0]
+        native_x = section.native_xy()[..., 0]
         animal_left = (whole.weights * (native_x > MIDLINE_COLUMN + 2)).astype(np.float32)
         animal_right = (whole.weights * (native_x < MIDLINE_COLUMN - 2)).astype(np.float32)
         one_side = job.atlas.regions(["STR:left", "STR:right"])

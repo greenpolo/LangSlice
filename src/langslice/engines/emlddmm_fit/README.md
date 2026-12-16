@@ -7,19 +7,18 @@ proposal per section, and `langslice.engines.emlddmm_plane(sections, slot_um, ..
 cutting angles and each section's position on them, nothing written; `job.write` writes the
 ones the script keeps.
 
-- `api.py`: the calls; `call.py`: one stack fit, checked and built; `plane.py`: the plane fit.
-- `settings.py` (constants, `Options`), `stack.py` (the sections read onto the stack's grid),
-  `run.py` (the engine's request and its answer read onto each section), `landing.py` (each
-  section's proposal).
-- `engine.py`: the fit, LangSlice's `StackLDDMMRegistration` (`engines/lddmm/stack.py`:
+- `api.py`: the calls. Each builds the stack, one `StackLDDMMRegistration` (`engines/lddmm/stack.py`:
   emlddmm's energy, its stack affine and per-slice rigid motions with their metric-raised steps,
   `lock_slice_axis`, `out_of_plane` and `up_vector`, its step reduction, block contrast and
-  three-class sorting, over a pyramid, on `stackfit.VelocityField` flowed on its grid), in
-  LangSlice's process or its engine service. The tests hold it to emlddmm's own outputs
-  recorded in `tests/data/vendored`.
+  three-class sorting, over a pyramid, on `stackfit.VelocityField` flowed on its grid) set as the
+  published example (`stack_method`), runs its `register` in LangSlice's process or its engine
+  service, and reads each section's map back as a proposal. The tests hold the registration to
+  emlddmm's own outputs recorded in `tests/data/vendored`.
+- `settings.py` (constants, `Options`), `stack.py` (what each section contributes, read onto the
+  stack's grid, and the lattice each section's map is read back on).
 - The job's own atlas image (one added with `job.atlas.add_image` too) is averaged to 50 um in
   the calling process (`../atlas_average.py`, kept in the core's atlas cache) and the volume
-  travels in the request; the engine never loads an atlas by name.
+  is the registration's moving image; the engine never loads an atlas by name.
 
 ## The plane fit
 

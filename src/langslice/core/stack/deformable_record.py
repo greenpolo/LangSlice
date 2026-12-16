@@ -12,18 +12,10 @@ from typing import Any
 import numpy as np
 
 from langslice.core.atlas.planes import SlicePlane
-from langslice.core.geometry.fields import (
-    EngineStep,
-    MeshStep,
-    StoredStep,
-    rebuilt_fields,
-)
-from langslice.core.geometry.grids import WorkingGrid
 from langslice.core.geometry.placement import Placement
 from langslice.core.jsonable import JsonObject, to_jsonable
 from langslice.core.space import as_plane
 from langslice.core.stack import ome_warp
-from langslice.core.stack.fit_settings import FitSettings
 from langslice.core.stack.flags import FitFlag
 from langslice.core.stack.json_reads import (
     list_at,
@@ -36,6 +28,12 @@ from langslice.core.stack.json_reads import (
 from langslice.core.stack.ome_warp import (
     WARP_STORE,
     at_storage_precision,
+)
+from langslice.core.stack.record_fields import (
+    EngineStep,
+    MeshStep,
+    StoredStep,
+    rebuilt_fields,
 )
 
 logger = logging.getLogger(__name__)
@@ -292,7 +290,7 @@ class DeformableRecord:
     placement: Placement
     mm_per_px: float
     section_size: tuple[int, int]
-    settings: FitSettings | None
+    settings: dict[str, Any] | None
     field_mm: np.ndarray
     inverse_field_mm: np.ndarray | None
     inverse_source: str
@@ -325,7 +323,7 @@ class DeformableRecord:
             "parent": None if self.parent is None else self.parent.saved_as,
             "placement": placement_json(self.placement, self.mm_per_px),
             "section_size": list(self.section_size),
-            "settings": None if self.settings is None else self.settings.to_dict(),
+            "settings": None if self.settings is None else dict(self.settings),
             "field_convention": (
                 "field_mm[y, x] = [dx, dy] mm: section pixel (x, y) at (x, y)*mm_per_px "
                 "corresponds to placed-atlas point (x, y)*mm_per_px + field; native = "
@@ -405,9 +403,7 @@ class DeformableRecord:
                 placement=placement,
                 mm_per_px=mm_per_px,
                 section_size=(int(meta["section_size"][0]), int(meta["section_size"][1])),
-                settings=None
-                if meta["settings"] is None
-                else FitSettings.from_dict(meta["settings"]),
+                settings=None if meta["settings"] is None else dict(meta["settings"]),
                 field_mm=field_mm,
                 inverse_field_mm=inverse_mm,
                 inverse_source=str(meta["inverse_source"]),
@@ -463,9 +459,12 @@ def _read_fields(
     if kind == FIELDS_ENGINE:
         working = numbers_at(object_at(engine, "working_grid"), "size")
         working_size = (int(working[0]), int(working[1]))
-        grid = WorkingGrid((width, height), mm_per_px, working_size)
         step = EngineStep(
-            grid, _present(arrays["step_field_mm"]), _present(arrays["step_inverse_field_mm"])
+            (width, height),
+            mm_per_px,
+            working_size,
+            _present(arrays["step_field_mm"]),
+            _present(arrays["step_inverse_field_mm"]),
         )
     elif kind == FIELDS_MESH:
         mesh = object_at(engine, "native_parameters")
