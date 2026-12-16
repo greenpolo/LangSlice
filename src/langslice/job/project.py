@@ -21,6 +21,7 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from langslice.core.sections.cells import cell_channels
 from langslice.core.sections.discovery import IMAGE_EXTENSIONS, discover_slices, natural_key
+from langslice.core.sections.reading import read_pixel_size_um
 from langslice.core.space import Plane
 from langslice.job.folder.recent import remember_project
 from langslice.job.settings.spec import (
@@ -185,6 +186,7 @@ NAMES = Names()
 
 _SECTION_NUMBER = re.compile(r"(?i)[ _\-.]*(?:section|slice|sec|sl|s)?[ _\-.]*(\d+)[a-z]?$")
 _UNSAFE = re.compile(r"[^A-Za-z0-9 _.\-]+")
+_DIGITS = re.compile(r"\d+")
 
 
 def project_file(folder: str | os.PathLike[str]) -> Path:
@@ -273,6 +275,25 @@ def _stem_key(path: str) -> str:
     return _SECTION_NUMBER.sub("", Path(path).stem).strip(" _-.")
 
 
+def _brain_keys(files: list[str]) -> dict[str, str]:
+    """Each file's proposed brain name before folders split it.
+
+    The name is the stem without its trailing section number, else the folder's
+    name. A folder whose files each keep a different name, the names differing
+    only in their digits, numbers its sections before another number (Allen's
+    ``s002_102127698``): the whole folder is one brain, named by the folder."""
+    keys = {path: _stem_key(path) or Path(path).parent.name for path in files}
+    by_folder: dict[Path, list[str]] = {}
+    for path in files:
+        by_folder.setdefault(Path(path).parent, []).append(path)
+    for folder, members in by_folder.items():
+        names = {keys[path] for path in members}
+        if len(members) > 1 and len(names) == len(members):
+            if len({_DIGITS.sub("", name) for name in names}) == 1:
+                keys.update(dict.fromkeys(members, folder.name))
+    return keys
+
+
 def safe_name(text: str) -> str:
     """*text* as a brain or agent name (:class:`Names`): unsafe characters as ``_``."""
     cleaned = _UNSAFE.sub("_", text).strip(" ._")[: NAMES.max_length]
@@ -282,8 +303,7 @@ def safe_name(text: str) -> str:
 def propose_brains(files: list[str]) -> dict[str, list[str]]:
     """Group image files into brains."""
     by_key: dict[str, list[str]] = {}
-    for path in files:
-        key = _stem_key(path) or Path(path).parent.name
+    for path, key in _brain_keys(files).items():
         by_key.setdefault(key, []).append(path)
     groups: dict[str, list[str]] = {}
     for key, members in by_key.items():
@@ -491,6 +511,28 @@ def problems(project: Project) -> list[str]:
         if len(names) > 1
     ]
     return found
+
+
+def unknown_pixel_sizes(project: Project) -> dict[str, list[str]]:
+    """Each brain's image files with no pixel size: the project and the brain give
+    none for them and their own tags say none (a PNG or a JPEG never does). Without
+    one a section's micrometres are a guess, so the person is asked for it."""
+    unknown: dict[str, list[str]] = {}
+    for name, brain in project.brains.items():
+        given = brain.pixel_size_um if brain.pixel_size_um is not None else project.pixel_size_um
+        if given is not None and not isinstance(given, dict):
+            continue
+        sized = set(given or {})
+        missing = [
+            Path(path).name
+            for section, path in section_ids(brain).items()
+            if section not in sized
+            and Path(path).name not in sized
+            and read_pixel_size_um(path) is None
+        ]
+        if missing:
+            unknown[name] = missing
+    return unknown
 
 
 def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> JobSpec:

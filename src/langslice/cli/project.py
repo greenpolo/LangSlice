@@ -101,7 +101,17 @@ def described(folder: Path, project: Project) -> dict[str, Any]:
         "project": project.model_dump(mode="json"),
         "problems": projects.problems(project),
         "unassigned": projects.unassigned(project),
+        "pixel_size_unknown": projects.unknown_pixel_sizes(project),
     }
+
+
+def pixel_size_warnings(project: Project) -> list[str]:
+    """One warning per brain whose files have no pixel size, saying what to ask."""
+    return [
+        f"brain {name}: {len(files)} of its files give no pixel size ({files[0]}, ...): ask the "
+        "person for the micrometres per pixel of the scans and set --pixel-size-um"
+        for name, files in projects.unknown_pixel_sizes(project).items()
+    ]
 
 
 SHARED = ("atlas", "plane", "thickness_um", "interval_um", "pixel_size_um")
@@ -269,7 +279,9 @@ def launch(folder: Path, project: Project, agent: str, *, atlas_loader: Any = No
             "prompt_file": str(saved),
             "role": launches.ROLE,
         }
-    return Envelope(result={**described(folder, project), "agents": agents})
+    envelope = Envelope(result={**described(folder, project), "agents": agents})
+    envelope.warnings = pixel_size_warnings(project)
+    return envelope
 
 
 def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None) -> Envelope:
@@ -308,7 +320,10 @@ def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None
         with stdout_to_stderr():
             made = prepare(where, project, atlas_loader=atlas_loader)
         envelope = Envelope(result={**described(where, project), **made})
-        envelope.warnings = [f"brain {name}: {why}" for name, why in made["failed"].items()]
+        envelope.warnings = [
+            *(f"brain {name}: {why}" for name, why in made["failed"].items()),
+            *pixel_size_warnings(project),
+        ]
         return envelope
     edits: dict[str, Callable[[], Project]] = {
         "add": lambda: projects.add_images(project, args.paths, args.brain),

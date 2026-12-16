@@ -46,7 +46,10 @@ until it answers.
 window edits too (`langslice-project.json`, [file formats](../reference/file_formats.md#projects-langslice-projectjson)):
 the window shows each change as the file changes. Every call prints one JSON
 envelope whose `result` is the project as it now stands, what keeps it from a
-run (`problems`) and the brains no agent registers yet (`unassigned`).
+run (`problems`), the brains no agent registers yet (`unassigned`) and each brain's
+files that give no pixel size (`pixel_size_unknown`: no setting gives one and the file's
+tags say none, as in every PNG and JPEG). `prepare` and `launch` warn about those:
+ask the user for the scans' micrometres per pixel and `set --pixel-size-um`.
 
 ```bash
 langslice project "D:/Exp12 cFos" new
@@ -61,7 +64,7 @@ langslice project "D:/Exp12 cFos" prepare
 |---|---|
 | `new [--name NAME]` | Make the project in the folder (made when missing) |
 | `show` | Print the project |
-| `add PATH ... [--brain NAME]` | Add images or folders of images; without `--brain` they are grouped into proposed brains by the name before the section number, else by folder |
+| `add PATH ... [--brain NAME]` | Add images or folders of images; without `--brain` they are grouped into proposed brains by the name before the section number, else by folder (also when a folder's names differ only in their digits, as in Allen's `s002_102127698`) |
 | `move IMAGE ... --to BRAIN` | Move images to a brain (made when new); a brain left empty is dropped |
 | `order BRAIN IMAGE ...` | Put a brain's images in order |
 | `rename OLD NEW` | Rename a brain |
