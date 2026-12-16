@@ -446,6 +446,32 @@ class AtlasMask:
         return cls(pixels, None, "regions " + ", ".join(regions.names))
 
     @classmethod
+    def damage(cls, section: Section) -> AtlasMask:
+        """The damage marked on *section* (``mark_damage``: its regions, their sides applied, a
+        side of the picture read through the section's placement), on any plane the mask is
+        asked for. ``~AtlasMask.damage(s)`` is the atlas a fit of your own compares, and
+        ``.grow(damage_margin_um(s))`` the zone LangSlice's own damage-aware fits leave out.
+        Empty while nothing is marked. On a plane of your own, ``planes.mask(s.damaged_regions)``
+        gives the regions too (hemisphere sides only)."""
+        from langslice.core.atlas.sampling import ANNOTATION
+        from langslice.core.geometry.affine import IDENTITY_PARAMS
+        from langslice.core.sections.damage import exclusions
+        from langslice.job.section import linear_frame
+
+        def pixels(on: Section, planes: AtlasPlanes) -> np.ndarray:
+            record = on.reach.records.get(on.id)
+            _, marked = exclusions(record)
+            if not marked:
+                return np.zeros(_grid(planes), dtype=bool)
+            lost = RegionSet.of(on.reach.run.workspace.atlas, marked)
+            identity = linear_frame(on.reach, record, IDENTITY_PARAMS)
+            to_fit = identity.placement.plane_to_pixels(identity.fit_mm_per_px)
+            labels = np.asarray(planes.sample(ANNOTATION, order=0)).reshape(_grid(planes))
+            return np.asarray(lost.mask(labels, lost.sides_on(planes, to_fit)), dtype=bool)
+
+        return cls(pixels, None, f"damage marked on {section.id}")
+
+    @classmethod
     def from_array(cls, section: Section, array: Any) -> AtlasMask:
         """A mask of your own on *section*'s native atlas plane (bool,
         ``section.plane.grid_shape``)."""
@@ -553,6 +579,30 @@ class AtlasMask:
     ) -> AtlasMask:
         """Brush strokes taken out on *section*'s native plane."""
         return self - AtlasMask.from_brush(section, strokes, radius_um=radius_um, grid=grid)
+
+
+def damage_marked(section: Section) -> np.ndarray | None:
+    """:meth:`AtlasMask.damage` on *section*'s own native plane; None while nothing is marked."""
+    return AtlasMask.damage(section).on(section) if section.damaged_regions else None
+
+
+def damage_zone(section: Section) -> np.ndarray | None:
+    """The marked damage widened by :func:`damage_margin_um`, on *section*'s own native plane:
+    what LangSlice's damage-aware fits leave out; None while nothing is marked."""
+    if not section.damaged_regions:
+        return None
+    return AtlasMask.damage(section).grow(damage_margin_um(section)).on(section)
+
+
+def damage_margin_um(section: Section) -> float:
+    """The margin LangSlice's damage-aware fits leave around marked damage, um at the atlas's
+    brain size."""
+    from langslice.core.atlas.brain_size import brain_scale
+    from langslice.core.geometry.mask_margins import EXCLUSION_MARGIN_MM
+
+    return round(
+        float(EXCLUSION_MARGIN_MM * brain_scale(section.reach.run.workspace.atlas)) * 1000.0, 1
+    )
 
 
 def _grid(planes: AtlasPlanes) -> tuple[int, int]:

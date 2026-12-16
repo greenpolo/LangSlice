@@ -18,10 +18,9 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from langslice.core.atlas.planes import AtlasPlanes, SlicePlane
-from langslice.core.geometry.affine import IDENTITY_PARAMS
 from langslice.core.geometry.image import Image
 from langslice.core.refusal import RefusalCode, RefusedError
-from langslice.job.section import Section, linear_frame
+from langslice.job.section import Section
 
 if TYPE_CHECKING:
     from langslice.job.atlas import Atlas
@@ -88,37 +87,6 @@ def placed_matrix(section: Section) -> np.ndarray:
     """3x3: native atlas pixels to fit-grid pixels under the section's linear placement (the
     inverse of ``section.fit_to_native``)."""
     return np.linalg.inv(np.vstack([section.fit_to_native, [0.0, 0.0, 1.0]]))
-
-
-def damage_margin_mm(section: Section) -> float:
-    """The margin every native fit leaves around marked damage, mm at the atlas's brain size."""
-    from langslice.core.atlas.brain_size import brain_scale
-    from langslice.core.geometry.mask_margins import EXCLUSION_MARGIN_MM
-
-    return round(float(EXCLUSION_MARGIN_MM * brain_scale(section.reach.run.workspace.atlas)), 4)
-
-
-def damage(section: Section, labels: np.ndarray) -> tuple[np.ndarray | None, np.ndarray | None]:
-    """``(excluded, zone)`` on the section's native plane (*labels* its annotation there): the
-    pixels of its marked damage regions (sides included) and those widened by
-    :func:`damage_margin_mm`, which every native fit leaves out; ``(None, None)`` while none is
-    marked."""
-    from langslice.core.atlas.regions import RegionSet
-    from langslice.core.sections.damage import exclusions
-    from langslice.core.sections.mask_shapes import grown
-
-    record = section.reach.records.get(section.id)
-    _, marked = exclusions(record)
-    if not marked:
-        return None, None
-    atlas = section.reach.run.workspace.atlas
-    planes = planes_of(section)
-    identity = linear_frame(section.reach, record, IDENTITY_PARAMS)
-    to_fit = identity.placement.plane_to_pixels(identity.fit_mm_per_px)
-    lost = RegionSet.of(atlas, marked)
-    excluded = lost.mask(np.asarray(labels), lost.sides_on(planes, to_fit))
-    spacing_mm = float(np.mean(planes.px_um)) / 1000.0
-    return excluded, grown(excluded, damage_margin_mm(section) / spacing_mm) > 0
 
 
 @dataclass(frozen=True)
@@ -195,6 +163,7 @@ def inputs_block(
     (``"none"`` or ``"script"``), the atlas-side damage and what the engine does to brightness.
     """
     from langslice.core.atlas.images import nissl_note
+    from langslice.job.masks import damage_margin_um
 
     note = nissl_note(section.reach.run.workspace.atlas, atlas_image)
     return {
@@ -210,7 +179,7 @@ def inputs_block(
         "mask": mask,
         "damage": {
             "regions": list(section.damaged_regions),
-            "margin_mm": damage_margin_mm(section),
+            "margin_mm": damage_margin_um(section) / 1000.0,
             "side": "atlas",
         },
         "brightness": brightness,
