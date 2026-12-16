@@ -31,9 +31,12 @@ user added in the window but put in no brain; no agent registers them.
 
 Set the project up yourself. The user talks about their experiment in their own
 words and may not know you can do this: they need not learn LangSlice's
-commands, files or terms (job folders, tasks, agents' prompts), and you never
-ask them to run a `langslice` command. Do every step you can, then ask what is
-left in one plain message, then tell them what you set.
+commands, files or terms (job folders, tasks, agents' prompts). The one
+command they run is `langslice gui`, the LangSlice window: when it is not open
+(`langslice window` says), ask them to open it, so they watch the project fill
+in as you set it up and review it there. Do every step you can, then ask what
+is left in one plain message, then tell them what you set and where in the
+window to look.
 
 - The user's message names a project ("Read my LangSlice project at ..."):
   run `langslice project FOLDER show` and work from it.
