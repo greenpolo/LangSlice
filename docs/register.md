@@ -1,4 +1,4 @@
-# Register brains
+# Tutorial
 
 Pictured sections: Allen Mouse Brain Connectivity Atlas, Allen Institute for
 Brain Science ([connectivity.brain-map.org](https://connectivity.brain-map.org)).

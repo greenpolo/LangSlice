@@ -6,7 +6,7 @@ Rules for an agent setting up a registration: never register sections yourself; 
 
 ## Docs
 
-- [Register brains](https://langslice.readthedocs.io/en/latest/register.html): the LangSlice window (`langslice gui`): a project's brains, settings and agents, the prompt that starts the run, watching it, review comments, exports and the result files
+- [Tutorial](https://langslice.readthedocs.io/en/latest/register.html): the LangSlice window (`langslice gui`): a project's brains, settings and agents, the prompt that starts the run, watching it, review comments and exports
 - [Tools](https://langslice.readthedocs.io/en/latest/tools.html): every registration tool in one line
 - [ABBA](https://langslice.readthedocs.io/en/latest/abba.html): opening a registration in ABBA
 - [Troubleshooting](https://langslice.readthedocs.io/en/latest/troubleshooting.html)

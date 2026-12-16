@@ -119,4 +119,4 @@ and restart the app.
 
 ### 3. Open the window
 
-Run `langslice gui` and go on to [Register brains](../register.md).
+Run `langslice gui` and go on to the [Tutorial](../register.md).

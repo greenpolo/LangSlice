@@ -19,19 +19,19 @@
 :file: _includes/ascii_hero.html
 ```
 
-:::{container} ls-lead
-Your AI agent places each brain section in an atlas, so you can count cells
-per region.
-:::
+LangSlice is a set of tools that lets AI agents register brain slices to
+neuroanatomical atlases. For now, 2D histological sections only.
 
-:::{admonition} Before you start
-:class: important
+## Supported agents
 
-Your AI provider sees your sections, and the agent can be wrong: check every
-result.
-:::
+- Claude Code
+- Antigravity
+- Codex
 
-Start with [Installation](getting-started/install.md).
+## Quickstart
+
+- [Installation](getting-started/install.md)
+- [Tutorial](register.md)
 
 ## Cite LangSlice
 
