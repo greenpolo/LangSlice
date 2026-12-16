@@ -14,6 +14,7 @@ from typing import Any
 
 from langslice.cli.job.envelope import Envelope
 from langslice.core.refusal import RefusalCode
+from langslice.job import library_copy
 from langslice.job.folder.layout import ENV_DIR, JobLayout
 from langslice.runtime.files import remove_tree
 from langslice.runtime.processes import build, module_command, start_detached
@@ -84,16 +85,30 @@ def _make(layout: JobLayout) -> bool:
         else [sys.executable, "-m", "venv", str(folder)]
     )
     subprocess.run(command, check=True, capture_output=True, stdin=subprocess.DEVNULL)
-    (_site_packages(folder) / PARENT_PTH).write_text(
-        "".join(f"import site; site.addsitedir({str(path)!r})\n" for path in _parent_paths()),
-        encoding="utf-8",
-        newline="\n",
-    )
+    write_paths(layout)
     requirements = layout.folder / REQUIREMENTS
     if requirements.is_file() and requirements.read_text(encoding="utf-8").strip():
         _pip(folder, ["-r", str(requirements)])
         return True
     return False
+
+
+def write_paths(layout: JobLayout) -> None:
+    """What the job's environment imports: the agent's own copy of the library first when its
+    folder holds one (also named by ``LANGSLICE_LIBRARY`` for the processes it starts), then the
+    LangSlice that runs and its environment's packages (:func:`_parent_paths`)."""
+    lines = []
+    copy = library_copy.library_folder(layout.folder)
+    if (copy / library_copy.PACKAGE / "__init__.py").is_file():
+        held = str(copy.resolve())
+        lines += [
+            f"import os; os.environ[{library_copy.ENV_VARIABLE!r}] = {held!r}\n",
+            f"import sys; sys.path.insert(0, {held!r})\n",
+        ]
+    lines += [f"import site; site.addsitedir({str(path)!r})\n" for path in _parent_paths()]
+    (_site_packages(env_dir(layout)) / PARENT_PTH).write_text(
+        "".join(lines), encoding="utf-8", newline="\n"
+    )
 
 
 def install(layout: JobLayout, packages: list[str]) -> None:

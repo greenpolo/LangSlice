@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from langslice.cli.job import environment
+from langslice.job import library_copy
 from langslice.job.folder.layout import JobLayout
 from langslice.runtime.machine import machine_words
 from langslice.runtime.slots import gpu_slots
@@ -110,8 +111,10 @@ def launch_prompt(
     missing), scripts and scratch; for one brain its job folder. *notes* adds to each brain's
     notes, by its job folder's name. ``ImportError`` when the MCP package is missing; ``OSError`` or
     ``subprocess.SubprocessError`` when the environment cannot be made; ``ValueError`` for a
-    folder without a job. *library* is the agent's own copy of the library, when it has one: the
-    prompt then says so.
+    folder without a job. *library* is the agent's own copy of the library, when it has one
+    (:func:`langslice.job.library_copy.make_copy`): the prompt then says so and each brain's job
+    folder names it. The environment's path is written again either way, so its Python imports
+    the copy when *own* holds one.
     """
     from langslice.mcp.server import Brains, open_folder, opening_pages
 
@@ -121,6 +124,7 @@ def launch_prompt(
     for part in (Path(own.folder) / "scripts", Path(own.folder) / "scratch"):
         part.mkdir(parents=True, exist_ok=True)
     environment.ensure(own)
+    environment.write_paths(own)
     write_library(own.folder)
     brains = Brains({})
     try:
@@ -129,6 +133,8 @@ def launch_prompt(
             write_library(Path(folder))
             name = brains.add(open_folder(str(folder), no_job, atlas_loader))
             given_notes[name] = (notes or {}).get(Path(folder).name, "")
+            if library is not None:
+                library_copy.record_copy(folder, Path(library).parent)
         named = list(brains.held.items())
         first = named[0][1]
         several = len(named) > 1

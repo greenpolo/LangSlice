@@ -36,6 +36,7 @@ from langslice.cli.job.parsers import (
     verb_parser,
 )
 from langslice.core.refusal import FAILED_STATUSES, RefusalCode, ReplyStatus
+from langslice.job import library_copy
 from langslice.job.folder.lock import JobBusy
 from langslice.verbs.descriptions.door_text import NOTES_KEY
 from langslice.verbs.jobs import Opened
@@ -506,7 +507,10 @@ def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelop
         return Envelope.failure(RefusalCode.NOT_FOUND, str(exc))
     role = launches.ROLE
     try:
-        prompt = launches.launch_prompt([layout.folder], layout, atlas_loader=atlas_loader)
+        library = library_copy.make_copy(layout.folder)
+        prompt = launches.launch_prompt(
+            [layout.folder], layout, atlas_loader=atlas_loader, library=library
+        )
     except ImportError as exc:
         return Envelope.failure(
             RefusalCode.ENGINE_UNAVAILABLE,
@@ -523,6 +527,7 @@ def launch(folder: str, rest: list[str], *, atlas_loader: Any = None) -> Envelop
         result={
             "role": role,
             "job_folder": str(layout.folder),
+            "library": str(library),
             "prompt": made.prompt,
         },
         artifacts=[{"path": str(saved), "kind": "launch"}],
