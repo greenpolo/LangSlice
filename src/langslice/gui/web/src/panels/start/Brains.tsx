@@ -1,14 +1,16 @@
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
+import { look, lookAway } from '../../data/looking';
+import { pick as choose, type PickKind } from '../../data/pick';
 import { edit, fileName, isMarked, naturalCompare, thumbUrl, useProjects, type Brain, type EditOp, type ImageRow, type ProjectView } from '../../data/projects';
+import { Dialog } from '../../ui/Dialog';
 import { Icon, SlideStack } from '../../ui/Icon';
 import { Menu, type MenuItem } from '../../ui/Menu';
 import { useDrag } from '../../ui/drag';
 import { DUR, EASE_OUT, LAYOUT_SPRING } from '../../ui/motion';
-import { Browser, Dialog, Sheet } from '../browse/Browser';
-import { GroupImages } from '../browse/Grouping';
 import { BrainDetails } from './BrainDetails';
+import { GroupImages } from './Grouping';
 
 const THUMB_EDGE = 220;
 const GAP = 8;
@@ -79,7 +81,7 @@ function ownSettings(brain: Brain | undefined) {
   ].filter(Boolean).join(' · ');
 }
 
-export function Brains({ view, home }: { view: ProjectView; home: string }) {
+export function Brains({ view }: { view: ProjectView }) {
   const project = view.project!;
   const sections = view.sections ?? {};
   const marked = useProjects(s => s.marked);
@@ -90,7 +92,8 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
   const [details, setDetails] = useState<string | null>(null);
   const [renaming, setRenaming] = useState<string | null>(null);
   const [local, setLocal] = useState<Local | null>(null);
-  const [adding, setAdding] = useState(false);
+  const [choosing, setChoosing] = useState(false);
+  const [unreached, setUnreached] = useState('');
   const [grouping, setGrouping] = useState(false);
   const [inspect, setInspect] = useState<string | null>(null);
   const [box, setBox] = useState<Box | null>(null);
@@ -125,6 +128,8 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
   selectedNow.current = selected;
 
   useEffect(() => { setSelected(s => s.filter(p => all.includes(p))); }, [view.version]);
+  useEffect(() => { look({ brain: open ?? '', section: inspect ? fileName(inspect) : '' }); }, [open, inspect]);
+  useEffect(() => lookAway, []);
   useEffect(() => {
     const pane = scope.current?.closest<HTMLElement>('.setup-scroll');
     if (!pane) return;
@@ -201,6 +206,19 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
     const error = await edit(...ops);
     if (error) setLocal(null);
   }
+
+  async function addImages(kind: PickKind) {
+    setChoosing(true);
+    setUnreached('');
+    const picked = await choose(kind);
+    setUnreached(picked.error);
+    setChoosing(false);
+    if (picked.paths.length) await run({ op: 'add', paths: picked.paths, group: 'unsorted' });
+  }
+  const adders = (first: string) => <>
+    <button type="button" className={first} disabled={choosing} onClick={() => addImages('image-files')}><Icon name="plus" />Add images</button>
+    <button type="button" className="button" disabled={choosing} onClick={() => addImages('image-folder')}><Icon name="folder" />Add a folder</button>
+  </>;
 
   function pick(e: MouseEvent, path: string) {
     if (e.shiftKey && anchor && all.includes(anchor)) {
@@ -319,14 +337,13 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
         <div className="empty-images">
           <SlideStack />
           <h2>Add section images</h2>
-          <p>Choose image files or folders. They stay where they are.</p>
-          <button type="button" className="button primary" onClick={() => setAdding(true)}><Icon name="plus" />Add images</button>
+          <p>Choose image files or a folder of images. They stay where they are.</p>
+          <div className="empty-actions">{adders('button primary')}</div>
         </div>
       ) : (
-        <div className="brains-bar">
-          <button type="button" className="button" onClick={() => setAdding(true)}><Icon name="plus" />Add images</button>
-        </div>
+        <div className="brains-bar">{adders('button')}</div>
       )}
+      {unreached && <p className="said bad" role="alert">{unreached}</p>}
       <LayoutGroup>
         <AnimatePresence initial={false}>
           {unsorted.length > 0 && (
@@ -394,11 +411,8 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
           </footer>
         </Dialog>
       )}
-      <Sheet open={adding}>
-        <Browser mode="images" title="Add images" start={home} onClose={() => setAdding(false)} />
-      </Sheet>
       {grouping && (
-        <Dialog title="Make brains" className="browser" onClose={() => setGrouping(false)}>
+        <Dialog title="Make brains" className="make-brains" onClose={() => setGrouping(false)}>
           <GroupImages paths={unsorted} close={() => setGrouping(false)} />
         </Dialog>
       )}

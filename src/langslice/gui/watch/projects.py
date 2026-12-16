@@ -31,6 +31,7 @@ from langslice.job.project import (
 MARK_S = 8.0
 MAX_RECENT = 40
 WRITE_TRIES = 3
+IGNORED_FILES = frozenset({".DS_Store", "Thumbs.db", "desktop.ini"})
 
 
 @dataclass(frozen=True)
@@ -72,6 +73,33 @@ def changes(old: Project, new: Project, at: float) -> list[Mark]:
     ]
     marks += [Mark("removed-agent", name, at) for name in old.agents if name not in new.agents]
     return marks
+
+
+@dataclass(frozen=True)
+class Chosen:
+    """What a folder the person chose can be for a project: ``new`` (empty), ``project`` (it
+    holds the project *name*), ``occupied`` (it holds *items* files and no project) or
+    ``unreadable`` (it holds a project file that cannot be read, said in *error*)."""
+
+    folder: str
+    state: str
+    name: str = ""
+    items: int = 0
+    error: str = ""
+
+
+def chosen_folder(folder: str) -> Chosen:
+    """What the folder *folder* can be for a project; ``NotADirectoryError`` for a file."""
+    where = Path(os.path.abspath(os.path.expanduser(folder)))
+    if project_file(where).is_file():
+        try:
+            return Chosen(str(where), "project", name=read_project(where).name)
+        except (OSError, ValueError) as exc:
+            return Chosen(str(where), "unreadable", error=str(exc))
+    if where.exists() and not where.is_dir():
+        raise NotADirectoryError(f"{where} is not a folder")
+    items = 0 if not where.exists() else len(set(os.listdir(where)) - IGNORED_FILES)
+    return Chosen(str(where), "occupied" if items else "new", items=items)
 
 
 class PixelSizes:
@@ -307,12 +335,25 @@ class ProjectList:
         with self.lock:
             return self._add(where)
 
-    def new(self, folder: str, name: str) -> int:
-        """Make a project in *folder* named *name*, and list it; its index."""
-        where = Path(os.path.abspath(os.path.expanduser(folder)))
+    def new(self, folder: str, name: str) -> tuple[int, bool]:
+        """Make a project in the empty *folder* named *name* (the folder's name when empty), or
+        list the project it already holds; its index and whether the folder held one already.
+        ``ValueError`` for a folder that holds other files, or a project file that is
+        unreadable."""
+        found = chosen_folder(folder)
+        if found.state == "project":
+            return self.open(folder), True
+        if found.state == "unreadable":
+            raise ValueError(found.error)
+        if found.state == "occupied":
+            raise ValueError(
+                f"{found.folder} is not empty and is not a LangSlice project. "
+                "Make a new, empty folder and choose it."
+            )
+        where = Path(found.folder)
         new_project(where, name)
         with self.lock:
-            return self._add(where.resolve())
+            return self._add(where.resolve()), False
 
     def listing(self, jobs: JobList) -> list[dict[str, Any]]:
         """Each project's row on the Projects page."""

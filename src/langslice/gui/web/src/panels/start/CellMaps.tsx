@@ -4,8 +4,8 @@
 // the brain's notes, where the agent reads them.
 import { AnimatePresence, motion } from 'motion/react';
 import { useState } from 'react';
+import { pick, type PickKind } from '../../data/pick';
 import { displayPath, fileName, useProjects, type Cells } from '../../data/projects';
-import { Browser, Sheet } from '../browse/Browser';
 import { DUR, EASE_OUT } from '../../ui/motion';
 
 const TABLE = /\.(csv|tsv|csv\.gz|tsv\.gz|parquet)$/i;
@@ -21,30 +21,38 @@ function channelName(path: string, taken: string[]) {
   return name;
 }
 
-export function CellMaps({ name, cells, near, onSet }: { name: string; cells: Cells[]; near: string; onSet: (cells: Cells[]) => Promise<void> }) {
+export function CellMaps({ cells, near, onSet }: { cells: Cells[]; near: string; onSet: (cells: Cells[]) => Promise<void> }) {
   const home = useProjects(s => s.home);
-  const [browsing, setBrowsing] = useState<number | 'new' | null>(null);
+  const [choosing, setChoosing] = useState(false);
+  const [unreached, setUnreached] = useState('');
   const last = cells[cells.length - 1];
-  const start = last ? folderOf(last.table || last.folder) : near ? folderOf(folderOf(near)) : home;
+  const start = last ? folderOf(last.table || last.folder) : near ? folderOf(folderOf(near)) : '';
   const placed = (path: string): Partial<Cells> => (TABLE.test(path)
     ? { table: path, folder: '' }
     : { folder: path, table: '', section_column: '' });
-  const pick = (paths: string[]) => {
-    const path = paths[0];
-    const target = browsing;
-    setBrowsing(null);
-    if (!path || target === null) return;
+  async function choose(kind: PickKind, target: number | 'new') {
+    setChoosing(true);
+    setUnreached('');
+    const picked = await pick(kind, start);
+    setUnreached(picked.error);
+    setChoosing(false);
+    const path = picked.paths[0];
+    if (!path) return;
     if (target === 'new') {
       const row: Cells = { channel: channelName(path, cells.map(c => c.channel)), marker: '', folder: '', table: '', section_column: '', units: 'px', pixel_size_um: null };
-      onSet([...cells, { ...row, ...placed(path) }]);
-    } else onSet(cells.map((c, k) => (k === target ? { ...c, ...placed(path) } : c)));
-  };
+      await onSet([...cells, { ...row, ...placed(path) }]);
+    } else await onSet(cells.map((c, k) => (k === target ? { ...c, ...placed(path) } : c)));
+  }
   return (
     <div className="cell-maps">
       <div className="cell-maps-head">
         <span className="detail-label">Cell maps</span>
-        <button type="button" className="link" onClick={() => setBrowsing('new')}>Add cell maps…</button>
+        <span className="cell-adders">
+          <button type="button" className="link" disabled={choosing} onClick={() => choose('cell-table', 'new')}>Add a table…</button>
+          <button type="button" className="link" disabled={choosing} onClick={() => choose('cell-folder', 'new')}>Add a folder…</button>
+        </span>
       </div>
+      {unreached && <p className="said bad" role="alert">{unreached}</p>}
       {!cells.length && <p className="help">Choose a single table or a folder with one file per section. Match the filenames to the section names.</p>}
       <AnimatePresence initial={false}>
         {cells.map((c, i) => (
@@ -53,17 +61,14 @@ export function CellMaps({ name, cells, near, onSet }: { name: string; cells: Ce
             transition={{ duration: DUR.disclose, ease: EASE_OUT }}>
             <div className="cell-place">
               <span className="cell-path" title={c.table || c.folder}>{displayPath(c.table || c.folder, home)}</span>
-              <button type="button" className="link" onClick={() => setBrowsing(i)}>Change…</button>
+              <button type="button" className="link" disabled={choosing}
+                onClick={() => choose(c.table ? 'cell-table' : 'cell-folder', i)}>Change…</button>
               <button type="button" className="icon-button cell-remove" aria-label={`Remove cell map ${c.channel}`} onClick={() => onSet(cells.filter((_, k) => k !== i))}>×</button>
             </div>
           </motion.div>
         ))}
       </AnimatePresence>
       {cells.length > 0 && <p className="help">Include the markers and units in this brain’s notes.</p>}
-      <Sheet open={browsing !== null}>
-        <Browser mode="cells" title={browsing === 'new' ? `Cell maps for ${name}` : 'Change cell map'} action="Use this folder"
-          start={start} onPick={pick} onClose={() => setBrowsing(null)} />
-      </Sheet>
     </div>
   );
 }

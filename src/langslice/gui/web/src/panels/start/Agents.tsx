@@ -6,7 +6,7 @@ import { LAYOUT_SPRING } from '../../ui/motion';
 import { useDrag } from '../../ui/drag';
 import { Icon } from '../../ui/Icon';
 import { go } from '../../data/nav';
-import { Dialog } from '../browse/Browser';
+import { Dialog } from '../../ui/Dialog';
 
 const MODELS = ['opus', 'sonnet', 'fable', 'haiku'];
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];

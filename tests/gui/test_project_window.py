@@ -13,9 +13,8 @@ from PIL import Image
 
 from langslice.gui.forms.projects import EditError, choices, edit
 from langslice.gui.server import GuiServer
-from langslice.gui.watch.folders import listing
 from langslice.gui.watch.jobs import JobList, JobWatcher
-from langslice.gui.watch.projects import ProjectList, ProjectWatch, changes
+from langslice.gui.watch.projects import ProjectList, ProjectWatch, changes, chosen_folder
 from langslice.job.project import (
     Project,
     add_images,
@@ -143,14 +142,40 @@ def test_changes_name_new_reordered_and_dropped_brains(tmp_path: Path) -> None:
     assert found == {("brain", "B"), ("removed", "A")}
 
 
-def test_the_browser_lists_folders_and_images_in_natural_order(tmp_path: Path) -> None:
-    _images(tmp_path, "s10.png", "s2.png")
-    (tmp_path / "slide1").mkdir()
-    (tmp_path / ".hidden").mkdir()
-    (tmp_path / "notes.txt").write_text("x")
-    listed = listing(str(tmp_path))
-    assert [entry["name"] for entry in listed["folders"]] == ["slide1"]
-    assert [entry["name"] for entry in listed["images"]] == ["s2.png", "s10.png"]
+def test_a_chosen_folder_is_new_a_project_or_taken(tmp_path: Path) -> None:
+    empty = tmp_path / "Exp12"
+    empty.mkdir()
+    (empty / "Thumbs.db").write_text("x")
+    assert chosen_folder(str(empty)).state == "new"
+    assert chosen_folder(str(tmp_path / "later")).state == "new"
+    where, _ = _project(tmp_path)
+    held = chosen_folder(str(where))
+    assert (held.state, held.name) == ("project", "exp")
+    taken = chosen_folder(str(tmp_path / "Imaging"))
+    assert (taken.state, taken.items) == ("occupied", 4)
+    (empty / "langslice-project.json").write_text("{}")
+    assert chosen_folder(str(empty)).state == "unreadable"
+    with pytest.raises(NotADirectoryError):
+        chosen_folder(str(tmp_path / "Imaging" / "A_s001.png"))
+
+
+def test_a_new_project_takes_an_empty_folder_and_opens_a_project_it_holds(tmp_path: Path) -> None:
+    listed = ProjectList()
+    folder = tmp_path / "Exp12 cFos"
+    folder.mkdir()
+    index, opened = listed.new(str(folder), "")
+    assert not opened and read_project(folder).name == "Exp12 cFos"
+    assert listed.new(str(folder), "Other") == (index, True)
+    assert read_project(folder).name == "Exp12 cFos"
+    _, files = _project(tmp_path)
+    with pytest.raises(ValueError, match="not empty"):
+        listed.new(str(Path(files[0]).parent), "Imaging")
+    assert not (Path(files[0]).parent / "langslice-project.json").exists()
+    broken = tmp_path / "broken"
+    broken.mkdir()
+    (broken / "langslice-project.json").write_text("{")
+    with pytest.raises(ValueError, match="not a LangSlice project"):
+        listed.new(str(broken), "")
 
 
 def test_the_server_makes_edits_and_shows_only_listed_images(tmp_path: Path) -> None:
@@ -173,8 +198,9 @@ def test_the_server_makes_edits_and_shows_only_listed_images(tmp_path: Path) -> 
             code = answer[2] if len(answer) == 3 else 200
             return code, json.loads(answer[0])
 
-        code, opened = post("projects/open", {"folder": str(where)})
-        assert code == 200 and opened["index"] == 0
+        code, opened = post("projects/new", {"folder": str(where)})
+        assert code == 200 and opened["index"] == 0 and opened["opened"] is True
+        assert server.post(base + "projects/open", headers, b"{}") == 405
         series = tmp_path / "Myelin"
         scans = _images(series, "NM01_s002_10x_M.png", "NM01_s007_10x_M.png")
         request = {"op": "add", "paths": [str(series), *files], "group": "folder"}
@@ -244,12 +270,6 @@ def test_the_run_says_what_each_agent_is_doing(tmp_path: Path) -> None:
     assert doing["title"] == "Warping sections with FireANTs"
     assert (doing["done"], doing["total"]) == (2, 3) and doing["sections"] == sections
     assert run["agents"]["agent-1"]["current"] == "A" and run["brains"]["B"]["doing"] is None
-
-
-def test_the_cells_browser_lists_cell_tables(tmp_path: Path) -> None:
-    (tmp_path / "TH_cells.csv").write_text("section,x,y\n")
-    (tmp_path / "notes.txt").write_text("x")
-    assert [entry["name"] for entry in listing(str(tmp_path))["tables"]] == ["TH_cells.csv"]
 
 
 def _calibrated(path: Path, um_per_px: float) -> str:

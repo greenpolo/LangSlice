@@ -1,5 +1,6 @@
 import { MotionConfig, motion } from 'motion/react';
 import { Activity, useEffect, useState } from 'react';
+import { Reporter } from './data/looking';
 import { Export } from './panels/export/Export';
 import { Icon } from './ui/Icon';
 import { DUR, EASE_IN_OUT } from './ui/motion';
@@ -59,6 +60,7 @@ export function App() {
   return (
     <MotionConfig reducedMotion="user">
       <div className="window">
+        <Reporter />
         <header className="bar">
           <div className="crumbs">
             <button type="button" className="brand" aria-label="LangSlice projects" onClick={() => go({ tab: 'projects' })}>
