@@ -7,8 +7,8 @@ from pathlib import Path
 
 import langslice
 from langslice.job.folder.layout import JobLayout
-from langslice.job.settings.tool_table import TOOLS, enabled
 from langslice.verbs.descriptions.render import summary
+from langslice.verbs.library_reference import VERBS, one_line
 from langslice.verbs.served import SERVED
 
 logger = logging.getLogger(__name__)
@@ -19,13 +19,8 @@ TOOLS_FILE = "TOOLS.md"
 
 def card_text(layout: JobLayout) -> str:
     images = str(layout.image_folder) if layout.image_folder is not None else "the images"
-    run = set(enabled(scripting=True))
-    verbs = "\n".join(
-        f"- `{name}` ({verb.kind}, {verb.group}): {summary(name)}"
-        for name, verb in TOOLS.items()
-        if name in run
-    )
-    served = ", ".join(f"`{name}`" for name in enabled() if name in SERVED)
+    served = ", ".join(f"`{name}`" for name in ("start_job", "show_stack", *SERVED))
+    verbs = "\n".join(f"- `{name}`: {one_line(summary(name), 110)}" for name in VERBS)
     example = "(`job.status()`)"
     histories = "`sections/<name>/history.jsonl`: every registration a section held."
     return f"""# LangSlice job folder
@@ -56,8 +51,9 @@ are (row, col), centres at integers. Section positions in `state.json` and the v
 millimetres along the slicing axis.
 
 ## Tools
-A script has these as methods (Python, below, `help(job.TOOL)` for one's arguments); a
-registration agent's MCP serves {served} and no other, so the rest are called from a script.
+The MCP serves {served} and no other. Every verb below is also a method of `job` in a script
+(`help(job.TOOL)` for one's arguments); `make_image`, `mark_damage` and
+`landmark_triangulation` are called from a script only.
 {verbs}
 
 ## Python

@@ -1,59 +1,172 @@
-"""``LIBRARY.md`` in a job folder: every class and function a script uses, in one file."""
+"""``LIBRARY.md`` in a job folder: a cheat sheet of the names a script uses, one line each."""
 
 from __future__ import annotations
 
 import inspect
-from collections.abc import Callable, Iterable
+import re
+from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
 LIBRARY_FILE = "LIBRARY.md"
+LINE_CHARS = 78
+
+_ROLE = re.compile(r":\w+:`~?([^`]*?)`")
+_SENTENCE_END = re.compile(r"(?<=\.)\s")
+
+VERBS = (
+    "look",
+    "zoom",
+    "status",
+    "machine",
+    "make_image",
+    "mark_damage",
+    "set_landmarks",
+    "landmark_triangulation",
+    "submit",
+)
+JOB = ("atlas", "sections", "section", "pictures", "write", "writing", "folder", "context")
+SECTION = (
+    "name",
+    "channels",
+    "image_names",
+    "image",
+    "raster",
+    "mm_per_px",
+    "fit_to_native",
+    "slice_plane",
+    "plane_of",
+    "native_xy",
+    "to_atlas_um",
+    "from_atlas_um",
+    "region_at",
+    "map_points",
+    "coverage",
+    "tissue_mask",
+    "overlay",
+    "initial_transform",
+    "transform",
+    "adjusted",
+    "placed_at",
+    "transform_from",
+    "deformation_from",
+    "pieces_deformation",
+    "proposal_from",
+    "history",
+    "undo",
+)
+ATLAS = (
+    "name",
+    "orientation",
+    "slicing",
+    "images",
+    "tree",
+    "find",
+    "regions",
+    "acronyms",
+    "partition",
+    "planes",
+    "extents",
+    "placement_of",
+    "reslice",
+    "volume",
+    "sampler",
+)
+PICTURES = (
+    "show",
+    "saved",
+    "zoom",
+    "sheet",
+    "caption",
+    "labelled",
+    "masks",
+    "planes",
+)
+PROPOSAL = ("at", "picture", "matrix", "deformation", "map", "transform", "note", "summary")
+PROPOSALS = ("best_per_section", "by_section", "for_section", "load", "save", "select", "pictures")
+SECTION_MASK = (
+    "tissue",
+    "pieces",
+    "from_regions",
+    "from_polygon",
+    "from_brush",
+    "full",
+    "empty",
+    "grow",
+    "shrink",
+    "seen_background",
+    "on",
+)
+ATLAS_MASK = (
+    "damage",
+    "from_regions",
+    "from_polygon",
+    "from_brush",
+    "from_array",
+    "full",
+    "empty",
+    "grow",
+    "shrink",
+    "on",
+)
+ENGINES = (
+    "register",
+    "ElastixAffineRegistration",
+    "ElastixBSplineRegistration",
+    "FireantsAffineRegistration",
+    "FireantsSyNRegistration",
+    "LDDMMRegistration",
+    "StainPreparation",
+    "RegistrationResult",
+    "stalign",
+    "stalign_plane",
+    "emlddmm",
+    "emlddmm_plane",
+    "spomialign",
+    "deepslice",
+    "planes_near",
+    "matched_fraction",
+)
+STACKFIT = (
+    "search_depths",
+    "fit_at_planes",
+    "search_angles",
+    "refine_stack",
+    "DepthSearch",
+    "AngleSearch",
+    "CandidateFits",
+    "StackImages",
+)
+IMAGE = ("size", "spacing", "values_at", "with_array")
+TRANSFORMS = ("AffineTransform", "DisplacementField", "CompositeTransform", "resample")
 
 
-def _first_paragraph(thing: Any) -> str:
-    doc = inspect.getdoc(thing) or ""
-    paragraph = doc.split("\n\n", 1)[0]
-    return " ".join(paragraph.split())
+def one_line(thing: Any, limit: int = LINE_CHARS) -> str:
+    """The first sentence of *thing*'s help (or of the text *thing*), without reST markup, cut to
+    *limit* characters."""
+    doc = thing if isinstance(thing, str) else inspect.getdoc(thing) or ""
+    text = _ROLE.sub(r"\1", " ".join(doc.split("\n\n", 1)[0].split()).replace("``", "`"))
+    sentence = _SENTENCE_END.split(text, 1)[0].rstrip(".:")
+    if len(sentence) <= limit:
+        return sentence
+    return sentence[: limit - 1].rsplit(" ", 1)[0].rstrip(",;:( ") + "..."
 
 
-def _signature(thing: Callable[..., Any], name: str) -> str:
-    try:
-        held = str(inspect.signature(thing))
-    except (TypeError, ValueError):
-        held = "(...)"
-    return f"{name}{held.replace('(self, ', '(').replace('(self)', '()')}"
+def entry(owner: Any, name: str) -> str:
+    """One cheat-sheet line: *name* of *owner*, with ``(...)`` when it is called."""
+    member = inspect.getattr_static(owner, name, None)
+    if member is None:
+        member = getattr(owner, name)
+    if isinstance(member, property):
+        return f"- `{name}`: {one_line(member)}"
+    if isinstance(member, staticmethod | classmethod):
+        member = member.__func__
+    called = inspect.isfunction(member) or inspect.ismethod(member)
+    return f"- `{name}{'(...)' if called else ''}`: {one_line(member)}"
 
 
-def _members(cls: type) -> Iterable[tuple[str, Any]]:
-    for name, member in inspect.getmembers(cls):
-        if name.startswith("_") or not getattr(member, "__module__", "langslice").startswith(
-            "langslice"
-        ):
-            continue
-        yield name, member
-
-
-def _class_lines(cls: type, title: str) -> list[str]:
-    lines = [f"## {title}", "", _first_paragraph(cls), ""]
-    for name, member in _members(cls):
-        if isinstance(member, property):
-            lines.append(f"- `{name}` (property): {_first_paragraph(member)}")
-        elif inspect.isfunction(member) or inspect.ismethod(member):
-            lines.append(f"- `{_signature(member, name)}`: {_first_paragraph(member)}")
-    return [*lines, ""]
-
-
-def _function_lines(module: Any, names: Iterable[str], title: str) -> list[str]:
-    lines = [f"## {title}", "", _first_paragraph(module), ""]
-    for name in names:
-        member = getattr(module, name)
-        if inspect.isclass(member):
-            lines.append(f"- `{name}` (class): {_first_paragraph(member)}")
-        elif callable(member):
-            lines.append(f"- `{_signature(member, name)}`: {_first_paragraph(member)}")
-        elif not isinstance(member, frozenset):
-            lines.append(f"- `{name}`: {_first_paragraph(member)}")
-    return [*lines, ""]
+def group(title: str, owner: Any, names: Iterable[str]) -> list[str]:
+    return [f"## {title}", "", *(entry(owner, name) for name in names), ""]
 
 
 PIECE_EXAMPLE = """## Worked example: a piece of tissue fitted on its own
@@ -102,52 +215,47 @@ def library_text(folder: str) -> str:
     from langslice.core.geometry import transforms
     from langslice.core.geometry.image import Image
     from langslice.engines import stackfit
-    from langslice.engines.stackfit import losses
     from langslice.job.atlas import Atlas
     from langslice.job.masks import AtlasMask, SectionMask
     from langslice.job.pictures import Pictures
     from langslice.job.proposal import Proposal
     from langslice.job.proposals import Proposals
     from langslice.job.section import Section
+    from langslice.verbs.descriptions.render import summary
     from langslice.verbs.handle import JobHandle
 
+    verbs = [f"- `{name}(...)`: {one_line(summary(name))}" for name in VERBS]
     lines = [
         "# LangSlice library",
         "",
-        f'`import langslice; job = langslice.open_job(r"{folder}")`. Every class and '
-        "function a script uses: its signature and the first paragraph of its help; "
-        "`help(...)` gives the rest. Written from the library itself by `init` and "
-        "`launch`.",
+        f'`import langslice; job = langslice.open_job(r"{folder}")`. What each public name is '
+        "for, one line each; `help(name)` gives the arguments and the rest. Written from the "
+        "library by `init` and `launch`.",
+        "",
+        "## Verbs: methods of `job` (`job.look(...)`), the tools' arguments, plus these",
+        "",
+        *verbs,
+        "",
+        *group("job", JobHandle, JOB),
+        *group("job.section(name), job.sections", Section, SECTION),
+        *group("job.atlas", Atlas, ATLAS),
+        *group("job.pictures", Pictures, PICTURES),
+        *group(
+            "langslice.Proposal (a section's result; job.write([proposal]) writes it)",
+            Proposal,
+            PROPOSAL,
+        ),
+        *group("langslice.Proposals (what the engines return)", Proposals, PROPOSALS),
+        *group("langslice.SectionMask (a mask on a section's fit grid)", SectionMask, SECTION_MASK),
+        *group("langslice.AtlasMask (a mask on the atlas plane)", AtlasMask, ATLAS_MASK),
+        *group("langslice.engines", engines, ENGINES),
+        *group("langslice.engines.stackfit (searches over a whole stack)", stackfit, STACKFIT),
+        *group("langslice.Image (`array`, `affine`)", Image, IMAGE),
+        *group("Transforms (RegistrationResult.transform)", transforms, TRANSFORMS),
+        "Other names (loss terms, preparation steps, settings): `help(langslice.engines)`, "
+        "`help(langslice.engines.stackfit)`.",
         "",
     ]
-    lines += _class_lines(JobHandle, "job (`langslice.open_job`)")
-    lines += _class_lines(Section, "job.section(name), job.sections")
-    lines += _class_lines(Atlas, "job.atlas")
-    lines += _class_lines(Pictures, "job.pictures")
-    lines += _class_lines(Proposal, "Proposal (langslice.Proposal)")
-    lines += _class_lines(
-        Proposals, "Proposals (langslice.Proposals; what langslice.engines returns)"
-    )
-    lines += _class_lines(SectionMask, "SectionMask (langslice.SectionMask)")
-    lines += _class_lines(AtlasMask, "AtlasMask (langslice.AtlasMask)")
-    lines += _function_lines(engines, engines.__all__, "langslice.engines")
-    lines += _class_lines(
-        Image, "Image (langslice.Image; section.image, section.raster, job.atlas.reslice)"
-    )
-    lines += _function_lines(
-        transforms,
-        ("AffineTransform", "DisplacementField", "CompositeTransform", "resample"),
-        "Transforms (langslice.AffineTransform, ...; RegistrationResult.transform)",
-    )
-    lines += _function_lines(stackfit, stackfit.__all__, "langslice.engines.stackfit")
-    names = [
-        name
-        for name in vars(losses)
-        if not name.startswith("_")
-        and inspect.isfunction(getattr(losses, name))
-        and getattr(losses, name).__module__ == losses.__name__
-    ]
-    lines += _function_lines(losses, names, "langslice.engines.stackfit.losses")
     lines.append(PIECE_EXAMPLE.replace("{folder}", folder))
     return "\n".join(lines).rstrip() + "\n"
 

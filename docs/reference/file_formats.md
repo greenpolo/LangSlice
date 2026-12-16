@@ -38,7 +38,11 @@ The files most readers use are the exports (`exports/quicknii.json`,
                         turns, a script_write line per write a script's job.context landed),
                         replies/<n>_<verb>.json (each agent CLI command's whole envelope as printed and each MCP tool's full answer),
                         launches/<n>_<role>.md (the exact launch prompts of `langslice job FOLDER launch`),
-                        engine.log (what the registration engines printed while they fit);
+                        engine.log (what the registration engines printed while they fit),
+                        library.patch (written at submit for an agent with its own copy of the
+                        library, the one LANGSLICE_LIBRARY or library_copy.json names: the unified
+                        diff of its core, job, engines and verbs against the release),
+                        library_copy.json (the copy of the agent last launched on the brain);
                         env.lock, held while env/ is made
   cache/renders/        the sections' renders up to 2048 px, named by what they show and their image file's size and time, read by later processes instead of decoding the image again (safe to delete)
   trace/                a coding agent's session copied in by its harness plugin, and its launch check (<harness>_<session>.launch.json)
@@ -143,6 +147,17 @@ set its own), `tasks`, `instructions`, `exports`, `brains`, `agents` and
   and VERSO), `dmc-brainmap` and `abba`; the main agent prepares their files
   once a brain is checked.
 
+Each launch gives each agent it starts its own copy of LangSlice's library,
+made anew from the LangSlice that runs, in `<agent folder>/library/langslice/`
+(for one brain launched alone, its job folder plays the agent's folder): the
+subpackages `core`, `job`, `engines` and `verbs` whole, and the package's
+`__init__.py` and `__main__.py`; the `__init__.py` ends by adding the running LangSlice's package folder to
+`__path__` so the other subpackages load from there. The agent's Python
+(`env/`) puts `library/` first on its path and sets `LANGSLICE_LIBRARY` to it
+for the processes it starts; an edit in one agent's copy reaches no other
+agent and no later launch. Each brain's `logs/library_copy.json` names the
+copy of the agent last launched on it.
+
 Brain and agent names are folder names: letters, digits, spaces, `_`, `-` and
 `.`, at most 64 characters, not starting with a dot or a space.
 
@@ -179,7 +194,7 @@ Format 1.
 |---|---|
 | `format_version` | 1 |
 | `written_by` | the LangSlice version |
-| `source` | the code that wrote it: `version`, `commit` (the git commit of the LangSlice checkout, null for an installed package) and `uncommitted_changes` (whether that checkout had uncommitted edits to tracked files), read once per process |
+| `source` | the code that wrote it: `version`, `commit` (the git commit of the LangSlice checkout, null for an installed package) and `uncommitted_changes` (whether that checkout had uncommitted edits to tracked files), read once per process; when the brain's agent was launched with its own copy of the library (`logs/library_copy.json` names it), also `library_copy` (the copy's folder) and `library_copy_hash` (SHA-256 of the copy's files as they are now) |
 | `note`, `convention` | what the file is; the conventions above, in words |
 | `atlas` | `name`, `version`, `orientation`, `shape` (voxels per axis), `resolution_um` (per axis) |
 | `plane` | `coronal`, `sagittal` or `horizontal` |

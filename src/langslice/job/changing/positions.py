@@ -76,9 +76,8 @@ def checked_request(
     angles: tuple[float, float] | None = None,
 ) -> None:
     """Refuse (``BAD_ARGUMENT``, nothing written) what :func:`position_sections` would refuse:
-    a position or angle that is not finite, nothing asked, or angles asked with the positions of
-    only some sections (they would move every section, which a call naming a few does not
-    mean). A caller that writes something else in the same step checks here first."""
+    a position or angle that is not finite, or nothing asked.
+    A caller that writes something else in the same step checks here first."""
     import math
 
     if not all(math.isfinite(value) for _, value in positions):
@@ -87,16 +86,6 @@ def checked_request(
         raise RefusedError(RefusalCode.BAD_ARGUMENT, message="cutting angles must be finite")
     if not positions and angles is None:
         raise RefusedError(RefusalCode.BAD_ARGUMENT, message="give sections or cutting_angles")
-    if angles is not None and positions and len(positions) < len(job.state.slices):
-        raise RefusedError(
-            RefusalCode.BAD_ARGUMENT,
-            message=(
-                f"cutting_angles tilt the plane of all {len(job.state.slices)} sections, not "
-                f"only the {len(positions)} named here: write them in a call of their own, or "
-                "with every section's position. To try a tilt on one section, draw the atlas "
-                "at those angles (`look` or `atlas.planes`), which writes nothing."
-            ),
-        )
 
 
 def position_sections(

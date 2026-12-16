@@ -410,8 +410,8 @@ comments on ...`), so an agent launched on the job starts with them.
 Records the atlas regions a section has lost: regions whose tissue is missing
 from the section, or lies folded over other anatomy, including one
 hemisphere. `stalign`, `emlddmm`, `emlddmm_plane` and `spomialign` leave those
-regions out, so intact tissue inside a mark goes unfitted; `stalign_plane`,
-`stalign_3d` and `register` leave them out only when given a mask. Small tears, bubbles, stains,
+regions out, so intact tissue inside a mark goes unfitted; `stalign_plane` and
+`stalign_3d` fit them; `register` leaves them out only when given a mask. Small tears, bubbles, stains,
 low contrast and folds within an intact outline are not marked. A section is
 damaged exactly when it has marked regions. A note supplied in the job's
 [`inputs.damaged`](settings.md#inputs) is information for the agent; only

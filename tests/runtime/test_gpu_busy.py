@@ -1,5 +1,5 @@
 """A GPU turn taken while the GPU is busy warns with how busy it is, and a
-process warns once in a while, not at every turn."""
+process warns once, not at every turn."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ def test_a_busy_gpu_warns_once_with_its_memory_and_use() -> None:
         mock.patch.object(monitor, "BUSY_GPU", replace(monitor.BUSY_GPU, check_s=0.0)),
     ):
         note = monitor.busy_note()
-        assert "30.5 of 32.0 GB" in note and "97% in use" in note and "Elastix" in note
+        assert "30.5 of 32.0 GB" in note and "97% in use" in note and "not moved" in note
         assert monitor.busy_note() == ""
 
 

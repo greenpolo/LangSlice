@@ -26,6 +26,7 @@ from langslice.core.jsonable import to_jsonable
 from langslice.core.maps.section_maps import placement_problem, section_frame
 from langslice.core.refusal import RefusalCode
 from langslice.core.stack.record_store import applied
+from langslice.job import library_copy
 from langslice.job.exports.exporter import Placed, Written
 from langslice.job.exports.quint import QUICKNII_FILE, VISUALIGN_FILE
 from langslice.job.folder.layout import (
@@ -301,7 +302,7 @@ def registration_document(
     return {
         "format_version": REGISTRATION_FORMAT_VERSION,
         "written_by": f"LangSlice {langslice.__version__}",
-        "source": source(),
+        "source": {**source(), **library_copy.provenance(layout.folder)},
         "note": NOTE,
         "convention": CONVENTION,
         "atlas": atlas if atlas is not None else {"name": state.atlas},

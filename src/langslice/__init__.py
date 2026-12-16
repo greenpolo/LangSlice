@@ -42,7 +42,7 @@ Each name is loaded on first use, so ``import langslice`` stays light:
 ``langslice.engines`` is there without an import of its own, and
 ``langslice.Proposals`` reads a saved batch. The names in :data:`LIBRARY` are
 there too.
-``docs/developers/library.md`` is the scripting guide.
+``LIBRARY.md`` in the job folder lists the names a script uses.
 """
 
 from __future__ import annotations

@@ -366,7 +366,8 @@ class LandmarksEdited:
     def reply(self) -> dict[str, Any]:
         """The tool's reply: ``status``, ``section``, ``written``, a ``note`` for a listing,
         ``changed``, ``atlas_endpoint_regions``, ``deleted``, ``counts`` (pairs per state),
-        ``landmarks`` and ``warp``; the empty ones left out.
+        ``landmarks`` (every pair for a listing, else only the pairs changed) and ``warp``; the
+        empty ones left out.
         """
         reply: dict[str, Any] = {"status": "ok", "section": self.section, "written": self.written}
         if self.listing:
@@ -379,7 +380,9 @@ class LandmarksEdited:
         reply["counts"] = {"total": len(states)} | {
             kind: states.count(kind) for kind in _PAIR_STATES
         }
-        reply["landmarks"] = list(self.landmarks)
+        reply["landmarks"] = [
+            row for row in self.landmarks if self.listing or row.get("id") in self.changed
+        ]
         if self.warp:
             reply["warp"] = self.warp
         return reply

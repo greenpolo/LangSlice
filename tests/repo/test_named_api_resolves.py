@@ -91,7 +91,7 @@ EXPORTED: dict[str, object] = {
     if name[:1].isupper()
 }
 NAMED = re.compile(
-    r"(?<![\w./\\-])(job\.section\([^()]*\)|[A-Za-z_]\w*)((?:\.[A-Za-z_]\w*)+)(\([^()]*\))?"
+    r"(?<![\w./\\-])(job\.section\([^()]*\)|[A-Za-z_]\w*)((?:\.[A-Za-z_]\w*)*)(\([^()]*\))?"
 )
 IMPORTED = re.compile(r"from (langslice(?:\.\w+)*) import (?:\(([^)]*)\)|([\w, ]+))")
 KEYWORD = re.compile(r"(?<![\w=])([a-z_]\w*)=(?!=)")
@@ -219,9 +219,10 @@ def named(text: str) -> list[tuple[str, list[str], list[str]]]:
     found: list[tuple[str, list[str], list[str]]] = []
     for match in NAMED.finditer(text):
         root = re.sub(r"\(.*\)", "()", match.group(1))
-        if root in ROOTS or root in EXPORTED:
+        dotted = match.group(2)
+        if (dotted and root in ROOTS) or (root in EXPORTED and (dotted or match.group(3))):
             keywords = KEYWORD.findall(match.group(3) or "")
-            found.append((root, match.group(2)[1:].split("."), keywords))
+            found.append((root, dotted[1:].split(".") if dotted else [], keywords))
     for match in IMPORTED.finditer(text):
         module = match.group(1).split(".")
         found += [
@@ -233,6 +234,8 @@ def named(text: str) -> list[tuple[str, list[str], list[str]]]:
 
 
 def is_api(root: str, parts: list[str]) -> bool:
+    if not parts:
+        return True
     return not (
         parts[-1] in FILE_SUFFIXES
         or any(part.isupper() for part in parts)
@@ -242,7 +245,7 @@ def is_api(root: str, parts: list[str]) -> bool:
 
 def problem(root: str, parts: list[str], keywords: list[str]) -> str:
     """What is wrong with a name, or empty when it resolves."""
-    if root == "job" and parts[0] in TOOLS:
+    if root == "job" and parts and parts[0] in TOOLS:
         return ""
     found, target = resolved(ROOTS.get(root, EXPORTED.get(root)), parts)
     if not found:
@@ -290,7 +293,7 @@ def test_the_model_facing_text_is_read() -> None:
     ],
 )
 def test_a_removed_name_is_caught(written: str) -> None:
-    assert [problem(root, parts, keywords) for root, parts, keywords in named(written)] != [""]
+    assert any(problem(root, parts, keywords) for root, parts, keywords in named(written))
 
 
 def test_every_library_name_in_the_model_facing_text_resolves() -> None:

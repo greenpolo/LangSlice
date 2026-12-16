@@ -127,7 +127,7 @@ class Atlas:
         try:
             if sections is None:
                 return AtlasPlanes.at(atlas, state.plane, position_mm, pitch_deg, yaw_deg)
-            records = [self._records.get(section) for section in sections]
+            records = [self._records.get(getattr(section, "id", section)) for section in sections]
             return AtlasPlanes.at(
                 atlas,
                 state.plane,
