@@ -248,6 +248,29 @@ caption band, `region` (an acronym, optionally with a side) zooms on that
 region's whole extent on an overlay instead. `picture` is a `Picture` (saved
 first when it is not) or a saved picture's number.
 
+### A fit in your own code: one grid
+
+`section.grid(size=None, square=False, images=("preprocessed",), atlas=("nissl",), start="linear")`
+returns a `FitGrid`: the section images (`grid.images`) and the atlas images
+(`grid.atlas`) as float32 `(H, W)` arrays on one grid over the whole section,
+the atlas read through the section's linear placement (`start="current"` adds
+its deformation), with the atlas's region ids (`grid.labels`). The grid is the
+section's fit grid, or `size` pixels on the long edge; `square=True` pads the
+short side, so the grids of several sections stack into one batch.
+`grid.mask(m)` puts a `SectionMask` or an `AtlasMask` (`AtlasMask.damage(s)`,
+regions) on the grid.
+
+A fit returns, per grid pixel `p = (x, y)`, the grid point the atlas is read
+at: `grid.proposal(affine=A)` for `A @ (x, y, 1)` (2x3, grid pixels),
+`grid.proposal(displacement=u)` for `p + u(p)` (`(H, W, 2)`, `(dx, dy)`
+pixels), or both for `A @ (x, y, 1) + u(p)`: torch's `grid_sample`
+convention in pixels. The proposal is the section's result, not written: an
+affine alone its in-plane transform, with a displacement the whole map as its
+deformation, its inverse computed by LangSlice and its fold numbers in the
+record's diagnostics. `unfold=True` smooths a displacement that folds with
+widening Gaussians until no pixel shrinks below 5% of its area. A grid made
+before a write is stale after it (`STALE_INPUT` at `job.write`).
+
 ### A worked example
 
 A multi-resolution B-spline with mutual information (SimpleITK, a core
