@@ -70,7 +70,7 @@ langslice project "D:/Exp12 cFos" prepare
 | `rename OLD NEW` | Rename a brain |
 | `set [--brain NAME] ...` | The project's settings, or one brain's: `--atlas`, `--plane`, `--thickness-um`, `--interval-um`, `--pixel-size-um` (for a brain whose files differ, JSON `{file name: um}`, inline or a file's path); a brain's `--stain`, `--registration FILE`, `--notes`; the project's `--tasks` and `--instructions` |
 | `assign BRAIN --agent NAME [--model M] [--effort E]` | Give a brain to an agent (made when new) |
-| `prepare` | Make or continue each brain's job folder (`brains/<brain>/`) from the project |
+| `prepare` | Make or continue each brain's job folder (`brains/<brain>/`) from the project; a job made from other settings (a pixel size set after an earlier `prepare`) is remade while it holds no registration (`remade`), and refused once it does |
 
 Images the user added in the window but put in no brain are the project's
 `unsorted`: no agent registers them until `move` puts them in a brain.

@@ -23,6 +23,7 @@ from langslice.core.sections.cells import cell_channels
 from langslice.core.sections.discovery import IMAGE_EXTENSIONS, discover_slices, natural_key
 from langslice.core.sections.reading import read_pixel_size_um
 from langslice.core.space import Plane
+from langslice.job.folder.layout import JobLayout
 from langslice.job.folder.recent import remember_project
 from langslice.job.settings.spec import (
     ALL_TASKS,
@@ -32,6 +33,7 @@ from langslice.job.settings.spec import (
     Strict,
     Task,
 )
+from langslice.job.steps.history import SectionHistories
 from langslice.runtime.files import write_json_atomic
 
 PROJECT_FILE = "langslice-project.json"
@@ -533,6 +535,17 @@ def unknown_pixel_sizes(project: Project) -> dict[str, list[str]]:
         if missing:
             unknown[name] = missing
     return unknown
+
+
+def nothing_registered(folder: str | os.PathLike[str], project: Project, brain: str) -> bool:
+    """Whether brain *brain*'s job folder holds no write but its sections' openings, so
+    remaking it from the project's settings loses no work."""
+    histories = SectionHistories(JobLayout(brain_folder(Path(folder).resolve(), brain)))
+    return all(
+        row.step == 0
+        for section in section_ids(project.brains[brain])
+        for row in histories.rows(section)
+    )
 
 
 def brain_spec(folder: str | os.PathLike[str], project: Project, brain: str) -> JobSpec:

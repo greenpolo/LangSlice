@@ -176,19 +176,32 @@ def _assign(project: Project, args: argparse.Namespace) -> Project:
 
 
 def prepare(folder: Path, project: Project, *, atlas_loader: Any = None) -> dict[str, Any]:
-    """Make or continue each brain's job folder from *project*; report each and the failures."""
+    """Make or continue each brain's job folder from *project*; report each and the failures.
+
+    A brain whose job was made from other settings (a pixel size set after an earlier
+    ``prepare``) is remade from the project's when its job holds no registration yet;
+    with one, the refusal stands, since remaking it would set the work aside."""
+    from langslice.job.host_inputs import InputsChanged
     from langslice.verbs.jobs import create, with_registration
 
     made: dict[str, Any] = {}
     failed: dict[str, str] = {}
     for name, brain in project.brains.items():
         spec = projects.brain_spec(folder, project, name)
+        remade = False
         try:
             if brain.registration:
                 spec, _imported = with_registration(
                     spec, brain.registration, atlas_loader=atlas_loader
                 )
-            opened = create(spec, atlas_loader=atlas_loader, door="cli")
+            try:
+                opened = create(spec, atlas_loader=atlas_loader, door="cli")
+            except InputsChanged:
+                if not projects.nothing_registered(folder, project, name):
+                    raise
+                fresh = spec.with_changes(resume=False)
+                opened = create(fresh, atlas_loader=atlas_loader, door="cli")
+                remade = True
         except (OSError, ValueError) as exc:
             failed[name] = str(exc)
             continue
@@ -196,6 +209,7 @@ def prepare(folder: Path, project: Project, *, atlas_loader: Any = None) -> dict
             made[name] = {
                 "job_folder": str(opened.job.layout.folder),
                 "sections": len(opened.job.state.in_order()),
+                "remade": remade,
             }
         finally:
             opened.close()
