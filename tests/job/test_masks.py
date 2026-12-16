@@ -184,7 +184,7 @@ def test_pieces_joined_by_a_thin_bridge_split_with_split_um_and_keep_every_tissu
 
 @pytest.mark.slow
 def test_marked_damage_is_an_atlas_mask_a_fit_of_your_own_can_use() -> None:
-    from langslice.job.masks import damage_marked, damage_margin_um, damage_zone
+    from langslice.job.masks import damage_margin_um, damage_marked, damage_zone
 
     with slab_job(positions=POSITIONS) as job:
         fit_affine(job, [SECTION])
