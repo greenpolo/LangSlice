@@ -212,3 +212,72 @@ def test_a_fixed_image_in_millimetres_takes_the_same_step_and_bend_as_in_microme
     assert float(np.abs(bent - points).max()) > 1.0
     again = in_mm.transform.transform_points(points / 1000.0)
     assert float(np.abs(again - bent).max()) < 1e-3
+
+
+def _blob(shape: tuple[int, int], shift_px: int = 0) -> np.ndarray:
+    rows, cols = np.mgrid[0 : shape[0], 0 : shape[1]]
+    centre = (shape[0] / 2, shape[1] / 2 + shift_px)
+    return np.exp(-((cols - centre[1]) ** 2 + (rows - centre[0]) ** 2) / 80.0).astype(np.float32)
+
+
+def _atlas_plane(values: np.ndarray) -> Image:
+    """*values* on a coronal plane 5 mm into a 3-D atlas, 20 um pixels."""
+    return Image(values, np.array([[0, 0, 5000.0], [20.0, 0, 0], [0, 20.0, 0], [0, 0, 1]]))
+
+
+MM_TO_ATLAS = AffineTransform(np.array([[0, 0, 5000.0], [1000.0, 0, 0], [0, 1000.0, 0], [0, 0, 1]]))
+
+
+@pytest.mark.parametrize("given", ["image", "array"])
+def test_a_moving_mask_is_read_on_an_atlas_plane(given: str) -> None:
+    fixed = Image.from_spacing(_blob((40, 50)), [0.01, 0.01])
+    plane = _atlas_plane(_blob((30, 45), 2))
+    kept = np.ones((30, 45), np.float32)
+    kept[:, :5] = 0.0
+    mask = plane.with_array(kept) if given == "image" else kept
+    result = LDDMMRegistration(iterations=2, device="cpu").register(
+        fixed, plane, initial_transform=MM_TO_ATLAS, moving_mask=mask
+    )
+    assert np.isfinite(result.transform.transform_points(np.array([[0.2, 0.2]]))).all()
+
+
+def test_a_moving_mask_under_a_shift_stays_on_the_moving_pixels() -> None:
+    from langslice.engines.lddmm.engine import _frame, _moving_weight
+
+    fixed = Image.from_spacing(_blob((40, 50)), [10.0, 10.0])
+    moving = Image.from_spacing(_blob((40, 50)), [10.0, 10.0])
+    shift = AffineTransform(np.array([[1.0, 0, 50.0], [0, 1, 0], [0, 0, 1]]))
+    kept = np.zeros((40, 50))
+    kept[:, :25] = 1.0
+    weight = _moving_weight(kept, moving, shift, fixed, _frame(fixed, moving, shift))
+    assert weight is not None
+    np.testing.assert_array_equal(weight, kept)
+
+
+def test_a_taper_of_zero_on_an_atlas_plane_keeps_the_fitted_affine() -> None:
+    from langslice.job.section import _tapered
+
+    fixed = Image.from_spacing(_blob((40, 50)), [0.01, 0.01])
+    plane = _atlas_plane(_blob((40, 50), 2))
+    result = LDDMMRegistration(iterations=5, refit_affine=True, device="cpu").register(
+        fixed, plane, initial_transform=MM_TO_ATLAS
+    )
+    assert isinstance(result.transform, CompositeTransform)
+    warp, *rest = result.transform.transforms
+    assert isinstance(warp, VelocityTransform)
+    affine_only = CompositeTransform(tuple(rest)).transform_points(
+        fixed.index_to_physical(fixed.index_grid())
+    )
+    untapered = _tapered(result.transform, fixed, np.zeros(fixed.shape))
+    np.testing.assert_allclose(untapered, affine_only, atol=1e-6)
+
+
+def test_a_stack_s_slices_are_never_shrunk() -> None:
+    from langslice.engines.lddmm.stack import StackLDDMMRegistration
+
+    method = StackLDDMMRegistration(
+        iterations=(1,), moving_shrink_factors=((1, 1, 1),), fixed_shrink_factors=((2, 1, 1),)
+    )
+    volume = Image.from_spacing(np.zeros((4, 8, 8), np.float32), [10.0, 10.0, 10.0])
+    with pytest.raises(ValueError, match="never shrunk"):
+        method.register(volume, volume)
