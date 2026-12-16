@@ -73,8 +73,11 @@ installation.
 - Positions are atlas millimetres from the anterior edge of the volume; axis
   conventions are in `core/space.py`; coordinate contracts are in
   `docs/reference/file_formats.md`.
-- ABBA, QuickNII, VisuAlign and DMC-BrainMap are file exports: LangSlice writes
-  the file and the program opens it. Nothing drives another program live.
+- ABBA, QuickNII, VisuAlign, DMC-BrainMap and QuPath are file exports:
+  LangSlice writes the file and the program opens it. Nothing drives another
+  program live. Slides and QuPath projects come in as files too: each section
+  is converted to an OME-TIFF in the project's (or job folder's) `converted/`
+  when it is added (`job/converting.py`), and everything after reads that file.
 - Pictures are drawn from layers (`core/pictures/canvas.py` `PlacementLayers`,
   `placement_layers`) and every picture's pixels are placed through one
   `Frame` (`core/pictures/frame.py`); `core/sections/tissue.py` is the one tissue

@@ -34,7 +34,14 @@ user added in the window but put in no brain; no agent registers them.
   project should go (a folder of theirs; `new` makes it), then `new`, `add`
   the images or folders (without `--brain` they are grouped into proposed
   brains by the name before the section number, else by folder) and `rename`
-  the brains to the names the user uses. Tell the user to check the brains in
+  the brains to the names the user uses. Slide files that hold several
+  sections (`.czi`, `.nd2`, `.lif`, `.vsi`, `.svs`, `.ndpi`, OME-Zarr,
+  multi-image OME-TIFF) and QuPath projects (a folder with `project.qpproj`)
+  are added the same way: `add` converts each section into its own OME-TIFF
+  in the project's `converted/` folder first (about half a minute per large
+  scan; the first `.vsi` downloads Java and Bio-Formats once), uses the pixel
+  size set in QuPath for a QuPath image, and names each file it left out in
+  `warnings`. Never convert slides yourself. Tell the user to check the brains in
   the LangSlice window before anything runs: they can drag images between
   brains there.
 
@@ -137,7 +144,7 @@ When a subagent returns, do not trust its summary alone. For each of its brains
 Starting a brain from another program's registration is `set --brain NAME
 --registration FILE` (step 1).
 
-When the project's `exports` (`quint`, `dmc-brainmap`, `abba`, set with
+When the project's `exports` (`quint`, `dmc-brainmap`, `abba`, `qupath`, set with
 `set --exports`) or the user's message name software
 they will use the results in, prepare the results for it once a brain is
 submitted and you have checked it (step 3), without asking again, then tell
@@ -195,6 +202,24 @@ export writes the brain as it stands: after a correction, export again.
   ABBA (QuickNII dataset, or the registration file) and give it to `set
   --brain NAME --registration FILE` (step 1).
 
+- **QuPath.** Write each section's atlas regions as QuPath annotations.
+  Save this script as `scripts/export_qupath.py` in the brain folder:
+
+  ```python
+  import sys
+
+  import langslice
+
+  print(langslice.open_job(sys.argv[1]).export("qupath"))
+  ```
+
+  and run it with `langslice job BRAIN_FOLDER python scripts/export_qupath.py
+  BRAIN_FOLDER`. Sections that came from a QuPath project go back into that
+  project; the others into `exports/qupath/project.qpproj` in the brain
+  folder (`path` and `facts["projects"]` name them). Tell the user to open
+  the project in QuPath and run **Automate ‣ Project scripts ‣ LangSlice
+  regions** with **Run ‣ Run for project** in the script editor.
+
 The LangSlice documentation (https://langslice.readthedocs.io) has a page
-for each: QUINT, VERSO, DMC-BrainMap and ABBA. Point the user to the one
+for each: QUINT, VERSO, DMC-BrainMap, ABBA and QuPath. Point the user to the one
 they need.

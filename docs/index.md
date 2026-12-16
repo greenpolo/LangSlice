@@ -69,6 +69,7 @@ register
 
 abba
 quint
+qupath
 dmc-brainmap
 verso
 ```

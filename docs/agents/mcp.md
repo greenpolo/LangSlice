@@ -24,7 +24,9 @@ any section has a position of its own; before that every position is a
 placeholder and the table says nothing). The agent calls
 `start_job(image_folder="/absolute/path/to/FOLDER")`; its reply says only that
 the job is open, its section count and the pages of its opening (the server's
-instructions are one short text, the same for every job). The agent must read every `show_stack(page=...)` page before writing.
+instructions are one short text, the same for every job). A folder holding
+slides has each slide's sections converted into the job folder's
+`converted/` first, about half a minute per large scan. The agent must read every `show_stack(page=...)` page before writing.
 Tool replies include images directly; pages and replies have a size budget,
 and a reply reports when its images were reduced to fit. A reply's text is the
 tool's answer without its provenance (input files and digests, engine

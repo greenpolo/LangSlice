@@ -15,19 +15,32 @@ Atlas, Allen Institute for Brain Science
 - One image file per section: TIFF (including OME-TIFF and whole-slide
   pyramids), PNG or JPEG. Leave overviews and slide labels out of the folders
   you add, or remove them in the window.
-- Export microscope formats (`.czi`, `.vsi`, `.ndpi`, `.svs`) to TIFF first,
-  for example in Fiji with **File ‣ Save As ‣ Tiff…**.
+- Or slide files that hold several sections: Zeiss `.czi`, Nikon `.nd2`,
+  Leica `.lif`, Olympus `.vsi`, Aperio `.svs`, Hamamatsu `.ndpi`, OME-Zarr,
+  and OME-TIFF with several images. When you add them, LangSlice
+  converts each section (scene) into its own OME-TIFF at full resolution, with
+  the slide's pixel size and channel names, into the project's `converted/`
+  folder; the slide's label, overview and macro images are left out. A large
+  scan takes about half a minute per section, and the converted files can be
+  bigger than the slide (a compressed 16-bit `.vsi` grows about five times).
+  The first `.vsi` needs the internet once: LangSlice fetches Java and
+  Bio-Formats to read it (about 100 MB).
+- Or a [QuPath](qupath.md) project: its images at the pixel sizes set in
+  QuPath.
+- Export other formats (Leica `.scn`, for one) to OME-TIFF first, for
+  example in Fiji with **File ‣ Save As ‣ OME-TIFF…**.
 - Keep a channel that shows the anatomy (DAPI, Nissl, NeuN). A tracer channel
   alone shows too little of it.
-- A TIFF saved by Fiji or a microscope records its pixel size, and LangSlice
-  reads it. PNG and JPEG never do: give the pixel size in the window.
+- A TIFF saved by Fiji or a microscope records its pixel size, as does every
+  slide format, and LangSlice reads it. PNG and JPEG never do: give the pixel
+  size in the window.
 - If you segmented cells, keep each channel's cell table or label mask (one
   per section, or one table for the brain). CSV, TSV and Parquet tables with
   x/y centroids work, including Xenium and MERSCOPE tables as they are. The
   agent can fit on them, and LangSlice places every cell in the atlas.
 
 LangSlice never changes or moves your images. A project lists them where they
-are.
+are, and a slide's sections where it converted them.
 
 ## Open the window
 
@@ -60,7 +73,9 @@ folder, paste its path and press Enter.
 :class: ls-shot
 ```
 
-**Add** puts the images in **Unsorted**, in no brain yet.
+**Add** puts the images in **Unsorted**, in no brain yet. Slides and QuPath
+projects are converted first, in the background: a line under **Add images**
+says which section is being converted, and names any file left out and why.
 
 ```{image} img/window/unsorted.webp
 :alt: Brains and images with 48 sections in the Unsorted tray and the Make brains button at its top right.
@@ -230,8 +245,8 @@ has submitted it:
 
 **Export** in the top bar of **Run** writes the brain on screen for another
 program, into its `exports/` folder: an [ABBA](abba.md) project (with or
-without the warps), QuickNII and VisuAlign files, or a
-[DMC-BrainMap](dmc-brainmap.md) folder.
+without the warps), QuickNII and VisuAlign files, the atlas regions for
+[QuPath](qupath.md), or a [DMC-BrainMap](dmc-brainmap.md) folder.
 
 ```{image} img/window/export.webp
 :alt: The Export menu open, listing ABBA project, ABBA project linear only, QuickNII, VisuAlign and DMC-BrainMap, each with a line on what it holds.
