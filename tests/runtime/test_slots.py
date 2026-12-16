@@ -100,8 +100,8 @@ def test_gpu_turn_releases_cached_memory_when_it_ends(tmp_path, monkeypatch) -> 
     with slots.gpu_turn("cuda"):
         with slots.gpu_turn("cuda"):
             pass
-        emptied.assert_not_called()
-    emptied.assert_called_once()
+        assert emptied.call_count == 0
+    assert emptied.call_count == 1
     with slots.gpu_turn("cpu"):
         pass
-    emptied.assert_called_once()
+    assert emptied.call_count == 1
