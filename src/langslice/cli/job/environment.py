@@ -85,7 +85,7 @@ def _make(layout: JobLayout) -> bool:
     )
     subprocess.run(command, check=True, capture_output=True, stdin=subprocess.DEVNULL)
     (_site_packages(folder) / PARENT_PTH).write_text(
-        "".join(f"import site; site.addsitedir({str(path)!r})\n" for path in _parent_sites()),
+        "".join(f"import site; site.addsitedir({str(path)!r})\n" for path in _parent_paths()),
         encoding="utf-8",
         newline="\n",
     )
@@ -225,6 +225,14 @@ def compile_bytecode() -> bool:
 def _parent_sites() -> list[str]:
     """The site-packages of the environment LangSlice runs in."""
     return [path for path in site.getsitepackages() if Path(path).is_dir()]
+
+
+def _parent_paths() -> list[str]:
+    """What a job's environment adds to its path: the folder the running ``langslice`` is imported
+    from, then :func:`_parent_sites`; its scripts import the LangSlice that runs, not another one
+    installed beside it."""
+    own = str(Path(__file__).resolve().parents[3])
+    return list(dict.fromkeys([own, *_parent_sites()]))
 
 
 PYTHON_USAGE = "langslice job FOLDER python SCRIPT [ARGS ...]"
