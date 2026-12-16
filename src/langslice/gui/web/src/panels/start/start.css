@@ -36,6 +36,7 @@
 }
 .brains { display: flex; flex-direction: column; gap: var(--space-3); padding-bottom: 64px; user-select: none; }
 .brains-bar { display: flex; align-items: center; gap: var(--space-3); }
+.said.converting { margin-top: var(--space-3); overflow-wrap: anywhere; }
 .empty-images {
   padding: clamp(32px, 8vh, 90px) 24px;
   display: grid; gap: 12px; justify-items: center; text-align: center;

@@ -45,9 +45,12 @@ Node. The user's page is `docs/developers/gui.md`.
 - It changes no registration. Its only writes: the Settings tab's two POSTs
   (the user's settings file, a saved key), the review
   comments (`review.json`, through `job.review`) and the Export menu (a job's
-  `exports/` folder and its `registration.json`, never its state;
-  `export/reveal` opens that folder) and a project's file. Every other
-  endpoint is GET. A key is never sent back to the page.
+  `exports/` folder and its `registration.json`, never its state, and for
+  QuPath the QuPath projects its sections came from; `export/reveal` opens
+  that folder), a project's file, and the project's `converted/` folder,
+  where an add's slides and QuPath images are converted in the background
+  (`ProjectWatch.convert`, through `langslice.job.converting`) before the add
+  is written. Every other endpoint is GET. A key is never sent back to the page.
 - A project's file is written only through `langslice.job.project`, the
   functions `langslice project` and the main agent use, each write checked
   against the revision it was read at (`ProjectWatch.write` applies the edit
@@ -57,7 +60,8 @@ Node. The user's page is `docs/developers/gui.md`.
   gives to copy. A change the window did not write is marked on the page for
   `watch.projects.MARK_S` seconds.
 - The thumbnails route serves only image files the project lists. The file
-  browser lists folders and image files and reads nothing else.
+  browser lists folders, image files, slides and QuPath project files, by
+  their names, and reads nothing else.
 - Brains go on agents only by the person's explicit choice; nothing splits
   them automatically.
 - Nothing in the window is model-facing. The line it gives to copy is the

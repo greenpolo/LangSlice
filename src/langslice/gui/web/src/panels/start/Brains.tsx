@@ -1,7 +1,7 @@
 import { AnimatePresence, LayoutGroup, motion } from 'motion/react';
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { edit, fileName, isMarked, naturalCompare, thumbUrl, useProjects, type Brain, type EditOp, type ImageRow, type ProjectView } from '../../data/projects';
+import { conversionLine, edit, fileName, isMarked, naturalCompare, thumbUrl, useProjects, type Brain, type EditOp, type ImageRow, type ProjectView } from '../../data/projects';
 import { Icon, SlideStack } from '../../ui/Icon';
 import { Menu, type MenuItem } from '../../ui/Menu';
 import { useDrag } from '../../ui/drag';
@@ -303,6 +303,7 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
   if (chosenBrains.length) moveItems.push(...(moveItems.length ? ['line' as const] : []), { label: 'Unsorted', onPick: () => dropOn(chosen, { to: 'unsorted' }) });
   const actions: ThumbActions = { onPick: pick, onGrab: grabImages, onLook: setInspect };
   const empty = !names.length && !unsorted.length;
+  const converting = conversionLine(view.conversion);
 
   return (
     <div className="brains" ref={scope}
@@ -319,7 +320,7 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
         <div className="empty-images">
           <SlideStack />
           <h2>Add section images</h2>
-          <p>Choose image files or folders. They stay where they are.</p>
+          <p>Choose image files, slides, QuPath projects or folders. They stay where they are; slides are converted into the project folder.</p>
           <button type="button" className="button primary" onClick={() => setAdding(true)}><Icon name="plus" />Add images</button>
         </div>
       ) : (
@@ -327,6 +328,7 @@ export function Brains({ view, home }: { view: ProjectView; home: string }) {
           <button type="button" className="button" onClick={() => setAdding(true)}><Icon name="plus" />Add images</button>
         </div>
       )}
+      {converting && <p className={'said converting' + (converting.bad ? ' bad' : '')} aria-live="polite">{converting.text}</p>}
       <LayoutGroup>
         <AnimatePresence initial={false}>
           {unsorted.length > 0 && (

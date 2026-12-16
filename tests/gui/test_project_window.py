@@ -273,3 +273,54 @@ def test_the_view_says_what_pixel_size_each_brain_s_files_record(tmp_path: Path)
     assert pixels["A"] == {"values": [0.65], "files": 2, "total": 2}
     assert pixels["B"] == {"values": [0.65, 1.3], "files": 2, "total": 2}
     assert pixels["C"] == {"values": [], "files": 0, "total": 1}
+
+
+def test_added_slides_are_converted_beside_the_project_then_wait_unsorted(
+    tmp_path: Path,
+) -> None:
+    """An add that holds a slide runs in the background (here at once): each scene becomes a
+    section file in the project's ``converted`` folder, added unsorted, and the view says how
+    the conversion went."""
+    import tifffile
+
+    where, _files = _project(tmp_path)
+    slide = tmp_path / "Slides" / "M4.ome.tif"
+    slide.parent.mkdir()
+    with tifffile.TiffWriter(slide, ome=True) as tif:
+        for value in (60, 120):
+            tif.write(np.full((50, 70), value, np.uint8), metadata={"axes": "YX"})
+    (tmp_path / "Slides" / "broken.czi").write_bytes(b"no")
+    watch = ProjectWatch(where)
+    request = {"op": "add", "paths": [str(slide.parent)], "group": "unsorted"}
+    started: list[object] = []
+    watch.convert(
+        [str(slide.parent)],
+        lambda images: edit({**request, "paths": images}),
+        start=started.append,
+    )
+    assert watch.view()["conversion"]["active"]
+    with pytest.raises(ValueError, match="still being converted"):
+        watch.convert([str(slide)], lambda images: edit({**request, "paths": images}))
+    work = started[0]
+    assert callable(work)
+    work()
+    view = watch.view()
+    unsorted = [Path(row["path"]) for row in view["unsorted"]]
+    assert [path.name for path in unsorted] == ["M4_s01.ome.tif", "M4_s02.ome.tif"]
+    assert all(path.is_relative_to(where / "converted") for path in unsorted)
+    conversion = view["conversion"]
+    assert not conversion["active"] and conversion["done"] == 2 and not conversion["error"]
+    assert "broken.czi" in conversion["left_out"]
+
+
+def test_the_browser_lists_slides_and_qupath_projects_with_the_images(tmp_path: Path) -> None:
+    """Slides and a QuPath project's file are offered as images are."""
+    for name in ("b.czi", "a.vsi", "project.qpproj", "c.ome.tif", "notes.txt"):
+        (tmp_path / name).write_bytes(b"")
+    listed = listing(str(tmp_path))
+    assert [entry["name"] for entry in listed["images"]] == [
+        "a.vsi",
+        "b.czi",
+        "c.ome.tif",
+        "project.qpproj",
+    ]

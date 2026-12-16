@@ -1,4 +1,5 @@
-"""A folder's contents for the window's own file browser."""
+"""A folder's contents for the window's own file browser: its folders, the files images are added
+from (section images, slides LangSlice converts, QuPath projects) and cell tables."""
 
 from __future__ import annotations
 
@@ -10,6 +11,8 @@ from typing import Any
 
 from langslice.core.sections.cells import TABLE_SUFFIXES
 from langslice.core.sections.discovery import IMAGE_EXTENSIONS, natural_key
+from langslice.core.sections.slides import slide_format
+from langslice.job.imports.qupath import QUPATH_PROJECT_FILE
 
 MAX_ENTRIES = 4000
 
@@ -24,6 +27,13 @@ def roots() -> list[str]:
     else:
         places.append("/")
     return places
+
+
+def _added_from(name: str) -> bool:
+    """Whether a file named *name* is one images are added from."""
+    if name.lower() == QUPATH_PROJECT_FILE:
+        return True
+    return os.path.splitext(name)[1].lower() in IMAGE_EXTENSIONS or slide_format(name) is not None
 
 
 def listing(asked: str) -> dict[str, Any]:
@@ -46,7 +56,7 @@ def listing(asked: str) -> dict[str, Any]:
             try:
                 if entry.is_dir():
                     folders.append({"name": entry.name, "path": entry.path})
-                elif os.path.splitext(entry.name)[1].lower() in IMAGE_EXTENSIONS:
+                elif _added_from(entry.name):
                     images.append({"name": entry.name, "path": entry.path})
                 elif entry.name.lower().endswith(TABLE_SUFFIXES):
                     tables.append({"name": entry.name, "path": entry.path})
