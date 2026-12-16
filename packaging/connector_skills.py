@@ -47,8 +47,8 @@ HOSTS: dict[str, dict[str, str]] = {
         "launch": (
             "Use `invoke_subagent` once per agent with `TypeName` set to `register` (`role`) and "
             "`Workspace` set to `inherit`, that agent's `prompt` at the start of its prompt, "
-            "unchanged. It has LangSlice's MCP tools, plus run_command, write_to_file, "
-            "replace_file_content and the web for scripts of its own with the LangSlice Python "
+            "unchanged. It has LangSlice's MCP tools, plus run_command, write_file, "
+            "edit_file and the web for scripts of its own with the LangSlice Python "
             "library (a starting transform it computes, an image it cleans, a method no tool "
             "has), and packages installed in its agent's own environment. The model is the "
             "user's choice: the agents inherit this session's. Without a chat, an agent runs "
@@ -59,7 +59,7 @@ HOSTS: dict[str, dict[str, str]] = {
             "When the session ends, the plugin copies its transcript into the `trace/` folder of "
             "each brain it opened."
         ),
-        "look_with": "with view_file",
+        "look_with": "with read_file",
     },
     "codex": {
         "setup_skill": "setup",

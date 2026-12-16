@@ -3,10 +3,9 @@ name: register
 description: Registers the brains of one agent of a LangSlice project (each brain a job folder) with the LangSlice MCP tools, whose replies carry the pictures, and with scripts of its own that use the LangSlice Python library. Launch it with the agent's prompt from `langslice project FOLDER launch`; it does nothing else.
 tools:
   - run_command
-  - view_file
-  - write_to_file
-  - replace_file_content
-  - read_url_content
+  - read_file
+  - write_file
+  - edit_file
   - search_web
   - send_message
 inheritMcp: true
