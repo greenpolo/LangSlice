@@ -141,3 +141,45 @@ def test_brains_with_other_picture_sizes_share_one_tool_list_and_the_door_logs_i
     finally:
         for held in sessions.values():
             held.close()
+
+
+def test_f0049_every_tool_is_listed_before_start_job_and_refused_naming_it() -> None:
+    build = build_server(no_new_job, atlas_loader=lambda _name: AllenSlab(), sessions={})
+    listed = {tool.name for tool in anyio.run(build.list_tools)}
+    assert listed == {"start_job", "show_stack", *SERVED}
+    for name, arguments in (
+        ("show_stack", {"page": 1}),
+        ("status", {}),
+        ("submit", {"summary": "x", "notes": [], "interval_breaks": []}),
+    ):
+        refused = json.loads(_text(anyio.run(build.call_tool, name, arguments)))
+        assert "start_job" in refused["message"]
+
+
+def test_f0054_a_brain_already_written_to_asks_for_no_opening_page_again(images: Path) -> None:
+    import langslice
+    from tests.allen_slab import allen_slab
+    from tests.slab_job import POSITIONS
+
+    with langslice.create_job(
+        images, pixel_size_um=PIXEL_SIZE_UM, preprocess="none", tasks=["position"]
+    ):
+        pass
+    with langslice.open_job(str(images), atlas_loader=allen_slab) as job:
+        placed = job.write([job.section(name).placed_at(mm) for name, mm in POSITIONS.items()])
+        assert placed.ok, placed
+    sessions: dict[str, Session] = {}
+    build = build_server(
+        no_new_job, str(images), atlas_loader=lambda _name: AllenSlab(), sessions=sessions
+    )
+    try:
+        anyio.run(build.call_tool, "start_job", {"image_folder": str(images)})
+        reply = _text(
+            anyio.run(
+                build.call_tool, "submit", {"summary": "x", "notes": [], "interval_breaks": []}
+            )
+        )
+        assert "Read every opening page" not in reply
+    finally:
+        for held in sessions.values():
+            held.close()

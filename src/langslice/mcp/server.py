@@ -143,10 +143,12 @@ def open_job(opened: Opened) -> Session:
 
 
 def arm_opening(session: Session) -> int:
-    """Require the opening pages to be read before any write; the number of pages."""
+    """Require the opening pages to be read before any write; the number of pages. A brain
+    already written to was opened before (a host restarted the server): no page is required."""
     if not session.pages:
         session.pages = opening_pages(session)
-    session.box.require_opening(len(session.pages))
+    if session.job.journal.last_step <= 0:
+        session.box.require_opening(len(session.pages))
     return len(session.pages)
 
 
@@ -362,7 +364,9 @@ def checked(
 class Door:
     """The MCP door: a low-level MCP server whose tools are the toolbox's over every brain it holds.
 
-    It adds its own ``start_job`` and ``show_stack``. A call is checked against the schema it was
+    It adds its own ``start_job`` and ``show_stack``; every tool is listed from the start, so a
+    host that never refreshes its list still sees them, and one called before ``start_job`` is
+    refused naming it. A call is checked against the schema it was
     listed with and handed to the brain's toolbox. Each call runs in a worker thread of its own.
     """
 
@@ -377,7 +381,16 @@ class Door:
         self.atlas_loader = atlas_loader
         self.brains = Brains({} if sessions is None else sessions)
         self.listing: dict[str, Listed] = {
-            "start_job": listed("start_job", START_JOB, {"image_folder": (str, "")}, read_only=None)
+            "start_job": listed(
+                "start_job", START_JOB, {"image_folder": (str, "")}, read_only=None
+            ),
+            "show_stack": listed(
+                "show_stack",
+                SHOW_STACK,
+                {"page": (int, ...), "brain": (str, "")},
+                read_only=True,
+            ),
+            **{name: served_listing(name, DescriptionFacts(door="mcp")) for name in SERVED},
         }
         self.variants: list[DescriptionFacts] = []
         self.own: dict[tuple[str, DescriptionFacts], Listed] = {}
@@ -447,14 +460,6 @@ class Door:
             if tool.__name__ not in self.listing or facts != before:
                 self.listing[tool.__name__] = served_listing(tool.__name__, facts)
                 grew = True
-        if "show_stack" not in self.listing:
-            self.listing["show_stack"] = listed(
-                "show_stack",
-                SHOW_STACK,
-                {"page": (int, ...), "brain": (str, "")},
-                read_only=True,
-            )
-            grew = True
         return name, grew
 
     async def show_stack(self, page: int, brain: str = "") -> list[ContentBlock]:
