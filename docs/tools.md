@@ -45,7 +45,7 @@ contrast, less noise, inverted, or the density of your segmented cells.
 
 ### `mark_damage`
 
-Records atlas regions a section has lost. `stalign`, `emlddmm`, `emlddmm_plane` and `spomialign` leave them out; `stalign_plane`, `stalign_3d` and `register` do not unless given a mask.
+Records atlas regions a section has lost. `stalign`, `emlddmm`, `emlddmm_plane` and `spomialign` leave them out; `stalign_plane` and `stalign_3d` do not; `register` does when given a mask.
 
 ## Warp by hand
 

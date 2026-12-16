@@ -1596,8 +1596,10 @@ def section_of(reach: Reach, record: SectionRecord) -> Section:
         angles=record.angles,
         flip=bool(record.flip),
         rotation_deg=int(record.rotation_deg),
-        affine=record.transform,
-        deformation=record.deformation,
+        affine=None if record.transform is None else record.transform.model_copy(deep=True),
+        deformation=None
+        if record.deformation is None
+        else record.deformation.model_copy(deep=True),
         damaged_regions=tuple(record.damaged_regions),
         damage_note=record.damage_note,
         layers=tuple(ref.name for ref in record.layers),

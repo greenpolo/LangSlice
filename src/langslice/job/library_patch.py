@@ -41,7 +41,8 @@ def lines_of(path: Path | None) -> list[str]:
 
 
 def library_patch(copy: Path, release: Path) -> str:
-    """A unified diff of every file under *copy*'s subpackages against *release*'s."""
+    """A unified diff of every file under *copy*'s subpackages against *release*'s; a last line
+    without a newline is marked as git marks it, so the patch applies."""
     mine = files_under(copy)
     theirs = files_under(release)
     parts: list[str] = []
@@ -49,14 +50,13 @@ def library_patch(copy: Path, release: Path) -> str:
         old, new = lines_of(theirs.get(name)), lines_of(mine.get(name))
         if old == new:
             continue
-        parts.extend(
-            difflib.unified_diff(
-                old,
-                new,
-                fromfile="/dev/null" if name not in theirs else f"a/langslice/{name}",
-                tofile="/dev/null" if name not in mine else f"b/langslice/{name}",
-            )
-        )
+        for line in difflib.unified_diff(
+            old,
+            new,
+            fromfile="/dev/null" if name not in theirs else f"a/langslice/{name}",
+            tofile="/dev/null" if name not in mine else f"b/langslice/{name}",
+        ):
+            parts.append(line if line.endswith("\n") else f"{line}\n\\ No newline at end of file\n")
     return "".join(parts)
 
 

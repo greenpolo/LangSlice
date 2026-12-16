@@ -51,5 +51,5 @@ lock.
 
 Opening an existing job keeps its saved settings and checkpoint. For a
 folder without a job, the server's job flags set the defaults. The MCP host controls the conversation, model budget
-and image history; LangSlice supplies the tools and submit checks.
+and image history; LangSlice supplies the tools.
 

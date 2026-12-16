@@ -177,7 +177,13 @@ def _fit(call: _SliceCall, name: str) -> Proposal | RefusedError:
         resolved = blocks.resolved_name(section, call.atlas_image)
         if section.affine is None:
             raise RefusedError(RefusalCode.PRECONDITION, f"{sid} needs a transform first")
-        fixed, um = target(section, call.section_image)
+        try:
+            fixed, um = target(section, call.section_image)
+        except ValueError as exc:
+            raise RefusedError(
+                RefusalCode.FIT_FAILED,
+                f"STalign cannot read {sid}: {exc}; the section keeps its placement.",
+            ) from exc
         gw, gh = section.fit_size
         try:
             found, record, device = fitted_points(

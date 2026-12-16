@@ -109,7 +109,7 @@ def launch_prompt(
     *folders* are the brains' job folders; each goes by the name the MCP server gives it when
     opened in this order. *own* is the agent's own folder: its Python environment (made first when
     missing), scripts and scratch; for one brain its job folder. *notes* adds to each brain's
-    notes, by name. ``ImportError`` when the MCP package is missing; ``OSError`` or
+    notes, by its job folder's name. ``ImportError`` when the MCP package is missing; ``OSError`` or
     ``subprocess.SubprocessError`` when the environment cannot be made; ``ValueError`` for a
     folder without a job. *library* is the agent's own copy of the library, when it has one
     (:func:`langslice.job.library_copy.make_copy`): the prompt then says so and each brain's job
@@ -128,9 +128,11 @@ def launch_prompt(
     write_library(own.folder)
     brains = Brains({})
     try:
+        given_notes: dict[str, str] = {}
         for folder in folders:
             write_library(Path(folder))
-            brains.add(open_folder(str(folder), no_job, atlas_loader))
+            name = brains.add(open_folder(str(folder), no_job, atlas_loader))
+            given_notes[name] = (notes or {}).get(Path(folder).name, "")
             if library is not None:
                 library_copy.record_copy(folder, Path(library).parent)
         named = list(brains.held.items())
@@ -154,9 +156,7 @@ def launch_prompt(
         for name, session in named:
             session.pages = session.pages or opening_pages(session)
             lines.append(opening_line(name, len(session.pages)))
-            said = " ".join(
-                part for part in (session.notes, (notes or {}).get(name, "")) if part.strip()
-            )
+            said = " ".join(part for part in (session.notes, given_notes[name]) if part.strip())
             if said:
                 lines.append(BRAIN_NOTES.format(name=name, notes=said))
             lines += review_lines(name, session.job.layout, session.state)

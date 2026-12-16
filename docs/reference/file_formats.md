@@ -38,7 +38,11 @@ The files most readers use are the exports (`exports/quicknii.json`,
                         turns, a script_write line per write a script's job.context landed),
                         replies/<n>_<verb>.json (each agent CLI command's whole envelope as printed and each MCP tool's full answer),
                         launches/<n>_<role>.md (the exact launch prompts of `langslice job FOLDER launch`),
-                        engine.log (what the registration engines printed while they fit);
+                        engine.log (what the registration engines printed while they fit),
+                        library.patch (written at submit for an agent with its own copy of the
+                        library, the one LANGSLICE_LIBRARY or library_copy.json names: the unified
+                        diff of its core, job, engines and verbs against the release),
+                        library_copy.json (the copy of the agent last launched on the brain);
                         env.lock, held while env/ is made
   cache/renders/        the sections' renders up to 2048 px, named by what they show and their image file's size and time, read by later processes instead of decoding the image again (safe to delete)
   trace/                a coding agent's session copied in by its harness plugin, and its launch check (<harness>_<session>.launch.json)

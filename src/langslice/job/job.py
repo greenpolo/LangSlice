@@ -517,11 +517,16 @@ def _finite(value: Any) -> bool:
     """Whether every number in *value* (a number, a sequence, a model or a mapping of them) is
     finite; anything that is not a number passes."""
     import math
+    import numbers
+
+    import numpy as np
 
     if isinstance(value, bool) or value is None or isinstance(value, str):
         return True
-    if isinstance(value, (int, float)):
-        return math.isfinite(value)
+    if isinstance(value, numbers.Real):
+        return math.isfinite(float(value))
+    if isinstance(value, np.ndarray):
+        return _finite(value.tolist())
     if hasattr(value, "model_dump"):
         return _finite(value.model_dump())
     if isinstance(value, dict):
