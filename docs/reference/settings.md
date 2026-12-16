@@ -219,7 +219,6 @@ reads its `frozen` properties as facts of this kind.
 | `position.thickness_um` | not supplied | `--position-thickness-um` | Section thickness, a whole number of µm. |
 | `position.interval_um` | not supplied | `--position-interval-um` | Distance between consecutive sections in the stack, a whole number of µm; also the spacing of the sections' initial positions. |
 | `position.start_mm` | centred | `--position-start-mm` | The first section's initial position along the cutting axis, in atlas mm from the volume's origin edge. |
-| `position.strict_interval` | off | `--position-strict-interval` | `submit` requires positions at most 10% from the interval; needs `interval_um`. |
 | `position.playbook` | off | `--position-playbook` | Adds positioning guidance to the job statement: compare candidate planes and regions, write supported placements, revisit uncertainty, review the stack. |
 | `position.notes` | empty | `--position-notes TEXT` | Your notes for this task, shown to the agent with it. |
 
@@ -228,14 +227,11 @@ first at `start_mm`, each next one (in the stack's order) `interval_um`
 further, every position clamped to the atlas volume. Without an interval the
 stack spreads over the whole volume (its length over the number of sections);
 without a start the run is centred in the volume. Positions given in
-`inputs.positions` replace the initial ones of their sections. `submit` refuses
-a stack while any section is still at its initial position, so the agent
-checks and writes every one.
+`inputs.positions` replace the initial ones of their sections.
 
 Give the thickness and interval when you know them. Without them the agent
 infers positions and spacing from the anatomy and records its estimates in
-its notes. Use `strict_interval` only when every section of the series is
-present and the interval was kept exactly.
+its notes.
 
 ### `transform` settings
 
@@ -252,11 +248,9 @@ mark, a mirrored section can be told only from an oblique cutting angle.
 
 | Key | Default | Flag | What it does |
 |---|---|---|---|
-| `nonlinear.require_deformation` | off | `--nonlinear-require-deformation` | `submit` is refused until every section has a deformation at its current placement. |
 | `nonlinear.notes` | empty | `--nonlinear-notes TEXT` | Your notes for this task. |
 
-Leave `require_deformation` off unless every section must leave with a
-deformation; off, the agent gives one where it improves on the linear
+The agent gives a section a deformation where it improves on the linear
 placement.
 
 ## Agent mode

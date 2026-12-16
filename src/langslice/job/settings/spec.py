@@ -156,6 +156,21 @@ def supplied_damaged_regions(value: object, plane: str) -> dict[str, list[str]]:
     return marks
 
 
+RETIRED = {"position": ("strict_interval",), "nonlinear": ("require_deformation",)}
+
+
+def without_retired(data: Any) -> Any:
+    """*data* without the settings of the retired submit gate, so jobs made before it was
+    removed still open."""
+    if not isinstance(data, dict):
+        return data
+    kept = dict(data)
+    for task, names in RETIRED.items():
+        if isinstance(kept.get(task), dict):
+            kept[task] = {k: v for k, v in kept[task].items() if k not in names}
+    return kept
+
+
 class Strict(BaseModel):
     """What every model of the settings shares: no unknown key, no change
     after it is made, and a value of the type it is declared as."""
@@ -188,11 +203,6 @@ class PositionSpec(Strict):
         ),
         Cli(metavar="MM"),
     ] = None
-    strict_interval: Annotated[
-        bool,
-        Field(description="Sections must sit exactly one interval apart"),
-        Cli(),
-    ] = False
     playbook: Annotated[
         bool,
         Field(
@@ -217,12 +227,6 @@ class PositionSpec(Strict):
         if value is not None and not math.isfinite(value):
             raise ValueError("start_mm must be a number of atlas millimetres or null")
         return value
-
-    @model_validator(mode="after")
-    def _interval_for_strict(self) -> PositionSpec:
-        if self.strict_interval and self.interval_um is None:
-            raise ValueError("strict_interval requires a supplied interval_um")
-        return self
 
 
 class TransformSpec(Strict):
@@ -260,22 +264,6 @@ class NonlinearSpec(Strict):
         ),
         Cli(metavar="TEXT"),
     ] = ""
-    require_deformation: Annotated[
-        bool,
-        Field(
-            description="Nonlinear task: submit is refused until every section carries "
-            "a deformation (NonlinearSpec.require_deformation); otherwise a "
-            "deformation is the agent's choice"
-        ),
-        Cli(),
-    ] = False
-
-    @model_serializer(mode="wrap")
-    def _compact(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
-        data = cast("dict[str, Any]", handler(self))
-        if not data.get("require_deformation"):
-            data.pop("require_deformation", None)
-        return data
 
 
 class Inputs(Strict):
@@ -577,7 +565,7 @@ class JobSpec(Strict):
     def from_dict(cls, data: dict[str, Any]) -> JobSpec:
         """Rebuild from :meth:`to_dict` output; ``ValueError`` naming each problem in a sentence."""
         try:
-            return cls.model_validate(data)
+            return cls.model_validate(without_retired(data))
         except ValidationError as exc:
             problems = exc.errors()
             unknown = sorted(

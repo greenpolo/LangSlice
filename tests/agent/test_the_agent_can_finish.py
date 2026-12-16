@@ -9,7 +9,6 @@ from typing import Any
 
 import langslice
 from langslice.agent.engine import agent_tools
-from langslice.core.refusal import RefusalCode
 from langslice.job.job import Job
 from langslice.verbs.build import build_tools
 from langslice.verbs.jobs import create, read_spec
@@ -58,10 +57,6 @@ def test_the_agent_is_given_a_way_to_write_and_a_way_to_submit(images: Path) -> 
 def test_the_agent_registers_and_submits_with_only_the_tools_it_is_given(images: Path) -> None:
     job, tools = the_agent_holds(images)
     try:
-        refused = tools["submit"](summary="Too early.", notes=[], interval_breaks=[])
-        assert refused["error"] == RefusalCode.GATE_REFUSED
-        assert refused["missing_ids"] == list(POSITIONS)
-        assert not job.state.submitted
         repo = str(Path(__file__).resolve().parents[2])
         script = WRITES_THE_REGISTRATION.format(repo=repo, folder=str(job.folder))
         ran = tools["python"](script)
@@ -74,3 +69,28 @@ def test_the_agent_registers_and_submits_with_only_the_tools_it_is_given(images:
         assert job.state.submitted
     finally:
         job.close()
+
+
+def test_submit_ends_the_run_whatever_it_holds(images: Path) -> None:
+    job, tools = the_agent_holds(images)
+    try:
+        done = tools["submit"](summary="Nothing written yet.", notes=[], interval_breaks=[])
+        assert done["status"] == "ok", done
+        assert job.state.submitted
+    finally:
+        job.close()
+
+
+def test_a_job_made_with_the_retired_gate_settings_still_opens(images: Path) -> None:
+    from langslice.job.settings.spec import JobSpec
+
+    job, _tools = the_agent_holds(images)
+    try:
+        old = job.spec.to_dict()
+    finally:
+        job.close()
+    old.setdefault("position", {})["strict_interval"] = True
+    old.setdefault("nonlinear", {})["require_deformation"] = True
+    kept = JobSpec.from_dict(old).to_dict()
+    assert "strict_interval" not in kept.get("position", {})
+    assert "require_deformation" not in kept.get("nonlinear", {})

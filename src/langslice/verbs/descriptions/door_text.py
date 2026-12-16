@@ -77,12 +77,10 @@ BRAINS_ROLE = (
     'start_job(image_folder="<its folder>"): it opens the brain and gives you its tools.'
 )
 OPENING_BRAIN = (
-    'Opening pictures of {name}: read every page with show_stack(brain="{name}", page=1) '
-    'through show_stack(brain="{name}", page={pages}) before any write to it.'
+    'Opening pictures of {name}: show_stack(brain="{name}", page=1) '
+    'through show_stack(brain="{name}", page={pages}).'
 )
-OPENING_BRAIN_PAGE = (
-    'Opening pictures of {name}: read show_stack(brain="{name}", page=1) before any write to it.'
-)
+OPENING_BRAIN_PAGE = 'Opening pictures of {name}: show_stack(brain="{name}", page=1).'
 MCP_SERVED = (
     'Your MCP tools are {served}; pass brain="<name>" to each. Every other tool named here '
     "is a method of a brain's job in your scripts (`job.TOOL(...)`, with the same arguments; "

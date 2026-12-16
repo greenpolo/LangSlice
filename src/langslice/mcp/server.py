@@ -55,8 +55,8 @@ SERVER_NAME = "langslice"
 
 START_JOB = (
     "Open a brain named in the message that launched you (its folder) and get its "
-    "tools; call it once for each of your brains. Read every show_stack page of a "
-    "brain before writing to it."
+    "tools; call it once for each of your brains. Its show_stack pages show the "
+    "whole stack."
 )
 
 BRAIN = (
@@ -69,14 +69,13 @@ READ_ONLY_TOOLS = frozenset(name for name, verb in TOOLS.items() if verb.kind ==
 INSTRUCTIONS = (
     "LangSlice places histology sections in a brain atlas. Your brains come in the message "
     "that launched you; call `start_job` with each brain's folder first: it opens the brain "
-    "and gives you its tools. Read every show_stack page of a brain before writing to it, "
-    "and finish each brain with `submit`."
+    "and gives you its tools. Finish each brain with `submit`."
 )
 
 
 SHOW_STACK = (
-    "Read a brain's opening-picture page (1-based); read every page of a brain\n"
-    "        before writing to it. brain: the brain, needed once more than one is open."
+    "Read a brain's opening-picture page (1-based): the whole stack, a page at a time.\n"
+    "        brain: the brain, needed once more than one is open."
 )
 
 
@@ -146,19 +145,16 @@ def open_job(opened: Opened) -> Session:
 
 
 def arm_opening(session: Session, quality: int = JPEG_QUALITY) -> int:
-    """Require the opening pages to be read before any write; the number of pages. A brain
-    already written to was opened before (a host restarted the server): no page is required."""
+    """The brain's opening pages, made once; their number."""
     if not session.pages:
         session.pages = opening_pages(session, quality)
-    if session.job.journal.last_step <= 0:
-        session.box.require_opening(len(session.pages))
     return len(session.pages)
 
 
 def opened_reply(
     session: Session, name: str, others: int, quality: int = JPEG_QUALITY
 ) -> list[ContentBlock]:
-    """``start_job``'s reply for a brain a launching message named; arms the opening-read gate."""
+    """``start_job``'s reply for a brain a launching message named."""
     pages = arm_opening(session, quality)
     shown = "page 1" if pages == 1 else f"pages 1 to {pages}"
     naming = f'brain="{name}", ' if others else ""
@@ -173,7 +169,7 @@ def opened_reply(
             text=(
                 f"Brain {name} opened: {session.job.folder}. "
                 f"{len(session.state.in_order())} sections. The opening is "
-                f"show_stack({naming}page) {shown}: read every page before any write to it."
+                f"show_stack({naming}page) {shown}."
                 f"{held}"
             ),
         )
@@ -525,7 +521,6 @@ class Door:
         log_door_call(
             session, "show_stack", {"page": page, "brain": brain}, failed=False, status="ok"
         )
-        session.box.opening_read(page)
         save_page(session, page, blocks)
         return self.counted(blocks)
 
