@@ -51,7 +51,7 @@ arguments tests the connection.
 | skill `register-brain` | main session | prepares the job from the user's choices, starts one registration agent with `invoke_subagent`, then checks the job and handles export; it never registers itself |
 | skill `setup` | main session | once per computer: puts `langslice`'s folder on PATH and adds LangSlice's permission rules (below) to `settings.json` |
 | MCP server `langslice_mcp` | `register` | `langslice mcp`: `start_job`, `show_stack` and the job's tools, whose replies carry the pictures |
-| agent `register` | registers its brains of a project | the LangSlice MCP tools, and `run_command`, `view_file`, `write_to_file`, `replace_file_content` and the web for scripts of its own with the LangSlice Python library, run with the job's own Python (`env/` in the job folder), into which it may install packages |
+| agent `register` | registers its brains of a project | the LangSlice MCP tools, and `run_command`, `read_file`, `write_file`, `edit_file` and the web for scripts of its own with the LangSlice Python library, run with the job's own Python (`env/` in the job folder), into which it may install packages |
 | `assets/logo.svg` | the plugin list | LangSlice's logo, a copy of `assets/logo/logomark.svg` |
 | hook `langslice-transcript` | every session | at the end of a session, `langslice session-end --harness antigravity` copies the transcript into the job's `trace/` folder |
 
@@ -61,13 +61,13 @@ An agent's `tools` list is its whole toolset, whether the main session starts
 it with `invoke_subagent` or a run starts it with `--agent`; the session's
 other tools are not offered to it.
 
-`register` lists the shell, file and web tools, `view_file` and
+`register` lists the shell, file and web tools, `read_file` and
 `send_message` (its reply to the session that started it), and sets
 `inheritMcp: true`, which gives it `call_mcp_tool` on the session's MCP
 servers, among them `langslice_mcp`. A tool reply with several pictures
 reaches it with the last picture inline and the others saved under
 `~/.gemini/antigravity-cli/brain/<conversation>/.system_generated/`; the reply
-names each file, and `view_file` opens it.
+names each file, and `read_file` opens it.
 
 The agent is `mainAgent` and `subagent`: the main session starts one with
 `invoke_subagent`, and a run without a chat starts one directly, in the job

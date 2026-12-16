@@ -28,3 +28,27 @@ def test_every_host_skill_is_its_source_filled_in() -> None:
         f"connectors/{{{','.join(stale)}}}/skills/register-brain/SKILL.md differ from "
         "connectors/register-brain.SKILL.md.in: run `python packaging/connector_skills.py`."
     )
+
+
+def test_the_antigravity_agent_names_only_tools_antigravity_has() -> None:
+    """Antigravity refuses to start an agent that lists a tool it no longer has: its file tools
+    were renamed, and the register agent kept the old names (dogfood finding F0028)."""
+    from pathlib import Path
+
+    text = (
+        Path(__file__).resolve().parents[2]
+        / "connectors"
+        / "antigravity"
+        / "agents"
+        / "register.md"
+    ).read_text(encoding="utf-8")
+    header = text.split("---")[1]
+    listed = [line.strip()[2:] for line in header.splitlines() if line.strip().startswith("- ")]
+    assert listed and set(listed) <= {
+        "run_command",
+        "read_file",
+        "write_file",
+        "edit_file",
+        "search_web",
+        "send_message",
+    }
