@@ -96,9 +96,17 @@ class Placement:
         return self.plane.on(atlas, self.slicing_plane)
 
     def same(self, other: Placement) -> bool:
-        """Whether *other* is this placement exactly."""
+        """Whether *other* is this placement to round-off (1e-9 of a millimetre, a degree or
+        a pixel): a placement read back from storage or recomputed differs in the last bits."""
         return (
             self.slicing_plane == other.slicing_plane
-            and self.plane == other.plane
-            and np.array_equal(self.section_to_plane.matrix, other.section_to_plane.matrix)
+            and np.allclose(
+                (self.plane.position_mm, *self.plane.angles),
+                (other.plane.position_mm, *other.plane.angles),
+                rtol=1e-9,
+                atol=1e-9,
+            )
+            and np.allclose(
+                self.section_to_plane.matrix, other.section_to_plane.matrix, rtol=1e-9, atol=1e-9
+            )
         )
