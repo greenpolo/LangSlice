@@ -448,6 +448,32 @@ class Job:
         """The state as it stands: take it before a write, hand it to :meth:`commit`."""
         return stack_to_json(self.state)
 
+    def set_section(self, section_id: str, **fields: Any) -> bool:
+        """The one door library code writes a section through: under :meth:`writing`, set
+        *fields* on the section *section_id* as the state now stands, then :meth:`commit`.
+        Checks only that the numbers written are finite (``BAD_ARGUMENT``, nothing written);
+        False when nothing changed."""
+        from langslice.core.refusal import RefusalCode, RefusedError
+
+        bad = [name for name, value in fields.items() if not _finite(value)]
+        if bad:
+            raise RefusedError(
+                RefusalCode.BAD_ARGUMENT, f"{section_id}: {', '.join(bad)} hold a non-finite number"
+            )
+        with self.writing():
+            record = self.state.by_id(section_id)
+            if record is None:
+                raise RefusedError(RefusalCode.NOT_FOUND, f"No section {section_id}")
+            before = self.snapshot()
+            changed = False
+            for name, value in fields.items():
+                if getattr(record, name) != value:
+                    setattr(record, name, value)
+                    changed = True
+            if changed:
+                self.commit(before)
+            return changed
+
     def commit(self, before: dict[str, Any]) -> None:
         """Record one write, then checkpoint.
 
@@ -485,3 +511,21 @@ class Job:
     def close(self) -> None:
         """Finish the background writes (the pictures); the job stays usable."""
         self.views.flush()
+
+
+def _finite(value: Any) -> bool:
+    """Whether every number in *value* (a number, a sequence, a model or a mapping of them) is
+    finite; anything that is not a number passes."""
+    import math
+
+    if isinstance(value, bool) or value is None or isinstance(value, str):
+        return True
+    if isinstance(value, (int, float)):
+        return math.isfinite(value)
+    if hasattr(value, "model_dump"):
+        return _finite(value.model_dump())
+    if isinstance(value, dict):
+        return all(_finite(item) for item in value.values())
+    if isinstance(value, (list, tuple)):
+        return all(_finite(item) for item in value)
+    return True

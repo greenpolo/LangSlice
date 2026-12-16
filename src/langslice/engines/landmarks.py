@@ -337,8 +337,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
     job.deformations.put(key, result)
     folder = job.deformations.save(record.id, key, result)
     numbers = record_store.summary(result, current)
-    before = job.snapshot()
-    record.deformation = _landmark_reference(
+    reference = _landmark_reference(
         job,
         record,
         folder,
@@ -352,7 +351,7 @@ def landmark_triangulation(job: Job, workspace: Workspace, section: str) -> Land
         baseline_steps,
         previous is not None,
     )
-    job.commit(before)
+    job.set_section(record.id, deformation=reference)
     return LandmarksApplied(
         section=record.id,
         written=True,

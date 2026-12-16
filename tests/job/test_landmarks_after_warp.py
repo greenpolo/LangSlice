@@ -55,3 +55,19 @@ def test_f0031_landmarks_compose_onto_a_script_written_bspline() -> None:
         assert job.set_landmarks(section=SECTION, pairs=pairs, view=False)["status"] == "ok"
         reply = job.landmark_triangulation(section=SECTION)
         assert reply["status"] == "ok", reply
+
+
+def test_a_section_write_refuses_a_non_finite_number_and_writes_nothing() -> None:
+    import math
+
+    from langslice.core.refusal import RefusalCode, RefusedError
+
+    with slab_job(positions=POSITIONS) as job:
+        held = job.section("s0.png").position_mm
+        store = job.section("s0.png").reach.run.job
+        with pytest.raises(RefusedError) as refused:
+            store.set_section("s0.png", position_mm=math.nan)
+        assert refused.value.code == RefusalCode.BAD_ARGUMENT
+        assert job.section("s0.png").position_mm == held
+        assert store.set_section("s0.png", position_mm=held + 0.1)
+        assert job.section("s0.png").position_mm == pytest.approx(held + 0.1)
