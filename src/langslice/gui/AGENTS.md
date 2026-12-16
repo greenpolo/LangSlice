@@ -47,13 +47,16 @@ Node. The user's page is `docs/developers/gui.md`.
   `cli/gui.py`.
 - It changes no registration. Its only writes: the review
   comments (`review.json`, through `job.review`) and the Export menu (a job's
-  `exports/` folder and its `registration.json`, never its state;
-  `export/reveal` opens that folder), a project's file, and the view file
-  (`job/folder/window.py`, written by `forms/looking.py`: what the person is
-  looking at, for the agent to read). `dialogs/pick` opens the system's file
-  dialog for a page in a browser and changes nothing; it is a POST for the
-  token and Origin checks. Every other endpoint is GET. A key is never sent
-  back to the page.
+  `exports/` folder and its `registration.json`, never its state, and for
+  QuPath the QuPath projects its sections came from; `export/reveal` opens
+  that folder), a project's file, the project's `converted/` folder, where an
+  add's slides and QuPath images are converted in the background
+  (`ProjectWatch.convert`, through `langslice.job.converting`) before the add
+  is written, and the view file (`job/folder/window.py`, written by
+  `forms/looking.py`: what the person is looking at, for the agent to read).
+  `dialogs/pick` opens the system's file dialog for a page in a browser and
+  changes nothing; it is a POST for the token and Origin checks. Every other
+  endpoint is GET. A key is never sent back to the page.
 - The window never lists a folder itself: the folder, image and table
   choices are the operating system's dialogs (pywebview's, or the server's
   `dialogs.py` for a browser). The only folder the server reads for the page

@@ -10,8 +10,10 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from langslice.core.failures import IMAGE_FAILURES
 from langslice.core.sections.reading import read_pixel_size_um
 from langslice.gui.watch.jobs import JobList, JobWatcher
+from langslice.job.converting import CONVERTED_DIR, Converting, describe_skipped, section_images
 from langslice.job.folder.layout import JOB_FILE
 from langslice.job.folder.recent import read, remember_project
 from langslice.job.project import (
@@ -133,6 +135,21 @@ class PixelSizes:
         }
 
 
+@dataclass
+class Conversion:
+    """The window's conversion of added slides (:meth:`ProjectWatch.convert`): whether it runs,
+    the file and scene it is on with the percent of that scene done, how many section images it
+    has given, and when it ended, the sources it left out and any error, in sentences."""
+
+    active: bool = False
+    file: str = ""
+    scene: str = ""
+    percent: int = 0
+    done: int = 0
+    left_out: str = ""
+    error: str = ""
+
+
 class ProjectWatch:
     """One project folder's file, reread when it changes (see the module text)."""
 
@@ -147,6 +164,7 @@ class ProjectWatch:
         self._stamp: tuple[int, int] | None = None
         self._mine: Project | None = None
         self.pixels = PixelSizes()
+        self.conversion = Conversion()
 
     def read(self) -> Project | None:
         """The project as its file now holds it (None when it cannot be read)."""
@@ -209,6 +227,55 @@ class ProjectWatch:
                 return written
             raise StaleProject(f"{project_file(self.folder)} kept changing; try again.")
 
+    def convert(
+        self,
+        paths: list[str],
+        then: Callable[[list[str]], Callable[[Project], Project]],
+        *,
+        start: Callable[[Callable[[], None]], None] | None = None,
+    ) -> None:
+        """Convert the slides and QuPath projects among *paths* into the project's ``converted``
+        folder in the background, then write ``then(images)`` (the edit adding the section images
+        they give). ``ValueError`` while a conversion runs. *start* runs the work (a new thread
+        when None); :attr:`conversion` says how it goes and the view carries it."""
+        with self.lock:
+            if self.conversion.active:
+                raise ValueError("Images are still being converted. Add more when they are done.")
+            self.conversion = Conversion(active=True)
+            self.version += 1
+
+        def work() -> None:
+            ended = Conversion(error="The conversion stopped; the window's log says why.")
+            try:
+                found = section_images(paths, self.folder / CONVERTED_DIR, progress=self._moved)
+                if found.images:
+                    self.write(then(found.images))
+                ended = Conversion(done=len(found.images), left_out=describe_skipped(found.skipped))
+            except IMAGE_FAILURES as exc:
+                ended = Conversion(error=str(exc) or type(exc).__name__)
+            finally:
+                with self.lock:
+                    self.conversion = ended
+                    self.version += 1
+
+        if start is None:
+            threading.Thread(target=work, name="langslice-convert", daemon=True).start()
+        else:
+            start(work)
+
+    def _moved(self, step: Converting) -> None:
+        """Note a conversion's progress, as a new view version when the percent moved."""
+        percent = round(step.fraction * 100)
+        file = Path(step.source).name
+        with self.lock:
+            held = self.conversion
+            if (held.file, held.scene, held.percent) == (file, step.scene, percent):
+                return
+            if held.file and (held.file, held.scene) != (file, step.scene):
+                held.done += 1
+            held.file, held.scene, held.percent = file, step.scene, percent
+            self.version += 1
+
     def view(self) -> dict[str, Any]:
         """The page's view of the project (the ``projects/<n>`` answer)."""
         with self.lock:
@@ -222,6 +289,7 @@ class ProjectWatch:
                 "error": self.error,
                 "marks": [asdict(m) for m in self.marks],
                 "now": now,
+                "conversion": asdict(self.conversion),
             }
         if project is None:
             return {**base, "project": None}

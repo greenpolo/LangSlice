@@ -18,7 +18,7 @@ export type Cells = {
   channel: string; marker: string; folder: string; table: string; section_column: string;
   units: 'px' | 'um'; pixel_size_um: number | null;
 };
-export type ExportProgram = 'quint' | 'dmc-brainmap' | 'abba';
+export type ExportProgram = 'quint' | 'dmc-brainmap' | 'abba' | 'qupath';
 export type Agent = { brains: string[]; model: string; effort: string };
 export type ProjectFile = {
   format: number; revision: number; name: string; atlas: string; plane: Plane;
@@ -30,11 +30,25 @@ export type Settings = Pick<ProjectFile, 'name' | 'atlas' | 'plane' | 'thickness
 export type Mark = { kind: string; name: string; at: number; images: string[] };
 export type ImageRow = { path: string; section: string; exists: boolean };
 export type ProjectView = {
-  index: number; version: number; folder: string; error: string; marks: Mark[]; now: number;
+  index: number; version: number; folder: string; error: string; marks: Mark[]; now: number; conversion?: Conversion;
   project: ProjectFile | null; problems?: string[]; unassigned?: string[];
   sections?: Record<string, ImageRow[]>; unsorted?: ImageRow[]; handoff?: string; pixels?: Record<string, Recorded>;
 };
 export type Recorded = { values: number[]; files: number; total: number };
+export type Conversion = { active: boolean; file: string; scene: string; percent: number; done: number; left_out: string; error: string };
+
+export function conversionLine(conversion: Conversion | undefined): { text: string; bad: boolean } | null {
+  if (!conversion) return null;
+  if (conversion.active) {
+    if (!conversion.file) return { text: 'Reading the slides…', bad: false };
+    const scene = conversion.scene ? `, ${conversion.scene}` : '';
+    const done = conversion.done ? ` · ${conversion.done} section${conversion.done === 1 ? '' : 's'} done` : '';
+    return { text: `Converting ${conversion.file}${scene}: ${conversion.percent}%${done}`, bad: false };
+  }
+  if (conversion.error) return { text: conversion.error, bad: true };
+  if (conversion.left_out) return { text: `Left out: ${conversion.left_out}`, bad: true };
+  return null;
+}
 
 const micrometres = (v: number) => String(Number(v.toPrecision(4)));
 

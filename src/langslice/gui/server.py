@@ -40,6 +40,7 @@ from langslice.gui.watch.comments import CommentRow, CommentWatch
 from langslice.gui.watch.jobs import JobList, JobWatcher
 from langslice.gui.watch.pointing import first_paragraph, pointed
 from langslice.gui.watch.projects import ProjectList, chosen_folder
+from langslice.job.converting import has_slides
 from langslice.job.exports.abba import MAX_POINTS
 from langslice.job.folder.layout import JobLayout
 from langslice.job.review import ReviewError, add_comment, remove_comment
@@ -277,7 +278,14 @@ class GuiServer:
                     if project is None:
                         return 404
                     return self._json({"counts": preview_add(project, fields)})
-                watch.write(edit(request))
+                paths = fields.get("paths")
+                if fields.get("op") == "add" and isinstance(paths, list) and has_slides(paths):
+                    watch.convert(
+                        [str(path) for path in paths],
+                        lambda images: edit({**fields, "paths": images}),
+                    )
+                else:
+                    watch.write(edit(request))
         except (EditError, OSError, ValueError) as exc:
             return (*self._json({"error": str(exc)}), 400)
         watch = self.projects.get(index)

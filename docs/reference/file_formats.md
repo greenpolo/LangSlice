@@ -31,7 +31,8 @@ The files most readers use are the exports (`exports/quicknii.json`,
   views.jsonl           the picture index: number, tool, history step, sections, caption
   views.seq             the picture and call numbers handed out (and `views.seq.lock`)
   review.json           the review comments drawn in the LangSlice window
-  exports/              spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request)
+  exports/              spend.json, quicknii.json, visualign.json and the section images they name (<stem>_sNNN.png), layers/ (copies of the layers scripts left), dmc_brainmap/<animal>/ (a DMC-BrainMap animal folder, on request), <image folder>.abba and abba_export.json (an ABBA project, on request), qupath/ (a QuPath project with the sections' regions, on request)
+  converted/            the sections of the image folder's slides, converted ([Converted slides](#converted-slides-converted)); a job of a folder without slides has none
   layers/               the layers a script left through job.context (layers.json and the files)
   logs/                 events.jsonl (the job's one record: opens, every tool call on every
                         door, every agent CLI command, the built-in agent's session and model
@@ -111,6 +112,7 @@ they are asked, in a folder the person chose (`langslice.job.project`):
   langslice-project.json   the project file
   brains/<brain>/          each brain's job folder (its image folder too)
   agents/<agent>/          each agent's own folder
+  converted/               the sections of the slides and QuPath projects added ([Converted slides](#converted-slides-converted))
 ```
 
 The project file is JSON: `format` (1), `revision`, `name`, `atlas`, `plane`,
@@ -123,7 +125,7 @@ set its own), `tasks`, `instructions`, `exports`, `brains`, `agents` and
   revision is refused, so neither undoes the other's change.
 - `brains`: brain name to `images` (absolute paths of its image files, in
   section order; the files are listed where they are, never copied or
-  linked), optional `atlas`, `plane`, `thickness_um`, `interval_um`,
+  linked; a slide's sections are listed in `converted/`), optional `atlas`, `plane`, `thickness_um`, `interval_um`,
   `pixel_size_um`, and `stain`, `registration` (a file to start the brain
   from), `notes` and `cells`. A section is named by its file name, with its folder's
   name and `_` in front when two files of one brain share a name. A brain's
@@ -144,8 +146,8 @@ set its own), `tasks`, `instructions`, `exports`, `brains`, `agents` and
 - `tasks`: the steps asked for, of `position`, `transform`, `nonlinear`.
   `instructions`: the person's own text to the agents. `exports`: the
   programs the person will open the results in, of `quint` (the QUINT tools
-  and VERSO), `dmc-brainmap` and `abba`; the main agent prepares their files
-  once a brain is checked.
+  and VERSO), `dmc-brainmap`, `abba` and `qupath`; the main agent prepares
+  their files once a brain is checked.
 
 Each launch gives each agent it starts its own copy of LangSlice's library,
 made anew from the LangSlice that runs, in `<agent folder>/library/langslice/`
@@ -160,6 +162,51 @@ copy of the agent last launched on it.
 
 Brain and agent names are folder names: letters, digits, spaces, `_`, `-` and
 `.`, at most 64 characters, not starting with a dot or a space.
+
+## Converted slides (`converted/`)
+
+A slide (a file of several sections LangSlice does not read as it is: `.czi`,
+`.nd2`, `.lif`, `.vsi`, `.svs`, `.ndpi`, an OME-Zarr folder, an OME-TIFF of
+more than one image, of axes other than YX, YXS or CYX, or of other than 8 or
+16 bits) and each image of a
+QuPath project are converted when they are added (`langslice project FOLDER
+add`, the window's **Add images**, a job made from an image folder that holds
+slides). The original is never changed. The converted files are written in
+the project's `converted/` folder, or in the job folder's for a job made
+from an image folder (`langslice.job.converting`):
+
+```text
+converted/<folder>-<hash>/          one per folder of slides, or per QuPath project
+  <slide>_sNN.ome.tif               one section: NN the scene's number in the slide, from 1
+  langslice-converted.json          what each file was converted from
+  .lock                             held while the folder is written
+```
+
+`<folder>` is the name of the slide's folder (the QuPath project's folder),
+`<hash>` the first 8 hex digits of the SHA-1 of its full path, and `<slide>`
+the slide's name without its format's suffix. The scenes a scanner adds for
+its label, macro image, overview, thumbnail or preview are left out unless
+the slide holds nothing else.
+
+Each file is a pyramidal OME-TIFF (BigTIFF): the scene at full resolution,
+then levels each half the one above (rounded up, pixels averaged) until the
+longer side is at most 1024 pixels, as SubIFDs, in 512-pixel tiles. RGB
+scenes are 8-bit YXS, JPEG at quality 90; other scenes are CYX at 8 or 16 bits
+(another type is clipped into 16 bits), zlib with a predictor. The OME
+metadata names the scene (`Image/@Name`) and its channels, and gives the pixel
+size in micrometres (`PhysicalSizeX`, `PhysicalSizeY`): the size set in
+QuPath for a QuPath image, else the slide's. Of a time series or a Z stack
+the first time point and the middle plane are written.
+
+`langslice-converted.json`: `format` (1); `files`, file name to `source` (the
+slide), `scene` (its index in the slide, from 0), `scene_name`, `source_size`
+and `source_mtime_ns` (the slide as it was converted), `pixel_size_um` (the
+size it was given, null for the slide's own), `qupath_project` (the
+`project.qpproj` it was listed in, empty otherwise) and `qupath_entry` (its
+image's entry id); `sources`, each slide converted whole to its
+`source_size`, `source_mtime_ns` and `files`. A slide added again whose size
+and modification time are unchanged gives the files already there; a changed
+slide is converted again.
 
 ## Conventions
 
@@ -699,6 +746,45 @@ without a registration: DMC-BrainMap refuses such a plane.
 Showing a section in DMC-BrainMap's SHARPy-track window rewrites that
 section's pairs rounded to whole pixels, as the window stores its own
 pairs, which moves the fitted transform by a fraction of a voxel.
+
+### `qupath/` and the QuPath projects sections came from
+
+Written only on request, by the window's **Export ‣ QuPath project
+(.qpproj)** or the library's `job.export("qupath")` (`sections`: the section
+ids to write; every placed section when empty). Each placed section's atlas
+regions, as QuPath objects in GeoJSON (`langslice-regions.geojson`, a
+FeatureCollection), go into a QuPath project (QuPath 0.5 to 0.7):
+
+- a section converted from a QuPath project's image goes back into that
+  project, as `data/<entry id>/langslice-regions.geojson` beside the image's
+  own data;
+- every other section goes into `exports/qupath/project.qpproj`, a QuPath
+  project whose images (`serverBuilder` of `builderType` `uri`, no
+  `providerClassName` and no `metadata`, so QuPath picks the reader and reads
+  the pixel size from the file) are the section files, each with its regions
+  in `exports/qupath/data/<entry id>/`. Written again, the project keeps the
+  entry of each image it already lists.
+
+Each project gets `scripts/LangSlice regions.groovy`, which QuPath lists
+under **Automate ‣ Project scripts**: run for the project, it removes the
+annotations of class `LangSlice` from each image, then adds the image's
+`langslice-regions.geojson` (`PathIO.readObjects`).
+
+The collection holds one feature: an annotation named after the atlas, of
+class `LangSlice`, outlining every pixel inside the atlas. Its
+`childObjects` are each hemisphere's regions nested as the atlas ontology
+nests them, a region holding its subregions. Every region on the section is
+there with every region above it; each is an annotation named by its acronym,
+`classification` `{"names": ["Left" | "Right", <acronym>], "color": <the
+atlas's RGB>}` (QuPath shows `Left: <acronym>`), `measurements` `ID` and
+`Parent ID` (the atlas ids), `isLocked` true, and a `MultiPolygon` geometry.
+The hemisphere is the animal's, from each pixel's atlas point. The outlines
+are traced on the section's maps on its working-copy grid (the deformation
+included), simplified to 0.75 working pixels, pieces smaller than 4 working
+pixels left out, and scaled to the file's full-resolution pixels: a pixel
+corner of the working grid at `(x, y)` is written at `((x + 0.5) * fx, (y +
+0.5) * fy)`, `fx` and `fy` the file's width and height over the grid's. Rings
+are closed; holes follow their outer ring.
 
 ### `spend.json`
 

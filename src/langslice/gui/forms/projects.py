@@ -42,7 +42,7 @@ ENGINES: tuple[Engine, ...] = (
 )
 
 
-class EditError(Exception):
+class EditError(ValueError):
     """An edit the window refuses, with its sentence for the person."""
 
 
@@ -111,7 +111,7 @@ def _add(project: Project, fields: dict[str, Any]) -> Project:
     if fields.get("group") == "folder":
         folders: dict[Path, list[str]] = {}
         for image in projects.image_files(paths):
-            folders.setdefault(Path(image).parent, []).append(image)
+            folders.setdefault(projects.grouped_as(image)[1], []).append(image)
         names: set[str] = set()
         for folder, images in folders.items():
             name = projects.safe_name(folder.name)

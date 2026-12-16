@@ -74,10 +74,16 @@ Select the project name to rename it. Edits save to the project file.
 Changes made by an agent are highlighted briefly.
 
 1. **Brains & images.** **Add images** opens the system's dialog to select
-   image files (several at once); **Add a folder** opens it to choose a folder,
-   whose images are added. They go in **Unsorted** at the top, in no brain:
-   LangSlice skips images already in the project and leaves the files in place,
-   and no agent registers an unsorted image. **Make brains…** sorts every unsorted image at once and shows
+   image files, slides or QuPath projects (several at once); **Add a folder**
+   opens it to choose a folder, whose images are added. They go in **Unsorted**
+   at the top, in no brain: LangSlice skips images already in the project and
+   leaves the files in place, and no agent registers an unsorted image. Slides
+   (`.czi`, `.nd2`, `.lif`, `.vsi`, `.svs`, `.ndpi`, OME-Zarr, multi-image
+   OME-TIFF) and QuPath projects are converted first, in the background, into
+   the project's `converted/` folder, each section its own OME-TIFF; a line
+   under **Add images** says which file and section it is on and how far, then
+   names any file left out and why, and the converted sections arrive in
+   **Unsorted**. One add converts at a time. **Make brains…** sorts every unsorted image at once and shows
    the image count for each brain before you save: **One brain per folder** for
    separate specimens, **Group by filename** for names like `A_s001` and
    `B_s001`, or **Add to one brain** with a new or existing brain name.
@@ -265,6 +271,10 @@ another program, under the job's `exports/` folder:
   `submit` writes (both are written together).
 - **DMC-BrainMap (folder)**: an animal folder DMC-BrainMap reads, each
   section with its registration.
+- **QuPath project (.qpproj)**: each section's atlas regions as QuPath
+  annotations, written back into the QuPath project the section came from,
+  or into `exports/qupath/project.qpproj`, with the script that loads them
+  ([QuPath](../qupath.md)).
 
 The menu lists the formats of LangSlice's export registry
 (`job/exports/formats.py`, those with `menu` set, `GET exports`), so a

@@ -20,6 +20,8 @@ from pathlib import Path
 
 from langslice.core.sections.cells import TABLE_SUFFIXES
 from langslice.core.sections.discovery import IMAGE_EXTENSIONS
+from langslice.core.sections.slides import SLIDE_SUFFIXES
+from langslice.job.imports.qupath import QUPATH_PROJECT_FILE
 
 EXIT_NO_DIALOG = 2
 BUSY = "A file dialog is already open: finish it first."
@@ -56,7 +58,10 @@ class Pick:
 PICKS: dict[str, Pick] = {
     "project-folder": Pick("Choose a new, empty folder for the project", folder=True),
     "image-files": Pick(
-        "Add images", many=True, label="Images", suffixes=tuple(sorted(IMAGE_EXTENSIONS))
+        "Add images",
+        many=True,
+        label="Images, slides and QuPath projects",
+        suffixes=tuple(sorted({*IMAGE_EXTENSIONS, *SLIDE_SUFFIXES, QUPATH_PROJECT_FILE})),
     ),
     "image-folder": Pick("Add a folder of images", folder=True),
     "cell-table": Pick("Choose a cell table", label="Cell tables", suffixes=TABLE_SUFFIXES),

@@ -21,7 +21,9 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from langslice.core.sections.cells import cell_channels
 from langslice.core.sections.discovery import IMAGE_EXTENSIONS, discover_slices, natural_key
+from langslice.core.sections.slides import slide_stem
 from langslice.core.space import Plane
+from langslice.job.converting import converted_from
 from langslice.job.folder.recent import remember_project
 from langslice.job.settings.spec import (
     ALL_TASKS,
@@ -61,8 +63,8 @@ BRAIN_FACTS = (
     "notes",
     "cells",
 )
-ExportProgram = Literal["quint", "dmc-brainmap", "abba"]
-EXPORT_PROGRAMS: tuple[ExportProgram, ...] = ("quint", "dmc-brainmap", "abba")
+ExportProgram = Literal["quint", "dmc-brainmap", "abba", "qupath"]
+EXPORT_PROGRAMS: tuple[ExportProgram, ...] = ("quint", "dmc-brainmap", "abba", "qupath")
 
 
 class ProjectCells(Strict):
@@ -143,7 +145,7 @@ class Project(Strict):
     ``transform`` aligns in plane, ``nonlinear`` warps); ``instructions`` is the
     person's own text to the agents, given as written; ``exports`` are the programs the
     person will open the results in (:data:`EXPORT_PROGRAMS`: the QUINT tools and
-    VERSO, DMC-BrainMap, ABBA), which the main agent prepares once a brain is checked.
+    VERSO, DMC-BrainMap, ABBA, QuPath), which the main agent prepares once a brain is checked.
     ``unsorted`` are image files added to the project but put in no brain yet (the
     window's **Add images**); no agent registers them. ``revision`` counts the writes
     (:func:`write_project`).
@@ -253,7 +255,10 @@ def new_project(folder: str | os.PathLike[str], name: str = "") -> Project:
 
 
 def image_files(paths: list[str]) -> list[str]:
-    """The image files *paths* name (each folder's in natural order), absolute, each once."""
+    """The image files *paths* name (each folder's in natural order), absolute, each once.
+
+    Slides and QuPath projects are not among them: they are converted first
+    (:func:`langslice.job.converting.section_images`)."""
     found: list[str] = []
     for given in paths:
         path = os.path.abspath(os.path.expanduser(given))
@@ -270,7 +275,19 @@ def _section_number(path: str) -> int | None:
 
 
 def _stem_key(path: str) -> str:
-    return _SECTION_NUMBER.sub("", Path(path).stem).strip(" _-.")
+    return _SECTION_NUMBER.sub("", slide_stem(path)).strip(" _-.")
+
+
+def grouped_as(path: str) -> tuple[str, Path]:
+    """The name and the folder an image is grouped into brains by: its own, or for a converted
+    section those of its slide, or the folder of the QuPath project it was listed in (a
+    QuPath project is one brain)."""
+    held = converted_from(path)
+    if held is not None and held.qupath_project:
+        folder = Path(held.qupath_project).parent
+        return folder.name, folder
+    source = held.source if held is not None else path
+    return _stem_key(source), Path(source).parent
 
 
 def safe_name(text: str) -> str:
@@ -282,17 +299,18 @@ def safe_name(text: str) -> str:
 def propose_brains(files: list[str]) -> dict[str, list[str]]:
     """Group image files into brains."""
     by_key: dict[str, list[str]] = {}
+    grouped = {path: grouped_as(path) for path in files}
     for path in files:
-        key = _stem_key(path) or Path(path).parent.name
-        by_key.setdefault(key, []).append(path)
+        key, folder = grouped[path]
+        by_key.setdefault(key or folder.name, []).append(path)
     groups: dict[str, list[str]] = {}
     for key, members in by_key.items():
-        folders = {Path(path).parent for path in members}
+        folders = {grouped[path][1] for path in members}
         numbers = Counter(_section_number(path) for path in members)
         repeated = any(count > 1 for number, count in numbers.items() if number is not None)
         if len(folders) > 1 and repeated:
             for path in members:
-                parent = Path(path).parent.name
+                parent = grouped[path][1].name
                 name = parent if key == parent else f"{parent} {key}"
                 groups.setdefault(safe_name(name), []).append(path)
         else:

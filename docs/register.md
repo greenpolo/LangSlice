@@ -5,8 +5,11 @@ Brain Science ([connectivity.brain-map.org](https://connectivity.brain-map.org))
 
 ## Prepare the images
 
-- One TIFF, PNG or JPEG per section. Convert `.czi`, `.vsi`, `.ndpi` and
-  `.svs` to TIFF first.
+- One TIFF, PNG or JPEG per section, or slides (`.czi`, `.nd2`, `.lif`,
+  `.vsi`, `.svs`, `.ndpi`, OME-Zarr, OME-TIFF), or a [QuPath](qupath.md)
+  project. LangSlice converts each section of a slide into its own OME-TIFF
+  in the project folder. The first `.vsi` downloads about 100 MB once.
+- Export other formats, such as Leica `.scn`, to OME-TIFF first.
 - Include an anatomy channel (DAPI, Nissl, NeuN).
 - Cell tables (CSV, TSV, Parquet, Xenium, MERSCOPE) or label masks are
   optional; every cell then gets an atlas position.
@@ -89,8 +92,9 @@ the outline. In **Review** (`r`), box what is wrong, type a comment, then
 
 ## Get the results
 
-**Export** writes the brain for [ABBA](abba.md), [QUINT](quint.md) or
-[DMC-BrainMap](dmc-brainmap.md) into `brains/<brain>/exports/`.
+**Export** writes the brain for [ABBA](abba.md), [QUINT](quint.md),
+[QuPath](qupath.md) or [DMC-BrainMap](dmc-brainmap.md) into
+`brains/<brain>/exports/`.
 
 ```{image} img/window/export.webp
 :alt: The Export menu open, listing ABBA project, ABBA project linear only, QuickNII, VisuAlign and DMC-BrainMap, each with a line on what it holds.

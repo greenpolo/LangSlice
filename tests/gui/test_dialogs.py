@@ -31,7 +31,11 @@ def _ran(stdout: str = "[]", stderr: str = "", code: int = 0) -> Any:
 def test_a_dialog_of_files_says_which_files_in_pywebviews_words() -> None:
     images = PICKS["image-files"]
     assert images.many and not images.folder
-    assert images.web_types() == ("Images (*.jpeg;*.jpg;*.png;*.tif;*.tiff)", "All files (*.*)")
+    assert images.web_types() == (
+        "Images, slides and QuPath projects (*.btf;*.czi;*.jpeg;*.jpg;*.lif;*.nd2;*.ndpi;*.png;"
+        "*.qpproj;*.svs;*.tif;*.tiff;*.vsi;*.zarr)",
+        "All files (*.*)",
+    )
     assert PICKS["cell-table"].web_types()[0] == "Cell tables (*.csv;*.gz;*.parquet;*.tsv)"
     assert PICKS["project-folder"].folder and PICKS["project-folder"].web_types() == ()
 

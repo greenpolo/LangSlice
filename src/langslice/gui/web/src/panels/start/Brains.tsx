@@ -3,7 +3,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { createPortal } from 'react-dom';
 import { look, lookAway } from '../../data/looking';
 import { pick as choose, type PickKind } from '../../data/pick';
-import { edit, fileName, isMarked, naturalCompare, thumbUrl, useProjects, type Brain, type EditOp, type ImageRow, type ProjectView } from '../../data/projects';
+import { conversionLine, edit, fileName, isMarked, naturalCompare, thumbUrl, useProjects, type Brain, type EditOp, type ImageRow, type ProjectView } from '../../data/projects';
 import { Dialog } from '../../ui/Dialog';
 import { Icon, SlideStack } from '../../ui/Icon';
 import { ContextMenu, Menu, type MenuItem } from '../../ui/Menu';
@@ -392,6 +392,7 @@ export function Brains({ view }: { view: ProjectView }) {
 
   const actions: ThumbActions = { onPick: pick, onGrab: grabImages, onLook: setInspect, onMenu: imageMenu };
   const empty = !names.length && !unsorted.length;
+  const converting = conversionLine(view.conversion);
   const closeMenu = useCallback(() => setMenu(null), []);
 
   return (
@@ -409,12 +410,13 @@ export function Brains({ view }: { view: ProjectView }) {
         <div className="empty-images">
           <SlideStack />
           <h2>Add section images</h2>
-          <p>Choose image files or a folder of images. They stay where they are.</p>
+          <p>Choose image files, slides, QuPath projects or a folder. They stay where they are; slides are converted into the project folder.</p>
           <div className="empty-actions">{adders('button primary')}</div>
         </div>
       ) : (
         <div className="brains-bar">{adders('button')}</div>
       )}
+      {converting && <p className={'said converting' + (converting.bad ? ' bad' : '')} aria-live="polite">{converting.text}</p>}
       {unreached && <p className="said bad" role="alert">{unreached}</p>}
       <LayoutGroup>
         <AnimatePresence initial={false}>
