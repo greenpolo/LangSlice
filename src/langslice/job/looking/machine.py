@@ -46,7 +46,7 @@ def compact_process(process: dict[str, Any]) -> dict[str, Any]:
     """One process as ``pid``, what it is (``job``: the name of its job folder, else its short
     ``command``), its GPU and processor use and its memory; the empty ones left out."""
     job = process.get("job")
-    what = {"job": os.path.basename(str(job).rstrip("/\\"))} if job else {}
+    what = {"job": str(job).replace("\\", "/").rstrip("/").rsplit("/", 1)[-1]} if job else {}
     if not what:
         what = {"command": short_command(str(process.get("command") or process.get("name", "")))}
     compact = {
