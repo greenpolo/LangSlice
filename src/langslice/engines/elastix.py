@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
+import threading
 import time
 from collections.abc import Mapping, Sequence
 from concurrent.futures.process import BrokenProcessPool
@@ -51,6 +52,28 @@ TRANSFORMS = {
 BENDING_ENERGY = "TransformBendingEnergyPenalty"
 
 ELASTIX_WORKERS = "elastix"
+
+_ITK_ATTRIBUTES = (
+    "ParameterObject",
+    "ElastixRegistrationMethod",
+    "MultiThreaderBase",
+    "image_from_array",
+    "transformix_deformation_field",
+)
+_itk_lock = threading.Lock()
+
+
+def load_itk() -> Any:
+    """The ``itk`` module with every attribute this engine uses already resolved. ``itk`` loads
+    its submodules lazily, so two threads touching ``itk.ParameterObject`` first can see a
+    half-initialised module; the load runs under a lock.
+    """
+    with _itk_lock:
+        import itk
+
+        for name in _ITK_ATTRIBUTES:
+            getattr(itk, name)
+    return itk
 
 
 @dataclass(frozen=True)
@@ -145,7 +168,7 @@ def elastix_metrics(metric: Metric | Sequence[Metric | None] | None, count: int)
 
 def _image(array: np.ndarray, grid: FixedGrid, pixel: type[np.generic] = np.float32) -> Any:
     """An ITK image on *grid* (x = columns, y = rows, its physical units)."""
-    import itk
+    itk = load_itk()
 
     result = itk.image_from_array(np.ascontiguousarray(array, dtype=pixel))
     result.SetSpacing([float(v) for v in grid.spacing])
@@ -155,7 +178,7 @@ def _image(array: np.ndarray, grid: FixedGrid, pixel: type[np.generic] = np.floa
 
 def _method(grid: FixedGrid, parameter_object: Any, pairs: int) -> tuple[Any, Any]:
     """An ``ElastixRegistrationMethod`` of *grid*'s first pair of *pairs*, and the moving image."""
-    import itk
+    itk = load_itk()
 
     def channel(images: np.ndarray, k: int) -> Any:
         return _image(images[..., k % grid.channels], grid)
@@ -292,7 +315,7 @@ def run_affine(
     moving image's point, the parameters it ran, its runtime and Elastix's version; raises on a
     failed, non-finite or singular run.
     """
-    import itk
+    itk = load_itk()
 
     start = time.perf_counter()
     parameter_object = itk.ParameterObject.New()
@@ -340,8 +363,38 @@ def run_affine(
         "threads": FIT_THREADS,
         "random_seed": method.random_seed,
     }
+    moved = moved_warning(linear)
+    if moved:
+        parameters["warnings"] = [moved]
     version = f"itk-elastix (itk {itk.__version__})"
     return matrix, parameters, time.perf_counter() - start, version
+
+
+MAX_ROTATION_DEG = 30.0
+MIN_SCALE = 0.67
+MAX_SCALE = 1.5
+
+
+def moved_warning(linear: np.ndarray) -> str:
+    """A warning when the fitted 2x2 *linear* part, relative to the start the fit began from,
+    turned by more than :data:`MAX_ROTATION_DEG` degrees or scaled by a factor outside
+    :data:`MIN_SCALE` to :data:`MAX_SCALE`; empty otherwise. The fit is never changed.
+    """
+    rotation = float(
+        np.degrees(np.arctan2(linear[1, 0] - linear[0, 1], linear[0, 0] + linear[1, 1]))
+    )
+    scale = float(np.sqrt(abs(np.linalg.det(linear))))
+    moved = []
+    if abs(rotation) > MAX_ROTATION_DEG:
+        moved.append(f"rotated {rotation:.0f} degrees")
+    if not MIN_SCALE <= scale <= MAX_SCALE:
+        moved.append(f"scaled {scale:.2f}x")
+    if not moved:
+        return ""
+    return (
+        f"the affine fit moved far from its start: {' and '.join(moved)} relative to it. "
+        "Look at the overlay before writing it."
+    )
 
 
 def _linear_part(kind: str, values: list[float]) -> tuple[np.ndarray, np.ndarray]:
@@ -391,7 +444,7 @@ class ElastixBSplineRegistration:
     ) -> RegistrationResult:
         """Register *moving* to *fixed*
         (:class:`~langslice.core.geometry.registration.RegistrationMethod`)."""
-        import itk
+        itk = load_itk()
 
         if regularizer is not None and not isinstance(regularizer, str):
             raise ValueError(

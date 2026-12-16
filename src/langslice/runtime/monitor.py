@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import csv
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -101,6 +103,8 @@ def _gpu_rows() -> list[dict[str, Any]]:
         if len(row) < 6:
             continue
         used, total = _number(row[3]), _number(row[4])
+        if used is not None and total is not None and used > 2 * total:
+            used = None
         found.append(
             {
                 "index": int(_number(row[0]) or 0),
@@ -124,7 +128,40 @@ def gpus() -> tuple[list[dict[str, Any]], dict[int, float | None]]:
             continue
         mib = _number(row[1]) if len(row) > 1 else None
         holders[int(pid)] = None if mib is None else round(mib / 1024, 2)
+    if sys.platform == "win32" and all(held is None for held in holders.values()):
+        holders = _windows_holders() or holders
     return found, holders
+
+
+def _windows_holders() -> dict[int, float | None]:
+    """GPU memory (GiB) of each process holding some, from Windows' ``GPU Process Memory``
+    counters, which ``nvidia-smi`` cannot report on a display-driver (WDDM) GPU."""
+    command = shutil.which("typeperf")
+    if command is None:
+        return {}
+    try:
+        done = subprocess.run(
+            [command, r"\GPU Process Memory(*)\Dedicated Usage", "-sc", "1"],
+            capture_output=True,
+            text=True,
+            timeout=MONITOR.query_s,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    rows = [line for line in done.stdout.splitlines() if line.startswith('"')]
+    if len(rows) < 2:
+        return {}
+    names = next(csv.reader([rows[0]]))[1:]
+    values = next(csv.reader([rows[1]]))[1:]
+    found: dict[int, float] = {}
+    for name, value in zip(names, values, strict=False):
+        match = re.search(r"pid_(\d+)_", name)
+        size = _number(value)
+        if match and size is not None:
+            pid = int(match.group(1))
+            found[pid] = found.get(pid, 0.0) + size / GIB
+    return {pid: round(gib, 2) for pid, gib in found.items() if gib >= 0.05}
 
 
 @dataclass(frozen=True)

@@ -12,7 +12,7 @@ from mcp.types import ContentBlock, ImageContent, TextContent
 from PIL import Image
 
 from langslice.core.pictures.frame import resized_recipe
-from langslice.core.pictures.jpeg import encode_jpeg
+from langslice.core.pictures.jpeg import JPEG_QUALITY, encode_jpeg
 from langslice.core.pictures.media_keys import TOOL_MEDIA_PARTS_KEY
 from langslice.core.pictures.opening import (
     CLAUDE_IMAGE_LIMIT,
@@ -57,7 +57,7 @@ def blocks_of(items: list[Item]) -> list[ContentBlock]:
 
 
 def result_blocks(
-    result: Any, *, job: Job | None = None, tool: str | None = None
+    result: Any, *, job: Job | None = None, tool: str | None = None, quality: int = JPEG_QUALITY
 ) -> list[ContentBlock]:
     """A toolbox result as MCP content: its lean JSON, then its media in order.
 
@@ -90,7 +90,7 @@ def result_blocks(
         body = lean_reply(body)
     items: list[Item] = [json.dumps(body, default=str)]
     items += [
-        item if isinstance(item, str) else encode_jpeg(item)
+        item if isinstance(item, str) else encode_jpeg(item, quality=quality)
         for item in media
         if not isinstance(item, str) or item
     ]
@@ -150,7 +150,7 @@ def result_blocks(
 PAGE_BYTES = REPLY_BYTES
 
 
-def opening_pages(session: Session) -> list[list[ContentBlock]]:
+def opening_pages(session: Session, quality: int = JPEG_QUALITY) -> list[list[ContentBlock]]:
     """The opening strips at Claude's image size, paged under :data:`PAGE_BYTES`; a strip and its
     text stay together."""
     items = opening_items(
@@ -159,7 +159,9 @@ def opening_pages(session: Session) -> list[list[ContentBlock]]:
         limit=CLAUDE_IMAGE_LIMIT,
         max_bytes=strip_bytes(PAGE_BYTES),
     )
-    encoded: list[Item] = [item if isinstance(item, str) else encode_jpeg(item) for item in items]
+    encoded: list[Item] = [
+        item if isinstance(item, str) else encode_jpeg(item, quality=quality) for item in items
+    ]
     return [blocks_of(page) for page in paged(encoded, PAGE_BYTES)]
 
 

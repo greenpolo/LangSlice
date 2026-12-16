@@ -8,6 +8,7 @@ the section grid itself, so a record is built from fields at every section pixel
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any
 
@@ -151,7 +152,7 @@ def deformation_record(
     mm = float(mm_per_px)
     if previous is not None and (
         tuple(previous.section_size) != size
-        or previous.mm_per_px != mm
+        or not math.isclose(previous.mm_per_px, mm, rel_tol=1e-12)
         or not previous.placement.same(placement)
     ):
         raise ValueError("A sequential step must use its previous record's section and placement")

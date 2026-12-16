@@ -2,7 +2,7 @@
   "mcpServers": {
     "mcp": {
       "command": "langslice",
-      "args": ["mcp"]
+      "args": ["mcp", "--harness", "antigravity"]
     }
   }
 }

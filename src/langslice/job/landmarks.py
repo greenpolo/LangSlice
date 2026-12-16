@@ -53,6 +53,19 @@ def _content(seq: int, frames: Sequence[Frame], frame: Any = None) -> str:
     return f"image content is {' or '.join(boxes)} in picture {seq}"
 
 
+def _bounds_words(point: np.ndarray, limits: np.ndarray) -> str:
+    """Which bound of ``0 <= x < width, 0 <= y < height`` each coordinate of *point* breaks."""
+    broken = []
+    for name, value, limit in zip("xy", point.tolist(), limits.tolist(), strict=True):
+        if not np.isfinite(value):
+            broken.append(f"{name} is not finite")
+        elif value < 0:
+            broken.append(f"{name} {value:.4g} is below 0")
+        elif value >= limit:
+            broken.append(f"{name} {value:.4g} is not below {limit:g}")
+    return "; ".join(broken)
+
+
 def _plane_words(plane: dict[str, Any]) -> str:
     angles = plane.get("angles") or [0, 0]
     return f"{plane.get('position_mm')} mm, angles {list(angles)}"
@@ -150,6 +163,8 @@ def _endpoint(
         canonical = panel.to_native([x, y])
         assert panel.atlas is not None
         limits = np.asarray(panel.atlas.native_size)
+        unit = "native atlas plane pixels"
+        route = "on the atlas plane"
     else:
         warp = None
         assert panel.section is not None
@@ -169,13 +184,22 @@ def _endpoint(
                 )
         canonical = panel.to_section([x, y], warp)[0]
         limits = np.ones(2)
+        unit = "fractions of the section's image file"
+        route = (
+            "on the section after the inverse of its current warp"
+            if warp is not None
+            else "on the section"
+        )
     if not np.isfinite(canonical).all() or np.any(canonical < 0) or np.any(canonical >= limits):
         raise RefusedError(
             RefusalCode.BAD_ARGUMENT,
             picture=seq,
             message=(
-                f"{here}: the point {where} lies outside the {role} image; "
-                f"{_content(seq, [panel], frame)}. Coordinates are never clamped."
+                f"{here}: the point {where} lands {route} at "
+                f"({canonical[0]:.4g}, {canonical[1]:.4g}) in {unit}, outside the {role} image "
+                f"({_bounds_words(canonical, limits)}). A point inside the picture can still "
+                "fall outside the image (margin around the section, or the warp carries it "
+                "off). Coordinates are never clamped."
             ),
         )
     canonical_x, canonical_y = cast("list[float]", canonical.tolist())
