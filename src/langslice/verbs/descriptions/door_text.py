@@ -40,6 +40,14 @@ SCRIPT_OPEN = (
     "- Nothing masks or preprocesses unless you ask, and each step is a call of its own: when "
     "one fails, change that step, not the pipeline."
 )
+SCRIPT_FEATURES = (
+    "- `langslice.engines.spomialign` matches features across a whole section (RoMa) to fit its "
+    'affine (`fit="transform"`) and its warp (`fit="warp"`). In a test on five brains '
+    "from one rough placement, its affine and warp came closer to the curators than Elastix's "
+    "affine with FireANTs' SyN on all five, and its warp closer than FireANTs' on the same "
+    "Elastix affine. On end sections missing tissue and on some hindbrain sections its "
+    "outline ballooned past the tissue or folded: look at every section it fits."
+)
 SCRIPT_SEARCHES = (
     "- A search never overrules a clear reading of the anatomy. Two small ones help after "
     "your own reading: `stackfit.search_depths` over a few positions around your path and "
@@ -115,6 +123,7 @@ AGENT_SCRIPTING = "\n".join(
         SCRIPT_LIBRARY,
         SCRIPT_WRITES,
         SCRIPT_OPEN,
+        SCRIPT_FEATURES,
         SCRIPT_SEARCHES,
         SCRIPT_LEAVE_OUT,
         SCRIPT_MACHINE,
@@ -153,6 +162,7 @@ def scripting(*, several: bool) -> str:
             SCRIPT_WRITES,
             SCRIPT_PICTURES,
             SCRIPT_OPEN,
+            SCRIPT_FEATURES,
             SCRIPT_SEARCHES,
             SCRIPT_LEAVE_OUT,
             SCRIPT_WAIT,
