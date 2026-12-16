@@ -340,8 +340,38 @@ def run_affine(
         "threads": FIT_THREADS,
         "random_seed": method.random_seed,
     }
+    moved = moved_warning(linear)
+    if moved:
+        parameters["warnings"] = [moved]
     version = f"itk-elastix (itk {itk.__version__})"
     return matrix, parameters, time.perf_counter() - start, version
+
+
+MAX_ROTATION_DEG = 30.0
+MIN_SCALE = 0.67
+MAX_SCALE = 1.5
+
+
+def moved_warning(linear: np.ndarray) -> str:
+    """A warning when the fitted 2x2 *linear* part, relative to the start the fit began from,
+    turned by more than :data:`MAX_ROTATION_DEG` degrees or scaled by a factor outside
+    :data:`MIN_SCALE` to :data:`MAX_SCALE`; empty otherwise. The fit is never changed.
+    """
+    rotation = float(
+        np.degrees(np.arctan2(linear[1, 0] - linear[0, 1], linear[0, 0] + linear[1, 1]))
+    )
+    scale = float(np.sqrt(abs(np.linalg.det(linear))))
+    moved = []
+    if abs(rotation) > MAX_ROTATION_DEG:
+        moved.append(f"rotated {rotation:.0f} degrees")
+    if not MIN_SCALE <= scale <= MAX_SCALE:
+        moved.append(f"scaled {scale:.2f}x")
+    if not moved:
+        return ""
+    return (
+        f"the affine fit moved far from its start: {' and '.join(moved)} relative to it. "
+        "Look at the overlay before writing it."
+    )
 
 
 def _linear_part(kind: str, values: list[float]) -> tuple[np.ndarray, np.ndarray]:
