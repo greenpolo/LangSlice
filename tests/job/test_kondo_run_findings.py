@@ -48,7 +48,7 @@ def test_every_import_path_library_md_gives_a_class_heading_imports(tmp_path: Pa
         module, name = path.rsplit(".", 1)
         assert hasattr(importlib.import_module(module), name), path
     engines = text.split("## langslice.engines\n", 1)[1].split("\n## ", 1)[0]
-    assert "- `Proposals` (class)" in engines
+    assert "- `register(...)`" in engines
 
 
 def test_opening_a_job_has_a_native_crash_say_where_the_script_was(

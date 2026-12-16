@@ -140,7 +140,7 @@ class JobHandle:
     @property
     def context(self) -> ScriptContext:
         """The job's reads, conversions and writes for a method of your own, recorded as
-        ``script`` (:class:`ScriptContext`, ``docs/developers/library.md``)."""
+        ``script`` (:class:`ScriptContext`)."""
         if self._context is None:
             run = self._opened.tools().run
             assert run is not None

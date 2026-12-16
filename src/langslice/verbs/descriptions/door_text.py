@@ -18,16 +18,12 @@ from langslice.job.folder.layout import JobLayout, read_job_file
 from langslice.job.review import read_comments, revised
 
 SCRIPTS = "Scripts:"
-SCRIPT_PYTHON = (
-    "- You also have a shell and file tools, and you are not limited to LangSlice's tools: "
-    "use any code, package or published method you judge best. The job's own Python is "
-    '`"{python}"`; `{install} PACKAGE` adds a package.'
-)
+SCRIPT_PYTHON = '- You also have a shell and file tools. The job\'s own Python is `"{python}"`.'
 SCRIPT_LIBRARY = (
     '- `langslice.open_job(r"{brain}")` opens a job in a script, every tool a method of '
     "it. `{brain}/LIBRARY.md` documents every class and function a script uses (the fits, the "
-    "other engines, the stack searches, masks and pieces): read the part you need when you "
-    "need it."
+    "other engines, the stack searches, masks and pieces), one line each: read it first, then "
+    "`help(name)` when you need a name's arguments."
 )
 SCRIPT_WRITES = (
     "- `job.section(name)` makes your result for a section as a proposal (`placed_at`, "

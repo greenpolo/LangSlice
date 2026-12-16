@@ -167,19 +167,13 @@ def _windows_holders() -> dict[int, float | None]:
 @dataclass(frozen=True)
 class BusyGpu:
     """When a GPU turn warns: the first GPU's memory, every process's, is over *memory_share* taken,
-    or its use over *use_share*, looked at most once per *check_s*; a process warns at most once per
-    *every_s*. The warning says which work runs well on the processor (*cpu_steps*)."""
+    or its use over *use_share*, looked at most once per *check_s*; a process warns once, ever
+    (*every_s* is the least time between its warnings). The work still runs on the GPU."""
 
     memory_share: float = 0.85
     use_share: float = 0.9
     check_s: float = 30.0
-    every_s: float = 300.0
-    cpu_steps: str = (
-        "Elastix runs there already (an affine or B-spline per section in place "
-        "of a GPU warp); the torch fits (the stack searches, FireANTs, STalign, "
-        "emlddmm, SPOmiAlign) run many times slower on the processor, so those "
-        "are worth the wait"
-    )
+    every_s: float = float("inf")
 
 
 BUSY_GPU = BusyGpu()
@@ -201,7 +195,7 @@ def gpu_use() -> tuple[float, float, float | None] | None:
 
 
 def busy_note() -> str:
-    """What a GPU turn warns when the GPU is busy; empty when it is not or it warned lately."""
+    """What a GPU turn warns when the GPU is busy; empty when it is not or it warned already."""
     now = time.monotonic()
     if now - _LAST_NOTE[0] < BUSY_GPU.every_s or now - _LAST_CHECK[0] < BUSY_GPU.check_s:
         return ""
@@ -217,9 +211,9 @@ def busy_note() -> str:
     _LAST_NOTE[0] = now
     used = "" if use is None else f", {use:.0%} in use"
     return (
-        f"the GPU is busy: {taken:.1f} of {total:.1f} GB taken by every process on it{used}. "
-        f"GPU work shares it with the rest while it is this busy. On the processor, "
-        f"{BUSY_GPU.cpu_steps}."
+        f"the GPU is shared and busy: {taken:.1f} of {total:.1f} GB taken by every process on "
+        f"it{used}. Your GPU work still runs on the GPU, and may take longer; it has not moved "
+        "to the processor. This is said once per process."
     )
 
 

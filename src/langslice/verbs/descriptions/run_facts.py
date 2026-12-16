@@ -158,7 +158,10 @@ def cell_facts(channels: Sequence[CellChannel], absent: frozenset[str]) -> list[
 
 
 ATLAS_IMAGES = "- Atlas images: {images}."
-DEFAULT_NISSL = " The fits' default `{nissl}` is `{image}` on this atlas."
+DEFAULT_NISSL = (
+    " In a fit, the moving image `{nissl}` (the default) means `{image}` here; it is not a "
+    "section image."
+)
 PICTURE_SIZE = (
     "- Picture size is yours to choose: `resolution`, {low} to {high} pixels "
     "on the long edge. A picture twice as wide shows finer anatomy and costs "
