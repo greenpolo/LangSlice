@@ -113,3 +113,23 @@ def test_a_broken_copy_never_fails_submit(
         assert submit(job, summary="done").summary == "done"
     finally:
         job.close()
+
+
+def test_a_submit_through_the_mcp_server_finds_the_copy_recorded_at_launch(
+    images: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from langslice.job.library_copy import record_copy
+
+    root = copy_of_release(tmp_path / "library")
+    (root / "__init__.py").write_text("", encoding="utf-8")
+    changed = root / "core" / "refusal.py"
+    changed.write_text(changed.read_text(encoding="utf-8") + "\nAGENT_EDIT = 1\n", encoding="utf-8")
+    monkeypatch.delenv(LIBRARY_ENV, raising=False)
+    job = held_job(images)
+    try:
+        record_copy(job.folder, tmp_path / "library")
+        submit(job, summary="done")
+        patch = (job.layout.logs_dir / "library.patch").read_text(encoding="utf-8")
+    finally:
+        job.close()
+    assert "+AGENT_EDIT = 1" in patch

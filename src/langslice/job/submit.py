@@ -93,7 +93,7 @@ def submit(
         except Exception:
             logger.warning("Could not write the exports at submit", exc_info=True)
     if job.persist:
-        write_library_patch(job.layout.logs_dir)
+        write_library_patch(job.layout.logs_dir, job.folder)
     return Submitted(
         summary=summary_text,
         notes=clean_notes,

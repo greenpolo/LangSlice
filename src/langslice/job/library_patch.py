@@ -60,9 +60,16 @@ def library_patch(copy: Path, release: Path) -> str:
     return "".join(parts)
 
 
-def write_library_patch(logs_dir: Path) -> Path | None:
-    """Write ``library.patch`` in *logs_dir* when ``LANGSLICE_LIBRARY`` is set; never raises."""
+def write_library_patch(logs_dir: Path, job_folder: Path | None = None) -> Path | None:
+    """Write ``library.patch`` in *logs_dir* when the run has an agent's copy: the one
+    ``LANGSLICE_LIBRARY`` names, else the one recorded for *job_folder* at launch (a submit
+    through the MCP server, which runs the release). Never raises."""
     folder = os.environ.get(LIBRARY_ENV)
+    if not folder and job_folder is not None:
+        from langslice.job.library_copy import recorded_copy
+
+        recorded = recorded_copy(job_folder)
+        folder = str(recorded) if recorded is not None else None
     if not folder:
         return None
     try:
