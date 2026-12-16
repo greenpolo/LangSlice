@@ -251,7 +251,7 @@ def test_a_moving_mask_under_a_shift_stays_on_the_moving_pixels() -> None:
     kept[:, :25] = 1.0
     weight = _moving_weight(kept, moving, shift, fixed, _frame(fixed, moving, shift))
     assert weight is not None
-    np.testing.assert_array_equal(weight, kept)
+    assert np.array_equal(weight, kept)
 
 
 def test_a_taper_of_zero_on_an_atlas_plane_keeps_the_fitted_affine() -> None:
@@ -269,7 +269,7 @@ def test_a_taper_of_zero_on_an_atlas_plane_keeps_the_fitted_affine() -> None:
         fixed.index_to_physical(fixed.index_grid())
     )
     untapered = _tapered(result.transform, fixed, np.zeros(fixed.shape))
-    np.testing.assert_allclose(untapered, affine_only, atol=1e-6)
+    assert np.allclose(untapered, affine_only, atol=1e-6)
 
 
 def test_a_stack_s_slices_are_never_shrunk() -> None:
