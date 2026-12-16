@@ -314,3 +314,4 @@ settings.
 | `LANGSLICE_CPU_CORES` | the cores the process may use | The core count; `1` runs every section in turn, in the calling process. |
 | `LANGSLICE_SERVICE` | `on` | `off` runs the engines' fits in the calling process instead of the machine's engine service. |
 | `LANGSLICE_SERVICE_FOLDER` | `~/.cache/langslice/service` | The engine service's address, start lock and log. |
+| `LANGSLICE_LIBRARY` | unset | The folder holding a process's own copy of the library (its `langslice/`). The one engine service runs that process's fits in a worker process of the copy, which takes the fit's slots itself: one worker per copy content, shared by identical copies, a fresh one after an edit; at most four wait idle, each for up to five minutes. A copy that cannot load a fit fails it with the copy's file named. |
