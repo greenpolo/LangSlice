@@ -12,6 +12,7 @@ from typing import Any
 from pydantic import ValidationError
 
 from langslice.cli.job.envelope import Envelope, emit, stdout_to_stderr
+from langslice.cli.window import shown
 from langslice.core.refusal import RefusalCode
 from langslice.job import project as projects
 from langslice.job.folder.layout import JobLayout
@@ -20,7 +21,7 @@ from langslice.job.settings.flags import load_json_arg
 
 COMMANDS = {
     "new": "make the project in FOLDER (made when missing): new [--name NAME]",
-    "show": "print the project",
+    "show": "print the project and what the LangSlice window shows now",
     "add": "add images or folders of images: add PATH [PATH ...] [--brain NAME]; "
     "without --brain they are grouped into proposed brains",
     "move": "move images to a brain (made when new): move IMAGE [IMAGE ...] --to BRAIN",
@@ -290,7 +291,7 @@ def call(folder: str, command: str, rest: list[str], *, atlas_loader: Any = None
     except ValueError as exc:
         return Envelope.failure(RefusalCode.BAD_ARGUMENT, str(exc))
     if command == "show":
-        return Envelope(result=described(where, project))
+        return Envelope(result={**described(where, project), "window": shown()})
     if command == "launch":
         with stdout_to_stderr():
             return launch(where, project, args.agent, atlas_loader=atlas_loader)
